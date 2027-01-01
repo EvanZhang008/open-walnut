@@ -204,7 +204,10 @@ export function driveOpen(taskId: string, ask?: OpenAsk): Promise<void> {
     const b = failed && podBackend(await configNow(), failed.backend)
     if (b && !failed.ready_at) await (await import('./closing.js')).dropUnusedPod(b, failed.name).catch((e: unknown) => log.session.warn('pods: a pod that failed to open could not be dropped', { taskId, error: String(e) }))
     // Opened again and not ready: as it was before, deleted with everything kept here, so the next message tries once more.
-    if (failed?.again) await say(taskId, { state: 'closed', again: undefined, message: `A pod could not be opened again: ${message.slice(0, 300)}` })
+    if (failed?.again) {
+      await say(taskId, { state: 'closed', again: undefined, message: `A pod could not be opened again: ${message.slice(0, 300)}` })
+      await (await import('./sessions-back.js')).notBroughtBack(taskId, failed.name, `Its machine was lost while it worked, and a pod could not be opened again: ${errClause(err)}. A message to it tries once more.`)
+    }
   }).finally(() => { driving.delete(taskId); void pokeStartQueue() })
   driving.set(taskId, job)
   return job
@@ -692,6 +695,7 @@ async function goBackTo(b: PodBackendConfig, taskId: string, view: PodView): Pro
     && (await backendWithRoom(b.id)).backend?.id === b.id
   const working = await (await import('./sessions-back.js')).sessionsAtWork(pod.name)
   await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(working.length ? { working } : {}), ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
+  await (await import('./sessions-back.js')).carriedByPod(working)
   return copy ? 'copy' : 'snapshot'
 }
 
@@ -710,6 +714,7 @@ async function toldBack(b: PodBackendConfig, taskId: string): Promise<void> {
     if (Date.now() - Date.parse(failing) < BRING_BACK_MS) throw err
     log.session.error('pods: a session is not brought back after its machine was lost; the others go on', { taskId, pod: pod.name, error: String(err) })
     await say(taskId, { note: `This pod's machine was lost at ${pod.back.at}, and a session of it could not be brought back (${errClause(err)}): what was sent to it just before may be missing.` })
+    await (await import('./sessions-back.js')).notBroughtBack(taskId, pod.name, `Its machine was lost while it worked, and it could not be brought back: ${errClause(err)}.`).catch((e: unknown) => log.session.warn('pods: a task could not be handed back', { taskId, error: String(e) }))
   }
   await say(taskId, { back: undefined })
 }

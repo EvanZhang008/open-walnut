@@ -24,7 +24,7 @@ import {
   type AutoRecoverConfig,
   type AutoRecoverDeps,
 } from '../../src/core/session-auto-recover.js'
-import { RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
+import { podLoss, RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
 import { cutTurnError } from '../../src/core/sessions/unheard-failed-turn.js'
 import { eventRowId, isEventRowOf } from '../../src/core/sessions/event-rows.js'
 import type { SessionRecord, SessionRestartLoss, TaskPhase } from '../../src/core/types.js'
@@ -111,8 +111,8 @@ class World {
       taskDir: async (taskId) => `/state/open-walnut/tasks/${taskId}`,
       bootTimeMs: () => BOOT,
       loadPerCpu: () => this.load,
-      noteAttempt: async (sid, attempts) => {
-        this.patch(sid, { autoRecover: { attempts, lastAt: new Date(this.t).toISOString() } })
+      noteAttempt: async (sid, attempts, _cause, total) => {
+        this.patch(sid, { autoRecover: { attempts, total, lastAt: new Date(this.t).toISOString() } })
       },
       patchLoss: async (sid, fn) => {
         const r = this.records.get(sid)
@@ -800,11 +800,65 @@ describe('no double recovery', () => {
     expect(sar.wouldAttempt(w.records.get('p')!, { requireInfra: false })).toEqual({ ok: true })
   })
 
-  it('a session that spent its budget (a reboot loop) is not taken on', () => {
+  /** A fresh loss of a session with this budget on its record, judged to the end. */
+  async function lostWith(autoRecover: NonNullable<SessionRecord['autoRecover']>, loss?: SessionRecord['restartLoss']) {
     const w = new World()
-    const { rec } = dead(w, 'loop', 'IN_PROGRESS')
-    const spent = { ...rec, autoRecover: { attempts: 3, lastAt: new Date(w.t - 60_000).toISOString() } } as SessionRecord
-    expect(make(w).wouldAttempt(spent, { requireInfra: false })).toEqual({ ok: false, reason: 'session-budget' })
+    const { rec, before } = dead(w, 's', 'IN_PROGRESS', { snapshot: snap({ turnActive: true }) })
+    const row = { ...rec, autoRecover, ...(loss ? { restartLoss: loss } : {}) } as SessionRecord
+    w.records.set('s', row)
+    const sar = make(w)
+    const held = sar.noteLoss(row, 'host_restart', before, { requireInfra: false })
+    await w.advance(25_000)
+    return { w, sar, held }
+  }
+  const minAgo = (m: number) => new Date(new World().t - m * 60_000).toISOString()
+
+  it('three resumes in a row that got nowhere: the next loss goes to its owner, and says why', async () => {
+    const { w } = await lostWith({ attempts: 3, lastAt: minAgo(2) })
+    expect(w.sends).toEqual([])
+    expect(w.loss('s')).toMatchObject({ state: 'gave_up', reason: expect.stringContaining('3 times within 6 h') })
+    expect(w.tasks.get('task-s')?.phase).toBe('NEED_ACTION')
+  })
+
+  it('three resumes that each worked spend nothing: the fourth machine lost that day is resumed too', async () => {
+    const { w } = await lostWith({ attempts: 3, lastAt: minAgo(19) })
+    expect(w.sends).toHaveLength(1)
+    expect(w.tasks.get('task-s')?.phase).toBe('IN_PROGRESS')
+    expect(w.records.get('s')!.autoRecover).toMatchObject({ attempts: 1, total: 4 })
+  })
+
+  it('a machine its own work brings down again and again ends somewhere', async () => {
+    const { w } = await lostWith({ attempts: 1, total: 12, lastAt: minAgo(19) })
+    expect(w.sends).toEqual([])
+    expect(w.loss('s')?.state).toBe('gave_up')
+    expect(w.tasks.get('task-s')?.phase).toBe('NEED_ACTION')
+  })
+
+  it('a turn that ended well gives the budget back; one that failed, was stopped or died does not', async () => {
+    const w = new World()
+    const sar = make(w)
+    const { rec } = dead(w, 's', 'IN_PROGRESS')
+    w.records.set('s', { ...rec, process_status: 'idle', autoRecover: { attempts: 2, total: 2, lastAt: minAgo(1) } })
+    const ended = async (over: object) => { sar.handleEvent({ name: 'session:result', data: { sessionId: 's', ...over } } as never); await w.advance(0); return w.records.get('s')!.autoRecover?.attempts }
+    expect(await ended({ isError: true })).toBe(2)
+    expect(await ended({ processDied: true })).toBe(2)
+    expect(await ended({ interrupted: true })).toBe(2)
+    expect(await ended({})).toBe(0)
+  })
+
+  it('a loss its pod\'s recovery carries is held and left to it, a restart later too; dropped by the pod, it is taken on here', async () => {
+    const { w, held } = await lostWith({ attempts: 0, lastAt: minAgo(60) }, podLoss({ process_status: 'running' } as SessionRecord, minAgo(1)))
+    expect(held).toBe(true)
+    expect(w.sends).toEqual([])
+    let coming = true
+    const next = new SessionAutoRecover(CFG, { ...w.deps(), podComesBack: async () => coming })
+    expect(await next.resumeUnfinished()).toBe(0)
+    await w.advance(25_000)
+    expect(w.sends).toEqual([])
+    coming = false
+    expect(await next.resumeUnfinished()).toBe(1)
+    await w.advance(25_000)
+    expect(w.sends).toHaveLength(1)
   })
 
   it('a restart mid-recovery: the next boot picks up queued and unclassified losses, not finished ones', async () => {

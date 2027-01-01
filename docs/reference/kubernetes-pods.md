@@ -582,6 +582,22 @@ from its copy on any backend. So (`src/core/pods/sessions-back.ts`):
   is forgotten, since that stream is shorter now;
 - with nothing kept anywhere, the session reads as failed and its task goes back to its owner.
 
+Until then the task stays at work, whichever path hears of the loss first and whether or not Walnut restarts
+meanwhile. Every path that hands a task back for its session's end asks one gate (`applySessionPhase`), and the gate
+reads who carries the session on from its record (`restartLoss`). Two recoveries do: restart recovery
+(`session-auto-recover.ts`), and the pod's own, which marks the loss `by: 'pod'` in the same write that says the
+session ended. One carries a loss at a time, so the session is started once:
+
+- restart recovery leaves a loss marked `by: 'pod'` alone while the pod is on its way back, and takes it on if that
+  ended without it;
+- a pod that could not be opened again, or a session it could not bring back, hands the task back with the reason;
+- restart recovery's limit (3 in 6 hours) counts only resumes that got nowhere. One that held for 10 minutes, or
+  whose turn ended well, gives it back; 12 in 6 hours end it whatever they did. A loss past a limit is handed back
+  with the reason, never refused in silence.
+
+A new way to hand a task back, or to mark a pod's session as ended, is checked by
+`tests/core/lost-machine-ratchet.test.ts`; every path is run by `tests/e2e/lost-machine-every-path.test.ts`.
+
 A machine cut off from the network works on for a while: the turn asks for its model, gives up after some
 minutes and ends on an error that reaches nobody. That end is in what the machine kept, and the turn is still
 cut, not finished (`src/core/sessions/unheard-failed-turn.ts`):

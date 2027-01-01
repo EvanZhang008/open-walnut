@@ -150,6 +150,29 @@ export function endedInError(record: Pick<SessionRecord, 'process_status' | 'res
   return !(Number.isFinite(died) && Number.isFinite(noted) && Math.abs(noted - died) <= SAME_DEATH_MS)
 }
 
+/** How long a pod's recovery may take before its session's task is its owner's again. */
+const POD_BACK_MAX_MS = 24 * 3_600_000
+/** How long a session its pod's recovery started may take to be back. */
+const POD_START_MS = 4 * 60_000
+
+/** The loss of a session whose machine went: its pod's own recovery brings it back, and restart recovery leaves it alone. */
+export function podLoss(s: Pick<SessionRecord, 'process_status' | 'lastActiveAt' | 'pendingPermission'>, at = new Date().toISOString()): SessionRestartLoss {
+  return {
+    at, by: 'pod', cause: 'host_restart', lost: ['turn'], verdict: 'resume', state: 'queued', reason: 'its pod is brought back',
+    // It was at work: restart recovery, if it takes this on (resumeUnfinished), resumes nothing its owner moved since.
+    phaseAtLoss: 'IN_PROGRESS',
+    // Its pod's own word says what is gone (sessions-back.ts): no second notice beside it.
+    told: true, before: { status: s.process_status, lastActiveAt: s.lastActiveAt, permission: !!s.pendingPermission },
+  }
+}
+
+/** Its pod's recovery has this session, and is not done with it. Read from the record alone, so it holds from the first moment after a restart. */
+export function podCarriesOn(loss: SessionRestartLoss | undefined, now = Date.now()): boolean {
+  if (loss?.by !== 'pod') return false
+  if (loss.state === 'queued') return now - Date.parse(loss.at) <= POD_BACK_MAX_MS
+  return loss.state === 'sent' && now - Date.parse(loss.sentAt ?? loss.at) <= POD_START_MS
+}
+
 /** Verdicts that keep the task's phase where it was until the resume resolves. */
 export function holdsPhase(loss: SessionRestartLoss | undefined): boolean {
   if (!loss) return false

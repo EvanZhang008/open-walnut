@@ -5,19 +5,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('sessions-back'))
-const w = vi.hoisted(() => ({ record: {} as Record<string, unknown>, taken: [] as string[], asked: 0, looked: 0, away: false, held: 0, restarts: 0, failRestore: 0, handedBack: 0 }))
+const w = vi.hoisted(() => ({ record: {} as Record<string, unknown>, taken: [] as string[], asked: 0, looked: 0, away: false, held: 0, restarts: 0, failRestore: 0, handedBack: 0, onRestart: undefined as undefined | (() => void) }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionByClaudeId: async () => { w.looked++; return { ...w.record } },
   listSessionsWhere: async (k: (s: object) => boolean) => [{ ...w.record }].filter(k),
   updateSessionRecord: async (_s: string, u: object) => { if (w.failRestore-- > 0) throw new Error('no answer'); Object.assign(w.record, u) },
 }))
 vi.mock('../../../src/core/sessions/held-notices.js', () => ({ holdNotice: async () => { w.held++; return true } }))
-vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({ restartSession: async () => { w.restarts++ } }))
+vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({ restartSession: async () => { w.restarts++; w.onRestart?.() } }))
 vi.mock('../../../src/core/phase.js', () => ({ handBackTaskOnSessionEnd: async () => { w.handedBack++; return true } }))
 vi.mock('../../../src/core/sessions/resend-already-ran.js', () => ({ lineTakenByHost: async (a: { lineUuid: string }) => { w.asked++; return w.away ? 'unasked' : w.taken.includes(a.lineUuid) ? 'taken' : 'no' } }))
 
 const { WALNUT_HOME } = await import('../../../src/constants.js')
-const { bringSessionsBack, keepDelivered, sessionsAtWork } = await import('../../../src/core/pods/sessions-back.js')
+const { bringSessionsBack, carriedByPod, endedWithPod, keepDelivered, notBroughtBack, sessionsAtWork } = await import('../../../src/core/pods/sessions-back.js')
 const { enqueueMessage, getQueue, markProcessing, removeProcessed, removeTaken } = await import('../../../src/core/session-message-queue.js')
 
 let n = 0
@@ -36,7 +36,7 @@ const NOTICE = 'qm-pod-back'
 
 beforeEach(() => {
   S = `s${++n}`
-  Object.assign(w, { record: { claudeSessionId: S, taskId: 't1', host: 'pod-t1', process_status: 'running', startedAt: ago(600), last_status_change: ago(30) }, taken: [], asked: 0, looked: 0, away: false, held: 0, restarts: 0, failRestore: 0, handedBack: 0 })
+  Object.assign(w, { record: { claudeSessionId: S, taskId: 't1', host: 'pod-t1', process_status: 'running', startedAt: ago(600), last_status_change: ago(30) }, taken: [], asked: 0, looked: 0, away: false, held: 0, restarts: 0, failRestore: 0, handedBack: 0, onRestart: undefined })
 })
 
 describe('a pod that went back to an earlier state', () => {
@@ -127,7 +127,28 @@ describe('a pod that went back to an earlier state', () => {
   it('a resume restart recovery queued for the same loss is dropped: one message carries it on', async () => {
     w.record.restartLoss = { state: 'queued', cause: 'host_restart', at: ago(1), lost: ['turn'] }
     await back()
-    expect(await queued()).toEqual([NOTICE]); expect(w.record.restartLoss).toMatchObject({ state: 'skipped', told: true })
+    expect(await queued()).toEqual([NOTICE]); expect(w.record.restartLoss).toMatchObject({ by: 'pod', state: 'resumed', told: true })
+  })
+  it('the write of its death says its pod brings it back; its resume holds the task until its CLI is up', async () => {
+    await endedWithPod('t1', [S])
+    expect(w.record).toMatchObject({ process_status: 'stopped', restartLoss: { by: 'pod', state: 'queued', verdict: 'resume' } })
+    let out: unknown
+    w.onRestart = () => { out = w.record.restartLoss; w.record.process_status = 'running' }
+    await back()
+    expect(out).toMatchObject({ by: 'pod', state: 'sent', sentAt: expect.any(String) })
+    expect(w.record.restartLoss).toMatchObject({ by: 'pod', state: 'resumed' }); expect(w.handedBack).toBe(0)
+  })
+  it('one a person stopped is no loss to bring back', async () => {
+    Object.assign(w.record, { personStop: { id: 'p1', at: ago(0), by: 'person', how: 'turn' } })
+    await endedWithPod('t1', [S]); await carriedByPod([S])
+    expect(w.record.restartLoss).toBeUndefined()
+  })
+  it('a recovery that ended without it hands its task back once, with the reason', async () => {
+    await carriedByPod([S])
+    await notBroughtBack('t1', 'pod-t1', 'The disk was full.')
+    expect(w.record).toMatchObject({ process_status: 'error', errorMessage: 'The disk was full.', restartLoss: { state: 'gave_up', reason: 'The disk was full.' } })
+    await notBroughtBack('t1', 'pod-t1', 'The disk was full.')
+    expect(w.handedBack).toBe(1)
   })
   it('lost for good, its open wait ends with it', async () => {
     w.record.startedAt = ago(0.5); w.record.endpointWait = { state: 'waiting' }

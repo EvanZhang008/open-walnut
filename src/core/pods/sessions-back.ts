@@ -96,13 +96,42 @@ export async function sessionsAtWork(pod: string): Promise<string[]> {
  * Their processes went with the machine, and none comes back: said before the new pod links, or the recovery
  * after a reconnect would resume a session whose conversation is not there yet. `forGood`: nothing of them was
  * kept, so their task goes back to its owner with these words instead of reading as at work for ever.
+ *
+ * The same write says who carries them on (`restartLoss`), or the next look at the dead record hands the task to
+ * its owner while the pod is on its way back (2026-12-31: half a minute in Needs you, from the 30 s phase check).
  */
 export async function endedWithPod(taskId: string, sids: readonly string[], forGood?: string): Promise<void> {
   const { updateSessionRecord } = await import('../session-tracker.js')
   for (const sid of sids) try {
-    await updateSessionRecord(sid, { status_changed_by: 'system', last_status_change: new Date().toISOString(), ...(forGood ? { process_status: 'error', status_reason: 'process_exited_no_result', errorMessage: forGood, endpointWait: undefined } : { process_status: 'stopped', status_reason: 'expected_teardown' }) })
+    const loss = await lossOf(sid)
+    await updateSessionRecord(sid, { ...(!forGood ? loss && { restartLoss: loss } : loss?.by === 'pod' && { restartLoss: { ...loss, state: 'gave_up', reason: forGood } }), status_changed_by: 'system', last_status_change: new Date().toISOString(), ...(forGood ? { process_status: 'error', status_reason: 'process_exited_no_result', errorMessage: forGood, endpointWait: undefined } : { process_status: 'stopped', status_reason: 'expected_teardown' }) })
     if (forGood) await (await import('../phase.js')).handBackTaskOnSessionEnd(taskId, sid, 'pods:lost')
   } catch (err) { log.session.warn('pods: a session\'s record does not say yet that its pod was lost', { sessionId: sid, error: String(err) }) }
+}
+
+/** The loss its pod's recovery carries this session on from: the one it has already, or a new one. None for what a person stopped. */
+async function lossOf(sid: string): Promise<SessionRecord['restartLoss']> {
+  const s = await (await import('../session-tracker.js')).getSessionByClaudeId(sid)
+  if (!s || (await import('../sessions/person-stop.js')).heldByPersonStop(s)) return undefined
+  const { podCarriesOn, podLoss } = await import('../sessions/restart-loss.js')
+  return s.restartLoss?.state === 'queued' && podCarriesOn(s.restartLoss) ? s.restartLoss : podLoss(s)
+}
+
+/** Its pod goes back to its snapshot with these at work in it: said before it links, when their hosts' death reports come. */
+export async function carriedByPod(sids: readonly string[]): Promise<void> {
+  const { updateSessionRecord } = await import('../session-tracker.js')
+  for (const sid of sids) try {
+    const loss = await lossOf(sid)
+    if (loss) await updateSessionRecord(sid, { restartLoss: loss })
+  } catch (err) { log.session.warn('pods: a session\'s record does not say yet that its pod brings it back', { sessionId: sid, error: String(err) }) }
+}
+
+/** The pod's recovery is over, and these were not brought back: their tasks go back to their owner, with the reason. */
+export async function notBroughtBack(taskId: string, pod: string, why: string): Promise<void> {
+  const { listSessionsWhere } = await import('../session-tracker.js')
+  const { podCarriesOn } = await import('../sessions/restart-loss.js')
+  const left = await listSessionsWhere((r) => r.host === pod && !r.archived && r.restartLoss?.state === 'queued' && podCarriesOn(r.restartLoss))
+  await endedWithPod(taskId, left.map((s) => s.claudeSessionId), why)
 }
 
 export interface WentBack {
@@ -138,6 +167,7 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const { buildWalnutMessage } = await import('../peers/walnut-message-tag.js')
   const { frameForSource } = await import('../sessions/send-frame.js')
   const { heldByPersonStop } = await import('../sessions/person-stop.js')
+  const { podLoss } = await import('../sessions/restart-loss.js')
   // What a person stopped stays stopped, and what they wrote before that is not said again for them.
   const stop = heldByPersonStop(s)
   const missing = (await missingRows(pod, sid, since)).filter((m) => !stop || Date.parse(m.enqueuedAt) > Date.parse(stop.at))
@@ -151,9 +181,10 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   if (atWork || waits.length) {
     const id = `qm-pod-back-${sid}-${Date.parse(o.at)}`
     await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
-    // Restart recovery may have taken the same loss on as the pod linked: this message is the one that carries it on.
+    // Restart recovery may have taken the same loss on as the pod linked, or still be judging it: this message is
+    // the one that carries it on, and the task is held until its CLI is up.
     const loss = (await getSessionByClaudeId(sid))?.restartLoss
-    if (atWork && loss?.state === 'queued' && loss.cause !== 'start_died') await updateSessionRecord(sid, { restartLoss: { ...loss, state: 'skipped', reason: 'told as its pod came back', told: true } })
+    if (atWork && loss?.cause !== 'start_died') await updateSessionRecord(sid, { restartLoss: { ...(loss?.state === 'queued' || loss?.state === 'pending' ? loss : podLoss(s)), by: 'pod', state: 'sent', sentAt: new Date().toISOString(), reason: 'told as its pod came back', told: true } })
     // Its CLI took them once, and that is remembered here by the line's id: sent again they would pass for read.
     const { forgetLineState } = await import('../../providers/line-consumption.js')
     for (const m of missing) if (m.lineUuid) forgetLineState(sid, m.lineUuid)
@@ -169,6 +200,10 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
     const { restartSession } = await import('../sessions/session-lifecycle.js')
     await restartSession(sid, { byWalnut: true }).catch((err: unknown) => log.session.warn('pods: a session was not started again after its machine was lost; its next message does that', { sessionId: sid, pod, error: String(err) }))
   }
+  const now = await getSessionByClaudeId(sid)
+  if (now?.restartLoss?.by === 'pod' && now.restartLoss.state === 'sent' && (now.process_status === 'running' || now.process_status === 'idle')) await updateSessionRecord(sid, { restartLoss: { ...now.restartLoss, state: 'resumed' } })
+  // Stopped by a person while it was away: nothing of it is brought back.
+  else if (now?.restartLoss?.by === 'pod' && now.restartLoss.state === 'queued') await updateSessionRecord(sid, { restartLoss: { ...now.restartLoss, state: 'skipped', reason: 'nothing to go on with' } })
   // No stream file has this name: the next state its host tells is taken as another file's, from its start.
   await updateSessionRecord(sid, { streamEpoch: `rewound:${sid}:${Date.parse(o.at)}`, consumedOffset: 0, followupSaidV: undefined })
 }

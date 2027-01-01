@@ -3318,8 +3318,10 @@ export interface SessionUsageLimitContinued {
 
 /** Persisted auto-recover budget for one session. */
 export interface SessionAutoRecoverState {
-  /** Auto-resumes fired inside the rolling window. */
+  /** Auto-resumes fired inside the rolling window since the session last got anywhere (session-auto-recover.ts). */
   attempts: number;
+  /** All of them in that window, those that held for a while included: a machine its own work brings down ends somewhere. */
+  total?: number;
   /** ISO timestamp of the most recent fire — the window anchor. */
   lastAt: string;
   /** status_reason that triggered the most recent fire (post-mortem). */
@@ -3463,6 +3465,8 @@ export interface SessionTurn {
 }
 
 export interface SessionRestartLoss {
+  /** Who carries the session on: its pod's own recovery (core/pods/sessions-back.ts). Absent: restart recovery. */
+  by?: 'pod';
   /** ISO time the loss was observed (server boot, host reconnect). */
   at: string;
   cause: RestartLossCause;

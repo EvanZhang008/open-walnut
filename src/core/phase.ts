@@ -602,7 +602,7 @@ const AUTO_RECOVER_HANDBACK_SOURCE = 'auto-recover'
  * reports its dead process as a turn end and rewrites the record to a live status. A real turn of a
  * live session is never held, whatever a retrier's state says.
  */
-async function turnRetryHoldsHandBack(sessionId: string, processDied: boolean, over?: TurnRetryReason): Promise<TurnRetryReason | null> {
+async function turnRetryHoldsHandBack(sessionId: string, processDied: boolean, over?: TurnRetryReason, look = false): Promise<TurnRetryReason | null> {
   try {
     const { getSessionByClaudeIdSync } = await import('./session-tracker.js')
     const rec = getSessionByClaudeIdSync(sessionId)
@@ -610,9 +610,10 @@ async function turnRetryHoldsHandBack(sessionId: string, processDied: boolean, o
     const dead = rec.process_status === 'stopped' || rec.process_status === 'error'
     if (!dead && !processDied) return null
     const { turnRunOf, TURN_RETRY_TRAITS } = await import('./sessions/turn-run.js')
-    // Its own turn end: a resume restart recovery already sent is the resumed session's own. A
+    // Its own turn end: a resume restart recovery already sent is the resumed session's own. A look at
+    // the dead record (`look`: a reconcile) is none: that session is on its way back, not failed. A
     // retrier whose retry is over (`over`) holds it no more, even in its own opening window.
-    const wait = (await turnRunOf(rec, { failed: true, ownEnd: true })).waits
+    const wait = (await turnRunOf(rec, { failed: true, ownEnd: !look })).waits
       .find((w) => w.reason !== over && TURN_RETRY_TRAITS[w.reason].keepsPhase)
     if (wait) return wait.reason
     if (over === 'restart_recovery') return null
@@ -741,7 +742,7 @@ async function movePhase(
     // session-auto-recover.ts awaitHostWord). The leader moves the task; this only takes the death on.
     if (opts?.retryOver !== true && source !== AUTO_RECOVER_HANDBACK_SOURCE
       && (trigger === 'session:error' || trigger === 'session:result' || trigger === 'reconciler')) {
-      const held = await turnRetryHoldsHandBack(opts!.sessionId!, opts?.processAlive === false)
+      const held = await turnRetryHoldsHandBack(opts!.sessionId!, opts?.processAlive === false, undefined, trigger === 'reconciler')
       if (held) log.session.info('applySessionPhase: an own session\'s death is checked here for a restart (the leader moves its task)', { taskId, trigger, sessionId: opts?.sessionId, reason: held })
     }
     log.session.debug('applySessionPhase: skip (the leader moves this session\'s task)', { taskId, trigger, source, sessionId: opts?.sessionId })
@@ -819,7 +820,7 @@ async function movePhase(
     // Read before anything awaits: a message that comes in while this looks starts a new turn.
     const { turnSendGeneration, noteHeldHandBack } = await import('./sessions/turn-run.js')
     const gen = turnSendGeneration(sid)
-    const held = await turnRetryHoldsHandBack(sid, opts.processAlive === false, opts.retryOver || undefined)
+    const held = await turnRetryHoldsHandBack(sid, opts.processAlive === false, opts.retryOver || undefined, trigger === 'reconciler')
     if (held) {
       log.session.info('applySessionPhase: skip (Walnut continues this turn: it holds the hand-back)', {
         taskId, currentPhase: task.phase, trigger, source, sessionId: sid, reason: held,

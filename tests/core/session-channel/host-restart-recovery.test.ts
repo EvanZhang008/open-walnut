@@ -99,9 +99,9 @@ class World {
       taskDir: async () => null,
       bootTimeMs: () => SERVICE_START - 60_000,
       loadPerCpu: () => 0.1,
-      noteAttempt: async (sid, attempts) => {
+      noteAttempt: async (sid, attempts, _cause, total) => {
         const r = this.records.get(sid)
-        if (r) this.records.set(sid, { ...r, autoRecover: { attempts, lastAt: new Date(this.t).toISOString() } })
+        if (r) this.records.set(sid, { ...r, autoRecover: { attempts, total, lastAt: new Date(this.t).toISOString() } })
       },
       patchLoss: async (sid, fn) => {
         const r = this.records.get(sid)
