@@ -51,7 +51,7 @@ const HOLDERS: Record<string, How> = {
   'src/core/sessions/status-riding.ts#toldDecisions': { durable: 'status-riding.json' },
   'src/core/sessions/status-riding.ts#toldNotices': { 'no-text': 'when each notice was told, so a later status line does not say it again; at worst one line repeats after a restart' },
   'src/core/org/thread-for-now-propose.ts#proposals': { 'no-text': 'which open thread each SAME proposal named, so the node\'s apart line answering it is kept as the thread\'s reason; the words ride in status-riding.json; after a restart such an apart is not kept as a reason, and the card stays its own all the same' },
-  'src/core/org/reply-card-told.ts#notesSent': { 'no-text': 'how many notes in a row each session and thread got for a decision that was not written, to keep it to three' },
+  'src/core/org/card-line-note.ts#notesSent': { 'no-text': 'how many notes in a row each session and thread got for a decision that was not written, to keep it to three' },
   'src/core/ask-repeat.ts#onList': { 'no-text': 'the decisions he answered, worked out per parsed thread list and read again from the thread files after a restart' },
   'src/core/ask-repeat.ts#spent': { 'no-text': 'the writer and answer pairs already held back once; the line a session with no CLI alive is owed rides in status-riding.json, and a restart may hold one ask back once more (asked again, it goes through)' },
   'src/core/org/reply-card-told.ts#said': { 'no-text': 'the keys of the card-line refusals each session was told, so none is told twice; the refusals themselves ride in status-riding.json, and a restart may tell one once more' },
