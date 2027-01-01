@@ -128,6 +128,14 @@ describe('a guard that gives no answer is a no', () => {
     expect((await machine(`\uFEFF${JSON.stringify({ hooks: { PreToolUse: [] } })}`).guards.judge(line('ls'))).refusal).toBeUndefined()
   })
 
+  it('a directory that is not there: the guards still read the line, and the call fails in its own words', async () => {
+    const m = machine([{ matcher: 'Bash', hooks: [sh(GUARD)] }])
+    const gone = path.join(root, 'no-such-dir')
+    expect(await m.guards.judge({ ...line('ls'), cwd: gone } as GuardedCall)).toMatchObject({ guards: 1 })
+    expect((await m.guards.judge({ ...line('ls'), cwd: gone } as GuardedCall)).refusal).toBeUndefined()
+    expect((await m.guards.judge({ ...line('shopctl drop x'), cwd: gone } as GuardedCall)).refusal?.kind).toBe('refused')
+  })
+
   it('another guard\'s own no is the answer, not the broken one', async () => {
     const m = machine([{ matcher: 'Bash', hooks: [sh('exit 1'), sh(GUARD)] }])
     expect((await m.guards.judge(line('shopctl drop x'))).refusal?.kind).toBe('refused')

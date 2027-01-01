@@ -336,10 +336,14 @@ export function createHostGuards(deps: HostGuardsDeps): HostGuards {
     const over = new Promise<'over'>((resolve) => { if (ended.signal.aborted) resolve('over'); else ended.signal.addEventListener('abort', () => resolve('over'), { once: true }) })
     const done = () => { clearTimeout(timer); off?.removeEventListener('abort', end) }
     let found: Awaited<ReturnType<typeof installed>>
+    let from = call.cwd
     try {
-      const read = await Promise.race([installed(), over])
+      // A directory that is not there stops the call itself, in its own words: the guards still read it, from the home directory.
+      const there = fsp.stat(call.cwd).then((st) => st.isDirectory(), () => false)
+      const read = await Promise.race([Promise.all([installed(), there]), over])
       if (read === 'over') throw new Error(off?.aborted ? 'the call was stopped' : `no answer in ${Math.round(answerMs / 1000)} s`)
-      found = read
+      found = read[0]
+      if (!read[1]) from = deps.home
     } catch (err) {
       done()
       return { guards: 0, ms: spent(), refusal: { kind: 'no_answer', reason: `The guards there cannot be read: ${errClause(err)}.` } }
@@ -365,7 +369,7 @@ export function createHostGuards(deps: HostGuardsDeps): HostGuards {
     const said = await Promise.all([...chains.values()].map(async (chain): Promise<Judged> => {
       let line: string | undefined
       for (const { hook, ask } of chain) {
-        const one = await Promise.race([askOne(hook, stdinOf(ask), call.cwd, env, answerMs - spent(), ended.signal), over])
+        const one = await Promise.race([askOne(hook, stdinOf(ask), from, env, answerMs - spent(), ended.signal), over])
         if (one === 'over' || ended.signal.aborted) return noAnswer(hook, off?.aborted ? 'was not waited for: the call was stopped' : `gave no answer in ${Math.round(answerMs / 1000)} s`)
         const judged: Judged = one.updated ? changeOf(ask, call, one.updated, hook) : one
         if (judged.refusal) return judged
@@ -402,11 +406,11 @@ export function guardRefusalText(r: GuardRefusal): string {
 }
 
 /** Why a line may not run, or null: for a trigger's check and a project's script, which have no call to answer. `silent`: a guard gave no answer, so it is the machine's fault, not the line's. */
-export type LineRefused = (command: string, cwd: string, home: string, taskId?: string) => Promise<{ why: string; silent: boolean } | null>
+export type LineRefused = (command: string, cwd: string, home: string, taskId?: string, answerMs?: number) => Promise<{ why: string; silent: boolean } | null>
 
 export function lineRefusedBy(guards: (home: unknown) => HostGuards): LineRefused {
-  return async (command, cwd, home, taskId) => {
-    const v = await guards(home).judge({ kind: 'line', command, cwd, taskId: taskId ?? null })
+  return async (command, cwd, home, taskId, answerMs) => {
+    const v = await guards(home).judge({ kind: 'line', command, cwd, taskId: taskId ?? null }, { answerMs })
     if (v.refusal) return { why: guardRefusalText(v.refusal), silent: v.refusal.kind === 'no_answer' }
     // It runs as it was written or not at all: nothing here can put another line in its place.
     return v.command === undefined ? null : { why: guardRefusalText({ kind: 'changes', reason: 'It puts another command in its place.' }), silent: false }

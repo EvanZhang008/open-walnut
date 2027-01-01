@@ -85,6 +85,14 @@ export const TRIGGER_CHECK_STARTS_WAITING_MAX = 4
 export const TRIGGER_CHECK_OVERDUE_TO_REPORT = 3
 
 /**
+ * How long this machine's guards have for an armed check, which nobody waits for. One that reads a check's
+ * scripts took over 8 s of its own on a loaded host and is asked twice (2027-01-01: 15 s was too short).
+ */
+export const ARMED_GUARDS_MS = 45_000
+/** The same for a test and a sign-in's probe: the answer is out before the caller of a test gives up (its limit plus 20 s). */
+export const TEST_GUARDS_MS = 15_000
+
+/**
  * Start the due checks of one tick, the longest overdue first, until the tick has spent its budget.
  * A trigger left over stays due (nothing about it changes) and is more overdue on the next tick, so
  * it goes ahead of the ones that just ran: none waits for good.
@@ -172,8 +180,8 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   }
 
   /** A check this machine's own guards stop, as a run that never started, or null (host-guards-core.ts). `guardSilent`: one gave no answer, the machine's fault. */
-  async function guardStop(check: { run: string; cwd?: string }, home: string, taskId?: string): Promise<CheckProcessResult & { guardSilent?: true } | null> {
-    const no = lineRefused ? await lineRefused(check.run, check.cwd || daemonEnv.HOME || os.homedir(), home, taskId) : null
+  async function guardStop(check: { run: string; cwd?: string }, home: string, taskId?: string, answerMs = TEST_GUARDS_MS): Promise<CheckProcessResult & { guardSilent?: true } | null> {
+    const no = lineRefused ? await lineRefused(check.run, check.cwd || daemonEnv.HOME || os.homedir(), home, taskId, answerMs) : null
     return no === null ? null : { exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false, durationMs: 0, spawnError: no.why, ...(no.silent ? { guardSilent: true as const } : {}) }
   }
 
@@ -402,7 +410,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     const stillArmed = () => armedTriggers.get(triggerKey(entry.home, entry.def.id)) === entry
     try {
       checkStarts.n++
-      const stopped = await guardStop(check, entry.home, entry.def.deliver?.taskId).finally(() => { checkStarts.n-- })
+      const stopped = await guardStop(check, entry.home, entry.def.deliver?.taskId, ARMED_GUARDS_MS).finally(() => { checkStarts.n-- })
       // Its place is free: the next due check is asked about now, not a tick later.
       refillChecks()
       if (demoQuiesce.fenced || triggerChecksEnded || demoTriggerChecks.signal.aborted) return { outcome: 'quiet', reason: 'demo_stopping' }

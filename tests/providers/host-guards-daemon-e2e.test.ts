@@ -116,6 +116,8 @@ describe.skipIf(!BUN)('the real daemon', () => {
     const test = async (line: string) => (await rpc({ cmd: 'triggers.test', home: WALNUT, check: check(line) })).result
     expect(JSON.stringify(await test(bad))).toContain('BLOCKED')
     expect(await test(good)).toMatchObject({ ok: true })
+    // Armed from another machine, its directory is not here: said as that, not as a broken guard.
+    expect(JSON.stringify(await rpc({ cmd: 'triggers.test', home: WALNUT, check: { ...check(good), cwd: '/no/such/dir' } }))).toContain('cwd does not exist: /no/such/dir')
     await rpc({ cmd: 'triggers.configure', home: WALNUT, config: { version: 1, triggers: [{ id: 'trg-shop', name: 'shop', everyMs: 3_600_000, check: check(bad) }] } })
     const checked = new Promise<string>((resolve) => ws!.on('message', (d: Buffer) => { const t = d.toString(); if (t.includes('trg-shop') && t.includes('BLOCKED')) resolve(t) }))
     await rpc({ cmd: 'triggers.run', triggerId: 'trg-shop', home: WALNUT })

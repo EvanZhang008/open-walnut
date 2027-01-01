@@ -165,7 +165,7 @@ import { createDaemonSessionFold } from './daemon-session-fold.js'
 import { createDaemonStreamCompaction } from './daemon-stream-compaction.js'
 import { createDaemonHooks } from './daemon-hooks.js'
 import { createDaemonTriggerStore } from './daemon-trigger-store.js'
-import { createDaemonTriggerRuns } from './daemon-trigger-runs.js'
+import { ARMED_GUARDS_MS, createDaemonTriggerRuns } from './daemon-trigger-runs.js'
 import { createDaemonTriggerSet } from './daemon-trigger-set.js'
 import { createDaemonTriggerCommands } from './daemon-trigger-commands.js'
 import { createDaemonHostTransfer } from './daemon-host-transfer.js'
@@ -7711,8 +7711,8 @@ const guardSwitch = createGuardSwitch(path.join(HOST_EXEC_DIR, 'host-guards.json
 function hostGuards(home: unknown, more: { answerMs?: number; startLine?: string } = {}): HostGuards {
   return createHostGuards({ ...more, home: HOME_DIR, run: triggerCheck.runCheckProcess, configDir: CLAUDE_CONFIG_HOME, env: hostExecEnv, childProcess: childUse, on: () => guardSwitch.on(home), log: (level, message, fields) => logMsg(level, message, fields) })
 }
-/** As asked for a trigger's check: in a line of their own, and out before the caller of a test gives up (its limit plus 20 s). */
-const checkGuards = (home: unknown): HostGuards => hostGuards(home, { answerMs: 15_000, startLine: 'check-guard' })
+/** As asked for a trigger's check: in a line of their own, for as long as an armed check may wait (ARMED_GUARDS_MS; a test less). */
+const checkGuards = (home: unknown): HostGuards => hostGuards(home, { answerMs: ARMED_GUARDS_MS, startLine: 'check-guard' })
 const hostExec = createHostExec({
   guards: (home) => hostGuards(home),
   spawn: (command, args, opts) => spawn(command, args, opts),

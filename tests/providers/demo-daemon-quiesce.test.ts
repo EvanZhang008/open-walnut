@@ -599,7 +599,7 @@ describe('a fenced Demo: a tick mid-run, a late spawn and the counts', () => {
       // The checks still waiting for their start on the pool's thread, and the refill after one (none here: the stub starts at once).
       checkStarts: { n: 0 }, refillChecks: () => {}, onLoopStartMs: 0, triggerChecksEnded: false,
       // This machine has no guards (host-guards-core.ts): each check is asked about, and starts right after.
-      guardStop: async () => null,
+      guardStop: async () => null, ARMED_GUARDS_MS: runs.ARMED_GUARDS_MS,
       // Checks in a row whose start never came (none here), and the count that tells it.
       overdueChecks: { n: 0, since: 0 }, TRIGGER_CHECK_OVERDUE_TO_REPORT: runs.TRIGGER_CHECK_OVERDUE_TO_REPORT,
       // The tick's step times for its slow-tick warning (module level too).
