@@ -25,6 +25,7 @@ import { answerLetterInBox, letterOfItem } from './hold-places.js';
 import { saysGivenBack } from './given-back.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName, asksSomewhere } from './person-inputs.js';
+import { quotesAsk } from '../org/card-answer-thread.js';
 import type { HeldCardEnd } from '../org/held-on-card.js';
 import { openOwed, type HeldDecision, type HeldItemEnd } from '../peers/structured-reply.js';
 import { askFormFrom, cardAnswerReadings, cardAnswerWordsOn } from '../user-status.js';
@@ -100,7 +101,12 @@ export async function saidInHoldBox(taskId: string | undefined, sent: SentWords,
   try {
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
     const task = await getTask(taskId), press = named?.ask ?? questionFramed(task, sent.text);
-    if (!press) return false;
+    if (!press) {
+      // Words from the box of the question its report asks, which an older page and the phone name by their sentence alone.
+      const { ask, ask_id: id, state } = task.status_report ?? {};
+      if (state === 'needs' && ask && id && quotesAsk(ask, sent.text)) await inputSpeaksTo(sent.sessionId, sent.id, id, sent.at ?? new Date().toISOString());
+      return false;
+    }
     // A question asked no more: his words are to it alone, and the one asked since waits on.
     if (!namesOne(task, press)) { if (named) await inputSpeaksTo(sent.sessionId, sent.id, press, sent.at ?? new Date().toISOString()); return false; }
     const at = new Date().toISOString(), [boxed] = itemsOfBox(task, press), letter = await letterOfItem(openOwed(task.result_report), boxed).catch((err: unknown) => { failed('the letter of a thing a close left him was not read', { taskId })(err); return undefined; });

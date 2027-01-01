@@ -33,14 +33,17 @@ type AskingThread = Pick<OrgThread, 'id' | 'state' | 'closed' | 'movedTo' | 'ask
 /** The card as it asks each decision that waits on it (ask-alike.ts), one it keeps under newer words too; as it stands when none does: he may resend an answer. */
 const asking = (t: AskingThread): AskingThread[] => { const of = decisionsAsked({ ...t, messages: t.messages ?? [] } as OrgThread); return of.length ? of : [t]; };
 
+/** A question as a card answer can quote it: whole, and as a button quotes a long one (askFormFrom's summary). */
+const asQuoted = (ask: string): string[] => [exactWords(ask), exactWords(askFormFrom(ask).summary)].filter(Boolean);
+
 /**
  * The questions a thread asks him, as a card answer can quote them: its ask or summary, its report's ask, the node's first
- * post, its letter's subject (the title), each whole and as a button quotes a long one (askFormFrom's summary). Read once a
+ * post, its letter's subject (the title). Read once a
  * thread, as one card answer is held against every open thread of a node.
  */
 function asked(t: AskingThread): ReadonlySet<string> {
   const asks = [...asking(t).map(threadAskText), t.reportAsk?.ask, t.opener?.text, t.letter ? t.title : undefined].filter((a): a is string => !!a?.trim());
-  return new Set(asks.flatMap((a) => [exactWords(a), exactWords(askFormFrom(a).summary)]).filter(Boolean));
+  return new Set(asks.flatMap(asQuoted));
 }
 
 /**
@@ -49,6 +52,9 @@ function asked(t: AskingThread): ReadonlySet<string> {
  */
 const readingFor = (asks: ReadonlySet<string>, readings: readonly CardAnswer[]): CardAnswer | undefined =>
   readings.filter((r) => asks.has(exactWords(r.ask))).at(-1);
+
+/** Whether the message is a card answer that quotes the question `ask`. Pure. */
+export const quotesAsk = (ask: string, text: string): boolean => !!readingFor(new Set(asQuoted(ask)), cardAnswerReadings(text));
 
 /**
  * The thread a card answer goes to with the reading of the message it asks (the ask he answered and

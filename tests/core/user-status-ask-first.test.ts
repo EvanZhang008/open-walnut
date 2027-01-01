@@ -86,6 +86,7 @@ const NOT_A_WAIT: Record<string, string> = {
   isLead: 'a lead never reads Needs you (orgNodeNeverNeeds): its asks stay in its chat',
   markedByPerson: 'a person\'s own Needs you mark, itself an ask',
   personSpokeAt: 'a person\'s message answers an older ask: crossed below',
+  personNamedAskAt: 'part of personSpokeAt: his words that name the question of the report',
   owedHold: 'what a close left for the user, itself Needs you, read first',
   reportAskElsewhere: 'where the question of its report went, so what a close left speaks: that one is Needs you too',
   heldQuestions: 'the questions a close left beside the one its report asks, each Needs you too',

@@ -460,6 +460,8 @@ export interface UserStatusInput {
   /** When a person last sent one of its sessions a message (ISO): an ask of its report older than that was answered. Never his answer to
    *  another question of the task, by the decision his message names (sessions/person-inputs.ts). */
   personSpokeAt?: string | null;
+  /** The same, in words that name that question: his press, words from its own box, or words its task said answer it (sessions/person-inputs.ts). */
+  personNamedAskAt?: string | null;
   /** A lead (org_role 'lead'): like Main, never closed. */
   isLead?: boolean;
   /** A session's close left these for the user (result_report.owed, sessions/owed-to-user.ts):
@@ -1107,16 +1109,16 @@ const REPORT_CLOCK_SLACK_MS = 5_000;
  * Whether the stored report is of the latest turn: written after the phase last moved, or the one that
  * made that move, however long its write took (2026-12-26: on a busy machine the move landed 9 s after
  * the report was stamped, so the report read as older than its own move and its ask was put on the user
- * a second time). One he spoke to before the phase moved is of the turn before, however soon he did (2027-01-01: an option he
- * picked within 5 s of the question left it on him, answered, until the next report). Every check of a report against the
- * phase goes through here.
+ * a second time). One whose question he answered before the phase moved is of the turn before, however soon he did (2027-01-01:
+ * an option he picked within 5 s of the question left it on him, answered, until the next report). A line that names no question
+ * may have been begun before he saw this one: it leaves the slack. Every check of a report against the phase goes through here.
  */
-export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt' | 'personSpokeAt'>): boolean {
+export function reportIsCurrent(input: Pick<UserStatusInput, 'report' | 'phaseChangedAt' | 'personNamedAskAt'>): boolean {
   const r = input.report;
   if (!r) return false;
-  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN, at = Date.parse(r.at), spoke = Date.parse(input.personSpokeAt ?? '');
-  // No slack once he spoke to it and the phase moved after that: the move is of the turn his words started.
-  const slack = spoke >= at && movedAt >= spoke ? 0 : REPORT_CLOCK_SLACK_MS;
+  const movedAt = input.phaseChangedAt ? Date.parse(input.phaseChangedAt) : NaN, at = Date.parse(r.at), named = Date.parse(input.personNamedAskAt ?? '');
+  // No slack once he answered it by name and the phase moved after that: the move is of the turn his answer started.
+  const slack = named >= at && movedAt >= named ? 0 : REPORT_CLOCK_SLACK_MS;
   return !Number.isFinite(movedAt) || at >= movedAt - slack
     || (r.own_move?.moved === input.phaseChangedAt && r.own_move?.report === r.at);
 }

@@ -236,6 +236,8 @@ export interface StatusFacts {
   spokeThere?: (taskId: string, decision?: string) => string | undefined;
   /** Task id -> when he last wrote to it in words that speak to its report's question; undefined in it: he only spoke to other ones. Only the tasks whose inputs name rows, and those a close left that question for him. */
   spokeToReport?: Map<string, string | undefined>;
+  /** When he last answered that question by name (UserStatusInput.personNamedAskAt), by task id. */
+  namedReportAsk?: Map<string, string>;
   /** Task id -> the tasks that waited behind it as the pass began (board-status-facts.ts sameAskFollowers). */
   sameAskFollowers?: ReadonlyMap<string, readonly string[]>;
   /** Session id -> its newest parked message (never delivered): why, and when it was parked. */
@@ -986,18 +988,20 @@ export async function readStatusFacts(tasks: readonly Task[], allIds: readonly s
   const askAside: NonNullable<StatusFacts['askAside']> = new Map();
   const cardAsks: NonNullable<StatusFacts['cardAsks']> = new Map();
   const threads = await timedRead(took, 'threads', () => readNodeThreads(tasks, everything, askPlaces, askAside, cardAsks));
-  const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions), new Map<string, string | undefined>()));
+  const namedReportAsk = new Map<string, string>();
+  const spokeToReport = await timedRead(took, 'spoke-to-report', () => safely('spoke-to-report', () => readSpokeToReport(tasks, sessionsOf, sessions, namedReportAsk), new Map<string, string | undefined>()));
   const { getConfig } = await import('./config-manager.js');
   const followWorkers = followWorkersChoice ?? experimentalEnabled((await getConfig({ view: true })).experimental, 'leader_status_follows_workers');
-  return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, askAside, cardAsks, spokeToReport };
+  return { readMs: took, followWorkers, sessions, letters, letterItems, quietLetters: quiet, approvals, reviews, choices, requestsFrom, triggers, schedules, checks, titles, sessionsOf, undelivered, threads, askPlaces, askAside, cardAsks, spokeToReport, namedReportAsk };
 }
 
 /**
  * When he last spoke to the question each task's report asks him, for the tasks he wrote to since: his answer to another
  * question of the task, on its card, is no word on this one (sessions/person-inputs.ts). A question a close left for him is
- * answered only by words that name it: a line in the chat about anything leaves it asked as it is.
+ * answered only by words that name it: a line in the chat about anything leaves it asked as it is. `named`: filled with when he
+ * last wrote words that name the report's question.
  */
-async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts['sessionsOf'], sessions: StatusFacts['sessions']): Promise<Map<string, string | undefined>> {
+async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts['sessionsOf'], sessions: StatusFacts['sessions'], named: Map<string, string>): Promise<Map<string, string | undefined>> {
   const out = new Map<string, string | undefined>();
   for (const t of tasks) {
     const r = t.status_report;
@@ -1015,6 +1019,8 @@ async function readSpokeToReport(tasks: readonly Task[], sessionsOf: StatusFacts
     // Unreadable threads: the time alone, as for an input that names nothing.
     const rows = await nodeThreadRows(t);
     if (rows || held) out.set(t.id, spokeAt(recs, rows ?? [], reportQuestionIds(r), held));
+    const byName = spokeAt(recs, rows ?? [], reportQuestionIds(r), true);
+    if (byName) named.set(t.id, byName);
   }
   return out;
 }
@@ -1163,6 +1169,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     markedByPerson: personMarkedNeeds(task),
     ...(isProgramRunTask(task) ? { programRun: true } : {}),
     personSpokeAt: (facts.spokeToReport?.has(task.id) ? facts.spokeToReport.get(task.id) : own.map(([, s]) => s.humanInputAt).filter((at): at is string => !!at).sort().pop()) ?? null,
+    personNamedAskAt: facts.namedReportAsk?.get(task.id) ?? null,
     // The task's own session when it has one: an older session's pending report says nothing of this turn.
     reportPending: turnSessionsOf(task, own.map(([sid]) => sid)).some((sid) => isReportPending(sid)),
     // The Router is an org node beside the VPs: its questions stay in its chat, as a lead's do.

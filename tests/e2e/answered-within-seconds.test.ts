@@ -42,13 +42,13 @@ const settled = async (id: string) => { for (let i = 0; i < 3; i++) { await sett
 /** The questions his page lists for the task, as the page is served them. */
 const asks = async (id: string): Promise<Any[]> => ((await call('GET', `/api/tasks/${id}`)).task.user_status?.actions ?? []).filter((i: Any) => i.kind === 'ask')
 /** A task handed back to him whose report asks about the bark, its question on his page, and on its card where questions are on cards. */
-async function asking(threadsOn: boolean, onCard: boolean): Promise<{ id: string; sid: string; item: Any }> {
+async function asking(threadsOn: boolean, onCard: boolean, kind = 'user_own'): Promise<{ id: string; sid: string; item: Any }> {
   n += 1
   const { id } = (await call('POST', '/api/tasks', { title: `Long bed ${n}`, source: 'local' })).task, sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
   await createSessionRecord(sid, id, '', WALNUT_HOME); await updateSessionRecord(sid, { process_status: 'idle' } as never)
   await updateTaskRaw(id, { session_id: sid, threads_on: threadsOn } as never, { source: 'test' })
   await updateTask(id, { phase: 'NEED_ACTION' })
-  await call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask_kind: 'single', user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...BARK }, sid)
+  await call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask_kind: 'single', user_kind: kind, user_kind_why: 'Only he knows the garden', ...BARK }, sid)
   const item = await vi.waitFor(async () => { const [one] = await asks(id); expect([one?.summary, !!one?.threadId]).toEqual([BARK.ask, onCard]); return one }, SOON)
   return { id, sid, item }
 }
@@ -88,14 +88,22 @@ describe.each([
     await vi.waitFor(() => expect([threadsOnNow(), threadsForEveryTask(), askThreadsNow()]).toEqual([on, on, cards]), SOON)
   })
 
-  it.each([true, false])('threads_on %s: he picks at once, its turn ends with no report, and the question is his no more', async (threadsOn) => {
-    const { id, sid, item } = await asking(threadsOn, cards), pick = { threadAsk: item.id, threadPick: 'Oak' }
-    await sends(sid, `Answer to "${BARK.ask}": Oak`, item.threadId ? { threadId: item.threadId, ...pick } : pick)
+  it.each([true, false].flatMap((t) => (['picks', 'writes in its box'] as const).map((how) => [t, how] as const)))('threads_on %s: he %s at once, its turn ends with no report, and the question is his no more', async (threadsOn, how) => {
+    const { id, sid, item } = await asking(threadsOn, cards), named = { threadAsk: item.id, ...(how === 'picks' ? { threadPick: 'Oak' } : {}) }
+    // On no card, words of his own carry no id: the sentence they go in says the question, as the page and the phone send them.
+    await sends(sid, `Answer to "${BARK.ask}": ${how === 'picks' ? 'Oak' : 'Whatever is dry'}`, item.threadId ? { threadId: item.threadId, ...named } : how === 'picks' ? named : {})
     await turnRuns(id)
     const t = await getTask(id)
     expect(Date.parse(t.phase_changed_at!) - Date.parse(t.status_report!.at), 'the whole of it within the slack of two clocks').toBeLessThan(5_000)
     expect(await asks(id)).toEqual([])
     expect(t.user_status?.state).not.toBe('needs')
+  })
+
+  it.each(['user_own', 'outward'])('a line about something else, sent at once, leaves a question of kind %s on him', async (kind) => {
+    const { id, sid } = await asking(true, cards, kind)
+    await sends(sid, 'The ferns by the door look dry too.')
+    await turnRuns(id)
+    expect((await asks(id)).map((i) => i.summary)).toEqual([BARK.ask])
   })
 
   it('a turn he did not start ends within seconds of the report: the question stays his', async () => {
