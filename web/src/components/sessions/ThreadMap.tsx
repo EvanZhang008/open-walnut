@@ -44,8 +44,6 @@ export interface ThreadMapProps {
   shape: ThreadMapShape;
   /** The box could hold the panel: the rail's list offers `Keep the map open`. */
   roomy: boolean;
-  /** The timeline's scroll box: the map never grows past its visible height. */
-  scrollerRef: RefObject<HTMLElement | null>;
   /** The scroll box's width, px: the rail's list never runs past it. */
   boxWidth: number;
   /** The panel shape's width, px (0 for the rail): decides whether the status
@@ -100,11 +98,16 @@ const MAP_LIST_CHROME_PX = 64;
  * by the timeline: it changes on every push and pop (a page's header and
  * padding differ from the root's), and state held by the timeline would re-render
  * the whole transcript for it. Held by the map, only the map re-renders.
+ *
+ * `inside`: the map's own element, which the box is found from. A ref of the box's is not set yet
+ * when the map mounts in the same commit as the box (React attaches a parent's ref after its
+ * children's layout effects), as it does in a chat drawn with its messages from its first draw: the
+ * map then never measured, and its rail showed one line and "+3" for four rows that fit.
  */
-function useVisibleHeight(ref: RefObject<HTMLElement | null>): number {
+export function useVisibleHeight(inside: RefObject<HTMLElement | null>): number {
   const [height, setHeight] = useState(0);
   useLayoutEffect(() => {
-    const el = ref.current;
+    const el = inside.current?.closest<HTMLElement>('.session-history');
     if (!el) return undefined;
     const measure = () => {
       const cs = getComputedStyle(el);
@@ -116,7 +119,7 @@ function useVisibleHeight(ref: RefObject<HTMLElement | null>): number {
     const ro = new ResizeObserver(measure);
     ro.observe(el);
     return () => ro.disconnect();
-  }, [ref]);
+  }, [inside]);
   return height;
 }
 
@@ -478,7 +481,8 @@ function MapList(p: ListProps) {
 
 export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
   const { shape, rows } = p;
-  const maxHeight = useVisibleHeight(p.scrollerRef);
+  const navRef = useRef<HTMLElement>(null);
+  const maxHeight = useVisibleHeight(navRef);
   const overlay = mapOverlayWidth(p.boxWidth);
   const sliverRoom = useSliverRoomStyle();
   const style = {
@@ -503,7 +507,6 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
   // answered, the list closes the usual way unless the pointer comes back.
   const arch = useMapArchive(p.archive, confirming, hide);
   const archiveRow = p.archive ? arch.request : undefined;
-  const navRef = useRef<HTMLElement>(null);
   const railRef = useRef<HTMLButtonElement>(null);
   const focusInside = () => !!navRef.current?.contains(document.activeElement);
 

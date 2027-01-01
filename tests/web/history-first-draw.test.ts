@@ -15,6 +15,9 @@
  *  - the commit that mounts the chat drew every row it shows, once each;
  *  - no row draws in any commit after it: not for the hook's load, not for the server's answer that
  *    says the same, not for what the panel measures or reads once it is mounted.
+ *
+ * The chat's box and what stands in it then mount in ONE commit, so a part inside the box cannot
+ * read the box's ref in its layout effect: the last test holds the question map to that.
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
@@ -88,3 +91,23 @@ it.each([NODE, LONG])('a chat the page holds is mounted with its rows, and no ro
   expect(again.toMount, 'rows drawn by the commit that mounts the chat: each one it shows, once').toBe(again.shown)
   expect(again.after, 'rows drawn in the commits after it').toBe(0)
 }, 120_000)
+
+it('the question map measures the chat box when both mount in one commit', async () => {
+  const { act, createElement, useRef } = await import('../../web/node_modules/react/index.js')
+  const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+  const { useVisibleHeight } = await import('../../web/src/components/sessions/ThreadMap')
+  let height = -1
+  function Map() {
+    const own = useRef(null)
+    height = useVisibleHeight(own)
+    return createElement('nav', { ref: own })
+  }
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const root = createRoot(host)
+  await act(async () => { root.render(createElement('div', { className: 'session-history' }, createElement(Map))) })
+  await act(async () => { root.unmount() })
+  host.remove()
+  // The DOM here lays nothing out, so the height is the floor of the measure; 0 is never measured.
+  expect(height, 'the height the map fits its rows in').toBeGreaterThan(0)
+})

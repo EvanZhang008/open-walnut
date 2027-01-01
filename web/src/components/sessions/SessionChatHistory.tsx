@@ -7813,7 +7813,6 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
           <ThreadMap
             shape={threadMap.shape}
             roomy={threadMap.roomy}
-            scrollerRef={containerRef}
             boxWidth={threadMap.boxWidth}
             panelWidth={threadMap.shape === 'panel' ? threadMap.panelWidth : 0}
             rows={threadMap.rows}
