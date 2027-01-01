@@ -2947,8 +2947,13 @@ session instead.
   sessions: [{ session_id, engine, model, host, cwd, started_at, last_active_at,
   message_count, process_status, active, superseded_by?, switched_from?: {
   session_id, engine, model, at, carried_turns, trimmed_turns, compacted,
-  transcript_path }, resumed?: { session_id, engine, at, carried_turns } }],
-  legacySessionIds, engineSwitch? }`, oldest first.
+  transcript_path, carried, from_turns }, resumed?: { session_id, engine, at, carried_turns,
+  from_turns }, resumes?: [...], no_turns? }], legacySessionIds, engineSwitch? }`, oldest first.
+  Additive, 2027-01: `carried` is what went along (`"whole"`, `"summary"`, `"part"`, null when the
+  record does not say); `from_turns` the turns the session it took over from had in that stretch
+  (null when not known); `resumes` every resume in `resumed`'s shape, oldest first, so a client can
+  put each stretch where it ran; `no_turns` a session started with no message in which no turn ran.
+  `message_count` counts starts of the session's process, not messages.
 - `POST /api/v1/tasks/:id/switch-engine { engine, text?, model?, effort?,
   permission_mode?, when?, detach?, wait_ms? }`: `text` is the message the new session starts
   with, on the same host as the old one (a switch never moves the work); without it the new
