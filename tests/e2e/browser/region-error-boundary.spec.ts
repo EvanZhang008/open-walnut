@@ -3,7 +3,7 @@
 // 2026-11-18: one looping control in the composer replaced the whole session panel,
 // with no way back but closing it. Every part named in ERROR_REGIONS
 // (web/src/components/common/RegionErrorBoundary.tsx) is crashed here on purpose
-// (its test hook), and each time: the error and its Retry show in that part only,
+// (its test hook), and each time: the error and its way back show in that part only,
 // the conversation and the other column keep working, and Retry brings the part
 // back. A region added there with no scenario here fails the first test.
 import fs from 'node:fs';
@@ -12,6 +12,7 @@ import { test, expect, type Locator, type Page } from '@playwright/test';
 import {
   CTRL_SESSION, CTRL_FILLER, mockControlsSession, openControlsSession, directControl, addButton, addRow,
 } from './composer-controls-overflow-helpers';
+import { nameOn, openBrokenCards, seedBrokenCards, thing } from './one-card-broken-helpers';
 
 /** btw where it is: its own button on the row, or the "+" menu's row when the row folded it. */
 async function openBtw(panel: Locator): Promise<void> {
@@ -129,6 +130,30 @@ const SCENARIOS: Record<string, (page: Page) => Promise<void>> = {
     await openBtw(panel);
     await expect(popover.locator('.side-question-popover-title')).toHaveText('Side chats');
     await expect(popover.locator('.side-question-composer textarea')).toBeVisible();
+  },
+  // Its own guard holds it: the next card comes in its place, and a line over the foot keeps the way back.
+  'one-card': async (page) => {
+    test.setTimeout(240_000);
+    const cards = await seedBrokenCards(page.request, [1440]);
+    try {
+      await openBrokenCards(page, cards, 1440);
+      const bad = await nameOn(page);
+      await crash(page, 'one-card', bad);
+      await expect(thing(page)).not.toHaveAttribute('data-thing', bad);
+      const error = page.getByTestId('one-card-skipped').filter({ visible: true });
+      await expect(error).toContainText('This card could not be drawn.');
+      await expect(error.getByRole('listitem')).toHaveCount(1);
+      // The card that came, the steps between cards and the conversation beside them still work.
+      const next = await nameOn(page);
+      await page.getByTestId('one-card-next').filter({ visible: true }).click();
+      await expect(thing(page)).not.toHaveAttribute('data-thing', next);
+      await expect(page.locator('[data-error-region]')).toHaveCount(0);
+      await error.getByRole('button', { name: 'Try again' }).click();
+      await expect(thing(page)).toHaveAttribute('data-thing', bad);
+      await expect(error).toHaveCount(0);
+    } finally {
+      await cards.clear(page.request);
+    }
   },
 };
 
