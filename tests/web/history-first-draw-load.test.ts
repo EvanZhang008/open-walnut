@@ -50,9 +50,11 @@ const copy = () => ({
 type Said = Record<string, unknown>
 /** What each commit of the chat said, functions left out, and how far the filling of a gap is: the load starts one. */
 let commits: Said[] = []
+/** The gaps each commit drew, the very list. */
+let gapsDrawn: unknown[] = []
 function Chat() {
   const said = useSessionHistory(SID, 0, true) as unknown as Said
-  useLayoutEffect(() => { commits.push(JSON.parse(JSON.stringify({ ...said, gapStatus: undefined })) as Said) })
+  useLayoutEffect(() => { gapsDrawn.push(said.gaps); commits.push(JSON.parse(JSON.stringify({ ...said, gapStatus: undefined })) as Said) })
   return null
 }
 /** A chat of the same commit that is new to the page, its effect run before the other's. */
@@ -72,6 +74,7 @@ afterAll(() => { vi.unstubAllGlobals() })
 beforeEach(() => {
   __resetForTesting()
   commits = []
+  gapsDrawn = []
   server.answer = copy().messages as unknown[]
   server.waiting = []
   root = createRoot(document.createElement('div'))
@@ -89,6 +92,8 @@ it.each([true, false])('the first draw says what the load says of the copy it ad
   expect(first, 'the check of the copy is still to come').toMatchObject({ phase2Pending: true, firstCheckPending: true, olderHidden: 56, forkBoundaryIndex: 2, earlierInSource: true })
   expect((first.gaps as unknown[]).length, 'the stretch missing inside the rows').toBe(gap ? 1 : 0)
   for (const said of commits) expect(said, 'the load adopted the copy, and the server has not answered').toEqual(first)
+  // The load neither empties the gaps nor makes them anew: their draw would hide in the one below.
+  expect(new Set(gapsDrawn).size, 'lists of gaps drawn').toBe(1)
   // A stretch missing is filled from here on, which the divider says: the one draw more.
   expect(commits.length, 'draws of the chat until the server answers').toBe(gap ? 2 : 1)
 
