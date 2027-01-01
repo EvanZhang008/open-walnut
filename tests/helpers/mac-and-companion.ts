@@ -23,6 +23,8 @@ import { isolateFromRealSsh } from './isolate-ssh.js'
 export const COMPANION_DOOR = '/bridge', MACHINE_DOOR = '/daemon-tunnel'
 
 export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+/** A start carries the session's whole prompt, packed: nothing else the Mac sends that machine at rest comes near. */
+const START_BYTES = 5_000
 const count = (text: string, part: string): number => text.split(part).length - 1
 
 export async function macAndCompanion() {
@@ -34,6 +36,8 @@ export async function macAndCompanion() {
     shut: '',
     /** The link of this machine's own process manager to the restarted companion comes later: until it does, the companion does not lead that machine again. */
     ownLate: false,
+    /** The next start the Mac sends that machine is lost on its way, and the Mac's links with it (a start is by far the largest thing sent there). */
+    macStartLost: false,
     /** From a start the companion sends that process manager on, what it says (or what that one answers) gets lost on the way; the link looks open. */
     ownMute: '' as '' | 'from a start on' | 'muted' | 'its answers from a start on' | 'unheard',
   }
@@ -78,7 +82,7 @@ export async function macAndCompanion() {
       if (ofMac) { sockets.add(client); sockets.add(up) }
       up.write(opening)
       // A connection kept open brings its next call through the same door check.
-      client.on('data', (more) => { if (ofMac && links.shut && more.includes(links.shut)) { client.destroy(); up.destroy() } else if (ofMac || links.ownMute !== 'unheard' || !opening.includes(`GET ${COMPANION_DOOR}`)) up.write(more) })
+      client.on('data', (more) => { if (ofMac && links.macStartLost && opening.includes(MACHINE_DOOR) && more.length > START_BYTES) { links.macStartLost = false; macLeaves() } else if (ofMac && links.shut && more.includes(links.shut)) { client.destroy(); up.destroy() } else if (ofMac || links.ownMute !== 'unheard' || !opening.includes(`GET ${COMPANION_DOOR}`)) up.write(more) })
       client.resume()
       up.on('data', (b: Buffer) => {
         if (!ofMac && links.ownMute === 'from a start on' && b.includes('"leader.start"')) links.ownMute = 'muted'

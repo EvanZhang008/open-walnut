@@ -1086,7 +1086,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
           const request = await getSessionRequest(requestId);
           if (request) await notifyRequesterFallback(request, 'error');
         }
-        if (uncertain) return result;
+        // Taken on: its machine is asked, and given the start again if it never had it.
+        if (uncertain) return sid && await recoveryHolds(sid) ? { ...result, starting: true } : result;
         // A setting refused it (engines.codex, say): a retry fails the same way until the setting is changed.
         if (classifyDeliveryFailure(err).code === 'engine_config') {
           // The setting's own error rides as the cause: an engine switch says it in its own words (engine-switch-setting.ts).

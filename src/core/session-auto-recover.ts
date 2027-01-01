@@ -302,7 +302,7 @@ export class SessionAutoRecover {
    * the caller then leaves the task's phase alone, and this module hands it
    * back itself if the verdict is not to resume.
    */
-  noteLoss(record: SessionRecord, cause: RestartLossCause, before?: SessionRecord, opts: { requireInfra?: boolean; fallbackInFlight?: boolean; readTo?: number } = {}): boolean {
+  noteLoss(record: SessionRecord, cause: RestartLossCause, before?: SessionRecord, opts: { requireInfra?: boolean; fallbackInFlight?: boolean; readTo?: number; startSent?: boolean } = {}): boolean {
     // Its pod's recovery has this very loss and brings it back: held, and started once.
     if (record.restartLoss?.state === 'queued' && podCarriesOn(record.restartLoss, this.deps.now())) return true
     const verdict = this.wouldAttempt(record, opts)
@@ -315,6 +315,7 @@ export class SessionAutoRecover {
     this.startClassify(record, cause, {
       status: b.process_status, lastActiveAt: b.lastActiveAt, permission: !!b.pendingPermission,
       ...(opts.readTo !== undefined && opts.readTo > 0 ? { readTo: opts.readTo, ...(record.streamEpoch ? { readEpoch: record.streamEpoch } : {}) } : {}),
+      ...(opts.startSent ? { startSent: true as const } : {}),
     }, !!opts.fallbackInFlight)
     return true
   }
@@ -331,9 +332,10 @@ export class SessionAutoRecover {
    * read as errors asking for a Retry. Called before the death is reported, so no
    * hand-back or asker notice beats it. A death of a start recovery itself made is
    * that attempt's failure (settle requeues it): true, nothing new is taken on.
-   * Returns whether recovery owns it.
+   * Returns whether recovery owns it. `sent`: the start went out and its answer was lost; its machine is asked
+   * before anything is started again (askedFirst).
    */
-  noteStartDied(record: SessionRecord): boolean {
+  noteStartDied(record: SessionRecord, sent = false): boolean {
     const sid = record.claudeSessionId
     // Recovery already owns this session's death (an earlier report, a start of its own that died): theirs.
     if (this.tracked(sid)) return true
@@ -341,9 +343,10 @@ export class SessionAutoRecover {
     // Its line waits for a Retry instead, with the start's own error.
     if (this.attemptsSpent(record) >= this.cfg.maxAttempts) return false
     const taken = this.noteLoss(record, 'start_died', { ...record, process_status: 'running' }, {
-      requireInfra: false, fallbackInFlight: true,
+      requireInfra: false, fallbackInFlight: true, startSent: sent,
     })
-    if (taken) log.session.info('start recovery: the process ended before it read its first line; Walnut starts it again', {
+    if (taken) log.session.info(sent ? 'start recovery: the link was lost before the start was answered; its machine is asked, and given it again if it has none'
+      : 'start recovery: the process ended before it read its first line; Walnut starts it again', {
       sessionId: sid, taskId: record.taskId ?? null, host: record.host ?? null,
     })
     return taken
@@ -388,9 +391,9 @@ export class SessionAutoRecover {
   }
 
   /** The runner's entry: reads the record without waiting (it reports from its exit path). */
-  takeStartDeath(sid: string): boolean {
+  takeStartDeath(sid: string, sent = false): boolean {
     const rec = this.deps.getSessionSync(sid)
-    return !!rec && this.noteStartDied(rec)
+    return !!rec && this.noteStartDied(rec, sent)
   }
 
   /**
@@ -826,7 +829,7 @@ export class SessionAutoRecover {
         if (loss.cause === 'start_died' || loss.releasedIds?.length) await this.giveUp(rec, 'the session did not start again in time')
         continue
       }
-      if (isLive(rec)) {
+      if (isLive(rec) && !loss.before?.startSent) {
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'resumed', reason: 'came back' })
         // Its session runs again: a line still held for its start goes out to it, as fire would.
         await this.settleHeld(sid, 'deliver')
@@ -957,6 +960,34 @@ export class SessionAutoRecover {
     return { ...loss, ...over }
   }
 
+  /**
+   * A start that went out and was never answered: its machine's own record says whether its words are in the session
+   * (deps.startThere). In it: nothing goes out again, and its row leaves the queue. Not in it, or no such session
+   * there: true, the start is given once more, under the same id. No word yet: asked again, for as long as a start
+   * that never went out waits for its host; past that the words wait for a Retry.
+   */
+  private async askedFirst(item: QueueItem, rec: SessionRecord, loss: SessionRestartLoss): Promise<boolean> {
+    const sid = item.sid
+    const said = await (this.deps.startThere?.(rec) ?? Promise.resolve(null)).catch(() => null)
+    if (said?.words === 'there') {
+      await this.deps.heldWereRead?.(sid)
+      await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'skipped', reason: 'its machine had the start and its words', told: true })
+      log.session.info('start recovery: the machine had the start; its words are in the session', { sessionId: sid, host: item.hostKey, open: said.open })
+      // Decided: its own bookkeeping must not hold off the hand-back (holdsHandBack).
+      this.untrack(sid)
+      if (!said.open) await this.handBackIfOpen(rec)
+      return false
+    }
+    if (said?.words === 'none') {
+      await this.deps.patchLoss(sid, (cur) => cur && { ...cur, before: { ...cur.before, startSent: undefined } })
+      log.session.info('start recovery: the machine never had the words of the start; it is given once more', { sessionId: sid, host: item.hostKey })
+      return true
+    }
+    if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) await this.giveUp(rec, `its host ${rec.host ?? ''} did not say whether the session started`.replace('  ', ' '))
+    else this.requeue(item, RECHECK_MS)
+    return false
+  }
+
   private async fire(item: QueueItem): Promise<void> {
     const sid = item.sid
     try {
@@ -974,7 +1005,9 @@ export class SessionAutoRecover {
         await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })
         return
       }
-      if (isLive(rec)) {
+      if (loss.cause === 'start_died' && loss.before?.startSent) {
+        if (!await this.askedFirst(item, rec, loss)) return
+      } else if (isLive(rec)) {
         // A human, a peer or a trigger got there first; the note rode on it
         // (marking it told). A record that reads live with no message behind it
         // may be a dead process's own last word: a runner the server had attached
@@ -1043,7 +1076,8 @@ export class SessionAutoRecover {
           return
         }
         log.session.info('restart recovery: host not connected, will retry', { sessionId: sid, host: item.hostKey })
-        this.requeue(item, 60_000)
+        // A start is somebody waiting for their first answer: looked at again sooner.
+        this.requeue(item, loss.cause === 'start_died' ? RECHECK_MS : 60_000)
         return
       }
       const attempts = this.attemptsSpent(rec) + 1
@@ -1217,7 +1251,7 @@ export function startSessionAutoRecover(
   instance = sar
   // The runner reports a process that ended before it read its first line (sessions/start-recovery.ts).
   setStartDeathHandler({
-    take: (sid) => sar.takeStartDeath(sid),
+    take: (sid, sent) => sar.takeStartDeath(sid, sent),
     withdraw: (sid) => sar.withdrawStartDied(sid),
     owns: (sid) => sar.ownsStartDeath(sid),
     takeCut: (sid, readTo) => sar.takeCutTurn(sid, readTo),

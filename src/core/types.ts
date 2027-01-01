@@ -3536,6 +3536,8 @@ export interface SessionRestartLoss {
     readTo?: number;
     /** The stream file `readTo` counts in. */
     readEpoch?: string;
+    /** start_died: the start went out and its answer was lost, so its machine is asked whether it has it before it goes out again. */
+    startSent?: true;
   };
   /** ISO time the resume message went out (state 'sent'). */
   sentAt?: string;

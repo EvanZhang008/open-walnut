@@ -1065,6 +1065,7 @@ export function lineTornDownReason(reason: string | undefined): string {
 /** The same for a start's message Claude Code had not read yet. */
 const lineUnreadTornDownReason = (reason: string | undefined): string =>
   `Not delivered: Walnut ended this session (${reason || 'teardown'}) before Claude Code read this message. Retry sends it again.`
+const LINE_UNREACHED_REASON = 'Not delivered: the session\'s host could not be reached, so nothing was started there. Retry it once the host is back.'
 const LIVENESS_INTERVAL_MS = 3000
 /**
  * How long a resume's spawn waits for the restored cost state before it starts
@@ -4687,7 +4688,7 @@ export class ClaudeCodeSession {
       // never a confirmed-delivery clock. A cached no-link failure cannot have
       // sent a command even when its words resemble an unknown outcome.
       const linkFailure = linkFailureKind(err)
-      const neverSent = linkFailure === 'no-link' || (linkFailure === null && !isDaemonCommandOutcomeUnknown(err))
+      const neverSent = !startSent || linkFailure === 'no-link' || (linkFailure === null && !isDaemonCommandOutcomeUnknown(err))
       if (this._transport === transport && !spawnResolved && this._lastClaudeOutputTs < this._spawnTs) {
         this.clearStallDiagTimer()
         this._lastMessageDeliveryTs = 0
@@ -4696,8 +4697,8 @@ export class ClaudeCodeSession {
       // A fresh start that never reached its host (unreachable, an expired login):
       // restart recovery sends its line again once the host answers, so no error
       // for the user. Taken on before the start is reported failed, so its caller
-      // and its asker already see the recovery. An unknown outcome is the daemon
-      // reconnect's to settle (the start may still run), a queue delivery's batch is
+      // and its asker already see the recovery. One that went out and was never answered
+      // is taken on as such: its machine is asked first. A queue delivery's batch is
       // its own (settleResumeFailure).
       // Claude Code cannot run on the host yet (not installed): nothing was spawned, and
       // nothing restart recovery could fix. The user's install step is the way on.
@@ -4706,7 +4707,7 @@ export class ClaudeCodeSession {
       // answer before anything was spawned, never a fault and nothing a recovery could send again.
       const copyRefused = err instanceof CopyRefusedError
       const quietRefusal = folderGone || runtimeMissing || copyRefused
-      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !quietRefusal)
+      const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !quietRefusal, startSent)
       // A fresh start that never reached its host ran no CLI, so no conversation exists under its
       // id: the mark makes its next delivery start it under the same id, wherever that delivery
       // runs (here, or on the host a resume is handed to, which reads this row and may not be able
@@ -4723,7 +4724,8 @@ export class ClaudeCodeSession {
       // Never written for a start that did not reach its host: the record needs what the
       // next start of this session reads from it (model, prompt, profile).
       if (startRecovering && this.claudeSessionId) {
-        void keepStoreWork(this.persistSessionRecord(this.claudeSessionId, resolvedCwd).then(markNotSent)).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
+        const sid = this.claudeSessionId
+        void keepStoreWork(this.persistSessionRecord(sid, resolvedCwd).then(markNotSent).then(() => this.nameOnTask(sid))).catch((recErr) => log.session.warn('start recovery: persisting the launch settings failed', {
           sessionId: this.claudeSessionId, error: recErr instanceof Error ? recErr.message : String(recErr),
         }))
       } else if (notSentSid) {
@@ -4736,6 +4738,11 @@ export class ClaudeCodeSession {
       // Stopped before it was spawned: the person's own doing, and its message waits in the chat.
       const stoppedFirst = isSessionStopSuperseded(err) || (!!this._startLine && this._stopByPerson && neverSent && !quietRefusal)
       if (stoppedFirst) void this.keepUnreadStartLine('stopped')
+      // Its host was out of reach and recovery does not take it (it is off, or its tries are spent): the words wait for a Retry.
+      else if (!startRecovering && !onSpawnSettled && neverSent && linkFailure) {
+        void this.keepUnreadStartLine('unreached')
+        if (this.claudeSessionId) void keepStoreWork(this.nameOnTask(this.claudeSessionId))
+      }
       const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused || stoppedFirst
       log.session[quiet ? 'warn' : 'error']('transport start failed', {
         taskId: this.taskId, host: host ?? 'local', cwd, isRemote: !!sshTarget,
@@ -7054,17 +7061,22 @@ export class ClaudeCodeSession {
 
   /**
    * A fresh start whose `start` command failed: offered to restart recovery when the
-   * host was out of reach (an infra failure) or this server's own stop cut it short
-   * (2026-12-30: the stop's words read as no infra failure, so four starts were lost). An unknown outcome is not offered and
-   * keeps the offer open: the daemon reconnect may adopt the start, and a death of
-   * that process before it reads its line is offered then.
+   * host was out of reach (the link's own tag, never only the error's words: 2027-01-01, a
+   * tunnel's error named none of the words looked for, and the first words of a start answered
+   * as the link went were nowhere) or this server's own stop cut it short
+   * (2026-12-30: the stop's words read as no infra failure, so four starts were lost).
+   * One that went out with no answer (the link's tag says so) is offered as sent: its machine is asked first.
+   * An unknown outcome that is no link's keeps the offer open: the daemon reconnect may adopt the start, and
+   * a death of that process before it reads its line is offered then.
    */
-  private offerFailedStart(err: unknown, eligible: boolean): boolean {
-    if (isDaemonCommandOutcomeUnknown(err)) return false
+  private offerFailedStart(err: unknown, eligible: boolean, startSent = true): boolean {
+    const link = linkFailureKind(err)
+    const sent = startSent && link !== 'no-link' && isDaemonCommandOutcomeUnknown(err)
+    if (sent && link === null) return false
     const recovering = eligible && !this.resultEmitted
-      && (interruptedByShutdown(err)
+      && (link !== null || interruptedByShutdown(err)
         || classifySessionError({ errorMessage: err instanceof Error ? err.message : String(err) }) === 'infra')
-      && this.offerUnreadFirstLine()
+      && this.offerUnreadFirstLine(sent)
     this._startDeathAsked = true
     return recovering
   }
@@ -7107,7 +7119,7 @@ export class ClaudeCodeSession {
    * (2026-11-05). The line stays in the queue, held for that start (holdUnreadFirstLine).
    * True when recovery took it on.
    */
-  private offerUnreadFirstLine(): boolean {
+  private offerUnreadFirstLine(sent = false): boolean {
     const sid = this.claudeSessionId
     if (!sid) return false
     if (this._startDeathOffered) return true
@@ -7118,10 +7130,10 @@ export class ClaudeCodeSession {
     if (rows && this.resumeLineStarted(rows)) return false
     if (!rows?.length && !this._spawnFirstLine) return false
     this._startDeathAsked = true
-    if (!offerStartDeath(sid)) return false
+    if (!offerStartDeath(sid, sent)) return false
     this._startDeathOffered = true
     const offer = ++this._offerSeq
-    log.session.info('start recovery took the death of a process that never read its first line', {
+    log.session.info(sent ? 'start recovery took a start whose answer was lost with the link' : 'start recovery took the death of a process that never read its first line', {
       sessionId: sid, taskId: this.taskId, host: this._host, rows: rows?.length ?? 0, carried: !!this._spawnFirstLine,
     })
     // A line the start carried has no row yet: it gets one now, held (a respawn, a
@@ -7152,20 +7164,20 @@ export class ClaudeCodeSession {
    * Retry (core/sessions/stopped-start-line.ts). `how`: a stop settled, the CLI dropped the line, or
    * its process ended. Once per start; one restart recovery took on is a queue row already.
    */
-  async keepUnreadStartLine(how: 'stopped' | 'cancelled' | 'ended'): Promise<void> {
+  async keepUnreadStartLine(how: 'stopped' | 'cancelled' | 'ended' | 'unreached'): Promise<void> {
     const line = this._startLine
     const sid = this.claudeSessionId
     if (!line || !sid || this._initSeenThisProcess || this._startDeathOffered) return
     const byPerson = how === 'stopped' || this._stopByPerson || (this._expectedTeardown && ASKED_TEARDOWNS.has(this._teardownReason ?? ''))
     if (how === 'ended' && !byPerson && !this._expectedTeardown) return
-    const reason = byPerson ? STOP_PARKED_REASON : how === 'cancelled' ? CANCELLED_UNRUN_REASON : lineUnreadTornDownReason(this._teardownReason)
+    const reason = byPerson ? STOP_PARKED_REASON : how === 'cancelled' ? CANCELLED_UNRUN_REASON : how === 'unreached' ? LINE_UNREACHED_REASON : lineUnreadTornDownReason(this._teardownReason)
     this._startLine = null
     this._spawnFirstLine = null
     const cwd = this._cwd
     const readHost = spawnReadHost(this._host)
     await keepStoreWork((async () => {
       const { keepStoppedStartLine } = await import('../core/sessions/stopped-start-line.js')
-      const kept = await keepStoppedStartLine(sid, line, reason, cwd
+      const kept = await keepStoppedStartLine(sid, line, reason, cwd && how !== 'unreached'
         ? async () => {
           const found = await new DaemonFileReader(readHost).probeSessionPath(sid, cwd, 10_000)
           return found === undefined ? undefined : found !== null
@@ -14596,6 +14608,11 @@ export class ClaudeCodeSession {
     }
     // The status write queued before the record existed found nothing to write: say it now.
     this.emitStatusChanged('NEED_ACTION', reason.slice(0, 500), { status_reason: 'message_not_delivered', status_changed_by: 'session-runner' })
+    await this.nameOnTask(sid)
+  }
+
+  /** The task names this session, as a start that ran links it at sessionReady: one that failed and keeps its words is found by its task too. */
+  private async nameOnTask(sid: string): Promise<void> {
     const taskId = this.taskId
     if (!taskId) return
     try {
@@ -14604,7 +14621,7 @@ export class ClaudeCodeSession {
       const { task } = await linkSession(taskId, sid)
       bus.emit(EventNames.TASK_UPDATED, { task }, ['web-ui'], { source: 'session-link' })
     } catch (err) {
-      log.session.warn('start refused: linking the session to its task failed', { taskId, sessionId: sid, error: err instanceof Error ? err.message : String(err) })
+      log.session.warn('failed start: linking the session to its task failed', { taskId, sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     }
   }
 

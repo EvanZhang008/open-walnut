@@ -36,6 +36,7 @@ import { log } from '../../src/logging/index.js';
 import { setStartDeathHandler } from '../../src/core/sessions/start-recovery.js';
 import { markServerStopping, resetServerStopping } from '../../src/core/server-stopping.js';
 import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js';
+import { LINK_FAILURE_KINDS, markLinkFailure } from '../../src/providers/link-failure.js';
 import type { BusEvent } from '../../src/core/event-bus.js';
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js';
 import { enqueueMessage, getQueue, markProcessing, resetCache as resetQueueCache, START_RECOVERY_HELD_REASON } from '../../src/core/session-message-queue.js';
@@ -4739,14 +4740,16 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
 
   describe('start recovery: a process that ended before it read its first line (2026-11-05)', () => {
     let offers: string[];
+    /** Of those, the ones offered as sent: their machine is asked before they go out again. */
+    let asSent: string[];
     let withdrawn: string[];
     let take: boolean;
     let owns: boolean;
     beforeEach(() => {
-      offers = []; withdrawn = []; take = true;
+      offers = []; asSent = []; withdrawn = []; take = true;
       owns = true;
       setStartDeathHandler({
-        take: (sid) => { offers.push(sid); return take; },
+        take: (sid, sent) => { offers.push(sid); if (sent) asSent.push(sid); return take; },
         withdraw: (sid) => { withdrawn.push(sid); },
         owns: () => take && owns,
       });
@@ -4882,6 +4885,20 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       expect((refused as any).offerFailedStart(new Error('Error: invalid --model'), true)).toBe(false);
       expect(refused.hasUnreadFirstLine()).toBe(false);
+    });
+
+    // 2027-01-01: a tunnel's error named none of the words a failure was judged by, and the first words of a
+    // start answered as the link went were in no queue and no session. The link's own tag decides, for every kind.
+    it.each(LINK_FAILURE_KINDS)('a start that failed on its link (%s) is owed, whatever the words of its error: as sent when it went out', (kind) => {
+      const failed = (sent: boolean) => markLinkFailure(new Error(kind === 'no-link' || !sent ? 'the tunnel said a word nobody listed' : 'daemon command lost: start: no answer'), kind);
+      for (const sent of [false, true]) {
+        const session = booting(`start-${kind}-${sent}`);
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        expect((session as any).offerFailedStart(failed(sent), true, sent)).toBe(true);
+      }
+      expect(offers).toEqual([`start-${kind}-false`, `start-${kind}-true`]);
+      // One that never left is given again at once; one that may be there is asked for first.
+      expect(asSent).toEqual(kind === 'no-link' ? [] : [`start-${kind}-true`]);
     });
 
     it('rows held for a recovery that no longer owns the death are parked for a Retry, never left held', async () => {

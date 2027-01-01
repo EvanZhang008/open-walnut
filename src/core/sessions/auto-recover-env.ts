@@ -16,6 +16,18 @@ import { cliHostOf, execHostOf } from './session-row-owner.js'
 /** Message source tag: also how we recognise our own sends. */
 export const AUTO_RECOVER_SOURCE = 'auto-recover'
 
+export type StartThere = { words: 'there'; open: boolean } | { words: 'coming' } | { words: 'none' }
+
+/** What a machine's `getState` of a fresh start's session says of its first line: a turn there can only be that line's. */
+export function startThereOf(resp: { ok?: boolean; exists?: boolean; alive?: boolean; snapshot?: SessionSnapshot } | null | undefined): StartThere | null {
+  if (!resp?.ok) return null
+  if (resp.exists === false) return { words: 'none' }
+  const snap = resp.snapshot
+  if (!snap) return null
+  if (snap.turnActive || snap.lastResult) return { words: 'there', open: snap.turnActive && snap.cliState !== 'dead' }
+  return snap.cliState === 'dead' ? { words: 'none' } : { words: 'coming' }
+}
+
 export interface AutoRecoverConfig {
   enabled: boolean
   /** Wait after the loss is observed before the first resume. */
@@ -91,6 +103,14 @@ export interface AutoRecoverDeps {
   recoveryOwner: (record: SessionRecord) => Promise<'server' | 'daemon' | 'unknown'>
   /** The host daemon's fold of the session's stream file; null when it cannot answer. */
   fetchSnapshot: (record: SessionRecord) => Promise<SessionSnapshot | null>
+  /**
+   * Of a start whose answer was lost: what its machine's own record says of its words. `there`: they are in the
+   * session (`open`: the turn on them still runs). `coming`: its process is up and has not read them yet. `none`:
+   * that machine has no such session, or one whose process ended before it read them. null: it did not say. Optional in tests.
+   */
+  startThere?: (record: SessionRecord) => Promise<StartThere | null>
+  /** Its rows held for a start, once its machine has the words: they left the queue as read. Optional in tests. */
+  heldWereRead?: (sessionId: string) => Promise<string[]>
   /** The error the dead session's last turn was cut off by; null when that turn is over for good (unheard-failed-turn.ts). */
   cutTurnError: (record: SessionRecord, snap: SessionSnapshot) => Promise<string | null>
   /** Does an ACP session's worker live on its host? null: another engine's session, or no answer. Optional in tests. */
@@ -273,6 +293,19 @@ export function defaultDeps(): AutoRecoverDeps {
       } catch {
         return null
       }
+    },
+    startThere: async (record) => {
+      try {
+        const { getPooledSnapshotConnection } = await import('../../providers/daemon-connection.js')
+        const conn = getPooledSnapshotConnection(execHostOf(record))
+        return conn ? startThereOf(await conn.send('getState', { sid: record.claudeSessionId }, 15_000) as Parameters<typeof startThereOf>[0]) : null
+      } catch {
+        return null
+      }
+    },
+    heldWereRead: async (sessionId) => {
+      const { startRecoveryHeld, removeStartRecoveryRows } = await import('../session-message-queue.js')
+      return removeStartRecoveryRows(sessionId, (await startRecoveryHeld(sessionId)).map((r) => r.id))
     },
     cutTurnError: async (record, snap) => (await import('./unheard-failed-turn.js')).cutTurnError(record, snap),
     acpWorkerAlive: async (record) => {

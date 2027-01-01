@@ -16,8 +16,8 @@
  */
 
 export interface StartDeathHandler {
-  /** Whether restart recovery takes the death on (it then starts the session again by itself). */
-  take(sessionId: string): boolean
+  /** Whether restart recovery takes the death on (it then starts the session again by itself). `sent`: see offerStartDeath. */
+  take(sessionId: string, sent: boolean): boolean
   /** The process did read its line after all (its init landed after its exit): no new start. */
   withdraw(sessionId: string): void
   /** Recovery still owns this death (it will release or park the held rows itself). */
@@ -34,10 +34,14 @@ export function setStartDeathHandler(next: StartDeathHandler | null): void {
   handler = next
 }
 
-/** Whether restart recovery took the death on. Never throws: false keeps the old error path. */
-export function offerStartDeath(sessionId: string): boolean {
+/**
+ * Whether restart recovery took the death on. Never throws: false keeps the old error path.
+ * `sent`: the start went to its machine and the link was lost before the answer, so nobody here knows
+ * whether it runs. It is owed all the same: that machine is asked first, and given it again only if it has none.
+ */
+export function offerStartDeath(sessionId: string, sent = false): boolean {
   try {
-    return handler?.take(sessionId) ?? false
+    return handler?.take(sessionId, sent) ?? false
   } catch {
     return false
   }

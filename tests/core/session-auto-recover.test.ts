@@ -25,6 +25,7 @@ import {
   type AutoRecoverConfig,
   type AutoRecoverDeps,
 } from '../../src/core/session-auto-recover.js'
+import { startThereOf, type StartThere } from '../../src/core/sessions/auto-recover-env.js'
 import { podLoss, RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
 import { cutTurnError } from '../../src/core/sessions/unheard-failed-turn.js'
 import { eventRowId, isEventRowOf } from '../../src/core/sessions/event-rows.js'
@@ -1113,6 +1114,77 @@ describe('start recovery (2026-11-05: starts killed while booting, starts that n
     await w.advance(10_000)
     expect(w.loss('s1')?.state).toBe('resumed')
     expect(w.handBacks).toEqual([])
+  })
+
+  describe('a start that went out and was never answered: its machine is asked before it goes out again', () => {
+    /** What that machine says, and the recovery of a start taken on as sent. */
+    function asked(w: World, said: { now: StartThere | null }) {
+      const read: string[] = []
+      const sar = new SessionAutoRecover(CFG, { ...w.deps(), startThere: async () => said.now, heldWereRead: async (sid) => { read.push(sid); const ids = w.held.get(sid) ?? []; w.held.delete(sid); return ids } })
+      w.guard = sar
+      startDied(w, 's1')
+      expect(sar.takeStartDeath('s1', true)).toBe(true)
+      return { sar, read }
+    }
+
+    it('it has the words: nothing goes out again, the row leaves the queue, and a turn that is over hands the task back', async () => {
+      for (const open of [true, false]) {
+        const w = new World()
+        const { read } = asked(w, { now: { words: 'there', open } })
+        await w.advance(CFG.delayMs + 5_000)
+        expect([w.released, w.sends, read, w.parkedHeld]).toEqual([[], [], ['s1'], []])
+        expect(w.loss('s1')).toMatchObject({ state: 'skipped', reason: 'its machine had the start and its words' })
+        expect(w.handBacks.length).toBe(open ? 0 : 1)
+      }
+    })
+
+    it('a record the reconnect wrote live says nothing of the words: still asked, never sent beside them', async () => {
+      const w = new World(), said = { now: { words: 'coming' } as StartThere | null }
+      const { read } = asked(w, said)
+      await w.advance(1_000)
+      w.records.set('s1', { ...w.records.get('s1')!, process_status: 'running', pid: 4242 })
+      await w.advance(CFG.delayMs + 60_000)
+      expect([w.released, read]).toEqual([[], []])
+      said.now = { words: 'there', open: true }
+      await w.advance(30_000)
+      expect([w.released, read]).toEqual([[], ['s1']])
+    })
+
+    it('it has no such session: the start is given once more; while it does not say, nothing goes out, a restart in the middle or not', async () => {
+      const w = new World(), said = { now: null as StartThere | null }
+      const { sar } = asked(w, said)
+      await w.advance(CFG.delayMs + 10 * 60_000)
+      expect([w.released, w.parkedHeld, w.handBacks]).toEqual([[], [], []])
+      sar.stop()
+      const next = new SessionAutoRecover(CFG, { ...w.deps(), startThere: async () => said.now })
+      w.guard = next
+      expect(await next.resumeUnfinished()).toBe(1)
+      await w.advance(CFG.delayMs + 60_000)
+      expect(w.released).toEqual([])
+      said.now = { words: 'none' }
+      await w.advance(60_000)
+      expect(w.released).toEqual([{ sid: 's1', ids: ['qm-first-s1'] }])
+    })
+
+    it('it never says: after two hours the words wait for a Retry, and the task is handed back', async () => {
+      const w = new World()
+      asked(w, { now: null })
+      await w.advance(3 * 60 * 60_000)
+      expect(w.released).toEqual([])
+      expect(w.parkedHeld.length).toBe(1)
+      expect(w.handBacks.length).toBe(1)
+    })
+
+    it.each<[string, Parameters<typeof startThereOf>[0], StartThere | null]>([
+      ['no answer', null, null],
+      ['an error', { ok: false }, null],
+      ['no such session', { ok: true, exists: false }, { words: 'none' }],
+      ['its turn runs', { ok: true, exists: true, snapshot: { cliState: 'running', turnActive: true, lastResult: null } as never }, { words: 'there', open: true }],
+      ['its turn is over', { ok: true, exists: true, snapshot: { cliState: 'idle', turnActive: false, lastResult: { isError: false, endOffset: 9 } } as never }, { words: 'there', open: false }],
+      ['answered, and its process is gone', { ok: true, exists: true, snapshot: { cliState: 'dead', turnActive: false, lastResult: { isError: false, endOffset: 9 } } as never }, { words: 'there', open: false }],
+      ['booting', { ok: true, exists: true, snapshot: { cliState: 'running', turnActive: false, lastResult: null } as never }, { words: 'coming' }],
+      ['died booting', { ok: true, exists: true, snapshot: { cliState: 'dead', turnActive: false, lastResult: null } as never }, { words: 'none' }],
+    ])('what the machine says: %s', (_what, resp, want) => { expect(startThereOf(resp)).toEqual(want) })
   })
 
   it('hours without room on its host are no failure to start: after a restart in the middle it still goes, and its own two hours count on', async () => {
