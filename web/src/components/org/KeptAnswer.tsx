@@ -57,7 +57,8 @@ export type OnGave = (a: Omit<AnsweredHere, 'given'> & { given: Given | null }) 
 export function useAnsweredHere(): { held: <P extends { key: string; p: Box; gave?: AnsweredHere; since?: Box }>(x: P) => P; onGave: OnGave } {
   const [all, setAll] = useState<readonly AnsweredHere[]>([]);
   return {
-    held: (x) => { const a = all.length && x.p.text ? all.find((y) => said(y.p) === said(x.p) && x.p.at <= y.p.at) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a, since: x.p } : x; },
+    // By the question's name: another one with the same explanation is not the one he answered. By the words and the time only where the thread has no question there any more.
+    held: (x) => { const a = all.length && x.p.text ? all.find((y) => (y.p.askOf !== undefined && x.p.askOf !== undefined ? y.p.askOf === x.p.askOf : said(y.p) === said(x.p) && x.p.at <= y.p.at)) : undefined; return a ? { ...x, key: a.key, p: a.p, gave: a, since: x.p } : x; },
     onGave: ({ given, ...a }) => setAll((was) => [...was.filter((y) => y.key !== a.key), ...(given ? [{ ...a, given }] : [])]),
   };
 }

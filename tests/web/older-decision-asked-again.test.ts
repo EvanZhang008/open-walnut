@@ -122,7 +122,8 @@ it.each([[true, true], [true, false], [false, true], [false, false]])('the older
     said(5, 'A4', 10, `About it: ${TUB}`, question(TUB, POTS, 'ask-again', { undecided: true, keptOpen: at(9) })),
     ...(both ? [said(6, 'A5', 9, `About it: ${RAKE}`, question(RAKE, HOOKS, 'ask-new'))] : [])] })) }] }
   await show()
-  expect(live(POTS), looks(POTS).join(' ')).toBe(true)
+  // Another question by its id, though its words are the same: it has every option to press, and the one he answered keeps his pick beside it.
+  expect(looks(POTS)).toEqual(['dead:true,live:', 'dead:,live:', 'dead:,live:'])
 })
 
 it('the older question he answered keeps his choice behind the line that folds it, as the card is not loaded again', async () => {

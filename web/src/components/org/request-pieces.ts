@@ -99,7 +99,9 @@ function askedOnce(all: Piece[]): Piece[] {
 function makePieces(t: OrgThread, b: Box): Piece[] {
   const { before, after } = besideOwn(b), own = ownWords(b);
   const piece = (p: Box, mine: boolean): Piece => ({ key: `${b.key}/${mine ? 'own' : `${p.at}/${p.text!.length}`}`, b, p, own: mine, each: mine && !b.text && !b.live ? { acks: [] } : eachOf(t, b, p) });
-  const all = askedOnce([...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))]);
+  // Two questions put at one moment with one explanation are two: the later ones have their name in the key too.
+  const keys = new Set<string>(), apart = (x: Piece): Piece => { const key = keys.has(x.key) ? `${x.key}/${x.p.askOf ?? keys.size}` : x.key; keys.add(key); return key === x.key ? x : { ...x, key }; };
+  const all = askedOnce([...before.map((p) => piece(p, false)), piece(own, true), ...after.map((p) => piece(p, false))].map(apart));
   // Words with no record are his to read still where the thread knows of no reading of them (a first post nobody read yet), or where nothing else in
   // the box is what it asks him to read, and his own where he wrote them: none is done with.
   const theirs = b.exchange?.known !== false && (b.kind !== 'opener' || !hisOpener(t.opener)), others = !(b.ack || b.unread) || all.some((x) => x.each.acks.length > 0);

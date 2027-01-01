@@ -1,16 +1,19 @@
 /**
  * A card asks when the carrots go in, then the colour of the barn door; a card that asks the month in other words is merged into it. The
  * user answers all three one after the other: straight on, with a load of the page after the first or after each, and with new words of the task between them. Each press names the question it was made under by
- * that question's id, is kept there, and no later press takes it off. In the list, at 1568 and 390 px. Made-up data only; the Claude CLI alone is mocked.
+ * that question's id, is kept there, and no later press takes it off. In the list, at 1568 and 390 px. Three questions asked under one message of
+ * the user with one explanation, word for word, are three: each stands with its options and his answer after a load of the page, in the list, by
+ * conversation and in the Card view. Made-up data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
-import { removeTask, send, startNode } from './thread-reply-card-helpers'
+import { chatForThread, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { saidCards, toView } from './said-once-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -102,3 +105,72 @@ for (const { w, between, key: run } of RUNS) {
     expect(await kept()).toEqual(want)
   })
 }
+
+const FARM: Array<[Q, string]> = [
+  [{ ask: 'What colour is the farm gate?', picks: ['Green gate', 'White gate'] }, 'White gate'],
+  [{ ask: 'When do we sow the beans?', picks: ['In May', 'In June'] }, 'In June'],
+  [{ ask: 'Which cart do we take?', picks: ['Hand cart', 'Horse cart'] }, 'Horse cart'],
+]
+const WHY = 'About the farm: each would do there.'
+for (const w of [1568, 390] as const) test(`${w}: three questions with one explanation under one message, all answered: after a load each stands with its options and its own answer`, async ({ page, request }) => {
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Farm ${w} ${STAMP}`, source: 'local' })).task.id
+  made.push(node)
+  const sid = await startNode(request, node)
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true, threads_only: true })
+  await page.setViewportSize({ width: w, height: 1400 })
+  await isolateUiPrefs(page); await seedColumns(page, [sid]); await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('threads-only-view')
+  const his = chatForThread((await discoverBrowserFixture(PORT)).fixtureRoot, 'What about the farm?'), composer = panel.locator('.chat-input-textarea').last()
+  await composer.fill(his.message); await composer.press('Enter')
+  const id = await his.take(request, node, `The farm ${w} ${STAMP}`)
+  for (const [q] of FARM) await nodeSays(request, node, id, { state: 'needs', ask: q.ask, reply: WHY, options: q.picks.map((label) => ({ label })), ...KIND })
+  /** What each question keeps, all of them under the one message. */
+  const kept = async () => ((await (await request.get(`/api/v1/tasks/${node}/threads/${id}`)).json()).thread.messages as Array<{ replies?: Array<{ kind: string; ask?: string; text: string; acted?: { pick?: { label: string } } }> }>).map((m) => (m.replies ?? []).filter((r) => r.kind === 'ask').map((r) => [r.ask, r.text, r.acted?.pick?.label ?? 'waits'])).filter((x) => x.length)
+  expect(await kept()).toEqual([FARM.map(([q]) => [q.ask, WHY, 'waits'])])
+  await page.reload()
+  const card = saidCards(pane, id, 'list')
+  await expect(card).toHaveCount(1, { timeout: 30_000 })
+  /** Each question `root` draws, every fold of it opened: the options and the chosen one between its words and the next question's. */
+  const drawn = async (root: Locator) => {
+    const shut = root.locator('button[aria-expanded="false"][data-testid$="-line"], [data-folded] button[aria-expanded="false"], [data-testid="org-request-read"] button[aria-expanded="false"], button[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-show"]').filter({ visible: true })
+    for (let i = 0; i < 12 && (await shut.count()); i++) await shut.first().click()
+    return root.evaluateAll((all, [asks, why]) => {
+      const out: Array<{ ask: string; why: number; options: string[]; chosen: string[]; says: string[] }> = [], seen = (e: Element) => e.getClientRects().length > 0
+      for (const r of all) {
+        const walk = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
+        for (let n = walk.nextNode(); n; n = walk.nextNode()) {
+          const text = (n.nodeValue ?? '').trim(), el = n.parentElement!, ask = asks.find((a) => text.includes(a)), option = el.closest<HTMLElement>('[data-testid="org-answer-option"]')
+          if (!text || !seen(el)) continue
+          if (ask && !option) out.push({ ask, why: 0, options: [], chosen: [], says: [] })
+          const on = out.at(-1)
+          if (!on) continue
+          if (text.includes(why)) on.why += 1
+          if (option && !on.options.includes(option.innerText)) { on.options.push(option.innerText); if (option.dataset.chosen === 'true') on.chosen.push(option.innerText) }
+          if (/^Replied/.test(text)) on.says.push(el.innerText)
+        }
+      }
+      return out
+    }, [FARM.map(([q]) => q.ask), WHY] as const)
+  }
+  // The middle one first: an earlier question and a later one wait with the very same explanation.
+  const done = new Set<number>()
+  for (const i of [1, 0, 2]) {
+    const x = FARM[i]![1], key = card.getByTestId('org-answer-option').filter({ visible: true, hasText: x })
+    await expect(key, `${x} is offered`).toHaveCount(1, { timeout: 30_000 })
+    await key.click()
+    await expect.poll(async () => (await kept())[0]!.map((r) => r[2]), { timeout: 20_000 }).toEqual(FARM.map(([, y], n) => (n === i || done.has(n) ? y : 'waits')))
+    done.add(i)
+    await expect.poll(async () => (await drawn(card)).map(({ ask, options, chosen }) => ({ ask, options, chosen })), { timeout: 20_000, message: `after "${x}": each question with its own options, and his pick on those he answered` })
+      .toEqual(FARM.map(([q, y], n) => ({ ask: q.ask, options: q.picks.map((l) => expect.stringContaining(l)), chosen: done.has(n) ? [expect.stringContaining(y)] : [] })))
+    await page.screenshot({ path: `${SHOTS}/farm-${w}-${i}-pressed.png` })
+  }
+  await nodeSays(request, node, id, { state: 'answered', reply: 'All three are in the farm book.' })
+  await page.reload()
+  for (const view of ['list', 'conversation', 'card'] as const) {
+    if (view === 'card') await pane.getByTestId('org-threads-view-card').click(); else await toView(pane, view)
+    const root = view === 'card' ? page.getByTestId('one-card').filter({ visible: true }) : saidCards(pane, id, view)
+    await expect(root.first()).toBeVisible({ timeout: 30_000 })
+    const want = FARM.map(([q, x]) => ({ ask: q.ask, why: 1, options: q.picks.map((l) => expect.stringContaining(l)), chosen: [expect.stringContaining(x)], says: [expect.stringContaining(x)] }))
+    await expect.poll(() => drawn(root), { timeout: 30_000, message: `${view}: each question, its options and his answer` }).toEqual(want).finally(() => page.screenshot({ path: `${SHOTS}/farm-${w}-${view}.png` }))
+  }
+})

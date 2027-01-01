@@ -19,7 +19,7 @@ import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Sta
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
 import { askedAs, gaveTo, questionNameOf } from './kept-question';
-import { within } from './request-more-answers';
+import { otherQuestion, within } from './request-more-answers';
 import { ownPart } from './request-runs';
 import { REPLIED_WORD } from './stay-words';
 import { flat, type CardBox } from './thread-card-boxes-model';
@@ -89,16 +89,13 @@ function heldBy(t: OrgThread): Held {
   return { holders, readAs };
 }
 
-/** The question that still stands which the piece `p` of box `b` says (request-decided.ts withQuestionAtHome), and the message it was put under; none: it is no such piece. */
-function standsIn(b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks' | 'askOf'>, t: OrgThread, holders: readonly Holds[]): { r: ThreadReply; under: string } | undefined {
-  const words = flat(ownPart(p.text ?? ''));
-  if (!p.asks) return undefined;
-  const all = holders.flatMap((m) => (m.replies ?? []).filter((r) => (m.id === POST || b.messages.some((x) => x.id === m.id) || questionNameOf(r) === p.askOf) && asksNow(r, m.replies!, t) && flat(ownPart(r.text).trim() || (r.ask ?? '')) === words).map((r) => ({ r, under: m.id })));
-  return all.find(({ r }) => questionNameOf(r) === p.askOf) ?? all.at(-1);
+/** The question that still stands which the piece `p` is, by its name (request-decided.ts withQuestionAtHome), and the message it was put under; none: it is no such piece. */
+function standsIn(p: Pick<Box, 'asks' | 'askOf'>, t: OrgThread, holders: readonly Holds[]): { r: ThreadReply; under: string } | undefined {
+  return p.asks && holders.flatMap((m) => (m.replies ?? []).filter((r) => questionNameOf(r) === p.askOf && asksNow(r, m.replies!, t)).map((r) => ({ r, under: m.id }))).at(-1);
 }
 /** The thread as it asks the question the piece `p` of box `b` says; none: it says no question that stands. */
 export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'asks' | 'askOf'>): OrgThread | undefined {
-  const x = p.asks && standsIn(b, p, t, heldBy(t).holders);
+  const x = p.asks && standsIn(p, t, heldBy(t).holders);
   return x ? askedAs(t, x.r, x.under) : undefined;
 }
 
@@ -106,13 +103,13 @@ export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'te
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   // An older server's: no message has a status, and a question it keeps open is one all the same.
-  const kept = !served && p.asks ? standsIn(b, p, t, heldBy(t).holders) : undefined;
+  const kept = !served && p.asks ? standsIn(p, t, heldBy(t).holders) : undefined;
   if (!served || p.live || !p.text?.trim()) return { acks: [], ...(kept ? { asks: questionNameOf(kept.r) } : {}) };
   const words = ownPart(p.text);
   const mine = new Set(b.messages.map((m) => m.id));
   const { holders, readAs } = heldBy(t);
   // The question he is asked, on a card with no box for it: a message that needs him, and none he acknowledges.
-  const stands = standsIn(b, p, t, holders);
+  const stands = standsIn(p, t, holders);
   // One he answered on another card while he looks at this one (kept-question.ts withGave): it waits no more, and says what he picked.
   const gave = stands && gaveTo(t, stands.r), pick = gave?.acted?.pick?.label;
   if (gave) return { status: 'acknowledged', ...(ackedWithoutPick(gave) ? {} : { ended: { how: 'replied', ...(pick ? { pick } : {}) } }), acks: [], asks: questionNameOf(stands.r) };
@@ -125,7 +122,10 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   const on = ({ m, r }: (typeof of)[number]): boolean => (r.noAnswer ? !mine.size : mine.has(m.id));
   const under = of.filter((x) => on(x) || (!mine.size && x.m.id === POST));
   // By its words first: two answers written at one moment are two messages, and a press on one never reads the other. By the time only where no reply says these words as they stand (cut or rewritten since).
-  const said = under.filter(({ r }) => says(r));
+  // A question is itself by its name: another one with the same explanation is another message, with an end and an answer of its own.
+  const asked = p.askOf === undefined ? undefined : of.find(({ r }) => questionNameOf(r) === p.askOf);
+  const others = (r: ThreadReply): boolean => !!asked && otherQuestion(asked.r, r, asked.m.replies!);
+  const said = asked ? [asked] : under.filter(({ r }) => says(r));
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded): never
   // that of a reply of its moment (one written with the first post would say "Acknowledged" with no key, over a card that says "Needs you").
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
@@ -140,7 +140,7 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // Words kept as text alone (thread-unrecorded.ts) that a later reply there says whole are that reply's: its status, and one press for both.
   const base = same.length || bare ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);
   // Its copies under other questions, and one said before it, or with it, that its words hold whole: drawn nowhere else, so read with it (one that is has its own key: RequestCard.tsx askedOnce).
-  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r)) || (mine.size > 0 && on(x) && x.r.at <= p.at && within(p.text!, ownPart(x.r.text))));
+  const all = of.filter((x) => base.includes(x) || (base.some((y) => sameEnd(y.r.at, x.r.at) && !twoTurns(y.r, x.r)) && says(x.r) && !others(x.r)) || (mine.size > 0 && !others(x.r) && on(x) && x.r.at <= p.at && within(p.text!, ownPart(x.r.text))));
   const statusOf = (r: ThreadReply) => replyStatusOf(t as Parameters<typeof replyStatusOf>[0], readAs.get(r) ?? r, false);
   const unread = all.filter(({ r }) => statusOf(r) === 'read');
   // One no reply records (written before replies had ids) goes by what the server says of the message it is under, once that

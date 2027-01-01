@@ -16,11 +16,12 @@
 import type { ViewMessage } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdsWords, sameEnd, twoTurns } from '../../../../src/core/org/one-reply';
+import { questionNameOf } from '../../../../src/core/org/ask-earlier';
 import { earlierHeadFor, notesIn, splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { hisOwnAct, isAnswerToHim, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { replyOfSummary } from '../../../../src/core/org/thread-one-wording';
 import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
-import { asksNow } from './decision-ended';
+import { asksNow, sameQuestion } from './decision-ended';
 import { ownPart, storedOwn } from './request-runs';
 import { flat, saysNote, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 
@@ -29,6 +30,24 @@ type Box = CardBox<OrgThreadMessage>;
 
 /** `whole` says `words`: the same, or a run of its paragraphs, or long ones inside it (a note keeps no empty lines). */
 export const within = (whole: string, words: string): boolean => saysNote(whole, words) || holdsWords(whole, words, words.trimEnd().endsWith('\u2026'));
+
+/** `r` put a question to him, or did until it was taken back. */
+export const putQuestion = (r: ThreadReply): boolean => r.kind === 'ask' || !!r.voidWhy;
+/** `r` and `x` put two questions, by their ids: not one put otherwise `beside` it, nor one put again under another message. */
+export const otherQuestion = (r: ThreadReply, x: ThreadReply, beside: readonly ThreadReply[]): boolean => r !== x && putQuestion(r) && putQuestion(x) && !sameQuestion(r, [...beside, x]).includes(x);
+/**
+ * The question the words `x` of box `b` put. One beside the box's own words has its name (`askOf`, put below). The box's own words come from
+ * the card with their time and no id, so they are the question kept under its messages at that moment; of the same words at no such moment, the
+ * last. Two questions with one explanation are two: which of them it is, is never told by the words. Pure.
+ */
+export function questionSaid(x: { text?: string | undefined; at: string; askOf?: string | undefined }, b: Pick<Box, 'messages'>, t: OrgThread): ThreadReply | undefined {
+  const on = [...(t.opener ? [{ ...(t.opener as { replies?: ThreadReply[] }), id: 'opener' }] : []), ...(t.messages as readonly Msg[])], all = (ms: typeof on): ThreadReply[] => ms.flatMap((m) => (m.replies ?? []).filter(putQuestion));
+  if (x.askOf !== undefined) return all(on).find((r) => questionNameOf(r) === x.askOf);
+  const words = flat(ownPart(x.text ?? ''));
+  if (!words) return undefined;
+  const its = all(b.messages.length ? on.filter((m) => b.messages.some((y) => y.id === m.id)) : on).filter((r) => flat(ownPart(r.text) || r.ask?.trim() || '') === words);
+  return its.filter((r) => r.at === x.at).pop() ?? its.filter((r) => sameEnd(r.at, x.at)).pop() ?? (b.messages.length ? its.pop() : undefined);
+}
 
 /** The box what the node said on a thread it opened stands on: its first post, else the first box of the card with words. Pure. */
 export const openerBoxOf = (b: CardBoxes<OrgThreadMessage>): Box | undefined => {
@@ -84,9 +103,12 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   const boxes = open.some((b, i) => b !== given.open[i]) || earlier.some((b, i) => b !== given.earlier[i]) ? { ...given, open, earlier } : given;
   const all = [...(boxes.decision ? [boxes.decision] : []), ...boxes.earlier, ...boxes.open];
   const drawn = all.flatMap((b) => (b.text?.trim() ? [b.text] : []));
-  const said: Array<{ b: Box; text: string; words: string; at: string }> = [], byWords = new Map<string, typeof said>();
-  const nowSaid = (b: Box, text: string, at: string): void => { const d = { b, text, words: flat(ownPart(text)), at }, had = byWords.get(d.words); said.push(d); if (had) had.push(d); else byWords.set(d.words, [d]); };
-  for (const b of all) if (b.text?.trim()) nowSaid(b, b.text, b.at);
+  const said: Array<{ b: Box; text: string; words: string; at: string; asks: ThreadReply | undefined }> = [], byWords = new Map<string, typeof said>();
+  const nowSaid = (b: Box, text: string, at: string, asks?: ThreadReply): void => { const d = { b, text, words: flat(ownPart(text)), at, asks }, had = byWords.get(d.words); said.push(d); if (had) had.push(d); else byWords.set(d.words, [d]); };
+  for (const b of all) if (b.text?.trim()) nowSaid(b, b.text, b.at, questionSaid(b, b, t));
+  // Two questions are two messages however alike their words: one is another's only as the same question put otherwise (`replaces`, `askId`).
+  const beside = new Map([opener, ...t.messages].flatMap((m) => { const kept = (m as Msg | undefined)?.replies ?? []; return kept.map((r) => [r, kept] as const); }));
+  const apart = (r: ThreadReply, asks: ThreadReply | undefined): boolean => !!asks && otherQuestion(r, asks, beside.get(r) ?? []);
   // A reply stands under the message it is stored under, even when another Request has the same short words from an earlier
   // time, or words with these in them: else an unread reply is drawn in the wrong Request. So what another message was told
   // says it only as the same reply filed twice, or from the place an answer had before replies, at that moment.
@@ -96,7 +118,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   const another = (d: (typeof said)[number], b: Box, r: ThreadReply, k: string): boolean => d.b !== b
     && (!d.b.messages.length ? (!!d.at && !sameEnd(d.at, r.at) && !(d.b.kind === 'update' && r === summary && d.words === k)) || (d.b.kind === 'opener' && r.kind !== 'ask' && d.words !== k) || (d.b.kind === 'update' && !within(ownPart(d.text), ownPart(r.text) || r.ask?.trim() || '')) : !sameEnd(d.at, r.at) || d.b.messages.some((m) => byId.get(m.id)?.replies?.some((y) => flat(ownPart(y.text)) === d.words && (d.words !== k || twoTurns(y, r)))));
   const stands = (b: Box, r: ThreadReply, text: string): boolean => {
-    const k = flat(text), here = (d: (typeof said)[number]): boolean => !another(d, b, r, k);
+    const k = flat(text), here = (d: (typeof said)[number]): boolean => !apart(r, d.asks) && !another(d, b, r, k);
     // The very words first: the look inside longer ones is the slow part.
     // What was said to the same message before it is not it, though it says these words with more (an unread "Done." after "The beds are watered. Done." on the way).
     const before = (d: (typeof said)[number]): boolean => d.b === b && !!d.at && d.at < r.at && !sameEnd(d.at, r.at);
@@ -136,7 +158,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
     // The card draws several as one, so they are looked for together first.
     const { note } = splitEarlier(r.text);
     const left = !note || said(note) ? [] : notesIn(r.text).filter((n) => !said(n));
-    const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) ? '' : head;
+    const own = left.length > 0 && flat(head) !== flat(ownPart(b.text ?? '')) && drawn.some((d) => within(d, head)) && !putQuestion(r) ? '' : head;
     // The card's own last word is this very message: its older words stand with it there (request-older-words.ts), never as a second one to read.
     if (!own && isLastWord(r, flat(head))) return '';
     return [own, ...left.map((n) => `${earlierHeadFor(head, n)} ${n}`)].filter(Boolean).join('\n\n');
@@ -146,7 +168,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
   const newestFirst = (x: ThreadReply, y: ThreadReply): number => y.at.localeCompare(x.at) || (nthStored.get(y) ?? 0) - (nthStored.get(x) ?? 0);
   const nth = new Map<object, number>();
   const put = (to: Box, r: ThreadReply, text: string, as: { whole?: true; note?: true }) => {
-    const one = { at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...as };
+    const one = { at: r.at, text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(putQuestion(r) ? { askOf: questionNameOf(r) } : {}), ...as };
     nth.set(one, nthStored.get(r) ?? 0);
     mores.set(to, [...(mores.get(to) ?? []), one]);
   };
@@ -157,9 +179,9 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
         const text = wordsOf(r, b);
         if (!text || stands(b, r, text)) continue;
         drawn.push(text);
-        nowSaid(b, text, r.at);
+        nowSaid(b, text, r.at, putQuestion(r) ? r : undefined);
         // A later copy that holds the box's own words is drawn in their place (one said before them is no copy of them: its key is not theirs); the box keeps its words, which its Acknowledge and status go by.
-        const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && (r.at >= x.at || sameEnd(r.at, x.at)) && within(text, x.text);
+        const holds = (x: Box): boolean => x.kind !== 'decision' && !x.live && !!x.text?.trim() && !mores.get(x)?.some((y) => y.whole) && (r.at >= x.at || sameEnd(r.at, x.at)) && !apart(r, questionSaid(x, x, t)) && within(text, x.text);
         put(b, r, text, holds(b) ? { whole: true } : {});
       }
     }
@@ -169,7 +191,7 @@ export function withMoreAnswers(given: CardBoxes<OrgThreadMessage>, t: OrgThread
     const text = ownPart(r.text) || r.ask?.trim() || '';
     if (!text || stands(b, r, text)) continue;
     drawn.push(text);
-    nowSaid(b, text, r.at);
+    nowSaid(b, text, r.at, putQuestion(r) ? r : undefined);
     put(b, r, text, readOf(id, r) ? { note: true } : {});
   }
   for (const [b, more] of mores) now.set(b, { ...b, more: more.sort((x, y) => x.at.localeCompare(y.at) || nth.get(x)! - nth.get(y)!) });
@@ -201,7 +223,7 @@ export function besideOwn<M extends ViewMessage>(b: CardBox<M>): { before: CardB
 
 /** One of those answers as the box whose words are drawn: its files and pictures open from the session that wrote it. */
 export const moreBox = <M extends ViewMessage>(b: Pick<CardBox<M>, 'key' | 'ackId' | 'messages'>, r: NonNullable<CardBox<M>['more']>[number]): CardBox<M> => ({
-  key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.chose ? { chose: r.chose } : {}), ...(r.answered ? { answered: r.answered } : {}), ...(r.over ? { over: r.over } : {}), ...(r.note ? { note: true as const } : {}), ...(r.none ? { none: true as const } : {}), ...(r.asks ? { asks: true as const, ...(r.askOf ? { askOf: r.askOf } : {}) } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
+  key: b.key, ackId: b.ackId, kind: 'answer', messages: b.messages, text: r.text, at: r.at, ack: null, ...(r.decided ? { decided: r.decided } : {}), ...(r.chose ? { chose: r.chose } : {}), ...(r.answered ? { answered: r.answered } : {}), ...(r.over ? { over: r.over } : {}), ...(r.note ? { note: true as const } : {}), ...(r.none ? { none: true as const } : {}), ...(r.asks ? { asks: true as const } : {}), ...(r.askOf ? { askOf: r.askOf } : {}), exchange: { n: 0, messages: b.messages, answer: { text: r.text, at: r.at, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}) }, known: true },
 });
 
 /** `b` without the words another box has: the last thing it was answered besides, else his words alone, waiting for nothing. */

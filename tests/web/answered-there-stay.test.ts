@@ -10,7 +10,7 @@ import { endOf } from '../../web/src/components/org/ack-stay-ends'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { doneOn } from '../../web/src/components/org/ConversationStatus'
 import { headLeft, pressesIn } from '../../web/src/components/org/stay-head-part'
-import { askedAs, gaveHere, heldAsAsked } from '../../web/src/components/org/kept-question'
+import { askedAs, gaveHere, heldAsAsked, questionNameOf } from '../../web/src/components/org/kept-question'
 import { withQuestionAtHome } from '../../web/src/components/org/request-decided'
 import { eachOf } from '../../web/src/components/org/request-each'
 import { answeredThereBetween, anyUntold, asSeenTill, picksFollowed, stayThere } from '../../web/src/components/org/answered-there-stay'
@@ -177,7 +177,7 @@ describe('a decision he answered on another card, on a card that asks him a seco
     expect(bed!.acted).toBeUndefined()
     expect(gaveHere(askedAs(row, bed as never)!)?.acted?.pick?.label).toBe('South bed')
     const b = { messages: [row.messages[0]!] }
-    expect(eachOf({ ...row, status5: { messages: {} } } as never, b as never, { asks: true, text: 'Either will do.', at: bed!.at, replies: [bed!.name] } as never)).toMatchObject({ status: 'acknowledged', ended: { pick: 'South bed' }, acks: [] })
+    expect(eachOf({ ...row, status5: { messages: {} } } as never, b as never, { asks: true, askOf: questionNameOf(bed as never), text: 'Either will do.', at: bed!.at } as never)).toMatchObject({ status: 'acknowledged', ended: { pick: 'South bed' }, acks: [] })
   })
 
   it('stays drawn in its Request where it was, though the question left is the card\'s plain decision from then on', () => {

@@ -25,7 +25,7 @@ import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { answersIn } from './decision-answer';
 import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
-import { openerBoxOf } from './request-more-answers';
+import { openerBoxOf, questionSaid } from './request-more-answers';
 import { besideBox, gaveTo, questionNameOf } from './kept-question';
 import { ownPart } from './request-runs';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
@@ -138,6 +138,8 @@ function askedOn(t: OrgThread): Asked[] {
 }
 
 type Naming = { text?: string; at: string; askOf?: string; decided?: string; chose?: Asked['chose']; answered?: Asked['answered']; over?: string };
+/** The words `text` say their question `ask` themselves, so it is not put over them. Pure. */
+const saysAsk = (text: string, ask: string): boolean => flat(text).includes(ask);
 /** `x` with the question `hit` it was put with, by its name (`askOf`: thread-decided.ts knows it by that), its words too unless `said`: `x` says them itself. Pure. */
 const named = <X extends Naming>(x: X, hit: Asked, said: boolean): X => {
   const names = !!hit.ask && !said;
@@ -166,17 +168,18 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   };
   if (over.size) boxes = { ...boxes, open: boxes.open.flatMap(stands), earlier: boxes.earlier.flatMap(stands) };
   if (!asked.length) return boxes;
-  // Its words, and where they stand: under the message they answer; on a box of the node's words alone, by when they were said.
+  // By its name, the box's own words and each beside them (questionSaid): of two with one explanation each says its own.
+  const byName = new Map(asked.map((a) => [a.of, a]));
+  const hitOf = (x: Naming, b: Box): Asked | undefined => { const r = questionSaid(x, b, t); return r && byName.get(questionNameOf(r)); };
   const of = <X extends Naming>(x: X, b: Box): X => {
-    const words = flat(ownPart(x.text ?? ''));
-    const hit = words ? asked.find((a) => a.words === words && (b.messages.length ? b.messages.some((m) => m.id === a.under) : sameEnd(a.at, x.at))) : undefined;
-    return hit ? named(x, hit, flat(x.text!).includes(hit.ask)) : x;
+    const hit = hitOf(x, b);
+    return hit ? named(x, hit, saysAsk(x.text!, hit.ask)) : x;
   };
   const one = (b: Box): Box => {
     // The decision's own words are the question he is asked now; one he answered on the way to it stands over it.
     const own = b.kind === 'decision' ? b : of(b, b);
     // The first wording of a question put otherwise since says nothing beside the one that holds it: only its time would be drawn, over no words.
-    const more = b.more?.filter((r) => !asked.some((a) => a.within && a.words === flat(ownPart(r.text)))).map((r) => of(r, b));
+    const more = b.more?.filter((r) => !hitOf(r, b)?.within).map((r) => of(r, b));
     return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
   };
   const [open, earlier] = [boxes.open.map(one), boxes.earlier.map(one)];
@@ -229,8 +232,7 @@ export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes:
   for (const { r, under } of open) {
     const ask = r.ask?.replace(/\s+/g, ' ').trim() ?? '', words = ownPart(r.text).trim() || ask;
     if (!words) continue;
-    const names = !!ask && !flat(words).includes(ask) ? { decided: ask } : {}, of = questionNameOf(r), asks = { ...names, asks: true as const, askOf: of };
-    const says = (x: { text?: string | undefined; askOf?: string | undefined }): boolean => flat(ownPart(x.text ?? '')) === flat(words) && (x.askOf ?? of) === of;
+    const names = !!ask && !saysAsk(words, ask) ? { decided: ask } : {}, of = questionNameOf(r), asks = { ...names, asks: true as const, askOf: of };
     const all = [...out.earlier, ...out.open];
     // The first post can be the decision's own box: a question beside that one is a message of its own, never a part of it.
     const post = under === 'opener' ? openerBoxOf(out) : undefined;
@@ -238,6 +240,8 @@ export function withQuestionAtHome<B extends CardBoxes<OrgThreadMessage>>(boxes:
       // His message is in the decision's box: the questions beside that one stand together.
       ?? all.find((b) => b.key === under && b.asks);
     if (!home) { out = { ...out, open: [{ key: under, ackId: under, kind: 'opener', messages: [], text: words, at: r.at, ack: null, ...asks } as Box, ...out.open] }; continue; }
+    // By its name: another question's words may be the very same.
+    const says = (x: Naming): boolean => questionSaid(x, home, t) === r;
     const now: Box = says(home) ? { ...home, ...asks }
       : { ...home, more: [...(home.more ?? []).filter((x) => !says(x)), { at: r.at, text: words, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...asks }].sort((x, y) => x.at.localeCompare(y.at)) };
     const put = (b: Box): Box => (b === home ? now : b);
