@@ -305,7 +305,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         try launch(data, push: D.long)
         XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
         rest(4)
-        let line = el(D.long, "org.thread.handled")
+        let line = el(D.long, "org.thread.boxes.earlier")
         reach(line)
         line.tap()
         rest(1)
