@@ -32,6 +32,29 @@ const seeds = (s: Size, read = false) => ({
   messages: [{ id: `tm-00000e${s.w}1`, at: at(63), text: 'which seeds do we need', asks: 'Which seeds do we need?', via: 'chat', req: 1, round: 'A', readsNothing: true, answer: { text: 'Beans and peas, one packet each.', at: at(60) }, replies: [{ name: 'A1', id: `rp-00000e${s.w}10`, at: at(60), filedAt: at(60), from: 'answer', placed: true, kind: 'answer', text: 'Beans and peas, one packet each.', ...(read ? { acted: { how: 'ack', at: at(50) } } : {}) }] }],
 })
 
+/** The cards of "just acknowledged": what he presses on each, where he writes then, and what the card says once the emoji came. */
+const GREY = {
+  done: { from: 'request', head: 'Done' }, work: { from: 'card', head: 'WIP' }, request: { from: 'card', head: 'Done' }, card: { from: 'card', head: 'Done' },
+  pick: { from: 'card', head: 'WIP' }, owed: { from: 'request', head: 'WIP' },
+} as const
+type Grey = keyof typeof GREY
+const VIEWS = ['List', 'By conversation'] as const
+type View = (typeof VIEWS)[number]
+const greyId = (c: Grey) => `th-00000f0${Object.keys(GREY).indexOf(c)}00000`
+/** One thread of each: an answer he has not read, in `request` two in one Request, in `card` one in each of two; `work` asks one thing more that nobody answered; `pick` asks him to choose. */
+const greySeed = (c: Grey) => {
+  const n = Object.keys(GREY).indexOf(c), NEED = 'Which seeds do we need?', POTS = 'And how many pots?', BED = 'Only one bed is free.', askId = `ask-00000f${n}`, options = ['Beans', 'Peas'].map((label, i) => ({ id: `o${i + 1}`, label }))
+  const rp = (i: number, text: string, min: number, more: object = {}) => ({ name: `A${i}`, id: `rp-00000f${n}0${i}0`, at: at(min), filedAt: at(min), from: 'answer', placed: true, kind: 'answer', text, ...more })
+  const q = (i: number, text: string, min: number, replies: ReturnType<typeof rp>[], answered = replies.length > 0) => ({ id: `tm-00000f${n}0${i}`, at: at(min), text, asks: text, via: 'chat', req: i, round: 'A', readsNothing: true, ...(answered ? { answer: { text: replies.at(-1)!.text, at: replies.at(-1)!.at } } : {}), replies })
+  const base = { id: greyId(c), title: `Seed order ${c} ${STAMP}`, titled: true, state: 'answered', createdAt: at(90), updatedAt: at(40), latest: 'Two packets are chosen' }, one = rp(1, 'Beans and peas, one packet each.', 60)
+  if (c === 'work') return { ...base, state: 'working', messages: [q(1, NEED, 63, [one]), q(2, POTS, 50, [])] }
+  if (c === 'request') return { ...base, messages: [q(1, NEED, 63, [one, rp(2, 'The shop has both packets.', 55)])] }
+  if (c === 'card') return { ...base, messages: [q(1, NEED, 63, [one]), q(2, POTS, 50, [rp(2, 'Six pots, the small ones.', 45)])] }
+  if (c !== 'pick') return { ...base, messages: [q(1, NEED, 63, [one])] }
+  const ask = { ask: 'Beans or peas?', askId }
+  return { ...base, ...ask, state: 'needs', needsAt: at(45), options, reply: BED, replyAt: at(45), user_kind: 'user_own', user_kind_why: 'Either one grows', messages: [q(1, NEED, 63, [rp(1, BED, 45, { ...ask, kind: 'ask', from: 'ask', options: options.map((o) => o.label) })], false)] }
+}
+
 const leads = new Map<string, { task: string; sid: string }>(), made: string[] = []
 let release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -40,14 +63,14 @@ test.beforeAll(async ({ request }) => {
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
   release = await holdServerFlags(request, walnutHome, SERVER_ON)
-  for (const s of SIZES) for (const where of ['page', 'light', 'chat', 'foot']) {
+  for (const s of SIZES) for (const where of ['page', 'light', 'chat', 'foot', ...VIEWS.flatMap((v) => [`grey ${v} false `, `grey ${v} true `])]) {
     const project = `Seeds ${where} ${s.w} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Order ${where}`, project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
     leads.set(`${where}${s.w}`, { task, sid: await startNode(request, task) })
     if (where !== 'chat') {
-      writeLeadThreads(walnutHome, task, [seeds(s, where === 'foot')])
+      writeLeadThreads(walnutHome, task, where.startsWith('grey') ? (Object.keys(GREY) as Grey[]).map(greySeed) : [seeds(s, where === 'foot')])
       await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
     }
   }
@@ -192,6 +215,52 @@ for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed i
   await shot(page, card(), `reaction-foot-${s.w}`)
   await open()
   expect(await says(), 'loaded again').toMatchObject({ head: 'Done', replied: 0, keys: 0, greyed: false })
+})
+
+// 2027-01-01: on a card he had just acknowledged, grey in its place, the emoji on what he wrote next never came while he stayed: the grey left his words out until words answered them.
+for (const s of SIZES) for (const light of [false, true]) for (const view of VIEWS) test(`just acknowledged, still grey: an emoji on what he writes next stands on it as it comes and moves nothing, ${view}, ${s.w}${light ? ', lighter card' : ''}`, async ({ page, request }) => {
+  const lead = leads.get(`grey ${view} ${light} ${s.w}`)!, pane = (await openPanel(page, s, lead.sid, light)).getByTestId('threads-only-view'), list = view === 'List'
+  if (!list) {
+    await pane.getByTestId('org-threads-view-time').first().click()
+    // On a phone the two ways of the lighter card are one menu.
+    if (light && s.w === 390) { await pane.getByTestId('thread-time-way').first().click(); await page.getByTestId('thread-time-way-menu').getByText(view).click() }
+    else await pane.getByTestId('org-threads-time-conversation').first().click()
+  }
+  for (const [c, { from, head }] of Object.entries(GREY) as Array<[Grey, (typeof GREY)[Grey]]>) await test.step(c, async () => {
+    const id = greyId(c), words = `the ${c} ones are ordered already`
+    const card = pane.locator(list ? `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])` : `[data-testid="thread-time-item"][data-thread-id="${id}"]`), seen = (l: Locator) => l.filter({ visible: true })
+    const acks = seen(card.getByRole('button', { name: 'Acknowledge', exact: true }))
+    await expect(c === 'pick' ? seen(card.getByText('Beans', { exact: true })).first() : acks.first()).toBeVisible({ timeout: 60_000 })
+    if (c === 'pick') await seen(card.getByText('Beans', { exact: true })).last().click()
+    else for (let left = await acks.count(); left > 0; left--) { await acks.first().click(); await expect(acks).toHaveCount(left - 1) }
+    const greyed = seen(card).and(pane.locator('[data-ack-stay]'))
+    if (list) await expect(greyed, 'greyed where it stands').toHaveCount(1)
+    const field = seen(card.getByText('Reply to thread\u2026', { exact: true }).or(card.getByPlaceholder('Reply to thread'))), own = seen(light ? card.getByRole('button', { name: 'Reply', exact: true }) : card.locator('.reply-open-plain'))
+    await (from === 'card' && await field.count() ? field.first() : own.last()).click()
+    await expect(page.locator('textarea:focus')).toBeVisible()
+    await page.keyboard.type(words)
+    await page.keyboard.press('Enter')
+    const his = async () => (await stored(request, lead.task, id)).messages.find((m) => m.text === words)
+    await expect.poll(async () => (await his())?.req ?? 0, { timeout: 30_000 }).toBeGreaterThan(0)
+    const said = seen(card.getByText(words, { exact: false })).last(), boxes = async () => Promise.all((await seen(card).all()).map(async (x) => { const b = (await x.boundingBox())!; return [Math.round(b.y), Math.round(b.height)] }))
+    await expect(said).toBeVisible()
+    let was = await boxes()
+    await expect.poll(async () => { const now = await boxes(), same = JSON.stringify(now) === JSON.stringify(was); was = now; return same }, 'his words stand').toBe(true)
+    await agentSays(request, lead.sid, `<walnut-card thread="${id}" ${c === 'owed' ? 'state="wip" owed="yes" ' : ''}react="${UP}" continues="#${(await his())!.req}"/>`)
+    await expect.poll(async () => (await his())?.reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
+    await expect.soft(seen(card.getByTestId('message-reactions')), 'on his words as it comes').toHaveText([UP], { timeout: 15_000 })
+    await expect.soft(acks, 'nothing to press').toHaveCount(0)
+    if (list) {
+      const says = seen(card.getByText(/^(Done|WIP|Needs you|Read|Snoozed)$/))
+      await expect.soft(says.first(), 'its head').toHaveText(head)
+      // No part of a card that is done goes on saying its work does.
+      if (head === 'Done') await expect.soft(says, 'said once').toHaveCount(1)
+      await expect.soft(greyed, 'still greyed').toHaveCount(1)
+    }
+    if (c === 'owed') expect.soft((await stored(request, lead.task, id)).status5.unanswered, 'he is owed an answer all the same').toEqual([(await his())!.id])
+    expect.soft(await boxes(), 'nothing moved').toEqual(was)
+    await shot(page, pane, `reaction-grey-${c}-${list ? 'list' : 'conversation'}-${light ? 'light' : 'page'}-${s.w}`)
+  })
 })
 
 for (const s of SIZES) test(`chat: the emoji stands on his bubble with no answer of its own, live and loaded again, ${s.w}`, async ({ page }) => {

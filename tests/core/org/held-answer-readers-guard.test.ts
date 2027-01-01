@@ -108,7 +108,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-old-reads.ts > withReads': 'puts the marks guessed chose, which asks heldForHisAct, on a message that still has its answer',
   'src/core/org/thread-one-shape-counts.ts > factsOf': 'the lines a card holds before and after a repair step, holding words too, so that none is lost: only compared',
   'src/core/org/thread-one-shape.ts > countThread': 'counts the texts a thread stores before and after the change, holding words too, so that none is lost',
-  'web/src/components/org/ack-stay-place.ts > answeredByMark': 'asks only whether an emoji is all that came on his words: any words under them, holding words too, are news on the card and are drawn, so the card is not let go',
+  'web/src/components/org/ack-stay-place.ts > answeredWithMark': 'asks only whether an emoji is all that came on his words: any words under them, holding words too, are news on the card and are drawn by themselves',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',
   'web/src/components/org/ack-stay.ts > readBase': 'what a greyed card is drawn from leaves out his own new question from a box while nothing is under it; any words of the node under it, holding words too, are news on the card that end the stay',
   'src/core/org/reply-part.ts > owedBefore': 'his newest message is owed a full answer only while it has no answer at all: one under holding words keeps the held rule (mayFillHeld, review round 3 M1/S1), asked by partMessageIds beside it, so holding words are rightly "an answer is there" for this one',

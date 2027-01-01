@@ -5,6 +5,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants())
 
 import { noteTurnLeft, reactedOwed, turnLeft, turnLeftAt, withReactions } from '../../../src/core/org/message-reactions.js'
+import { nodeStands } from '../../../src/core/org/thread-status5.js'
 import { answeredReadable } from '../../../src/core/org/thread-answered-readable.js'
 import { answerInReply } from '../../../src/core/sessions/status-thread-line.js'
 import { personsAnswer } from '../../../src/core/sessions/report-phase.js'
@@ -53,6 +54,18 @@ describe('where the emoji goes', () => {
   it('the same turn read twice changes nothing the second time', () => {
     const once = put(file(thread(A, [msg('m1', 12)])), {}).file
     expect(put(once, {}).changed).toEqual([])
+  })
+})
+
+describe('a card he had acknowledged', () => {
+  const acked = (more: Partial<OrgThread>, his: Partial<ThreadMessage>) => ({ ...thread(A, [msg('m1', 5, { answer: { text: 'Beans.', at: at(6) } }), msg('m2', 12, { ...his, cardWas: { state: 'pending' } })]), ackedAt: at(11), ...more } as OrgThread)
+  const stands = (f: ThreadsFile) => nodeStands(f.threads[0]! as never, {})
+  it('stands where it stood once an emoji is all he got: done is done, never put aside', () => {
+    const f = put(file(acked({ ackedResult: true }, {})), { thread: A }).file
+    expect([f.threads[0]!.state, stands(f)]).toEqual(['pending', 'done'])
+  })
+  it('his words still waiting, or with an emoji that says an answer is owed, keep it at work', () => {
+    expect([stands(file(acked({ ackedResult: true }, {}))), stands(put(file(acked({ ackedResult: true }, {})), { thread: A, open: true }).file)]).toEqual(['wip', 'wip'])
   })
 })
 

@@ -106,6 +106,8 @@ export interface ViewMessage {
   chose?: boolean;
   /** His act on an answered card (threads-model.ts ThreadMessage.act): read only by actMarked, never asking an answer. */
   act?: boolean;
+  /** It asks for nothing more (threads-model.ts ThreadMessage.asksNothing): an emoji was its whole answer, or nothing was wanted. */
+  asksNothing?: true | { by: string; at: string };
 }
 
 /** What the view reads of a thread. */

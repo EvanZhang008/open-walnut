@@ -101,11 +101,12 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
   visibility: hidden;
 }
 /* Its one reply place stays: the card's Follow up field (thread-card-answer.tsx FollowUp stayLive, a task
-   below's card's field: ReplyComposer stayLive), a closed card's Reopen, or why it has none (NoSessionReply),
+   below's card's field: ReplyComposer stayLive; the lighter card's "Reply to thread": thread-light-reply.tsx), a closed card's Reopen, or why it has none (NoSessionReply),
    drawn where it was and usable, the grey a layer around it (the task owner, 2026-12-18: after he
    acknowledges a card he can still reply to it). A box's own field: thread-card-boxes.css. Its weight passes
    org-threads.css's rule that hides each part of a greyed card's row. */
-.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live] {
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live],
+.org-thread[data-ack-stay] .light-foot-next:not([data-stays]) > .org-thread-follow[data-stay-live] {
   visibility: visible;
 }
 /* A greyed box hides only the keys "Acknowledged" stands for in their row, at that row's height: its own

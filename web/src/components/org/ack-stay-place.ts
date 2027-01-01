@@ -126,13 +126,17 @@ export const placeOnly = (s: Stay): boolean => !!s.place && !s.whole && !s.said 
 /** The stay is his answer to the card's decision: his Snooze and his × hold a card the same way, and answer nothing. Pure. */
 export const answersDecision = (s: Stay | undefined): boolean => !!s?.said && asksHim(s.row) && !s.snoozed && !s.folded && !s.gone;
 /**
- * The agent put an emoji on what he wrote here, or marked that it asks nothing more (message-reactions.ts): that is its whole answer, and leaves nothing to
- * read, so no news says it. The card is what the thread says from then on, his words with the emoji on them. Not for his answer to a decision, whose box stands. Pure.
+ * The agent's whole answer to his message `m` is a mark on it: an emoji, or its word that it asks for nothing more (message-reactions.ts). THE one reading of
+ * it here: such words are drawn with the emoji on them, whatever grey the card stands in, and leave nothing to read or press. `true` is no word of the agent's. Pure.
+ */
+export const answeredWithMark = (m: OrgThread['messages'][number]): boolean => !m.answer && (!!m.reactions?.length || typeof m.asksNothing === 'object');
+/**
+ * So were the words of his that hold the card: no news says it, and the card is what the thread says from then on. Not for his answer to a decision, whose box stands. Pure.
  */
 export function answeredByMark(s: Stay, now: OrgThread): boolean {
   if (!s.said || s.snoozed || s.folded || answersDecision(s)) return false;
   const had = new Set(s.row.messages.map((m) => m.id));
-  return now.messages.some((m) => !had.has(m.id) && !m.answer && (!!m.reactions?.length || typeof m.asksNothing === 'object'));
+  return now.messages.some((m) => !had.has(m.id) && answeredWithMark(m));
 }
 /** Something of what the stay holds is drawn greyed: his press on the card, or, with news on it, the decision he answered (thread-decided.ts), or a question he answered on another card. Pure. */
 export const greysSome = (s: Stay): boolean => !placeOnly(s) || !!s.decided || !!s.gave;

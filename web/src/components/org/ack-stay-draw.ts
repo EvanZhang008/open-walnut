@@ -16,7 +16,7 @@ import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
 import { pickedSince } from './picked-since';
 import { endOf, freshMinutes, inOrderOf, lastEnd } from './ack-stay-ends';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, answeredByMark, cardGreyed, choseSince, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, answeredByMark, answeredWithMark, cardGreyed, choseSince, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The others keep their minutes. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -303,7 +303,7 @@ function heldRowOf(s: Stay): OrgThread | null {
  */
 function withoutOwed(t: OrgThread, s: Stay): OrgThread {
   const had = new Set(s.row.messages.map((m) => m.id));
-  const waiting = (m: OrgThread['messages'][number]) => !had.has(m.id) && waitsForAnswer(t, m);
+  const waiting = (m: OrgThread['messages'][number]) => !had.has(m.id) && waitsForAnswer(t, m) && !answeredWithMark(m);
   return t.messages.some(waiting) ? { ...t, messages: t.messages.filter((m) => !waiting(m)) } : t;
 }
 
@@ -362,7 +362,7 @@ function rowDrawn(t: OrgThread, s: Stay): OrgThread {
   if (placeOnly(s)) return s.undoOut || (t.closed && !s.row.closed && s.ownClose) ? s.row : t;
   if (s.whole) return greyedLive(t, s);
   const p = pictureOf(s);
-  return p ? withRepicks(withLeft(p, t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
+  return p ? withMarked(withRepicks(withLeft(p, t), t), t) : s.kept ? inPlace(asAtPress(t, s.row), s.row) : asAtPress(t, s.row);
 }
 
 type Filed = { id?: string; name: string; kind?: string; acted?: unknown };
@@ -418,8 +418,14 @@ function withoutHisWords(drawn: OrgThread, s: Stay): OrgThread {
   const sent = new Set(s.pressWords ?? []);
   if (!sent.size && !s.said) return drawn;
   const was = new Set(s.row.messages.map((x) => x.id));
-  const messages = drawn.messages.filter((x) => was.has(x.id) || !!x.answer || !(sent.has(x.text.trim()) || (s.said && x.chose)));
+  const messages = drawn.messages.filter((x) => was.has(x.id) || !!x.answer || (!(s.said && x.chose) && (answeredWithMark(x) || !sent.has(x.text.trim()))));
   return messages.length === drawn.messages.length ? drawn : { ...drawn, messages };
+}
+
+/** `picture`, a card or its decision as at his press, with what he wrote since that a mark answered (answeredWithMark): said where he wrote it, the emoji on it. His pick is said by its own box. Pure. */
+export function withMarked(picture: OrgThread, live: OrgThread): OrgThread {
+  const had = new Set(picture.messages.map((m) => m.id)), more = live.messages.filter((m) => !had.has(m.id) && !m.chose && answeredWithMark(m));
+  return more.length ? { ...picture, messages: [...picture.messages, ...more] } : picture;
 }
 
 type Snoozable = { id?: string; snoozed?: unknown; replies?: Snoozable[] };

@@ -41,8 +41,8 @@ export interface AckWaits {
 
 type AckShape = Pick<ViewThread, 'closed' | 'ackedAt' | 'messages' | 'ackPlaced'> & { state: string };
 
-/** He wrote nothing on it since his Acknowledge. */
-const quietSinceAck = (t: AckShape): boolean => !!t.ackedAt && !t.messages.some((m) => m.at > t.ackedAt! && readsAsReaction(m));
+/** He wrote nothing on it since his Acknowledge but what asks for nothing: an emoji on such words leaves the card as it stood (message-reactions.ts asItStood), Done where it was. */
+const quietSinceAck = (t: AckShape): boolean => !!t.ackedAt && !t.messages.some((m) => m.at > t.ackedAt! && !m.asksNothing && readsAsReaction(m));
 
 /** He acknowledged it while its work ran, and it still waits (pending, open, no word of his since). Pure. */
 export function isKnown(t: AckShape): boolean {

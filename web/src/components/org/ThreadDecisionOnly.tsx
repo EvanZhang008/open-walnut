@@ -31,6 +31,7 @@ import type { LightFootParts } from './thread-light-foot';
 import type { OrgThreadsState } from './useOrgThreads';
 import { asStored } from './request-stored-words';
 import { ChangePickContext } from './decided-parts';
+import { withMarked } from './ack-stay-draw';
 import { withRepicks } from './pick-change';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim();
@@ -73,7 +74,7 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // What he chose on stands as it asked him then: a list draws a greyed card's newest words, and a chat card is one
   // message, so a later one of its thread would put its own words under the old question.
   // Another option is still his pick by the thread as it is now (pick-change.ts).
-  const pressed = !asksNone && stay?.whole && (stay.said || stay.gone) ? stay.row : null, t = useMemo(() => (pressed ? withRepicks(pressed, live) : live), [pressed, live]);
+  const pressed = !asksNone && stay?.whole && (stay.said || stay.gone) ? stay.row : null, t = useMemo(() => (pressed ? withMarked(withRepicks(pressed, live), live) : live), [pressed, live]);
   const leave = useLeaveCard(state, t.id);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
