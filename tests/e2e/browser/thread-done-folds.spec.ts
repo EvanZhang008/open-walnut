@@ -296,6 +296,8 @@ for (const [run, [w, light]] of RUNS.entries()) {
     const pick = async (id: string) => { const key = at(page, id); await expect(key).toBeVisible({ timeout: 60_000 }); if (await key.getAttribute('aria-checked') !== 'true') await key.click() }
     const see = async (view: string, way: string | null, when: string) => {
       await pick(view)
+      // The Card view's bar says what is unread above in the place of this key: once he went there, the key is back.
+      if (way && view.endsWith('card')) await expect(async () => { const up = rail.getByRole('button', { name: /^Unread above/ }); if (await up.count()) await up.click({ timeout: 2_000 }); await expect(at(page, way)).toBeVisible({ timeout: 2_000 }) }).toPass({ timeout: 60_000 })
       if (way) await pick(way)
       await framesDrawn(page, 20)
       // The Card view has one at a time: on to this one.
