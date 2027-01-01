@@ -161,10 +161,10 @@ async function standing(w: UnderWay): Promise<Back> {
 
 /** A task the write never reached: its way back is written down before it is. */
 const NOT_REACHED: readonly string[] = ['unknown_write', 'nothing_to_take_back', 'not_written_down'];
-/** Every step of the write made at `written`, or of all that stands here, taken back, the last first. */
-async function stepsBack({ back, nodes }: Its, written?: string): Promise<boolean> {
+/** Every step of the write made at `only`, or of each write that stands here, taken back, the last first. */
+async function stepsBack({ back, nodes, writes }: Its, only?: string): Promise<boolean> {
   let all = true;
-  for (const node of await nodes()) for (const step of [...STEPS].reverse()) {
+  for (const node of await nodes()) for (const written of only === undefined ? await writes(node) : [only]) for (const step of [...STEPS].reverse()) {
     try {
       const dry = await back([node], { dryRun: true, step, written });
       await back([node], { dryRunAt: dry.at, step, written });

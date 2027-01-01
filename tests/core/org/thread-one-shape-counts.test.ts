@@ -154,6 +154,19 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     onlyCounts()
   })
 
+  it('two writes of it on one task are both taken back by one call', async () => {
+    const was = await everything(), late = older(4).find((t) => t.id === th(504))!
+    await both()
+    await rewriteThreads(A, (now) => ({ file: { ...(now as Raw), threads: [...(now as Raw).threads, JSON.parse(JSON.stringify(late))] }, ids: new Set([late.id]) }))
+    const second = await both()
+    expect([second.wrote.body.ok, second.wrote.body.counts.message_ids.made]).toEqual([true, 1])
+    expect((await run({ counts_only: true, restore: 'all' })).body).toEqual({ counts_only: true, ok: true, restored: true })
+    const is = await everything(), { nextN: _n, ...came } = late
+    expect(is[A].find((t) => t.id === late.id)).toMatchObject({ id: came.id, opener: came.opener })
+    expect({ ...is, [A]: is[A].filter((t) => t.id !== late.id) }).toEqual(was)
+    onlyCounts()
+  })
+
   it('says how many cards the server itself cannot read: no step tells of them', async () => {
     if (onDb) return // it stores no such card
     const f = path.join(WALNUT_HOME, 'org', 'threads', `${B}.json`), file = JSON.parse(await fsp.readFile(f, 'utf8'))

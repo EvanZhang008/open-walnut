@@ -117,7 +117,7 @@ describe('one write taken back alone', () => {
     expect(await text()).toBe(full)
     expect([dryBack.written, dryBack.messages, dryBack.after.unread - dryBack.before.unread]).toEqual([two, { back: 2, kept_as_now: 0 }, 2])
     // Its numbers allow that write alone.
-    for (const o of [{ written: one }, {}]) await expect(takeOneShapeBack('all', { step: 'settled', ...o, dryRunAt: dryBack.at })).rejects.toMatchObject({ code: 'dry_run_first' })
+    for (const [o, code] of [[{ written: one }, 'dry_run_first'], [{}, 'name_the_write']] as const) await expect(takeOneShapeBack('all', { step: 'settled', ...o, dryRunAt: dryBack.at })).rejects.toMatchObject({ code })
     expect((await takeOneShapeBack('all', { step: 'settled', written: two, dryRunAt: dryBack.at })).messages).toEqual({ back: 2, kept_as_now: 0 })
     expect(await acts()).toEqual(['done', undefined, undefined, 'done', undefined])
     // Again: refused by name, with those that stand, and nothing changed.
@@ -126,7 +126,7 @@ describe('one write taken back alone', () => {
     expect(await text()).toBe(now)
     expect((await undo(one)).messages.back).toBe(1)
     expect(await acts()).toEqual([undefined, undefined, undefined, 'done', undefined])
-    // The rest of the step, as it was always taken back.
+    // One write of the step is left: it needs no name but the step's.
     const rest = await takeOneShapeBack('all', { step: 'settled', dryRun: true })
     expect(rest.messages.back).toBe(1)
     await takeOneShapeBack('all', { step: 'settled', dryRunAt: rest.at })
@@ -140,6 +140,19 @@ describe('one write taken back alone', () => {
     await put(threads)
     expect((await undo(two)).messages).toEqual({ back: 1, kept_as_now: 1 })
     expect(said((await stored())[0]!).map((r) => r.acted)).toEqual([undefined, ack, undefined, undefined, undefined])
+  })
+
+  it('two writes with a reply of each acknowledged since: each goes back once by its name, and then none stands', async () => {
+    await lay()
+    const one = await write(2, 3), two = await write(4, 5), threads = await stored(), ack = { at: at(70), how: 'ack' }
+    for (const n of [3, 5]) said(threads[0]!).find((r) => r.id === id(n))!.acted = ack
+    await put(threads)
+    for (const w of [two, one]) {
+      expect((await undo(w)).messages).toEqual({ back: 1, kept_as_now: 1 })
+      await expect(plan(w)).rejects.toMatchObject({ code: 'unknown_write' })
+    }
+    expect(said((await stored())[0]!).map((r) => r.acted)).toEqual([undefined, ack, undefined, ack, undefined])
+    await expect(plan(one)).rejects.toMatchObject({ message: expect.stringContaining('none') })
   })
 
   it('a time that is no write of this step, or not of the named node, is refused by name', async () => {
