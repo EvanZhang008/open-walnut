@@ -652,13 +652,10 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     safetyTimerRef.current = setTimeout(() => {
       safetyTimerRef.current = null;
       if (activeSessionId.current !== sessionId) return;
-      setIsStreaming((current) => {
-        if (!current) {
-          resubscribePending.current = false;
-          doResubscribe(sessionId);
-        }
-        return current;
-      });
+      // Read off the ref: a setter called to read the state leaves its call in the queue (useSetOnChange.ts).
+      if (isStreamingRef.current) return;
+      resubscribePending.current = false;
+      doResubscribe(sessionId);
     }, 3000);
   }, [sessionId, processStatusNow, doResubscribe, flushPendingTextRaf]);
 
