@@ -45,14 +45,14 @@ extension OrgThreadsStore {
                         drew: String? = nil, on: OrgThreadSent.On? = nil, later: (@MainActor (FollowUpOutcome) -> Void)? = nil) async -> FollowUpOutcome {
         await sendFromCard(t, to: asked?.to, sessionId: sessionId, draftKey: draftKey, text: text, images: images, pick: pick,
                            cardAt: cardAt, marksCard: marksCard, staysInPlace: staysInPlace, asMessage: asMessage, reaches: asked?.to == nil,
-                           question: asked?.to == nil ? nil : asked?.id, press: asked?.press(pick), drew: drew, on: on, later: later)
+                           question: asked?.to == nil ? nil : asked?.id, press: asked?.press(pick, on: t), drew: drew, on: on, later: later)
     }
 
     /// A press of the Card view on `to`, as it goes and is kept: what `answerFromCard` and `sendFromCard` make of it. `option`: the one
     /// he pressed, with his `words`; `typed`: what stood in the field `draftKey`; `visit`: his look at the page.
     func cardWords(_ to: OrgCardTarget, _ option: OrgThread.Option?, _ words: String, typed: String, pictures: [ImagePayload], draftKey: String?, sessionId: String, visit: UUID) -> KeptWrites.Words {
         let t = to.thread, asked = to.asks?.asked, change = to.change.flatMap { id in threads?.first { $0.id == t.id }.flatMap { OrgThreadRepick.place(id, on: $0) } }
-        let box = change ?? (asked == nil ? to.words : asked?.to), press = asked?.press(option?.label)
+        let box = change ?? (asked == nil ? to.words : asked?.to), press = asked?.press(option?.label, on: t)
         let text = (option.map { AnswerFields.optionWithWords($0.label, words) } ?? words).trimmingCharacters(in: .whitespacesAndNewlines)
         var out = sendWords(t.id, sessionId: sessionId, text, pictures: pictures, box: box, press: press, question: box == nil ? press?.ask : asked?.id,
                             typedIn: draftKey, typed: typed, asMessage: option == nil, drew: cardDrew(t, draftKey, picked: option != nil, acts: (box?.names ?? []) + [asked?.id, to.change]))
@@ -66,7 +66,7 @@ extension OrgThreadsStore {
     /// A choice pressed on a card of the chat, the same way: what `answerFromCard` makes of it. `box`: what draws its question there.
     func chosenWords(_ t: OrgThread, _ asked: OrgThreadAsked, _ option: OrgThread.Option, _ words: String, typed: String, pictures: [ImagePayload], draftKey: String?,
                      sessionId: String, cardAt: String?, box: OrgThreadBoxes.Box?) -> KeptWrites.Words {
-        let press = asked.press(option.label)
+        let press = asked.press(option.label, on: t)
         var out = sendWords(t.id, sessionId: sessionId, AnswerFields.optionWithWords(option.label, words), pictures: pictures, box: asked.to, press: press,
                             question: asked.to == nil ? press?.ask : asked.id, typedIn: draftKey, typed: typed, asMessage: false,
                             drew: cardDrew(t, draftKey, picked: true, cardAt: cardAt, acts: (asked.to?.names ?? []) + [asked.id]))

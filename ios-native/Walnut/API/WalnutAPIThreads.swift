@@ -144,7 +144,12 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
 /// (`rp-...`) is what his Acknowledge of it names, `name` ("A1") what his reply to it names.
 struct OrgThreadReply: Codable, Equatable {
     struct Acted: Codable, Equatable {
-        struct Pick: Codable, Equatable { let label: String }
+        /// `each`: those ticked together, one by one; `label` then names them all ("Sample one, Sample two").
+        struct Pick: Codable, Equatable {
+            struct One: Codable, Equatable { let label: String }
+            let label: String
+            var each: [One]? = nil
+        }
         let at: String
         var how: String? = nil
         /// The option he took.

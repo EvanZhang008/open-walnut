@@ -69,6 +69,8 @@ struct ChatCardFact: Hashable, Sendable {
         let options: [OrgThread.Option]
         /// The option he pressed here, and what the card says of his answer ("Chose ...", "Replied").
         var picked: String?
+        /// Those he took together, in place of one.
+        var ticked: [String] = []
         var word: String?
     }
 

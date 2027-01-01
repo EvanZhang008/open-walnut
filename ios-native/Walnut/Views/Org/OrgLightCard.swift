@@ -33,6 +33,8 @@ struct OrgLightCard: Equatable {
         var word: String
         /// The choice he took.
         var chosen: String? = nil
+        /// Those he ticked together, where he took several.
+        var ticked: [String] = []
         /// He took another after it, which did not go.
         var refused = false
         var undo: Undo? = nil
@@ -339,7 +341,8 @@ struct OrgLightCard: Equatable {
             let all = decision(b, x)?.options ?? [], pressed = did?.option
             let took = pressed.flatMap { (sent?.filed == nil && did?.visit == x.visit.id) || OrgAckStay.choseWord($0.label) == word ? $0 : nil }
             let one = all.first { $0.id == took?.id } ?? all.first { OrgAckStay.choseWord($0.label) == word }
-            return .ended(Ended(word: took.map { OrgAckStay.choseWord($0.label) } ?? word, chosen: one?.id ?? took?.id, refused: x.visit.refused.contains(drawn(b, x.thread))))
+            return .ended(Ended(word: took.map { OrgAckStay.choseWord($0.label) } ?? word, chosen: one?.id ?? took?.id, ticked: one == nil ? all.filter { b.ticked.contains($0.label) }.map(\.id) : [],
+                                refused: x.visit.refused.contains(drawn(b, x.thread))))
         }
         if !x.stay.acks.isEmpty, let d = b.kind == .decision ? cards(x.thread) : older(b, x), let stage = x.stay.acks[OrgDecisionAck.key(d.asked, on: x.thread)] {
             return .ended(Ended(word: OrgStatusWords.acknowledged, undo: stage == .undoable ? .decision : nil))

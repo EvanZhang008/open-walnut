@@ -167,7 +167,7 @@ struct OrgLightBox: View {
         if box.shared { note("One reply to this and another thread", id: "org.thread.box.shared") }
         let used = !bare && his.isOpen([OrgLightCard.usedKey(box.key, own: true)])
         if !bare, let d = row.decision ?? (used ? kept : nil), row.state == .decides || ended != nil || used {
-            OrgLightOptions(choices: d.options, answered: row.state != .decides, taken: ended?.chosen, changes: row.change != nil, disabled: busy,
+            OrgLightOptions(choices: d.options, answered: row.state != .decides, taken: ended?.chosen, ticked: ended?.ticked ?? [], changes: row.change != nil, disabled: busy,
                             // Its words have one box: the one he is in.
                             owns: used || (row.own && !his.isOpen([OrgLightCard.usedKey(box.key, own: false)])), onPick: pick) {
                 OrgLightField(draft: acts.draft(box.key), words: ended == nil ? OrgLight.ownAnswer : "", label: ended == nil ? OrgLight.ownAnswer : "Reply to \(row.name)",

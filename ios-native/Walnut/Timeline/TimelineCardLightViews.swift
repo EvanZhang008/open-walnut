@@ -91,7 +91,7 @@ struct TimelineCardLightFoot<Field: View>: View {
         let options = light.list?.options ?? [], word = light.list?.word
         VStack(alignment: .leading, spacing: TimelineCardLook.keysGap) {
             if !options.isEmpty || light.box {
-                OrgLightOptions(choices: options, answered: word != nil, taken: word == nil ? nil : light.list?.picked, ownTaken: word == OrgStatusWords.replied,
+                OrgLightOptions(choices: options, answered: word != nil, taken: word == nil ? nil : light.list?.picked, ticked: light.list?.ticked ?? [], ownTaken: word == OrgStatusWords.replied,
                                 disabled: OrgThreadFollowUpSends.shared.inFlight.contains(foot.cardKey), idPrefix: "chat.card.option.\(foot.spot)",
                                 measured: .init(heights: light.heights, number: OrgOptionLook.number()), owns: light.own || light.box, framed: !options.isEmpty) { o in
                     if let row = foot.options { OrgThreadsPerf.tapped(); act(.choose(row, o)) }

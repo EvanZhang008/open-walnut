@@ -40,7 +40,8 @@ final class OrgCardDrewTests: XCTestCase {
             await $0.answerFromCard(t, "The tall one", images: [], asked: asked, pick: "The tall one", sessionId: "s", draftKey: nil, staysInPlace: true, asMessage: false)
         }
         XCTAssertEqual(option?.drew, drawn)
-        XCTAssertEqual(option?.press, .init(ask: "ak-lamp01", pick: "The tall one"))
+        XCTAssertEqual(option?.press, .init(ask: "ak-lamp01", pick: "The tall one", saw: "Which lamp?\nThe tall one\nThe short one"), "the wording it was pressed under")
+        XCTAssertEqual(words?.press, .init(ask: "ak-lamp01"), "words alone name the question only")
         let box = try await sends(t) {
             await $0.sendFromCard(t, to: .init(re: "tm-aaaa01", at: "2026-12-29T09:01:00.000Z"), sessionId: "s", draftKey: nil, text: "How tall?", images: [], staysInPlace: true)
         }

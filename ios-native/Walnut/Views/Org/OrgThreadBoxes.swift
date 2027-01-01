@@ -84,6 +84,8 @@ enum OrgThreadBoxes {
         var named: Named?
         /// What he did on it where that was no plain Acknowledge, and when it comes back once put aside.
         var did: OrgStatusWords.Did?
+        /// The choices he ticked together, by their words; empty: one, or none.
+        var ticked: [String] = []
         var snoozedUntil: String?
         /// Its last words are not on the thread as read yet (`OrgThreadSent`), and how far they got. Nil: every
         /// word of it is.

@@ -86,9 +86,10 @@ struct ChatCardLighter {
             ?? (r.options ?? []).enumerated().map { OrgThread.Option(id: "\($0)", label: $1) }
         guard !offered.isEmpty else { return nil }
         let all = offered.filter { $0.recommended == true } + offered.filter { $0.recommended != true }
-        let picked = r.acted?.how == "choice" ? all.first { $0.label == r.acted?.pick?.label }?.id : nil
+        let took = r.acted?.how == "choice" ? r.acted?.pick : nil, picked = all.first { $0.label == took?.label }?.id
         return .init(ask: "asked\n\(r.id ?? r.at)", words: a.words, question: OrgThreadBoxes.ownQuestion(r.ask, title: title), options: all, picked: picked,
-                     word: r.acted?.how == "reply" ? OrgStatusWords.replied : OrgStatusWords.acknowledged)
+                     ticked: all.filter { took?.each?.contains(.init(label: $0.label)) == true }.map(\.id),
+                     word: r.acted?.how == "reply" ? OrgStatusWords.replied : took.map { OrgAckStay.choseWord($0.label) } ?? OrgStatusWords.acknowledged)
     }
 }
 

@@ -482,6 +482,21 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(OrgLightCard.of(x).past.first?.rows.first?.state.ended?.word, "Chose Bottom")
     }
 
+    /// Two choices ticked together on another screen, with words beside them: both are named and both are marked.
+    func testTwoChoicesTickedTogetherAreBothNamedAndMarked() throws {
+        let t = try thread("working", "wip", ["rp-1": "acknowledged"], [
+            his("1", "09:00", "Where does it go?", req: 1, reply("1", "A1", "09:05", "Which of them?", kind: "ask",
+                more: #","ask":"Which of them?","options":["Top","Middle","Bottom"],"acted":{"at":"2026-12-23T09:20:00.000Z","how":"choice","pick":{"label":"Top, Bottom","each":[{"label":"Top"},{"label":"Bottom"}]}}"#)),
+            his("2", "09:20", "Top, Bottom\\n\\nIn that order.", req: 1),
+        ])
+        var x = input(t) { $0.visit.asked = ["tm-1\nA1": .init(options: [.init(id: "o1", label: "Top"), .init(id: "o2", label: "Middle"), .init(id: "o3", label: "Bottom")])] }
+        x.place = .init(lines: [], shown: ["tm-1"])
+        let ended = OrgLightCard.of(x).rows.compactMap(\.state.ended).first { $0.word.hasPrefix("Chose") }
+        XCTAssertEqual(ended?.word, "Chose Top, Bottom")
+        XCTAssertEqual(ended?.ticked, ["o1", "o3"])
+        XCTAssertNil(ended?.chosen)
+    }
+
     func testWithNothingToTakeHisWordsAQuestionHasNoKeys() throws {
         let c = OrgLightCard.of(input(try questions(), first: true) { $0.canReply = false })
         XCTAssertFalse(c.rows.contains { $0.state == .decides })

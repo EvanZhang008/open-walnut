@@ -33,6 +33,8 @@ struct OrgLightOptions<Own: View>: View {
     var answered = false
     /// The id of the one he took; `ownTaken`: his own words answered it.
     var taken: String? = nil
+    /// Those he took together, in place of one.
+    var ticked: [String] = []
     var ownTaken = false
     var changes = false
     var disabled = false
@@ -69,7 +71,7 @@ struct OrgLightOptions<Own: View>: View {
     private var line: some View { Rectangle().fill(OrgLightLook.line).frame(height: 0.5) }
 
     private func choice(_ o: OrgThread.Option, _ i: Int) -> some View {
-        let mine = answered && taken == o.id, words = OrgOptionLook.words(o)
+        let mine = answered && (taken == o.id || ticked.contains(o.id)), words = OrgOptionLook.words(o)
         let name = Text(MarkdownParser.inline(words.name)).fontWeight(.semibold)
         return Button { onPick(o) } label: {
             HStack(alignment: .firstTextBaseline, spacing: OrgOptionLook.numberGap) {

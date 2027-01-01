@@ -209,7 +209,7 @@ enum OrgThreadItems {
             b.over = x.decision ? nil : over(x.reply, in: t)
             b.picked = picks.intersection(lines.map(\.id))
             b.status = closed ? "acknowledged" : x.status
-            if b.status == "acknowledged" { b.did = did(x.reply, in: t) }
+            if b.status == "acknowledged" { b.did = did(x.reply, in: t); b.ticked = x.reply?.acted?.pick?.each?.map(\.label) ?? [] }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
             b.named = .init(re: x.head ?? "description", reply: x.reply?.name, id: x.id, copies: x.copies.map(ack))
             b.named?.asksToo = x.id == put || (x.reply?.kind == "ask" && x.status == "wait") || (aside && besides(x, card))
@@ -305,7 +305,9 @@ enum OrgThreadItems {
         guard let r, let acted = r.acted else { return nil }
         if acted.how == "reply" { return .replied }
         guard acted.how == "choice" else { return nil }
-        guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(acted.pick?.label) }
+        // The option, or those ticked together as one pick: the server's own record, whatever his message says beside it.
+        if let label = acted.pick?.label { return .chose(label) }
+        guard let said = t.messages.first(where: { $0.at == acted.at })?.text else { return .chose(nil) }
         // An option takes the words he typed with it: they stand under it in his message.
         return r.options?.first { said == $0 || said.hasPrefix("\($0)\n") }.map { .chose($0) } ?? .replied
     }
