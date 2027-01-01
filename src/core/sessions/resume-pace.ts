@@ -334,7 +334,12 @@ async function sift(sessionId: string): Promise<void> {
   const { pending, writing } = await openRows(sessionId);
   if (!rec || pending.length + writing.length === 0) { forget(sessionId); return; }
   // Nothing starts an archived session: its messages are set aside with their Retry, and say why.
-  if (rec.archived) { await setAside(sessionId); return; }
+  // (An engine switch archives the old session first and then moves its messages to the new one.)
+  if (rec.archived) {
+    const sw = (await taskOf(rec))?.engine_switch?.state;
+    if (sw !== 'pending' && sw !== 'switching') await setAside(sessionId);
+    return;
+  }
   // It moved: that host's own server delivers it, or its line here is another host's.
   if (onItsHost(rec)) { forget(sessionId); await kick(sessionId, pending); return; }
   w.host = cliHostOf(rec);
@@ -401,6 +406,8 @@ async function releaseNext(host: string): Promise<void> {
     });
     if (turnOver) return;
   }
+  // Nobody here could use this host's turn: it is the recovery's, which waits for a message's turn to pass.
+  clockOf(host).last = 'pace';
 }
 
 /** The reason a host's waits show follows its clock's, one task at a time so no pass holds the loop. */
@@ -537,9 +544,8 @@ async function setAside(sessionId: string): Promise<number> {
 }
 
 /**
- * Walnut is about to start the process of a session with nothing to say to it (a leader switch settling
- * many, session-lifecycle.ts restartSession). False: its host has no room, so it stays stopped and its
- * next message resumes it through the gate.
+ * May Walnut start the process of a session with nothing to say to it now (a leader switch settling many,
+ * home-session-runtime.ts startIdle)? False: its host has no room, ask again later.
  */
 export async function idleStartFits(sessionId: string): Promise<boolean> {
   if (!await pacedOn()) return true;

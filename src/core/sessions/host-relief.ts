@@ -13,7 +13,7 @@
  * It loosens nothing for ordinary work: only a person, Main, a VP or a lead may declare it.
  */
 import { log } from '../../logging/index.js';
-import type { SessionEngine, Task } from '../types.js';
+import type { SessionEngine, SessionRecord, Task } from '../types.js';
 import { clause } from '../../utils/format.js';
 import { admitHostStart, fullReason, HostsFullError, LOCAL_HOST, meansHost, roomView, type ReleaseSlot } from './host-admission.js';
 import { QuickStartError } from './quick-start.js';
@@ -115,6 +115,9 @@ const starting = new Map<string, { taskId: string; until: number }>();
 /** The task that took each host's reserve last. A host's own server keeps it only here: the task's record is its leader's. */
 const lastHolder = new Map<string, string>();
 
+/** Its first process is still on its way: on an overloaded host that can take longer than its slot is held. */
+const comesUp = (r: Pick<SessionRecord, 'pid' | 'status_reason'>): boolean => !r.pid && (r.status_reason === 'awaiting_spawn' || r.status_reason === 'spawn_outcome_unknown');
+
 /** The task that holds `host`'s reserve, other than `taskId`: its start is under way, or its session lives. */
 async function reserveHolder(host: string, taskId: string): Promise<string | null> {
   const s = starting.get(host);
@@ -122,7 +125,7 @@ async function reserveHolder(host: string, taskId: string): Promise<string | nul
   const [{ taskStoreSnapshot }, { getSessionsForTask }] = await Promise.all([import('../task-manager.js'), import('../session-tracker.js')]);
   for (const t of await taskStoreSnapshot()) {
     if (!(t.relief?.slot || lastHolder.get(host) === t.id) || !meansHost(t.relief?.host, host) || t.id === taskId || t.phase === 'COMPLETE') continue;
-    const live = (await getSessionsForTask(t.id)).some((r) => !r.archived && (r.process_status === 'running' || r.process_status === 'idle') && cliHostOf(r) === host);
+    const live = (await getSessionsForTask(t.id)).some((r) => !r.archived && (r.process_status === 'running' || r.process_status === 'idle' || comesUp(r)) && cliHostOf(r) === host);
     if (live) return t.id;
   }
   return null;

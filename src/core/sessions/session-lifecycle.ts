@@ -1014,8 +1014,7 @@ export async function terminateSession(
 // ── Restart ──────────────────────────────────────────────────────────────────
 
 export interface RestartResult {
-  /** left_stopped: Walnut's own restart (byWalnut) on a host with no room; the next message starts it. */
-  status: 'restarted' | 'left_stopped'; sessionId: string; pendingMessages: number
+  status: 'restarted'; sessionId: string; pendingMessages: number
   /** The old CLI's processes the host's stop left running (core/sessions/stop-leftovers.ts), when it left any. */
   leftover?: { pids: number[]; reason: string; note: string }
 }
@@ -1090,15 +1089,6 @@ export async function restartSession(sessionId: string, opts: { byWalnut?: boole
     if (cwdGone) {
       throw new SessionControlError(`The working folder ${cwdGone.cwd} no longer exists. Continue this session in a new folder instead.`, 409, { code: 'folder_gone', cwdGone });
     }
-  }
-
-  // Walnut's own restart of many sessions at once fills no full host: this one stays stopped, and its
-  // next message resumes it (resume-pace.ts). What already waits for it is delivered through that gate.
-  if (opts.byWalnut && !(await (await import('./resume-pace.js')).idleStartFits(sessionId))) {
-    const waiting = (await (await import('../session-message-queue.js')).getQueue(sessionId)).filter((m) => m.status === 'pending').length;
-    if (waiting > 0) bus.emit(EventNames.SESSION_SEND, { sessionId, taskId: record.taskId, message: '' }, ['session-runner'], { source: 'leader-switch-restart' });
-    log.session.info('session restart: its host has no room; its next message starts it', { sessionId, host: record.host, pendingMessages: waiting });
-    return { status: 'left_stopped', sessionId, pendingMessages: waiting };
   }
 
   // The rows the old CLI holds 'processing', read only: a Restart refused (409 while a

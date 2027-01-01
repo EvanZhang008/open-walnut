@@ -14,6 +14,7 @@
 import type { SessionRecord } from '../../types.js'
 import type { HomeStopDeps, RollbackDeps } from './home-sessions.js'
 import type { PlaceDeps } from './session-carry.js'
+import { heldByPersonStop } from '../../sessions/person-stop.js'
 
 /** The capability a daemon names when it takes the switch's stop and refuses starts in a marked home. */
 export const HOME_STOP_CAPABILITY = 'leader-switch-home-stop-v1'
@@ -124,6 +125,9 @@ async function releaseHeld(sid: string): Promise<void> {
   deliverSessionHere(sid)
 }
 
+/** How long an idle session a switch brought here waits for room before it starts anyway. */
+const IDLE_START_WAIT_MS = 30 * 60_000
+
 export async function placeDeps(): Promise<PlaceDeps> {
   const [{ listSessions }, { log }] = await Promise.all([store(), import('../../../logging/index.js')])
   return {
@@ -133,8 +137,20 @@ export async function placeDeps(): Promise<PlaceDeps> {
     release: releaseHeld,
     startIdle: async (sid) => {
       const { restartSession } = await import('../../sessions/session-lifecycle.js')
+      const { idleStartFits } = await import('../../sessions/resume-pace.js')
       // Walnut's own restart, not a person's: held like any resume Walnut makes (sessions/mac-resume-hold.ts).
-      await restartSession(sid, { byWalnut: true })
+      if (await idleStartFits(sid)) { await restartSession(sid, { byWalnut: true }); return }
+      // A switch starts many at once, and this host has no room for it: asked again, for its own timers need its
+      // process and no message may ever come. Not past IDLE_START_WAIT_MS: a host that stays full gets it then.
+      const from = Date.now()
+      log.session.info('leader switch: an idle session waits for room on its host', { sessionId: sid })
+      void untilDone(async () => {
+        const rec = await (await store()).getSessionByClaudeId(sid)
+        if (!rec || rec.archived || rec.process_status === 'running' || rec.process_status === 'idle' || heldByPersonStop(rec)) return { done: true }
+        if (Date.now() - from < IDLE_START_WAIT_MS && !await idleStartFits(sid)) return { done: false, why: 'its host has no room' }
+        await restartSession(sid, { byWalnut: true }).catch((err: unknown) => log.session.warn('leader switch: a supervised session did not start idle after the move', { sessionId: sid, error: String(err) }))
+        return { done: true }
+      }, { firstMs: 15_000, maxMs: 60_000 })
     },
     log: (level, msg, data) => log.session[level](msg, data),
   }

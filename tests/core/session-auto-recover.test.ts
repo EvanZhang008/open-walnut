@@ -1141,6 +1141,19 @@ describe('start recovery (2026-11-05: starts killed while booting, starts that n
     expect(lossAge({ ...(waited as object), roomSince: new Date(H).toISOString() } as never, 73 * H)).toBe(49 * H)
   })
 
+  it('its host goes away while it waits for room: that wait has its own two hours again', async () => {
+    const w = new World()
+    w.room = false
+    const sar = make(w)
+    startDied(w, 's1')
+    expect(sar.takeStartDeath('s1')).toBe(true)
+    await w.advance(60 * 60_000)
+    w.owner = 'unknown'
+    await w.advance(3 * 60 * 60_000)
+    expect(w.parkedHeld.map((p) => p.sid)).toEqual(['s1'])
+    expect(w.handBacks).toEqual(['task-s1'])
+  })
+
   it('a task the error edge already handed back still gets its line', async () => {
     const w = new World()
     const sar = make(w)

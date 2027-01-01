@@ -949,11 +949,19 @@ export class SessionAutoRecover {
     this.queue.set(item.sid, { ...item, notBefore: this.deps.now() + delayMs })
   }
 
+  /** The wait for room is over, or something else holds it now: what it took is kept apart from the loss's age (lossAge). */
+  private async endRoomWait(sid: string, loss: SessionRestartLoss): Promise<SessionRestartLoss> {
+    if (!loss.roomSince) return loss
+    const over = { roomSince: undefined, roomMs: (loss.roomMs ?? 0) + Math.max(0, this.deps.now() - Date.parse(loss.roomSince) || 0) }
+    await this.deps.patchLoss(sid, (cur) => cur && { ...cur, ...over })
+    return { ...loss, ...over }
+  }
+
   private async fire(item: QueueItem): Promise<void> {
     const sid = item.sid
     try {
       const rec = await this.deps.getSession(sid)
-      const loss = rec?.restartLoss
+      let loss = rec?.restartLoss
       // Queued while this side recovered it, and now the other side's (an older host came back newer,
       // a leader rolled back): that side resumes it, never both. Its loss is that side's field.
       if (rec && recoveryJudgedElsewhere(rec)) {
@@ -981,7 +989,7 @@ export class SessionAutoRecover {
         // files gives none at all): ask again for a few minutes, then resume
         // anyway. The host's one-CLI-per-session guard refuses a spawn over a
         // live CLI, so a resume of a session that lives costs nothing.
-        if (ask && !snap && worker === null && lossAge(loss, this.deps.now()) < NO_FOLD_GRACE_MS) {
+        if (ask && !snap && worker === null && this.deps.now() - lossClock(loss) < NO_FOLD_GRACE_MS) {
           this.requeue(item, 60_000)
           return
         }
@@ -1006,6 +1014,7 @@ export class SessionAutoRecover {
         // daemon could not take it; the daemon's reconnect delivers it. Nothing
         // is sent again and no attempt is spent while it waits.
         if (await this.deps.pendingMessages(sid) > 0) {
+          loss = await this.endRoomWait(sid, loss)
           if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
             // A resume that goes out after the hand-back would start work the user now owns.
             // (A start death's line is the user's own, never dropped: it stays queued for the host.)
@@ -1020,6 +1029,8 @@ export class SessionAutoRecover {
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, waitingHost: undefined })
       }
       const owner = await this.deps.recoveryOwner(rec)
+      // Its host is gone now: from here it waits for the host, which has its own limit, not for room.
+      if (owner === 'unknown') loss = await this.endRoomWait(sid, loss)
       if (owner === 'daemon') {
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'skipped', reason: 'the Walnut server on its host supervises it', revision: rec.statusRevision })
         await this.settleHeld(sid, 'deliver')
@@ -1046,7 +1057,7 @@ export class SessionAutoRecover {
         this.requeue(item, RECHECK_MS)
         return
       }
-      if (loss.roomSince) await this.deps.patchLoss(sid, (cur) => cur && { ...cur, roomSince: undefined, roomMs: (cur.roomMs ?? 0) + Math.max(0, this.deps.now() - Date.parse(cur.roomSince ?? '') || 0) })
+      loss = await this.endRoomWait(sid, loss)
       // Persist BEFORE sending: if the send wedges or the server dies mid-resume,
       // the attempt must still count, or a crash loop gets unlimited retries.
       await this.deps.noteAttempt(sid, attempts, rec.status_reason, [...this.budget(rec).times, new Date(this.deps.now()).toISOString()])

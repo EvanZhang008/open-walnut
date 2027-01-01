@@ -263,6 +263,22 @@ describe('a session in the line that has nothing to send', () => {
     if (runs) expect(_paceStateForTesting().waiting).toEqual([]);
   });
 
+  it('keeps no recovery of a restart out', async () => {
+    const [stuck] = await wave(1, 1);
+    await beingWritten(stuck);
+    load.full = false;
+    const lost = [await session(41), await session(42), await session(43)];
+    const went: string[] = [];
+    for (let i = 0; i < 12 && went.length < 3; i++) {
+      advance(RESUME_STAGGER_MS);
+      await beingWritten(stuck);
+      const next = lost.find((s) => !went.includes(s))!;
+      if (await recoveryMayGo(next)) { went.push(next); running.add(next); await updateSessionRecord(next, { process_status: 'running', pid: 4242 } as never); }
+      await paceLap();
+    }
+    expect(went).toEqual(lost);
+  });
+
   it('archived while it waited: its messages are set aside with their Retry, and it starts nothing', async () => {
     const [a, b] = await wave(2, 2);
     await updateSessionRecord(a, { archived: true } as never);
