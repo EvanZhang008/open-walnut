@@ -253,15 +253,14 @@ describe('a question he answered on a card, asked again in exactly the same word
   // No report of its own route here, which the settle time tells apart from a later turn's (own-ask-write.ts ownWriteOfTurn).
   beforeAll(() => settleAfter(SHORT_SETTLE_MS))
   afterAll(() => settleAfter())
-  const ANSWERS: ReadonlyArray<[string, (id: string) => Promise<void>]> = [['a press', (id) => picks(id, 'Yes')], ['words of his', (id) => writesOn(id, 'Not from that yard please.')]]
-  /** `both`: the turn that put it on the card asked it in its status answer too. */
-  const CASES = [true, false].flatMap((both) => ANSWERS.map(([how, answers]) => ({ both, how, answers })))
+  /** `true`: the turn that put it on the card asked it in its status answer too. */
+  const BOTH = [true, false]
 
-  it.each(CASES)('answered by $how, its report asked it before: $both: no card waits on him, then nor once his words are read', async ({ both, how, answers }) => {
-    const ask = `Order the ${both ? 'gravel' : 'slabs'} ${how === 'a press' ? 'today' : 'this week'}?`, card = await subject(`Stones ${both} ${how}`)
+  it.each(BOTH)('answered by a press, its report asked it before: %s: no card waits on him, then nor once his words are read', async (both) => {
+    const ask = `Order the ${both ? 'gravel' : 'slabs'} today?`, card = await subject(`Stones ${both} a press`)
     await turnWith(card, [line(card, ask, 'The yard closes at six.')], both ? asksAtTheEnd(ask) : WORKING)
     expect((await waiting()).map((t) => t.id)).toEqual([card])
-    await answers(card)
+    await picks(card, 'Yes')
     await statusAsksMeanwhile(ask)
     // Where the report asked it before, it left it to the card. Asked there for the first time after his answer, it is on no report.
     if (both) await leftTo(card)
@@ -271,6 +270,23 @@ describe('a question he answered on a card, asked again in exactly the same word
     await vi.waitFor(async () => expect(askTakenOf(await report()), 'his answer settled it').toBeNull(), SOON)
     expect((await report())?.ask).toBeUndefined()
     expect(await waiting()).toEqual([])
+  }, 90_000)
+
+  // Words that pick no choice may leave it open, which the task alone can judge: told them, it asks the same again, so it asks him knowing them.
+  it.each(BOTH)('answered in words of his, its report asked it before: %s: the turn\'s end is told them, and asked all the same it waits on one card, also once his words are read, until he answers there', async (both) => {
+    const ask = `Order the ${both ? 'gravel' : 'slabs'} this week?`, words = 'Not from that yard please.', card = await subject(`Stones ${both} words`)
+    await turnWith(card, [line(card, ask, 'The yard closes at six.')], both ? asksAtTheEnd(ask) : WORKING)
+    await writesOn(card, words)
+    const before = flow.asked.length
+    await statusAsksMeanwhile(ask)
+    await vi.waitFor(async () => expect((await waiting()).map((t) => asAsked(t as never).ask)).toEqual([ask]), SOON)
+    expect(flow.asked.slice(before).some((q) => q.prompt.includes(words)), 'the task was told his words before it asked again').toBe(true)
+    expect(await report()).toMatchObject({ ask, ask_heard: true })
+    await goesOn(card)
+    const [on, ...more] = await waiting()
+    expect([asAsked(on as never).ask, more.length]).toEqual([ask, 0])
+    await picks(on!.id, 'Yes')
+    await vi.waitFor(async () => { expect((await report())?.ask).toBeUndefined(); expect(await waiting()).toEqual([]) }, SOON)
   }, 90_000)
 
   it.each([0, 1])('two cards ask it and the report too: his pick on card %s leaves the other asking', async (n) => {
