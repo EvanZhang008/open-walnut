@@ -623,12 +623,26 @@ nothing started. Each debt is paid on its own. The rules for whoever would make 
 - **Past two hours from when it was asked nothing makes it by itself** (`start-late.ts` `LATE_START_MS`, our own
   number). The task says that it never started (`last_start`), and the words stay: as its description where it has none,
   else beside the reason. A Start of the person's makes it then, with its words.
-- **A person's Start with no words of a task that is owed one is that start**, so a full machine takes no words away;
-  one with other words takes its place, and gives it back when it is refused. Anyone else's waits.
+- **Words a person typed are in the book before any answer says they are taken**, whatever is in it already: as the
+  start, or after the one that is owed, in the same session (`starts-owed.ts` `bookPress`). "Started" is said only of
+  what went in. A Start with no words is the start that is owed; where nothing is owed and it cannot be made just now,
+  it is kept as one with words is. Words typed after a wordless start that is then refused are the start from then on.
+- **Words go into a session under one id for their whole life** (`start-late.ts` `startWordsId`, of the press and the
+  session), whoever gives them, and a start the Mac makes of the companion's has the session id its press names. Each
+  side may have given them while the other was away, so before they are given that session's machine is asked for the id:
+  by the companion in `start-settle.ts` `settleInSession`, the one place it gives them from, by the Mac as a message
+  another way may have delivered (`relay-fates.ts` `asOffered`). Words that machine cannot speak of wait for the Mac's
+  word. The Mac reads the companion's journal first each time it may have been away (`companion-start-wait.ts`
+  `companionUnread`).
+- **A task closed meanwhile starts nothing**: it says "may have started" of words that went out or that the Mac had a
+  copy of, and "never started" of the others. A start past its time that a new one replaces is called off at the Mac first.
 - A `starts-owed.json` this version cannot read is kept beside it (`.unread-<time>`), never written over.
 
 Tests: `tests/core/offline-merge/asked-starts.test.ts`,
-`tests/e2e/companion-starts-owed-e2e.test.ts`, and on real processes `tests/e2e/companion-starts-handover-e2e.test.ts`.
+`tests/e2e/companion-starts-owed-e2e.test.ts`, `tests/e2e/companion-start-words-said-e2e.test.ts`, every order of events
+in `tests/e2e/companion-start-words-e2e.test.ts` (`START_WORDS_SEEDS=<from>-<to>` for more), and on real processes
+`tests/e2e/companion-starts-handover-e2e.test.ts`, `tests/e2e/companion-start-words-handover-e2e.test.ts` and
+`tests/e2e/companion-start-words-once-e2e.test.ts`.
 
 **The same press asked again after a restart** (`src/core/leader/start-cut.ts`): a write a restart cut is refused for
 good (`op_cut_by_restart`), but the cut row of a start the companion was making names its task and the session its op
