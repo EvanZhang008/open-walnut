@@ -1095,8 +1095,10 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
   const KEYED_KIND = 'keyed:'
 
   /**
-   * Whether a record being saved is a create that is `private` or made by a key, or belongs to a task whose
-   * create waits here as one: it names the task, a session started for it, or a request of either.
+   * Whether a record being saved is a create that is `private` or made by a key, or follows one that waits
+   * here: any value in it is the id of that task, of a session started for it or of a request of either (a
+   * plain task moved under it, a `depends_on`, an order anchor), or it changes again what a waiting record
+   * of the same task changes, so the later one is never applied first.
    *
    * Such a record is a kind of its own in the file (`keyed:task-create`, `keyed:session`), and only a server
    * that says `task-create-keyed` beside its kinds is given one. Why the file says it, not the drain alone:
@@ -1114,11 +1116,16 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       else if (r.kind === 'session') held.add(r.sid)
       else if (r.kind === 'row') held.add((r.row as { id?: unknown } | undefined)?.id)
     }
+    held.delete(undefined)
     if (!held.size) return false
-    const names = (v: unknown, fields: string[]): boolean => !!v && typeof v === 'object' && fields.some((f) => held.has((v as Record<string, unknown>)[f]))
-    const ends = ['toTaskId', 'fromTaskId', 'toSessionId', 'fromSessionId']
-    return names(body, ['taskId', 'sid', 'callerSid', 'requestId', 'closes', 'forTask', ...ends]) || names(body.row, ['id', ...ends])
-      || names(actor, ['sid']) || names(body.placement, ['parentTaskId']) || names(body.args, ['id', 'task', 'task_id', 'to'])
+    const names = (v: unknown): boolean => {
+      if (!v || typeof v !== 'object') return held.has(v)
+      return Array.isArray(v) ? v.some(names) : Object.keys(v).some((k) => held.has(k) || names((v as Record<string, unknown>)[k]))
+    }
+    if (names(body) || names(actor)) return true
+    const sets = (r: Record<string, unknown>) => Object.keys((r.fields ?? {}) as object)
+    return [...j.pending.values()].some((r) => r.keyed === true && r.kind === body.kind && r.taskId === body.taskId
+      && (r.kind === 'task-move' || (r.kind === 'task-fields' && sets(r).some((f) => sets(body).indexOf(f) !== -1))))
   }
 
   /** A record as its line in the file says it, and back (isKeyed): everything in memory reads its plain kind. */

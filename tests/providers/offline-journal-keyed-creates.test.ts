@@ -74,4 +74,26 @@ describe('a primary that does not know a private or keyed create', () => {
     expect(again.some((x) => 'keyed' in x)).toBe(false)
     expect(again[0]).toMatchObject({ kind: 'task-create', taskId: BED, private: true, localOnly: true, createdByKey: MARK, createKey: KEY })
   })
+
+  it('a plain task that names a held one in any field waits with it, and so does what then changes the same again', () => {
+    const r = rig()
+    const bed = r.op('task_create', { id: BED, title: 'Water bed 1', private: true, created_by_key: MARK, create_key: KEY })
+    const held = {
+      'moved under it': r.op('task_update', { id: TASK_A, parent_task_id: BED }),
+      'waits for it': r.op('task_update', { id: 'mjsplain-000001', depends_on: ['mjsplain-000002', BED] }),
+      'placed after it': r.op('task_move', { id: 'mjsplain-000002', anchor: { after: BED } }),
+      'made next to it': r.op('task_create', { id: 'mjsplain-000003', title: 'Rake', order: { before: BED } }),
+    }
+    for (const [how, seq] of Object.entries(held)) expect(r.onDisk()[seq], how).toMatch(/^keyed:/)
+    // What changes the same again would else be applied before it, and lose to it after the update.
+    const back = r.op('task_update', { id: TASK_A, parent_task_id: '' }, { kind: 'session', sid: SID_A })
+    const placed = r.op('task_move', { id: 'mjsplain-000002', anchor: null })
+    expect(r.onDisk()).toMatchObject({ [back]: 'keyed:task-fields', [placed]: 'keyed:task-move' })
+    // Anything else of those tasks goes: only the change that names it waits.
+    const title = r.op('task_update', { id: 'mjsplain-000004', title: 'Rake the path', summary: `after ${BED}` })
+    const other = r.op('task_update', { id: 'mjsplain-000002', title: 'Weed' })
+    expect(r.taken(OLDER)).toEqual([title, other])
+    r.host.ack(JHOME, { seqs: [title, other] })
+    expect(r.taken([...OLDER, 'task-create-keyed'])).toEqual([bed, ...Object.values(held), back, placed])
+  })
 })
