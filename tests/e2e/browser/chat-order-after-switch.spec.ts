@@ -297,3 +297,67 @@ test('a long chat loaded in pages: the other engine\'s part comes with the rows 
   expect(list[5]).toMatch(/^Ledger line 1 of/)
   await shot(page, 'long-chat-start')
 })
+
+for (const beside of [true, false]) {
+  test(`words sent from an earlier session show at once in the chat they went to, ${beside ? 'open beside it' : 'closed by then'}, however long its engine takes`, async ({ page, request }) => {
+    const { taskId, sid } = await startClaude(request, 'Plan the harbour tour')
+    const codex = await switchTo(request, taskId, 'codex', `Count the buoys\n\n${Array.from({ length: 40 }, (_, i) => `- buoy ${i + 1}`).join('\n')}`)
+    const panel = await openColumn(page, codex)
+    const fold = panel.getByTestId('task-earlier-session').first()
+    await expect(fold).toBeVisible({ timeout: 30_000 })
+    // Read from further up, where the earlier session's fold stands: the chat keeps that place for its next opening.
+    await wheelToTop(page, panel)
+    await fold.getByRole('button', { name: 'Open', exact: true }).click()
+    const earlier = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+    await expect(earlier).toHaveCount(1, { timeout: 20_000 })
+    await expect(earlier.locator('.session-msg-user').first()).toBeVisible({ timeout: 20_000 })
+    if (!beside) {
+      await panel.getByRole('button', { name: 'Close session panel' }).first().click()
+      await expect(panel).toHaveCount(0)
+    }
+    const name = `sent-from-earlier-${beside ? 'beside' : 'alone'}`
+    await shot(page, `${name}-1-open`)
+    const box = earlier.locator('.chat-input-textarea')
+    await box.fill('engine-goes-quiet: name the red buoy')
+    await box.press('Enter')
+    await expect(earlier).toHaveCount(0, { timeout: 20_000 })
+    const mine = panel.locator('.session-msg-user').filter({ hasText: 'name the red buoy' })
+    await expect(mine).toHaveCount(1, { timeout: 5_000 })
+    await expect(mine).toBeInViewport()
+    await shot(page, `${name}-2-sent`)
+    // Still there, and only once, after the next read of the queue, which no longer lists what the engine took.
+    await page.evaluate(() => window.dispatchEvent(new Event('focus')))
+    await expect.poll(async () => mine.evaluateAll((els) => els.map((el) => !!el.closest('.session-msg-delivered') || !el.closest('[data-queue-id]')))).toEqual([true])
+    await expect(mine).toBeInViewport()
+    await shot(page, `${name}-3-later`)
+  })
+}
+
+test('a narrow window reloaded shows the task it showed from its first frame, not the one beside it', async ({ page, request }) => {
+  const shown = await startClaude(request, 'Sort the seed packets')
+  const beside = await startClaude(request, 'Mend the garden fence')
+  const at = (sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await page.goto('/')
+  const open = async (title: string, sid: string) => {
+    await page.locator('#home-task-navigation').getByText(title).first().click()
+    await expect(at(sid)).toBeVisible({ timeout: 30_000 })
+  }
+  await open('Sort the seed packets', shown.sid)
+  await open('Mend the garden fence', beside.sid)
+  await expect(at(shown.sid)).toHaveCount(1)
+  // Opened again where it stands, then the window is made narrow: it is the one on screen.
+  await open('Sort the seed packets', shown.sid)
+  await page.setViewportSize({ width: 700, height: 800 })
+  await expect(at(shown.sid)).toBeInViewport()
+  // A slow server: the list of tasks comes long after the page.
+  let letIn = () => {}
+  const held = new Promise<void>((r) => { letIn = r })
+  await page.route((url) => url.pathname.startsWith('/api/tasks'), async (route) => { await held; await route.continue().catch(() => undefined) })
+  await page.reload()
+  await expect(page.locator('.main-page-session-column .session-panel:visible').first()).toBeVisible({ timeout: 30_000 })
+  await shot(page, 'narrow-reload')
+  await expect(at(beside.sid).filter({ visible: true })).toHaveCount(0)
+  await expect(at(shown.sid)).toBeInViewport()
+  letIn()
+  await expect(at(shown.sid)).toBeInViewport()
+})

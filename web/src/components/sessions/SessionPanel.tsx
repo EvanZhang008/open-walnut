@@ -113,6 +113,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useQueuedEditRescue, withOpenEdits } from '@/hooks/useQueuedEditRescue';
+import { onFollowedSend, takeFollowedArrival } from '@/hooks/followed-send';
 import { handedBackByRow, handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
 import { useGivenBack } from '@/hooks/useGivenBack';
 import type { ComposerAttachment } from '@/components/common/composer-attachments';
@@ -1423,6 +1424,12 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
    *  from the focus counter above because one caller must not: see the option. */
   const [composerScrollNonce, setComposerScrollNonce] = useState(0);
   const sendKeepsPlaceOn = useExperimental('chat_send_keeps_place');
+  // Words sent from an earlier session brought the panel here, or came into this open chat: it goes to them, as after any send.
+  useEffect(() => {
+    const toEnd = () => setComposerScrollNonce((n) => n + 1);
+    if (takeFollowedArrival(sessionId)) toEnd();
+    return onFollowedSend(sessionId, toEnd);
+  }, [sessionId]);
   const requestComposerFocus = useCallback((opts?: { keepTimelinePosition?: boolean }) => {
     setComposerFocusNonce((n) => n + 1);
     // `keepTimelinePosition` — the caller just TRAVELLED somewhere in the transcript

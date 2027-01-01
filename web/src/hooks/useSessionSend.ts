@@ -17,13 +17,14 @@ import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
 import { adoptSendAnswer, reconcileWithQueue, rehydrateFromQueue, rowVerdict } from './queue-reconcile';
 import { useQueueSync, type QueueSyncState } from './useQueueSync';
 import { onChatRow, tellChatRow, type ChatRowNews } from './chat-row-sends';
+import { followedSendSettled, followedSends, noteFollowedSend, onFollowedSend } from './followed-send';
 import { queuedChangeResult, type QueuedChangeAnswer, type QueuedChangeKind } from '@/components/sessions/queued-change-words';
 import { adoptFailedDraft, bindDraftOrigin, forgetFailedDraft, settleRetriedDraft, type DraftOrigin } from '@/utils/drafts';
 import { newUserUuid } from '@/utils/thread-tree';
 import type { RowWithSendUuids } from '@/utils/send-uuids';
 import { onKept, sendSessionMessage, type SendAck } from '@/api/session-send';
 import { dictationField } from '@/utils/dictation-takes';
-import { applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
+import { acceptedBubble, applyLateKept, composerSendError, shownSendError, type SendErrorState } from '@/components/sessions/send-acceptance';
 import { parseNotSignedIn } from '../../../src/core/agents/engine-sign-in-words';
 import { asksElseNow, boxWire, pressWire, seenWire, type PressRef } from '../../../src/core/org/box-ref';
 import { SERVER_UPDATING } from '@/utils/server-sends';
@@ -368,11 +369,11 @@ export function useLaunchBubble(sessionId: string | null): readonly OptimisticMe
 }
 const NO_BUBBLES: readonly OptimisticMessage[] = [];
 
-/** What a panel shows before its queue answer: the launch this tab just made. */
+/** What a panel shows before its queue answer: the launch this tab just made, and what it sent here from an earlier session. */
 function seededBubbles(sessionId: string | null): OptimisticMessage[] {
   const seed = sessionId ? launchSeedFor(sessionId) : undefined;
   const bubble = seed ? launchBubbleOf(seed) : null;
-  return bubble ? [bubble] : [];
+  return [...(bubble ? [bubble] : []), ...(sessionId ? followedSends(sessionId) : [])];
 }
 
 export function useSessionSend(activeSessionId: string | null, options?: {
@@ -402,12 +403,15 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   const shownRef = useRef(activeSessionId);
   shownRef.current = activeSessionId;
   // A send the server delivered to the task's current session (this one was replaced): the bubble
-  // belongs there, and the panel follows (SessionPanel).
-  const followRedirect = useCallback((res: { deliveredTo?: string } | undefined, tempId: string, sentTo: string | null | undefined): boolean => {
+  // belongs there, and the panel follows (SessionPanel) and draws it (followed-send.ts).
+  const followRedirect = useCallback((res: SendAck | undefined, sent: OptimisticMessage, sentTo: string | null | undefined): boolean => {
     if (!res?.deliveredTo || res.deliveredTo === sentTo) return false;
-    log.info('send', 'delivered to the session that replaced this one', { sessionId: sentTo, deliveredTo: res.deliveredTo });
-    setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== tempId));
-    if (shownRef.current === sentTo) setRedirectedTo(res.deliveredTo);
+    const to = res.deliveredTo;
+    log.info('send', 'delivered to the session that replaced this one', { sessionId: sentTo, deliveredTo: to });
+    const bubble = res.messageId ? acceptedBubble(sent, res, deliveredEarlyRef.current.has(res.messageId)) : undefined;
+    setOptimisticMsgs((prev) => prev.filter((m) => m.queueId !== sent.queueId));
+    if (bubble) noteFollowedSend(to, bubble);
+    if (shownRef.current === sentTo) setRedirectedTo(to);
     return true;
   }, []);
 
@@ -450,6 +454,11 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       setOptimisticMsgs((prev) => [...prev, { ...news.bubble, adopted: true }]);
     });
   }, [activeSessionId, sendOnly, adoptAnswer]);
+
+  // Words this tab sent from an earlier session of the task while this chat is open: it draws them as its own send.
+  useEffect(() => (activeSessionId && !sendOnly
+    ? onFollowedSend(activeSessionId, (bubble) => setOptimisticMsgs((prev) => (prev.some((m) => m.queueId === bubble.queueId) ? prev : [...prev, bubble])))
+    : undefined), [activeSessionId, sendOnly]);
 
   // A refused send the server proves it kept after all (its queued event came late): accepted
   // like any other, so its words leave the composer it was restored to (utils/drafts.ts).
@@ -613,7 +622,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       acked?.done();
       chatRow(res?.messageId && !(res.deliveredTo && res.deliveredTo !== sessionId) && !res.answeredLetter && !res.answeredChoice && !res.engineSwitch
         ? { kind: 'took', clientId: tempId, res } : { kind: 'gone', clientId: tempId });
-      if (followRedirect(res, tempId, sessionId)) return true;
+      if (followRedirect(res, optimistic, sessionId)) return true;
       if (res?.answeredLetter) {
         // His words answered the letter its thread holds: the session gets them as its answer.
         log.info('send', 'words answered a letter', { sessionId, letterId: res.answeredLetter.id, threadId: res.answeredLetter.threadId });
@@ -718,7 +727,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       const res = await sendSessionMessage({ ...rpcPayload, ...dictationField(opts?.draftOrigin?.dictation) } as typeof rpcPayload & { sessionId: string; message: string });
       acked?.mark('rpc');
       acked?.done();
-      if (followRedirect(res, tempId, sessionId)) return true;
+      if (followRedirect(res, optimistic, sessionId)) return true;
       if (res?.messageId) adoptAnswer(tempId, res);
       return true;
     } catch (e) {
@@ -793,7 +802,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
       .then((res) => {
         release([queueId]);
         if (failedMsg.draftOrigin) settleRetriedDraft(failedMsg.draftOrigin);
-        if (followRedirect(res, queueId, sessionId)) return;
+        if (followRedirect(res, failedMsg, sessionId)) return;
         // alreadyDelivered: the first send's acknowledgement was lost, not the send: its
         // line already ran (the server sent nothing again). History holds it and its answer.
         if (res?.alreadyDelivered) log.info('send', 'retry: the message was already delivered', { sessionId, queueId });
@@ -891,7 +900,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
 
   const handleBatchCompleted = useCallback((count: number, messageIds?: string[]) => {
     log.info('send', 'batch completed', { count, messageIds });
-    if (messageIds?.length) retire(messageIds);
+    if (messageIds?.length) { retire(messageIds); followedSendSettled(messageIds); }
     // Id-first removal (exactly the batch's bubbles — a stale/raced event can
     // never take out an unrelated newer message), count fallback with the
     // delivered-only NO-LOSS guard — rules live in optimistic-dedup.ts.
