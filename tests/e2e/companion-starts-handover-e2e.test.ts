@@ -425,8 +425,11 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
       await waitFor(() => getTask(id).catch(() => null), 120_000, 'the task to come')
       await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
       // The time in which the Mac made a second one: it took a few seconds.
-      const second = Date.now() + 15_000
-      while (Date.now() < second) { expect((await getTask(id)).session_id, 'no second start').toBeFalsy(); await new Promise((r) => setTimeout(r, 500)) }
+      const noSecond = async () => { for (const until = Date.now() + 15_000; Date.now() < until; await new Promise((r) => setTimeout(r, 500))) expect((await getTask(id)).session_id, 'no second start').toBeFalsy() }
+      await noSecond()
+      // And once the call that pays has waited its 45 s: the Mac gets it as sent, and that machine alone can say what became of it.
+      await waitFor(() => owes().length === 0, 150_000, 'the Mac to have it')
+      await noSecond()
       expect(underWay().length, 'still under way').toBeGreaterThan(0)
     } finally { fs.rmSync(holdStart(), { force: true }) }
     const sid = await waitFor(async () => (await getTask(id)).session_id, 120_000, 'the Mac to take its session over')
@@ -463,16 +466,15 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     void cut.then((r) => { early = r })
     await waitFor(() => String(ownLinkMute) === 'muted' || early, 30_000, 'the words to be on their way')
     expect(ownLinkMute, `the words went out, before any answer: ${JSON.stringify(early)}`).toBe('muted')
-    await replica.restart()
+    // A stop in its time answers the call first. One past its time leaves it cut, and its row is all the next one knows.
+    await replica.restartAtOnce()
     ownLinkMute = ''
     await cut
     await waitFor(leads, 120_000, 'the companion to lead again')
     const again = await ask()
-    const arrived = stream(sid).includes('edged-twice')
-    // Either they went in now, under their own id, or the asker hears to look first: never "started" with nothing sent.
-    if (again.ok) await waitFor(() => stream(sid).includes('"result":"edged-twice"'), 60_000, `the words, as the answer says: ${JSON.stringify(again)}`)
-    else expect([again.api?.status, arrived], JSON.stringify(again)).toEqual([409, false])
-    expect(count(stream(sid), '"result":"edged-twice"')).toBeLessThanOrEqual(1)
+    // They went nowhere, and the asker hears to look first: never "started" with nothing sent.
+    expect(again, JSON.stringify(again)).toMatchObject({ ok: false, error: { api: { status: 409, code: 'op_cut_by_restart' } } })
+    expect(stream(sid)).not.toContain('edged-twice')
     for (const at of [sid, asker]) await phone('POST', `/api/v1/sessions/${at}/terminate`, {})
   }, 900_000)
 })

@@ -109,6 +109,8 @@ export interface CloudBoxReplica {
   operator: (cmd: 'owner' | 'revoke', name: string) => Promise<{ code: number; out: string }>
   /** End the server only (SIGTERM, as systemd), then start a new one; `release` swaps the daemon build. */
   restart: (release?: DaemonRelease) => Promise<void>
+  /** The same, its stop past its time: the process exits with requests still running, as a stop that bails does. */
+  restartAtOnce: () => Promise<void>
   stop: () => Promise<void>
   /** Synchronous last resort for a parent that is exiting: the box daemon, its CLIs and the replica. */
   killNow: () => void
@@ -196,6 +198,7 @@ let closing = false
 const close = async () => { if (closing) return; closing = true; try { await stopServer() } catch {} process.exit(0) }
 process.on('SIGTERM', close)
 process.on('SIGINT', close)
+process.on('SIGUSR2', () => process.exit(0))
 // Our handler owns the exit, so startServer() must not re-raise the signal first.
 armGracefulSignalExit()
 `)
@@ -243,10 +246,10 @@ armGracefulSignalExit()
   }
 
   /** The server process only (its own daemon dies with it by watchdog; the tunnel daemon stays). */
-  async function endServer(proc: ChildProcess): Promise<void> {
+  async function endServer(proc: ChildProcess, signal: 'SIGTERM' | 'SIGUSR2' = 'SIGTERM'): Promise<void> {
     if (proc.exitCode !== null || proc.signalCode !== null) return
     const exited = new Promise<void>((r) => proc.once('exit', () => r()))
-    proc.kill('SIGTERM')
+    proc.kill(signal)
     await Promise.race([exited, new Promise((r) => setTimeout(r, 30_000))])
     if (proc.exitCode === null && proc.signalCode === null) proc.kill('SIGKILL')
   }
@@ -322,6 +325,10 @@ armGracefulSignalExit()
     restart: async (rel) => {
       await endServer(current.proc)
       current = await boot(rel ?? release)
+    },
+    restartAtOnce: async () => {
+      await endServer(current.proc, 'SIGUSR2')
+      current = await boot(release)
     },
     stop: async () => {
       await stopTunnelDaemons()
