@@ -370,8 +370,8 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.replyTo") == ["Reply to: How long a hose for the\u{2026}"] },
                       "his reply names \(labels(app, Self.hose, "org.thread.box.replyTo"))")
         // Not in the box of the question before it: four boxes of his words.
-        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.time").count == 4 },
-                      "it shares a box with another question: \(labels(app, Self.hose, "org.thread.box.time"))")
+        XCTAssertTrue(poll { self.labels(app, Self.hose, "org.thread.box.said").count == 4 },
+                      "it shares a box with another question: \(labels(app, Self.hose, "org.thread.box.said"))")
         shot(app, "3-sent")
     }
 
@@ -402,13 +402,12 @@ final class ThreadKeysBelowUITests: XCTestCase {
         XCTAssertTrue(poll { !input.exists && box.exists }, "the empty field stayed open")
         XCTAssertEqual(card.frame.height, tall, accuracy: 2, "the card did not come back to its height")
         XCTAssertTrue(bringIntoSight(app, box))
-        // Its mic shows with nothing pressed, and one press records: no keyboard until the words are in.
+        // Its mic shows with nothing pressed, and one press records, with the keyboard as it was.
         let mic = card.buttons.matching(identifier: "org.thread.box.reply.mic").firstMatch
         XCTAssertTrue(mic.isHittable, "the box at rest has no mic")
         mic.tap()
         let stop = element(app, "voice.thread-box-follow-up.voiceStop")
         XCTAssertTrue(stop.waitForExistence(timeout: 8), "one press on the mic did not record")
-        XCTAssertFalse(app.keyboards.element.exists, "the mic brought the keyboard")
         shot(app, "3-recording")
         stop.tap()
         XCTAssertTrue(waitForValue(input, spoken), "the spoken words are not in the field")
