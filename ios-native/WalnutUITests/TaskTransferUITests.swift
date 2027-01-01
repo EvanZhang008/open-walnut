@@ -77,7 +77,8 @@ final class TaskTransferUITests: XCTestCase {
         // A page still typed on stays, and its strip offers the new session.
         let open = app.buttons["transfer.open"]
         XCTAssertTrue(pollUntil(timeout: 30) { open.exists || !progress.exists }, "the move never ended")
-        if open.exists { open.tap() }
+        // A page nobody types on opens it by itself, with Open there for a moment before it does.
+        if !progress.waitForNonExistence(timeout: 5), open.exists { open.tap() }
         XCTAssertTrue(progress.waitForNonExistence(timeout: 15), "the new session did not open")
         // The new session is a page over the old one: Back leads to the old chat.
         XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 15), "no chat after the move")
