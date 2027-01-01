@@ -28,6 +28,17 @@ describe('a diff by lines', () => {
     expect(plain(diffLineArrays(before, after))).toEqual(plain(diffArrays(before, after)));
   });
 
+  it('compares a note in which thousands of lines are spelled another way, and asks the library nothing', () => {
+    const lines = (mark: string): string[] => Array.from({ length: 6_000 }, (_, i) => (i % 4 === 3 ? '' : `${mark} item ${i}`));
+    const [before, after] = [lines('*'), lines('-')];
+    vi.mocked(diffArrays).mockClear();
+    const parts = diffLineArrays(before, after)!;
+    expect(vi.mocked(diffArrays)).not.toHaveBeenCalled();
+    expect(parts.filter((p) => !p.added).flatMap((p) => p.value)).toEqual(before);
+    expect(parts.filter((p) => !p.removed).flatMap((p) => p.value)).toEqual(after);
+    expect(parts.filter((p) => p.added || p.removed).reduce((n, p) => n + p.count, 0), 'every line with words goes and comes, the blank ones stay').toBe(9_000);
+  });
+
   it('gives up where the library does', () => {
     const before = ['a', 'b', 'c', 'd'], after = ['e', 'f', 'c', 'g'];
     for (let most = 0; most <= 8; most++) expect(plain(diffLineArrays(before, after, { maxEditLength: most })), `${most} edits`).toEqual(plain(diffArrays(before, after, { maxEditLength: most })));

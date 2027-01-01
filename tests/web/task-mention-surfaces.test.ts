@@ -75,6 +75,7 @@ const NOT_CHAT: Record<string, string> = {
   'web/src/components/tasks/AgentSearchResultRows.tsx': 'mentions the API in a comment only',
   'web/src/components/tasks/ProjectTrackingView.tsx': 'a plugin-provided sanitized tracking page',
   'web/src/hooks/useStableHtml.ts': 'the stable {__html} helper',
+  'web/src/utils/markdown-same-note.ts': 'reads two Markdown texts with the lexer to compare them; renders nothing',
   'web/src/utils/pin-highlights.ts': 'highlight marks over rendered text',
   'web/src/utils/selection-guard.ts': 'selection bookkeeping',
   'web/src/utils/url-display.ts': 'URL label helpers',

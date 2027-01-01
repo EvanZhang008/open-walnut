@@ -62,6 +62,11 @@ vi.mock('@/utils/markdown', () => ({ entityRefsToMarkdownLinks: (s: string) => s
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (s: string) => s }));
 vi.mock('@/components/notes/editor-keep-source', () => ({
   markdownKeepingSource: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  untouchedMarkdown: (_ed: unknown, seed: string) => seed,
+  quickMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  readAhead: () => {},
+  leavingMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  hasTypedSource: () => false,
   loadsAs: () => false,
 }));
 
@@ -361,6 +366,50 @@ describe('a move whose answer was lost', () => {
     expect(disk.files.get('Lost.md')).toBe(`${FM}# Lost\n\ntyped during the move`);
     expect(disk.files.has('Untitled.md'), 'nothing written back to the old path').toBe(false);
     expect(disk.saves.filter((s) => s.path === 'Untitled.md' && s.content.includes('typed during'))).toEqual([]);
+  });
+
+  for (const typedBefore of [true, false]) for (const answer of ['comes late', 'is lost'] as const) {
+    it(`someone makes a note at the old name before the answer, which ${answer}: none of it comes in, and what is typed ${typedBefore ? 'before' : 'after'} that goes to the new name alone`, async () => {
+      const ed = await newNoteTitled('Mine');
+      markAutoNamed('Untitled.md');
+      const gate = deferred();
+      let renaming!: Promise<string>;
+      await act(async () => {
+        renaming = hook.renameOpenNote('Untitled.md', 'Mine.md', async () => {
+          moveOnDisk('Untitled.md', 'Mine.md');
+          await gate.promise;
+          if (answer === 'is lost') throw Object.assign(new Error('The request timed out'), { name: 'TimeoutError' });
+        }, () => {});
+      });
+      const theirs = '---\nid: n2\n---\nSomeone else wrote this.\n';
+      if (typedBefore) await type(ed, '# Mine\n\ntyped');
+      disk.files.set('Untitled.md', theirs);
+      await act(async () => { ws.handlers.get('notes:updated')!({ source: 'notes/Untitled', contentHash: hashOf(theirs) }); });
+      await settle(1000);
+      expect(hook.content, 'the editor keeps its own note').toBe('# Mine');
+      expect(hook.pendingExternal).toBeNull();
+      if (!typedBefore) await type(ed, '# Mine\n\ntyped');
+      await act(async () => { gate.resolve(); await renaming; });
+      await show('Mine.md');
+      await settle(1000);
+      expect(Object.fromEntries(disk.files)).toEqual({ 'Untitled.md': theirs, 'Mine.md': `${FM}# Mine\n\ntyped` });
+    });
+  }
+
+  it('changed elsewhere while the move was out: that change comes in once the note has its name', async () => {
+    (await newNoteTitled('Both')).isDestroyed = true; // the stand-in has no document to put a text in
+    const gate = deferred();
+    let renaming!: Promise<string>;
+    await act(async () => {
+      renaming = hook.renameOpenNote('Untitled.md', 'Both.md', async () => { await gate.promise; moveOnDisk('Untitled.md', 'Both.md'); }, () => {});
+    });
+    const more = `${FM}# Both\n\nadded elsewhere`;
+    disk.files.set('Untitled.md', more);
+    await act(async () => { ws.handlers.get('notes:updated')!({ source: 'notes/Untitled', contentHash: hashOf(more) }); });
+    await act(async () => { gate.resolve(); await renaming; });
+    await show('Both.md');
+    await settle(0);
+    expect(hook.content).toBe('# Both\n\nadded elsewhere');
   });
 
   it('a 502 that did not move it: the note keeps its path and its text is saved there', async () => {

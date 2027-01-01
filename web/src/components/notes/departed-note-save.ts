@@ -13,6 +13,7 @@
  */
 import { fetchNoteContent, saveNoteContent } from '@/api/notes-v2';
 import { KEEP_SAVING_LIMIT_MS, keepSaving, stopSaving } from '@/api/keep-saving';
+import { mintOpId } from '@/api/op-id';
 import { WriteSuperseded } from '@/api/write-retry';
 import { putCachedNote } from '@/stores/note-content-cache';
 import { log } from '@/utils/log';
@@ -29,15 +30,20 @@ export interface DepartedEdit { text: string; base: string | null; hash: string 
 
 /**
  * A save of the same editor that was still out when the note was left: its text, and its answer. Or the
- * first read of a note being made (useNoteContent readFirst), which `readAt` tells: the path it read.
+ * first read of a note being made (useNoteContent readFirst), which `readAt` tells: the path it read. Or a
+ * save of a page that is gone (`asks`, recover-unsaved.ts), whose `md` is only known with its answer (null: nobody can say).
  */
-export interface OutSave { md: string; result: Promise<{ contentHash: string; readAt?: string }> }
+export interface OutSave { md: string | null; result: Promise<{ contentHash: string; readAt?: string }>; asks?: true }
 
 /** One text on its way. `sent` grows as it is tried; `path` follows the note when it is renamed. */
 export interface LeftText extends DepartedEdit {
   path: string;
   sent: SentText[];
   key: string;
+  /** The op id its next save goes out under: its copy names it before it is sent (unsaved-copies.ts). */
+  next: string;
+  /** Set until it is known what became of a save of the page that is gone: `base` and `hash` are only then the version the text goes on from. */
+  asks?: OutSave;
   /** An editor took it back: nothing more is sent. */
   taken: boolean;
   /** Settles when the text is in the note, beside it (`beside` names the copy), held, or taken back. Never rejects. */
@@ -48,11 +54,11 @@ let seq = 0;
 
 function newLeft(path: string, edit: DepartedEdit, sent: readonly SentText[]): LeftText {
   // A key of its own: two visits of one note are two edits, and neither takes the other's place.
-  return { ...edit, path, sent: [...sent], key: `departed-note:${++seq}`, taken: false, done: Promise.resolve({ beside: null }) };
+  return { ...edit, path, sent: [...sent], key: `departed-note:${++seq}`, next: mintOpId(), taken: false, done: Promise.resolve({ beside: null }) };
 }
 
-/** Bring `t` into its note; resolves to the path of the copy when it went beside the note, else null. */
-async function bring(t: LeftText, out: OutSave | null = null): Promise<string | null> {
+/** Bring `t` into its note; resolves to the path of the copy when it went beside the note, else null. `keep` writes its copy again. */
+async function bring(t: LeftText, out: OutSave | null = null, keep: () => void = () => {}): Promise<string | null> {
   // One limit over every step, so a restart in any of them is waited out and none goes on for ever.
   const giveUpAt = Date.now() + KEEP_SAVING_LIMIT_MS;
   const send = async <T>(step: () => Promise<T>): Promise<T> => {
@@ -63,9 +69,12 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
   let cur: DepartedEdit = { text: t.text, base: t.base, hash: t.hash };
   let first = out;
   let beingMade = false;
+  let went = 0;
+  let askedAbout = false;
   for (let tries = 0; ; tries++) {
     const at = t.path;
-    t.sent.push({ text: t.text, landed: cur.text });
+    const sent: SentText = { text: t.text, landed: cur.text, saves: [] };
+    t.sent.push(sent);
     try {
       const r = await send(async () => {
         const o = first;
@@ -79,8 +88,13 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
           cur = { text: cur.text, base: o.md, hash: known ? landed.contentHash : UNREAD_HASH };
           if (t.taken) throw new WriteSuperseded();
         }
+        // An id of its own each time: one cut by a restart is refused for good (api/keep-saving.ts).
+        if (went++) keep(); // the copy names the first already
+        const save = { op: t.next, at: t.path };
+        t.next = mintOpId();
+        sent.saves!.push(save);
         // No origin: the editor, open on the note again, takes these bytes as another view's save.
-        return saveNoteContent(t.path, cur.text, cur.hash ?? undefined);
+        return saveNoteContent(t.path, cur.text, cur.hash ?? undefined, undefined, save.op);
       });
       putCachedNote(t.path, { content: cur.text, updatedAt: r.updatedAt, contentHash: r.contentHash });
       return null;
@@ -89,6 +103,8 @@ async function bring(t: LeftText, out: OutSave | null = null): Promise<string | 
       if (status === 410 && t.path !== at) { tries--; continue; } // renamed while this was out: it goes to the new name
       // A note being made that is not there was not deleted: it was never written, and these are its first words.
       if (status === 410 && beingMade && cur.hash === UNREAD_HASH) { cur = { ...cur, hash: null }; continue; }
+      // This page was frozen with the save out, and another one asked what became of it: that ended the id, not the words (noteSaveLanded).
+      if (status === 400 && !askedAbout) { askedAbout = true; tries--; continue; }
       if (status !== 409) throw err;
     }
     await pauseBeforeRead(tries);
@@ -114,6 +130,9 @@ export function saveDepartedNote(path: string, edit: DepartedEdit, sent: readonl
   return bring(newLeft(path, edit, sent));
 }
 
+/** The copy of a text on its way: written again when its note gets another path. */
+const keepLeft = (t: LeftText): void => keepCopy(t.key, t.path, { md: t.text, base: t.base, hash: t.hash, sent: t.sent, next: { op: t.next, at: t.path } });
+
 /** The newest text on its way to each note. */
 const onItsWay = new Map<string, LeftText>();
 
@@ -124,23 +143,32 @@ const onItsWay = new Map<string, LeftText>();
 export function saveLeftText(path: string, edit: DepartedEdit, sent: readonly SentText[], out: OutSave | null = null): LeftText {
   const t = newLeft(path, edit, sent);
   onItsWay.set(path, t);
-  keepCopy(t.key, path, { md: edit.text, base: edit.base, hash: edit.hash });
-  const landing = trackSave(path, bring(t, out));
+  keepLeft(t);
+  if (out?.asks) {
+    t.asks = out;
+    void out.result.then(({ contentHash }) => { t.base = out.md; t.hash = contentHash; t.asks = undefined; });
+  }
+  const landing = trackSave(path, bring(t, out, () => keepLeft(t)));
   t.done = landing.catch((e) => {
     if (t.taken) return null;
     const status = (e as { status?: number } | null)?.status;
     log.warn('notes', 'Saving the text of a note left behind failed', { path: t.path, error: e instanceof Error ? e.message : String(e) });
     // Locked meanwhile: it is saved sealed once the person unlocks.
     if (status === 423) keepUnsavedEdit(t.path, { text: t.text, base: t.base ?? '', hash: 'before-lock' });
-    else holdDepartedText(t.path, { md: t.text, base: t.base, hash: t.hash, ...(status === 410 ? {} : { stillThere: true }) });
+    else holdDepartedText(t.path, { md: t.text, base: t.base, hash: t.hash, sent: t.sent, ...(status === 410 ? {} : { stillThere: true }) });
     return null;
   }).then((beside) => {
     if (onItsWay.get(t.path) === t) onItsWay.delete(t.path);
+    if (!t.taken) arrived.set(t.path, (arrived.get(t.path) ?? 0) + 1);
     dropCopy(t.key);
     return { beside };
   });
   return t;
 }
+
+const arrived = new Map<string, number>();
+/** Counts the texts that got to `path`: a read that went out before one did is of the note without it. */
+export const textsArrived = (path: string): number => arrived.get(path) ?? 0;
 
 /** The text on its way to `path`, for an editor opened on it: it shows that, not the older note. */
 export function leftText(path: string | null): LeftText | undefined { return path == null ? undefined : onItsWay.get(path); }
@@ -160,6 +188,6 @@ export function takeBack(t: LeftText): void {
 /** The note was renamed or moved: its text on its way, and its held text, go with it. */
 export function moveUnsavedText(from: string, to: string): void {
   const t = onItsWay.get(from);
-  if (t) { onItsWay.delete(from); t.path = to; onItsWay.set(to, t); }
+  if (t) { onItsWay.delete(from); t.path = to; onItsWay.set(to, t); keepLeft(t); }
   moveHeld(from, to);
 }

@@ -84,6 +84,8 @@ describe('the last save of a text is kept until the server has it', () => {
       'contentHash', // the load of a note just opened
       'draft.hash ?? UNREAD_HASH', // held text shown, with its own version
       'left.hash', // text on its way shown, with its own version
+      'left.hash', // the same taken back by a key: it may have become known since which version that is
+      'left.hash', // the same, once the server said what became of a save of the page that is gone
       'null', 'null', // another note opens; a note that is not there
       'null', // a note being made goes to another name: what was said of the note that has this one is not of it
       'r.contentHash', // the file just made for a new note, read back empty: what is typed stays in the editor

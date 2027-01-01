@@ -2,7 +2,7 @@
  * `diffArrays` of the diff library for arrays of strings: the same parts, in a fraction of the time. The
  * library makes two objects for each step it tries, some half a million for a long note whose every
  * paragraph is spelled another way than the editor spells it. Here each text is a number, and a step
- * leaves one byte: whether it came by an added line or a removed one.
+ * leaves one bit: whether it came by an added line or a removed one.
  *
  * Among equally short differences the library's choice is kept (its order of trying, and which way it goes
  * when both are open), since what a save writes depends on it: tests/web/line-diff.test.ts holds the two equal.
@@ -11,8 +11,11 @@ import { diffArrays } from 'diff';
 
 export interface Part { value: string[]; count: number; added: boolean; removed: boolean }
 
-/** The bytes grow with the square of the edits: past this many the library does it. */
-const MOST_EDITS = 4_000;
+/**
+ * The bits grow with the square of the edits: at this many they are 25 MB, past it the library does it. A note of
+ * 51,000 characters in tables and `*` lists differs from the editor's spelling of it in some 12,000 lines.
+ */
+const MOST_EDITS = 20_000;
 
 export function diffLineArrays(before: string[], after: string[], options: { maxEditLength?: number } = {}): Part[] | undefined {
   const ids = new Map<string, number>();
@@ -35,7 +38,7 @@ export function diffLineArrays(before: string[], after: string[], options: { max
     while (!found) {
       if (++edits > most) return undefined;
       if (edits > MOST_EDITS) return diffArrays(before, after, { maxEditLength: most }) as Part[] | undefined;
-      const adding = new Uint8Array(2 * edits + 1);
+      const adding = new Uint8Array((edits >> 3) + 1); // every second diagonal, a bit each
       cameByAdding.push(adding);
       for (let k = low > -edits ? low : -edits; k <= high && k <= edits; k += 2) {
         const at = k + zero, removed = reach[at - 1]!, added = reach[at + 1]!;
@@ -44,7 +47,7 @@ export function diffLineArrays(before: string[], after: string[], options: { max
         const canRemove = removed >= 0 && removed < n;
         if (!canAdd && !canRemove) { reach[at] = -1; continue; }
         let old = removed + 1;
-        if (!canRemove || (canAdd && removed < added)) { old = added; adding[k + edits] = 1; }
+        if (!canRemove || (canAdd && removed < added)) { old = added; const bit = (k + edits) >> 1; adding[bit >> 3]! |= 1 << (bit & 7); }
         let now = old - k;
         while (old < n && now < m && a[old] === b[now]) { old++; now++; }
         if (old >= n) {
@@ -59,7 +62,7 @@ export function diffLineArrays(before: string[], after: string[], options: { max
 
   // The way back gives the steps, the way forth how far the lines were the same after each.
   const steps: boolean[] = [];
-  for (let e = edits, k = end; e > 0; e--) { const add = cameByAdding[e - 1]![k + e] === 1; steps.push(add); k += add ? 1 : -1; }
+  for (let e = edits, k = end; e > 0; e--) { const bit = (k + e) >> 1, add = (cameByAdding[e - 1]![bit >> 3]! >> (bit & 7) & 1) === 1; steps.push(add); k += add ? 1 : -1; }
   const parts: Part[] = [];
   let x = 0, y = 0;
   const put = (count: number, added: boolean, removed: boolean): void => {

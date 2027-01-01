@@ -71,6 +71,7 @@ vi.mock('@/api/notes-v2', () => ({
     server.notes.set(p, content);
     return { updatedAt: '2026-12-23T00:00:01.000Z', contentHash: hashOf(content) };
   },
+  noteSaveLanded: async () => { answer(); return { landed: false }; },
   createNote: async (p: string, content: string) => {
     answer();
     if (server.notes.has(p) || server.created.has(p)) throw await refused(409);
@@ -117,8 +118,8 @@ vi.mock('@/api/leader-presence', () => ({ leaderErrorMessage: () => null, leader
 vi.mock('@/utils/markdown', () => ({ entityRefsToMarkdownLinks: (s: string) => s }));
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (s: string) => s }));
 vi.mock('@/components/notes/editor-keep-source', async () => {
-  const { settleRawText } = await import('../../web/src/components/notes/unsaved-words');
-  return { markdownKeepingSource: (ed: { md: string }) => { settleRawText(ed as never); return ed.md; }, loadsAs: () => false, loadDocument: (_ed: unknown, body: string) => body };
+  const { settleRawText, waitingRawText } = await import('../../web/src/components/notes/unsaved-words');
+  return { markdownKeepingSource: (ed: { md: string }, _seed: unknown, body?: string) => { if (body === undefined) settleRawText(ed as never); return body ?? ed.md; }, untouchedMarkdown: (_ed: unknown, seed: string) => seed, readable: (s: string) => s, setTypedSource: () => {}, hasTypedSource: () => false, quickMarkdown: (ed: { md: string }) => ed.md, readAhead: () => {}, leavingMarkdown: (ed: { md: string }) => waitingRawText(ed as never) ?? ed.md, loadsAs: () => false, loadDocument: (_ed: unknown, body: string) => body };
 });
 // A stand-in editor's document is its text.
 vi.mock('@/components/notes/outside-steps', () => ({ outsideSteps: (_s: unknown, body: string) => { const tr = { body, setMeta: () => tr }; return tr; } }));
@@ -585,6 +586,35 @@ describe('a note left right after typing, or changed elsewhere meanwhile', () =>
     expect(page.text()).toBe('theirs\n');
     expect(server.notes.get('seed.md')).toBe('theirs\n');
     await page.close();
+  });
+
+  it('raw: typed on without a pause, or the page goes: the source as it stands is kept, and typing on is not put into the editor for that', async () => {
+    const was = globalThis.localStorage;
+    const kept = new Map<string, string>();
+    Object.assign(globalThis, { localStorage: {
+      get length() { return kept.size; }, key: (i: number) => [...kept.keys()][i] ?? null,
+      getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { kept.set(k, v); }, removeItem: (k: string) => { kept.delete(k); },
+    } });
+    const copies = () => [...kept]
+        .filter(([k]) => k.startsWith('walnut-unsaved-notes-leaving:')).map(([, v]) => JSON.parse(v) as { path: string; md: string })
+        .filter((c) => c.path === 'source.md').map((c) => c.md);
+    try {
+      server.notes.set('source.md', 'old\n');
+      const page = await openPage('source.md', 'raw');
+      let text = 'old ';
+      for (let i = 0; i < 12; i++) { text += i % 10; await page.type(`${text}\n`); await wait(100); }
+      expect(copies()).toEqual(['old 0123456789\n']); // no IndexedDB here, so the copy is in localStorage
+      expect(server.editors.at(-1)!.md).toBe('old\n');
+      server.up = false;
+      await page.type(`${text} end\n`);
+      await act(async () => { const { window: w } = globalThis as unknown as { window: Window & { Event: typeof Event } }; w.dispatchEvent(new w.Event('pagehide')); });
+      expect(copies()).toEqual([`${text} end\n`]);
+      server.up = true;
+      await wait(5_000);
+      expect(server.notes.get('source.md')).toBe(`${text} end\n`);
+      expect(copies(), 'saved: no copy').toEqual([]);
+      await page.close();
+    } finally { Object.assign(globalThis, { localStorage: was }); }
   });
 
   it('raw: another line changed elsewhere in the middle of the typing: both are in the note', async () => {

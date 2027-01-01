@@ -14,7 +14,8 @@ import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { flushRawNote } from './raw-note-flush';
 import { bindRawText } from './unsaved-words';
 import { fromOutside } from './extensions/outside-write';
-import { normalizeForEditor } from './notes-content-preprocess';
+import { readable, markdownKeepingSource, setTypedSource } from './editor-keep-source';
+import { withLineEnds } from '@/utils/markdown-copy-source';
 import {
   rememberScrollFraction,
   recallScrollFraction,
@@ -309,6 +310,16 @@ export function MarkdownEditorPanel({
   const rawTextRef = useRef('');
   /** The body the raw text was typed on. */
   const rawSeedRef = useRef<string | null>(null);
+  const onEditorUpdateRef = useRef(onEditorUpdate);
+  onEditorUpdateRef.current = onEditorUpdate;
+  const contentRef = useRef(content);
+  contentRef.current = content;
+  /** The raw view shows the doc's own bytes, never the editor's spelling of them: what is typed there is then all that changes. */
+  const showRaw = useCallback((body: string) => {
+    setRawText(body.replace(/\r\n?/g, '\n')); // the view knows no other line end
+    rawTextRef.current = body;
+    rawSeedRef.current = body;
+  }, []);
 
   // Always-current key mirror + which doc the captured editor instance belongs
   // to. NotesEditor remounts per key but editorRef is only (re)captured on the
@@ -332,14 +343,9 @@ export function MarkdownEditorPanel({
     // Raw view open with no local raw edits → mirror editor-side changes into
     // the buffer. Covers async edits landing AFTER the raw seed (e.g. an image
     // paste whose upload+insert completes right as the user toggles to source).
-    if (rawModeRef.current && !rawDirtyRef.current) {
-      const md = editor.storage.markdown.getMarkdown() as string;
-      setRawText(md);
-      rawTextRef.current = md;
-      rawSeedRef.current = md;
-    }
+    if (rawModeRef.current && !rawDirtyRef.current && of == null) showRaw(markdownKeepingSource(editor, contentRef.current));
     onEditorUpdate(editor, of ?? undefined);
-  }, [onEditorUpdate]);
+  }, [onEditorUpdate, showRaw]);
 
   const hasContent = content !== null;
   // Restore the remembered position on doc open AND on raw↔rendered toggle
@@ -365,9 +371,10 @@ export function MarkdownEditorPanel({
   /**
    * Flush the current raw buffer into the rendered editor (happy path), or — as a
    * cold-start fallback when no editor instance was captured yet — write straight
-   * through rawFlushIO. Safe to call when not dirty.
+   * through rawFlushIO. Safe to call when not dirty. `leaving`: the editor goes too, so it only loads the
+   * text (long for a long note) if whoever saves it asks for its document; a note's save does not (leavingMarkdown).
    */
-  const flushRaw = useCallback(async (path: string | null) => {
+  const flushRaw = useCallback(async (path: string | null, leaving = false) => {
     if (rawSaveTimerRef.current) { clearTimeout(rawSaveTimerRef.current); rawSaveTimerRef.current = null; }
     if (!rawDirtyRef.current || !path) { rawDirtyRef.current = false; return; }
     rawDirtyRef.current = false;
@@ -375,16 +382,19 @@ export function MarkdownEditorPanel({
 
     const editor = editorRef.current;
     if (editor && !editor.isDestroyed && editorKeyRef.current === path && rawPathRef.current === path) {
-      // Happy path: only setContent if the body changed, so we don't emit a
-      // spurious save. emitUpdate:true → onDirty → caller's hook save.
-      // normalizeForEditor: same parse-side normalization the rendered editor
-      // applies (orphan-checkbox ZWSP) — without it a bare `- [ ]` serializes
-      // ESCAPED (`- \[ \]`), corrupting those lines.
-      const currentMd = editor.storage.markdown.getMarkdown();
-      if (currentMd !== body) {
+      // Happy path: the editor loads the text as it would from the file. emitUpdate:true → onDirty →
+      // caller's hook save, which writes this very text (setTypedSource).
+      if (body === rawSeedRef.current) return; // typed and taken back
+      rawSeedRef.current = body;
+      const load = (emitUpdate: boolean) => {
         flushingRef.current = path;
-        try { fromOutside(editor.view, () => editor.commands.setContent(normalizeForEditor(body), { emitUpdate: true })); } finally { flushingRef.current = null; }
-      }
+        setTypedSource(editor, body);
+        try { fromOutside(editor.view, () => editor.commands.setContent(readable(body), { emitUpdate })); } finally { flushingRef.current = null; }
+      };
+      if (!leaving) { load(true); return; }
+      let waits = true;
+      bindRawText(editor, { flush: () => { if (waits) { waits = false; load(false); } }, text: () => (waits ? body : null) });
+      onEditorUpdateRef.current(editor, path);
       return;
     }
 
@@ -407,15 +417,12 @@ export function MarkdownEditorPanel({
     if (rawDirtyRef.current && rawPathRef.current === key) return;
     const editor = editorRef.current;
     const live = editor && !editor.isDestroyed && editorKeyRef.current === key
-      ? (editor.storage.markdown.getMarkdown() as string)
+      ? markdownKeepingSource(editor, content)
       : null;
-    const body = live ?? content ?? '';
-    setRawText(body);
-    rawTextRef.current = body;
-    rawSeedRef.current = body;
+    showRaw(live ?? content ?? '');
     rawPathRef.current = key;
     rawDirtyRef.current = false;
-  }, [rawMode, content, key]);
+  }, [rawMode, content, key, showRaw]);
 
   // The same doc under a new key (renamed in place: `remountKey` held still): its
   // editor and raw buffer now belong to the new key, and nothing is flushed to the
@@ -437,15 +444,15 @@ export function MarkdownEditorPanel({
   // of the same commit seed the buffer with the next doc's text (above), send what the caller's hook
   // holds of this one, and destroy the editor.
   useLayoutEffect(() => {
-    if (rawDirtyRef.current && rawPathRef.current !== key) void flushRaw(rawPathRef.current);
+    if (rawDirtyRef.current && rawPathRef.current !== key) void flushRaw(rawPathRef.current, true);
   }, [key, flushRaw]);
   useLayoutEffect(() => {
-    return () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current); };
+    return () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current, true); };
   }, [flushRaw]);
 
   const onRawChange = useCallback((next: string) => {
     setRawText(next);
-    rawTextRef.current = next;
+    rawTextRef.current = withLineEnds(rawTextRef.current, next);
     rawDirtyRef.current = true;
     rawPathRef.current = key;
     if (rawSaveTimerRef.current) clearTimeout(rawSaveTimerRef.current);
@@ -457,7 +464,10 @@ export function MarkdownEditorPanel({
     const editor = editorRef.current;
     if (editor && !editor.isDestroyed && editorKeyRef.current === key) {
       // Whoever reads the editor meanwhile (a save, a merge) gets this text too, not the one before it.
-      bindRawText(editor, () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current); });
+      bindRawText(editor, {
+        flush: () => { if (rawDirtyRef.current) void flushRaw(rawPathRef.current); },
+        text: () => (rawDirtyRef.current ? rawTextRef.current : null),
+      });
       onEditorUpdate(editor);
     }
   }, [key, flushRaw, onEditorUpdate]);

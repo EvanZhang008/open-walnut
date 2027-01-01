@@ -20,10 +20,11 @@ import { hiddenDifference } from './hidden-source';
 import { piecesOf } from './note-pieces';
 import { shownDifference } from './shown-difference';
 import { sourceAroundEdits, sourceWithEdits, type Markdown } from './source-blocks';
-import { settleRawText } from './unsaved-words';
+import { inSpareTime } from './spare-time';
+import { settleRawText, waitingRawText } from './unsaved-words';
 
-// Normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one.
-const readable = (body: string): string => normalizeForEditor(entityRefsToMarkdownLinks(body));
+/** `body` as the editor's parser gets it: normalized on the way in (an orphan checkbox), or `- [ ]` alone would not parse as one. */
+export const readable = (body: string): string => normalizeForEditor(entityRefsToMarkdownLinks(body));
 
 /** The document `body` loads as, of blocks no other document has: the parse setContent runs. */
 export function loadDocument(ed: Editor, body: string): Doc {
@@ -72,10 +73,44 @@ function cacheOf(ed: Editor, seed: string): KeepCache {
 /** serializeUntouched(ed, seed), cached per editor and seed; null when it throws. */
 export const untouchedMarkdown = (ed: Editor, seed: string): string | null => cacheOf(ed, seed).untouched;
 
+/** The document in the editor's own spelling (`getMarkdown()`, letter for letter), with only the block typed in written again. No text for a note: what nobody touched may be spelled another way in it. */
+export const quickMarkdown = (ed: Editor): string => piecesOf(ed).spell(ed.state.doc);
+
+/** The first edit in `seed` was made: what a save or a page that goes will ask of it is read between the keys. */
+export function readAhead(ed: Editor, seed: string | null): void {
+  if (seed !== null) inSpareTime(piecesOf(ed).ahead(readable(seed), ed.state.doc), () => ed.isDestroyed);
+}
+
 /**
- * The editor's Markdown with what the user did not edit in `seed`'s bytes, where
- * `seed` is the body the editor was loaded from (the bytes on disk, frontmatter split
- * off). No seed: the editor's own spelling.
+ * The raw view shows a note's own bytes, so what is typed there is the note, byte for byte: it is what a save
+ * writes, not the editor's Markdown of it put back over the older text. `seed`: what the first read of it was
+ * given. With another one another version of the note is shown, and `text` says nothing about it.
+ */
+const typedSources = new WeakMap<Editor, { text: string; seed?: string | null }>();
+
+/** `text`, typed in the raw view, is what the editor loads next. */
+export function setTypedSource(ed: Editor, text: string): void { typedSources.set(ed, { text }); }
+
+/** Is there text of the raw view in the editor that is not the seed yet, as no save of it has landed? */
+export const hasTypedSource = (ed: Editor): boolean => typedSources.has(ed);
+
+/** The bytes the editor's document is of: the raw view's text, until a save makes it the seed. */
+function sourceOf(ed: Editor, seed: string | null): string | null {
+  const t = typedSources.get(ed);
+  if (!t) return seed;
+  if (t.seed === undefined) t.seed = seed;
+  if (t.text === seed) typedSources.delete(ed);
+  else if (t.seed !== seed) { typedSources.delete(ed); return seed; }
+  return t.text;
+}
+
+/** The body to save as the note is left: the raw view's text as it stands, else what every save writes. */
+export const leavingMarkdown = (ed: Editor, written: string | null): string => waitingRawText(ed) ?? markdownKeepingSource(ed, written);
+
+/**
+ * The editor's Markdown with what the user did not edit in `written`'s bytes, where
+ * `written` is the body the editor was loaded from (the bytes on disk, frontmatter split
+ * off). None: the editor's own spelling.
  *
  * Three ways, the first that is right:
  *   1. The merge by lines (keepUntouchedSource), when it loads and serializes as the
@@ -89,13 +124,14 @@ export const untouchedMarkdown = (ed: Editor, seed: string): string | null => ca
  *      definitions where they were (hidden-source.ts).
  *   3. The editor's own spelling, which has every word shown. It is logged.
  */
-export function markdownKeepingSource(ed: Editor, seed: string | null | undefined): string {
+export function markdownKeepingSource(ed: Editor, written: string | null | undefined): string {
   settleRawText(ed);
-  if (seed == null) return ed.storage.markdown.getMarkdown() as string;
+  const seed = sourceOf(ed, written ?? null);
+  if (seed === null) return ed.storage.markdown.getMarkdown() as string;
   const c = cacheOf(ed, seed);
   const doc = ed.state.doc;
   if (c.doc === doc) return c.text!;
-  const current = piecesOf(ed).spell(doc);
+  const current = quickMarkdown(ed);
   c.text = mergedByLines(ed, seed, c.untouched, current) ?? builtByBlocks(ed, seed, doc) ?? current;
   c.doc = doc;
   return c.text;

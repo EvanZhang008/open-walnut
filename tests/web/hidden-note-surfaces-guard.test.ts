@@ -33,6 +33,7 @@ const NO_TEXT: Record<string, string> = {
   'stores/note-content-cache.ts': 'the page-memory cache: it holds, never shows',
   'hooks/useNoteGone.ts': 'reads a restored copy to see whether it already holds the text: nothing is drawn',
   'components/notes/departed-note-save.ts': 'saves text left behind, merged with the note as it is now: nothing is drawn',
+  'components/notes/recover-unsaved.ts': 'reads whether a note is there and whether it has the words already, to bring back what it has not: nothing is drawn',
   'components/notes/useLockNote.ts': 'reads the note again after a hide or a lock, for the open editor',
   'components/notes/vault-raw-io.ts': 'the raw view of an editor that is already shown',
 }

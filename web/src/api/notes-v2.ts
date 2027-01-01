@@ -1,4 +1,7 @@
 import { apiGet, apiPut, apiPost, apiDelete } from './client';
+import { ApiError } from './api-error';
+import { getLeaderPresence } from './leader-presence';
+import { writeRetryable } from './write-retry';
 import { SEND_TIME_UPLOAD_BUDGET_MS, withUploadRetry } from './upload-retry';
 import { noteDocKey, publishDocSaved, rememberDocSave } from '@/stores/file-save-signal';
 import { setWikiLinkMoves } from '@/components/notes/wiki-link/resolve-wiki-link';
@@ -187,6 +190,8 @@ export async function saveNoteContent(
   expectedHash?: string,
   /** Mount id of the surface saving, for the browser-local doc-saved signal. */
   origin?: string,
+  /** The id it goes out under, when someone asks later what became of it (noteSaveLanded). */
+  opId?: string,
 ): Promise<{ updatedAt: string; contentHash: string; id?: string }> {
   // `id` is the stamped-at-create-time frontmatter id; returned so the FE can refresh
   // its expected hash without a spurious 409 (§2 identity contract).
@@ -194,7 +199,7 @@ export async function saveNoteContent(
   // editor: 409 (changed meanwhile, merged) and 410 (deleted meanwhile, its text held).
   const res = await apiPut<{ ok: boolean; updatedAt: string; contentHash: string; id?: string }>(
     `/api/notes-v2/content/${notePath}`, { content, expectedHash },
-    expectedHash ? { quietStatuses: [409, 410] } : undefined,
+    { ...(expectedHash ? { quietStatuses: [409, 410] } : {}), ...(opId ? { opId } : {}) },
   );
   // Every note write goes through here, so this is where the other mounted views
   // of the SAME note learn about it (see stores/file-save-signal.ts). Note: the
@@ -208,6 +213,30 @@ export async function saveNoteContent(
     origin: origin ?? 'anonymous',
   });
   return res;
+}
+
+/**
+ * Did the save that went out under `opId` to `notePath` get into the note? True with the version it made
+ * (null: the answer was kept without it), false, or null when nobody can say.
+ *
+ * It is the same request again with no text in it. The server answers an id it knows with that id's first
+ * answer, also while the first is still running (src/web/middleware/op-id.ts, for 30 days). An id it does
+ * not know is refused for having no text, so nothing is ever written by asking, on the Mac or on a host
+ * that stands in for it; and that refusal is then the id's answer, so a save still on the wire is refused
+ * too when it comes. A host standing in for the Mac (leader-presence.ts) knows only its own saves, and a
+ * save the server's restart cut may be in or not: both say null.
+ */
+export async function noteSaveLanded(notePath: string, opId: string): Promise<{ landed: true; contentHash: string | null } | { landed: false } | null> {
+  try {
+    const first = await apiPut<{ contentHash?: string }>(`/api/notes-v2/content/${notePath}`, {}, { opId, quietStatuses: [400, 409, 410, 423] });
+    return { landed: true, contentHash: first?.contentHash ?? null };
+  } catch (err) {
+    if (writeRetryable(err)) throw err; // no answer yet: the caller asks again
+    const code = (err as { body?: { error?: { code?: unknown } } }).body?.error?.code;
+    // Not every 4xx is the id's own answer: signed out, too slow and too many are said before the id is looked at, or not kept.
+    const refused = err instanceof ApiError && err.status < 500 && ![401, 408, 429].includes(err.status) && code !== 'op_cut_by_restart' && code !== 'op_id_reused';
+    return refused && getLeaderPresence().answers ? { landed: false } : null;
+  }
 }
 
 export async function deleteNote(notePath: string): Promise<void> {
