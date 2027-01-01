@@ -159,7 +159,7 @@ describe.each(KINDS)('%s', (kind) => {
     await asksAgain(ask, reason)
     flow.statusAnswer = said
     await questionAfter(await turnEnds(rows, 'I asked the yard for the new price.'))
-    await waitsOnce(ask, 'after the turn that asked it again')
+    expect(await waitsOnce(ask, 'after the turn that asked it again'), 'on the card it stood on').toBe(card)
     flow.statusAnswer = DONE
     await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))
     const on = await waitsOnce(ask, 'after a later turn')
@@ -176,6 +176,7 @@ describe.each(KINDS)('%s', (kind) => {
     flow.statusAnswer = 'FOR_USER_NOW: The price is asked for.'
     await questionAfter(await turnEnds(rows, 'I asked the yard for the new price.'))
     const on = await waitsOnce(ask, 'after the turn that asked it again')
+    expect(on, 'on the card it stood on').toBe(card)
     await picks(on, 'Yes')
     await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
   }, 120_000)
@@ -185,6 +186,7 @@ describe.each(KINDS)('%s', (kind) => {
     flow.statusAnswer = asksAtTheEnd(ask)
     await questionAfter(await turnEnds(await cliTakes(), 'I asked the yard for the new price.'))
     const on = await waitsOnce(ask, 'after the turn that asked it again')
+    expect(on, 'on the card it stood on').toBe(card)
     await picks(on, 'Yes')
     await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
   }, 120_000)

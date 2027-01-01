@@ -47,9 +47,9 @@ import { askThreadsNow, holdsAskThreads, keepsThreads, setAskThreads, type Threa
 import { stillAsks } from './ask-alike.js';
 import type { ActionSnooze } from '../action-needed.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
-import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
+import { decisionNamedIn, deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
-import { answeredAsk, namesAnother } from './same-question.js';
+import { namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
 import { optionWithin } from './thread-repick.js';
 import { cardSays } from './thread-said.js';
@@ -233,7 +233,9 @@ export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<Or
   if (!askedAt) return false;
   // A reply to another question, by the send's own word, is no answer to this one (pressed-question.ts).
   const only = t.reportAsk?.heard ? t.reportAsk : undefined;
-  const toIt = (m: OrgThread['messages'][number]): boolean => !only || sameDecisionId(answeredAsk(m) ?? m.boxAsk, only.id) || optionWithin(m.text, only.options ?? []) !== undefined;
+  // The question a card keeps with any line on it (ThreadMessage.onQuestion) is the one it asked then, and no word of the line: only one the send named counts.
+  const namedBy = (m: OrgThread['messages'][number]) => decisionNamedIn(m) ?? (m.onQuestion?.named ? m.onQuestion.askId : m.boxAsk);
+  const toIt = (m: OrgThread['messages'][number]): boolean => !only || sameDecisionId(namedBy(m), only.id) || optionWithin(m.text, only.options ?? []) !== undefined;
   return t.messages.some((m) => m.at > askedAt && mayAnswer(m) && toIt(m) && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 

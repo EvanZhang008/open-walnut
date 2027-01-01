@@ -37,7 +37,7 @@ import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js
 import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { choiceShapes } from './ask-card.js';
-import { declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
+import { askedExactly, declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { asksBack } from './his-answers.js';
@@ -216,8 +216,14 @@ export async function markThreadDecision(taskId: string, threadId: string, id: s
   }
 }
 
-/** The task's question may be put on it: never on a card where his words ended a decision and have no answer yet, whatever the question says (thread-return.ts). */
-const takesAsk = (t: OrgThread): boolean => openNotWaiting(t) && !endedUnanswered(t);
+/**
+ * `t` holds words that ended a decision there and have no answer yet (thread-return.ts endedUnanswered), so the question `ask` is not put on it.
+ * That very decision asked again by a task that knows those words (`heard`) still is: on any other card, one matter would stand on two.
+ */
+const answersFirst = (t: OrgThread, ask?: DecisionWords): boolean => endedUnanswered(t) && !(ask?.heard && (holdsDecisionId(t, ask.id) || askedExactly(t, ask)));
+
+/** The task's question `ask` may be put on `t`: it asks nothing now, and the words on it do not wait for their answer first (answersFirst). */
+const takesAsk = (t: OrgThread, ask?: DecisionWords): boolean => openNotWaiting(t) && !answersFirst(t, ask);
 
 /** The card is another decision's: Walnut opened it for that one, or its letter or Board choice still waits on the user. */
 const notForIt = (t: OrgThread, words: DecisionWords): boolean => askThreadOfAnother(t, words) || notItsItem(t, words);
@@ -235,7 +241,7 @@ const notForIt = (t: OrgThread, words: DecisionWords): boolean => askThreadOfAno
 export function askThreadFor(threads: readonly OrgThread[], named?: string, since?: string, decision?: DecisionWords): string | null {
   const began = since ? Date.parse(since) : NaN;
   const before = (at: string) => !Number.isFinite(began) || Date.parse(at) <= began;
-  const open = threads.filter((t) => takesAsk(t) && !(decision && notForIt(t, decision)));
+  const open = threads.filter((t) => takesAsk(t, decision) && !(decision && notForIt(t, decision)));
   if (named && open.some((t) => t.id === named)) return named;
   let newest: { id: string; at: string } | null = null;
   for (const t of threads) {
@@ -249,19 +255,21 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
 /** His message `m` on `t` is to the question `id`: its answer, or words he wrote with that question before him, as any on a card that Walnut opened for that question alone. Pure. */
 const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || sameDecisionId(askMarkId(t), id) || answersDecision(t, m, id));
 
+/** Words of his to a question, and the card they are on. */
+export interface WordsTo { at: string; back: boolean; text: string; threadId: string; title: string }
 /**
  * The newest words he wrote after `since` to the question `q` on a card of the task, by its id or asked there in these very words. `back`: they ask
  * back, so they answer nothing, and no reader of his answers finds them (his-answers.ts): asked again after them, the question stays before him.
  * `since` null: no report asks it now, so a card that asks it holds them as read already, and there are none.
  */
-export async function hisWordsTo(taskId: string, q: DecisionWords, since: string | null): Promise<{ at: string; back: boolean } | undefined> {
+export async function hisWordsTo(taskId: string, q: DecisionWords, since: string | null): Promise<WordsTo | undefined> {
   const { threads } = await (await import('./threads-store.js')).readThreads(taskId);
   if (since === null && decisionOn(threads, { ...q, heard: true })) return undefined;
   const to = threads.flatMap((t) => {
     const ids = [q.id, ...repliesOn(t).flatMap((r) => (r.kind === 'ask' && r.askId && sameDecisionExactly({ ask: r.ask, options: r.options }, { ask: q.ask, options: q.options }) ? [r.askId] : []))].filter((id): id is string => !!id);
-    return t.messages.filter((m) => m.at > (since ?? '') && ids.some((id) => wroteTo(t, m, id)));
-  }).sort((a, b) => a.at.localeCompare(b.at)).pop();
-  return to && { at: to.at, back: asksBack(to.text) };
+    return t.messages.filter((m) => m.at > (since ?? '') && ids.some((id) => wroteTo(t, m, id))).map((m) => ({ t, m }));
+  }).sort((a, b) => a.m.at.localeCompare(b.m.at)).pop();
+  return to && { at: to.m.at, back: asksBack(to.m.text), text: to.m.text, threadId: to.t.id, title: to.t.title };
 }
 
 /**
@@ -378,10 +386,10 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   const words = ask ? taskAskWords(ask) : null;
   // A thread that is another decision's never takes this one, the experiment on or off.
   const other = (t: OrgThread) => !!words && notForIt(t, words);
-  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) : undefined;
-  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t) && !other(t));
+  const held = ask ? file.threads.find((t) => t.reportAsk?.id === ask.id && !other(t) && !answersFirst(t, words!)) : undefined;
+  const namedOk = !!ask && !!named && file.threads.some((t) => t.id === named && takesAsk(t, words!) && !other(t));
   const target = !ask ? null : namedOk ? named! : held ? held.id : askThreadFor(file.threads, undefined, ask.since, words!);
-  const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || endedUnanswered(t)));
+  const stale = file.threads.some((t) => t.reportAsk && (t.reportAsk.id !== ask?.id || other(t) || answersFirst(t, words ?? undefined)));
   const holds = held && ask && held.id === target ? { held, ask } : null;
   const anew = !!holds && answeredPlace(holds.held, holds.ask), choosing = ask && { ...ask, choices: askPlaceOf(ask, at).options }, said = !!holds && !anew && saysElse(holds.held, choosing!);
   if (!stale && !anew && !said && (!target || held?.id === target)) return file;
@@ -391,7 +399,7 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
     threads: file.threads.map((t) => {
       if (t.id === target) return said ? sayOnPlace(t, choosing!, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) };
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
-      if (!target && t.reportAsk?.id === ask.id && !other(t) && !endedUnanswered(t)) return t;
+      if (!target && t.reportAsk?.id === ask.id && !other(t) && !answersFirst(t, words!)) return t;
       return withoutPlace(t);
     }),
   };

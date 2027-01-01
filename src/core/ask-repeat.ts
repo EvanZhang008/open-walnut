@@ -66,11 +66,12 @@ import { threadAskText } from './org/thread-task-ask.js';
 import { asksItAgain, openQuestion } from './open-ask-kept.js';
 import { askedKnowing, decisionSinceOf } from './sessions/user-spoke.js';
 import { reportWords } from './org/card-decision.js';
+import type { WordsTo } from './org/thread-report-ask.js';
 import { answeredAsksOn, asksAnew, askingNow, closedAsksOn, hisChoice, picksNone, type AnsweredAsk, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk, exactWords } from './same-ask.js';
 import type { StatusReport } from './user-status.js';
-import { ASK_OVER, memoryOf, readDeclared } from './ask-decision.js';
+import { ASK_OVER, memoryOf, readDeclared, type DecisionWords } from './ask-decision.js';
 import { areaAllows } from './router/same-area.js';
 import { experimentCache } from './experimental-cache.js';
 import { clause } from '../utils/format.js';
@@ -329,14 +330,29 @@ export async function refuseRepeat(
   readerId = taskId,
 ): Promise<boolean> {
   const found = await answeredAlready(taskId, askedAtDoor(decision), { everything, reader: readerId });
-  if (!found) return false;
-  const { answer } = found, key = spentKey(readerId, answer), stands = answerStands(answer);
+  return !!found && refuseFound(found, { taskId, what, sent: decision?.words, everything, readerId });
+}
+
+/**
+ * The same for words of his to the question `q` that no reader of his answers finds: a card of his own shows the report's question by its place
+ * alone, so no message that asks it keeps them. They pick none of the choices, so the task that asks it again is told them once. Unrefused, the
+ * card that waits to answer them took the question, and it was asked nowhere. True: the task knows them, and the question goes through.
+ */
+export async function refuseOverWords(taskId: string, what: AskOutlet, q: DecisionWords, his: WordsTo, readerId = taskId): Promise<boolean> {
+  const { at, text: chose, threadId, title } = his, everything = await (await import('./task-manager.js')).taskStoreSnapshot();
+  const answer: HisAnswer = { node: taskId, threadId, title, tasks: [taskId], ask: q.ask ?? '', decision: q.id ?? '', certain: !!q.id, options: q.options ?? [], chose, at, own: true };
+  if (!inWindow(answer)) return true;
+  return refuseFound({ answer, nodeTitle: tasksByIdOf(everything).get(taskId)?.title ?? taskId }, { taskId, what, sent: q.ask, everything, readerId });
+}
+
+async function refuseFound(found: AnsweredFound, x: { taskId: string; what: AskOutlet; sent: string | null | undefined; everything: readonly Task[]; readerId: string }): Promise<boolean> {
+  const { taskId, what, everything, readerId } = x, { answer } = found, key = spentKey(readerId, answer), stands = answerStands(answer);
   if (!stands && spent.has(key)) { log.task.info('ask-repeat: asked again after it was refused, let through', { taskId, threadId: answer.threadId, what }); await followHisPick(taskId, answer, false); return true; }
   spend(key);
   await followHisPick(taskId, answer, true);
   log.task.info('ask-repeat: refused, he answered it already', { taskId, node: answer.node, threadId: answer.threadId, what, stands });
   // The lookup asked what `taskId` may be told; another task that reads this is asked for itself.
-  throw await repeatRefusal(found, what, readerId, everything, stands ? null : 'sent again as it is, it goes through', decision?.words, readerId === taskId);
+  throw await repeatRefusal(found, what, readerId, everything, stands ? null : 'sent again as it is, it goes through', x.sent, readerId === taskId);
 }
 
 /** The write says which term changed (`same_ask_reason`) and goes through: its decision is another one than he answered, so another pick of his there is none of its news. Never throws. */

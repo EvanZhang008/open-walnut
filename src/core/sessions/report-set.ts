@@ -309,12 +309,13 @@ async function saveTaskReport(
   /**
    * `r` as asked knowing his words, where no door found an answer in them: words to a question the report asked till now leave it there until the
    * task reads them, so the reason the task gives says it knows them; words that ask back answer nothing, reason or not. Null: none such.
+   * `untold`: no door told the task of them yet, so it is told them first (ask-repeat.ts refuseOverWords).
    */
-  const knowingHis = async (r: StatusReport): Promise<StatusReport | null> => {
+  const knowingHis = async (r: StatusReport, untold = false): Promise<StatusReport | null> => {
     const was = task.status_report;
     if (by === 'human' || r.state !== 'needs' || !r.ask?.trim() || r.decision_owner) return null;
     const his = await (await import('../org/thread-report-ask.js')).hisWordsTo(task.id, reportWords(r, r.ask_id), openQuestion(was) && was.ask_id === r.ask_id ? decisionSinceOf(was) : null);
-    return his && (r.ask_distinct || his.back) ? askedKnowing(r, his.at) : null;
+    return his && (r.ask_distinct || his.back || (untold && await (await import('../ask-repeat.js')).refuseOverWords(task.id, 'report', reportWords(r, r.ask_id), his, known?.taskId).catch(asReportError))) ? askedKnowing(r, his.at) : null;
   };
   let given = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
   // One it asked before, named by its id: that one is what it asks (org/ask-named-again.ts).
@@ -353,7 +354,7 @@ async function saveTaskReport(
     // Asked all the same, knowing his words: the card that waits to answer them asks nothing, so the question stays the report's.
     // But for one that names another question in the very words of the one it asks him now: that one stands as it is.
     if (heard) { if (!(asks.ask_id && openQuestion(task.status_report) && askedInWords(asks.ask, task.status_report.ask) && !asksItAgain(asks, task.status_report))) parsed = askedKnowing(asks); }
-    else if (asks.ask && !parsed.ask && !asks.same_as) parsed = await knowingHis(stampSaidDecision(asks, task.status_report, { answered: answersOf(task) })) ?? parsed;
+    else if (asks.ask && !parsed.ask && !asks.same_as) parsed = await knowingHis(stampSaidDecision(asks, task.status_report, { answered: answersOf(task) }), true) ?? parsed;
   }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
@@ -398,12 +399,14 @@ async function saveTaskReport(
   }
   // A Needs you its tree already asks the user is not put on them twice (same-ask.ts); a person's own line is never asked.
   // Nor one kept from the report before: it passed these when it was asked.
+  let untold = false;
   if (report.state === 'needs' && by !== 'human' && !report.decision_owner && !open.kept) {
     // Its own question word for word is that decision, as if it had said the id (open-ask-kept.ts asksItAgain).
     const heard = await refuseAsked(report, rest.ask_id ?? (asksItAgain(given, prev) ? report.ask_id : undefined));
     if (heard) report = askedKnowing(report);
+    untold = !heard;
   }
-  report = await knowingHis(report) ?? report;
+  report = await knowingHis(report, untold) ?? report;
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withoutAnswered, withoutTaken, withTakenCarried } = await import('../org/ask-taken-report.js');
