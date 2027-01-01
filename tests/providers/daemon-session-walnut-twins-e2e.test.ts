@@ -276,6 +276,7 @@ describe('every use of the shim dir in the daemon is a known one', () => {
       'providers/daemon-acp-sessions.ts': 'session',
       'providers/plugin-jobs-core.ts': 'a plugin job: no session, its program is the daemon\'s own (the shim dir appended: pluginJobBaseEnv)',
       'commands/demo-home.ts': 'the Demo\'s own server env: the Demo starts no session daemon with it',
+      'providers/walnut-mount-probe.ts': 'the start check of a session\'s own Walnut MCP server: it runs that mount\'s own command (the `walnut` beside this socket, hostWalnutMcpServer), found by no PATH',
       'providers/session-env.ts': 'a name in the list of a session\'s identity (what a server or app started from it drops), set nowhere',
     }
     const walk = (dir: string, out: string[] = []): string[] => {
