@@ -286,6 +286,8 @@ test('by thread, Hide all leaves the name where it stood, and the card above it;
     await row(n).evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await framesDrawn(page, 6)
     for (const id of [also, n]) if (id !== null) { await row(id).getByRole('button', { name: 'Acknowledge', exact: true }).first().click(); await expect(row(id)).toHaveAttribute('data-ack-stay', /.*/) }
+    // Every card drawn: one still to come is as tall as it was in the List, and what it lacks (half a pixel each) is no doing of the Hide all.
+    await expect(at(page, 'org-threads').locator('.is-soon')).toHaveCount(0, { timeout: 60_000 })
     await framesDrawn(page, 8)
     const was = [await y(n), await y(above)]
     await clearAll(row(n))
@@ -545,14 +547,19 @@ for (const [name, width] of [['the side pane', 1440], ['a phone', 390]] as const
     const read = (sel: string, id: string) => scroller(page).evaluate((box, [sel, id]) => {
       const edge = Math.max(box.getBoundingClientRect().top, box.querySelector('[data-thread-list-bar]')?.getBoundingClientRect().bottom ?? 0)
       const el = [...box.querySelectorAll<HTMLElement>(sel!)].find((e) => e.getBoundingClientRect().bottom > edge + 1)!
-      return { id: el.getAttribute(id!)!, y: Math.round(el.getBoundingClientRect().top) }
+      return { id: el.getAttribute(id!)!, y: el.getBoundingClientRect().top }
     }, [sel, id])
     const ways = [['conversation', '.thread-time-item[data-group]', 'data-group'], ['thread', 'li.org-thread[data-thread-id]', 'data-thread-id']] as const
+    // Cards over it are drawn after it, each of a height with a part of a pixel, and a list scrolls by whole ones: within half of one is where it stood.
+    // Rounded first, a row 0.3 px off read as a whole pixel off.
+    const HALF = 0.5 + 1 / 64
     const back = async (n: number, was: { id: string; y: number }) => {
       const [way, sel, id] = ways[n]!
-      await expect.poll(() => read(sel, id), { message: `by ${way}: the one he read, where it stood` }).toEqual(was)
+      const off = async () => { const now = await read(sel, id); return now.id === was.id ? Math.abs(now.y - was.y) : `at ${now.id}` }
+      await expect.poll(async () => { const px = await off(); return typeof px === 'number' && px <= HALF ? 'there' : px }, { message: `by ${way}: the one he read, where it stood` }).toBe('there')
       await framesDrawn(page, 20)
-      expect(await read(sel, id), `by ${way}: it stays there`).toEqual(was)
+      await expect(at(page, 'org-threads').locator('.is-soon')).toHaveCount(0, { timeout: 60_000 })
+      expect(await off(), `by ${way}: it stays there`).toBeLessThanOrEqual(HALF)
     }
     const left: Array<{ id: string; y: number }> = []
     for (const [n, [way, sel, id]] of ways.entries()) {

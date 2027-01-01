@@ -503,6 +503,8 @@ describe.each(LOOKS)('%s', (_look, light) => {
       const got = drawn(said)
       expect(keeps.filter((x) => !got.includes(x)), `${what}: ${got}\n${text(host)}`).toEqual([])
       expect([fieldsOf(draft), readDraft(draft)], `${what}: his words, once`).toEqual([1, 'And the far bed?'])
+      // All else of it is in its line: nothing is left for a Hide all to fold, so the card he writes in is not in its count (stay-clear-all.ts).
+      expect([...host.querySelectorAll('[data-done-open], [data-done-in]')].map((x) => text(x as HTMLElement).slice(0, 80)), `${what}: nothing of it folds at a Hide all`).toEqual([])
       await shut()
       localStorage.clear()
     }

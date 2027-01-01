@@ -293,7 +293,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   overNow.current = writtenOver(things, shows);
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
   const grey = (isGrey && !asks && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
-  const doneIn = puts && things.some((x) => !x.his && !x.wants && !x.aside && stands.has(x.id));
+  // What his words not sent are written on stays at a Hide all too: nothing there for that key to fold, or to count.
+  const doneIn = puts && things.some((x) => !x.his && !x.wants && !x.aside && !x.holds && stands.has(x.id));
   useStandsDone(!!doneHere || doneIn);
   // The Request's one status, beside its name: what asks him to read it says so there, whatever the thread's own head says.
   // A message whose status nobody served is asked for by its box alone (an older server).
