@@ -372,8 +372,11 @@ UI_RUN=(bash tests/ui/run-ui-tests.sh "$@")
 # so a red there says nothing of the code (2026-12-23: 4 to 12 of them over budget at 1.4 to 2.2x in
 # every full unit run on macos-26, a different set each time). A run that names its own tests runs them.
 RUNNER_SKIP=()
+NAMED=0; for arg in "$@"; do case $arg in -only-testing*) NAMED=1 ;; esac; done
+# A runner's simulator is made for the run and holds nobody's pairing: a UI run that names its tests
+# runs those that ask first before they pair over one (the walks a continuous run leaves out).
+[ "$RUNNER:$MODE:$NAMED" != 1:ui:1 ] || export WALNUT_UITEST_MAY_ERASE_APP_DATA=1
 if [ "$RUNNER" = 1 ] && [ "$MODE" = unit ]; then
-  NAMED=0; for arg in "$@"; do case $arg in -only-testing*) NAMED=1 ;; esac; done
   # The sources' own list; else (none there, or a commit older than it) the one beside this script.
   for CI_YML in ../.github/workflows/ios-app.yml ../.github/workflows/ci.yml "${SIM_LIB%/scripts/lib/sim-device.sh}/.github/workflows/ios-app.yml"; do
     [ "$NAMED" = 0 ] && [ -f "$CI_YML" ] || continue

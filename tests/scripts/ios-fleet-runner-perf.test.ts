@@ -68,6 +68,12 @@ describe('remote-run.sh --runner and the perf gates', () => {
     expect(skipsFor({ mode: 'ui' })).toEqual([])
   })
 
+  it('a ui run on a runner that names its tests may pair over that runner\'s simulator, and no other run may', () => {
+    const line = src.split('\n').find((l) => l.includes('WALNUT_UITEST_MAY_ERASE_APP_DATA=1'))!
+    const may = (key: string) => spawnSync('bash', ['-c', `IFS=: read -r RUNNER MODE NAMED <<< '${key}'\n${line}\necho "\${WALNUT_UITEST_MAY_ERASE_APP_DATA:-no}"`], { encoding: 'utf8', env: { PATH: process.env.PATH } }).stdout.trim()
+    expect(['1:ui:1', '0:ui:1', '1:ui:0', '1:unit:1'].map(may)).toEqual(['1', 'no', 'no', 'no'])
+  })
+
   it('the unit run passes them to xcodebuild before the caller\'s arguments', () => {
     expect(src).toContain('-only-testing:WalnutTests ${RUNNER_SKIP[@]+"${RUNNER_SKIP[@]}"} "$@" & ;;')
     // SIM_LIB is this script's own checkout, resolved before the run goes into the sources.

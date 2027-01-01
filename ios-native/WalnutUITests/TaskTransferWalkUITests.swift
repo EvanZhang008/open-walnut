@@ -4,7 +4,7 @@ import XCTest
 /// It judges nothing itself: pictures and a log of what was read are its result.
 ///
 /// OPT-IN, for someone who looks at the pictures: a continuous run skips it. By hand:
-/// `scripts/ios-fleet-test.sh run -- env WALNUT_UITEST_MAY_ERASE_APP_DATA=1 bash tests/ui/run-ui-tests.sh -only-testing:WalnutUITests/TaskTransferWalkUITests`.
+/// `scripts/ios-fleet-test.sh --github --video ui -- -only-testing:WalnutUITests/TaskTransferWalkUITests`.
 final class TaskTransferWalkUITests: XCTestCase {
     private var world: TaskTransferWalkWorld!
     private var fixture: ChatPlaceFixtureServer!
