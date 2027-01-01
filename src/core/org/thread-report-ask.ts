@@ -656,10 +656,35 @@ export function withHeldAsk<T extends OrgThread>(task: AskingTask | null | undef
   });
 }
 
+/** The task as stored now, when what it asks changed since `task` was read; null: it reads the same, or is not stored. */
+async function taskSince(task: AskingTask): Promise<AskingTask | null> {
+  const cur = await (await import('../task-manager.js')).getTask(task.id).catch(() => null);
+  const asks = (t: AskingTask & Partial<Pick<Task, 'result_report'>>) => JSON.stringify([t.phase, t.status, t.user_status, t.status_report, t.result_report]);
+  return cur && asks(cur) !== asks(task) ? cur : null;
+}
+
+/**
+ * One placement for `task`, under the brake of ask-place-brake.ts; true when it changed the threads. The task is read again on both
+ * sides of it: changed before, the look starts over; changed while this was written, the newer look may have found nothing to do yet, so
+ * it is looked at once more. Held by the brake, it is looked at when the brake lets go.
+ */
+async function placeFor(task: AskingTask, key: string, place: () => Promise<boolean>): Promise<boolean> {
+  const since = await taskSince(task);
+  if (since) return await keepAskOnThread(since);
+  const wrote = await placeWithin(task.id, key, place, undefined, () => {
+    void import('../task-manager.js').then((m) => m.getTask(task.id)).then((t) => keepAskOnThread(t)).catch(() => {});
+  });
+  const after = wrote ? await taskSince(task) : null;
+  if (after) await keepAskOnThread(after);
+  return wrote;
+}
+
 /**
  * Today's data brought in line (at boot, and when its status is next derived): a task whose shown
  * ask is its current report's, and whose threads hold no place for it, gets the place by the same
  * rule, once per decision; a task whose report asks nothing any more loses its places. Idempotent.
+ * Judged again on the task as it is, where it changed since `task` was read (taskSince): a look from before another
+ * write must not take back what that write's own look placed. So a status is stored before it is passed here.
  * Never throws; true when it wrote.
  */
 export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgThread[]): Promise<boolean> {
@@ -723,13 +748,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
-      const wrote = next !== file && await placeWithin(task.id, placeKey, () => store.placeTaskAsk(task.id, placed, scope));
+      // Said before the write: a look that starts over there says its own after it.
       if (placed) askNotPlaced(task.id, placeMissing(next.threads, placed.id));
-      return wrote;
+      return next !== file && await placeFor(task, placeKey, () => store.placeTaskAsk(task.id, placed, scope));
     }
     const cur = await read();
     if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed)) && !answeredPlace(t, placed) && !saysElse(t, placed)) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
-    return await placeWithin(task.id, placeKey, () => store.placeTaskAsk(task.id, placed));
+    return await placeFor(task, placeKey, () => store.placeTaskAsk(task.id, placed));
   } catch (err) {
     rethrowFrozenWrite(err);
     return false;

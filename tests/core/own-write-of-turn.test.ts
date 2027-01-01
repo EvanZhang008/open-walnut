@@ -168,7 +168,8 @@ describe('a question it wrote itself, answered on its card before that turn ende
     const card = (await fileThreadMessage(id, { text: 'How is the gate?', via: 'chat', at: at(50), sid } as never)).thread.id
     await setTaskReport(id, { state: 'needs', ask: 'Larch or oak for the gate?', ask_kind: 'single', ask_options: ['Larch', 'Oak'], next: 'I build it.', user_kind: 'user_own', user_kind_why: 'The gate is theirs' }, { taskId: id, sessionId: sid, title: 'Build the gate' } as never, end - 20_000)
     const asked = (await getTask(id))!
-    await keepAskOnThread({ ...asked, user_status: { state: 'needs', source: 'session', at: at(20), ask: asked.status_report!.ask, actions: [{ id: asked.status_report!.ask_id, kind: 'ask', summary: asked.status_report!.ask, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] }] } } as never)
+    await updateTaskRaw(id, { user_status: { state: 'needs', source: 'session', at: at(20), ask: asked.status_report!.ask, actions: [{ id: asked.status_report!.ask_id, kind: 'ask', summary: asked.status_report!.ask, options: [{ id: 'o1', label: 'Larch' }, { id: 'o2', label: 'Oak' }] }] } } as never, { source: 'test' })
+    await keepAskOnThread((await getTask(id))! as never)
     const on = (await readThreads(id)).threads.find((t) => t.reportAsk?.id === asked.status_report!.ask_id)
     expect(on?.id).toBe(card)
     if (via) await fileThreadMessage(id, { text, via, at: at(10), key: 'k-1', ...(via === 'follow-up' ? { threadId: card, answers: { ask_id: asked.status_report!.ask_id } } : { sid }) } as never)

@@ -118,4 +118,16 @@ describe('the brake', () => {
     for (const to of ['card', '', 'card']) expect((await Promise.all([1, 2, 3, 4].map(() => look(to)))).filter(Boolean)).toHaveLength(1)
     expect([await look(''), on]).toEqual([true, ''])
   })
+
+  it('a placement that never settles, looked at again each time the brake lets go, writes less and less', async () => {
+    vi.useFakeTimers()
+    try {
+      const at: number[] = [], from = Date.now()
+      const look = async () => { for (let i = 0; i < 20; i++) if (await placeWithin('task-c', 'r1', async () => true, Date.now(), () => void look())) at.push(Math.round((Date.now() - from) / PLACE_WINDOW_MS)) }
+      await look()
+      await vi.advanceTimersByTimeAsync(60 * PLACE_WINDOW_MS)
+      expect([...new Set(at)]).toEqual([0, 1, 3, 7, 15, 31])
+      expect(at).toHaveLength(6 * PLACE_WRITES_MAX)
+    } finally { vi.useRealTimers() }
+  })
 })
