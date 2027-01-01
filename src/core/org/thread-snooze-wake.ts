@@ -209,6 +209,8 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
     try {
       const file = await store.readThreads(node);
       const done: OrgThread[] = [], onward = new Map<string, OrgThread[]>();
+      // First of all, whoever is woken and whenever: a session in a turn is told a minute later, and the card is back now.
+      store.tellSnoozesOver(node, newlyOver(file.threads, nowMs));
       const shared = sharedAnswers(file.threads);
       for (const was of file.threads) {
         const dueAt = snoozeDueAt(was);
@@ -257,6 +259,15 @@ export async function runSnoozeWakes(all: readonly Task[], nowMs = Date.now()): 
     if (sent === 'sent') woken.push(wake.taskId);
   }
   return woken;
+}
+
+/** The snoozes the pages were told are over, by thread: one that is looked at again each minute is told once. */
+const toldOver = new Map<string, string>();
+function newlyOver(threads: readonly OrgThread[], nowMs: number): string[] {
+  const over = threads.filter((t) => { const due = snoozeDueAt(t); return due !== null && due <= nowMs && toldOver.get(t.id) !== t.snoozed!.until; });
+  for (const t of threads) if (!t.snoozed) toldOver.delete(t.id);
+  for (const t of over) toldOver.set(t.id, t.snoozed!.until);
+  return over.map((t) => t.id);
 }
 
 /** `threads`, whose session `taskId` is woken now: each that waits has its next time (thread-wait-time.ts nextWait). */

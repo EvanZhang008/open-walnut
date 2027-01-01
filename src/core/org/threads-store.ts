@@ -1751,7 +1751,10 @@ export async function noteThreadsRechecked(taskId: string, marks: ReadonlyMap<st
   emit({ taskId, kind: 'updated', ...(marks.size === 1 ? { threadId: [...marks.keys()][0] } : {}) });
 }
 
-/** The time of these snoozes came and was dealt with (thread-snooze-wake.ts). Quiet: nothing the user sees changed. */
+/** The time of these snoozes came: the cards are back with him by the clock alone, which no write says, so a page he keeps open is told to read them. */
+export const tellSnoozesOver = (taskId: string, threadIds: readonly string[]): void => { for (const threadId of threadIds) emit({ taskId, kind: 'updated', threadId }); };
+
+/** The time of these snoozes was dealt with (thread-snooze-wake.ts). Quiet: the pages were told as it came (tellSnoozesOver). */
 export async function noteSnoozesEnded(taskId: string, ended: ReadonlyArray<{ id: string; until: string }>, mark: NonNullable<ThreadSnoozed['ended']>): Promise<void> {
   if (!ended.length || isFollower()) return;
   await mutateThreads(taskId, (cur) => ({ file: markSnoozesEnded(cur, ended, mark), out: undefined }), { keepsChatOnly: true });
