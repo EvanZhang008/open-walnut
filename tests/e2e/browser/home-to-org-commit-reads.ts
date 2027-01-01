@@ -50,8 +50,10 @@ type Switch = 'home>org' | 'org>home'
  * file). A reader not on it fails, and so does a switch with more forced layouts than its `most`, or
  * a reader with more than its own. The list may only shrink, and ends empty.
  *
- * Home > Org makes 21 at most in both engines since the chat box's controls row reads its controls'
- * widths only when what they depend on changed (2026-12-22, main CI: four runs, three rounds each).
+ * Home > Org makes 19 at most in both engines since the thread map takes its room's height from its
+ * observer and reads nothing in the commit (2027-01-01), and 21 before that, since the chat box's
+ * controls row reads its controls' widths only when what they depend on changed (2026-12-22, main CI:
+ * four runs, three rounds each).
  * Before that it made exactly 41 in every round of every run, in both engines (2026-12-15, 30 rounds
  * each; 42 while the reader anchor asked the first row's style to tell a live row's wrapper, and 38
  * before style reads stopped hiding the box read after them: the open measurement's visibility
@@ -77,7 +79,7 @@ type Reader = { at: string; most?: number; exact?: boolean; sometimes?: undefine
 interface Allowed { most: number; exact?: boolean; whole?: number; readers: Record<string, Reader> }
 const READERS: Record<Switch, Allowed> = {
   'home>org': {
-    most: 21,
+    most: 19,
     exact: true,
     readers: {
       // The row measures its items in its commit (readWhole) and itself in its layout effect, the
@@ -98,10 +100,9 @@ const READERS: Record<Switch, Allowed> = {
       'getBoundingClientRect div.session-panel': { at: 'session-open-latency.ts' },
       // The chat's reader anchor takes its box's size in its layout effect.
       'clientWidth div.session-history': { at: 'reader-anchor.ts' },
-      // The thread map's room (its box's padding, then its height) every switch, and the chat's place
-      // step as its window grows (stepFromTopOfAll) when that growth lands in the switch's commit.
-      'getComputedStyle div.session-history': { at: 'ThreadMap.tsx' },
-      'clientHeight div.session-history': { at: 'ThreadMap.tsx, SessionChatHistory.tsx', every: 1, most: 2, sometimes: true },
+      // The chat's place step as its window grows (stepFromTopOfAll), when that growth lands in the
+      // switch's commit.
+      'clientHeight div.session-history': { at: 'SessionChatHistory.tsx', most: 1, sometimes: true },
       // The thread drawer's width and the title row's width, each read in the effect that mounts it.
       'clientWidth div.session-panel': { at: 'ThreadTreeDrawer.tsx' },
       'getBoundingClientRect div.session-panel-header-top': { at: 'useTitleRowTight.ts' },

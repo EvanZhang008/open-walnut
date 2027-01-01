@@ -93,6 +93,9 @@ function focusInPlace(el: HTMLElement | null | undefined): void {
 const MAP_ROW_PX = 24;
 const MAP_LIST_CHROME_PX = 64;
 
+/** The height a map was last handed: where the next one starts. */
+let lastHeight = Infinity;
+
 /**
  * The timeline's visible height (inside its paddings), measured HERE rather than
  * by the timeline: it changes on every push and pop (a page's header and
@@ -103,20 +106,27 @@ const MAP_LIST_CHROME_PX = 64;
  * when the map mounts in the same commit as the box (React attaches a parent's ref after its
  * children's layout effects), as it does in a chat drawn with its messages from its first draw: the
  * map then never measured, and its rail showed one line and "+3" for four rows that fit.
+ *
+ * The height is the one the browser hands its observer once it has laid the frame out. Read in the
+ * effect, it laid the page out inside the commit, once per chat a page switch draws
+ * (tests/e2e/browser/home-to-org-commit-reads.ts). Until then a map starts from the last height any map
+ * was handed, and the page's first one from Infinity: no limit is known, so it shows all its rows.
  */
 export function useVisibleHeight(inside: RefObject<HTMLElement | null>): number {
-  const [height, setHeight] = useState(0);
+  const [height, setHeight] = useState(lastHeight);
+  const given = useRef(height);
   useLayoutEffect(() => {
     const el = inside.current?.closest<HTMLElement>('.session-history');
     if (!el) return undefined;
-    const measure = () => {
-      const cs = getComputedStyle(el);
-      const pad = (parseFloat(cs.paddingTop) || 0) + (parseFloat(cs.paddingBottom) || 0);
-      setHeight(Math.max(120, Math.round(el.clientHeight - pad - 8)));
-    };
-    measure();
     if (typeof ResizeObserver === 'undefined') return undefined;
-    const ro = new ResizeObserver(measure);
+    const ro = new ResizeObserver(([entry]) => {
+      const inner = entry!.contentRect.height;
+      // A chat put out of sight is handed 0: its height stays what it was.
+      if (inner <= 0) return;
+      lastHeight = Math.max(120, Math.round(inner - 8));
+      // The same height again is not set: React would keep that update, undrawn, until the map's next draw.
+      if (lastHeight !== given.current) setHeight(given.current = lastHeight);
+    });
     ro.observe(el);
     return () => ro.disconnect();
   }, [inside]);
@@ -491,7 +501,7 @@ export const ThreadMap = memo(function ThreadMap(p: ThreadMapProps) {
     ['--thread-map-overlay-max' as string]: `${overlay.max}px`,
   } as CSSProperties;
   // On the boxes that read it, not on the map: it changes with every push and pop (C38).
-  const tall = { ['--thread-map-maxh' as string]: `${maxHeight}px` } as CSSProperties;
+  const tall = Number.isFinite(maxHeight) ? { ['--thread-map-maxh' as string]: `${maxHeight}px` } as CSSProperties : undefined;
   const [open, setOpen] = useState(false);
   // Read by the close-out timer, which is older than the confirm state it guards.
   const confirming = useRef(false);

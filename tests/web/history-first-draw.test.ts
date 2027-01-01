@@ -33,7 +33,7 @@ const said = vi.hoisted(() => ({ hear: null as ((line: string) => void) | null }
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_from: string, line: string) => { said.hear?.(line) }, warn: () => {}, error: () => {} } }))
 
 import { hearCommits } from './helpers/commit-read'
-import { installPanelDom, setMedia } from './helpers/panel-dom'
+import { installPanelDom, resize, setBox, setMedia } from './helpers/panel-dom'
 import { addSession, net, resetNet } from './helpers/panel-net'
 import { holdTimers, releaseTimers } from './helpers/panel-clock'
 import type { PanelRig } from './helpers/panel-rig'
@@ -158,18 +158,29 @@ it('the question map measures the chat box when both mount in one commit', async
   const { act, createElement, useRef } = await import('../../web/node_modules/react/index.js')
   const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
   const { useVisibleHeight } = await import('../../web/src/components/sessions/ThreadMap')
-  let height = -1
+  let drawn: number[] = []
   function Map() {
     const own = useRef(null)
-    height = useVisibleHeight(own)
+    drawn.push(useVisibleHeight(own))
     return createElement('nav', { ref: own })
   }
   const host = document.createElement('div')
   document.body.appendChild(host)
   const root = createRoot(host)
-  await act(async () => { root.render(createElement('div', { className: 'session-history' }, createElement(Map))) })
+  const chat = (key: string) => createElement('div', { key, className: 'session-history' }, createElement(Map))
+  await act(async () => { root.render(chat('first')) })
+  expect(drawn, 'no height known yet: no limit, so no row is left out').toEqual([Infinity])
+  // The frame is laid out: the browser hands the box's observers its size.
+  setBox(host.firstElementChild!, 600, 408)
+  await act(async () => { resize(host) })
+  expect(drawn.at(-1), 'the height the map fits its rows in').toBe(400)
+  setBox(host.firstElementChild!, 0, 0)
+  await act(async () => { resize(host) })
+  expect(drawn.at(-1), 'out of sight it keeps its height').toBe(400)
+
+  drawn = []
+  await act(async () => { root.render(chat('second')) })
+  expect(drawn, 'the next map starts from the last height handed to one').toEqual([400])
   await act(async () => { root.unmount() })
   host.remove()
-  // The DOM here lays nothing out, so the height is the floor of the measure; 0 is never measured.
-  expect(height, 'the height the map fits its rows in').toBeGreaterThan(0)
 })
