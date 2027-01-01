@@ -6,6 +6,10 @@ import XCTest
 final class CardLineCheckTests: XCTestCase {
     private static let id = "th-0000000fe001"
     private static let ask = #"ask="Larch or oak?" options="Larch; Oak" kind="user_own" why="his garden""#
+    /// What a line is read as: where the thread stands and, unless said here, no question and no word that no answer goes with it.
+    private func plain(_ state: String, saysNone: Bool = false, asks: Bool = false) -> CardPairs.Line {
+        .init(thread: Self.id, state: state, saysNone: saysNone, asks: asks)
+    }
     private func read(_ attributes: String) -> CardPairs.Line? { CardLineCheck.read(#"<walnut-card thread="\#(Self.id)" \#(attributes)/>"#) }
 
     func testTheNewWordsReadAsTheOlderOnes() {
@@ -15,20 +19,27 @@ final class CardLineCheckTests: XCTestCase {
             // News while the work goes on: "update", which the live card reads as work.
             (#"state="snoozed" needs="you""#, "working"), (#"state="snoozed" until="2026-12-26 09:00" needs="you""#, "working"),
             (#"state="done""#, "answered"), (#"state="done" needs="you""#, "answered"),
-            (#"state="done" needs="nothing""#, "done"), (#"state="done" words="close it""#, "done"),
-            (#"needs="you" \#(Self.ask)"#, "needs"), (#"state="wip" needs="you" \#(Self.ask)"#, "needs"), (#"state="snoozed" \#(Self.ask)"#, "needs"),
-            (#"needs="you" options="Larch; Oak" latest="Larch or oak?""#, "needs"),
-            // An emoji beside the state, and a decision that names the ones it replaces.
-            ("state=\"wip\" react=\"\u{1F44D}\" owed=\"yes\"", "working"), (#"needs="you" supersedes="ask-a1b2c3" \#(Self.ask)"#, "needs"),
+            (#"state="done" needs="nothing""#, "done"),
         ]
-        for (line, want) in cases { XCTAssertEqual(read(line), .init(thread: Self.id, state: want), line) }
+        for (line, want) in cases { XCTAssertEqual(read(line), plain(want), line) }
+        // A close on the reader's own words, or an emoji with the answer still owed: the line says no answer goes with it.
+        XCTAssertEqual(read(#"state="done" words="close it""#), plain("done", saysNone: true))
+        XCTAssertEqual(read("state=\"wip\" react=\"\u{1F44D}\" owed=\"yes\""), plain("working", saysNone: true))
+        // A decision asks, in `ask` or else in its newest line, also one that names the ones it replaces.
+        for line in [#"needs="you" \#(Self.ask)"#, #"state="wip" needs="you" \#(Self.ask)"#, #"state="snoozed" \#(Self.ask)"#,
+                     #"needs="you" options="Larch; Oak" latest="Larch or oak?""#, #"needs="you" supersedes="ask-a1b2c3" \#(Self.ask)"#] {
+            XCTAssertEqual(read(line), plain("needs", asks: true), line)
+        }
     }
 
     func testTheOlderWordsReadAsBefore() {
         for (line, want) in [(#"state="working""#, "working"), (#"state="waiting""#, "waiting"), (#"state="answered" latest="In""#, "answered"),
-                             (#"state="update""#, "working"), (#"state="needs" \#(Self.ask)"#, "needs"), (#"state="needs" decision="ask-a1b2c3" \#(Self.ask)"#, "needs"),
+                             (#"state="update""#, "working"),
                              (##"state="update" replaces="#57""##, "working"), (##"state="done" needs="you" replaces="#57""##, "answered")] {
-            XCTAssertEqual(read(line), .init(thread: Self.id, state: want), line)
+            XCTAssertEqual(read(line), plain(want), line)
+        }
+        for line in [#"state="needs" \#(Self.ask)"#, #"state="needs" decision="ask-a1b2c3" \#(Self.ask)"#] {
+            XCTAssertEqual(read(line), plain("needs", asks: true), line)
         }
         XCTAssertEqual(read(#"merge="th-0000000fe002" state="done""#)?.saidAnswered, true)
     }
