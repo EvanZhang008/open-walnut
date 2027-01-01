@@ -1,0 +1,61 @@
+/**
+ * A Stop of the running turn of an engine session its own machine runs (engine-direct.ts interrupt), pressed while the
+ * message it is meant for still waits for the worker to start: the message starts no turn, in this worker or the next.
+ */
+import { expect, it } from 'vitest'
+import { createEngineDirect } from '../../src/providers/engine-direct.js'
+
+const ROW = { home: '/fixture/home', sid: '40000000-0000-4000-8000-0000000000c9', runtimeId: 'acp-painter' }
+
+function machine(o: { up: boolean; prompt?: () => Promise<Record<string, unknown>> }) {
+  const m = { up: o.up, ops: [] as string[], start: () => {} }
+  const engines = createEngineDirect({
+    engineOf: () => ROW, gate: (_id: string, run: () => Promise<unknown>) => run(), log: () => {}, now: () => 1, lastStop: () => undefined,
+    taken: async () => ({ found: [], complete: true, size: 0, scanned: 0 }), heldBy: () => (m.up ? { pid: 11 } : null),
+    turnOf: () => (m.up ? { active: false, control: false, ended: 0, leftRunning: false } : null),
+    startAgain: () => new Promise((resolve) => { m.start = () => { m.up = true; resolve({ ok: true }) } }),
+    runOp: async (_cmd: unknown, op: string) => {
+      if (op === 'getState') return { ok: true, result: { turnActive: false, capabilities: {} } }
+      m.ops.push(op)
+      if (op === 'cancel') return m.up ? { ok: true, result: {} } : { ok: false, errorKind: 'no_worker', error: 'none' }
+      return o.prompt ? o.prompt() : { ok: true, result: {} }
+    },
+  } as never)
+  return Object.assign(m, { engines, send: () => engines.deliver(ROW as never, 'Name one bird.', 'qm-1', { start: true }), stop: () => engines.interrupt(ROW as never) })
+}
+const tick = () => new Promise((r) => setTimeout(r, 5))
+const STOPPED = { ok: false, reason: 'session_stopped' }
+
+it('while the worker starts: it is never prompted', async () => {
+  const m = machine({ up: false })
+  const sent = m.send()
+  await tick()
+  await m.stop()
+  m.start()
+  expect(await sent).toMatchObject(STOPPED)
+  expect(m.ops).toEqual(['cancel'])
+  // The next message is a new one: it goes.
+  expect(await m.send()).toMatchObject({ ok: true })
+})
+
+it('as the stop ends the worker under its prompt: no new worker gets it', async () => {
+  let cut!: () => void
+  const m = machine({ up: true, prompt: () => new Promise((r) => { cut = () => r({ ok: false, errorKind: 'no_worker', error: 'gone' }) }) })
+  const sent = m.send()
+  await tick()
+  await m.stop()
+  cut()
+  expect(await sent).toMatchObject(STOPPED)
+  expect(m.ops).toEqual(['prompt', 'cancel'])
+})
+
+it('taken only after the stop: its turn is ended too', async () => {
+  let accept!: () => void
+  const m = machine({ up: true, prompt: () => new Promise((r) => { accept = () => r({ ok: true, result: {} }) }) })
+  const sent = m.send()
+  await tick()
+  await m.stop()
+  accept()
+  expect(await sent).toMatchObject({ ok: true })
+  expect(m.ops).toEqual(['prompt', 'cancel', 'cancel'])
+})

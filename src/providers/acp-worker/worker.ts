@@ -44,6 +44,7 @@ import { matchesUsageLimitText, parseUsageLimitReset } from '../usage-limit-text
 import { ACP_AUTH_ENV, pickAcpAuthMethod } from './adapter-env.js'
 import { TurnTextTail, turnEndFailure } from './executor-error.js'
 import { CodexDirectConnection, CodexTurnError, type AcpClientHandler } from '../codex-app-server/connection.js'
+import { AdapterPulse } from './adapter-pulse.js'
 import { AdapterTurnWatch, WalnutTurnStop } from './adapter-turn-watch.js'
 import { childGone, endChild } from '../child-end.js'
 import { CodexLaunchError, prepareCodexLaunch, withCodexGuardHash, type CodexLaunch } from '../codex-app-server/launch.js'
@@ -288,6 +289,8 @@ export class AcpWorker {
     this.initializeResponse = initResp
     this.capabilities = snapshotAcpCapabilities(initResp)
     await this.authenticate(initResp, env)
+    const conn = this.conn
+    this.pulse = new AdapterPulse((method) => conn.extMethod(method, {}), env)
     return initResp
   }
 
@@ -393,6 +396,7 @@ export class AcpWorker {
   private turnTail = new TurnTextTail()
   /** The stall and retry bound of an adapter's turn (adapter-turn-watch.ts); the direct client watches its own. */
   private turnWatch: AdapterTurnWatch | null = null
+  private pulse: AdapterPulse | null = null
 
   /** The prompt of an adapter's turn, under its stall and retry bound. */
   private watchedPrompt<T>(prompt: Promise<T>): Promise<T> {
@@ -407,6 +411,11 @@ export class AcpWorker {
   private async adapterTurnSettled(): Promise<void> {
     if (this.turnWatch?.cleanup) await this.turnWatch.cleanup
     if (this.direct?.settling) await this.direct.settling
+    // Alive and deaf: a message given to it would never be answered (adapter-pulse.ts).
+    if (this.adapter && this.pulse && !this.turnActive && !this.controlPrompt && !await this.pulse.beats()) {
+      this.onProviderError({ op: 'prompt', kind: 'no_worker', detail: `${agentNameOf(this.initializeResponse)} stopped answering; Walnut ends it and a fresh one takes the message` })
+      await endChild(this.adapter, { signal: 'SIGTERM', graceMs: 3_000 })
+    }
     const gone = this.direct ? !this.direct.alive : this.adapter !== null && childGone(this.adapter)
     if (gone) throw <WorkerError>{ kind: 'no_worker', message: 'this ACP worker\'s provider ended; a fresh worker takes the message' }
   }
@@ -534,7 +543,10 @@ export class AcpWorker {
     // The same message went into a running turn before (the other road to this session, engine-direct.ts).
     const steered = this.checkDuplicate('steer', ACP_STEER_PREFIX + params.walnutMessageId)
     if (steered) return { ...(steered as Record<string, unknown>), repeated: true }
+    const cancels = this.cancels
     await this.adapterTurnSettled()
+    // A stop that came while it waited found no turn to end: this prompt is what it stops.
+    if (this.cancels !== cancels) throw <WorkerError>{ kind: 'no_turn', message: 'the session was stopped before this prompt began' }
     const conn = this.requireConn()
     if (!this.providerSessionId) throw <WorkerError>{ kind: 'no_session', message: 'no provider session — call newSession/loadSession first' }
     if (this.turnActive || this.controlPrompt) {
@@ -822,9 +834,13 @@ export class AcpWorker {
     this.notifyJournal()
   }
 
+  /** Stops asked of this worker: a prompt that waits to begin does not begin after one. */
+  private cancels = 0
+
   private async opCancel(params: CancelParams): Promise<unknown> {
     const dup = this.checkDuplicate('cancel', params.commandId)
     if (dup) return dup
+    this.cancels++
     const conn = this.requireConn()
     this.acceptCommand('cancel', params.commandId)
     if (this.direct) {

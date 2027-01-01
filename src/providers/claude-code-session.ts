@@ -40,7 +40,7 @@ import { registerSessionServerProbe } from '../core/sessions/session-server-stat
 import { WALNUT_MOUNT_NOT_HAD, WALNUT_MOUNT_STARTED } from '../core/sessions/walnut-mount-verdict.js'
 import { WalnutMountRecovery } from './walnut-mount-recovery.js'
 import { frameStartData } from '../core/sessions/send-frame.js'
-import { inputsTakenBack, personInputStamp } from '../core/sessions/person-input-stamp.js'
+import { personInputStamp } from '../core/sessions/person-input-stamp.js'
 import { turnEvidenceAt } from '../core/sessions/turn-evidence.js'
 import { endedOnPurpose, endedSince, isEndedStatus, type RowAtDecision } from '../core/sessions/ended-since.js'
 import { controlsReportedWithin } from './remote-judged-session.js'
@@ -207,6 +207,7 @@ import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
 import { hostLinkReason, isHostWaitReason, OVERLOAD_WAIT_PREFIX, slowHostReason } from './host-wait-words.js'
+import { giveBackToComposer, setStoppedRowsAside } from './stopped-rows.js'
 import { AcpSession, DeliveryWithdrawnError, sessionMcpServerToAcp, splitAcpModelId } from './acp-session.js'
 import { engineCaps, isAcpEngine, resolveEngine } from '../core/agents/engine-registry.js'
 import { AcpSessionNotNativeError, acpEngineOfRecord, refuseNativeSpawnOnAcpRecord } from './acp-native-guard.js'
@@ -7961,13 +7962,7 @@ export class ClaudeCodeSession {
         log.session.info('queued messages cancelled by stop, returning them to the composer', {
           sessionId: this.claudeSessionId, taskId: this.taskId, messageIds: lines.map((l) => l.messageId),
         })
-        void keepStoreWork(inputsTakenBack(this.claudeSessionId, lines.map((l) => l.messageId)))
-        bus.emit(EventNames.SESSION_QUEUED_CANCELLED, {
-          sessionId: this.claudeSessionId,
-          messageIds: lines.map((l) => l.messageId),
-          messages: lines.map((l) => l.message),
-          ...(lines.some((l) => l.asSent !== undefined) ? { asSent: lines.map((l) => l.asSent ?? null) } : {}),
-        }, ['web-ui'], { source: 'session-runner' })
+        giveBackToComposer(this.claudeSessionId, lines)
       }, 0)
     }
     this._cancelledLines.push(...markers)
@@ -15580,12 +15575,15 @@ export class SessionRunner {
               }
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
+            const stops = this.acpStops.get(providerSessionId)
             // Sent by a page that had not heard of the session's new id yet: its row waits under the old one.
             if (providerSessionId !== sendData.sessionId) {
               await migrateSessionQueue(sendData.sessionId, providerSessionId)
               if (stop) await (await import('../core/sessions/cold-hold.js')).releaseColdHolds(providerSessionId, 'a person spoke')
             }
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
+            // Stopped while its engine woke: nothing runs, so its task does not go to Working.
+            if (this.acpStops.get(providerSessionId) !== stops) break
             void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt, sendData.rows))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
             // Route to SDK if this session is tracked as an SDK session
@@ -15617,31 +15615,7 @@ export class SessionRunner {
         case EventNames.SESSION_INTERRUPT: {
           // Bare Stop does not drain messages queued before the interruption.
           const { sessionId, stoppedBy } = eventData<'session:interrupt'>(event)
-          if (!sessionId) break
-          log.session.info('bare interrupt requested', { sessionId, stoppedBy })
-          // Marked before anything is stopped, so nothing the stopped turn's end sets off gets in.
-          const stays = keepsStopped(stoppedBy)
-          if (stays) {
-            await markPersonStop(sessionId, stoppedBy, 'turn')
-              .catch((err) => log.session.error('person stop: the mark was not written; Walnut may wake the session again', { sessionId, error: err instanceof Error ? err.message : String(err) }))
-          }
-          const acp = this.findAcpSession(sessionId)
-          if (acp) {
-            // A send the budget held must not go out after the Stop either.
-            this.cancelBudgetRetry(sessionId)
-            if (acp.sessionId) this.cancelBudgetRetry(acp.sessionId)
-            this.acpAbortInProgress.add(sessionId)
-            try { await this.acpContract(acp).abortTurn() }
-            catch (err) { log.session.warn('bare interrupt: acp abort failed', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
-            finally { this.acpAbortInProgress.delete(sessionId) }
-            break
-          }
-          if (this.sdkSessionMap.has(sessionId)) {
-            try { await this.sdkClient?.interrupt({ sessionId }) }
-            catch (err) { log.session.warn('bare interrupt: sdk interrupt failed', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
-            break
-          }
-          await this.interruptNativeSession(sessionId, 'stop', stoppedBy)
+          if (sessionId) await this.handleInterrupt(sessionId, stoppedBy)
         }
           break
 
@@ -17636,12 +17610,15 @@ export class SessionRunner {
   }
 
   private async drainAcpPrompt(session: AcpSession, sessionId: string): Promise<void> {
+    const stops = this.acpStops.get(sessionId)
     const msgs = await markNextProcessing(sessionId)
     if (msgs.length === 0) return
     if (await this.parkIfRedeliveryLoop(sessionId, msgs)) return
     // The companion may have given it to the session's own machine meanwhile, whatever the engine.
     if (await this.settledOnHost(sessionId, msgs) === 'ended') return
     const [message] = msgs
+    // A Stop came between the take and here: it saw no send to keep back.
+    if (this.acpStops.get(sessionId) !== stops) return await this.setStoppedAside(sessionId, [message.id])
     // ACP turns are worker-authoritative (journal turn-ended/interrupted facts)
     // and their identity never renames mid-turn — the 60s Claude-shaped safety
     // guess fired on EVERY ACP turn >60s (measured 63s/205s/1281s turns), each
@@ -17667,6 +17644,13 @@ export class SessionRunner {
         sessionId: deliverySessionId, count: 1, messageIds: [message.id],
       }, ['main-ai'], { source: 'session-runner' })
     } catch (err) {
+      if (err instanceof DeliveryWithdrawnError && err.handedOver) {
+        // A Stop ended the worker its prompt had gone to: read there, it is the stopped turn's; else it never ran.
+        const at = session.sessionId ?? sessionId
+        if (!session.hasTaken(message.id)) return await this.setStoppedAside(at, [message.id])
+        this.clearActiveProcessing(sessionId, { kind: 'stopped' })
+        return await removeProcessed(at, [message.id])
+      }
       if (err instanceof DeliveryWithdrawnError) return await this.afterWithdrawnSend(session, sessionId)
       this.clearActiveProcessing(sessionId, { kind: 'stopped' })
       const deliverySessionId = session.sessionId ?? sessionId
@@ -18629,6 +18613,91 @@ export class SessionRunner {
     } catch (err) {
       log.session.warn('handleSendSdk: status reset failed', { sessionId, error: err instanceof Error ? err.message : String(err) })
     }
+  }
+
+  /** Stops of a turn under way, by session: what whoever pressed Stop waits for (interruptOutcome). */
+  private interruptRuns = new Map<string, Promise<void>>()
+  /** How many Stops an ACP session had: a delivery that began before the newest one sends nothing. */
+  private acpStops = new Map<string, number>()
+
+  private async handleInterrupt(sessionId: string, stoppedBy?: StoppedBy): Promise<void> {
+    const run = this.interruptNow(sessionId, stoppedBy)
+    this.interruptRuns.set(sessionId, run)
+    try { await run }
+    catch (err) { log.session.warn('bare interrupt: the turn was not stopped', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
+    finally { if (this.interruptRuns.get(sessionId) === run) this.interruptRuns.delete(sessionId) }
+  }
+
+  /** The Stop under way of this session, rejected when its turn could not be stopped; undefined: none is. */
+  interruptOutcome(sessionId: string): Promise<void> | undefined { return this.interruptRuns.get(sessionId) }
+
+  private async interruptNow(sessionId: string, stoppedBy?: StoppedBy): Promise<void> {
+    log.session.info('bare interrupt requested', { sessionId, stoppedBy })
+    // First of all, before the mark's write: a message on its way to an engine that wakes stays here.
+    const waking = this.findAcpSession(sessionId)
+    for (const id of new Set([sessionId, waking?.sessionId ?? sessionId])) this.acpStops.set(id, (this.acpStops.get(id) ?? 0) + 1)
+    const unsent = waking?.stopSends() ?? []
+    // Marked before anything is stopped, so nothing the stopped turn's end sets off gets in.
+    if (keepsStopped(stoppedBy)) {
+      await markPersonStop(sessionId, stoppedBy, 'turn')
+        .catch((err) => log.session.error('person stop: the mark was not written; Walnut may wake the session again', { sessionId, error: err instanceof Error ? err.message : String(err) }))
+    }
+    const acp = this.findAcpSession(sessionId)
+    if (acp) return this.stopAcpTurn(sessionId, acp, unsent)
+    if (this.sdkSessionMap.has(sessionId)) {
+      await this.sdkClient?.interrupt({ sessionId })
+      return
+    }
+    if (await this.stopBeforeAcpAttach(sessionId)) return
+    await this.interruptNativeSession(sessionId, 'stop', stoppedBy)
+  }
+
+  /** `unsent`: the messages this Stop kept from leaving. Throws when the turn could not be ended. */
+  private async stopAcpTurn(sessionId: string, acp: AcpSession, unsent: string[]): Promise<void> {
+    const ids = new Set([sessionId, acp.sessionId ?? sessionId])
+    for (const id of ids) {
+      // A send the budget held must not go out after the Stop either.
+      this.cancelBudgetRetry(id)
+      this.acpAbortInProgress.add(id)
+    }
+    try {
+      // Nothing runs and nothing is on its way: the Stop is for the message about to go. Left in the queue as held, it
+      // would run first at the person's next word.
+      const next = unsent.length === 0 && acp.activity === 'idle' && !acp.sendsGone ? await this.nextPending(acp.sessionId ?? sessionId) : []
+      // Their words are back before the engine is up, which can take half a minute.
+      await Promise.all([this.setStoppedAside(acp.sessionId ?? sessionId, [...unsent, ...next]), acp.stopTurn()])
+    } finally {
+      for (const id of ids) this.acpAbortInProgress.delete(id)
+    }
+  }
+
+  /**
+   * A Stop of an ACP session this server holds no object of: after a restart, its first message waits for the attach,
+   * which starts the engine. That message goes where a Stop puts it, and the attach finds nothing to send.
+   */
+  private async stopBeforeAcpAttach(sessionId: string): Promise<boolean> {
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    if (!isAcpEngine((await getSessionByClaudeId(sessionId).catch(() => null))?.engine)) return false
+    await this.setStoppedAside(sessionId, await this.nextPending(sessionId))
+    return true
+  }
+
+  /** The message the next delivery would take, if any waits. */
+  private async nextPending(sessionId: string): Promise<string[]> {
+    const next = (await getQueue(sessionId)).find((m) => m.status === 'pending')
+    return next ? [next.id] : []
+  }
+
+  /** Messages a Stop kept from an ACP session: out of the delivery, and where a Stop puts them (stopped-rows.ts). */
+  private async setStoppedAside(sessionId: string, ids: readonly string[]): Promise<void> {
+    if (ids.length === 0) return
+    const batch = this.batchMessageIds.get(sessionId)
+    const ours = !!batch?.some((id) => ids.includes(id))
+    if (ours) this.clearActiveProcessing(sessionId, { kind: 'stopped' })
+    const { parked } = await setStoppedRowsAside(sessionId, ids)
+    log.session.info('acp: a Stop came before these messages reached the session', { sessionId, messageIds: ids, parked })
+    if (parked.length > 0) reportBatchFailed(sessionId, parked, STOP_PARKED_REASON, {})
+    if (ours) bus.emit(EventNames.SESSION_BATCH_COMPLETED, { sessionId, count: batch!.length, messageIds: batch }, ['main-ai'], { source: 'session-runner' })
   }
 
   /** `send-now`: a send that interrupts the turn to go out itself, which cancels no batch still preparing. */

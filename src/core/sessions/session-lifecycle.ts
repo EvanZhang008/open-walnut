@@ -26,6 +26,7 @@ import type { SessionRecord, SessionMode, SessionOutputMode } from '../types.js'
 import { SESSION_MODE_IDS, SESSION_OUTPUT_MODE_IDS, START_NOT_SENT } from '../types.js';
 import type { SessionHistoryMessage } from '../session-history.js';
 import { DEFAULT_ENGINE, engineCaps, isAcpEngine } from '../agents/engine-registry.js';
+import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
 import { unavailableHistoryReason } from './history-unavailable.js';
 import { judgeOf } from './judge-of.js';
 import { markModeUntold } from './untold-mode.js';
@@ -1034,6 +1035,24 @@ async function refuseStopOutOfReach(record: SessionRecord, stays: boolean): Prom
   throw await stopNotDone(host, hostAwayStop(host, stays ? 'Nothing new will start in it. ' : ''));
 }
 
+/** The page waits 15 s for its answer, the phone 20. */
+const ENGINE_STOP_WAIT_MS = 12_000;
+
+/**
+ * A Stop of an engine session is answered once its engine's turn ended: answered at once, one that failed was named
+ * only in the log, and the person believed a session stopped that went on.
+ */
+async function stopConfirmed(sessionId: string, engine: string, stopped: Promise<void>): Promise<void> {
+  let timer: AwakeTimer | undefined;
+  const late = new Promise<never>((_, reject) => { timer = setAwakeTimeout(() => reject(new Error(`no answer in ${ENGINE_STOP_WAIT_MS} ms`)), ENGINE_STOP_WAIT_MS); });
+  try {
+    await Promise.race([stopped, late]);
+  } catch (err) {
+    log.session.warn('session interrupt: the engine has not confirmed it', { sessionId, error: err instanceof Error ? err.message : String(err) });
+    throw new SessionControlError(`${engine} has not confirmed the Stop, so its turn may still be running. Press Stop again if it is.`, 503, { code: 'stop_not_confirmed' });
+  } finally { timer?.clear(); }
+}
+
 /**
  * Stop the session's running turn and nothing else: no message, no queue drain, and the
  * process stays alive (terminateSession kills it). The runner's SESSION_INTERRUPT handler
@@ -1053,9 +1072,14 @@ export async function interruptSession(sessionId: string, source: string, stoppe
   // A session its host runs: its answer is waited for, so a Stop that did not get there is said to whoever
   // pressed it. The event then goes to its listeners alone, never to this runner, which would ask it twice.
   const onHost = judgeOf(sessionId) === 'host';
+  const { sessionRunner } = await import('../../providers/claude-code-session.js');
   bus.emit(EventNames.SESSION_INTERRUPT, { sessionId, stoppedBy }, onHost ? [] : ['session-runner'], { source });
+  // Read in the same tick: the runner took the Stop as it was sent.
+  const stopped = !onHost && isAcpEngine(record.engine) ? sessionRunner.interruptOutcome(sessionId) : undefined;
+  void stopped?.catch(() => {});
   if (onHost) await (await import('./host-judged-controls.js')).interruptOnHost(sessionId, source, stoppedBy);
   else if (record.process_status === 'running') await refuseStopOutOfReach(record, keepsStopped(stoppedBy));
+  if (stopped) await stopConfirmed(sessionId, engineCaps(record.engine).displayName, stopped);
   return { status: 'interrupted', sessionId, wasRunning: record.process_status === 'running' };
 }
 

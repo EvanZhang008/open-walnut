@@ -171,7 +171,9 @@ export function createEngineDirect(deps: EngineDirectDeps) {
       return { ok: true, duplicate: true }
     }
     const last = o.stopFence === undefined ? undefined : deps.lastStop(row)
-    if ((stops.get(row.runtimeId) ?? 0) !== stop || (last && last !== o.stopFence)) return { ok: false, reason: 'session_stopped', error: 'the session was stopped after this message' }
+    const stopped = () => (stops.get(row.runtimeId) ?? 0) !== stop
+    const stoppedAnswer: EngineDelivery = { ok: false, reason: 'session_stopped', error: 'the session was stopped after this message' }
+    if (stopped() || (last && last !== o.stopFence)) return stoppedAnswer
     let started = false
     // Twice at most: a worker found gone at the prompt is started again once.
     for (let tries = 0; ; tries++) {
@@ -182,6 +184,8 @@ export function createEngineDirect(deps: EngineDirectDeps) {
         started = true
       }
       const state = await stateOf(row.runtimeId)
+      // Stopped while its worker started: it starts no turn.
+      if (stopped()) return stoppedAnswer
       const say = { sid: row.runtimeId, budgetSid: row.sid, walnutMessageId: messageId, text }
       let r: OpAnswer
       let steered = false
@@ -193,10 +197,14 @@ export function createEngineDirect(deps: EngineDirectDeps) {
       } else if (state?.controlActive) return turnRuns()
       else r = await deps.runOp({ ...say, commandId: ACP_PROMPT_PREFIX + messageId }, 'prompt')
       if (r.ok) {
+        // Taken only after the stop ended what ran: its turn ends too.
+        if (stopped() && !steered) await deps.runOp({ sid: row.runtimeId, commandId: `qx-${messageId}` }, 'cancel')
         deps.log('info', 'engine direct: message delivered', { sid: row.sid, runtimeId: row.runtimeId, messageId, steered, started })
         const pid = deps.heldBy(row.runtimeId)?.pid
         return { ok: true, ...(steered ? { steered } : {}), ...(started && pid ? { pid } : {}) }
       }
+      // The stop ended the worker under it: not given to a new one. Its journal says whether the old one read it.
+      if (stopped()) return await had() ? { ok: true } : stoppedAnswer
       if (r.errorKind === 'no_worker') continue
       // The turn ended under a steer, or began under a prompt: nothing of it went in.
       if (r.errorKind === TURN_RUNS || r.errorKind === 'steer_race' || r.errorKind === 'no_turn' || (steered && r.errorKind === 'protocol')) return turnRuns()
@@ -218,6 +226,8 @@ export function createEngineDirect(deps: EngineDirectDeps) {
 
   /** End the running turn: the engine's own way when it has one, else its process group (acp-daemon.ts acpAbortTurn). */
   async function interrupt(row: EngineRow): Promise<{ wrote: 'ok' | 'dead'; response: Record<string, unknown> | null }> {
+    // A message on its way to a worker that starts is stopped with it: no turn of it runs after this.
+    supersede(row)
     const r = await deps.runOp({ sid: row.runtimeId, commandId: `qx-${deps.now().toString(36)}` }, 'cancel')
     if (!r.ok && r.errorKind === 'no_worker') return { wrote: 'dead', response: null }
     return { wrote: 'ok', response: r.ok ? { subtype: 'success', response: {} } : null }
@@ -243,7 +253,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
     })
   }
 
-  /** A delivery that waited behind this stop starts nothing. */
+  /** A delivery that waited behind this stop, or is on its way, starts nothing. */
   function supersede(row: EngineRow): void {
     stops.set(row.runtimeId, (stops.get(row.runtimeId) ?? 0) + 1)
   }

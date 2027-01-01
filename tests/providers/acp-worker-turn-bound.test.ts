@@ -155,6 +155,29 @@ describe('an adapter turn past its bound', () => {
   })
 })
 
+describe('a message for an adapter that no longer answers', () => {
+  it('is never given to it: the adapter is ended, and the refusal sends the message to a fresh worker', async () => {
+    const w = await session({ WALNUT_ADAPTER_PULSE_MS: '500' })
+    await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'then-goes-deaf' })
+    await waitFor(() => turnEnd('c1'), Boolean, 'the first turn')
+    await new Promise((r) => setTimeout(r, 200))
+    const sent = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'hello' })
+    expect(sent.error?.kind, JSON.stringify(sent)).toBe('no_worker')
+    expect(gone).toBeGreaterThan(0)
+    expect(metas().filter((e) => e.commandId === 'c2')).toEqual([])
+  })
+
+  it('a stop that comes while a prompt waits to begin keeps it from beginning, and the worker takes the next one', async () => {
+    const w = await session({})
+    const waits = op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'hello' })
+    await op(w, 'cancel', { commandId: 'x1' })
+    expect((await waits).error?.kind).toBe('no_turn')
+    expect(metas().filter((e) => e.commandId === 'c1')).toEqual([])
+    expect((await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'hello' })).ok).toBe(true)
+    await waitFor(() => turnEnd('c2'), Boolean, 'the next turn')
+  })
+})
+
 describe('a turn that gets somewhere is never cut', () => {
   it('steady output longer than both limits completes', async () => {
     const w = await session({ WALNUT_ENGINE_RETRY_LIMIT_MS: '300', WALNUT_TURN_STALL_MS: '300' })

@@ -698,14 +698,23 @@ export class ControlToolRefusedError extends Error {
 
 /** The message was taken back before its prompt went to the worker (withdrawUnsent): whoever took it has its queue row. */
 export class DeliveryWithdrawnError extends Error {
-  constructor() {
+  /** `handedOver`: a Stop took it back after its prompt had gone out, so its row is not put aside yet (acp-stop.ts). */
+  constructor(readonly handedOver = false) {
     super('The message was taken back before it reached the session')
     this.name = 'DeliveryWithdrawnError'
   }
 }
 
 /** One send on its way to the worker. `gone`: its prompt was handed over. */
-interface SendUnderWay { id: string; gone: boolean; withdrawn: boolean }
+interface SendUnderWay {
+  id: string; gone: boolean; withdrawn: boolean
+  /** Its prompt was handed over at least once (`gone` is taken back for a worker that was not there). */
+  handedOver?: boolean
+  /** The send is over, however it ended. */
+  done: Promise<void>
+  /** A prompt the worker took after the Stop could not be ended: why. */
+  stopFailed?: unknown
+}
 
 interface PendingSelfReport {
   commandId: string
@@ -2382,6 +2391,28 @@ export class AcpSession {
     return back.map((s) => s.id)
   }
 
+  /**
+   * A Stop: no message on its way starts a turn any more, one whose prompt has gone out included (the worker the Stop
+   * ends answers it with `no_worker`, which would send it again in a new one). The ids of those that had not gone.
+   */
+  stopSends(): string[] {
+    const unsent = this.withdrawUnsent()
+    for (const s of this._sends) s.withdrawn = true
+    return unsent
+  }
+
+  /** End the running turn, and any turn a message still on its way would start. Throws when one could not be ended. */
+  async stopTurn(): Promise<void> {
+    this.stopSends()
+    const out = [...this._sends].filter((s) => s.gone)
+    await this.abortTurn()
+    // The worker may take such a prompt only after the abort (a host that checked its budget first): its send ends
+    // that turn itself (sendUnderWay).
+    await Promise.all(out.map((s) => s.done))
+    const failed = out.find((s) => s.stopFailed !== undefined)
+    if (failed) throw failed.stopFailed
+  }
+
   /** A prompt went to the worker and its answer is still out. */
   get sendsGone(): boolean { return [...this._sends].some((s) => s.gone) }
 
@@ -2389,9 +2420,10 @@ export class AcpSession {
     message: string,
     walnutMessageId = `qm-acp-${crypto.randomBytes(8).toString('hex')}`,
   ): Promise<'joined' | void> {
-    const way: SendUnderWay = { id: walnutMessageId, gone: false, withdrawn: false }
+    let over!: () => void
+    const way: SendUnderWay = { id: walnutMessageId, gone: false, withdrawn: false, done: new Promise((resolve) => { over = resolve }) }
     this._sends.add(way)
-    try { return await this.sendUnderWay(message, walnutMessageId, way) } finally { this._sends.delete(way) }
+    try { return await this.sendUnderWay(message, walnutMessageId, way) } finally { this._sends.delete(way); over() }
   }
 
   private async sendUnderWay(message: string, walnutMessageId: string, way: SendUnderWay): Promise<'joined' | void> {
@@ -2422,10 +2454,10 @@ export class AcpSession {
     // A status question that ran out of time may still be stopping the worker: a prompt sent
     // into it now would be accepted and then lost with the process group.
     if (this._controlCancel) await this._controlCancel.catch(() => {})
-    if (way.withdrawn) throw new DeliveryWithdrawnError()
+    if (way.withdrawn) throw new DeliveryWithdrawnError(way.handedOver)
     await this.establish()
     const conn = await this.ensureConn()
-    if (way.withdrawn) throw new DeliveryWithdrawnError()
+    if (way.withdrawn) throw new DeliveryWithdrawnError(way.handedOver)
 
     const commandId = ACP_PROMPT_PREFIX + walnutMessageId
     // A compaction just seen is on the record before it is read here.
@@ -2447,9 +2479,9 @@ export class AcpSession {
     // The last moment it can be taken back: from here the worker may have it.
     if (way.withdrawn) {
       if (!retried) this._askedCommands.delete(commandId)
-      throw new DeliveryWithdrawnError()
+      throw new DeliveryWithdrawnError(way.handedOver)
     }
-    way.gone = true
+    way.gone = way.handedOver = true
     if (sentOverRow) this._sentOverPersonEnd.set(commandId, personEndOf(sentOverRow.row))
     const sendResp = await this.ask(conn, 'acpSend', {
       sid: this.runtimeId,
@@ -2468,6 +2500,8 @@ export class AcpSession {
       // Refused: no turn of it runs (the lazy resume below reads the row again for its own send).
       this._sentOverPersonEnd.delete(commandId)
       this._askedCommands.delete(commandId)
+      // A Stop ended the worker under it, or came before its turn began: it is not sent again.
+      if (way.withdrawn) throw new DeliveryWithdrawnError(true)
       const kind = (sendResp as { errorKind?: string }).errorKind
       if (kind === 'budget_paused') throw new BudgetPausedError()
       if (kind === 'budget_checking') throw new BudgetCheckingError()
@@ -2501,6 +2535,8 @@ export class AcpSession {
       commandId,
       this._terminalCommands.has(commandId),
     )
+    // Taken after a Stop ended what ran: this turn ends too. It stays in the chat, as any stopped turn does.
+    if (way.withdrawn && this._turnActive) await this.abortTurn().catch((err: unknown) => { way.stopFailed = err })
   }
 
   /** True when this worker's adapter advertised mid-turn steering that never starts a turn of its

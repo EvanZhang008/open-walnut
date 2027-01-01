@@ -249,6 +249,11 @@ async function handlePrompt(id, params) {
     reply(id, { stopReason: 'cancelled' });
     return;
   }
+  // Answers, then its main thread never comes back: alive, deaf to every request and to SIGTERM.
+  if (text.includes('then-goes-deaf')) {
+    process.on('SIGTERM', () => {});
+    setTimeout(() => { for (;;) { /* a loop that never yields */ } }, 50);
+  }
   if (text.includes('pi-retries-forever')) {
     let attempt = 0;
     while (!cancelled) {

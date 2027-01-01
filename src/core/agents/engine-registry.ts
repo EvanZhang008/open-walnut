@@ -314,7 +314,14 @@ const OPENCODE: EngineCapabilities = {
   ...ACP_BASE,
   id: 'opencode',
   displayName: 'OpenCode',
-  acpAdapter: { source: 'cli', binary: 'opencode', args: ['acp'], versionArgs: ['--version'] },
+  acpAdapter: {
+    source: 'cli', binary: 'opencode', args: ['acp'], versionArgs: ['--version'],
+    // OpenCode installs its plugin package with npm's own code inside its process as it starts. That install's audit
+    // request could take its main thread into an endless loop (1.19.6, some ten seconds in, every time the package was
+    // not there yet): it answered nothing any more, ignored SIGTERM, never finished the install, and so met it again at
+    // the next start. Without the audit the install completes. A host that sets the variable keeps its own value.
+    envDefaults: { npm_config_audit: 'false' },
+  },
   externalImport: false,
   skillSync: true,
 };
