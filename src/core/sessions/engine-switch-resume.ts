@@ -28,6 +28,7 @@ import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
 import { carryPersonStop } from './person-stop.js';
+import { turnEvidenceAt } from './turn-evidence.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
   carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, turnCount, type ActiveContext,
@@ -84,15 +85,16 @@ function ownPart(ctx: ActiveContext, resumed: boolean): SessionHistoryMessage[] 
 /**
  * How many turns `old` had of its own since it took the task over (since its start, for the task's first
  * session), for the line that stands for that stretch in the chat. `waits`: it still holds the context it took
- * over, so no message reached it. Undefined when it cannot be told: compacted since, read only in part, or a
- * transcript that continues another session's.
+ * over, so no message reached it. Undefined when it cannot be told: compacted since, read only in part, a
+ * transcript that continues another session's, or none found in a session that got messages: 0 takes the
+ * stretch off the chat, and what was said there would stand nowhere.
  */
 export function ownTurns(old: SessionRecord, ctx: ActiveContext, waits: boolean): number | undefined {
   if (waits) return 0;
   if (ctx.source === 'history-cache') return undefined;
   if (!old.resumedBySwitch && old.engineSwitch?.carriedAs === 'transcript') return undefined;
   const own = ownPart(ctx, !!old.resumedBySwitch);
-  return own ? turnCount(own) : undefined;
+  return own ? turnCount(own) || (old.startedIdle && !old.firstTurnAt && !turnEvidenceAt(old) ? 0 : undefined) : undefined;
 }
 
 /** The most resumes kept beside the latest one. */

@@ -164,6 +164,7 @@ const WRITTEN_INHERITED: Record<string, string> = {
   '--line-kept': 'the head of a thread\'s card: its line, one child of it, reads how many lines it keeps',
   '--line-gone': 'the head of a thread\'s card or the title of a Request: a name, its line and a time; the line in it reads it too (thread-keys-below.css)',
   '--ask-card-floor': LEAF, '--drawing-scale': LEAF, '--corner-stack-rail': LEAF, '--corner-stack-lift': LEAF,
+  '--rail-clip-top': 'the engine rail of an open model picker: a few names', '--rail-shown-height': 'the same rail',
   '--nfc-scrim-left': LEAF, '--layer-release-h': 'one turn row of a chat', '--md-code-why-h': LEAF, '--wrap-shift': LEAF,
   '--scan-delay': 'a live line and its ::after (a pseudo-element needs it inherited)', '--live-hue': LEAF,
   '--peek-height': LEAF, '--peek-top': LEAF, '--peek-left': LEAF, '--peek-width': LEAF, '--peek-background': LEAF,

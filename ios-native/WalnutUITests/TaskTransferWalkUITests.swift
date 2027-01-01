@@ -123,8 +123,9 @@ final class TaskTransferWalkUITests: XCTestCase {
         rest(3); shot("landed-2")
         // The earlier chat and back, and to the board and in again.
         if app.buttons["transfer.earlier"].exists { app.buttons["transfer.earlier"].tap() }; rest(3); say("earlier chat: box \(words)"); shot("earlier-chat")
-        app.navigationBars.buttons.firstMatch.tap(); rest(2); say("after Back: box \(words)"); shot("after-back")
+        app.navigationBars.buttons.firstMatch.tap(); rest(2); let kept = words; say("after Back: box \(words)"); shot("after-back")
         openTask(TaskTransferWalkWorld.one); rest(2); say("opened from the board: box \(words)"); shot("from-board")
+        XCTAssertEqual(words, kept, "the board's row opened another chat than the one on screen before")
         write("Second words"); rest(1); app.buttons["chat.send"].firstMatch.tap(); rest(3); shot("sent-second")
     }
 
