@@ -649,59 +649,93 @@ export async function targetWindowTokens(
 }
 
 /** The words every owed line carries, so the next switch reads one back (review: a second switch lost it). */
-const OWED_MARK = 'got no answer before the switch';
-const OWED_END = '". Answer it now.';
+const OWED_MARKS = { none: 'got no answer before the switch', half: 'was still being answered at the switch' } as const;
+/** How it ends: alone it is the turn; above a message of the user's own, which may change or drop it, it is one of two. */
+const OWED_ENDS = {
+  alone: '". Answer it now.',
+  next: '". It still waits for its answer: give that as well as the answer to the message under this note, unless that message changes or drops it.',
+} as const;
 
 /**
- * The words of the user's last message when the session never answered it: its turn failed (an
- * error row after it) or this switch cut it (`turnCut`). A switch with no message of its own runs no
- * turn, so these words sat in the carried context unanswered (2026-11-24: three messages to a Pi
- * session whose every turn failed waited nine hours). Not owed: an answer after them, a turn the
+ * The words of the user's last message (or messages) when the session never answered them: its turn failed (an
+ * error row after it) or this switch cut it (`turnCut`). Without the owed line these
+ * words sit in the carried context unanswered: a switch with no message runs no turn (2026-11-24:
+ * three messages to a Pi session whose every turn failed waited nine hours), and one with a message
+ * answers that message alone (2026-12-31: two switches back to back, the first's words went silent). Not owed: an answer after them, a turn the
  * user stopped himself (no error, not cut by the switch), a local slash command, or a last user row
  * that is not a person's (a notice, another task's mail). An owed line of an earlier switch whose
- * own turn failed again is owed still: its quoted words come back.
+ * own turn failed again is owed still: its quoted words come back, with what the user typed under it.
+ * Several turns in a row that each failed are owed together, oldest first.
  */
 export async function unansweredPersonWords(messages: readonly SessionHistoryMessage[], opts: { turnCut?: boolean } = {}): Promise<string | undefined> {
+  return (await owedWords(messages, opts))?.words;
+}
+
+/**
+ * The same, with `half` when the newest turn had begun its answer as the switch cut it. Asked for (`cutHalf`) only
+ * beside a message of the user's own, which alone would be answered; with none the panel asks for the next message.
+ */
+export async function owedWords(messages: readonly SessionHistoryMessage[], opts: { turnCut?: boolean; cutHalf?: boolean } = {}): Promise<{ words: string; half: boolean } | undefined> {
   const { personTextOf, transcriptSentBy } = await import('./transcript-sent-by.js');
-  let failed = false;
+  const owed: string[] = [];
+  // How the turn now looked at ended without an answer: it failed, or (the newest one only) the switch cut it.
+  let unanswered = !!opts.turnCut;
+  let inCutTurn = unanswered && !!opts.cutHalf;
+  let half = false;
   for (let i = messages.length - 1; i >= 0; i--) {
     const m = messages[i];
-    if (m.role === 'assistant' && m.text.trim()) return undefined;
-    if (m.role === 'system' && m.systemVariant === 'error') { failed = true; continue; }
+    if (m.role === 'assistant' && m.text.trim()) {
+      if (!inCutTurn) break;
+      half = true;
+      continue;
+    }
+    if (m.role === 'system' && m.systemVariant === 'error') { unanswered = true; continue; }
     if (m.role !== 'user') continue;
     const again = owedWordsOf(m.text);
-    if (again !== undefined) return failed || opts.turnCut ? again : undefined;
     // The history row carries its line's origin (`agentOrigin`): another session's mail is never a person's.
-    if (transcriptSentBy(m) !== 'person') continue;
-    const words = (personTextOf(m.text) ?? m.text).trim();
-    if (!words || /^\/[\w:-]+(\s|$)/.test(words)) continue;
-    return failed || opts.turnCut ? words : undefined;
+    const sentBy = transcriptSentBy(m);
+    const typed = sentBy === 'person' ? (personTextOf(m.text) ?? (again === undefined ? m.text : '')).trim() : '';
+    const own = /^\/[\w:-]+(\s|$)/.test(typed) ? '' : typed;
+    if (again === undefined && !own) {
+      // The cut turn was a notice's or another task's: what it had said answers nobody's words before it.
+      if (sentBy !== 'cli') { inCutTurn = false; half = false; }
+      continue;
+    }
+    if (!unanswered) break;
+    owed.unshift([again, own].filter(Boolean).join('\n\n'));
+    // Each turn before it is owed only for a failure of its own: one the user stopped is not.
+    unanswered = false;
+    inCutTurn = false;
   }
-  return undefined;
+  return owed.length ? { words: owed.join('\n\n'), half } : undefined;
 }
 
 /** The words an owed line quotes, or undefined when `text` is not one. */
 export function owedWordsOf(text: string): string | undefined {
-  const at = text.indexOf(OWED_MARK);
+  const at = Math.max(...Object.values(OWED_MARKS).map((mark) => text.indexOf(mark)));
   if (at < 0) return undefined;
   const start = text.indexOf(': "', at);
-  const end = text.lastIndexOf(OWED_END);
+  const end = Math.max(...Object.values(OWED_ENDS).map((e) => text.lastIndexOf(e)));
   if (start < 0 || end <= start) return undefined;
   return text.slice(start + 3, end).replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&quot;/g, '"').replace(/&amp;/g, '&');
 }
 
 /**
  * The line that runs the new session's turn for those words, framed as Walnut's (never the user's).
- * `carried`: the conversation rides above it; without it (a failed start replaced) there is none.
+ * `next`: the switch brings a message of the user's own, which stands under it as they typed it. `half`: the answer had
+ * begun. `carried`: the conversation rides above it; without it (a failed start replaced) there is none.
  */
-export async function owedLine(words: string, carried: boolean, opts: { hostLost?: boolean } = {}): Promise<string> {
+export async function owedLine(words: string, carried: boolean, opts: { hostLost?: boolean; next?: boolean; half?: boolean } = {}): Promise<string> {
   const { frameAsWalnut } = await import('./send-frame.js');
+  const { messageTitle } = await import('../peers/walnut-message-tag.js');
   // Whole as far as a paste goes: with no conversation above, this line is all the new session has of it.
   const quoted = cutQuote(words, 12_000, `walnut tools call open_items '{"words":"all"}' reads it whole`);
   const where = carried ? 'in the conversation above ' : '';
   // Off a host that could not be reached, the failed turn's earlier steps may have run there.
   const why = opts.hostLost
     ? 'the earlier session\'s turn failed, and its machine could not be reached, so some of its steps may already have run there: check which before doing them again'
-    : 'the earlier session\'s turn failed or was stopped';
-  return frameAsWalnut(`The user's last message ${where}${OWED_MARK} (${why}): "${quoted}${OWED_END}`, 'engine-switch');
+    : opts.half ? 'the switch stopped that turn part way: go on from what it had said' : 'the earlier session\'s turn failed or was stopped';
+  return frameAsWalnut(`The user's ${opts.next ? 'message before this one' : 'last message'} ${where}${OWED_MARKS[opts.half ? 'half' : 'none']} (${why}): "${quoted}${OWED_ENDS[opts.next ? 'next' : 'alone']}`, 'engine-switch', undefined,
+    // The words first on its card: the user looks there for the message this session still answers.
+    messageTitle(`Still to answer: ${words}`));
 }

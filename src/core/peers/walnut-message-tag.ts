@@ -79,6 +79,9 @@ function unescapeAttr(value: string): string {
 export const sessionHandle: (title: string | null | undefined, sessionId: string | null | undefined) => string =
   kit.sessionHandle;
 
+/** A message's one-line title as its envelope prints it: flattened, and capped. */
+export const messageTitle: (title: string | null | undefined) => string = kit.messageTitle;
+
 export function buildWalnutMessage(input: {
   kind: WalnutMessageKind;
   attrs?: WalnutMessageAttrs;

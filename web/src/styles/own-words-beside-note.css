@@ -1,0 +1,13 @@
+/* The person's own words in a row that also holds a card (a note of Walnut's in front of them): the
+   bubble they wear in a row of their own (globals.css .session-msg and .session-msg-user), so they
+   never read as the session's answer. */
+.provenance-own-words {
+  align-self: flex-end;
+  box-sizing: border-box;
+  width: fit-content;
+  max-width: max(85%, min(100%, 280px));
+  padding: 10px 14px;
+  border-radius: 18px; /* shape: a chat message bubble, as globals.css .session-msg */
+  background: var(--chat-user-bubble);
+  color: var(--fg);
+}

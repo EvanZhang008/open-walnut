@@ -64,9 +64,10 @@ export function sentFramed(sent: string, composed: string): boolean {
 
 /**
  * Wrap text that would read as a person's in a Walnut envelope naming `source`. Text an envelope
- * already frames (a peer note, a trigger, a notice) and empty text come back as they are.
+ * already frames (a peer note, a trigger, a notice) and empty text come back as they are. `title`: the one line
+ * its card shows the reader.
  */
-export function frameAsWalnut(text: string, source: string | undefined, label?: string): string {
+export function frameAsWalnut(text: string, source: string | undefined, label?: string, title?: string): string {
   // Framed already, a hint block beside its envelope included: a second envelope would turn the first into words.
   if (!wordsReadAsPerson(text)) return text;
   // A slash command must reach the CLI byte-exact or it stops being one. Only text the user wrote
@@ -78,7 +79,7 @@ export function frameAsWalnut(text: string, source: string | undefined, label?: 
   if (walnutCommandFor(source, text)) return text;
   return buildWalnutMessage({
     kind: 'peer-note',
-    attrs: { from: `Walnut (${label ?? sourceLabel(source)})`, note: NOTE_WALNUT_SEND },
+    attrs: { from: `Walnut (${label ?? sourceLabel(source)})`, ...(title ? { title } : {}), note: NOTE_WALNUT_SEND },
     body: text,
   });
 }

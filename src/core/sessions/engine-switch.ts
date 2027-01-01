@@ -68,6 +68,9 @@ import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
 import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, tellSwitchFailed, type SwitchEnd } from './switch-asker.js';
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
+import { startFailureWords } from './engine-start-words.js';
+import { QuickStartError } from './quick-start.js';
+import { ENGINE_CONFIG_CODE } from '../../providers/codex-engine-config.js';
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
 import { carryShortfall, defaultCarry, fellThrough, guardsConversation, lossRefusal, moveShortfall, sameCarry, summaryFirst, switchNeedsNoSummary, writesSummary, type Shortfall } from './engine-switch-loss.js';
 import { writeHandoffSummary, type HandoffSummary } from './handoff-summary.js';
@@ -78,7 +81,7 @@ import { errClause, clause } from '../../utils/format.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import {
   carryBudget, ENGINE_SWITCH_HINT, readActiveContext, readCachedContext, renderCarriedContext, toolWords, renderResumedMoveContext, targetWindowTokens,
-  owedLine, unansweredPersonWords,
+  owedLine, owedWords, unansweredPersonWords,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
 import { transcriptPointer } from './transcript-pointer.js';
@@ -535,11 +538,13 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
     const keepPlace = !!from?.cwd && (req.host === undefined || normalizeHost(req.host) === fromHost);
     // The user's message a failed start never answered is the new session's first turn.
     // Read under a deadline: an unreachable host never holds the switch.
-    const owed = message.trim() || !from ? undefined : await Promise.race([
+    // So it is ahead of one a person sends with the pick; an agent's own message goes alone (as in prepare).
+    const own = !!message.trim();
+    const owed = (own && by(req.callerSid, undefined, req.source) !== 'human') || !from ? undefined : await Promise.race([
       readActiveContext(from).then((c) => unansweredPersonWords(c.messages)).catch(() => undefined),
       new Promise<undefined>((r) => { setTimeout(r, OWED_READ_MS) }),
     ]);
-    const first = owed ? await owedLine(owed, false) : message;
+    const first = [...(owed ? [await owedLine(owed, false, { next: own })] : []), ...(own || !owed ? [message] : [])].join('\n\n');
     const { startSessionForTask } = await import('./task-start.js');
     let started: Awaited<ReturnType<typeof startSessionForTask>>;
     try {
@@ -557,6 +562,13 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       const now = await taskSessionRows(task.id).then((r) => r.rows[0]).catch(() => undefined);
       if (now) await replaced(empty, { supersededBy: now.claudeSessionId });
       else for (const r of empty) await updateSessionRecord(r.claudeSessionId, { archived: r.archived ?? false, archive_reason: undefined }).catch(() => {});
+      // Said as any other switch says it (the panel shows this answer after its own "did not start:").
+      const at = { engine, host: normalizeHost(req.host ?? fromHost ?? task.start_host?.host) };
+      const signIn = signInRefusal(err);
+      if (signIn) throw signIn.as;
+      const setting = settingRefusal(err, at, { engine: from?.engine, move: false }, switchError);
+      if (setting) throw new EngineSwitchError(`${setting.words.message}.`, 422, ENGINE_CONFIG_CODE);
+      if (err instanceof QuickStartError && err.cause) throw new EngineSwitchError(`${startFailureWords(err, at)}.`, 502, 'start_failed');
       throw err;
     }
     if (started.sessionId) await replaced(empty, { supersededBy: started.sessionId });
@@ -1434,9 +1446,12 @@ async function handOver(
     // A setting refused the start after the check above (it changed meanwhile): said as that setting.
     const setting = settingRefusal(err, { engine, host }, { engine: old.engine, move: !!state.move, stays }, switchError);
     if (setting) throw await fail(taskId, state, setting.words, setting.as, progress);
-    throw await fail(taskId, state, err, err instanceof EngineSwitchError ? err : new EngineSwitchError(state.move
-      ? `The new session on ${host === LOCAL_HOST ? thisMachine() : host} did not start: ${errClause(err)}. ${stays}`
-      : `The switch to ${engineCaps(engine).displayName} did not start: ${errClause(err)}. The task stays on ${engineCaps(old.engine).displayName}.`,
+    if (err instanceof EngineSwitchError) throw await fail(taskId, state, err, err, progress);
+    const why = startFailureWords(err, { engine, host });
+    log.session.warn('engine switch: the new session did not start', { taskId, switchId: state.id, engine, host, error: err instanceof Error ? err.message : String(err) });
+    throw await fail(taskId, state, new Error(why), new EngineSwitchError(state.move
+      ? `The new session on ${where} did not start: ${why}. ${stays}`
+      : `The switch to ${engineCaps(engine).displayName} did not start: ${why}. The task stays on ${engineCaps(old.engine).displayName}.`,
       502, 'start_failed'), progress);
   }
 
@@ -1850,7 +1865,10 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // No message: no turn now. The context waits for the session's next message (stashSwitchContext),
   // unless the user's last message there got no answer: the new session answers it at once.
   // A finished task moves as it is: nothing in it is asked again (task-move-v1.ts sends it no words either).
-  const owed = state.message?.trim() || (state.move && task.phase === 'COMPLETE') ? undefined : await unansweredPersonWords(ctx.messages, { turnCut });
+  // A message the person sent with the switch is answered beside it. An agent's own message is not: it may be the
+  // very turn that asked for the switch, whose words would ask for it again.
+  const own = !!state.message?.trim();
+  const owed = (own && state.by !== 'human') || (state.move && task.phase === 'COMPLETE') ? undefined : await owedWords(ctx.messages, { turnCut, cutHalf: own });
   // Off a lost host, a turn still under way there (as Walnut last saw it) has an unknown outcome: said once, in the
   // owed line when there is one (it answers at once), else in the context the next message reads.
   const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
@@ -1884,7 +1902,9 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     });
   }
   if (owed) log.session.info('engine switch: the user\'s last message got no answer; the new session answers it', { taskId: task.id, switchId: state.id });
-  const words = owed ? await owedLine(owed, true, { hostLost: !!state.from_host_lost }) : await switchWords(state);
+  const words = [
+    ...(owed ? [await owedLine(owed.words, true, { hostLost: !!state.from_host_lost, next: own, half: owed.half })] : []), ...(own || !owed ? [await switchWords(state)] : []),
+  ].join('\n\n');
   // The session resumed may itself hold a context it never read (resumed idle earlier): it stays,
   // ahead of the turns it missed since (review round 5), under the same one budget.
   const targetUnread = resume ? (await tracker.getSessionByClaudeId(resume.prev.claudeSessionId).catch(() => undefined))?.switchContext?.text : undefined;

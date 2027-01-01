@@ -67,6 +67,19 @@ describe('envelope segments keep their DOM across re-renders', () => {
   })
 })
 
+describe('the person\'s own words beside a card', () => {
+  it('wear their bubble, and the card stays outside it', async () => {
+    const { parseSessionEnvelopes } = await import('../../src/lib/history-session-envelope')
+    const { frameAsWalnut } = await import('../../src/core/sessions/send-frame')
+    const segments = parseSessionEnvelopes(`${frameAsWalnut('Name a kite colour.', 'engine-switch', undefined, 'Still to answer: Name a kite colour.')}\n\nAnd a rope length.`)!
+    await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(SessionEnvelopeSegments, { segments, plainSource: { host: '__local__' }, bubble: true }))) })
+    const own = el.querySelectorAll('.provenance-own-words')
+    expect(own).toHaveLength(1)
+    expect(own[0].textContent?.trim()).toBe('And a rope length.')
+    expect(el.textContent).toContain('Still to answer: Name a kite colour.')
+  })
+})
+
 describe('stableHtml', () => {
   it('returns one object per html string', () => {
     const a = stableHtml('<p>a</p>')

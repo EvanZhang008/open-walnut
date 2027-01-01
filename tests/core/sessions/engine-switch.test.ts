@@ -135,7 +135,7 @@ import {
 import { BACKGROUND_CUT_NOTE, TURN_CUT_NOTE } from '../../../src/core/sessions/engine-switch.js';
 import { sendMessageToSession } from '../../../src/core/session-message-queue.js';
 import { parseHinted } from '../../../src/core/hints/hint-format.js';
-import { transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js';
+import { personTextOf, transcriptSentBy } from '../../../src/core/sessions/transcript-sent-by.js';
 import { frameStartText } from '../../../src/core/sessions/send-frame.js';
 import { linkSession, updateTaskRaw } from '../../../src/core/task-manager.js';
 import { taskConversation } from '../../../src/core/sessions/task-session-claim.js';
@@ -948,6 +948,30 @@ describe('engine switch inside a task', () => {
     }
   });
 
+  // The panel's line is read by a person: a start's own sentence (the task's id, what to retry) is
+  // written for the agent that asked, and a worker names its failure in Walnut's own terms.
+  it('an engine that does not start says why in a person\'s words, never the sentence written for an agent', async () => {
+    const { QuickStartError } = await import('../../../src/core/sessions/quick-start.js');
+    const { taskId } = await taskOn('claude');
+    const said = async (startKind: string | undefined, error: string) => {
+      edges.failStart = true;
+      edges.failWith = Object.assign(new QuickStartError(`Task ${taskId} could not start: ${error}. Fix the cause and retry task_start with the same id.`, 502), {
+        cause: Object.assign(new Error(error), { startKind }),
+      });
+      const answer = await requestEngineSwitch({ taskId, engine: 'pi', message: 'Go on.', source: 'ui' }).catch((e: Error) => e.message);
+      const recorded = String((await getTask(taskId)).engine_switch?.error);
+      expect(answer).toBe(`The switch to Pi did not start: ${recorded}. The task stays on Claude.`);
+      expect(recorded).not.toMatch(/task_start|acp|ACP|could not start: /);
+      expect(recorded).not.toContain(taskId);
+      return recorded;
+    };
+    expect(await said('provider_missing', 'acpStart failed: acp session setup failed: ACP provider executable is unavailable')).toMatch(/^Pi is not installed on this (Mac|computer), or Walnut cannot find it there$/);
+    // Every kind whose own sentence names a part of Walnut has words here (acp-worker/worker.ts safeWorkerErrorMessage).
+    for (const kind of ['provider_incompatible', 'auth_required', 'adapter_spawn_failed', 'protocol', 'internal']) await said(kind, `acpStart failed: acp initialize failed: ACP ${kind}`);
+    // Any other cause keeps its own words, without the steps it passed through.
+    expect(await said(undefined, 'acpStart failed: acp session setup failed: Usage limit reached')).toBe('Usage limit reached');
+  });
+
   it('a pick made mid-turn waits for the turn to end, then runs by itself', async () => {
     const { taskId, sid } = await taskOn('claude', { status: 'running' });
     const res = await requestEngineSwitch({ taskId, engine: 'codex', message: 'After this turn.', displayText: 'After this turn.', source: 'ui', when: 'turn_end' });
@@ -1494,7 +1518,8 @@ describe('engine switch inside a task', () => {
     expect(back).toMatchObject({ state: 'done', sessionId: sid, resumed: true });
     const row = (await getStore()).queues[sid]?.at(-1)?.message ?? '';
     expect(row).toContain('got no answer');
-    expect(row).toContain('"water the beds"');
+    // Both of the failed turns' messages, oldest first.
+    expect(row).toContain('"On Pi.\n\nwater the beds"');
     // Walnut's line, never the user's own words: no person authority for what it quotes.
     expect(transcriptSentBy({ role: 'user', text: parseHinted(row).text })).toBe('agent');
   });
@@ -1524,6 +1549,64 @@ describe('engine switch inside a task', () => {
       bus.unsubscribe('test-interrupt-owed');
     }
   }, 20_000);
+
+  // The second of two switches back to back stops the turn that was answering the first one's message:
+  // the engine after it answers both, and the panel there shows both.
+  it('a person\'s own message sent with a switch goes under the words the cut turn never answered; an agent\'s goes alone', async () => {
+    const { taskId } = await taskOn('claude');
+    const codex = (await requestEngineSwitch({ taskId, engine: 'codex', message: 'Name a kite colour.', source: 'ui' })).sessionId!;
+    const cutTurn = async (sid: string, text: string) => {
+      edges.history[sid] = [{ role: 'user', text: parseHinted(text).text, timestamp: '2026-10-20T12:00:00Z' },
+        // Its answer had begun: half an answer is not one.
+        { role: 'assistant', text: 'The kite was', timestamp: '2026-10-20T12:00:03Z' }];
+      await updateSessionRecord(sid, { process_status: 'running' } as never);
+      await mutateStore((st) => { st.queues[sid] = [{ id: `qm-${sid}`, sessionId: sid, message: text, status: 'processing', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+    };
+    bus.subscribe('test-interrupt-both', async (e) => {
+      if (e.name !== EventNames.SESSION_INTERRUPT) return;
+      const id = (e.data as { sessionId: string }).sessionId;
+      await updateSessionRecord(id, { process_status: 'idle' } as never);
+      await mutateStore((st) => { delete st.queues[id]; }, false, true);
+    }, { global: true });
+    try {
+      await cutTurn(codex, String(edges.starts.at(-1)!.message));
+      const pi = (await requestEngineSwitch({ taskId, engine: 'pi', message: 'And a rope length.', source: 'ui' })).sessionId!;
+      const row = { role: 'user', text: parseHinted(String(edges.starts.at(-1)!.message)).text };
+      expect(row.text).toMatch(/message before this one .*was still being answered at the switch .*"Name a kite colour\."\. It still waits for its answer: .*unless that message changes or drops it\./);
+      // His own words alone are his; what Walnut quotes is a notice in front of them.
+      expect(transcriptSentBy(row)).toBe('person');
+      expect(personTextOf(row.text)).toBe('And a rope length.');
+      // Cut again: neither is lost on the third engine.
+      await cutTurn(pi, String(edges.starts.at(-1)!.message));
+      const opencode = (await requestEngineSwitch({ taskId, engine: 'opencode', message: 'And a tail.', source: 'ui' })).sessionId!;
+      const third = parseHinted(String(edges.starts.at(-1)!.message)).text;
+      expect(third).toContain('Name a kite colour.\n\nAnd a rope length.');
+      expect(personTextOf(third)).toBe('And a tail.');
+      // An agent's message goes alone: the words cut may be the ones that asked it to switch.
+      await cutTurn(opencode, 'Move yourself to Codex.');
+      await requestEngineSwitch({ taskId, engine: 'codex', message: 'Going on.', source: 'agent', callerSid: 'agent-sid', when: 'now' });
+      const agents = parseHinted(String((await getStore()).queues[codex]?.at(-1)?.message)).text;
+      expect(agents).toContain('Going on.');
+      expect(agents).not.toContain('still waits for its answer');
+    } finally {
+      bus.unsubscribe('test-interrupt-both');
+    }
+  }, 30_000);
+
+  it('turns that each failed are owed together, oldest first; one the user stopped before them is not', async () => {
+    const { owedWords, unansweredPersonWords } = await import('../../../src/core/sessions/engine-switch-context.js');
+    const user = (text: string) => ({ role: 'user', text, timestamp: 'x' });
+    const error = { role: 'system', systemVariant: 'error', text: 'failed', timestamp: 'y' };
+    expect(await unansweredPersonWords([user('one'), error, user('two'), error] as never)).toBe('one\n\ntwo');
+    expect(await unansweredPersonWords([user('one'), error, user('two')] as never, { turnCut: true })).toBe('one\n\ntwo');
+    expect(await unansweredPersonWords([user('stopped'), user('two')] as never, { turnCut: true })).toBe('two');
+    // Half an answer counts as none only beside the user's own next message, and only for the turn that was cut.
+    const half = { role: 'assistant', text: 'It was', timestamp: 'z' };
+    expect(await unansweredPersonWords([user('one'), half] as never, { turnCut: true })).toBeUndefined();
+    expect(await owedWords([user('zero'), half, user('one'), half] as never, { turnCut: true, cutHalf: true })).toEqual({ words: 'one', half: true });
+    const notice = user('<walnut-message kind="notification" from="Walnut" note="n">\nthreads due\n</walnut-message>');
+    expect(await owedWords([user('one'), half, notice, half] as never, { turnCut: true, cutHalf: true })).toBeUndefined();
+  });
 
   it('a turn the user stopped himself is not owed: a switch with no message after it runs no turn', async () => {
     const { taskId, sid } = await taskOn('claude');

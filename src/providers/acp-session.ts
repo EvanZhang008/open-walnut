@@ -1982,7 +1982,8 @@ export class AcpSession {
           log.session.info('acp: start refused for want of a sign-in', { sessionId: this.trackingId(), engine: this.engineId, host: this.host, error: startResp.error })
           throw new EngineSignInRequiredError(facts.words, facts.engine, facts.host, facts.hostName)
         } else {
-          throw new Error('acpStart failed: ' + startResp.error)
+          // The worker's kind rides along: an engine switch says it in a person's words (sessions/engine-start-words.ts).
+          throw Object.assign(new Error('acpStart failed: ' + startResp.error), { startKind: (startResp as { errorKind?: string }).errorKind })
         }
       } else {
         const result = startResp as {

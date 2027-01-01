@@ -1772,7 +1772,7 @@ function SessionMessageBubble({ message, assistantLabel = 'Claude Code', session
           <InjectedBannerRow key={`${banner.name}-${i}`} banner={banner} disclosureId={disclosureIds.added(`${message.walnutMessageId ?? message.msgId ?? message.timestamp}-${banner.name}-${i}`)} />
         ))}
         {bodyText && envelopeSegments ? (
-          <SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} />
+          <SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} bubble />
         ) : bodyText && searchAnswer ? (
           <>
             {searchAnswer.before && <RichMarkdown text={searchAnswer.before} cwd={sessionCwd} host={imageHost} inlineImages={imagesKnown} scope={message.msgId} />}

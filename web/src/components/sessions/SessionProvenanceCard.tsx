@@ -65,6 +65,7 @@ import { disclosureIds, useDetailsDisclosure } from './row-disclosure';
 import '@/styles/provenance-quote.css';
 import '@/styles/provenance-fold.css';
 import '@/styles/opening-message.css';
+import '@/styles/own-words-beside-note.css';
 
 /** '__local__' is the wire value; the envelope prints 'local'. */
 function hostLabel(host: string | undefined): string | undefined {
@@ -495,10 +496,12 @@ function ProvenanceCard({ envelope, opening = false }: { envelope: SessionEnvelo
  * Render a parsed message: ordinary text stays ordinary (a batched delivery can
  * put a human message and an envelope in one bubble), each envelope becomes a card.
  */
-export function SessionEnvelopeSegments({ segments, plainSource, opening = false }: {
+export function SessionEnvelopeSegments({ segments, plainSource, bubble = false, opening = false }: {
   segments: EnvelopeSegment[];
   /** The plain runs' writer when the row names one; never passed to a card. */
   plainSource?: AgentTextSource;
+  /** The plain runs are the person's own words: drawn as their bubble, as they are in a row of their own. */
+  bubble?: boolean;
   /** The row that started the session: its message shows its words (opening-message.ts). */
   opening?: boolean;
 }) {
@@ -506,7 +509,7 @@ export function SessionEnvelopeSegments({ segments, plainSource, opening = false
   return (
     <div className="provenance-segments">
       {segments.map((segment, i) => (segment.kind === 'text'
-        ? <PlainSegment key={`t-${i}`} text={segment.text} source={plainSource ?? NO_WRITER} />
+        ? <PlainSegment key={`t-${i}`} text={segment.text} source={plainSource ?? NO_WRITER} bubble={bubble} />
         : segment.envelope.saidAloud ? <SaidAloud key={`e-${i}`} words={segment.envelope.saidAloud} />
         : <ProvenanceCard key={`e-${i}`} envelope={segment.envelope} opening={i === shown} />))}
     </div>
@@ -519,6 +522,7 @@ function SaidAloud({ words }: { words: string }) {
 }
 
 /** Text batched beside an envelope, with the writer the row names, else none. */
-function PlainSegment({ text, source }: { text: string; source: AgentTextSource }) {
-  return <AgentText text={text} {...source} />;
+function PlainSegment({ text, source, bubble }: { text: string; source: AgentTextSource; bubble: boolean }) {
+  const words = <AgentText text={text} {...source} />;
+  return bubble ? <div className="provenance-own-words" data-testid="own-words-beside-note">{words}</div> : words;
 }

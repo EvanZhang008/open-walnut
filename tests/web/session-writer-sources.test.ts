@@ -75,7 +75,7 @@ describe('entry files render with their own writer', () => {
     expect(src(f)).toContain('<ProvenanceCard key={`e-${i}`} envelope={segment.envelope} opening={i === shown} />')
     // The bubble names the primary for a user row's plain runs; Walnut's riders name nobody.
     const bubble = src('components/sessions/SessionMessage.tsx')
-    expect(bubble).toContain('<SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} />')
+    expect(bubble).toContain('<SessionEnvelopeSegments segments={envelopeSegments} plainSource={PERSON_TEXT} opening={opening} bubble />')
     // Riders, before the words or after them (the bubble's cards, the history's folds), name nobody.
     expect(bubble).toContain('<SessionEnvelopeSegments segments={segments} />')
     const history = src('components/sessions/SessionChatHistory.tsx')
