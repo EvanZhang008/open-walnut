@@ -67,7 +67,7 @@ function ChipView({ pressed, onClick, children, ...props }: ChipViewProps) {
 /** A task's asks, from the one task store: a task the store does not hold, or one that is done, asks nothing. */
 function TaskAsksView({ taskId }: TaskAsksViewProps) {
   const task = useStoreTask(taskId)
-  return task && task.phase !== 'COMPLETE' ? <div className="plugin-task-asks"><TaskAsks task={task} /></div> : null
+  return task && task.phase !== 'COMPLETE' ? <TaskAsks key={task.id} task={task} /> : null
 }
 
 function CalendarView() {
