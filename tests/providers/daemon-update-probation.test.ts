@@ -21,7 +21,7 @@ import { answerOfRecord, LAUNCHED, launcherScript, PROBATION_BUSY, readNetUpdate
 import { parseProbing, PROBATION_GRACE_SECONDS, PROBATION_SECONDS, PROBATION_STARTING_NAME, PROBATION_STARTING_SECONDS, probationRecordLines, probingCheckScript } from '../../src/providers/daemon-update-probation.js'
 import { servicePreamble } from '../../src/providers/daemon-update-shell.js'
 import { judgeUpdateRecord } from '../../src/providers/daemon-update-readback.js'
-import { createServiceStubs, psLooks, swapDaemon, type ServiceStubs } from '../helpers/service-stubs.js'
+import { createServiceStubs, swapDaemon, watchJudged, type ServiceStubs } from '../helpers/service-stubs.js'
 import { endRecordedProbations } from '../helpers/probation-cleanup.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-update-probation-')))
@@ -106,8 +106,8 @@ function restart(o: Parameters<typeof swapDaemon>[1] = {}): void {
   extraPids.push(swapDaemon(stubs, o))
 }
 
-/** The probation's looks at a daemon, as they happen (service-stubs.ts psLooks). */
-const looksAt = (): ((pid: number) => number) => psLooks(stubs, work)
+/** Whether a whole turn of the probation has judged the daemon with this pid (service-stubs.ts watchJudged). */
+const watching = (): ((pid: number) => boolean) => watchJudged(stubs, work, WATCH.probationEverySeconds)
 
 describe('the probation of a service update that came to serve', () => {
   it('a new daemon that dies inside its probation is followed by the config from before, and its build is written down', async () => {
@@ -129,15 +129,13 @@ describe('the probation of a service update that came to serve', () => {
 
   it('one started again twice (a crash loop under Restart=) is put back too; once is not enough', async () => {
     const { previousUnit, newUnit } = updated()
-    const looks = looksAt()
+    const judged = watching()
     await probationRuns()
     restart()
     const first = daemonPid()
-    // Two looks of the probation at the restarted daemon: the first counted the restart, and the
-    // second came only because that one did not end the watch (a verdict is written before anything
-    // else). A second restart before the first look reads as one (2026-11-10: on a loaded runner 3 s
-    // was not enough, and the build was never put back).
-    await vi.waitFor(() => expect(looks(first)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    // The turn that saw the restarted daemon is over: the restart is counted, and did not end the
+    // watch. A second restart before that reads as one.
+    await vi.waitFor(() => expect(judged(first)).toBe(true), { timeout: 45_000, interval: 100 })
     expect(fs.readFileSync(unit(), 'utf8')).toBe(newUnit)
     expect(fs.existsSync(failedFile())).toBe(false)
     restart()
@@ -153,20 +151,20 @@ describe('the probation of a service update that came to serve', () => {
   it('a daemon that restarts itself on purpose (its note names the instance that left) is followed; restarts with no note still put it back', async () => {
     const { previousUnit, newUnit } = updated()
     fs.writeFileSync(path.join(stubs.runtime, 'daemon.instance'), 'inst-0\n')
-    const looks = looksAt()
+    const judged = watching()
     await probationRuns()
     restart({ instance: 'inst-1', selfRestartOf: 'inst-0' })
     const first = daemonPid()
-    await vi.waitFor(() => expect(looks(first)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    await vi.waitFor(() => expect(judged(first)).toBe(true), { timeout: 45_000, interval: 100 })
     restart({ instance: 'inst-2', selfRestartOf: 'inst-1' })
     const second = daemonPid()
-    await vi.waitFor(() => expect(looks(second)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    await vi.waitFor(() => expect(judged(second)).toBe(true), { timeout: 45_000, interval: 100 })
     expect(fs.readFileSync(unit(), 'utf8')).toBe(newUnit)
     expect(fs.existsSync(failedFile())).toBe(false)
     // Two more with no note of their own (the last note names inst-1, not the daemon that left): a crash loop.
     restart({ instance: 'inst-3' })
     const third = daemonPid()
-    await vi.waitFor(() => expect(looks(third)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    await vi.waitFor(() => expect(judged(third)).toBe(true), { timeout: 45_000, interval: 100 })
     expect(fs.existsSync(failedFile())).toBe(false)
     restart({ instance: 'inst-4' })
     await vi.waitFor(() => {
@@ -182,13 +180,13 @@ describe('the probation of a service update that came to serve', () => {
   // never put the build back. The tail now hands the probation the daemon it judged.
   it('a restart while the probation is still starting (a loaded detach) counts too', async () => {
     const { previousUnit, newUnit } = updated()
-    const looks = looksAt()
+    const judged = watching()
     // The detach takes 3 s before the probation's sh runs (setsid execs it in place).
     fs.writeFileSync(path.join(stubs.bin, 'setsid'), '#!/bin/sh\nsleep 3\nexec "$@"\n', { mode: 0o755 })
     await probationRuns()
     restart()
     const first = daemonPid()
-    await vi.waitFor(() => expect(looks(first)).toBeGreaterThanOrEqual(2), { timeout: 45_000, interval: 100 })
+    await vi.waitFor(() => expect(judged(first)).toBe(true), { timeout: 45_000, interval: 100 })
     expect(fs.readFileSync(unit(), 'utf8')).toBe(newUnit)
     expect(fs.existsSync(failedFile())).toBe(false)
     restart()

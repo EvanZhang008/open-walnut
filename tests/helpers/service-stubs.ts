@@ -259,6 +259,31 @@ export function psLooks(stubs: Pick<ServiceStubs, 'bin' | 'env'>, dir: string): 
   return (pid) => (fs.existsSync(said) ? fs.readFileSync(said, 'utf8').split('\n').filter((l) => l === `-o etime= -p ${pid}`).length : 0)
 }
 
+/**
+ * Whether a watch loop that sleeps `everySeconds` a turn has judged a daemon: one shell slept, looked
+ * at that pid, and slept again, so the turn that saw it is over. A count of looks cannot say it: a
+ * turn looks more than once before it counts a restart, and the script may look before its first
+ * turn, so a second restart sent at the second look fell inside the turn that had not counted the
+ * first, and two restarts read as one. Put in place before the script starts, as psLooks is.
+ */
+export function watchJudged(stubs: Pick<ServiceStubs, 'bin' | 'env'>, dir: string, everySeconds: number): (pid: number) => boolean {
+  psLooks(stubs, dir)
+  const said = path.join(dir, 'ps-calls')
+  const rest = stubs.env.PATH.split(':').filter((d) => d !== stubs.bin).join(':')
+  // Its parent is the shell that runs the loop: another script's sleeps are no turn of this one.
+  fs.writeFileSync(path.join(stubs.bin, 'sleep'), `#!/bin/sh\n[ "$*" = ${everySeconds} ] && echo "turn $PPID" >> '${said}'\nPATH='${rest}' exec sleep "$@"\n`, { mode: 0o755 })
+  return (pid) => {
+    const lookedIn = new Map<string, boolean>()
+    for (const line of fs.existsSync(said) ? fs.readFileSync(said, 'utf8').split('\n') : []) {
+      if (line.startsWith('turn ')) {
+        if (lookedIn.get(line)) return true
+        lookedIn.set(line, false)
+      } else if (line === `-o etime= -p ${pid}`) for (const shell of lookedIn.keys()) lookedIn.set(shell, true)
+    }
+    return false
+  }
+}
+
 
 /**
  * Ends a "flaky" stub daemon when a script first looks at it: a `ps` first on PATH hands each call on
