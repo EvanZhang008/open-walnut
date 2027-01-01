@@ -47,6 +47,7 @@
  * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
  * - `read_unseen` is named alone too, and only counts: what his words or his press marked read that he had put aside, or that had just come (thread-read-unseen.ts), with what his typed answers did not mark read and the decisions stored as plain messages (thread-missed.ts).
  * - `decision_pairs` is named alone too: a decision and the answer beside it that were one block of one turn are one message (thread-decision-pairs.ts).
+ * - `left_notes` is named alone too, and only counts: lines a merge left on what is open that were filed as an answer (thread-left-notes.ts).
  * - `question_words` is named alone too: a question that waits for his choice gets the words its card shows over it (thread-question-words.ts).
  * - `in_request` is named alone too: a card gets its Requests as records, and each message the id of the one it is in (request-records-step.ts).
  * - `last_word_id` is named alone too: a card gets the id of the message its words are (thread-last-id.ts); its dry run also counts the cards whose id and words no longer agree.
@@ -243,6 +244,8 @@ export interface ShapeReport {
   ask_ids?: { given: Listed<ThreadRef & { ask_id: string; was?: string }>; left: Listed<ThreadRef & { why: NonNullable<AskIdGiven['left']> }> };
   last_word_id?: LastReport;
   question_words?: QuestionWordsReport;
+  /** What `left_notes` counted: the lines merges left that were filed as answers, and his messages with no other answer, on open cards and on closed ones. */
+  left_notes?: { notes: number; waits_again: Listed<ThreadRef & { message: string }>; closed: Listed<ThreadRef & { message: string }> };
   in_request?: RecordsReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
@@ -622,6 +625,10 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
+  if (asked.includes('left_notes')) {
+    const its = threads.flatMap(({ at: on, is }) => (is.leftNotes ? [{ on, n: is.leftNotes }] : [])), of = (closed: boolean) => listed(its.flatMap(({ on, n }) => (n.closed === closed ? n.waits_again.map((message) => ({ ...on, message })) : [])));
+    out.left_notes = { notes: its.reduce((k, { n }) => k + n.notes.length, 0), waits_again: of(false), closed: of(true) };
+  }
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
