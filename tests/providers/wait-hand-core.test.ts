@@ -122,6 +122,8 @@ describe('the process manager hands a wait over only by the table, only at a gra
       '  if (!entry || !call) return',
       '  gatewayRelayPending.delete(relayId)',
       '  clearTimeout(entry.timer)',
+      '  // A plugin job\'s call goes by its own route, which carries who it is.',
+      '  if (call.caller && call.home) return sendPluginJobGatewayRequest(call.home, call.capability, call.payload, entry.respond, call.caller, call.deadline, true, plan)',
       '  sendGatewayRequest(call.capability, call.callerSid, call.payload, entry.respond, { deadline: call.deadline, waits: true, home: call.home, ...plan })',
     ].join('\n'))
     // The read that falls to the host's service, the read at a silent leader on the companion's own machine, and

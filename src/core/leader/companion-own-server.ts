@@ -63,7 +63,7 @@ export async function engineDirectOn(host: string): Promise<boolean> {
  */
 export async function onlyPrimaryReaches(sessionId: string, host?: string): Promise<boolean> {
   const row = (await (await import('../session-projection.js')).readSessionProjection())?.sessions.find((s) => s.id === sessionId)
-  return !!row?.engine && !(await engineDirectOn(host ?? (row.host || '__local__')))
+  return !!row?.engine && !(await engineDirectOn(host ?? (await import('../sessions/session-row-owner.js')).cliHostOf(row)))
 }
 
 /**
