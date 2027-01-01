@@ -53,6 +53,8 @@ describe('every own away answer of the daemon is behind ownAnswersOff', () => {
       'deliverTrigger: deliverFireOwn true',
       'handle: away true',
       'handle: away true',
+      // Whether this copy answers a read at all, which sets how long a companion that says nothing is asked.
+      'handle: away true',
       'handle: read_late true',
       'handleLocal: same_host true',
       'holdWrite: away true',
