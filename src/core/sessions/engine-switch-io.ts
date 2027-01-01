@@ -214,9 +214,15 @@ export async function releaseMoveHeldRows(sessionId: string, opts: { cut?: boole
   return released.length;
 }
 
-/** A move that ended without a new session: what was held for it is the old session's again, and goes now. */
+/**
+ * A switch that ended without a new session: what was held for it is the old session's again, and goes now. So does a row
+ * that waited in line all along: the session handed out nothing while the switch ran (session-message-queue.ts), and no
+ * other event would take it up.
+ */
 export async function releaseToOldSession(taskId: string, sessionId: string, opts?: { cut?: boolean }): Promise<void> {
-  if (!await releaseMoveHeldRows(sessionId, opts)) return;
+  const released = await releaseMoveHeldRows(sessionId, opts);
+  const { getStore } = await import('../session-queue-store.js');
+  if (!released && !(await getStore()).queues[sessionId]?.some((r) => r.status === 'pending')) return;
   const { bus, EventNames } = await import('../event-bus.js');
   bus.emit(EventNames.SESSION_SEND, { sessionId, taskId, message: '' }, ['session-runner'], { source: 'engine-switch' });
 }

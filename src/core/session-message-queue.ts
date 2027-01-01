@@ -949,6 +949,8 @@ export async function markProcessing(
   const dropped: string[] = [];
   const pending = await mutateStore((s) => {
     if (demoAdmissionClosed()) return [];
+    // As in markNextProcessing: nothing goes out to a session a switch is replacing.
+    if (switchingFrom(sessionId)) return [];
     const queue = s.queues[sessionId];
     if (!queue) return [];
     for (let i = queue.length - 1; i >= 0; i--) {
@@ -1083,6 +1085,9 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
   let heldNow = false;
   const picked = await mutateStore((s) => {
     if (demoAdmissionClosed()) return null;
+    // A switch began since the caller looked: the row goes with the task. Handed out here it went to the session being
+    // replaced, was stopped with it a moment later, and nobody answered it (two switches back to back, each with a message).
+    if (switchingFrom(sessionId)) return null;
     const queue = s.queues[sessionId];
     if (!queue) return null;
     parkAutomatedOnRevoked(queue, revokedOn);

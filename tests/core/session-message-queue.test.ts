@@ -34,6 +34,7 @@ import {
   setQueuedRowLedger,
 } from '../../src/core/session-message-queue.js';
 import { beginQuietTurn, isQuietTurn, resetQuietTurnsForTest } from '../../src/core/sessions/quiet-turn.js';
+import { inFlight } from '../../src/core/sessions/switch-flight.js';
 import { bus } from '../../src/core/event-bus.js';
 import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js';
 import { WALNUT_HOME, SESSION_QUEUE_FILE } from '../../src/constants.js';
@@ -317,6 +318,24 @@ describe('markNextProcessing', () => {
       expect.objectContaining({ id: first.id, status: 'pending' }),
       expect.objectContaining({ id: second.id, status: 'pending' }),
     ]);
+  });
+});
+
+describe('a session an engine switch is replacing', () => {
+  const pickers = { markNextProcessing, markProcessing } as Record<string, (sid: string) => Promise<{ id: string }[]>>;
+  const begin = () => inFlight.set('task-1', { switchId: 'es-1', from: 'sess-leaving', work: new Promise(() => {}), maxMs: 1000, move: false });
+  afterEach(() => { inFlight.clear(); });
+
+  it.each(Object.keys(pickers))('%s hands out nothing once the switch began, even for a delivery already on its way', async (name) => {
+    const first = await enqueueMessage('sess-leaving', 'Water the ferns.');
+    const second = await enqueueMessage('sess-leaving', 'And the moss.');
+    // The delivery passed every check of its own, then the switch starts before it takes its rows.
+    const picking = pickers[name]!('sess-leaving');
+    begin();
+    expect(await picking).toEqual([]);
+    expect((await getQueue('sess-leaving')).map((m) => [m.id, m.status])).toEqual([[first.id, 'pending'], [second.id, 'pending']]);
+    inFlight.clear();
+    expect((await pickers[name]!('sess-leaving'))[0]!.id).toBe(first.id);
   });
 });
 
