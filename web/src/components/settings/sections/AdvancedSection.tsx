@@ -11,6 +11,8 @@ import { AUTOSAVE_DELAY_MS } from '@/hooks/useAutoSave';
 import { apiGet, apiPost } from '@/api/client';
 import type { OnSave } from './GeneralSection';
 import { DeviceList } from './cloud/DeviceList';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { getServerPlatform } from '@/utils/host-display-label';
 import { setShowHiddenLines, useShowHiddenLines } from '@/hooks/useShowHiddenLines';
 
 export interface KeepAwakeStatus {
@@ -238,7 +240,10 @@ export function AdvancedSection({ config, onSave }: Props) {
   // ui.show_hidden_lines: its own write (no form name), so the form's autosave never sees it.
   const showHidden = useShowHiddenLines();
   const kaState = kaStatus?.state ?? null;
-  const kaSupported = kaState?.supported !== false;
+  // Until the first read answers, the server's platform says it: a row drawn first and taken away by
+  // the answer moved the page under the reader on every server that is not a Mac.
+  useServerPlatform();
+  const kaSupported = kaState ? kaState.supported : getServerPlatform() === 'darwin';
   const needsSetup = kaState?.setupDone === false;
 
   return (

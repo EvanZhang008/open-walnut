@@ -243,13 +243,19 @@ export async function markLayout(page: Page, ownMotion: string[] = []): Promise<
   }, ownMotion)
   await page.waitForLoadState('networkidle').catch(() => {})
   await page.evaluate(() => { delete (window as unknown as { __csrEls?: Element[] }).__csrEls })
-  // Held still: three looks 400ms apart that agree (a list still loading moves between them).
+  // What the page says it still reads (the hosts' Refreshing...): its answer moves what stands beside
+  // it, however still the page held meanwhile.
+  const reading = () => page.evaluate((own) => [...document.querySelectorAll('.main-content [aria-busy="true"]')]
+    .some((el) => !own.some((sel) => el.closest(sel)) && el.checkVisibility({ visibilityProperty: true })), ownMotion)
+  // Held still: three looks 400ms apart that agree (a list still loading moves between them), none
+  // of them while the page still reads.
   let a = await take()
   let still = 0
   for (let i = 0; i < 30 && still < 2; i++) {
     await page.waitForTimeout(400)
+    const busy = await reading()
     const b = await take()
-    still = a.every((v, j) => v === b[j]) ? still + 1 : 0
+    still = !busy && a.every((v, j) => v === b[j]) ? still + 1 : 0
     a = b
   }
   await page.evaluate((keep) => {

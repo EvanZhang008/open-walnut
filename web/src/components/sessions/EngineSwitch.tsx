@@ -105,7 +105,12 @@ export function useEngineSwitchPick(opts: {
   // old session. `onReadingUp` is told by the timeline; only a held panel draws for it.
   const [ready, setReady] = useState<string | null>(null);
   const readingUp = useRef(false);
-  const onReadingUp = useLeanCallback((up: boolean) => { readingUp.current = up; if (!up) setHeld(false); }, []);
+  const onReadingUp = useLeanCallback((up: boolean) => {
+    // Held only while the reader is up there: a chat that mounts at its end says so too, and ends nothing.
+    const wasUp = readingUp.current;
+    readingUp.current = up;
+    if (wasUp && !up) setHeld(false);
+  }, []);
   const [held, setHeld] = useSetOnChange(false);
   const [pick, setPick] = useState<EngineSwitchPick | null>(null);
   const pickRef = useRef<EngineSwitchPick | null>(null);

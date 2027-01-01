@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 51,
+  "count": 50,
   "failures": [
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open",
@@ -23,7 +23,6 @@
     "home-navigation-invariants.spec.ts :: completed pins remain available and filtering never expands unrelated projects",
     "home-navigation-invariants.spec.ts :: navigation undo reports storage failure without silently reverting the order",
     "icloud-password-overlay.spec.ts :: iCloud Passwords panel over the composer › the extension panel is hidden as soon as it is injected",
-    "keep-awake-settings.spec.ts :: Keep-Awake settings show system-sleep-only behavior and a 5-minute offline default",
     "leader-complete-open-workers.spec.ts :: the header ring completes a leader whose workers are still open, round after round",
     "native-plugin.spec.ts :: installs a first-class Plugin App and exercises its real capabilities",
     "page-find.webkit.spec.ts :: webkit: every way a selection ends clears its echo, and a new one moves it",
@@ -76,7 +75,6 @@
     "home-navigation-invariants.spec.ts :: completed pins remain available and filtering never expands unrelated projects": "Error: expect(locator).toBeVisible() failed",
     "home-navigation-invariants.spec.ts :: navigation undo reports storage failure without silently reverting the order": "Error: expect(received).toEqual(expected) // deep equality",
     "icloud-password-overlay.spec.ts :: iCloud Passwords panel over the composer › the extension panel is hidden as soon as it is injected": "Error: expect(locator).toBeVisible() failed",
-    "keep-awake-settings.spec.ts :: Keep-Awake settings show system-sleep-only behavior and a 5-minute offline default": "Error: expect(locator).toContainText(expected) failed",
     "leader-complete-open-workers.spec.ts :: the header ring completes a leader whose workers are still open, round after round": "Error: PATCH /api/tasks/pw-task-rollup-b → 500 {\"error\":\"No task found matching ID prefix \\\"pw-task-rollup-b\\\"\",\"details\":\"Error: No task found matching ID prefix \\\"pw-task-rollup-b\\\"\\n    at <anonymous> (/home/runner/work/open-walnut/open-walnut/src/core/task-manager.ts:4298:15)\\n    at <anonymous>",
     "native-plugin.spec.ts :: installs a first-class Plugin App and exercises its real capabilities": "Error: expect(received).toBe(expected) // Object.is equality",
     "page-find.webkit.spec.ts :: webkit: every way a selection ends clears its echo, and a new one moves it": "[the same flake as its chromium twin; passes alone on a clean main and on the branch (A/B 2026-11-09); this job's WebKit specs could not start before then] Error: locator.evaluate: Error: no visible zebra",

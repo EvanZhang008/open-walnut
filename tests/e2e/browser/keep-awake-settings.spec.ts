@@ -1,6 +1,9 @@
 import { test, expect } from '@playwright/test'
 
 test('Keep-Awake settings show system-sleep-only behavior and a 5-minute offline default', async ({ page }) => {
+  // The rows are a Mac server's only: answered as one would, wherever this fixture runs.
+  const state = { supported: true, enabled: false, holding: false, reason: 'disabled', runningLocalSessions: 0, battery: null, online: true, needsSudo: false, setupDone: true, checkedAt: null }
+  await page.route('**/api/keep-awake**', (route) => route.fulfill({ json: { state, sudoSetupCommand: '' } }))
   await page.goto('/')
   await page.waitForLoadState('networkidle')
   if ((await page.locator('.sidebar.collapsed').count()) > 0) {
