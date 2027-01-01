@@ -77,9 +77,11 @@ async function triageTasks(): Promise<any[]> {
   return list.filter((t: any) => t?.project === TRIAGE_PROJECT);
 }
 
+/** Every month's note, oldest first: a run that started just before a month ends is in the earlier one. */
 async function readJournal(): Promise<string> {
-  const file = path.join(WALNUT_HOME, 'notes', triageRunsNotePath(Date.now()));
-  return await fs.readFile(file, 'utf-8').catch(() => '');
+  const dir = path.dirname(path.join(WALNUT_HOME, 'notes', triageRunsNotePath(Date.now())));
+  const months = (await fs.readdir(dir).catch(() => [] as string[])).filter((f) => f.endsWith('.md')).sort();
+  return (await Promise.all(months.map((f) => fs.readFile(path.join(dir, f), 'utf-8')))).join('\n');
 }
 
 /**
