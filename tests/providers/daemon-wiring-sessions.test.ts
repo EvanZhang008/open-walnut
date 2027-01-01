@@ -214,7 +214,7 @@ describe('daemon wiring: session reap, registry, orphan poll, send paths and str
   // are the sites the standalone builds by hand.
   it('daemon: carry an optional pre-assigned uuid on start/send and omit the key when absent', () => {
     // start: destructured off the command and normalised (empty string = absent).
-    expect(standaloneSrc).toMatch(/const \{ sid, args, cwd, message, resume, mode, uuid \} = cmd/)
+    expect(standaloneSrc).toMatch(/const \{ sid, args, cwd, message, resume, mode, uuid, markers \} = cmd/)
     expect(standaloneSrc).toMatch(/const initialUuid = typeof uuid === 'string' && uuid \? uuid : (undefined|null)/)
     // Initial delivery now shares the final guarded FIFO serializer, carrying the same uuid.
     expect(standaloneSrc).toMatch(/(?:core\.)?handleSendCommand\(sid, message, initialUuid\)/)

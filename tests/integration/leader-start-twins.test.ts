@@ -144,8 +144,12 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
   it('starts it once: asked again it is that start, under another id it is refused, and the primary drains one run of the task', async () => {
     const r = await rig()
     const sid = randomUUID()
-    const one = await r.start({ sid })
+    const one = await r.start({ sid, messageId: 'qm-start-ropes' })
     expect(one, JSON.stringify(one)).toMatchObject({ ok: true, sid, taskId: 'mtasknew-0002', mode: 'default', cwd: r.cwd })
+    // The line that opens its turn went into the stream with the words (`ordered`): written after the start, it came
+    // behind the answer of a quick turn, and that turn read as never ended.
+    const opens = lines(path.join(r.d.dir, 'streams', `${sid}.jsonl`)).filter((l) => l.subtype === 'walnut-injected')
+    expect(opens).toEqual([expect.objectContaining({ walnutMessageId: 'qm-start-ropes', walnutDelivery: 'ordered', message: { role: 'user', content: expect.stringContaining('Count the ropes') } })])
     expect(await r.start({ sid })).toMatchObject({ ok: true, sid, duplicate: true })
     // The task has its session: another start of it is no kept start either (`nothingStarted` is not said).
     const other = await r.start()

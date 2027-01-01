@@ -13,7 +13,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { type SessionMode, cliExitCode, lockLiveFifo, type DaemonCore } from './daemon-core.js'
+import { type SessionMode, type UserMarkerInput, cliExitCode, lockLiveFifo, type DaemonCore } from './daemon-core.js'
 import { Subscribers, type TaskState, type SessionData, type SpawnInfo, type SessionGate, type SendOutcome, type DaemonCronRuntime } from './daemon-session-types.js'
 import { initialFoldState, type FoldState } from './daemon-fold.js'
 import type { StreamFoldResult, createStreamFold } from './stream-fold-core.js'
@@ -217,12 +217,14 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // A template's hook texts (hook-files-v1) go back into its settings: the registry keeps the inline
     // form an older daemon re-spawns after a rollback (cli-argv-files-core.ts inlineArgs).
     if (Array.isArray(cmd.args)) cmd = { ...cmd, args: cliArgvFiles.inlineArgs(cmd.args.map(String)) }
-    const { sid, args, cwd, message, resume, mode, uuid } = cmd as {
+    const { sid, args, cwd, message, resume, mode, uuid, markers } = cmd as {
       sid: string; args: string[]; cwd: string; message?: string; resume?: boolean
       mode?: string
       /** Optional pre-assigned v4 uuid for the INITIAL message's user line. Absent
        *  on every older client ⇒ envelope unchanged. */
       uuid?: string
+      /** The initial message by its id (send-markers-v1): its marker goes into the stream with it, before any answer. */
+      markers?: UserMarkerInput[]
     }
     const initialUuid = typeof uuid === 'string' && uuid ? uuid : undefined
     // An empty message only resumes the process without injecting a user turn; the CLI may not send init until a schedule fires.
@@ -278,7 +280,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
           // instead of a respawn, so it must carry the same pre-assigned uuid.
           // A deferred delivery is not a restart: adopt first, and the ordered send writes the body afterwards.
           const sendResult: SendOutcome = message
-            ? await core.handleSendCommand(sid, message, initialUuid)
+            ? await core.handleSendCommand(sid, message, initialUuid, markers)
             : { ok: true } as const
           if (sendResult.ok) {
             if (mode) existing.mode = mode as SessionMode
@@ -782,7 +784,7 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     ensureWatcher(sid)
     if (message) {
       // bootWait (send-boot-wait-v1): the client waits long enough for a CLI still booting.
-      const sent: SendOutcome = await core.handleSendCommand(sid, message, initialUuid, undefined, { bootWait: cmd.bootWait === true })
+      const sent: SendOutcome = await core.handleSendCommand(sid, message, initialUuid, markers, { bootWait: cmd.bootWait === true })
       if (sent.reason === 'budget_paused' || sent.reason === 'budget_checking') throw budgetRefusal(sent.reason)
       if (!sent.ok) throw new Error(`start: initial message not delivered (${sent.reason ?? sent.error})`)
     }

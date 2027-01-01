@@ -4924,9 +4924,9 @@ const heldForTest = async (): Promise<void> => { while (HOLD_START_FILE && await
 /** How a start made on this host (a follower's ask, a routine run) runs its CLI: one set for both cores. */
 const hostStartSessions = {
   ran: (sid: string) => sessions.has(sid) || livedHere(sid),
-  spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, async () => {
+  spawn: (home: string, taskId: string, p: HostStartPlan, messageId: string) => sessionStartGate.run(p.sid, async () => {
     if (HOLD_START_FILE) await heldForTest()
-    return startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId, own: true } })
+    return startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, ...(p.message ? { markers: [{ message: p.message, messageId }] } : {}), resume: false, mode: p.mode, origin: { home, task: taskId, own: true } })
   }),
   stop: (sid: string) => { const s = sessions.get(sid); if (s?.pid) void killProcessGroup(s.pid, 'SIGTERM') },
 }
@@ -4958,7 +4958,6 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   session: (sid) => sessions.get(sid),
   sidTaken: (sid) => sessions.has(sid) || journaledIds().has(sid),
   ...hostStartSessions,
-  marker: (sid, text, messageId) => { core.handleAppendUserMarker(sid, text, messageId) },
   answerPermission: (sid, raw, label) => answerPermission(sid, raw, label),
   randomHex: (n) => crypto.randomBytes(n).toString('hex'),
   ...(DIE_AFTER_ASK_SPAWN ? { afterAskSpawn: () => { dieHard() } } : {}),
@@ -4979,7 +4978,6 @@ const clockHostStart = createClockHostStart({
   primaryAnswers: (home) => followerEntry.primaryAnswers(home),
   ownsDir: () => ownsDaemonDir(),
   ...hostStartSessions,
-  marker: (sid, text, messageId) => { core.handleAppendUserMarker(sid, text, messageId) },
   taskToken: () => START_TASK_TOKEN,
   sha256: (text) => crypto.createHash('sha256').update(text).digest('hex'),
   now: () => Date.now(),

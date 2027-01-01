@@ -67,12 +67,14 @@ export interface ClockHostStartDeps {
   ownsDir(): boolean
   /** A CLI for that session runs here, or did (its transcript is here). */
   ran(sid: string): boolean
-  /** Start the CLI from the plan (the twin's own start path; the spawn journal names `home`). */
-  spawn(home: string, taskId: string, plan: HostStartPlan): Promise<unknown>
+  /**
+   * Start the CLI from the plan (the twin's own start path; the spawn journal names `home`). `messageId` names its first
+   * message: the turn start in the stream (the CLI never echoes its stdin), written with the words. Written once the
+   * start was over, it came after the answer of a turn that was quicker, and that turn read as never ended.
+   */
+  spawn(home: string, taskId: string, plan: HostStartPlan, messageId: string): Promise<unknown>
   /** Stop a CLI whose records could not be kept: nothing would tell the Mac about it. */
   stop(sid: string): void
-  /** The turn start in the stream (the CLI never echoes its stdin). */
-  marker(sid: string, text: string, messageId: string): void
   /** Where the run's task id goes in the Mac's context (trigger-clock-core.ts START_TASK_TOKEN). */
   taskToken(): string
   sha256(text: string): string
@@ -184,7 +186,7 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
           return refuse(key, data, 'journal_unwritable', 'this host could not keep the start: ' + messageOf(err))
         }
         try {
-          await deps.spawn(home, ids.taskId, p)
+          await deps.spawn(home, ids.taskId, p, ids.messageId)
         } catch (err) {
           deps.hostStart.releasePending(home, ids.sid)
           return refuse(key, data, 'spawn_failed', 'the session did not start: ' + messageOf(err))
@@ -198,9 +200,6 @@ export function createClockHostStart(deps: ClockHostStartDeps): ClockHostStart {
           deps.stop(ids.sid)
           deps.log('warn', 'routine run: its records were not kept, the CLI is stopped', { ...data, sid: ids.sid, code: saved.error.code, taskKept: madeTask.ok })
           return refuse(key, data, saved.error.code, 'the run was not journaled: ' + saved.error.message)
-        }
-        try { deps.marker(ids.sid, p.message, ids.messageId) } catch (err) {
-          deps.log('warn', 'routine run: no turn-start marker', { sid: ids.sid, error: messageOf(err) })
         }
         told.delete(key)
         deps.log('info', 'routine run started on this host while the Mac is away', { ...data, sid: ids.sid, taskId: ids.taskId, mode: p.mode, cwd: p.cwd })

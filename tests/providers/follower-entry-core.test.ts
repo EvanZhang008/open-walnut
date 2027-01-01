@@ -85,7 +85,6 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
     ran: (sid: string) => sid === 'sid-cut',
     answerPermission: async (...a: unknown[]) => { calls.push(['answerPermission', ...a]); return { ok: true as const, allow: true } },
     spawn: async (...a: unknown[]) => { calls.push(['spawn', ...a]) },
-    marker: (...a: unknown[]) => { calls.push(['marker', ...a]) },
     stop: (sid: string) => { calls.push(['stop', sid]) },
     randomHex: () => 'abcd',
     log: () => {},
@@ -240,8 +239,8 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(r.pendings).toEqual([{ sid: 'sid-new', record: plan.record, opId: 'op-1-session', actor: 'me' }])
     const order = r.calls.map((c) => c[0])
     expect(order.indexOf('spawn')).toBeLessThan(order.indexOf('noteSessionWaiting'))
-    expect(r.calls).toContainEqual(['spawn', HOME, 'task-1', plan])
-    expect(r.calls).toContainEqual(['marker', 'sid-new', 'hello', 'qm-ask-abcd'])
+    // Its first message goes with its id: the line that opens its turn is written with it, never after the answer.
+    expect(r.calls).toContainEqual(['spawn', HOME, 'task-1', plan, 'qm-ask-abcd'])
     expect(order).toContain('released')
     expect(await e.start(HOME, { sid: 'sid-new' })).toEqual({ ok: true, result: { ...(first as { result: Record<string, unknown> }).result, duplicate: true } })
   })

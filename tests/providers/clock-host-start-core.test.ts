@@ -29,6 +29,8 @@ let dir: string
 let workDir: string
 let hostStart: HostStart
 let calls: string[]
+/** The words the run was started with. */
+let said: string
 let logs: Array<{ level: string; msg: string; data?: Record<string, unknown> }>
 let journal: { sessions: Set<string>; taskOk: boolean; sessionOk: boolean; room: boolean }
 let answers: boolean
@@ -63,13 +65,13 @@ function deps(over: Partial<ClockHostStartDeps> = {}): ClockHostStartDeps {
     primaryAnswers: () => answers,
     ownsDir: () => true,
     ran: (sid) => ranSids.has(sid),
-    spawn: async (_home, taskId, plan) => {
-      calls.push(`spawn ${plan.sid} ${taskId} pending=${hostStart.pendingStarts().length}`)
+    spawn: async (_home, taskId, plan, messageId) => {
+      said = plan.message
+      calls.push(`spawn ${plan.sid} ${taskId} ${messageId} pending=${hostStart.pendingStarts().length}`)
       if (spawnThrows) throw new Error('claude: not found')
       ranSids.add(plan.sid)
     },
     stop: (sid) => { calls.push(`stop ${sid}`) },
-    marker: (sid, text, messageId) => { calls.push(`marker ${sid} ${messageId} ${text}`) },
     taskToken: () => START_TASK_TOKEN,
     sha256: (t) => crypto.createHash('sha256').update(t).digest('hex'),
     now: () => SLOT + 60_000,
@@ -124,18 +126,18 @@ describe('idsOf: every id of a run comes from (home, routine, slot)', () => {
 })
 
 describe('start', () => {
-  it('kept on disk, then the CLI, then the task, then the session, then the marker', async () => {
+  it('kept on disk, then the CLI with its first message by its id, then the task, then the session', async () => {
     const cs = createClockHostStart(deps())
     const ids = cs.idsOf(HOME, 'job-nightly', SLOT)
     const r = await cs.start(def(), fire())
     expect(r).toEqual({ ok: true, sid: ids.sid, taskId: ids.taskId, messageId: ids.messageId })
     expect(calls).toEqual([
-      `spawn ${ids.sid} ${ids.taskId} pending=1`,
+      `spawn ${ids.sid} ${ids.taskId} ${ids.messageId} pending=1`,
       `task ${ids.taskId} ${ids.taskOpId}`,
       `session ${ids.sid} ${ids.sessionOpId}`,
-      // The run names its slot, as the server's clock says it (a session the host starts reads the same day).
-      `marker ${ids.sid} ${ids.messageId} write the nightly report\n\n${scheduledSlotLine(SLOT)}`,
     ])
+    // The run names its slot, as the server's clock says it (a session the host starts reads the same day).
+    expect(said).toBe(`write the nightly report\n\n${scheduledSlotLine(SLOT)}`)
     // Released once the records are kept.
     expect(hostStart.pendingStarts()).toEqual([])
   })

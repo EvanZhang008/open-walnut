@@ -78,9 +78,7 @@ export interface FollowerEntryDeps<L> {
   ran(sid: string): boolean
   answerPermission(sid: string, raw: Record<string, unknown>, label: string): Promise<{ ok: true; allow: boolean } | { ok: false; error: string; errorKind: string }>
   /** Start the CLI from the plan through the session start gate (clock-host-start-core.ts `spawn`, the same function). */
-  spawn(home: string, taskId: string, plan: HostStartPlan): Promise<unknown>
-  /** The turn-start line in the stream (the CLI never echoes its stdin). */
-  marker(sid: string, text: string, messageId: string): void
+  spawn(home: string, taskId: string, plan: HostStartPlan, messageId: string): Promise<unknown>
   /** Ends a session's process group with SIGTERM (clock-host-start-core.ts `stop`, the same function). */
   stop(sid: string): void
   randomHex(bytes: number): string
@@ -381,8 +379,9 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       try { hostStart.holdPending(home, { sid: p.sid, record: p.record, opId, ...(cmd.actor !== undefined ? { actor: cmd.actor } : {}) }) } catch (err) {
         return startRefusal({ code: 'journal_unwritable', message: 'this host could not keep the start: ' + errorText(err) })
       }
+      const messageId = typeof cmd.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(cmd.messageId) ? cmd.messageId : 'qm-ask-' + deps.randomHex(8)
       try {
-        await deps.spawn(home, p.taskId, p)
+        await deps.spawn(home, p.taskId, p, messageId)
       } catch (err) {
         hostStart.releasePending(home, p.sid)
         throw err
@@ -399,11 +398,6 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
         const refusal = startRefusal(saved.error)
         // Its process ran: what it did in that time may be there (leader-start-core.ts keeps no such start for the primary).
         return refusal.ok ? refusal : { ...refusal, extra: { ...refusal.extra, ran: true } }
-      }
-      // The turn start in the stream (the CLI never echoes its stdin), as a host resume writes it.
-      const messageId = typeof cmd.messageId === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(cmd.messageId) ? cmd.messageId : 'qm-ask-' + deps.randomHex(8)
-      if (p.message) {
-        try { deps.marker(p.sid, p.message, messageId) } catch (err) { deps.log('warn', 'follower.start: no turn-start marker', { sid: p.sid, error: errorText(err) }) }
       }
       const seq = (saved.result as { seq?: number }).seq
       deps.log('info', 'follower.start: an ask started on this host while the Mac is away', { home, sid: p.sid, taskId: p.taskId, mode: p.mode, seq })
