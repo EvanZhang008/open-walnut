@@ -85,6 +85,7 @@ const LISTED: Record<string, [number, string]> = {
   'src/core/sessions/reply-handoff.ts': [1, ROUTE],
   'src/core/sessions/session-request-notify.ts': [1, TURN_END],
   'src/core/sessions/start-queue.ts': [1, CLOCK],
+  'src/core/sessions/host-admission.ts': [1, 'queuedStartFirst: a queued start whose asker is gone never runs, so it holds up nobody; on a host an asker kept local only lets a message go before that start'],
   'src/core/sessions/status-push.ts': [1, CLOCK],
   'src/core/sessions/status-question.ts': [2, TURN_END],
   'src/core/sessions/subtask-notices.ts': [2, TURN_END],

@@ -35,6 +35,7 @@ import { bus, EventNames } from '../event-bus.js';
 import { experimentCache } from '../experimental-cache.js';
 import { loopFailed, watchLoop, type WatchLoop } from '../watch-guard/loops.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
+import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import type { SessionRecord, Task } from '../types.js';
 import type { QueuedMessage } from '../session-queue-store.js';
 import { admitHostStart, EARLIER_STARTS_REASON, fullReason, HostsFullError, isOwnMove, LOCAL_HOST, meansHost, queuedStartFirst, roomView, slotHoldersOn, type ReleaseSlot } from './host-admission.js';
@@ -379,10 +380,14 @@ let lap: Promise<void> | null = null;
 function arm(): void {
   if (timer) return;
   beat = watchLoop('resume-pace', PACE_TICK_MS);
-  timer = setInterval(() => beat?.tick(() => paceLap().catch((err) => {
-    loopFailed('resume-pace', err);
-    log.session.warn('paced resume: a pass failed', { error: err instanceof Error ? err.message : String(err) });
-  })), PACE_TICK_MS);
+  timer = setInterval(() => {
+    // A leader switch stops this server: who waits is in the queue, and the next server lets them go.
+    if (homeWritesStopped()) return;
+    beat?.tick(() => paceLap().catch((err) => {
+      loopFailed('resume-pace', err);
+      log.session.warn('paced resume: a pass failed', { error: err instanceof Error ? err.message : String(err) });
+    }));
+  }, PACE_TICK_MS);
   timer.unref?.();
 }
 

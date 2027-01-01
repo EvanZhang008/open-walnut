@@ -60,9 +60,9 @@ async function tell(from: string, to: string, text: string): Promise<Record<stri
   })
   return await r.json() as Record<string, any>
 }
-/** What the daemon was given for `sid`, start or send, in order. */
+/** The lines the daemon was given for `sid`, start or send, in order. */
 const given = (sid: string): string[] => daemon.getCommandHistory()
-  .filter((c) => (c.cmd === 'start' || c.cmd === 'send') && JSON.stringify(c.payload).includes(sid)).map((c) => JSON.stringify(c.payload))
+  .filter((c) => (c.cmd === 'start' || c.cmd === 'send') && c.payload.sid === sid).map((c) => String(c.payload.message ?? ''))
 
 beforeAll(async () => {
   process.env.WALNUT_HOST_RUNS_SESSIONS = '0'

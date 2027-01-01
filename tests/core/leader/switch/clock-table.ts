@@ -120,6 +120,7 @@ export const CLOCKS: Record<string, Clock[]> = {
   'src/core/session-queue-spool.ts': [['gated', 'Every 30 s it only checks fs.existsSync of session-message-queue.json.spool;']],
   'src/core/session-reaper.ts': [['stopped', 'stopped by stopServer before the final batch', 'sessionReaper.stop(']],
   'src/core/sessions/cold-hold.ts': [['gated', 'While any row is held, each lap reads session-message-queue.json and, for a due or no-longer-cold hold, mutateStore on it (releaseColdHolds, leader: \'session-queue\') and emits SESSION_SEND;']],
+  'src/core/sessions/resume-pace.ts': [['gated', 'While a message waits for room on a full host, every 5 s it reads session-message-queue.json, emits SESSION_SEND for the one that goes and writes the task\'s start_queue line (tasks/).']],
   'src/core/sessions/delivery-retry.ts': [['gated', 'Every 60 s sweepDeliveryRetries reads session-message-queue.json; for due parked rows it does mutateStore on it (leader: \'session-queue\') and emits SESSION_SEND;']],
   'src/core/sessions/undelivered-tell.ts': [['gated', 'Every 5 min sweepWaits tells the senders of holds still set aside past WAIT_TELL_MS: queues their notice in held-notices.json and appends `told` to the delivery ledger; the tick asks first.']],
   'src/core/sessions/held-notices-sweep.ts': [['stopped', 'stopped by stopServer before the final batch', 'stopHeldNotices(']],

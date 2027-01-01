@@ -317,7 +317,15 @@ describe('what never waits', () => {
 
   it.each([['no process of it is known here', false], ['its dead process is still in memory', true]])('a record that looks live is no process (%s): its message waits, then goes once', async (_what, inMemory) => {
     const sid = await session(1);
-    if (inMemory) { load.full = false; await send(sid, 'm-1-1', 'ui'); await until(() => running.has(sid)); await ends(sid); load.full = true; }
+    if (inMemory) {
+      load.full = false;
+      await send(sid, 'm-1-1', 'ui');
+      await until(async () => running.has(sid) && (await getQueue(sid)).length === 0);
+      await ends(sid);
+      await paceLap();
+      expect(_paceStateForTesting().flying).toEqual([]);
+      load.full = true;
+    }
     const ran = spawns.length;
     await updateSessionRecord(sid, { process_status: 'idle', pid: 2 ** 30 } as never);
     await send(sid, 'm-1-2');
