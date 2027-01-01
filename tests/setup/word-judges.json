@@ -66,6 +66,7 @@
     "src/core/cloud-setup/providers/aws-target.ts#callerAccount words",
     "src/core/delegate-words.ts#DELEGATE_WORDS_MARKS words",
     "src/core/helper-build.ts#buildHelper words",
+    "src/core/hints/envelope-once.ts#SUBTASK words",
     "src/core/history-remote/store.ts#plainError words",
     "src/core/history-remote/stored-history-words.ts#BUSY words",
     "src/core/history-remote/stored-history-words.ts#OF_THE_STORAGE words",
@@ -121,8 +122,8 @@
     "src/core/sessions/host-connect-hint.ts#PATTERNS words",
     "src/core/sessions/host-connect-hint.ts#WALNUT_SENTENCES words",
     "src/core/sessions/instruction-text-cache.ts#hashOf floor",
+    "src/core/sessions/outside-wait.ts#waitWordsNameUser words",
     "src/core/sessions/place-notice.ts#placeFromPrompt words",
-    "src/core/hints/envelope-once.ts#SUBTASK words",
     "src/core/sessions/quiet-note-words.ts#QUIET_INTRO_WHY words",
     "src/core/sessions/report-asks-now.ts#endedByLine same",
     "src/core/sessions/session-error-owner.ts#USER_ERROR_PATTERNS words",
@@ -209,6 +210,7 @@
     "web/src/components/notes/wiki-link/resolve-wiki-link.ts#findTarget same",
     "web/src/components/org/not-sent.ts#notSentWords words",
     "web/src/components/org/thread-compact-model.ts#compactFoldOf floor",
+    "web/src/components/sessions/EngineSwitch.tsx#CALLED_OFF words",
     "web/src/components/sessions/LockedEngineNote.tsx#NOT_A_SETUP words",
     "web/src/components/sessions/SessionDiffView.tsx#MISSING_REF_RE words",
     "web/src/components/sessions/diffPatch.ts#differsOnlyInWhitespace same",
@@ -226,8 +228,7 @@
     "web/src/utils/operation-error-words.ts#NETWORK_MESSAGES words",
     "web/src/voice/stop-word.ts#STOP_PHRASES words",
     "web/src/voice/stop-word.ts#isStopPhrase same",
-    "web/src/voice/voice-activity.ts#VoiceActivity floor",
-    "src/core/sessions/outside-wait.ts#waitWordsNameUser words"
+    "web/src/voice/voice-activity.ts#VoiceActivity floor"
   ],
   "search": [
     "src/core/cjk.ts#QUERY_STOPWORDS words",

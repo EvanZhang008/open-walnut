@@ -11,6 +11,7 @@ import path from 'node:path'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, draftSend, openDraftOnCwd, showEnginesInPicker } from './draft-helpers'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SHOTS = process.env.PW_SHOTS_DIR
@@ -18,21 +19,21 @@ const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 let fixtureRoot = ''
 let walnutHome = ''
 let holdFile = ''
+let letGo: RestoreServerFlags | undefined
 test.describe.configure({ mode: 'serial', timeout: 150_000 })
 test.use({ viewport: { width: 1280, height: 860 } })
 
 test.beforeAll(async ({ request }) => {
   ;({ fixtureRoot, walnutHome } = await discoverBrowserFixture(TEST_PORT))
   holdFile = path.join(walnutHome, 'mock-side-answer-hold')
-  const res = await request.put('/api/config', { data: { experimental: { move_summary_first: true, move_writes_summary: true } } })
-  expect(res.ok()).toBe(true)
+  letGo = await holdServerFlags(request, walnutHome, { move_summary_first: true, move_writes_summary: true })
 })
 test.beforeEach(async ({ page }) => {
   await isolateUiPrefs(page)
   await showEnginesInPicker(page, ['claude', 'codex', 'opencode', 'pi'])
 })
 test.afterEach(async () => { await fs.rm(holdFile, { force: true }) })
-test.afterAll(async ({ request }) => { await request.put('/api/config', { data: { experimental: { move_summary_first: null, move_writes_summary: null } } }) })
+test.afterAll(async ({ request }) => { await letGo?.(request) })
 
 const shot = async (page: Page, name: string) => { if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }) }
 
