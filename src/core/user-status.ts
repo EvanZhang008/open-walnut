@@ -260,6 +260,8 @@ export interface StatusReport {
   ask_id?: string;
   /** needs: the other ids the task asked this same question under, before it said they are one (org/ask-named-again.ts): his words that name one of them are to this one. */
   ask_also?: string[];
+  /** needs: the ids of earlier questions in these very words that it is not, as its session said ("new"): its words never join it to them (org/ask-apart.ts). */
+  ask_apart?: string[];
   /** needs: how many times the session named something really new about the decision (FOR_USER_ASK_NEW). */
   ask_rev?: number;
   /** needs: the last thing it named as new. */

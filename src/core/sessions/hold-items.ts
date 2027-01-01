@@ -14,7 +14,7 @@ import { askedInWords } from '../same-ask.js';
 import { LEFT_FOR_YOU as LEFT } from '../action-needed.js';
 import { openOwed, owedToHim, type HeldDecision, type HeldItemEnd, type HeldPlace, type TaskOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { askFormFrom, type StatusReport } from '../user-status.js';
-import { ASK_OVER, looseAsks, readDeclared } from '../ask-decision.js';
+import { ASK_OVER, looseAsks, readDeclared, sentTwice } from '../ask-decision.js';
 import { endedByHisLine } from '../org/ask-taken-report.js';
 import type { Task } from '../types.js';
 
@@ -179,13 +179,17 @@ export function endedByHim(ends: readonly HeldItemEnd[], item: { text: string; i
 }
 
 /**
- * The held question the report `next` asks again, by the id its session said or in its very words: that id. Undefined: another
+ * The held question the report `next` asks again, by the id its session said or in its very words (said to be "new", only that very write again: ask-decision.ts sentTwice): that id. Undefined: another
  * one, and the ids say which as ever (ask-decision.ts). Pure.
  */
-export function idBesideHeld(task: Pick<Task, 'result_report'>, next: Pick<StatusReport, 'state' | 'ask' | 'ask_id'>): string | undefined {
+export function idBesideHeld(task: Pick<Task, 'result_report'> & Partial<Pick<Task, 'status_report'>>, next: StatusReport): string | undefined {
   const owed = openOwed(task.result_report);
   if (!owed?.ids || next.state !== 'needs' || !next.ask?.trim()) return undefined;
-  const { id: said } = readDeclared(next.ask_id, undefined);
+  const { id: said, isNew } = readDeclared(next.ask_id, undefined);
+  if (isNew) return heldAsks(undefined, task.result_report).find((q) => sentTwice(q, next))?.ask_id;
+  // The report asks one in these words itself, with an id of its own: that is the one put again.
+  const own = task.status_report;
+  if (!said && own?.state === 'needs' && own.ask_id && askedInWords(own.ask, next.ask)) return undefined;
   const again = owed.items.find((i) => owed.ids![i] && (said ? sameId(owed.ids![i]!, said) : askedInWords(next.ask, heldWords(i))));
   return again && owed.ids[again];
 }

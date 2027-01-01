@@ -201,6 +201,8 @@ export interface DecisionWords {
   id?: string | null; ask?: string | null; options?: readonly string[];
   /** The asker's own word that this is another decision than any it was told of. */
   distinct?: true;
+  /** The ids of the questions in these words that it is not (StatusReport.ask_apart). */
+  apart?: readonly string[];
   /** Asked knowing what he wrote to it (StatusReport.ask_heard). */
   heard?: true;
 }
@@ -224,6 +226,15 @@ export function optionsChanged(was: Pick<AskMemory, 'kind' | 'options'>, now: Pi
   return a.kind !== b.kind || labels(a.options) !== labels(b.options);
 }
 
+/**
+ * What tells a question said to be "new" from the same write sent twice: all he reads of it is the same, what is told with it and the choices too, and
+ * the first still waits. Two that differ anywhere are two, or his yes to one thing would count for the other. Pure.
+ */
+export function sentTwice(was: StatusReport, now: StatusReport): boolean {
+  const read = (r: StatusReport): string => JSON.stringify([r.ask, r.ask_more, r.ask_kind === 'multi', ...(r.ask_options ?? []).flatMap((o) => [o.label, o.detail, !!o.recommended])].map((x) => (typeof x === 'boolean' ? x : exactWords(x))));
+  return was.state === 'needs' && !!was.ask?.trim() && read(was) === read(now);
+}
+
 interface StampOpts { mint?: () => string; nowMs?: number; answered?: readonly AskAnswer[] }
 
 /** What the session said of its decision (FOR_USER_ASK_ID, FOR_USER_ASK_NEW), read off the report. */
@@ -231,9 +242,9 @@ export interface AskDeclared { id?: string; isNew?: boolean; newFact?: string }
 
 /**
  * The report as stored: a needs report has the decision whose id the session wrote (the one the report before it asks or
- * remembers for ASK_MEMORY_MS, or an earlier one that still waits beside it), or that one asked again in its very words, "new" or not while its choices are the same; any other is a new decision. A
- * new fact the session names counts the revision up once. Any other report remembers the last decision (`last_ask`). `answered`: the task's
- * answers; a question that waited beside another and was answered keeps its id there, so put again it is still the answered one.
+ * remembers for ASK_MEMORY_MS, or an earlier one that still waits beside it), or that one asked again in its very words; any other
+ * is a new decision, and so is one it says is "new", whatever its words (but for the same write sent twice: sentTwice). A new fact
+ * the session names counts the revision up once. Any other report remembers the last decision (`last_ask`). `answered`: the task's answers; a question that waited beside another and was answered keeps its id there, so put again it is still the answered one.
  */
 export function stampAskDecision(
   report: StatusReport, prev: StatusReport | null | undefined,
@@ -244,10 +255,12 @@ export function stampAskDecision(
   // An ask an older Walnut stored with no id is the decision it was: it gets one now, the key of its
   // words kept so a watch armed on them still counts.
   const legacy = prev?.state === 'needs' && prev.ask && !prev.ask_id;
+  const same = (a: StatusReport | null | undefined): boolean => !!a && askedInWords(a.ask, report.ask) && (!declared.isNew || sentTwice(a, report));
   // One that waits beside the last: by the id the session wrote, or, with no id, by its very words (a task with no cards puts it again so).
-  const waits = [...besideAsks(prev), ...(opts.answered ?? []).flatMap((a) => (a.waited ? [{ at: a.waited.asked_at ?? a.at, ...a.waited.ask, state: 'needs' } as StatusReport] : []))], same = (a: StatusReport): boolean => askedInWords(a.ask, report.ask) && !(declared.isNew && optionsChanged(memoryOf(a)!, report));
+  // Said to be new, it is none he answered already: his yes was to that one.
+  const waits = [...besideAsks(prev), ...(declared.isNew ? [] : opts.answered ?? []).flatMap((a) => (a.waited ? [{ at: a.waited.asked_at ?? a.at, ...a.waited.ask, state: 'needs' } as StatusReport] : []))];
   const beside = waits.find((a) => !!a.ask_id && a.ask_id.toLowerCase() === declared.id?.toLowerCase())
-    ?? (declared.id || (prev?.state === 'needs' && askedInWords(prev.ask, report.ask)) ? undefined : waits.find((a) => !!a.ask_id && same(a)));
+    ?? (declared.id || (prev?.state === 'needs' && same(prev)) ? undefined : waits.find((a) => !!a.ask_id && same(a)));
   const memory: AskMemory | null = legacy
     ? { id: mint(), ask: prev!.ask!, at: prev!.at, ...(prev!.ask_kind ? { kind: prev!.ask_kind } : {}), ...(prev!.ask_options?.length ? { options: prev!.ask_options.map((o) => o.label) } : {}), legacy: exactWords(prev!.ask) }
     : memoryOf(beside ?? prev);
@@ -257,7 +270,7 @@ export function stampAskDecision(
     return recent ? { ...rest, last_ask: memory! } : rest;
   }
   const said = !!memory && recent && declared.id?.toLowerCase() === memory.id.toLowerCase();
-  if (!said && (!memory || !recent || declared.id || !askedInWords(memory.ask, report.ask) || (declared.isNew && optionsChanged(memory, report)))) return { ...rest, ask_id: mint() };
+  if (!said && (!memory || !recent || declared.id || !askedInWords(memory.ask, report.ask) || (declared.isNew && !same(beside ?? prev)))) return { ...rest, ask_id: mint() };
   // Other options, or another way to answer, are news without a word from the session.
   const options = optionsChanged(memory!, report)
     ? `new options: ${(report.ask_options ?? []).map((o) => o.label).join(' | ') || 'none, answered freely'}`.slice(0, 240) : undefined;
@@ -265,8 +278,10 @@ export function stampAskDecision(
   // The fact it named last, written again, is no other: one revision.
   const fresh = !!options || (!!fact && memory!.new !== fact);
   const rev = (memory!.rev ?? 0) + (fresh ? 1 : 0);
+  // It is still none of the questions it was not before (StatusReport.ask_apart), whatever words the report has now.
+  const from = beside ?? prev, apart = rest.ask_apart ?? (from?.ask_id?.toLowerCase() === memory!.id.toLowerCase() ? from.ask_apart : undefined);
   return {
-    ...rest, ask_id: memory!.id, ...(memory!.also ? { ask_also: memory!.also } : {}), ...(rev ? { ask_rev: rev } : {}),
+    ...rest, ask_id: memory!.id, ...(memory!.also ? { ask_also: memory!.also } : {}), ...(apart?.length ? { ask_apart: apart } : {}), ...(rev ? { ask_rev: rev } : {}),
     ...(fresh ? { ask_new: fact } : memory!.new ? { ask_new: memory!.new } : {}),
     ...(memory!.legacy ? { ask_legacy_key: memory!.legacy } : {}),
     ...(said ? { ask_said: true as const } : {}),

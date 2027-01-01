@@ -29,7 +29,7 @@ export const stateReads = (rel: string, source: string) => sitesIn(rel, source, 
  */
 type Asks = 'judge' | 'own' | 'line' | 'move' | 'words' | 'task' | 'old'
 const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
-  'src/core/ask-decision.ts': [4, 'task'],
+  'src/core/ask-decision.ts': [5, 'task'],
   // A task's status as the companion shows it: one that needs him in the copy stays that.
   'src/core/leader/status-here.ts': [1, 'task'],
   'src/core/org/reflection/day-words.ts': [1, 'task'],
@@ -42,6 +42,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/ask-repeat.ts': [3, 'task'],
   'src/core/open-ask-kept.ts': [1, 'task'],
   // A report that asks, and whether the card Walnut keeps its older question on asks it still.
+  'src/core/org/ask-apart.ts': [1, 'task'],
   'src/core/org/ask-named-again.ts': [3, 'own'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
@@ -154,7 +155,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/undecided.ts': [5, 'judge'],
   'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
-  'src/core/sessions/hold-items.ts': [3, 'task'],
+  'src/core/sessions/hold-items.ts': [4, 'task'],
   'src/core/sessions/owed-waits.ts': [1, 'judge'],
   'src/core/sessions/own-ask-write.ts': [2, 'task'],
   'src/core/sessions/pick-follow.ts': [1, 'own'],

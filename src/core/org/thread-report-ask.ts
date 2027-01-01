@@ -39,6 +39,7 @@ import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDe
 import { choiceShapes } from './ask-card.js';
 import { askedExactly, declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
+import { withApart } from './ask-apart.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
 import { asksBack } from './his-answers.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
@@ -829,6 +830,9 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     const id = report.same_as && threadIdNow(file, report.same_as.toLowerCase()), card = id ? threads.find((t) => t.id === id && asksHim(t)) : undefined;
     if (card) { const { same_as: _card, ...local } = report; report = local; }
     if (!asksOwn(report)) return given;
+    const { getTask } = await import('../task-manager.js');
+    const task = await getTask(taskId).catch(() => null);
+    if (!card) report = withApart(report, task?.status_report, threads);
     const declared = card ? { id: shownAskId(card) } : readDeclared(report.ask_id, undefined);
     const words = reportWords(report, declared.id);
     const on = card ? { card, as: card } : decisionOn(threads, words), held = on?.card;
@@ -837,8 +841,6 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     log.session.info('status answer: its ask is the decision a thread already carries, kept there only', { taskId, threadId: held.id });
     // Remembered as stamped against the report before it (as the caller stamps it), so it is asked
     // again as it was if that card stops asking without his answer (ask-taken.ts).
-    const { getTask } = await import('../task-manager.js');
-    const task = await getTask(taskId).catch(() => null);
     // Answered in his place, or folded under another task's ask: the answer keeps its ask, the card takes nothing.
     if (task && askNotHisNow(task, report)) return report;
     const prev = task?.status_report;

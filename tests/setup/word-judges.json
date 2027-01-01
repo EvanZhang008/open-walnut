@@ -282,6 +282,7 @@
   "same": [
     "src/core/org/answer-comes-off.ts#keeps floor",
     "src/core/org/answered-in-turn.ts#answeredInTurn same",
+    "src/core/org/ask-apart.ts#onCards same",
     "src/core/org/ask-wordings.ts#answersHis same",
     "src/core/org/ask-wordings.ts#toldFirst same",
     "src/core/org/ask-wordings.ts#wordingOf same",

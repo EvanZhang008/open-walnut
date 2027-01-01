@@ -598,6 +598,7 @@ describe('every path that tells an ask changed compares the decision', () => {
       'src/core/same-ask.ts': 'the word test itself, and an answer that carries no decision id',
       'src/core/ask-decision.ts': 'the question a report asks again with no id: only its very words keep the id it has',
       'src/core/open-ask-kept.ts': 'the same, for the question that stays open behind the report',
+      'src/core/org/ask-apart.ts': 'the questions in the very same words that one said to be new is not: their ids are kept on it',
       'src/core/org/ask-named-again.ts': 'the report names the id of an older question in the very words of the one it asks: only then are the two one',
       'src/core/turn-said.ts': 'not a change of an ask: a wait in the very words of the question kept beside it is not shown to him a second time as what comes next',
       'src/core/sessions/own-ask-write.ts': 'a turn end that asks with no id: only the very words are the ask the session wrote itself; with an id, the id decides',
