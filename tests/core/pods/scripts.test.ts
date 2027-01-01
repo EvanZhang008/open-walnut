@@ -190,11 +190,12 @@ describe('a pod\'s working copy', () => {
 
 describe('what runs in a pod', () => {
   /** The script's awk, on a process list made here. */
-  const said = (rows: string[], ids = '') => {
+  const said = (rows: string[], ids = '', ages: Record<number, number> | null = null) => {
     const bin = path.join(root, 'bin'); fs.mkdirSync(bin, { recursive: true })
     fs.writeFileSync(path.join(root, 'ps.txt'), rows.join('\n') + '\n')
-    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\ncat ${path.join(root, 'ps.txt')}\necho "$PPID 900 /bin/sh -c this script"\necho "900 91 /bin/sh -c IFS= read -r gate"\n`, { mode: 0o755 })
-    return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, WALNUT_IDS: ids, PATH: `${bin}:${process.env.PATH}` } }).trim()
+    fs.writeFileSync(path.join(root, 'ages.txt'), Object.entries(ages ?? {}).map(([pid, s]) => `${pid} ${s}\n`).join(''))
+    fs.writeFileSync(path.join(bin, 'ps'), `#!/bin/sh\ncase "$*" in *etimes*) cat ${path.join(root, 'ages.txt')}; exit;; esac\ncat ${path.join(root, 'ps.txt')}\necho "$PPID 900 /bin/sh -c this script"\necho "900 91 /bin/sh -c IFS= read -r gate"\n`, { mode: 0o755 })
+    return execFileSync('/bin/sh', ['-c', WHAT_RUNS], { encoding: 'utf8', env: { ...process.env, WALNUT_IDS: ids, ...(ages ? { WALNUT_YOUNGER: '3600' } : {}), PATH: `${bin}:${process.env.PATH}` } }).trim()
   }
   const OWN = [
     '25 24 /bin/sh -c /bin/sh \'/home/w/.local/share/open-walnut/daemon/daemon-boot.sh\' >/dev/null 2>&1 # open-walnut-daemon',
@@ -216,6 +217,15 @@ describe('what runs in a pod', () => {
     const reads = ['510 91 /bin/bash -c cat /home/w/.local/share/open-walnut/daemon/daemon-probation.sh && make all', '511 510 make all']
     expect(said([...OWN, ...reads])).toContain('make all')
     expect(said([...OWN, '520 91 bash /home/w/.local/state/open-walnut/tasks/t1/run.sh', '521 520 sleep 600'])).toContain('sleep 600')
+  })
+  it('asked for what is young, a program left running for long is left out with what it starts, and nothing else', () => {
+    const server = ['600 91 bun /home/w/.local/state/open-walnut/tasks/t1/dist/server.js', '601 600 node worker.js']
+    // Walnut's own server has run for days, and everything in the pod is under it.
+    const days = { 91: 400_000, 26: 400_000, 90: 400_000 }
+    expect(said([...OWN, ...server], '', { ...days, 600: 9_000, 601: 2 })).toBe('')
+    expect(said([...OWN, ...server, '610 91 make all'], '', { ...days, 600: 9_000, 601: 2, 610: 30 })).toBe('make all')
+    expect(said([...OWN, ...server], '', { ...days, 600: 3_599, 601: 3_000 }).split('\n').sort()).toEqual(['bun /home/w/.local/state/open-walnut/tasks/t1/dist/server.js', 'node worker.js'])
+    expect(said([...OWN, ...server])).toContain('dist/server.js')
   })
   it('a session and a command are seen, whatever Walnut paths their arguments name', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')

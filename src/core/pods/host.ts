@@ -128,11 +128,14 @@ async function wantsToSay(name: string): Promise<void> {
   if (conn?.capabilitiesKnown) needCapability(conn, POD_QUIET_CAPABILITY)
 }
 
-/** What runs in it besides Walnut itself, asked once a minute of each that is awake; null: it did not say. */
-export async function whatRunsIn(name: string): Promise<string[] | null> {
+/**
+ * What runs in it besides Walnut itself, asked once a minute of each that is awake; null: it did not say.
+ * `youngerS`: only what has run for less than that many seconds.
+ */
+export async function whatRunsIn(name: string, youngerS?: number): Promise<string[] | null> {
   await wantsToSay(name).catch(() => {})
   try {
-    const r = await run(name, WHAT_RUNS, [], 15_000)
+    const r = await run(name, youngerS ? `WALNUT_YOUNGER=${youngerS}\n${WHAT_RUNS}` : WHAT_RUNS, [], 15_000)
     return r.code === 0 ? r.stdout.split('\n').map((l) => l.trim()).filter(Boolean) : null
   } catch { return null }
 }

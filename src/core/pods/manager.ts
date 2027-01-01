@@ -808,6 +808,16 @@ export async function ensureAwake(name: string, why: string, deadlineMs: number)
  * counts this machine's awake time: while the leader slept nobody could write to it. */
 const quiet = new Map<string, number>()
 
+/** A program that has run this long in the pod of a done task was left behind by it (a development server nobody stopped): it holds nothing. */
+const LEFT_BEHIND_S = 60 * 60
+/** Where a sleep ends the programs, only this long after the task was done. A snapshot keeps them, so there it is at once. */
+const LEFT_BEHIND_AFTER_MS = 2 * 60 * 60_000
+function leftBehind(task: Task | null, live: boolean): boolean {
+  if (task?.phase !== 'COMPLETE') return false
+  const done = Date.parse(task.completed_at ?? '')
+  return live || (Number.isFinite(done) && Date.now() - done >= LEFT_BEHIND_AFTER_MS)
+}
+
 /** What keeps a pod awake now, in words; null: nothing. Not knowing keeps it. */
 export async function busyReason(name: string, live: boolean): Promise<string | null> {
   const { listSessionsWhere } = await import('../session-tracker.js')
@@ -823,7 +833,7 @@ export async function busyReason(name: string, live: boolean): Promise<string | 
     // A snapshot keeps programs: only work holds it. A stop would end them: a live process holds it (the idle exit ends it first).
     if (live ? w.working || w.inTurn || (w.outliving?.length ?? 0) > 0 : w.alive) return w.working || w.inTurn ? 'its session is at work' : 'its session is still open'
   }
-  const runs = await whatRunsIn(name)
+  const runs = await whatRunsIn(name, leftBehind(await taskOfPod(name), live) ? LEFT_BEHIND_S : undefined)
   if (!runs) return 'it did not say what runs in it'
   const others = live ? runs.filter((r) => !isClaudeLine(r)) : runs
   return others.length ? `still running: ${others[0]}` : null

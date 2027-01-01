@@ -13,7 +13,7 @@ const w = vi.hoisted(() => ({
   config: {} as Record<string, unknown>,
   tasks: new Map<string, Record<string, unknown>>(),
   rows: new Map<string, { on: boolean }>(),
-  joins: true, dialled: [] as number[], dial: null as null | (() => boolean), runs: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
+  joins: true, dialled: [] as number[], dial: null as null | (() => boolean), runs: [] as string[] | null, young: [] as string[] | null, sessions: [] as Array<Record<string, unknown>>, pending: [] as string[],
   work: { alive: false, working: false, inTurn: false, outliving: [] as string[] } as object | null,
   beingClosed: false, copied: [] as object[], keptFiles: 2, away: 0, told: [] as string[], dropLostFails: false, dropped: [] as string[], setup: [] as string[], restored: [] as string[], sent: [] as string[], poked: 0, copyFails: false, slept: 0, refused: [] as Error[],
   steps: [] as string[], dropFails: '', freeFails: false, unread: false, notices: [] as string[], beside: [] as string[], besideFails: false, asideFails: false, taken: [] as string[], enqueueFails: false,
@@ -26,7 +26,7 @@ vi.mock('../../../src/core/task-manager.js', () => ({
   updateTaskRaw: async (id: string, edit: (t: unknown) => object | null) => { const t = w.tasks.get(id)!; const p = edit(t); if (p) w.tasks.set(id, { ...t, ...structuredClone(p) }); return { changed: !!p } },
 }))
 vi.mock('../../../src/core/pods/host.js', () => ({
-  expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => ({ brought: [], missing: [] }), claudeNotReady: async () => null, whatRunsIn: async () => w.runs,
+  expectPod: () => {}, describePod: async () => {}, learnPod: async () => {}, unlistPodInPlugins: async () => false, markPodRow: async () => {}, bringFiles: async () => ({ brought: [], missing: [] }), claudeNotReady: async () => null, whatRunsIn: async (_n: string, youngerS?: number) => (youngerS ? w.young : w.runs),
   podRowThere: async (n: string) => { if (w.joins && !w.rows.has(n)) w.rows.set(n, { on: true }); return w.rows.has(n) },
   // A real one goes on for as long as it is let: one asked to wait minutes at once is a wait nobody can end.
   connectPod: async (n: string, ms: number) => { w.dialled.push(ms); return w.dial ? w.dial() : w.rows.get(n)?.on === true },
@@ -70,7 +70,7 @@ vi.mock('../../../src/core/sessions/held-notices.js', () => ({ holdNotice: async
 vi.mock('../../../src/core/session-message-queue.js', () => ({ getAllSessionsWithPending: async () => w.pending, placeAsFirstQueued: async () => {}, getQueue: async (sid: string) => (w.pending.includes(sid) ? [{ id: 'm', status: 'pending', enqueuedAt: new Date().toISOString() }] : []), enqueueMessage: async (sid: string, text: string, o: { id: string }) => { if (w.enqueueFails) throw new Error('the disk is full'); w.notices.push(`queued ${sid} ${o.id} ${text}`) } }))
 vi.mock('../../../src/core/sessions/host-work.js', () => ({ hostWorkOf: async () => w.work }))
 
-const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, backendWithRoom, podsOverview } = await import('../../../src/core/pods/manager.js')
+const { driveOpen, driveWake, wakeForHost, sweepPods, sleepPod, busyReason, backendWithRoom, podsOverview } = await import('../../../src/core/pods/manager.js')
 const { setPodsTransportForTest } = await import('../../../src/core/pods/client.js')
 const { __resetHostLinkLedgerForTest, notePodWaiting, podWaitIntervals } = await import('../../../src/providers/host-link-ledger.js')
 const back = await import('../../../src/core/pods/sessions-back.js')
@@ -101,7 +101,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 beforeEach(() => {
   fs.rmSync(KEPT, { force: true }); resetKeptBackendsForTest()
   cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { dropLostFails: false, joins: true, dialled: [], dial: null, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
+  Object.assign(w, { dropLostFails: false, joins: true, dialled: [], dial: null, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], young: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
@@ -467,6 +467,27 @@ describe('sleeping', () => {
     arrange(); await twice()
     expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
     await expect(sleepPod('pod-t1')).rejects.toMatchObject({ statusCode: 409 })
+  })
+  const done = (agoMs: number) => w.tasks.set('t1', { ...w.tasks.get('t1')!, phase: 'COMPLETE', completed_at: new Date(Date.now() - agoMs).toISOString() })
+  it('a server a done task left running holds no sleep and no delete; one of a task still open does', async () => {
+    w.runs = ['bun dist/server.js']
+    expect(await busyReason('pod-t1', true)).toMatch(/bun dist/)
+    done(0)
+    expect(await busyReason('pod-t1', true)).toBeNull()
+    // A sleep there ends it: only once the task has been done for two hours.
+    expect(await busyReason('pod-t1', false)).toMatch(/bun dist/)
+    done(121 * 60_000)
+    expect(await busyReason('pod-t1', false)).toBeNull()
+    await twice()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('asleep')
+  })
+  it.each([
+    ['what it just started', () => { w.young = ['make all'] }],
+    ['a pod that does not say', () => { w.young = null }],
+    ['its session still at work', () => { w.sessions = [{ claudeSessionId: 's', host: 'pod-t1', process_status: 'running' }]; w.work = { alive: true, working: true, inTurn: true, outliving: [] } }],
+  ])('a done task\'s pod stays awake for %s', async (_n, arrange) => {
+    done(50 * 60 * 60_000); arrange(); await twice()
+    expect(cluster.pods.get('pod-t1')!.state).toBe('awake')
   })
   it('the time this machine slept is no quiet of the pod\'s', async () => {
     w.config = { ...w.config, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 10 }] } }

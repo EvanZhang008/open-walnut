@@ -19,11 +19,13 @@ const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open
  * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
  * Idle shells do not count; a shell's child does. Task folders are in a folder of Walnut's
  * (`.../open-walnut/tasks/<id>`): a program a task built there is the task's, not Walnut's.
- * With WALNUT_IDS=1 each line starts with its pid and its parent's.
+ * With WALNUT_IDS=1 each line starts with its pid and its parent's. With WALNUT_YOUNGER=<seconds> a program
+ * that has run for that long is left out, with what it started.
  */
 export const WHAT_RUNS = `
 me=$$
-ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_IDS:-}" '
+old=; [ -z "\${WALNUT_YOUNGER:-}" ] || old=" $(ps -u "$(id -u)" -o pid= -o etimes= | awk -v max="$WALNUT_YOUNGER" '$2 + 0 >= max + 0 { printf "%s ", $1 }')"
+ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_IDS:-}" -v old="$old" '
   { pid=$1; par[pid]=$2; exe[pid]=$3; $1=""; $2=""; sub(/^ +/, ""); a[pid]=$0 }
   END {
     # This very run: its shell, and what started it.
@@ -34,7 +36,12 @@ ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_I
       if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || (e ~ /\\/\\.?open-walnut(-host)?\\// && e !~ /\\/open-walnut\\/tasks\\//) || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
       if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /${BOOT_SCRIPT}|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
       if (s ~ /${WALNUT_SCRIPT}/ || a[par[p]] ~ /${WALNUT_SCRIPT}/) continue
-      print (ids ? p " " par[p] " " : "") substr(s, 1, 120)
+      task[p]=1
+    }
+    for (p in task) {
+      left=0
+      for (x=p; x in par && !left; x=par[x]) left=(x in task && index(old, " " x " "))
+      if (!left) print (ids ? p " " par[p] " " : "") substr(a[p], 1, 120)
     }
   }' | head -200
 `
