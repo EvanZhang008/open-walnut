@@ -79,11 +79,7 @@ extension WalnutAPI {
     /// { walnutAgent, voice }`). The server files it under the agent's
     /// `Ask <name>` project, exactly as the Mac's Ask Walnut does.
     func launchVoiceAsk(agentID: String, message: String) async throws -> SessionCreated {
-        try await send(
-            "POST", "/sessions",
-            body: Self.voiceAskBody(agentID: agentID, message: message),
-            timeout: 60
-        )
+        try await sendStart("/sessions", body: Self.voiceAskBody(agentID: agentID, message: message))
     }
 
     /// The wire body (`AskLaunchBody`). `agentId` is omitted for Walnut itself ("general"), the

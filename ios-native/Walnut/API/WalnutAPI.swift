@@ -325,14 +325,13 @@ struct WalnutAPI {
         taskId: String? = nil, mode: String? = nil, model: String? = nil,
         project: String? = nil, syncToProject: Bool = false, namesClaude: Bool = false
     ) async throws -> SessionCreated {
-        try await send(
-            "POST", "/sessions",
+        try await sendStart(
+            "/sessions",
             body: Self.createSessionBody(
                 cwd: cwd, host: host, message: message,
                 taskId: taskId, mode: mode, model: model, project: project,
                 syncToProject: syncToProject, namesClaude: namesClaude
-            ),
-            timeout: 60
+            )
         )
     }
 
@@ -351,7 +350,7 @@ struct WalnutAPI {
             syncToProject: syncToProject, namesClaude: namesClaude
         )
         body.sessionIdOptional = true
-        return try await send("POST", "/sessions", body: body, timeout: 60)
+        return try await sendStart("/sessions", body: body)
     }
 
     /// The exact wire body `POST /api/v1/sessions` receives. Split out as a pure
@@ -734,14 +733,14 @@ struct WalnutAPI {
 
     func send<T: Decodable, B: Encodable>(
         _ method: String, _ path: String, body: B?, timeout: TimeInterval? = nil,
-        retrySafe: Bool = false
+        retrySafe: Bool = false, opId: String? = nil
     ) async throws -> T {
-        try await sendAbsolute(method, "/api/v1" + path, body: body, timeout: timeout, retrySafe: retrySafe)
+        try await sendAbsolute(method, "/api/v1" + path, body: body, timeout: timeout, retrySafe: retrySafe, opId: opId)
     }
 
     func sendAbsolute<T: Decodable, B: Encodable>(
         _ method: String, _ path: String, body: B?, timeout: TimeInterval? = nil,
-        retrySafe: Bool = false
+        retrySafe: Bool = false, opId: String? = nil
     ) async throws -> T {
         guard let base = AppConfig.serverURL, let token = AppConfig.token else {
             throw APIError.notConfigured
@@ -759,6 +758,8 @@ struct WalnutAPI {
             guard kept.pairing == .of(token) else { throw CancellationError() }
             if method != "GET", let opId = kept.opId { request.setValue(opId, forHTTPHeaderField: "x-walnut-op-id") }
         }
+        // A start names its press the same way (`StartPresses`).
+        if let opId { request.setValue(opId, forHTTPHeaderField: "x-walnut-op-id") }
         if let body {
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try JSONEncoder().encode(body)

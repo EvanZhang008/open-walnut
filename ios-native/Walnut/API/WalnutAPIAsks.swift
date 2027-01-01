@@ -21,7 +21,7 @@ extension WalnutAPI {
     /// the server runs it in its own folder with the ask's agent persona, which
     /// the task's own stamp decides, so no `agentId` rides along.
     func launchAsk(taskId: String, message: String) async throws -> SessionCreated {
-        try await send("POST", "/sessions", body: Self.askLaunchBody(taskId: taskId, message: message), timeout: 60)
+        try await sendStart("/sessions", body: Self.askLaunchBody(taskId: taskId, message: message))
     }
 
     /// The one body of every ask start (`POST /sessions { walnutAgent, ... }`): an ask that has a

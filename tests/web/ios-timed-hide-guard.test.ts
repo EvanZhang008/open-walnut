@@ -35,6 +35,7 @@ const k = (file: string, takes: string, why: string, count?: number): KnownHide 
 
 /** Timed take-aways that are not a passing thing a UI test must catch, by file and what they clear. */
 const KNOWN: KnownHide[] = [
+  k('Stores/StartPresses.swift', 'since $0.at', 'how long an unanswered start keeps its id on the phone (12 h): nothing of it is drawn, and nothing is taken off the screen'),
   k('Views/Org/OrgThreadsView.swift', 'since clock', 'whether a read brought a change a minute after the list\'s clock (`clockBehind`): moves the cards\' times on, takes nothing away'),
   k('Views/Org/OrgThreadsView.swift', 'since minuteClock', 'how stale the list\'s minute clock is when the list comes back on screen: it moves the cards\' times on, takes nothing away'),
   k('Views/Org/OrgThreadFeedHold.swift', 'since at', 'which cards he acted on a moment ago, so the stable feed (threads_feed_stable) never holds them behind a dot: it lets a card be drawn, never takes one away'),

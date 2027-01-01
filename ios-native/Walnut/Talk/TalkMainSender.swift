@@ -56,8 +56,8 @@ struct TalkMainSender: TalkSending {
             return held ? .held : .delivered
         }
         await beforeStart()
-        // The start carries no message id (the server takes none there), so a
-        // start whose answer was lost may still have delivered the words: say so
+        // A start whose answer was lost may still have delivered the words, and an
+        // older server takes the press's id (`StartPresses`) for nothing: say so
         // rather than offer a resend as if nothing arrived.
         do {
             try await api.talkLaunch(taskId: taskId, message: text)

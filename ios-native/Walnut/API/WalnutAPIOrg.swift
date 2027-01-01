@@ -248,7 +248,7 @@ extension WalnutAPI {
 
     /// Start a session for an existing task with its first message; the server finds its folder.
     func startTask(taskId: String, message: String) async throws -> TaskStartReply {
-        try await send("POST", "/tasks/\(escape(taskId))/start", body: ["message": message], timeout: 60)
+        try await sendStart("/tasks/\(escape(taskId))/start", body: ["message": message])
     }
 }
 

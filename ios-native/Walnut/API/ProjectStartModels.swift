@@ -174,13 +174,13 @@ extension WalnutAPI {
         )
         body.startFrom(pick)
         body.sessionIdOptional = true
-        return try await send("POST", "/sessions", body: body, timeout: 60)
+        return try await sendStart("/sessions", body: body)
     }
 
     /// The sheet's Quick chat: an ask of Walnut with its first message (`POST /sessions
     /// { walnutAgent, message, model?, mode? }`), no task of the user's and no folder.
     func launchQuickChat(message: String, model: String?, mode: String?) async throws -> SessionCreated {
-        try await send("POST", "/sessions", body: Self.quickChatBody(message: message, model: model, mode: mode), timeout: 60)
+        try await sendStart("/sessions", body: Self.quickChatBody(message: message, model: model, mode: mode))
     }
 
     /// Its body: the ask start's own (`AskLaunchBody`), the model only when one is picked.
