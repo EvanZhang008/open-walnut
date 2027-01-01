@@ -320,12 +320,15 @@ export async function opensHisChat(title: string, more: { tldr?: string; descrip
   return (JSON.parse(body) as { thread: { id: string } }).thread.id
 }
 
+/** The last row's time: each row is later than the one before, and none is ahead of the clock the turn's end is noted by. */
+let lastStamp = 0
+
 /** The chat as its CLI writes it: his lines as they reached the model, then the answer (`error`: Claude Code's own error reply, as its transcript marks it). */
 async function writeChat(rows: Array<{ type: 'user' | 'assistant'; text: string; error?: true; tool?: true; meta?: true }>): Promise<void> {
   const lines = rows.map((r) => {
     seq += 1
     return {
-      type: r.type, uuid: `${flow.sid.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(Date.now() + seq).toISOString(),
+      type: r.type, uuid: `${flow.sid.slice(0, 8)}-0000-4000-8000-${String(seq).padStart(12, '0')}`, timestamp: new Date(lastStamp = Math.max(Date.now(), lastStamp + 1)).toISOString(),
       ...(r.error ? { isApiErrorMessage: true } : {}),
       // A line the CLI injected (a Stop hook's reason) is written as Claude Code writes it: isMeta, its text a string.
       ...(r.meta ? { isMeta: true } : {}),

@@ -252,7 +252,7 @@ export function answersFromRows(
   const matched = rowsOfMessages(messages, rows);
   const others = new Set<string>();
   if (opts.apart && matched.length > 1) for (const [m, i] of [...matched].reverse()) {
-    const reply = asksOwnAnswer(m) ? read(m, i) : null;
+    const reply = asksOwnAnswer(m) && !m.needsLine ? read(m, i) : null;
     if (!reply) continue;
     if (said.some((x) => x.reply.at === reply.at && x.reply.text === reply.text && opts.apart!(x.id, m.id))) others.add(m.id);
     else said.push({ id: m.id, reply });
@@ -262,7 +262,8 @@ export function answersFromRows(
     // the node's next chat words may be about anything else, and a letter note would then show an
     // unrelated reply as its answer.
     // Nor one the agent said asks for nothing: the words above its emoji are the chat's alone (lib/card-receipt.ts).
-    if (m.answer || m.asksNothing || m.via === 'letter' || others.has(m.id)) continue;
+    // Nor one a turn that read it left waiting: the words after it are a later turn's, and only a line makes them his answer (message-needs-line.ts).
+    if (m.answer || m.asksNothing || m.needsLine || m.via === 'letter' || others.has(m.id)) continue;
     const answer = read(m, i);
     // The reply the node took off this message stays off (thread-answer-off.ts).
     if (answer && answerMayAttach(m, answer)) out.set(m.id, source ? { ...answer, sid: source.sid, ...(source.host ? { host: source.host } : {}) } : answer);

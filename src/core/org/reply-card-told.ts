@@ -41,6 +41,7 @@ import { partRefusal } from './reply-card-part.js';
 import { LINE_PARTS } from '../../lib/card-line-words.js';
 import type { PartFault } from '../../lib/card-tag-types.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
+import { cutToWidth, oneLineOf } from '../../lib/thread-latest.js';
 import { clause } from '../../utils/format.js';
 import { THREAD_REPLY_MAX } from './threads-model.js';
 import { underNow } from './thread-under.js';
@@ -186,13 +187,19 @@ export const refusal = {
   /** A decision written with no choices: a question with no buttons on his card. */
   noOptions: (thread: string, ask: string): LineRefusal => ({ kind: 'said', thread, key: `no-options:${thread}:${ask}`, reason: `${thread}: your line asked him with no options=, so his decision has no buttons. Add them: ${LINE_PARTS.options.call(thread)}.`, rideApart: 'options', standing: true, notice: true, acts: true }),
   sameNoAsk: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: 'same-no-ask', reason: `${c.thread}: your line said decision="same" with no ask=, so the question stays as it was, with the new choices. Give ask="<the question>" if it changed.`, rideApart: 'ask', standing: true, notice: true }),
-  /** A decision the turn put up before a later line of its card, which took its place (turn-questions.ts). */
-  askGone: (c: CardTag): LineRefusal => ({ kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason: `${c.thread}: your question "${clause(c.ask!)}" is not on the card, for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`, rideApart: 'ask', notice: true, decision: true }),
-  /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. */
-  noWords: (threads: readonly string[], his: readonly string[]): LineRefusal => {
+  /** A decision the turn put up before a later line of its card, which took its place (turn-questions.ts). `since`: the numbers of what he wrote after it. */
+  askGone: (c: CardTag, since?: readonly number[]): LineRefusal => {
+    const what = `${c.thread}: your question "${clause(c.ask!)}" is not on the card, `;
+    const reason = since ? `${what}a later line took its place. He wrote${since.length ? ` ${since.map((n) => `#${n}`).join(' and ')}` : ''} after you asked: if that is his answer, go by it; if not, ask again as your last line there, with needs="you" and ask=.`
+      : `${what}for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`;
+    return { kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason, rideApart: 'ask', notice: true, decision: true };
+  },
+  /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. `text`: words that the lines of all of them stood right below (lib/card-shared-words.ts). */
+  noWords: (threads: readonly string[], his: readonly string[], text?: string): LineRefusal => {
     const many = threads.length > 1, none = `${threads.join(' and ')}: ${many ? 'these lines have' : 'this line has'} no words, so`;
-    const reason = his.length ? `${none} he still waits there: what you wrote is in the chat only, or older than his last message. Write his answer right above that card's line; where he only told you something, react="\u{1f44d}" on that line is enough.` : `${none} what you wrote is in the chat only, not on the card. If it is his answer, write it right above that card's line.`;
-    return { kind: 'said', thread: threads[0]!, key: `no-words:${threads.join(',')}`, reason, rideApart: 'words', notice: true, more: true, ...(his.length ? { decision: true as const, bare: true as const, over: his } : {}) };
+    const apart = `"${cutToWidth(oneLineOf(text ?? ''), 32)}" stands right above the lines of ${threads.join(' and ')}, so it is on ${threads.length === 2 ? 'neither' : 'no'} card. Write each card's own words right above its line; if he only told you something, react="\u{1f44d}" on that line is enough.`;
+    const reason = text ? apart : his.length ? `${none} he still waits there: what you wrote is in the chat only, or older than his last message. Write his answer right above that card's line; where he only told you something, react="\u{1f44d}" on that line is enough.` : `${none} what you wrote is in the chat only, not on the card. If it is his answer, write it right above that card's line.`;
+    return { kind: 'said', thread: threads[0]!, key: `no-words:${threads.join(',')}${text ? `:${oneLineOf(text)}` : ''}`, reason, rideApart: 'words', notice: true, more: true, ...(his.length ? { decision: true as const, bare: true as const, over: his } : {}) };
   },
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
   words: (c: CardTag, why: string): LineRefusal => ({ kind: 'said', thread: c.thread, key: `words:${c.thread}:${c.words}`, reason: `words="..." on ${c.thread} ended no decision: ${clause(why)}.`, notice: true, acts: true }),

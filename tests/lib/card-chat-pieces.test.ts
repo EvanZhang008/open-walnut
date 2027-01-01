@@ -70,11 +70,14 @@ describe('chatCardPieces', () => {
     }
   });
 
-  it('a line sharing the part above it draws no second card', () => {
-    const raw = ['Both beds are dug.', end(A), end(B)].join('\n');
+  it('words above a done line and then another card\'s line at work are the done one\'s card; above two done lines they are the chat\'s', () => {
+    const raw = ['Both beds are dug.', end(A), end(B, 'working')].join('\n');
     const pieces = chatCardPieces(raw);
     expect(kinds(pieces)).toEqual([`card:${A}`]);
     agrees(raw, pieces);
+    expect(chatCardPieces(['Both beds are dug.', end(A), end(B)].join('\n'))).toBeNull();
+    const owed = ['Both beds are dug.', `<walnut-card thread="${A}" state="working" owed="yes"/>`, end(B)].join('\n');
+    expect(kinds(chatCardPieces(owed))).toEqual([`card:${B}`]);
   });
 
   it('a marker inside a code fence is no marker', () => {

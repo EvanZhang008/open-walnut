@@ -75,9 +75,10 @@ describe('the blocks of one message', () => {
     expect(told(text).join(' ')).toContain(`2 card lines name ${A}`)
   })
 
-  it('a line right after another card\'s shares its words only where the message says no others of its card', () => {
+  it('words above the lines of two cards are the nearest one\'s where the message says others of the other card below; else no card\'s', () => {
     expect(lines(['Ten pots.', end(B), end(A), 'The pump runs.', end(A)].join('\n'))).toEqual([[[B, 'Ten pots.', undefined], [A, '', undefined]], [[A, 'The pump runs.', undefined]]])
-    expect(lines(['Ten pots.', end(B), end(A), end(A, 'state="wip"')].join('\n')).flat().slice(0, 2)).toEqual([[B, 'Ten pots.', undefined], [A, 'Ten pots.', undefined]])
+    expect(lines(['Ten pots.', end(B), end(A), end(A, 'state="wip"')].join('\n')).flat().slice(0, 2)).toEqual([[B, '', undefined], [A, '', undefined]])
+    expect(readTurnBlocks([['Ten pots.', end(B), end(A)].join('\n')], READ).reads[0]!.shared).toEqual([{ text: 'Ten pots.', threads: [B, A] }])
   })
 
   it('what a line of any block got wrong is told with the message\'s last', () => {

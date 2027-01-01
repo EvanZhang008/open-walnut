@@ -19,6 +19,7 @@
  */
 import type { LeftPart } from './card-line-words.js';
 import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
+import { sharedRuns, type SharedWords } from './card-shared-words.js';
 import { stripAboutTag } from '../core/org/message-about.js';
 
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
@@ -130,9 +131,12 @@ export const receiptWords = (thread: string): string => `${thread}: your line sa
  * its line, else those of its merge written again; its merge keeps only other words, which the writer tells
  * (reply-card-merged.ts), so no words are filed twice and none are lost unsaid. `ownWords` (by span, no opening line:
  * card-tag.ts partRanges): whether words stand above the span itself; a line none of whose spans has any is `bare`, its
- * part only shared with the line before it, another thread's too (plainLineRead).
+ * part only shared with the line before it. Answers the words that are no card's, for lines of two cards share them (card-shared-words.ts);
+ * `sharing`: each of those lines has them, as the live card and the phone's port of it still read.
  */
-export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[]): void {
+export function setParts(read: readonly TailLine[], given: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[], sharing = false): SharedWords[] {
+  const runs = ownWords && !sharing ? sharedRuns(ownWords, (n) => read.find((e) => e.at.includes(n))?.card) : [];
+  const not = new Set(runs.flatMap((r) => r.without)), parts = given.map((p, n) => (not.has(n) ? '' : p));
   // Every span's own words, once each, in order: a line written twice above other words keeps both.
   const wordsOf = (e: TailLine, but = '') => [...new Set(e.words.map((n) => parts[n] ?? '').filter((p) => p.trim() && p !== but))].join('\n\n');
   const decided = new Map(read.flatMap((d) => (d.card.rides ? [[d, wordsOf(d) || halvesOf(read, d).map((m) => wordsOf(m)).find(Boolean) || '']] as const : [])));
@@ -142,7 +146,9 @@ export function setParts(read: readonly TailLine[], parts: ReadonlyArray<string 
     if (isReceipt(e.card)) { if (part.trim()) e.notes.push(receiptWords(e.card.thread)); e.card = { ...e.card, part: '' }; continue; }
     e.card = { ...e.card, part };
   }
-  if (ownWords) for (const e of read) if (!e.words.some((n) => ownWords[n])) e.bare = true;
+  const has = new Set([...(ownWords ?? []).flatMap((o, n) => (o && !not.has(n) ? [n] : [])), ...runs.flatMap((r) => r.to ?? [])]);
+  if (ownWords) for (const e of read) if (!e.words.some((n) => has.has(n))) e.bare = true;
+  return runs.flatMap((r) => (r.threads && given[r.from]?.trim() ? [{ text: given[r.from]!, threads: r.threads }] : []));
 }
 
 /** The states of a line that carries the answer (an update line reads as working: lib/card-tag.ts). */

@@ -78,10 +78,20 @@ export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts
   return out;
 }
 
-/** A line right after another card's shares the words above that one (card-tag.ts partRanges), unless its message says other words of its card below. */
+/**
+ * Words right above the lines of two cards are the nearest one's where its message says other words of every other card there below; else no card's (card-shared-words.ts).
+ * A line right after a merge line shares its words (card-tag.ts partRanges), unless its message says other words of its card below.
+ */
 function ownWords(reads: CardRead[]): CardRead[] {
   const saysMore = (c: CardTag, i: number) => reads.slice(i + 1).some((x) => x.cards.some((y) => y.thread === c.thread && pieceOf(y)));
   for (const [i, r] of reads.entries()) {
+    const shared = r.shared?.filter((s) => {
+      const left = r.cards.filter((c) => s.threads.includes(c.thread) && (c.thread === s.threads[0] || !saysMore(c, i)));
+      if (left.length !== 1) return true;
+      r.cards = r.cards.map((c) => (c === left[0] ? { ...c, part: s.text } : c));
+      return false;
+    });
+    if (shared?.length) r.shared = shared; else delete r.shared;
     r.cards = r.cards.map((c, n) => (pieceOf(c) && r.cards.slice(0, n).some((x) => x.thread !== c.thread && x.part === c.part) && saysMore(c, i) ? { ...c, part: '' } : c));
   }
   return reads;

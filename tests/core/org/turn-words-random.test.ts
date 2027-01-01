@@ -2,7 +2,8 @@
  * Turns made up at random (the same ones each run): a few cards, messages of his that come while the turn works, lines of every
  * state with and without words of their own, plain words between. Whatever the mix, words written before his message came are
  * never its answer, a message nothing was said on since goes on waiting, plain words said on the way are on no card but that of
- * the one done or deciding line, and the words of a line's own block are on a card or the agent is told.
+ * the one done or deciding line, and the words of a line's own block are on a card or the agent is told. No words are on two cards,
+ * and an answer its agent marks below a line that owes one is on a card or told of.
  */
 import fsp from 'node:fs/promises'
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
@@ -26,8 +27,8 @@ interface Reply { text: string; kind: string; noAnswer?: true }
 interface His { id: string; text: string; reactions?: unknown[]; replies?: Reply[] }
 /** Where words or a message of his stand: the turn, and the turn's message they are in, or that he wrote before. */
 interface Place { turn: number; msg: number }
-/** `lead`: plain words right above a line that has no opening line. */
-type Said = Place & { card?: string; owed?: boolean; lead?: boolean }
+/** `lead`: plain words right above a line that has no opening line. `marked`: under <walnut-answer>, below the turn's last line. */
+type Said = Place & { card?: string; owed?: boolean; lead?: boolean; marked?: boolean }
 
 const RUNS = 70, TURNS = 4
 const THUMB = 'react="\u{1f44d}"', OWED = `state="wip" owed="yes" ${THUMB}`, PICK = 'needs="you" ask="Which layout for sample NR?" options="Wide; Narrow" kind="user_own" why="Both layouts fit the sample."'
@@ -80,6 +81,7 @@ async function run(name: string, own: boolean, pick: (k: number) => number): Pro
         parts.push(block ? `<walnut-card open="${card}"/>\n${word({ card, owed: attrs === OWED })}\n${line}` : line)
       }
       if (!lines) parts.push(word({}))
+      if (msg === count - 1 && pick(4) === 0) parts.push(`<walnut-answer>\n\n${word({ marked: true })}`)
       return parts.join('\n\n')
     })
     // In a turn that opens its blocks, plain words above a line are that card's or the chat's (lib/card-pairs.ts): not looked at here.
@@ -99,10 +101,17 @@ async function run(name: string, own: boolean, pick: (k: number) => number): Pro
           const w = said.get(x)!
           // A decision asked again keeps the words it was put with in an earlier turn.
           if (!r.noAnswer && !since(w, asked) && !(r.kind === 'ask' && w.turn < asked.turn)) fault(`"${x}" answers ${m.text}, which came after it`)
-          if (w.turn === t && !w.card && !ends.has(c.id)) fault(`"${x}", said on the way, is on a card no line of the turn ends`)
+          if (w.turn === t && !w.card && !w.marked && !ends.has(c.id)) fault(`"${x}", said on the way, is on a card no line of the turn ends`)
         }
         if (asked.turn === t && !waits.includes(m.id) && !m.reactions?.length && !sinceHim(asked)) fault(`${m.text} no longer waits, and nothing was said since it came`)
       }
+    }
+    // One answer is on one card: where the lines of two stand below it, on none. One its agent marks is on a card, or the agent is told while he waits on a card whose last line owes one.
+    const owes = cards.filter((c) => messages.join('\n').split('\n').filter((l) => l.includes(`thread="${c.id}"`)).at(-1)?.includes('owed="yes"') && (status5Of(c as never, Date.now()).unanswered ?? []).length)
+    for (const [x, w] of said) if (w.turn === t) {
+      const on = cards.filter((c) => (c.messages as unknown as His[]).some((m) => m.replies?.some((r) => r.text.includes(x)))).length
+      if (on > 1) fault(`"${x}" is on ${on} cards`)
+      if (w.marked && !on && !told && owes.length) fault(`"${x}", an answer by its own mark, is on no card, and nobody was told`)
     }
     for (const [x, w] of said) if (w.turn === t && w.card && !(w.lead && opens) && !w.owed && !told && !stored.includes(x)) fault(`"${x}", the words of a line, are on no card, and nobody was told`)
   }

@@ -35,6 +35,7 @@
  * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
+import { sharedRuns } from './card-shared-words.js';
 import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
 import { blockStarts, messageBlocks } from './card-turn-blocks.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
@@ -176,14 +177,15 @@ export function chatCardPieces(raw: string, streaming = false, read: Readonly<Ca
       owner.fill(`${n}`, from, spans[n]!.start);
     }
   } else {
-    const ranges = partRanges(lines, spans);
+    const ranges = partRanges(lines, spans), shared = new Map(sharedRuns(ranges.map((r) => r.own), lineOf).map((r) => [r.from, r.to]));
     spans.forEach((_s, n) => {
-      const c = lineOf(n);
+      // Words above the lines of two cards are drawn as the card that has them (card-shared-words.ts).
+      const to = shared.has(n) ? shared.get(n) : n, c = to === undefined ? undefined : lineOf(to);
       const r = ranges[n];
       // No opening: a line with words of its own is its thread's card, a merge line too (the store files
       // those words once, as the answer on the thread it merges into); a line with none draws nothing.
       if (!c || !r.own) return;
-      const key = `${n}`;
+      const key = `${to}`;
       parts.set(key, { thread: c.thread, ended: true, tag: c });
       owner.fill(key, r.from, r.to);
     });

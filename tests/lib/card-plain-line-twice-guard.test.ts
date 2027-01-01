@@ -104,8 +104,8 @@ describe('two plain state lines of one thread: the first is read, only the later
   for (const first of plainLines) {
     it(`first ${first} with no words above it: every later plain line with words is read in its place`, () => {
       for (const later of plainLines) {
-        const alone = readCardTags(`${WORDS}\n\n${later}\n${tag(`thread="${C}" state="answered"`)}`, REPLY_READ)
-        const read = readCardTags(`${first}\n\n${WORDS}\n\n${later}\n${tag(`thread="${C}" state="answered"`)}`, REPLY_READ)
+        const alone = readCardTags(`${WORDS}\n\n${later}\n\nThe hose is rolled up.\n${tag(`thread="${C}" state="answered"`)}`, REPLY_READ)
+        const read = readCardTags(`${first}\n\n${WORDS}\n\n${later}\n\nThe hose is rolled up.\n${tag(`thread="${C}" state="answered"`)}`, REPLY_READ)
         expect(read.cards, later).toEqual(alone.cards)
         expect(read.errors, later).toEqual([worded])
         expect(read.unread, later).toEqual([])

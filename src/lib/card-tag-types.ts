@@ -2,6 +2,7 @@
  * The types of the card line reader (card-tag.ts, which re-exports each): how a reply's lines are read, one line
  * as read, and what a reply's read holds. Moved out of card-tag.ts to keep it under 500 lines.
  */
+import type { SharedWords } from './card-shared-words.js';
 import type { CardState, CARD_DECISIONS } from './card-tag.js';
 import type { PairCarry } from './card-pairs.js';
 import type { CardReact } from './card-react.js';
@@ -34,6 +35,7 @@ export interface CardReadOptions {
   /**
    * A line with a wrong part is refused whole, as before 2026-12-30, in place of being read without that part (`CardRead.left`): the live
    * card only, until the phone's port of it (ios-native CardLineCheck.swift) leaves parts out too, so both draw the same while a turn streams.
+   * Words right above the lines of two cards are both lines' there too, until that port reads them as the turn's end does (card-shared-words.ts).
    */
   wholeLine?: boolean;
   /** With `reply`: what the turn's earlier messages left open (card-pairs.ts), and whether this is its last (card-turn.ts readCardTurn). */
@@ -191,6 +193,8 @@ export interface CardRead {
   unnamed: string[];
   /** The emoji its lines put on his messages, in order (card-react.ts). Absent when none. */
   reacts?: CardReact[];
+  /** Words that are no card's, for the lines of two cards stand right below them (card-shared-words.ts). Absent when none. */
+  shared?: SharedWords[];
   /** The reply held a card line, read or not. */
   tagged: boolean;
   /**

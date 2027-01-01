@@ -40,6 +40,7 @@ import type { CardTag } from '../../lib/card-tag.js';
 import { namesToo } from './answers-too.js';
 import { isItsAnswer } from './turn-words.js';
 import { cardReadNow } from './card-read-now.js';
+import type { CardRead } from '../../lib/card-tag-types.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { endsOnWords, namesRequest, textAfterLastLine, textOutside, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
 import { wordsUnderMark } from '../../lib/answer-tag.js';
@@ -77,7 +78,7 @@ export function wordsBelowReceipt(replies: readonly string[]): boolean {
 }
 
 /** `arrived`: where his messages reached the turn (turn-arrivals.ts);  `bare` gets the threads whose line has no words though the turn said some, for the session to be told. */
-export interface GivenHow { arrived?: Arrived; bare?: string[]; /** Gets every other one whose line ends its matter with no words that answer. */ stale?: string[]; /** The cards other tasks hold that its lines name. */ held?: readonly OrgThread[] }
+export interface GivenHow { arrived?: Arrived; bare?: string[]; /** Gets every other one whose line ends its matter with no words that answer. */ stale?: string[]; /** Gets those a line of which ends nothing, where the turn said plain words on no card before it (`msg`: in which of its messages). */ aside?: Array<{ thread: string; msg: number }>; /** The cards other tasks hold that its lines name. */ held?: readonly OrgThread[] }
 
 /**
  * The cards with their parts taken from the turn's `messages` (oldest first, each whole with its
@@ -112,28 +113,60 @@ export function partsFromTurn(cards: readonly CardTag[], replies: readonly strin
   if (!loose.length) return turned;
   // One line that says it is done, or puts a decision, speaks for them; words under other lines of the message, only where no line beside it is left with none.
   const one = ended.length === 1 && (marked.length || !below || ids(lines).length === 1) ? ended[0] : undefined;
+  // An answer its agent marks below the one line that owes it is the owed one.
+  const owes = ids(lines.filter((c) => c.owed)), since = owes.length === 1 && !ended.length ? byMessage.map((r) => r.cards.some((c) => c.thread === owes[0] && !!c.owed)).lastIndexOf(true) : -1;
+  const paid = marked.length && since >= 0 && marked[0]!.msg >= of[since]! ? owes[0] : undefined;
   const joins = !lines.length && merges.length === 1 && (marked.length || !below) ? merges[0] : undefined;
   let taken = false;
   const out = turned.map((whole) => {
-    if (!left.includes(whole) || (whole.merge ? whole.thread !== joins || taken : whole.thread !== one)) return whole;
-    const c = whole.merge || ends(whole) ? whole : over.filter((x) => x.thread === one).at(-1)!;
+    if (!left.includes(whole) || (whole.merge ? whole.thread !== joins || taken : whole.thread !== (paid ?? one))) return whole;
+    const c = whole.merge || ends(whole) ? whole : paid ? { ...whole, owed: undefined, emoji: undefined } : over.filter((x) => x.thread === one).at(-1)!;
     const t = threadOf(c), last = loose.at(-1)!, his = t?.messages ?? [];
     const words = loose.filter((w) => !his.some((m) => arrived(m) > w.msg && arrived(m) <= last.msg)).map((w) => w.text).join('\n\n');
     // Said before a message of his came that the line may be about: whose they are cannot be told, so nobody's.
     const names = withNumbers(t, c).continues;
     if (his.some((m) => arrived(m) > last.msg && (!names || !m.req || names.includes(m.req)))) return whole;
     taken = true; how.stale?.splice(0);
-    return c === whole ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
+    return c === whole || paid ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
   });
   // Said once by id: a line that ends a matter with no words, and one at work whose agent put words where a line's would be read.
   if (how.bare && !taken && !cards.some((c) => replyPartText(c.part).includes(loose.at(-1)!.text))) how.bare.push(...(ended.length ? ended : marked.length || below ? ids(lines.filter((c) => marked.length || !c.owed)) : []));
+  // A line that ends nothing says itself that no answer is there, yet plain words before it may be one: only the agent can say. Not one with an emoji, which says what his message gets.
+  if (!marked.length && !below && !ended.length) how.aside?.push(...ids(lines.filter((c) => !c.emoji)).map((thread) => ({ thread, msg: loose.at(-1)!.msg })));
   return out;
 }
 
-/** `cards` where a line on one of `bare` ends a matter while a question of his there has no word (`his`: his messages there the agent has read, of this turn or an older one): that matter goes on, so the line says it is at work. Answers those messages and their cards. Pure. */
-export function leftOpen(cards: CardTag[], bare: readonly string[], threads: readonly OrgThread[], his: (t: OrgThread) => readonly ThreadMessage[]): { cards: CardTag[]; his: string[]; open: string[] } {
-  const open = new Map(threads.filter((t) => bare.includes(t.id) && cards.some((c) => c.thread === t.id && c.state !== 'needs' && ends(c))).map((t) => [t.id, waitsOnceBack(t as never, his(t).map((m) => m.id))] as const).filter(([, ids]) => ids.length));
-  return { cards: cards.map((c) => (!c.merge && open.has(c.thread) ? { ...c, state: 'working' as const } : c)), his: [...open.values()].flat(), open: [...open.keys()] };
+/** His messages on `t` the agent has read, of this turn or an older one. */
+type ReadOfHis = (t: OrgThread) => readonly ThreadMessage[];
+
+/** His messages that wait on those of `ids`, by thread, of the ones the agent has read. Pure. */
+export function waitingOn(ids: readonly string[], threads: readonly OrgThread[], his: ReadOfHis): Map<string, string[]> {
+  return new Map(threads.filter((t) => ids.includes(t.id)).map((t) => [t.id, waitsOnceBack(t as never, his(t).map((m) => m.id))] as const).filter(([, waits]) => waits.length));
+}
+
+/** `cards` where a line on one of `bare` ends a matter while a question of his there has no word (waitingOn): that matter goes on, so the line says it is at work. Answers those messages by thread. Pure. */
+export function leftOpen(cards: CardTag[], bare: readonly string[], threads: readonly OrgThread[], his: ReadOfHis): { cards: CardTag[]; open: Map<string, string[]> } {
+  const open = waitingOn(bare.filter((id) => cards.some((c) => c.thread === id && c.state !== 'needs' && ends(c))), threads, his);
+  return { cards: cards.map((c) => (!c.merge && open.has(c.thread) ? { ...c, state: 'working' as const } : c)), open };
+}
+
+/** What the turn said on no card beside lines with no words, for its agent to be told: `text`, words that the lines of two cards stood below; `his`, his messages that wait there, for which it is told at once. */
+export interface WordsToTell { threads: string[]; his: string[]; text?: string }
+
+/** `cards` with each matter he waits on left open (leftOpen), and what is told: `marked`, the turn said words its agent calls an answer. Pure. */
+export function wordsToTell(cards: CardTag[], turn: { reads: readonly CardRead[]; bare: readonly string[]; stale: readonly string[]; aside: ReadonlyArray<{ thread: string; msg: number }>; arrived: Arrived; marked: boolean }, threads: readonly OrgThread[], his: ReadOfHis): { cards: CardTag[]; told: WordsToTell[] } {
+  const shared = turn.reads.flatMap((r) => r.shared ?? []).filter((s) => !cards.some((c) => replyPartText(c.part).includes(wholeText(s.text))));
+  const apart = new Set(shared.flatMap((s) => s.threads)), { cards: out, open } = leftOpen(cards, [...turn.bare, ...turn.stale, ...apart], threads, his);
+  // An answer its agent marked is told at once wherever he waits, whatever those lines say; words two cards share, where a line there says an answer goes with it.
+  const answers = (ids: readonly string[]) => cards.some((c) => ids.includes(c.thread) && ends(c));
+  const waits = (ids: readonly string[], all: boolean) => [...(all ? waitingOn(ids, threads, his) : new Map([...open].filter(([id]) => ids.includes(id)))).values()].flat();
+  const told: WordsToTell[] = shared.map((s) => ({ threads: s.threads, his: answers(s.threads) ? waits(s.threads, true) : [], text: s.text }));
+  const bare = [...new Set([...turn.bare, ...open.keys()])].filter((id) => !apart.has(id)), 
+    // Only for a message of his that was there before those words.
+    aside = turn.aside.filter((x) => !apart.has(x.thread) && !bare.includes(x.thread) && waitingOn([x.thread], threads, (t) => his(t).filter((m) => turn.arrived(m) <= x.msg)).size).map((x) => x.thread);
+  if (bare.length) told.push({ threads: bare, his: waits(bare, turn.marked) });
+  if (aside.length) told.push({ threads: aside, his: [] });
+  return { cards: out, told };
 }
 
 /**

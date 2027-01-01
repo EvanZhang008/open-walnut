@@ -450,6 +450,7 @@ function normalizeMessage(m: unknown): ThreadMessage | null {
   if (next.asksNothing !== undefined && next.asksNothing !== true && !(isStr(next.asksNothing.by) && isStr(next.asksNothing.at) && Number.isFinite(Date.parse(next.asksNothing.at)))) delete next.asksNothing;
   if (next.reactions !== undefined && !validReactions(next.reactions)) delete next.reactions;
   if (next.cardWas !== undefined && !['answered', 'pending', 'working'].includes(next.cardWas?.state)) delete next.cardWas;
+  if (next.needsLine !== undefined && next.needsLine !== true) delete next.needsLine;
   if (next.ownAnswer !== undefined && next.ownAnswer !== true) delete next.ownAnswer;
   if (next.passedAt !== undefined && !(isStr(next.passedAt) && Number.isFinite(Date.parse(next.passedAt)))) delete next.passedAt;
   if (next.asksAgain !== undefined && !(Array.isArray(next.asksAgain) && next.asksAgain.every(isStr))) delete next.asksAgain;

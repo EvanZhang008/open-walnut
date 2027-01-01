@@ -72,7 +72,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       const told = await turn([PROGRESS, `${line(a, attrs)}\n${line(b, attrs)}`], [20, 2])
       for (const id of [a, b]) { const t = await card(id); expect([words(t), t.reply ?? '']).toEqual([[], '']) }
       expect(waits(await card(b))).toEqual(['Which sample column is empty?'])
-      expect(told).not.toContain('in the chat only')
+      // His message that was there before them may be what they answer: the agent is told so, with its next message. Not where an emoji says what it gets.
+      expect(told.includes(`${a}: this line has no words, so what you wrote is in the chat only`)).toBe(!attrs.includes('react'))
+      expect(told).not.toMatch(/he still waits there/)
+      expect(told).not.toContain(b)
       if (own && attrs.includes('react')) expect((await card(b)).messages[0]!.reactions).toHaveLength(1)
     })
 
@@ -218,6 +221,22 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       const told = await turn([block(a, 'Two layouts load.', PICK), block(a, 'The files are saved.', attrs)], [20, 2])
       expect((await card(a)).ask).not.toBe('Which sample layout?')
       expect(told.split('\n').filter((x) => x.includes('Which sample layout'))).toEqual([expect.stringMatching(new RegExp(`^${a}: your question "Which sample layout`))])
+    })
+
+    it('a question he wrote after is told of with the number of what he wrote, and not to be asked again before that is read', async () => {
+      const a = await asks(Q1, 25), b = await asks('Which sample column is empty?', 24), said = ['The wide one, please.', 'The other file can wait.']
+      for (const [i, text] of said.entries()) await store.fileThreadMessage(holder, { text, via: 'chat', sid, at: ago(10), key: `row-since-${i}`, threadId: [a, b][i] } as never)
+      const told = await turn([block(a, 'Two layouts load.', PICK), 'I save the files now.', block(a, 'The files are saved.', 'state="done"')], [20, 15, 2], [['row-since-0', 2], ['row-since-1', 2]])
+      const since = (await Promise.all([a, b].map(card))).map((t) => `#${(t.messages.at(-1) as { req?: number }).req}`)
+      expect(told.split('\n').filter((x) => x.includes('your question'))).toEqual([expect.stringContaining(`He wrote ${(own ? since : since.slice(0, 1)).join(' and ')} after you asked:`)])
+      expect(told).not.toContain('If he still has to decide it')
+    })
+
+    it('what he wrote before the question is no answer to it', async () => {
+      const a = await asks(Q1, 25)
+      await store.fileThreadMessage(holder, { text: 'The files are big.', via: 'chat', sid, at: ago(18), key: 'row-before', threadId: a } as never)
+      const told = await turn(['I look at the layouts.', block(a, 'Two layouts load.', PICK), block(a, 'The files are saved.', 'state="done"')], [20, 15, 2], [['row-before', 1]])
+      expect(told).toContain('If he still has to decide it, ask it again')
     })
 
     it('the same question in other words speaks for the one right before it alone', async () => {

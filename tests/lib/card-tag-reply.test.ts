@@ -26,9 +26,14 @@ describe('reading a reply as its cards', () => {
     expect(read.cards.map((c) => [c.thread, c.part])).toEqual([[A, fence], [B, 'Seeds: Larch Seeds delivers Friday.']])
   })
 
-  it('lines with nothing between them share the part above the first of them', () => {
-    const reply = `Both are done: the fence and the gate.\n<walnut-card thread="${A}" state="done"/>\n<walnut-card thread="${B}" state="answered"/>`
-    expect(readCardTags(reply, { reply: true }).cards.map((c) => c.part)).toEqual(['Both are done: the fence and the gate.', 'Both are done: the fence and the gate.'])
+  it.each([
+    ['both done: on neither', 'done', 'answered', ['', ''], true],
+    ['done, then one at work: the done one\'s', 'done', 'working', ['The fence is done.', ''], false],
+    ['one at work, then done: on neither', 'working', 'done', ['', ''], true],
+  ])('words right above the lines of two cards, %s', (_name, first, second, parts, shared) => {
+    const read = readCardTags(`The fence is done.\n<walnut-card thread="${A}" state="${first}"/>\n<walnut-card thread="${B}" state="${second}"/>`, { reply: true })
+    expect(read.cards.map((c) => c.part)).toEqual(parts)
+    expect(read.shared).toEqual(shared ? [{ text: 'The fence is done.', threads: [A, B] }] : undefined)
   })
 
   it('a reply made of lines only has an empty part', () => {

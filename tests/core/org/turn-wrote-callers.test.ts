@@ -55,6 +55,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/push/thread-push.ts markNeedsBuzzed': [1, BOOK],
   'src/core/org/held-threads.ts writeThreadsFor': [1, GAP],
   'src/core/human-inbox/sign-in-card.ts writeThreadsFor': [1, 'quiet: Walnut\'s own sign-in card, never a session\'s reply'],
+  'src/core/org/message-needs-line.ts writeThreadsFor': [1, 'quiet: the mark that only a line answers a message of his the turn read and left waiting: no summary, state or words'],
   'src/core/org/message-reactions.ts writeThreadsFor': [1, 'quiet: an emoji on his message and the mark that it asks for nothing: no summary, state or new words, and an emoji alone leaves no reply to link'],
   'src/core/org/turn-wrote.ts writeThreadsFor': [1, 'inside: markTurnLines, reached only from writeCards, which the turn\'s end runs inside writtenByTurn (outside a door it writes nothing)'],
   'src/core/org/thread-explicit-open.ts writeThreadsFor': [1, INSIDE_OPEN],

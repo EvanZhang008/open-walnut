@@ -68,7 +68,7 @@ import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetRea
 import { turnThreadsOn, writtenByTurn } from './turn-wrote.js'; import { givenBy, noteLinesTold } from './lines-told.js';
 import { noteEndRead } from '../sessions/turn-ends.js';
 import { turnReadOf, type HisRows } from './turn-read-his.js';
-import { endCardWrite, saidAgain } from './reply-card-end.js';
+import { acceptedLines, endCardWrite, saidAgain } from './reply-card-end.js';
 import { endReplyRow, lateRowFor, type LateReplyRow } from './turn-lines-durable.js';
 import { endOutrun, heardAgain, noteEndWritten, olderEndLines, resetTurnEndsHeard, turnEndWords, writtenSince } from './turn-end-late.js';
 export { turnEndWords } from './turn-end-late.js';
@@ -114,7 +114,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // Every message of the turn is read, oldest first, the reply last; an opening line's words may end in a later one (card-turn.ts).
     let { reads, of } = readTurnBlocks(turnReplyTexts(input), cardReadNow());
     // Where his messages reached the turn, between which of its messages (turn-arrivals.ts).
-    const arrived = arrivedIn(input.window, of.at(-1)! + 1), bare: string[] = [], stale: string[] = [], given = { arrived, end: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), ...(input.turn?.after ? { readTo: input.turn.after } : {}), bare, stale } as GivenHow & { end: string; readTo?: string };
+    const arrived = arrivedIn(input.window, of.at(-1)! + 1), bare: string[] = [], stale: string[] = [], aside: NonNullable<GivenHow['aside']> = [], given = { arrived, end: input.endedAt ?? new Date(input.now ?? Date.now()).toISOString(), ...(input.turn?.after ? { readTo: input.turn.after } : {}), bare, stale, aside } as GivenHow & { end: string; readTo?: string };
     read = reads[reads.length - 1];
     pairsRow = turnPairsRow(reads);
     // Card lines with no check before the turn's end (a Stop hook that timed out, an older hook): one row each, so the gap is counted.
@@ -155,10 +155,8 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     // What this turn's end saw of his messages: its lines are written from it, and the next turn's check owes none for them.
     const saw: ReplySaw = { queued: await queuedLines(sessionId, input.trace !== undefined ? { trace: input.trace, ...(input.endedAt ? { endedAt: input.endedAt } : {}) } : {}), ...(input.endedAt ? { endedAt: input.endedAt } : {}), unread }, readAll: ReplySaw = { ...saw, unread: undefined };
     // A line that ends a matter he waits on with no word for him: the matter goes on and the session is told at once (reply-card-told.ts). So it is told of words of the turn on no card, beside a line with none.
-    if (bare.length || stale.length) {
-      const left = (await import('./reply-card-earlier.js')).leftOpen(cards, [...bare, ...stale], [...nowFile.threads, ...(given.held ?? [])], (t) => t.messages.filter((m) => sawMessage(t, m, readAll)));
-      cards = left.cards; if (bare.length || left.his.length) refuse(refusal.noWords([...new Set([...bare, ...left.open])], left.his));
-    }
+    const unsaid = (await import('./reply-card-earlier.js')).wordsToTell(cards, { reads, bare, stale, aside, arrived, marked: !!loose.length }, [...nowFile.threads, ...(given.held ?? [])], (t) => t.messages.filter((m) => sawMessage(t, m, readAll)));
+    cards = unsaid.cards; refuse(...unsaid.told.map((w) => refusal.noWords(w.threads, w.his, w.text)));
     cards = await (await import('./card-line-below.js')).linesForBelow(task, sessionId, cards, refuse, { ...(input.endedAt ? { at: input.endedAt } : {}), ...(input.outrun ? { outrun: true } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), op: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), turn: began, held, unread }); // threads_explicit_open: a line for a thread below is written there
     // A decision line that could not be read is named by every status question too, until a line for it is written (status-thread-asked.ts).
     if (read.unread.length) (await import('./reply-card-stop.js')).noteUnreadDecisions(task.id, nowFile, read.unread, new Set(cards.map((c) => c.thread)));
@@ -214,9 +212,14 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
         refuse(...(answer ? [refusal.noWords(got.idle.map((i) => i.thread), got.idle.flatMap((i) => i.waits))] : got.idle.flatMap((i) => { const t = file.threads.find((y) => y.id === i.thread), which = t ? waitingOf(t as never, i.waits) : []; return which.length ? [refusal.said(waitsSaid(i.thread, { which, how: 'idle' }))] : []; })));
       }
     }
+    if (!input.outrun) await (await import('./message-needs-line.js')).markNeedsLine(task.id, acceptedLines([...wrote.applied, ...(wrote.spoke ?? [])], refused, unwritten), (t, m) => sawMessage(t, m, saw));
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);
-    const put = input.wordless || input.outrun ? [] : (await import('./turn-questions.js')).askedBefore(reads); // a question a later line of its card took off it is told of, never lost
-    if (put.length) { const now = await store.readThreads(task.id); refuse(...(await import('./turn-questions.js')).questionsGone(put, [...now.threads, ...await (await import('./card-line-below.js')).heldByOthers(task.id, now, put)])); }
+    const put = input.wordless || input.outrun ? [] : (await import('./turn-questions.js')).askedBefore(reads, of); // a question a later line of its card took off it is told of, never lost
+    if (put.length) {
+      const { questionsGone, hisSince } = await import('./turn-questions.js'), mineNow = (await store.readThreads(task.id)).threads;
+      const all = [...mineNow, ...await (await import('./card-line-below.js')).heldByOthers(task.id, { threads: mineNow }, put.map((x) => x.card))];
+      refuse(...questionsGone(put, all, await hisSince(task.id, sessionId, [...his.asFiled.threads, ...(given.held ?? []), ...all], arrived)));
+    }
   } catch (err) {
     error = err instanceof Error ? err.message : String(err); if (read ? read.tagged || !!wrote.held?.length : true) refuse(refusal.notApplied(input.endedAt ?? new Date(input.now ?? Date.now()).toISOString()));
     log.task.warn('reply card lines: not applied', { taskId: task.id, sessionId, error });
@@ -235,7 +238,7 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
 }
 
 /** What a turn end's writes did: the threads they changed, the decisions that opened a thread of their own, and the lines the Stop check left it took (`held`). */
-interface CardsWritten { applied: string[]; opened: Array<{ from: string; thread: string }>; held?: CardTag[] }
+interface CardsWritten { applied: string[]; /** The threads its lines spoke for, changed or not. */ spoke?: string[]; opened: Array<{ from: string; thread: string }>; held?: CardTag[] }
 
 /**
  * The writes of applyReplyCards for the lines it read: each line that is not written goes to
@@ -350,7 +353,7 @@ async function writeCards(x: { joinHis?: (file: ThreadsFile, decided?: boolean, 
     if (goesOn.length) { refuse(...(await readByHisWords(task.id, goesOn, Date.now())).map((r) => refusal.seen(r.thread, r.why))); nowFile = beforeOwnReply(await store.readThreads(task.id), x.own, x.again); }
     const lines = readLines();
     refuse(...lines.refused);
-    spoke = lines.spoke; x.unwritten.push(...lines.unwritten); lines.opWon.forEach((id) => repeats.add(id));
+    spoke = lines.spoke; x.out.spoke = spoke.map((s) => s.id); x.unwritten.push(...lines.unwritten); lines.opWon.forEach((id) => repeats.add(id));
     if (lines.opWon.length) log.task.info('reply card lines: lines that say what the turn\'s own thread_update wrote', { taskId: task.id, sessionId, threads: lines.opWon });
     // No end of an earlier turn known (a first turn, a restart with no report of its own): the op stood, and this says so.
     yielded.push(...lines.refused.filter((r) => r.kind === 'yielded').map((r) => r.thread ?? ''));

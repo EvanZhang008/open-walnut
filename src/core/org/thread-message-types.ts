@@ -207,6 +207,8 @@ export interface ThreadMessage extends ReplyCardMessageFields, RequestFields {
    * that back (message-reactions.ts); a state anyone writes after it takes the record off (threads-model.ts). Additive: an older release keeps it unread.
    */
   cardWas?: { state: ThreadState; snoozed?: ThreadSnoozed };
+  /** A turn that read it ended, and its line or its emoji left it waiting: only words above a line answer it since, never a later turn's words in the chat (message-needs-line.ts). Additive: an older release keeps it unread. */
+  needsLine?: true;
   /**
    * Only an answer in its own Request stands for it (request-groups.ts answerStands): written on every message of his filed
    * while threads_request_response is on, so one stored before that rule reads as it did, until an answer comes while it still

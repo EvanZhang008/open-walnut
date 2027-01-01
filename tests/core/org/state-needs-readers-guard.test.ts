@@ -171,6 +171,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/lib/card-merge-line.ts': [1, 'line'],
   'src/lib/card-tag.ts': [4, 'line'],
   'src/lib/card-turn-blocks.ts': [1, 'line'],
+  'src/lib/card-shared-words.ts': [1, 'line'],
   'src/lib/card-turn.ts': [2, 'line'],
   'src/web/routes/org-threads-v1.ts': [5, 'line'],
   'web/src/components/org/ConversationStatus.tsx': [1, 'words'],

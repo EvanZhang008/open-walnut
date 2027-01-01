@@ -89,9 +89,10 @@ describe('the bounds: the text between a pair is the card, outside every pair no
   })
 
   it('three threads with their end lines grouped at the end: each card holds only its own words', () => {
-    // Without openings this is the 2026-12-04 failure: every line takes the whole reply.
+    // Without openings whose the words are cannot be told: no line takes them, and the session is told (card-shared-words.ts).
     const bare = reply('Fence: two metres.', 'Seeds: Friday.', 'Hedge: trimmed.', end(A), end(B), end(C))
-    expect(parts(bare).map(([, p]) => p)).toEqual(Array(3).fill('Fence: two metres.\nSeeds: Friday.\nHedge: trimmed.'))
+    expect(parts(bare).map(([, p]) => p)).toEqual(['', '', ''])
+    expect(readCardTags(bare, { reply: true }).shared).toEqual([{ text: 'Fence: two metres.\nSeeds: Friday.\nHedge: trimmed.', threads: [A, B, C] }])
     const text = reply(cardOpenLine(A), 'Fence: two metres.', end(A), cardOpenLine(B), 'Seeds: Friday.', end(B), cardOpenLine(C), 'Hedge: trimmed.', end(C))
     expect(parts(text)).toEqual([[A, 'Fence: two metres.'], [B, 'Seeds: Friday.'], [C, 'Hedge: trimmed.']])
   })

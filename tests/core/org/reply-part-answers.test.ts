@@ -65,11 +65,11 @@ describe('a line\'s part is the answer under his messages the turn answered', ()
     expect(q1.answer).toMatchObject({ text: FENCE, part: true })
   })
 
-  it('two lines with nothing between them share one part: both threads get those words', () => {
+  it('two lines with nothing between them that both end their matter: whose the words are cannot be told, so neither thread gets them', () => {
     const { f, fence, seeds } = twoThreads()
     const next = fileParts(f, `${WHOLE}\n<walnut-card thread="${fence}" state="answered"/>\n<walnut-card thread="${seeds}" state="answered"/>`)
-    expect(msgs(next, fence)[1].answer?.text).toBe(WHOLE)
-    expect(msgs(next, seeds)[0].answer?.text).toBe(WHOLE)
+    expect(msgs(next, fence)[1].answer).toBeUndefined()
+    expect(msgs(next, seeds)[0].answer).toBeUndefined()
   })
 
   it('nothing is filed for a line with no words, a merge or close line, a closed thread, or a turn that answered no message there', () => {

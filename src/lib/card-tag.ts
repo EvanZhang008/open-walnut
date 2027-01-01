@@ -504,7 +504,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   }
   const parts = pairs ? pairs.parts : opts.reply ? partsOf(lines, spans) : null;
   // No opening: which spans have words of their own above them (the chat's test, card-chat-pieces.ts), so a plain slot reads by them.
-  if (parts) setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined);
+  const shared = parts ? setParts(read, parts, !pairs && opts.reply ? partRanges(lines, spans).map((r) => r.own) : undefined, opts.wholeLine) : [];
   const twice = namedTwice(read, opts.mergeCloses ? WORDS_ON_NO_CARD : '');
   errors.push(...twice.errors);
   told.push(...twice.errors);
@@ -538,7 +538,7 @@ export function readCardTags(text: string | undefined, opts: CardReadOptions = {
   const card = owner.map((n) => n >= 0);
   // Every opening as written: a reader of stored lines, their words left out, sees a full pair with nothing in it.
   const opens = [...new Set(written.map((s) => (s.closed ? openingOf(tagText(lines, s)) : null)).flatMap((o) => (o && 'thread' in o ? [o.thread] : [])))];
-  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...withReacts, ...(told.length ? { told } : {}), ...(left.length ? { left } : {}), ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
+  return { text: withoutCards(lines, card), cards, errors, unread, unnamed, tagged: true, ...moved, ...withReacts, ...(shared.length ? { shared } : {}), ...(told.length ? { told } : {}), ...(left.length ? { left } : {}), ...(unclosed.length ? { unclosed } : {}), ...(opens.length ? { opens } : {}), ...(pairs?.faults.length ? { faults: pairs.faults } : {}), ...(notes.length ? { notes } : {}), ...(opts.carry ? { carry: pairs?.carry ?? withHad(opts.carry, lines, spans) } : {}), ...(pairs ? { outside: pairs.outside } : {}) };
 }
 
 /** Which of these lines are card lines, every line of a tag that runs over several (cardSpans; for a reader that goes line by line too: the Brief). Pure. */
