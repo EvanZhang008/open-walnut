@@ -33,10 +33,10 @@ describe('his Acknowledge sends the card where its work stands', () => {
 
   it('(2) "Lighthouse model: base built, lamp waits for a bulb", its task WAITING with what and until when: Waiting', () => {
     const t = card('Lighthouse model: base built, lamp waits for a bulb', ['t-lighthouse'])
-    const task: AckTask = { id: 't-lighthouse', title: 'Build the lighthouse model', phase: 'WAITING', user_status: { state: 'waiting', waitingOn: 'a bulb in the morning', until: '2030-01-02T16:00:00.000Z' } }
+    const task: AckTask = { id: 't-lighthouse', title: 'Build the lighthouse model', phase: 'WAITING', user_status: { state: 'waiting', waitingOn: 'a bulb in the morning', until: '2099-01-02T16:00:00.000Z' } }
     const r = ackOutcome(t, byId(task))
     expect(r.outcome).toBe('waiting')
-    expect(r.waits?.tasks).toEqual([{ id: 't-lighthouse', title: 'Build the lighthouse model', waitingOn: 'a bulb in the morning', until: '2030-01-02T16:00:00.000Z' }])
+    expect(r.waits?.tasks).toEqual([{ id: 't-lighthouse', title: 'Build the lighthouse model', waitingOn: 'a bulb in the morning', until: '2099-01-02T16:00:00.000Z' }])
   })
 
   it('(3) "Paper boats on a shelf: done", its task NEED_ACTION (the question answered, the result read): Closed', () => {

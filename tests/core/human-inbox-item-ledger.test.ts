@@ -4,7 +4,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('item-ledger'));
 import { saveItemPlan, getItemPlan, claimItemExecution, updateItemExecution, itemReceipts, readItemLedger, assertItemRequestPlan } from '../../src/core/human-inbox/item-ledger.js';
 import { confirmedMailRead } from '../../src/core/human-inbox/item-execution.js';
 import type { InboxItemPlan } from '../../src/core/human-inbox/types.js';
-const plan = (id: string, intent: 'mark_read' | 'create_task' = 'mark_read'): InboxItemPlan => ({ id, version: 1, letterId: 'lt-abc-1234', itemId: id, actionId: `a-${id}`, source: { kind: 'mail', account: id, message: 'same' }, input: {}, intent, ops: [], createdAt: '2026-01-01T00:00:00Z', expiresAt: '2027-01-01T00:00:00Z' });
+const plan = (id: string, intent: 'mark_read' | 'create_task' = 'mark_read'): InboxItemPlan => ({ id, version: 1, letterId: 'lt-abc-1234', itemId: id, actionId: `a-${id}`, source: { kind: 'mail', account: id, message: 'same' }, input: {}, intent, ops: [], createdAt: '2026-01-01T00:00:00Z', expiresAt: '2099-01-01T00:00:00Z' });
 
 describe('Execution ledger claims and provider receipts', () => {
   it('persists pending before running, deduplicates one request and separates mail pairs', async () => {

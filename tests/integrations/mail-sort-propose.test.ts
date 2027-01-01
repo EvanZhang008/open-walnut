@@ -10,7 +10,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { PluginDatabaseClient } from '../../src/core/plugins/plugin-storage.js'
 import { MAIL_MIGRATIONS, MailDatabase } from '../../src/integrations/mail/db.js'
 import { MailSortEngine } from '../../src/integrations/mail/sort-engine.js'
@@ -105,7 +105,9 @@ describe('local drafts', () => {
   })
 
   it('the message draft carries a readable label and "Only this mail"', async () => {
-    const answer = await run(NEWEST)
+    // In the mail's own year: in a later one its day is said with the year.
+    vi.useFakeTimers({ toFake: ['Date'], now: NOW })
+    const answer = await run(NEWEST).finally(() => vi.useRealTimers())
     if ('notFound' in answer) throw new Error('missing row')
     const message = answer.drafts.find((one) => one.kind === 'message')!
     expect(message.when).toEqual({ message: '<packet-5500@fixture.example.invalid>' })

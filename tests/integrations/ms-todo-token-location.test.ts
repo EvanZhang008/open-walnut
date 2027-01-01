@@ -16,7 +16,7 @@ import { readMsTodoTokenCacheForTest } from '../../src/integrations/microsoft-to
 
 const legacy = () => path.join(SYNC_DIR, 'ms-todo-tokens.json');
 const current = () => path.join(WALNUT_HOME, 'secrets', 'ms-todo-tokens.json');
-const cache = (n: number) => ({ accessToken: `opaque-${n}`, expiresAt: '2030-01-01T00:00:00.000Z', msalCache: '{}' });
+const cache = (n: number) => ({ accessToken: `opaque-${n}`, expiresAt: '2099-01-01T00:00:00.000Z', msalCache: '{}' });
 function writeAt(file: string, data: unknown, mtimeMs: number): void {
   fs.mkdirSync(path.dirname(file), { recursive: true });
   fs.writeFileSync(file, JSON.stringify(data));

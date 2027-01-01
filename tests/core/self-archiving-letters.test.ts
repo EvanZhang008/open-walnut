@@ -58,7 +58,7 @@ let expiries = 0
 
 /** One expiry, its letter sent past the expiry, then (`renew`) a renewed certificate. */
 async function expiredLetter(name: string, renew: boolean): Promise<{ id: string; statePath: string }> {
-  const expiresAt = Date.parse('2030-01-01T00:00:00Z') + (++expiries) * 86_400_000
+  const expiresAt = Date.parse('2099-01-01T00:00:00Z') + (++expiries) * 86_400_000
   const state = { expiresAt, now: expiresAt + 60_000 }
   const statePath = path.join(LOCAL, `cert-${name}.json`)
   const alert = certAlert(state, statePath)
@@ -96,7 +96,7 @@ describe('an agent turn on a letter that archived itself', () => {
   })
 
   it('leaves it archived when a fresh sign-in still works past the expiry (its episode stays, the letter goes)', async () => {
-    const expiresAt = Date.parse('2030-01-01T00:00:00Z') + (++expiries) * 86_400_000
+    const expiresAt = Date.parse('2099-01-01T00:00:00Z') + (++expiries) * 86_400_000
     // Warned ahead of the expiry, then past it a fresh sign-in works.
     const state = { expiresAt, now: expiresAt - 2 * 3_600_000, signInWorks: true }
     const statePath = path.join(LOCAL, 'cert-sign-in-works.json')

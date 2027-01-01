@@ -31,7 +31,7 @@ describe('a letter is a whole question card', () => {
   it.each([
     ['no deadline', { deadline: undefined }],
     ['a deadline in the past', { deadline: '2026-11-01' }],
-    ['a deadline too far ahead', { deadline: '2027-06-01' }],
+    ['a deadline too far ahead', { deadline: '2099-06-01' }],
     ['a date that is no date', { deadline: 'Friday' }],
     ['no reason only the person can act', { onlyPerson: ' ' }],
     ['no question', { ask: '' }],

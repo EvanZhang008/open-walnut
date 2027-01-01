@@ -40,7 +40,7 @@ function msalCacheFile(): string {
     AccessToken: { k: { credential_type: 'AccessToken', secret: fake.opaque(1400) } },
     RefreshToken: { k: { credential_type: 'RefreshToken', secret: fake.opaque(390) } },
   });
-  return JSON.stringify({ accessToken: fake.opaque(1400), expiresAt: '2030-01-01T00:00:00.000Z', msalCache: inner }, null, 2);
+  return JSON.stringify({ accessToken: fake.opaque(1400), expiresAt: '2099-01-01T00:00:00.000Z', msalCache: inner }, null, 2);
 }
 
 // ── Rules ────────────────────────────────────────────────────────────────────

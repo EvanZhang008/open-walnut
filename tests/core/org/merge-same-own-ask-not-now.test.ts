@@ -51,7 +51,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
   afterEach(() => { _resetThreadsBackendForTesting(undefined); closeThreadsDb() })
 
   it('the task\'s question snoozed: the kept card asks its own question, with its choices and id', async () => {
-    const kept = await mergedOn({ state: 'needs', snoozed: { until: '2027-01-02T09:00:00.000Z' }, actions: [{ kind: 'ask', id: ASK, summary: report.ask }] })
+    const kept = await mergedOn({ state: 'needs', snoozed: { until: '2099-01-02T09:00:00.000Z' }, actions: [{ kind: 'ask', id: ASK, summary: report.ask }] })
     expect({ state: kept.state, askId: kept.askId, options: kept.options?.map((o) => o.label) }).toEqual({ state: 'needs', askId: OWN, options: OPTIONS.map((o) => o.label) })
   })
 

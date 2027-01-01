@@ -8,13 +8,13 @@ import { LINE_STATES, type TaskLine } from '../../../src/core/task-lines.js'
 import { isLineThreadId, lineThreads } from '../../../src/core/org/line-threads.js'
 import { THREAD_STATES } from '../../../src/core/org/threads-model.js'
 
-const AT = '2030-01-01T10:40:00Z'
+const AT = '2099-01-01T10:40:00Z'
 
 describe('a task\'s lines as threads', () => {
   it('a task with an ask and a watch: the ask is a thread that needs an answer, the watch is a thread kept quiet', () => {
     const lines: TaskLine[] = [
       { id: 'item:lt-1', kind: 'ask', state: 'needs', what: 'Approve the seed list', item: 'lt-1' },
-      { id: 'watch:0', kind: 'watch', state: 'waiting', what: 'Oven timer watch', until: '2030-01-01T11:00:00Z' },
+      { id: 'watch:0', kind: 'watch', state: 'waiting', what: 'Oven timer watch', until: '2099-01-01T11:00:00Z' },
     ]
     const out = lineThreads({ state: 'needs', source: 'session', lines } as never, AT)
     expect(out.map((t) => [t.id, t.state, t.title])).toEqual([
