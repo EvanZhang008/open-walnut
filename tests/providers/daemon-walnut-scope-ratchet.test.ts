@@ -102,6 +102,7 @@ const FILES: Record<string, string> = {
   LEADER_LINKS_FILE: 'host: the Walnuts whose leaders were linked when this dir\'s daemon stopped, each by its own name (leader-restart-hold.ts)',
   LOG_FILE: 'host: this daemon\'s log',
   EXIT_BREADCRUMB_FILE: 'host: why this daemon last exited',
+  HOLD_START_FILE: 'host: tests only, a file whose presence holds every start made on this host; undefined in the real daemon dir',
   GATEWAY_SHIM_DIR: 'host: the `walnut` shim, which routes each call by its session\'s Walnut',
   GATEWAY_SHIM_PATH: 'host: the `walnut` shim',
   LAUNCH_SHIM_DIR: 'host: the launch shims (`open` and the rest), the same for every Walnut and session (session-env.ts)',

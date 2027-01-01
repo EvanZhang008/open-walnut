@@ -7,6 +7,7 @@
  * the other one has it is none.
  */
 import { createHash, randomUUID } from 'node:crypto'
+import { clause } from '../../utils/format.js'
 import type { Task } from '../types.js'
 
 /**
@@ -83,13 +84,13 @@ export async function sayOnTask(taskId: string, end: StartEnd, why: string, mess
     const own = cur.description?.trim() ?? '', note = cur.note?.trim() ?? ''
     const describes = !!words && shows && (!own || own === words)
     const inNote = !!words && !describes
-    const add = inNote && !note.includes(words) ? `A start of this task asked for earlier ${end}: ${why}. Its words:\n\n${words}` : ''
+    const add = inNote && !note.includes(words) ? `A start of this task asked for earlier ${end}: ${clause(why)}. Its words:\n\n${words}` : ''
     if (!shows && !add) return null
     const where = !words ? '' : describes ? ' Its words are the description of the task.' : ' Its words are in the note of the task.'
     return {
       ...(describes && !own ? { description: words } : {}),
       ...(add ? { note: note ? `${note}\n\n${add}` : add } : {}),
-      ...(shows ? { last_start: { id: randomUUID(), at: new Date().toISOString(), state: 'failed' as const, error: `${lead}: ${why}. ${press}${where}` } } : {}),
+      ...(shows ? { last_start: { id: randomUUID(), at: new Date().toISOString(), state: 'failed' as const, error: `${lead}: ${clause(why)}. ${press}${where}` } } : {}),
     } satisfies Partial<Task>
   }, { source: 'start-late', emitEvent: true })
   // A write that failed threw; one that changed nothing found the words there.
