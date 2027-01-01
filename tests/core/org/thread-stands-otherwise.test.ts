@@ -22,6 +22,7 @@ import { setThreadsOn } from '../../../src/core/org/keeps-threads.js'
 import { runOneShape } from '../../../src/core/org/thread-one-shape-run.js'
 import { _shapesForTesting, makeShapes } from '../../../src/core/org/thread-shapes.js'
 import { standsOtherwise } from '../../../src/core/org/thread-step-check.js'
+import { named } from '../../../src/core/org/which-message-name.js'
 
 type Raw = Record<string, any>
 const N = 'bed-a', BY = `task:${N}`, T0 = Date.now() - 6 * 3_600_000, at = (min: number) => new Date(T0 + min * 60_000).toISOString()
@@ -30,7 +31,8 @@ const reply = (n: number, more: Raw = {}): Raw => ({ name: 'A1', id: rp(n), n: 1
 const his = (n: number, replies: Raw[] = [], more: Raw = {}): Raw => ({ id: tm(n), at: at(n), text: `Is row ${n} dug?`, asks: `Row ${n}`, via: 'chat', n, req: n, round: 'A', in: tm(n), ...(replies.length ? { replies: replies.map((r) => ({ ...r, in: tm(n) })) } : {}), ...more })
 const ACK = { acted: { at: at(90), how: 'ack', by: 'human' } }
 const card = (n: number, messages: Raw[], more: Raw = {}): Raw => ({ id: th(n), tno: n, title: `Bed ${n}`, titled: true, state: 'answered', by: BY, createdAt: at(0), updatedAt: at(100), nextN: 90, messages, reqs: messages.map((m, i) => ({ id: m.id, n: i + 1, title: m.asks, said: 'done', sawTo: m.id })), ...more })
-const read = (t: Raw) => normalizeThreads({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, N).threads[0]!
+/** As the store reads it: its words naming the messages they are. */
+const read = (t: Raw) => named(normalizeThreads({ version: 1, taskId: N, threads: [structuredClone(t)] } as never, N).threads[0]!)
 const ASK = { kind: 'ask', from: 'ask', text: 'Row 3 next?', ask: 'Row 3 next?', askId: 'ask-row', options: ['Yes', 'No'] }
 const WAITS = { state: 'needs', ask: 'Row 3 next?', askId: 'ask-row', needsAt: at(22), options: [{ label: 'Yes' }, { label: 'No' }] }
 
