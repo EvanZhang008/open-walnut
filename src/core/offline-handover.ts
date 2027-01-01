@@ -46,6 +46,7 @@ import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js'
 import { companionConfigured, companionEmptyAsOf, companionReplacedSince, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
+import { journalDrained, noteWorkGiven } from './sessions/away-work.js';
 
 /** What the handover needs from a daemon connection. */
 export interface HandoverConnection {
@@ -276,12 +277,15 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
   // Starts asked while away that their writer could not run (offline-merge/asked-starts.ts): run once
   // this drain is over, never inside it; a drain that left records on the host holds its own host's.
   // Loaded with this file: a drain with no kept start does no more work, not even a module load.
-  const afterDrain = (pending: boolean, onlyCloses?: readonly string[]) => {
+  const afterDrain = (pending: boolean, onlyCloses?: readonly string[], taken = true) => {
     // Under every name of the journal (as handoverRunningFor matches): a record names whichever drained it.
-    noteDrainEnded([...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])], pending, onlyCloses);
+    const names = [...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])];
+    noteDrainEnded(names, pending, onlyCloses);
+    // A stop that waited for this journal is looked at (sessions/away-work.ts).
+    if (taken) journalDrained(names, conn.hostKey === COMPANION_HANDOVER_HOST);
     void runAskedStarts(`drain:${conn.hostKey}`);
   };
-  job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses), () => afterDrain(true));
+  job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses, r.held !== true), () => afterDrain(true, undefined, false));
   return job;
 }
 
@@ -404,29 +408,15 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   // No record waits: every error this host's retries raised has healed (drain-recovery.ts).
   else void noteDrainSettled(conn.hostKey);
   const stops = stopsToRun.get(conn.hostKey);
-  if (stops) {
+  // A record that waits for its next try may hide what came after a stop: the drain of that try runs them.
+  if (stops && batch.retryIn === null) {
     stopsToRun.delete(conn.hostKey);
     try {
       const [{ sessionStops }, { judgeOf }] = await Promise.all([import('./sessions/session-stop.js'), import('./sessions/judge-of.js')]);
-      const unanswered = new Map<string, DrainedStop>();
-      for (const [sid, stop] of stops) {
+      for (const [sid, stopId] of stops) {
         // One its host judges is that host's to settle, as the flush leaves it.
-        if (!stop.resumedAfter || judgeOf(sid) === 'host') continue;
-        // The host started it again after that stop, so the stop is done and is not sent: a host of an
-        // older build would end what runs now. The rescue below attaches to it.
-        const now = await worksThere(conn, sid);
-        stops.delete(sid);
-        if (now.alive === null) {
-          // No answer is not an end: the stop stays pending, and this looks again.
-          unanswered.set(sid, stop);
-          stopsToRun.set(conn.hostKey, unanswered);
-          if (batch.retryIn === null) scheduleRetry(conn, retryBackoffMs[0]!);
-          continue;
-        }
-        await sessionStops.settleDone(sid, stop.id, now.alive ? { ...(now.pid !== undefined ? { pid: now.pid } : {}) } : undefined);
-        log.session.info('offline handover: a stop made while away was done before the session was started again; not sent', { host: conn.hostKey, sessionId: sid, stopRequestId: stop.id, alive: now.alive });
+        if (judgeOf(sid) !== 'host') await sessionStops.settleDrained(sid, stopId, () => noteResumed(conn.hostKey, sid));
       }
-      if (stops.size > 0) await sessionStops.flush(conn.hostKey, undefined, unanswered);
     } catch (err) {
       // Each stays pending on its record; the next connect runs it again.
       log.session.warn('offline handover: the stops the companion sent did not run yet', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) });
@@ -464,16 +454,6 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     });
   }
   return result;
-}
-
-/** Whether anything of `sid` runs on the host now, asked the way its engine is; null: the host did not say. */
-async function worksThere(conn: HandoverConnection, sid: string): Promise<{ alive: boolean | null; pid?: number }> {
-  const [{ statusReplyAlive, acpWorkerReplyAlive }, { getSessionByClaudeId }, { isAcpEngine }] = await Promise.all([
-    import('../providers/daemon-status-reply.js'), import('./session-tracker.js'), import('./agents/engine-registry.js')]);
-  const row = await getSessionByClaudeId(sid);
-  if (isAcpEngine(row?.engine) && row?.acpRuntimeId) return { alive: acpWorkerReplyAlive(await conn.send('acpState', { sid: row.acpRuntimeId }).catch(() => null)) };
-  const reply = await conn.send('status', { sid }).catch(() => null);
-  return { alive: statusReplyAlive(reply), ...(typeof reply?.pid === 'number' ? { pid: reply.pid } : {}) };
 }
 
 /** The drain's rounds: take what the host hands over, ack what was taken, until it is empty. True once a read found it empty. */
@@ -1655,6 +1635,8 @@ async function applyRecord(
       return;
     }
     case 'delivery': {
+      // A start of its own is a `resume` beside it; a person's message into a session that lived is new work too.
+      if ((await import('./sessions/person-delivery.js')).personRecord(record)) await noteWorkGiven(record.toSessionId, record.at + offset, host);
       await applyDelivery(record, offset);
       // A send its host delivered by itself hands the caller's thread on now, as the send route does
       // (org/thread-handoff-run.ts HOST_HANDOFF_PATHS), after the delivery's own effects; once per message.
@@ -1809,6 +1791,7 @@ async function applyRecord(
       return;
     }
     case 'resume': {
+      await noteWorkGiven(record.sid, record.at + offset, host);
       // A person's message that started it again: filed as a delivery's is.
       if (typeof record.words === 'string') await fileHostDelivery(record.sid, record, offset);
       // And it is its task's input, as a delivery's is (a fire's or a peer's resume carries no mark).
@@ -1820,11 +1803,7 @@ async function applyRecord(
       // server claimed (the fire itself is recorded from the trigger's replay), or
       // a message or an answer (its own `delivery` record beside this one).
       // Our record still says stopped; handover() has the connection look at it.
-      const set = resumesToRescue.get(host) ?? new Set<string>();
-      set.add(record.sid);
-      resumesToRescue.set(host, set);
-      const before = stopsToRun.get(host)?.get(record.sid);
-      if (before) before.resumedAfter = true;
+      noteResumed(host, record.sid);
       result.replayed++;
       log.session.info('offline handover: the host resumed a stopped session with a fire or a message', { host, sessionId: record.sid, taskId: record.taskId, messageId: record.messageId });
       return;
@@ -1836,7 +1815,7 @@ async function applyRecord(
       // next message is fenced by the stop it saw; handover() then runs it
       // through the usual stop path, which parks the queued messages and finds
       // the process already gone. Started again since: a `resume` after it in this
-      // journal says so here, else the host does (daemon-session-stop.ts).
+      // journal says so (noteWorkGiven), else the host does (daemon-session-stop.ts).
       const { getSessionByClaudeId, updateSessionRecord } = await import('./session-tracker.js');
       const existing = await getSessionByClaudeId(record.sid);
       if (!existing) return;
@@ -1845,10 +1824,13 @@ async function applyRecord(
         result.skipped++;
         return;
       }
-      await updateSessionRecord(record.sid, { stopRequest: { id: record.stopRequestId, requestedAt: record.requestedAt, state: 'pending' } });
-      const stops = stopsToRun.get(host) ?? new Map<string, DrainedStop>();
-      stops.set(record.sid, { id: record.stopRequestId });
-      stopsToRun.set(host, stops);
+      // A press made here since stands on top of it, by its own time (sessions/stop-press.ts).
+      const again = existing.stopRequest?.state === 'pending' ? existing.stopRequest.again : undefined;
+      await updateSessionRecord(record.sid, { stopRequest: {
+        id: record.stopRequestId, requestedAt: record.requestedAt, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
+        ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
+      } });
+      stopsToRun.set(host, (stopsToRun.get(host) ?? new Map<string, string>()).set(record.sid, record.stopRequestId));
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: (record as { actor?: { kind?: string } }).actor?.kind ?? 'companion' });
       return;
@@ -1871,11 +1853,13 @@ function isRefusal(message: string): boolean {
   return ['bad_request', 'conflict', 'forbidden', 'not_found', 'unauthorized', 'validation_error', 'user_kind'].includes(code)
 }
 
-/** The stops drained from a host that its handover still runs, by session; `resumedAfter`: the host started it again later. */
-const stopsToRun = new Map<string, Map<string, DrainedStop>>();
-interface DrainedStop { id: string; resumedAfter?: true }
+/** The stops drained from a host that its handover still runs, by session: each one's id. */
+const stopsToRun = new Map<string, Map<string, string>>();
 /** Sessions a host resumed itself, by host, that this handover still looks at (handover()). */
 const resumesToRescue = new Map<string, Set<string>>();
+function noteResumed(host: string, sid: string): void {
+  resumesToRescue.set(host, (resumesToRescue.get(host) ?? new Set<string>()).add(sid));
+}
 
 /** The session (and task) a record is about, for the log line and the card's lifecycle. */
 async function recordScope(record: OfflineRecord): Promise<{ sessionId?: string; taskId?: string }> {

@@ -107,7 +107,7 @@ export function SessionSupervisionBar({ sid, snapshot, onRetryStop, archived, re
   // A stop its host never confirmed ends as failed (core/sessions/session-stop.ts): say so for a while,
   // since the session takes messages again and its CLI may still run.
   // On the minute clock: a poll answering the same state draws nothing, so the window ends by itself.
-  const stopAsked = Date.parse(value?.stopRequest?.requestedAt ?? '');
+  const stopAsked = Date.parse(value?.stopRequest?.failedAt ?? value?.stopRequest?.requestedAt ?? '');
   const failedRecently = useMinuteValue((now) => Number.isFinite(stopAsked) && now - stopAsked < FAILED_STOP_SHOWN_MS);
   const failedStop = value?.stopRequest?.state === 'failed' && failedRecently ? value.stopRequest : null;
   const forced = stopPending || stopping || !!failedStop || !!error || supervision?.state === 'blocked'

@@ -67,7 +67,8 @@ import { bus, EventNames } from '../../../src/core/event-bus.js'
 import {
   __setSelfCompleteSettleMs, _pendingSelfCompleteStopsForTest, _resetSelfCompleteStopsForTest, _selfCompleteStopsSettledForTest,
 } from '../../../src/core/sessions/self-complete-stop.js'
-import { flushTaskCompleteStops, TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS } from '../../../src/core/sessions/task-complete-stop.js'
+import { flushTaskCompleteStops } from '../../../src/core/sessions/task-complete-stop.js'
+import { _resetAwayWorkForTesting, journalDrained } from '../../../src/core/sessions/away-work.js'
 // Loaded up front: the turn-end wait imports these on its first look, and two first imports of a
 // module that reaches a mocked one at once can leave one of them pending under vitest.
 import { loadTurnRetriers } from '../../../src/core/sessions/turn-run.js'
@@ -140,6 +141,7 @@ beforeEach(async () => {
   connected.add('__local__').add(HOST)
   answer.outcome = 'stopped'
   journal.taken = undefined
+  _resetAwayWorkForTesting()
   _setCompanionForTesting(null)
   noteDrainEnded([HOST, COMPANION_HANDOVER_HOST], false)
   signals = []
@@ -315,23 +317,22 @@ describe('any completed task\'s session on a host that is not connected', () => 
     expect(ownerStops.length).toBe(2)
   })
 
-  it('a host away past the limit: the next pass records it stopped without the host, and keeps the stop for a later connect', async () => {
-    const task = await taskWithSession('worker', 'idle')
+  it('a host away for days: no pass and no restart ever says stopped for a process nobody stopped, and the stop goes once it is back', async () => {
+    await taskWithSession('worker', 'idle')
     connected.delete(HOST)
-    await completeTask(task.id)
+    await completeTask((await getSessionByClaudeId('worker'))!.taskId!)
     await vi.waitFor(async () => expect((await getSessionByClaudeId('worker'))?.taskCompleteStop?.state).toBe('undelivered'))
-    const old = new Date(Date.now() - TASK_COMPLETE_STOP_UNDELIVERED_MAX_MS - 60_000).toISOString()
-    await updateSessionRecord('worker', { taskCompleteStop: { at: old, state: 'undelivered' } })
+    await updateSessionRecord('worker', { taskCompleteStop: { at: new Date(Date.now() - 3 * 86_400_000).toISOString(), state: 'undelivered' } })
 
+    restart()
     await migrateCompletedTaskSessions()
-    await vi.waitFor(async () => expect((await getSessionByClaudeId('worker'))?.taskCompleteStop?.state).toBe('undelivered'))
-    const rec = await getSessionByClaudeId('worker')
-    expect(rec).toMatchObject({ process_status: 'stopped' })
-    expect(rec?.pid).toBeUndefined()
+    await settle()
+    expect(await getSessionByClaudeId('worker')).toMatchObject({ process_status: 'idle', pid: PID, taskCompleteStop: { state: 'undelivered' } })
 
     connected.add(HOST)
     await flushTaskCompleteStops(HOST)
     expect(ownerStops.map((s) => s.sid)).toEqual(['worker'])
+    expect(await getSessionByClaudeId('worker')).toMatchObject({ process_status: 'stopped' })
     expect((await getSessionByClaudeId('worker'))?.taskCompleteStop).toBeUndefined()
   })
 })
@@ -418,6 +419,71 @@ describe('a stop owed for a completed task, its session given new work while thi
     await settle()
     expect(ownerStops.map((s) => s.sid)).toEqual(['owed'])
     expect(await marker()).toBeUndefined()
+  })
+
+  it('goes as soon as the companion\'s journal was taken, with no connect of the host', async () => {
+    await owedStop('owed')
+    let up = false
+    _setCompanionForTesting({ configured: async () => true, read: async () => (up ? {} : null) })
+    expect(await flushTaskCompleteStops(HOST)).toBe(0)
+    up = true
+    journalDrained([COMPANION_HANDOVER_HOST], true)
+    await vi.waitFor(() => expect(ownerStops.map((s) => s.sid)).toEqual(['owed']))
+    await settle()
+    expect(await marker()).toBeUndefined()
+  })
+
+  it.each([
+    ['a server\'s start', async () => { restart(); await migrateCompletedTaskSessions() }],
+    ['a later write to the complete task', async (taskId: string) => { await updateTask(taskId, { title: 'Ship the fix, refined' }) }],
+  ])('%s sends none past the journals either, its host connected', async (_name, pass) => {
+    const task = await owedStop('owed')
+    let taken = false
+    journal.taken = async () => { if (taken) await wrote(task.id); return taken }
+    await pass(task.id)
+    await settle()
+    await vi.waitFor(async () => expect(await marker()).toMatchObject({ state: 'undelivered' }))
+    expect(ownerStops).toEqual([])
+    expect((await getSessionByClaudeId('owed'))?.process_status).toBe('idle')
+    taken = true
+    expect(await flushTaskCompleteStops(HOST)).toBe(0)
+    await settle()
+    expect(ownerStops).toEqual([])
+    expect(await marker()).toBeUndefined()
+  })
+
+  it('at a turn\'s end after a restart: the journals are read first, and a session given new work goes on', async () => {
+    const task = await taskWithSession('owed', 'running')
+    await completeTask(task.id, { actorSid: 'owed' })
+    await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual(['owed']))
+    restart()
+    let taken = false
+    journal.taken = async () => { if (taken) await wrote(task.id); return taken }
+    await migrateCompletedTaskSessions()
+    await turnEnds('owed')
+    await vi.waitFor(async () => expect(await marker()).toMatchObject({ state: 'undelivered', actor: true }), { timeout: 10_000 })
+    expect(ownerStops).toEqual([])
+    taken = true
+    journalDrained([HOST], false)
+    await vi.waitFor(async () => expect(await marker()).toBeUndefined(), { timeout: 10_000 })
+    await settle()
+    expect(ownerStops).toEqual([])
+    expect((await getSessionByClaudeId('owed'))?.process_status).toBe('idle')
+  })
+
+  it('at a turn\'s end after a restart, with nothing written meanwhile, it is stopped once that is known', async () => {
+    const task = await taskWithSession('owed', 'running')
+    await completeTask(task.id, { actorSid: 'owed' })
+    await vi.waitFor(() => expect(_pendingSelfCompleteStopsForTest()).toEqual(['owed']))
+    restart()
+    let up = false
+    _setCompanionForTesting({ configured: async () => true, read: async () => (up ? {} : null) })
+    await migrateCompletedTaskSessions()
+    await turnEnds('owed')
+    await vi.waitFor(async () => expect(await marker()).toMatchObject({ state: 'undelivered', actor: true }), { timeout: 10_000 })
+    up = true
+    journalDrained([COMPANION_HANDOVER_HOST], true)
+    await vi.waitFor(() => expect(ownerStops.map((s) => s.sid)).toEqual(['owed']), { timeout: 10_000 })
   })
 
   it('is sent with nothing written meanwhile; a record that waits for another task holds none', async () => {

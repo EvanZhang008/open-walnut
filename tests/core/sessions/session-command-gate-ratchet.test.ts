@@ -96,7 +96,6 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/leader/switch/home-session-runtime.ts': { 'cron.supervision': ['gated', 1], stop: ['gated', 1] },
   'src/core/human-inbox/item-status.ts': { acpState: ['gated', 1], getState: ['gated', 1] },
   // Whether a session its host started again after a stop still runs: rows this server judges.
-  'src/core/offline-handover.ts': { acpState: ['gated', 1], status: ['gated', 1] },
   'src/core/session-channel/host-boot.ts': { acpState: ['host-side', 1], status: ['host-side', 2] },
   'src/core/session-health-monitor.ts': { getState: ['gated', 1] },
   'src/core/session-reconcile.ts': { getState: ['gated', 1] },
@@ -106,7 +105,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/sessions/owner-stop.ts': { acpStop: ['gated', 1], stop: ['gated', 2] },
   'src/core/sessions/replaced-session.ts': { getState: ['gated', 1] },
   'src/core/sessions/session-lifecycle.ts': { getState: ['gated', 1] },
-  'src/core/sessions/session-stop.ts': { stop: ['gated', 1] },
+  'src/core/sessions/session-stop.ts': { acpState: ['gated', 1], status: ['gated', 1], stop: ['gated', 1] },
   'src/core/sessions/session-supervision.ts': { 'cron.supervision': ['gated', 2] },
   'src/providers/acp-session.ts': {
     acpCancel: ['legacy-only', 1], acpNewSession: ['legacy-only', 1], acpSend: ['legacy-only', 1], acpSetConfigOption: ['legacy-only', 4],

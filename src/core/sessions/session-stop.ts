@@ -10,6 +10,9 @@ import { cliHostOf, thisHostKey } from './session-row-owner.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { isSwitchStop, overOf } from './switch-stop.js'
 import { endCauseOf, endStamp, isPersonsEnd, outranks, type EndCause } from './end-cause.js'
+import { pressIsAbout, startOf, type Moment } from './stop-press.js'
+import type { AwayWork } from './away-work.js'
+import { acpWorkerReplyAlive, statusReplyAlive } from '../../providers/daemon-status-reply.js'
 
 type StopRequest = NonNullable<SessionRecord['stopRequest']>
 
@@ -22,7 +25,7 @@ const asked = (request: StopRequest): Pick<StopRequest, 'id' | 'requestedAt' | '
 })
 
 /** `waiting`, asked for once more by `cause` at `at`: a person's word stays the last one's over Walnut's. */
-function askedAgain(waiting: StopRequest, cause: EndCause | undefined, at = new Date().toISOString()): StopRequest {
+function askedAgain(waiting: StopRequest, cause: EndCause | undefined, at: string): StopRequest {
   const before = waiting.again
   const kept = before && (!cause || (before.by && outranks({ by: before.by, why: before.why ?? 'unknown' }, cause)))
   return { ...waiting, again: { at, ...(kept ? { by: before.by, why: before.why } : cause ? { by: cause.by, why: cause.why } : {}) } }
@@ -65,6 +68,10 @@ export interface SessionStopDeps {
   unpark?(sid: string, since: string, fence: string, rows?: { ids: readonly string[]; from: string | null }): Promise<void>
   /** The link a stop of `sid` on `host` goes over (null: none up). */
   connection(host: string, sid?: string): Promise<SessionStopConnection | null>
+  /** Whether what was done while this server was away is known here (away-work.ts), asked before a stop is sent late. Absent: it is. */
+  awayWork?(host: string, connection?: SessionStopConnection): Promise<AwayWork>
+  /** Whether a record of the time away that may be of `taskId` still waits unread. */
+  awayWorkLeft?(host: string, taskId: string): Promise<boolean>
   /**
    * Whether a host with no live connection answers a fresh connect (host-lost.ts). Absent:
    * no probe, the stop waits for the host as before.
@@ -105,6 +112,23 @@ export const STOP_RETRY_DELAYS_MS = [5_000, 15_000, 60_000, 300_000]
  */
 export const STOP_OFFLINE_MAX_MS = 24 * 60 * 60_000
 export const STOP_HOST_UNAVAILABLE = 'Host unavailable; waiting for stop confirmation'
+
+/**
+ * A stop that is over, or may be, is not sent, but its host did not say whether the session runs, so the
+ * record cannot say it either: the host is asked again, after 5 s, then twice as long each time up to 5
+ * minutes. It ends with an answer, with a press of Stop (sent at once), or after STOP_LOOKS_MAX asks (about
+ * an hour and a half) as failed with that reason. A link that goes takes the count along: the host's next connect starts it anew.
+ */
+export const STOP_HOST_SILENT = 'The host did not say whether the session still runs'
+export const STOP_LOOKS_MAX = 20
+let firstLookMs = 5_000
+const LOOK_MAX_MS = 300_000
+/** Tests only: a shorter first wait (null: the real one). */
+export function _setFirstStopLookForTesting(ms: number | null): void { firstLookMs = ms ?? 5_000 }
+
+/** Nothing was stopped: what the press was about goes on with newer work, or it cannot be told whether it does. */
+export const STOP_OVERTAKEN = 'Not stopped: the session was given new work after this stop was asked, so it works on. Stop it again to end that work.'
+export const STOP_UNCLEAR = 'Not stopped: the session was given new work at about the time this stop was asked, and which came first cannot be told. Stop it again if it should end.'
 
 export function stopFailedText(lastError: string | undefined, tries: number): string {
   return `The host did not confirm the stop after ${tries} ${tries === 1 ? 'try' : 'tries'}`
@@ -165,6 +189,7 @@ export class SessionStopCoordinator {
 
   /** `cause`: who asks and why, kept on the request, so a try made later still writes the end as theirs. */
   async request(sid: string, cause: EndCause): Promise<StopRequest> {
+    const at = new Date().toISOString()
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (!current) throw new Error('Session not found')
@@ -177,19 +202,18 @@ export class SessionStopCoordinator {
       // on. A person's Stop over a switch's is a Stop again.
       const over = cause?.why !== 'session_replaced' ? undefined : waiting?.over ?? overOf(current.stopRequest)
       const stopRequest: StopRequest = waiting
-        ? { ...askedAgain(waiting, cause), ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
-        : { ...(over !== undefined ? { over } : {}), id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
+        ? { ...askedAgain(waiting, cause, at), ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}) }
+        : { ...(over !== undefined ? { over } : {}), id: randomUUID(), requestedAt: at, state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
-      return this.settle(sid, await this.deliver(record))
+      return this.settle(sid, await this.deliver(record, undefined, 'now'))
     })
   }
 
   /**
-   * `done` waited for its host and was asked for again meanwhile, and its host says that it carried it out long
-   * ago: what works there now was started after it, so the later ask is about that. It is a stop of its own,
-   * under a new id, in the place of the one that is done. Written before it is sent, so a restart keeps it.
+   * The host carried `done` out before, and it was asked for again since for what works there now: that is a stop
+   * of its own, under a new id, in the place of the one that is done. Written before it is sent, so a restart keeps it.
    */
   private async stopWhatRunsNow(sid: string, done: StopRequest, connection?: SessionStopConnection): Promise<StopRequest> {
     const { again } = done
@@ -203,27 +227,71 @@ export class SessionStopCoordinator {
     return this.deliver(record, connection)
   }
 
-  /** A stop asked again on its own (a retry, a host that came back): one done long ago may find the session at work. */
-  private async deliverAgain(record: SessionRecord, connection?: SessionStopConnection): Promise<StopRequest> {
-    const said: { since?: WorksSince } = {}
-    const request = await this.deliver(record, connection, said)
-    if (said.since) this.deps.worksOn?.(record)
+  /**
+   * A stop sent later than it was asked (a retry, a host that came back): by what it is about (stop-press.ts). One
+   * that is over is not sent: a host that never got it, or one of an older build, would end what was given since.
+   * `looked`: the caller has the session looked at itself.
+   */
+  private async deliverLate(record: SessionRecord, connection?: SessionStopConnection, opts: { noLink?: boolean; looked?: () => void } = {}): Promise<StopRequest> {
+    const about = pressIsAbout(record.stopRequest!)
+    const says: { since?: WorksSince } = {}
+    const conn = opts.noLink ? null : connection ?? (about === 'sent' ? undefined : await this.deps.connection(cliHostOf(record), record.claudeSessionId))
+    const request = about === 'sent' || !conn?.connected
+      ? await this.deliver(record, conn, 'late', says)
+      : await this.leave(record, about, await worksThere(conn, record), says)
+    if (says.since) opts.looked ? opts.looked() : this.deps.worksOn?.(record)
     return request
   }
 
+  /** `record`'s stop is not sent, and ends with what is true of the session. `says.since`: it works on. */
+  private async leave(record: SessionRecord, about: 'over' | 'unclear', now: { alive: boolean | null; pid?: number }, says: { since?: WorksSince }): Promise<StopRequest> {
+    const sid = record.claudeSessionId
+    const request = record.stopRequest!
+    if (now.alive === null) return this.stillPending(sid, request, STOP_HOST_SILENT)
+    const since: WorksSince | undefined = now.alive ? { ...(now.pid !== undefined ? { pid: now.pid } : {}) } : undefined
+    const { log } = await import('../../logging/index.js')
+    log.session.info('session stop: not sent, the session was given new work since it was asked', { sessionId: sid, stopRequestId: request.id, about, carriedOut: request.doneAt, works: now.alive })
+    // Over on its host, or nothing runs any more: done, and what waited here from before it stays aside.
+    if (!since || (request.doneAt && about === 'over')) {
+      await this.deps.park(sid)
+      const updated = await this.confirmed(sid, request, since)
+      if (updated) says.since = since
+      return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
+    }
+    return this.notStopped(sid, request, about, since, says)
+  }
+
+  /** The press ended nothing and the session works on: failed with why, so it takes messages again, and never said to be lost or stopped. */
+  private async notStopped(sid: string, request: StopRequest, about: 'over' | 'unclear', since: WorksSince, says: { since?: WorksSince }): Promise<StopRequest> {
+    const failed: StopRequest = { ...asked(request), state: 'failed', failedAt: new Date().toISOString(), error: about === 'over' ? STOP_OVERTAKEN : STOP_UNCLEAR }
+    let updated = await this.deps.confirm(sid, failed, since)
+    if (updated?.hostLost && !updated.hostLost.endedAt) updated = await this.deps.save(sid, { hostLost: undefined }).catch(() => updated)
+    if (updated) { says.since = since; this.deps.changed(updated) }
+    return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? failed
+  }
+
   /**
-   * The host's own journal says it started the session again after it carried this stop out: the stop is
-   * done, and is never sent (a host of an older build would end what was started since). `since`: the
-   * process that works now; none: it ended meanwhile, and the record says stopped as after any stop.
+   * The session was given work at `at` without this server, as a journal of the time away says (a start its host
+   * made, a person's message): a stop that waits is judged against it. `slackMs`: how far off the time may be.
    */
-  settleDone(sid: string, id: string, since?: WorksSince): Promise<void> {
+  async noteWork(sid: string, atMs: number, slackMs: number | undefined): Promise<void> {
+    if (!Number.isFinite(atMs) || (await this.deps.get(sid))?.stopRequest?.state !== 'pending') return
+    await this.serial(sid, async () => {
+      const request = (await this.deps.get(sid))?.stopRequest
+      if (request?.state !== 'pending' || Date.parse(request.work?.at ?? '') >= atMs) return
+      await this.deps.save(sid, { stopRequest: { ...request, work: { at: new Date(atMs).toISOString(), ...(slackMs !== undefined ? { slackMs } : {}) } } })
+    })
+  }
+
+  /**
+   * The stop `id` was in the journal of its host, which carried it out while this server was away, and that
+   * journal is read: it ends now, by what the same journal says came after it. `looked`: the session works on.
+   */
+  settleDrained(sid: string, id: string, looked: () => void): Promise<void> {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== id) return
-      if (since && current.stopRequest.again) { this.settle(sid, await this.stopWhatRunsNow(sid, current.stopRequest)); return }
-      await this.deps.park(sid)
-      const updated = await this.confirmed(sid, current.stopRequest, since)
-      this.settle(sid, updated?.stopRequest ?? { ...current.stopRequest, state: 'confirmed' })
+      this.settle(sid, await this.deliverLate(current, undefined, { looked }))
     })
   }
 
@@ -261,12 +329,13 @@ export class SessionStopCoordinator {
     }
     if (held?.armed) return request
     const attempt = held?.attempt ?? 0
+    const silent = request.error === STOP_HOST_SILENT
     const schedule = this.deps.schedule ?? ((fn: () => void, ms: number) => {
       const t = setTimeout(fn, ms)
       t.unref?.()
       return () => clearTimeout(t)
     })
-    if (attempt >= STOP_RETRY_DELAYS_MS.length) {
+    if (attempt >= (silent ? STOP_LOOKS_MAX : STOP_RETRY_DELAYS_MS.length)) {
       // Tries used up on a host that answered: the stop fails now.
       if (request.error !== STOP_HOST_UNAVAILABLE) {
         this.retries.delete(sid)
@@ -283,26 +352,38 @@ export class SessionStopCoordinator {
     entry.cancel = schedule(() => {
       if (this.retries.get(sid) !== entry) return
       if (homeWritesStopped()) return
-      entry.armed = false
-      void this.serial(sid, async () => {
-        const current = await this.deps.get(sid)
-        if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== request.id) {
-          if (this.retries.get(sid) === entry) this.retries.delete(sid)
-          return
-        }
-        this.settle(sid, await this.deliverAgain(current))
-      }).catch(() => {})
-    }, STOP_RETRY_DELAYS_MS[attempt]!)
+      void this.again(sid, request.id, entry).catch(() => {})
+    }, silent ? Math.min(firstLookMs * 2 ** attempt, LOOK_MAX_MS) : STOP_RETRY_DELAYS_MS[attempt]!)
     return request
   }
 
-  private armOfflineDeadline(sid: string, request: StopRequest, attempt: number): void {
+  /** The next try of `id`. What was done while this server was away is read first, and not in the session's line: a press meanwhile is sent at once. */
+  private async again(sid: string, id: string, entry: { attempt: number; armed: boolean; cancel: () => void }): Promise<void> {
+    const before = await this.deps.get(sid)
+    const read = before ? await (this.deps.awayWork?.(cliHostOf(before)) ?? 'known') : 'known'
+    const known = before && read === 'known' && await this.workLeft(before) ? 'unread' : read
+    await this.serial(sid, async () => {
+      if (this.retries.get(sid) !== entry) return
+      const current = await this.deps.get(sid)
+      if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== id) { this.retries.delete(sid); return }
+      // Sent by the look at its host that the reading asked for (away-work.ts); only the deadline runs here.
+      if (known === 'unread') { this.armOfflineDeadline(sid, current.stopRequest, entry.attempt, Date.now()); return }
+      entry.armed = false
+      this.settle(sid, await this.deliverLate(current, undefined, { noLink: known === 'no_link' }))
+    })
+  }
+
+  /** Whether a journal of the time away still keeps a record that may be of `record`'s task. */
+  private async workLeft(record: SessionRecord): Promise<boolean> {
+    return !!record.taskId && !!await this.deps.awayWorkLeft?.(cliHostOf(record), record.taskId)
+  }
+
+  private armOfflineDeadline(sid: string, request: StopRequest, attempt: number, asked = Date.parse(request.requestedAt)): void {
     const schedule = this.deps.schedule ?? ((fn: () => void, ms: number) => {
       const t = setTimeout(fn, ms)
       t.unref?.()
       return () => clearTimeout(t)
     })
-    const asked = Date.parse(request.requestedAt)
     const max = isHostLostStopError(request.error) ? HOST_LOST_STOP_MAX_MS : STOP_OFFLINE_MAX_MS
     const left = Number.isFinite(asked) ? Math.max(0, asked + max - Date.now()) : 0
     const entry = { attempt, armed: true, cancel: () => {} }
@@ -332,20 +413,23 @@ export class SessionStopCoordinator {
     return n
   }
 
-  /** `except`: sessions whose stop is not to be sent now (offline-handover.ts still looks at them). */
-  async flush(host: string, connection?: SessionStopConnection, except?: { has(sid: string): boolean }): Promise<void> {
+  /** Every stop that waits for `host`, sent late: each once what was done while this server was away is known. */
+  async flush(host: string, connection?: SessionStopConnection): Promise<void> {
     // Kept (src/lib/kept-work.ts): nobody awaits a host's connect; only the read, as each delivery waits on the host.
-    for (const record of await keepStoreWork(this.deps.pending(host))) {
-      if (except?.has(record.claudeSessionId)) continue
-      await this.serial(record.claudeSessionId, async () => {
-        const current = await this.deps.get(record.claudeSessionId)
+    const waiting = await keepStoreWork(this.deps.pending(host))
+    if (waiting.length === 0 || await (this.deps.awayWork?.(host, connection) ?? 'known') !== 'known') return
+    for (const record of waiting) {
+      const sid = record.claudeSessionId
+      if (await this.workLeft(record)) continue
+      await this.serial(sid, async () => {
+        const current = await this.deps.get(sid)
         if (current?.stopRequest?.state !== 'pending') return
         // The host is back: its tries start over (an offline wait's deadline goes with them).
-        const held = this.retries.get(record.claudeSessionId)
+        const held = this.retries.get(sid)
         if (held && !held.armed) return
         held?.cancel()
-        this.retries.delete(record.claudeSessionId)
-        this.settle(record.claudeSessionId, await this.deliverAgain(current, connection))
+        this.retries.delete(sid)
+        this.settle(sid, await this.deliverLate(current, connection))
       })
     }
   }
@@ -454,8 +538,11 @@ export class SessionStopCoordinator {
     }).catch(() => {})
   }
 
-  /** `said.since`: the host had carried this stop out before, and what works now was started after it (daemon-session-stop.ts). */
-  private async deliver(record: SessionRecord, connection?: SessionStopConnection, said: { since?: WorksSince } = {}): Promise<StopRequest> {
+  /**
+   * `when` 'now': the asker's own try, about what works at this moment. `says.since`: the host had carried
+   * this stop out before, and what works now was started after it (daemon-session-stop.ts). `connection` null: none is up.
+   */
+  private async deliver(record: SessionRecord, connection?: SessionStopConnection | null, when: 'now' | 'late' = 'late', says: { since?: WorksSince } = {}): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const request = record.stopRequest!
     const parked = await this.deps.park(sid)
@@ -463,12 +550,13 @@ export class SessionStopCoordinator {
     let error: string | undefined
     try {
       const host = cliHostOf(record)
-      let conn = connection ?? await this.deps.connection(host, sid)
+      let conn = connection === undefined ? await this.deps.connection(host, sid) : connection
       if (!conn?.connected && !connection && this.deps.probe && this.deps.lost) {
         // No live link: a fresh connect decides. One that comes up takes the stop now; one
         // that does not makes the session lost here (host-lost.ts), the task free to go on.
         const reach = await this.deps.probe(host)
-        if (reach.reachable) conn = await this.deps.connection(host, sid)
+        // A late one is sent by the flush of that connect, once the host's journal is read.
+        if (reach.reachable) conn = when === 'now' ? await this.deps.connection(host, sid) : null
         else return await this.markLost(record, request, host, reach.error)
       }
       // A person's stop names this Walnut, so a daemon that records the session
@@ -477,13 +565,19 @@ export class SessionStopCoordinator {
       if (!conn?.connected) error = STOP_HOST_UNAVAILABLE
       else if (!provenance) return await this.refuse(record, request, STOP_NOT_SENT_NO_OWNERSHIP_CHECK)
       else {
+        const askedAt = Date.now()
         const reply = await conn.send('stop', { sid, reason: 'user', stopRequestId: request.id, ...provenance }, 10_000)
         if (reply.ok === true && reply.stopped === true) {
           const since = reply.noop === true && reply.running === true ? { ...(typeof reply.pid === 'number' ? { pid: reply.pid } : {}) } : undefined
           const latest = since ? (await this.deps.get(sid))?.stopRequest : undefined
-          if (latest?.id === request.id && latest.state === 'pending' && latest.again) return await this.stopWhatRunsNow(sid, latest, connection)
+          if (since && latest?.id === request.id && latest.state === 'pending') {
+            const process: Moment | 'untold' = startOf(reply, askedAt) ?? 'untold'
+            const about = when === 'now' ? 'sent' : pressIsAbout(latest, process)
+            if (about === 'sent') return await this.stopWhatRunsNow(sid, latest, connection ?? undefined)
+            if (about === 'unclear') return await this.notStopped(sid, latest, about, since, says)
+          }
           const updated = await this.confirmed(sid, request, since)
-          if (updated) said.since = since
+          if (updated) says.since = since
           return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? request
         }
         const refusal = stopRefusalOf(reply)
@@ -493,6 +587,10 @@ export class SessionStopCoordinator {
     } catch (cause) {
       error = cause instanceof Error ? cause.message : String(cause)
     }
+    return this.stillPending(sid, request, error)
+  }
+
+  private async stillPending(sid: string, request: StopRequest, error: string | undefined): Promise<StopRequest> {
     const current = await this.deps.get(sid)
     if (current?.stopRequest?.id !== request.id) return current?.stopRequest ?? request
     const pending = { ...request, error }
@@ -527,16 +625,17 @@ export class SessionStopCoordinator {
    * ends never opens it to messages again (fail). Returns whether the stop is owed now.
    */
   owe(sid: string, cause: EndCause, why: string): Promise<boolean> {
+    const at = new Date().toISOString()
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (!current || !this.deps.lost) return false
-      const waiting = current.stopRequest?.state === 'pending' ? askedAgain(current.stopRequest, cause) : undefined
+      const waiting = current.stopRequest?.state === 'pending' ? askedAgain(current.stopRequest, cause, at) : undefined
       if (current.hostLost && !current.hostLost.endedAt) {
         if (waiting) await this.deps.save(sid, { stopRequest: waiting })
         return true
       }
       const stopRequest: StopRequest = waiting
-        ?? { id: randomUUID(), requestedAt: new Date().toISOString(), state: 'pending', by: cause.by, why: cause.why }
+        ?? { id: randomUUID(), requestedAt: at, state: 'pending', by: cause.by, why: cause.why }
       const record = await this.deps.save(sid, { stopRequest, archived: true, archive_reason: 'its start was never confirmed' })
       const request = await this.markLost(record, stopRequest, cliHostOf(record), why)
       this.settle(sid, request)
@@ -561,6 +660,14 @@ export class SessionStopCoordinator {
     log.session.warn('host lost: the session is stopped here; its host ends it when it reconnects', { sessionId: sid, taskId: record.taskId, host, why, by })
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? pending
   }
+}
+
+/** Whether anything of the session runs on its host now, asked the way its engine is; null: the host did not say. */
+async function worksThere(conn: SessionStopConnection, record: SessionRecord): Promise<{ alive: boolean | null; pid?: number }> {
+  const { isAcpEngine } = await import('../agents/engine-registry.js')
+  if (isAcpEngine(record.engine) && record.acpRuntimeId) return { alive: acpWorkerReplyAlive(await conn.send('acpState', { sid: record.acpRuntimeId }).catch(() => null)) }
+  const reply = await conn.send('status', { sid: record.claudeSessionId }).catch(() => null)
+  return { alive: statusReplyAlive(reply), ...(typeof reply?.pid === 'number' ? { pid: reply.pid } : {}) }
 }
 
 /**
@@ -668,6 +775,8 @@ export const sessionStops = new SessionStopCoordinator({
     bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(record?.taskId ? { taskId: record.taskId } : {}) }, ['session-runner'], { source: 'stop-refused' })
   },
   connection: stopConnectionOf,
+  awayWork: async (host, connection) => (await import('./away-work.js')).readAwayWork(host, connection),
+  awayWorkLeft: async (host, taskId) => (await import('./away-work.js')).awayWorkLeft(host, taskId),
   // A first message its CLI never read is in no queue row for `park` to set aside.
   ended: async (sid) => {
     // Taken from the session here; its store is not waited for, so a disk that refuses holds no stop.

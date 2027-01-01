@@ -56,7 +56,7 @@ import {
 import { classifyStatusReasonKind, isRescuableStoppedRecord } from './session-error-kind.js';
 import { SELF_COMPLETE_STOP_MAX_MS, stopWhenTurnEnds } from './sessions/self-complete-stop.js';
 import { completionAskPending, hostCompleteStopState, stopHostRunForCompletion, type HostCompletionStop } from './sessions/host-judged-complete.js';
-import { liveAcpSessionIds, noteStopUndelivered, recheckUndeliveredHosts, undeliveredHolds, unreachableOwnerHosts } from './sessions/task-complete-stop.js';
+import { liveAcpSessionIds, noteStopUndelivered, recheckUndeliveredHosts, unreachableOwnerHosts } from './sessions/task-complete-stop.js';
 import { hostNamedOtherTask, hostTasksChanged } from './sessions/host-task-told.js';
 import { assertTaskSessionFree, otherTaskSessionId } from './sessions/one-session-per-task.js';
 import { engineCaps, isAcpEngine, resolveEngine } from './agents/engine-registry.js';
@@ -4364,6 +4364,7 @@ export async function completeTaskSessions(
     const unreachable = await unreachableOwnerHosts(db, sessionIds);
     const liveAcp = unreachable.size > 0 ? await liveAcpSessionIds(sessionIds) : new Set<string>();
     const undelivered: string[] = [];
+    const owedHosts = new Set<string>();
     const rearm: { sid: string; since: number }[] = [];
     const nowMs = Date.parse(now);
     // Sessions their host runs and judges: stopped by that host, their row untouched here (R2-M3).
@@ -4379,6 +4380,7 @@ export async function completeTaskSessions(
       updated = 0;
       stopAtTurnEnd = undefined;
       for (const list of [pidsToKill, acpToStop, toReap, stoppedRows, endedPrompts, undelivered, rearm, hostStops] as unknown[][]) list.length = 0;
+      owedHosts.clear();
       // Another connection (a CLI command, the on-stop hook) committed between the filter and this
       // transaction: the snapshot no longer says which rows are settled, so every named row is
       // read, as a pass always did. The hosts and live workers above were looked up for the
@@ -4447,18 +4449,21 @@ export async function completeTaskSessions(
         // It completed its own task and its stop could not be sent: now that the host is
         // back, it still waits for its turn's end, whoever completes the task again.
         if (!isActor && (hasCli || hasAcpWorker) && marker?.state === 'undelivered' && marker.actor
-            && !ownerUnreachable(session)) {
+            && !ownerUnreachable(session) && (!opts?.gentle || isFollower())) {
           writeMarker(session, { at: marker.at, state: 'turn_end' });
           rearm.push({ sid, since: Date.parse(marker.at) });
           continue;
         }
-        if ((hasCli || hasAcpWorker) && ownerUnreachable(session)
-            && (marker?.state !== 'undelivered' || undeliveredHolds(marker, nowMs))) {
+        // Nor is one sent now by a pass that decided nothing (gentle): the person may have given the session new
+        // work while this server was away, so the stop is owed and goes once that is known (sessions/away-work.ts).
+        // A host's server has no such time: it goes by its leader's word.
+        if ((hasCli || hasAcpWorker) && (ownerUnreachable(session) || (opts?.gentle && !isFollower()))) {
           if (marker?.state !== 'undelivered' || (isActor && !marker.actor)) {
             const actor = isActor || (marker?.state === 'undelivered' && marker.actor);
             writeMarker(session, { at: marker?.state === 'undelivered' ? marker.at : now, state: 'undelivered', ...(actor ? { actor: true } : {}) });
           }
           undelivered.push(sid);
+          owedHosts.add(cliHostOf(session));
           continue;
         }
         if (hasCli) {
@@ -4522,10 +4527,10 @@ export async function completeTaskSessions(
     }
     for (const r of rearm) stopWhenTurnEnds(r.sid, Number.isFinite(r.since) ? r.since : Date.now());
     if (undelivered.length > 0) {
-      log.session.info('completing task sessions: host not connected, record kept and stop sent when it connects', { sessionIds: undelivered.join(','), count: undelivered.length });
-      // A host that connected while this pass read: its connect's flush may have looked before
-      // these markers landed, so flush it once more after the lock is released.
-      void recheckUndeliveredHosts([...unreachable]);
+      log.session.info('completing task sessions: record kept, the stop is sent once its host is connected and what was done while this server was away is known', { sessionIds: undelivered.join(','), count: undelivered.length });
+      // Those connected now, also one that came while this pass read (its connect's flush may have looked
+      // before these markers landed), are flushed after the lock is released.
+      void recheckUndeliveredHosts([...owedHosts]);
     }
     if (updated > 0) {
       log.session.info('completing task sessions', { sessionIds: sessionIds.join(','), count: updated });

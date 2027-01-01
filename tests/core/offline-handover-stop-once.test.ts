@@ -22,8 +22,11 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
-import { sessionStops } from '../../src/core/sessions/session-stop.js'
+import { _resetOfflineHandoverForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
+import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../src/core/offline-merge/host-clock.js'
+import { personMessageDelivered } from '../../src/core/sessions/person-delivery.js'
+import { _resetAwayWorkForTesting } from '../../src/core/sessions/away-work.js'
+import { _setFirstStopLookForTesting, sessionStops, STOP_OVERTAKEN, STOP_UNCLEAR } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
@@ -41,7 +44,7 @@ const delivery = (seq: number) => rec(seq, { kind: 'delivery', fromSessionId: ''
 
 /** The session's host: the stop it holds, the process it runs, and whether it knows a stop it did before. */
 function makeHost(o: { fence?: string; pid: number | null; older?: boolean }) {
-  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[], silent: null as null | 'throws' | 'refuses', worker: null as null | string }
+  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[], startedMsAgo: 3_600_000, silent: null as null | 'throws' | 'refuses', worker: null as null | string }
   const command = async (cmd: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
     host.asked.push(cmd)
     if (host.silent === 'throws') throw new Error('timed out after 10000 ms')
@@ -51,7 +54,7 @@ function makeHost(o: { fence?: string; pid: number | null; older?: boolean }) {
     if (cmd === 'status' && host.worker) return { ok: true, exists: false }
     if (cmd === 'status') return { ok: true, exists: true, alive: host.pid !== null, pid: host.pid }
     if (cmd !== 'stop') throw new Error(`the host was asked for ${cmd}`)
-    if (!o.older && host.fence === params.stopRequestId) return { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: host.pid !== null, ...(host.pid ? { pid: host.pid } : {}) }
+    if (!o.older && host.fence === params.stopRequestId) return { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: host.pid !== null, ...(host.pid ? { pid: host.pid, startedMsAgo: host.startedMsAgo } : {}) }
     host.fence = params.stopRequestId as string
     host.pid = null
     return { ok: true, stopped: true }
@@ -82,7 +85,9 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   _resetOfflineHandoverForTesting()
-  _setHandoverBackoffForTesting(null)
+  _setFirstStopLookForTesting(null)
+  _resetAwayWorkForTesting()
+  _resetHostClocksForTesting()
   link.current = null
   resetCache()
   _resetSessionTrackerForTesting()
@@ -151,7 +156,7 @@ describe('a stop made while this server was away, taken when it is back', () => 
   })
 
   it.each(['throws', 'refuses'] as const)('no word on whether it runs (%s) is no end: the stop waits, unsent, and is settled by the next look', async (silent) => {
-    _setHandoverBackoffForTesting([10])
+    _setFirstStopLookForTesting(10)
     const other = 'dddddddd-1111-4222-8333-888888888888'
     await createSessionRecord(other, 'stop-once-task-2', 'Orchard', undefined, { host: 'devbox', cwd: '/w' })
     const host = makeHost({ fence: STOP, pid: NEW_PID, older: true })
@@ -200,6 +205,130 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(host.pid).toBeNull()
     expect((await row()).process_status).toBe('stopped')
     expect(host.looked).toEqual([])
+  })
+})
+
+describe('a stop pressed here that its host never received, the session given new work from the phone', () => {
+  const before = (minutes: number) => new Date(Date.parse(AT) - minutes * 60_000).toISOString()
+  const person = (seq: number) => rec(seq, { kind: 'delivery', fromSessionId: '', toSessionId: S, messageId: `qm-new-${seq}`, person: true })
+  /** Pressed here while the host was out of reach, so the session reads as stopped here. */
+  const pressedAt = (requestedAt: string, over: object = {}) => updateSessionRecord(S, {
+    process_status: 'stopped', pid: undefined, hostLost: { at: requestedAt, host: 'devbox', why: 'no route' },
+    stopRequest: { id: STOP, requestedAt, state: 'pending', by: 'human', why: 'asked', ...over },
+  })
+
+  it.each([
+    ['its host started it again for a message', () => resume(1)],
+    ['a person\'s message went into it while it lived', () => person(1)],
+  ])('is not sent (%s): the work goes on, and the record says that nothing was stopped', async (_name, given) => {
+    _setHostClockForTesting('devbox', 0)
+    await pressedAt(before(5))
+    const host = makeHost({ pid: NEW_PID, older: true })
+    await host.drain(given())
+    await sessionStops.flush('devbox')
+    expect(host.asked).toEqual(['status'])
+    expect(host.pid).toBe(NEW_PID)
+    const after = await row()
+    expect(after).toMatchObject({ pid: NEW_PID, stopRequest: { id: STOP, state: 'failed', error: STOP_OVERTAKEN, by: 'human' } })
+    expect(after.hostLost).toBeUndefined()
+    await vi.waitFor(() => expect(host.looked).toContain(S))
+    // The session takes messages again.
+    expect(await sessionStops.fence(S)).toBe(STOP)
+  })
+
+  it('is not sent either when only the companion says that the person wrote', async () => {
+    _setHostClockForTesting('companion', 0)
+    await pressedAt(before(5))
+    const host = makeHost({ pid: NEW_PID })
+    await personMessageDelivered({ sessionId: S, at: Date.parse(AT), via: 'companion-send-direct', messageId: 'qm-phone', reached: 'host-queue', clock: 'companion' })
+    await sessionStops.flush('devbox')
+    expect(host.pid).toBe(NEW_PID)
+    expect((await row()).stopRequest).toMatchObject({ state: 'failed', error: STOP_OVERTAKEN })
+  })
+
+  it.each([
+    ['the two came within what the clocks may be off', 0, AT],
+    ['the clock of the host was never compared', null, before(5)],
+  ])('is not sent, and says so, when which came first cannot be told: %s', async (_name, clock, at) => {
+    _setHostClockForTesting('devbox', clock)
+    await pressedAt(at)
+    const host = makeHost({ pid: NEW_PID })
+    await host.drain(resume(1))
+    await sessionStops.flush('devbox')
+    expect(host.pid).toBe(NEW_PID)
+    expect((await row()).stopRequest).toMatchObject({ state: 'failed', error: STOP_UNCLEAR })
+  })
+
+  it.each([
+    ['nothing was given', () => []],
+    ['the work was there before the press', () => [resume(1)]],
+    ['another session wrote to it', () => [delivery(700)]],
+  ])('is sent when %s', async (_name, records) => {
+    _setHostClockForTesting('devbox', 0)
+    await pressedAt(before(-5))
+    const host = makeHost({ pid: NEW_PID })
+    await host.drain(...records())
+    await sessionStops.flush('devbox')
+    expect(host.pid).toBeNull()
+    expect(await row()).toMatchObject({ process_status: 'stopped', stopRequest: { id: STOP, state: 'confirmed' } })
+  })
+
+  it.each([
+    ['before the work the phone gave it', 2, NEW_PID],
+    ['after it', -5, null],
+  ] as const)('pressed again here %s, on top of the stop the phone made', async (_name, minutes, pid) => {
+    _setHostClockForTesting('devbox', 0)
+    const again = { at: new Date(Date.parse(AT) - minutes * 60_000).toISOString(), by: 'human', why: 'asked' as const }
+    await pressedAt(before(5), { again })
+    const host = makeHost({ fence: LATER, pid: NEW_PID })
+    host.startedMsAgo = Date.now() - Date.parse(AT)
+    const made = { ...stop(1, LATER), requestedAt: before(3) } as unknown as OfflineRecord
+    await host.drain(made, resume(2))
+    expect(host.pid).toBe(pid)
+    expect((await row()).stopRequest).toMatchObject({ state: 'confirmed' })
+  })
+})
+
+describe('the next look at a session whose host did not say whether it runs', () => {
+  const other = 'dddddddd-1111-4222-8333-888888888888'
+
+  it('comes also when it falls due while the same handover still runs', async () => {
+    _setFirstStopLookForTesting(5)
+    await createSessionRecord(other, 'stop-once-task-2', 'Orchard', undefined, { host: 'devbox', cwd: '/w' })
+    const host = makeHost({ fence: STOP, pid: NEW_PID })
+    const up = link.current as { send(cmd: string, p: Record<string, unknown>): Promise<unknown> }
+    let free = () => {}
+    const held = new Promise<void>((resolve) => { free = resolve })
+    let asked = false
+    link.current = { ...up, send: async (cmd: string, p: Record<string, unknown>) => {
+      if (cmd === 'status' && !asked) { asked = true; throw new Error('timed out after 10000 ms') }
+      if (cmd === 'status') return up.send(cmd, p)
+      // The other session's stop holds the handover.
+      await held
+      return { ok: true, stopped: true }
+    } }
+    const due = vi.spyOn(sessionStops as never as { again(): Promise<void> }, 'again')
+    const drained = host.drain(stop(1), resume(2), { ...stop(3, LATER), sid: other } as OfflineRecord)
+    await vi.waitFor(() => expect(due).toHaveBeenCalled())
+    await due.mock.results[0]!.value
+    expect((await row()).stopRequest).toMatchObject({ state: 'pending' })
+    free()
+    await drained
+    await vi.waitFor(async () => expect((await row()).stopRequest?.state).toBe('confirmed'))
+    expect(host.pid).toBe(NEW_PID)
+  })
+
+  it('is kept by the record: a server started again meanwhile does not send the stop to a host of an older build', async () => {
+    const host = makeHost({ fence: STOP, pid: NEW_PID, older: true })
+    host.silent = 'refuses'
+    await host.drain(stop(1), resume(2))
+    expect((await row()).stopRequest).toMatchObject({ state: 'pending' })
+    _resetOfflineHandoverForTesting()
+    _resetSessionTrackerForTesting()
+    host.silent = null
+    await sessionStops.flush('devbox')
+    expect(host.asked).not.toContain('stop')
+    expect(await row()).toMatchObject({ pid: NEW_PID, stopRequest: { state: 'confirmed' } })
   })
 })
 

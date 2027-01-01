@@ -115,9 +115,10 @@ function landed(write: { failed?: boolean }): void {
  * Safe to run twice. Throws when a store error kept any of it from the task: the record then waits for
  * its retry like every record the leader could not apply (offline-handover.ts), never acked without it.
  */
-export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string; messageId: string | undefined; reached: PersonSendReached }): Promise<void> {
+export async function personMessageDelivered(input: { sessionId: string; taskId?: string; source?: string; at: number; via: string; messageId: string | undefined; reached: PersonSendReached; /** The machine whose clock `at` comes from (offline-merge/host-clock.ts). */ clock?: string }): Promise<void> {
   const { recordPersonSentAway } = await import('./delivery-ledger-one.js')
   await recordPersonSentAway({ id: input.messageId, sessionId: input.sessionId, ...(input.taskId ? { taskId: input.taskId } : {}), source: input.source ?? PERSON_DELIVERY_SOURCE, at: input.at, via: input.via, reached: input.reached })
+  await (await import('./away-work.js')).noteWorkGiven(input.sessionId, input.at, input.clock)
   // They spoke to a session they had stopped, by a way this server did not see (person-stop.ts).
   const { endPersonStop, personStopNow } = await import('./person-stop.js')
   const stop = await personStopNow(input.sessionId)

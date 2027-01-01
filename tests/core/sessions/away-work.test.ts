@@ -1,0 +1,85 @@
+/**
+ * The one gate of every stop sent late (src/core/sessions/away-work.ts): both journals of the time away are
+ * read first. What waits for one is looked at again when a journal was taken and every minute, and a
+ * companion that does not answer, while the host does, keeps nothing longer than its bound of awake time.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+
+const m = vi.hoisted(() => ({
+  connected: true, taken: true, companion: true as boolean | null, leftOn: new Set<string>(), slept: 0,
+  flushed: [] as string[], reads: 0,
+}))
+vi.mock('../../../src/core/sessions/owner-stop.js', () => ({ ownerConnection: async () => ({ connected: m.connected, journalTaken: async () => m.taken }) }))
+vi.mock('../../../src/core/offline-merge/companion-read.js', () => ({ companionConfigured: async () => m.companion !== null, readCompanionNow: async () => { m.reads++; return m.companion === true } }))
+vi.mock('../../../src/core/offline-merge/asked-starts.js', () => ({ journalLeft: async (host: string) => m.leftOn.has(host) }))
+vi.mock('../../../src/core/sessions/session-stop.js', () => ({ sessionStops: { flush: async (host: string) => { m.flushed.push(`stops:${host}`) } } }))
+vi.mock('../../../src/core/sessions/task-complete-stop.js', () => ({ flushTaskCompleteStops: async (host: string) => { m.flushed.push(`tasks:${host}`) } }))
+vi.mock('../../../src/lib/sleep-ledger.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/lib/sleep-ledger.js')>()), awakeBetween: (from: number, to: number) => to - from - m.slept }))
+
+import { _resetAwayWorkForTesting, awayWorkLeft, COMPANION_SILENT_MAX_MS, journalDrained, readAwayWork } from '../../../src/core/sessions/away-work.js'
+
+const both = ['stops:devbox', 'tasks:devbox']
+beforeEach(() => {
+  vi.useFakeTimers()
+  Object.assign(m, { connected: true, taken: true, companion: true, slept: 0, reads: 0 })
+  m.leftOn.clear()
+  m.flushed.length = 0
+})
+afterEach(() => { _resetAwayWorkForTesting(); vi.useRealTimers() })
+
+describe('what was done while this server was away', () => {
+  it('is known once both journals are read, by one read for all that ask at once', async () => {
+    expect(await Promise.all([readAwayWork('devbox'), readAwayWork('devbox')])).toEqual(['known', 'known'])
+    expect(m.reads).toBe(1)
+    m.companion = null
+    expect(await readAwayWork('devbox')).toBe('known')
+  })
+
+  it('a host with no link asks for no later look: its connect does', async () => {
+    m.connected = false
+    expect(await readAwayWork('devbox')).toBe('no_link')
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(m.flushed).toEqual([])
+  })
+
+  it.each([
+    ['the companion\'s, of any host', ['companion'], true, both],
+    ['the host\'s own', ['devbox'], false, both],
+    ['another host\'s', ['newdev'], false, []],
+  ])('unread, the stops that wait go when a journal was taken: %s', async (_name, names, companion, flushed) => {
+    m.companion = false
+    expect(await readAwayWork('devbox')).toBe('unread')
+    journalDrained(names, companion)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(m.flushed).toEqual(flushed)
+  })
+
+  it('unread, they are looked at again every minute, also when a drain that ran just then left nothing to hear of', async () => {
+    m.leftOn.add('devbox')
+    expect(await readAwayWork('devbox')).toBe('known')
+    expect(await awayWorkLeft('devbox', 'orchard')).toBe(true)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(m.flushed).toEqual(both)
+  })
+
+  it('a companion that does not answer holds them for its bound of awake time, then the host\'s journal alone decides', async () => {
+    m.companion = false
+    // What its failed read leaves: any record may be there still.
+    m.leftOn.add('companion')
+    expect(await readAwayWork('devbox')).toBe('unread')
+    vi.setSystemTime(Date.now() + 8 * 3_600_000)
+    m.slept = 8 * 3_600_000
+    expect(await readAwayWork('devbox')).toBe('unread')
+    vi.setSystemTime(Date.now() + COMPANION_SILENT_MAX_MS)
+    expect(await readAwayWork('devbox')).toBe('known')
+    expect(await awayWorkLeft('devbox', 'orchard')).toBe(false)
+    // The host's own journal is never passed over.
+    m.taken = false
+    expect(await readAwayWork('devbox')).toBe('unread')
+    Object.assign(m, { taken: true, companion: true })
+    m.leftOn.clear()
+    expect(await readAwayWork('devbox')).toBe('known')
+    m.companion = false
+    expect(await readAwayWork('devbox')).toBe('unread')
+  })
+})

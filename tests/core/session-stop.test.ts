@@ -3,7 +3,9 @@ import { describe, it, expect, vi, onTestFinished } from 'vitest'
 import {
   STOP_RETRY_DELAYS_MS,
   STOP_OFFLINE_MAX_MS,
+  STOP_HOST_SILENT,
   STOP_HOST_UNAVAILABLE,
+  STOP_LOOKS_MAX,
   SessionStopCoordinator,
   onlySwitchStop,
   type SessionStopConnection,
@@ -392,7 +394,8 @@ describe('SessionStopCoordinator with a stop its host carried out before', () =>
 })
 
 describe('SessionStopCoordinator with a stop asked for again while it waited', () => {
-  const doneBefore = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: 5151 }
+  /** What works there was started an hour ago: after the stop was carried out, before it was asked again. */
+  const doneBefore = { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: true, pid: 5151, startedMsAgo: 3_600_000 }
   const person = { by: 'human', why: 'asked' } as const
   const stopped = { ok: true, stopped: true }
 
@@ -413,19 +416,18 @@ describe('SessionStopCoordinator with a stop asked for again while it waited', (
   it.each([
     ['its own retry', async (h: ReturnType<typeof makeHarness>) => { h.scheduled.filter((e) => !e.cancelled).at(-1)!.fn() }],
     ['the host that comes back', async (_h: ReturnType<typeof makeHarness>, stops: SessionStopCoordinator) => { await stops.flush('devbox') }],
-    ['the host\'s journal', async (_h: ReturnType<typeof makeHarness>, stops: SessionStopCoordinator) => { await stops.settleDone('s1', 'away-stop', { pid: 5151 }) }],
-  ])('a press nobody answered stops what works now, under a new id, when %s settles the first', async (name, settles) => {
+    ['the host\'s journal', async (_h: ReturnType<typeof makeHarness>, stops: SessionStopCoordinator) => { await stops.settleDrained('s1', 'away-stop', () => {}) }],
+  ])('a press nobody answered stops what works now, under a new id, when %s settles the first', async (_name, settles) => {
     const { h, remote, stops, worksOn, ids } = await pressedUnheard((s) => s.request('s1', person))
     expect(h.read('s1').stopRequest).toMatchObject({ id: 'away-stop', state: 'pending', again: { at: expect.any(String), ...person } })
-    const byJournal = name.includes('journal')
-    if (!byJournal) remote.reply(1, doneBefore)
-    remote.reply(byJournal ? 1 : 2, stopped)
+    remote.reply(1, doneBefore)
+    remote.reply(2, stopped)
     await settles(h, stops)
     await vi.waitFor(() => expect(h.read('s1').stopRequest?.state).toBe('confirmed'))
     const settled = h.read('s1')
     expect(settled).toMatchObject({ process_status: 'stopped', stopRequest: person })
     expect(settled.stopRequest).not.toHaveProperty('again')
-    expect(ids()).toEqual(['away-stop', ...(byJournal ? [] : ['away-stop']), settled.stopRequest!.id])
+    expect(ids()).toEqual(['away-stop', 'away-stop', settled.stopRequest!.id])
     expect(settled.stopRequest!.id).not.toBe('away-stop')
     // It was never said to work on.
     expect(worksOn).not.toHaveBeenCalled()
@@ -483,13 +485,59 @@ describe('SessionStopCoordinator with a stop asked for again while it waited', (
     expect(theirs.h.read('s1').stopRequest?.again).toMatchObject(person)
   })
 
+  it('asks a silent host again, ever more slowly and not for ever, and sends it nothing', async () => {
+    const at = '2026-10-10T10:00:00.000Z'
+    const h = makeHarness([makeRecord('s1', { stopRequest: { ...newRequest('away-stop'), doneAt: at, work: { at } } })])
+    const remote = makeConnection(h.log, { auto: { ok: false, error: 'Daemon is shutting down; retry after reconnecting' } })
+    h.setConnection('devbox', remote.conn)
+    await h.build().settleDrained('s1', 'away-stop', () => {})
+    for (let n = 1; h.read('s1').stopRequest!.state === 'pending'; n++) {
+      expect(h.scheduled).toHaveLength(n)
+      h.scheduled.at(-1)!.fn()
+      await vi.waitFor(() => expect(h.scheduled.length > n || h.read('s1').stopRequest!.state !== 'pending').toBe(true))
+    }
+    expect(h.scheduled.slice(0, 8).map((e) => e.ms / 1_000)).toEqual([5, 10, 20, 40, 80, 160, 300, 300])
+    expect(h.scheduled).toHaveLength(STOP_LOOKS_MAX)
+    expect(new Set(remote.calls.map((c) => c.command))).toEqual(new Set(['status']))
+    expect(h.read('s1')).toMatchObject({ process_status: 'running', stopRequest: { state: 'failed', error: expect.stringContaining(STOP_HOST_SILENT) } })
+  })
+
+  it('leaves a late try unsent while a journal of the time away is unread, and a press meanwhile is sent at once', async () => {
+    const h = makeHarness([makeRecord('s1')])
+    const remote = makeConnection(h.log)
+    h.setConnection('devbox', remote.conn)
+    let read: (known: 'known' | 'unread') => void = () => {}
+    h.deps.awayWork = () => new Promise((resolve) => { read = resolve })
+    remote.fail(0, new Error('timed out after 10000 ms'))
+    const stops = h.build()
+    await stops.request('s1', person)
+    h.scheduled.at(-1)!.fn()
+    await vi.waitFor(() => expect(h.get.mock.calls.length).toBeGreaterThan(0))
+    remote.reply(1, stopped)
+    expect(await stops.request('s1', person)).toMatchObject({ state: 'confirmed' })
+    read('unread')
+
+    const unread = makeHarness([makeRecord('s1', { stopRequest: newRequest('stop-1') })])
+    unread.setConnection('devbox', makeConnection(unread.log, { auto: stopped }).conn)
+    unread.deps.awayWork = async () => 'unread'
+    await unread.build().flush('devbox')
+    expect(unread.log.filter((l) => l.startsWith('send'))).toEqual([])
+    expect(unread.read('s1').stopRequest?.state).toBe('pending')
+  })
+
   it('sets aside what waited here before it says that a stop is done', async () => {
-    const h = makeHarness([makeRecord('s1', { stopRequest: newRequest('away-stop') })])
-    await h.build().settleDone('s1', 'away-stop', { pid: 5151 })
-    expect(h.log.filter((l) => !l.startsWith('changed'))).toEqual(['park:s1', 'confirm:s1:confirmed'])
+    const at = '2026-10-10T10:00:00.000Z'
+    const h = makeHarness([makeRecord('s1', { stopRequest: { ...newRequest('away-stop'), doneAt: at, work: { at } } })])
+    const remote = makeConnection(h.log, { auto: { ok: true, exists: true, alive: true, pid: 5151 } })
+    h.setConnection('devbox', remote.conn)
+    const looked = vi.fn()
+    await h.build().settleDrained('s1', 'away-stop', looked)
+    expect(h.log.filter((l) => /^(park|confirm)/.test(l))).toEqual(['park:s1', 'confirm:s1:confirmed'])
+    expect(remote.calls.map((c) => c.command)).toEqual(['status'])
     // Not this stop, or no longer waiting: nothing of the session is touched.
-    await h.build().settleDone('s1', 'away-stop', { pid: 5151 })
-    await h.build().settleDone('s1', 'another-stop')
+    await h.build().settleDrained('s1', 'away-stop', looked)
+    await h.build().settleDrained('s1', 'another-stop', looked)
+    expect(looked).toHaveBeenCalledTimes(1)
     expect(h.park).toHaveBeenCalledTimes(1)
   })
 })

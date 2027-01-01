@@ -129,7 +129,7 @@ async function replayInboxReply(ctx: V2Context, record: V2Record): Promise<void>
   const since = typeof madeAt === 'number' && Number.isFinite(madeAt) && madeAt > 0 ? madeAt + ctx.offset : ctx.at;
   if (delivered?.status === 'queued' && delivered.sessionId) {
     const { personMessageDelivered } = await import('../sessions/person-delivery.js');
-    await personMessageDelivered({ sessionId: delivered.sessionId, source: 'human-inbox', at: since, via: 'companion-letter-direct', messageId: delivered.messageId, reached: 'cli' });
+    await personMessageDelivered({ sessionId: delivered.sessionId, source: 'human-inbox', at: since, via: 'companion-letter-direct', messageId: delivered.messageId, reached: 'cli', clock: ctx.hostKey });
   }
   const { humanReplyAndDeliver, answerLetterAndDeliver, deliverPendingAnswer, LetterError } = await import('../human-inbox/letter-ops.js');
   const { getLetter, repeatsRecordedTurn, boundThreadText } = await import('../human-inbox/store.js');

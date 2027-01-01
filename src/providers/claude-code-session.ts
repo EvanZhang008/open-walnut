@@ -19870,9 +19870,13 @@ export class SessionRunner {
    */
   private async redeliverPendingForHost(hostKey: string, connection?: import('../core/sessions/session-stop.js').SessionStopConnection): Promise<void> {
     const { sessionStops } = await sessionPort().recovery.loadSessionStop()
-    await sessionStops.flush(hostKey, connection)
+    // Not awaited, this one and the next: each first reads what was done while this server was away
+    // (away-work.ts), a stop can take seconds, and the queued messages below must not wait on them. A
+    // session whose stop waits takes none meanwhile (its fence).
+    void sessionStops.flush(hostKey, connection).catch((err: unknown) => {
+      log.session.warn('session stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
+    })
     // A completed task's stop this host could not receive while it was away (task-complete-stop.ts).
-    // Not awaited: each stop can take seconds, and the queued messages below must not wait on them.
     void import('../core/sessions/task-complete-stop.js').then((m) => m.flushTaskCompleteStops(hostKey)).catch((err: unknown) => {
       log.session.warn('task complete stop: the flush for a host that came back threw', { host: hostKey, error: err instanceof Error ? err.message : String(err) })
     })

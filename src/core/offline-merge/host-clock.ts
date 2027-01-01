@@ -42,6 +42,15 @@ export function hostClockOffset(hostKey: string): number | null {
   return clocks.get(hostKey)?.offsetMs ?? null;
 }
 
+/** What a measured offset may still be off by, beside half its round trip: two readings of a clock, a step of it since. */
+const CLOCK_SLACK_MS = 1_000;
+
+/** How far a shifted time of this host may be off on this server's clock; undefined when it was never measured. */
+export function hostClockSlack(hostKey: string): number | undefined {
+  const clock = clocks.get(hostKey);
+  return clock ? Math.ceil(clock.rttMs / 2) + CLOCK_SLACK_MS : undefined;
+}
+
 /** A host time on this server's clock (unshifted when the host was never measured). */
 export function shiftHostTime(hostKey: string, hostAt: number): number {
   const off = hostClockOffset(hostKey);
