@@ -31,7 +31,10 @@ const isolatedDaemonEnv = vi.hoisted(() => {
   const previous = process.env.WALNUT_DAEMON_DIR
   const daemonDir = `/tmp/acp-srv-e2e-daemon-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`
   process.env.WALNUT_DAEMON_DIR = daemonDir
-  return { daemonDir, previous }
+  // The binary this test starts holds the directory: the server must not run one of its own there.
+  const previousInProcess = process.env.WALNUT_IN_PROCESS_DAEMON
+  process.env.WALNUT_IN_PROCESS_DAEMON = '0'
+  return { daemonDir, previous, previousInProcess }
 })
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-e2e-acp-session'))
@@ -67,7 +70,6 @@ const MOCK_AGENT = path.join(REPO_ROOT, 'tests/providers/mock-acp-agent.mjs')
 const MOCK_CLI = path.join(REPO_ROOT, 'tests/providers/mock-claude.mjs')
 
 const HAVE_BIN = fs.existsSync(DAEMON_BIN) && fs.existsSync(WORKER_BUNDLE)
-  && process.platform === 'darwin' && process.arch === 'arm64'
 
 /** Injected worker+adapter vectors. Engine-neutral by design: injecting
  *  artifacts also suppresses the engine's executable resolution, which is what
@@ -253,6 +255,8 @@ afterAll(async () => {
   } else {
     process.env.WALNUT_DAEMON_DIR = isolatedDaemonEnv.previous
   }
+  if (isolatedDaemonEnv.previousInProcess === undefined) delete process.env.WALNUT_IN_PROCESS_DAEMON
+  else process.env.WALNUT_IN_PROCESS_DAEMON = isolatedDaemonEnv.previousInProcess
 })
 
 describe.runIf(HAVE_BIN)('ACP codex session through the real server', () => {

@@ -150,6 +150,8 @@ test('at phone width, Go there on a Scratchpad still saving opens it in a sheet 
     await sheet.getByRole('button', { name: 'Close Scratchpad' }).click()
     await expect(sheet).toHaveCount(0)
     await expect(page.locator('.scratchpad-parking .global-notes-section')).toHaveCount(1)
+    // "Saving" shows from the first key, a moment before the save goes out.
+    await expect.poll(() => typeof release).toBe('function')
     release!()
     await expect(page.locator('.global-notes-saving')).toHaveCount(0)
   } finally { release?.() }

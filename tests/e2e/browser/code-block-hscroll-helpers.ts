@@ -22,6 +22,7 @@
  * (history fetch → SessionPanel → markdown renderer → .markdown-body) lays the
  * message out for real; only the data is canned.
  */
+import { sameMonoWidth } from './mono-width-helpers';
 import { expect, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 
@@ -154,12 +155,10 @@ function measure(page: Page, onceWider = false): Promise<BlockGeometry> {
 
 async function openSession(page: Page, rich: boolean) {
   await mockSession(page, rich);
+  await sameMonoWidth(page);
   await page.goto(`/sessions?id=${SESSION_ID}`);
   await page.waitForLoadState('networkidle');
   await page.waitForSelector('.session-history .markdown-body pre', { timeout: 15_000 });
-  // Every machine's monospace font gets one width a letter: in a narrow one (0.5 em) the long line fits even the
-  // narrow column, and no scrollbar comes.
-  await page.addStyleTag({ content: '.session-history .markdown-body pre, .session-history .markdown-body pre code { letter-spacing: calc(0.6em - 1ch); }' });
 }
 
 /**

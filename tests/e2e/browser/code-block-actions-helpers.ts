@@ -32,6 +32,7 @@
  *    grows, Copy mid-stream takes what is there, wrap applies to it, and frames
  *    stay short (no main-thread stall)
  */
+import { sameMonoWidth } from './mono-width-helpers';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 import { installResizeLoopProbe, resizeLoopReport } from './resize-observer-culprits';
@@ -185,6 +186,7 @@ export async function openSession(page: Page, opts: { width?: number; height?: n
   if (opts.theme) {
     await page.addInitScript((t) => { try { localStorage.setItem('open-walnut-theme', t); } catch { /* */ } }, opts.theme);
   }
+  await sameMonoWidth(page);
   await page.goto(`/sessions?id=${SESSION_ID}`);
   await page.waitForLoadState('networkidle');
   await page.waitForFunction(() => {
