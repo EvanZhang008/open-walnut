@@ -21,7 +21,7 @@ import { mergeIntoEditor, showInEditor } from './editor-merge';
 import { pauseBeforeRead } from './unsaved-words';
 import { isHiddenNote } from './locked-note';
 import {
-  SHOW_SUB, bringRenamedEdit, holdSending, keepUnsavedEdit, mergeBase, mergeEdit, onLockedNotePathChange, releaseSending,
+  SHOW_SUB, editWaitsAt, holdSending, keepUnsavedEdit, mergeBase, mergeEdit, onLockedNotePathChange, releaseSending,
   sendLockedEdit, settleSending, takeUnsavedEdit, type LockedEdit,
 } from './locked-note-saves';
 import { withPasswordsUnlock } from '@/components/passwords/with-passwords-unlock';
@@ -254,10 +254,10 @@ export function useLockedNoteEditor(notePath: string) {
       const r = await withPasswordsUnlock(SHOW_SUB, () => lockedNotesApi.read(path));
       if (!r) { if (unlockSheetBusy()) setError(SHEET_BUSY_WORDS); return 'not_shown'; }
       const shows = () => epoch === epochRef.current && pathRef.current === path && !!vaultSession();
-      if (shows()) await bringRenamedEdit(path, r.content);
+      const waitsAt = shows() ? await editWaitsAt(path, r.content) : path;
       if (!shows()) return 'not_shown';
       mergesRef.current = 0;
-      const waiting = takeUnsavedEdit(path);
+      const waiting = takeUnsavedEdit(waitsAt);
       if (!waiting || waiting.text === r.content) { mount(r.content, r); return 'shown'; }
       // Its own save may still be on its way, and land under this editor.
       const sent = [...(waiting.sent ?? []), waiting.text];

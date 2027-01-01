@@ -5,7 +5,8 @@
  *    that keeps failing never holds the idle lock off. Show, and the saves of what is typed, do count;
  *  - however often it is sent, and whichever answer is lost, the note holds the words once;
  *  - one that lands under the open editor is never taken for another window's change;
- *  - a note renamed in another window, of which no page is told the new name, is found by its id.
+ *  - after a rename in another window, of which no page is told, the words wait for Show under the
+ *    new name, and are never saved unseen into a file that may be a copy.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -41,11 +42,10 @@ const server = {
   held: null as Promise<void> | null,
   /** One gate for each of the next saves: it gets to the file only once its gate opens. */
   gates: [] as Array<Promise<void>>,
-  /** The list is made from files it read before the last rename. */
-  listBehind: null as Array<{ id?: string; path: string; name: string }> | null,
-  list: () => ({ notes: server.listBehind ?? listOf(server.files), unfinished: null }),
+  /** The file the list names for the note: it has one row an id, so of a note and its copy only one. */
+  listed: '',
+  list: () => ({ notes: server.listed ? [{ id: 'n_one', path: server.listed, name: server.listed }] : [], unfinished: null }),
 }
-const listOf = (files: Map<string, string>) => [...files].map(([path, text]) => ({ path, name: path, ...(/^id: (\S+)$/m.test(text) ? { id: /^id: (\S+)$/m.exec(text)![1] } : {}) }))
 const gate = () => { let open = () => {}; server.gates.push(new Promise((r) => { open = r })); return () => open() }
 const hashOf = (s: string) => `h${s.length}:${[...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response
@@ -96,7 +96,7 @@ beforeEach(() => {
   server.calls = []
   server.held = null
   server.gates = []
-  server.listBehind = null
+  server.listed = ''
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -185,56 +185,61 @@ describe('a note renamed in another window', () => {
   const rename = (from: string, to: string) => { server.files.set(to, server.files.get(from)!); server.files.delete(from) }
   beforeEach(() => { server.files.set('n.md', NOTE) })
 
-  it('gets its kept edit under the new name, with no one coming back to it', async () => {
+  /** Show under `path`: the edit it puts back, or null. */
+  const shownAt = async (path: string) => saves.takeUnsavedEdit(await saves.editWaitsAt(path, server.files.get(path)!))
+
+  it('keeps its words for Show under the new name, and sends nothing more by itself', async () => {
     server.fails = ['away', 'ok']
     saves.keepUnsavedEdit('n.md', mine)
     await after(0)
     rename('n.md', 'dir/new.md')
-    await after(60_000)
-    expect(server.files.get('dir/new.md')).toBe(mine.text)
-    expect(server.files.has('n.md')).toBe(false)
-    expect(new Set(server.calls)).toEqual(new Set(['save quiet']))
-    expect(saves.takeUnsavedEdit('n.md') ?? saves.takeUnsavedEdit('dir/new.md')).toBeNull()
+    server.listed = 'dir/new.md'
+    await after(10 * 60_000)
+    expect(server.calls).toEqual(['save quiet', 'save quiet'])
+    expect(server.files).toEqual(new Map([['dir/new.md', NOTE]]))
+    expect(await shownAt('dir/new.md')).toEqual(mine)
   })
 
-  it('gets it when the list of notes learns of the new name a moment later', async () => {
-    server.listBehind = listOf(server.files)
-    rename('n.md', 'new.md')
-    saves.keepUnsavedEdit('n.md', mine)
-    await after(500)
-    expect(server.files.get('new.md')).toBe(NOTE)
-    server.listBehind = null
-    await after(60_000)
-    expect(server.files.get('new.md')).toBe(mine.text)
-  })
-
-  it('gets it, and the note made at the old name since gets none of it', async () => {
-    rename('n.md', 'new.md')
-    const another = `---\nid: n_two\n---\n${BASE}`
-    server.files.set('n.md', another)
-    saves.keepUnsavedEdit('n.md', mine)
-    await after(60_000)
-    expect(server.files.get('n.md')).toBe(another)
-    expect(server.files.get('new.md')).toBe(mine.text)
-  })
-
-  it('copied there too: no copy gets the edit by guess, it waits for Show', async () => {
+  it('with a copy of its file there, which the list names: the copy gets none of the words, Show under the new name does', async () => {
     server.files.set('copy.md', NOTE)
     rename('n.md', 'new.md')
+    server.listed = 'copy.md'
     saves.keepUnsavedEdit('n.md', mine)
-    await after(60_000)
-    expect([server.files.get('copy.md'), server.files.get('new.md')]).toEqual([NOTE, NOTE])
-    await saves.bringRenamedEdit('new.md', NOTE)
-    expect(saves.takeUnsavedEdit('new.md')).toEqual(mine)
+    await after(10 * 60_000)
+    expect(server.files).toEqual(new Map([['copy.md', NOTE], ['new.md', NOTE]]))
+    expect(await shownAt('new.md')).toEqual(mine)
   })
 
-  it('deleted instead: nothing is written and nothing more is sent', async () => {
-    server.files.delete('n.md')
+  it('a Show of a copy that was left before the text came leaves the words where they wait', async () => {
+    server.files = new Map([['copy.md', NOTE]])
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(0)
+    expect(await saves.editWaitsAt('copy.md', NOTE)).toBe('n.md')
+    saves.flushUnsavedEdits() // the next unlock
+    await after(60_000)
+    expect(server.files).toEqual(new Map([['copy.md', NOTE]]))
+    expect(await shownAt('copy.md')).toEqual(mine)
+  })
+
+  it('deleted with a copy of its file there, which the list names: the copy gets none of the words, and they are kept', async () => {
+    server.files = new Map([['copy.md', NOTE]])
+    server.listed = 'copy.md'
     saves.keepUnsavedEdit('n.md', mine)
     await after(10 * 60_000)
     expect(server.calls).toEqual(['save quiet'])
-    expect(server.files.size).toBe(0)
+    expect(server.files).toEqual(new Map([['copy.md', NOTE]]))
     expect(saves.takeUnsavedEdit('n.md')).toEqual(mine)
+  })
+
+  it('the note made at the old name since gets none of the words', async () => {
+    rename('n.md', 'new.md')
+    server.listed = 'new.md'
+    const another = `---\nid: n_two\n---\n${BASE}`
+    server.files.set('n.md', another)
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(10 * 60_000)
+    expect(server.files).toEqual(new Map([['new.md', NOTE], ['n.md', another]]))
+    expect(await shownAt('new.md')).toEqual(mine)
   })
 
   it('shows, under its new name, an edit that waits for the next Show; a copy of the note with the same id does not take it', async () => {
@@ -243,11 +248,9 @@ describe('a note renamed in another window', () => {
     saves.keepUnsavedEdit('n.md', clash)
     await after(0)
     server.files.set('copy.md', server.files.get('n.md')!)
-    await saves.bringRenamedEdit('copy.md', server.files.get('copy.md')!)
-    expect(saves.takeUnsavedEdit('copy.md')).toBeNull()
+    expect(await shownAt('copy.md')).toBeNull()
     rename('n.md', 'new.md')
-    await saves.bringRenamedEdit('new.md', server.files.get('new.md')!)
-    expect(saves.takeUnsavedEdit('new.md')).toMatchObject({ text: clash.text, base: NOTE })
+    expect(await shownAt('new.md')).toMatchObject({ text: clash.text, base: NOTE })
   })
 })
 

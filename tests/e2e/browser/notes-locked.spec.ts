@@ -476,7 +476,7 @@ test('a resend still on its way when the note is shown again is the person\'s ow
   expect((await sealedText(request, token)).split('First words.')).toHaveLength(2)
 })
 
-test('words not saved yet reach a note renamed in another window', async ({ page, context, request }, info) => {
+test('words not saved yet are there on Show under the name another window gave the note', async ({ page, context, request }, info) => {
   await seed(`away-${stamp(info)}`)
   const token = await vaultSession(request, API)
   await lockByApi(request, token)
@@ -490,13 +490,16 @@ test('words not saved yet reach a note renamed in another window', async ({ page
   await expect(editorOf(page)).toContainText('A plain note.')
   const renamed = `LockedTest/Moved ${tag}.md`
   expect((await request.post(`${API}/api/notes-v2/move`, { data: { from: note, to: renamed } })).ok()).toBe(true)
+  const refused = page.waitForResponse((r) => r.url().endsWith('/vault/notes/save') && r.status() === 404)
   await saves.release('fail')
+  await refused // sent again to the old name: the page knows of no other
+  expect(await sealedText(request, token, renamed)).not.toContain('Kept words.')
 
-  await expect.poll(() => sealedText(request, token, renamed), { timeout: 20_000 }).toContain('Kept words.')
   await expect(page.locator('.notes-tree-file', { hasText: nameOf(renamed) }).first()).toBeVisible({ timeout: 15_000 })
   await openNote(page, renamed)
   await page.getByTestId('locked-note-show').click()
   await expect(editorOf(page)).toContainText('Kept words.', { timeout: 15_000 })
+  await expect.poll(() => sealedText(request, token, renamed), { timeout: 20_000 }).toContain('Kept words.')
   expect((await sealedText(request, token, renamed)).split('Kept words.')).toHaveLength(2)
   expect((await request.post(`${API}/api/v1/vault/notes/read`, { data: { path: note }, headers: VAULT(token) })).status()).toBe(404)
 })

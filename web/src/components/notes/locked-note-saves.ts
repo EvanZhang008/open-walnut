@@ -13,13 +13,12 @@
  * and whenever an unlock comes back. It names the version it was made on, so however late it lands
  * it writes over no one. What the page sends by itself is no use of Passwords: it never keeps it
  * unlocked. An edit that cannot merge waits for the next Show, which shows it. A rename takes an
- * edit along, one made in another window too (the note is found by its id), a delete drops it, and a
- * reload or a restart asks first (holdUnsavedWork).
+ * edit along, a delete drops it, and a reload or a restart asks first (holdUnsavedWork). No page is
+ * told of a rename made in another window: the edit waits then, and Show under the new name takes it.
  */
 import { threeWayMerge } from '@open-walnut/three-way-merge';
 import { lockedNotesApi, type LockedNoteCall, type LockedNoteText } from '@/api/locked-notes';
 import { resendWaitMs } from '@/api/keep-saving';
-import { fetchNotesList } from '@/api/notes-v2';
 import { VaultApiError, isLockedError, onVaultSessionChange, vaultSession } from '@/api/vault';
 import '@/api/vault-live';
 import { holdUnsavedWork } from '@/utils/unsaved-work';
@@ -42,15 +41,12 @@ export type Sent =
   | { status: 'saved'; hash: string; updatedAt: string }
   | { status: 'stale'; theirs: LockedNoteText }
   | { status: 'locked' }
-  /** `again`: the server was not reached, or failed: the same save may pass later. `gone`: no note at that path. */
-  | { status: 'error'; message: string; again: boolean; gone: boolean };
+  /** `again`: the server was not reached, or failed: the same save may pass later. */
+  | { status: 'error'; message: string; again: boolean };
 
 const words = (err: unknown) => operationErrorWords(err instanceof Error ? err.message : String(err));
 
-const failed = (err: unknown): Sent => {
-  const status = err instanceof VaultApiError ? err.status : null;
-  return { status: 'error', message: words(err), again: status === null || status >= 500, gone: status === 404 };
-};
+const failed = (err: unknown): Sent => ({ status: 'error', message: words(err), again: !(err instanceof VaultApiError) || err.status >= 500 });
 
 /** Send one save, sealed. Never shows the sheet. `quiet`: sent by the page itself, not by the person typing. */
 export async function sendLockedEdit(path: string, text: string, hash: string, call: LockedNoteCall = {}): Promise<Sent> {
@@ -111,38 +107,11 @@ function put(path: string, entry: Waiting): void {
 }
 
 /** The note `edit` was typed in, by the id the server gave it, which stays with it under any name. */
-const idOf = (edit: LockedEdit): string | null => noteIdOf(edit.text) ?? noteIdOf(edit.base);
+const idOf = (edit: LockedEdit): string | null => noteIdOf(edit.base) ?? noteIdOf(edit.text);
 /** `content` is another note than the one `edit` was typed in: that one has another name now, or is gone. */
 function isAnother(edit: LockedEdit, content: string): boolean {
   const [id, there] = [idOf(edit), noteIdOf(content)];
   return id !== null && there !== null && id !== there;
-}
-
-/**
- * The note of `e` is not at its path: renamed in another window, which this page is not told, or
- * deleted. Found by its id, `e` waits at the new path from now on: 'moved'.
- */
-async function follow(e: Waiting, from: string): Promise<'moved' | 'again' | 'kept'> {
-  const known = () => pathOf(e) !== from; // the page renamed it itself, or the edit is settled
-  if (known()) return 'moved';
-  const id = idOf(e.edit);
-  if (id === null) return 'kept';
-  let to: string | undefined;
-  try {
-    const { notes, unfinished } = await fetchNotesList({ scanned: true });
-    const at = notes.filter((n) => n.id === id);
-    if (at.length > 1) return 'kept'; // copies of the file: which one is meant shows at the next Show
-    to = at[0]?.path;
-    if (to === undefined && unfinished === 'indexing') return 'again';
-  } catch { return 'again'; }
-  if (known()) return 'moved';
-  if (to === undefined) return 'kept';
-  // The list is behind the files, or another edit waits at that name: it goes first.
-  if (to === from || waiting.has(to)) return 'again';
-  waiting.delete(from);
-  waiting.set(to, e);
-  log.info('notes', 'a kept change to a locked note follows it to the name another window gave it', { from, to });
-  return 'moved';
 }
 
 /**
@@ -151,18 +120,12 @@ async function follow(e: Waiting, from: string): Promise<'moved' | 'again' | 'ke
  * it waits here no more), 'conflict'. Only the first send may count as the person's (`typed`).
  */
 async function saveDetached(e: Waiting, typed: boolean): Promise<'saved' | 'again' | 'kept' | 'conflict'> {
-  let moves = 0;
   for (let merges = 0; ; merges++) {
     const path = pathOf(e);
     if (path == null) return 'kept'; // taken by Show, replaced or deleted while it was out
     const { edit } = e;
     const r = await sendLockedEdit(path, edit.text, edit.hash, { quiet: !typed || merges > 0 });
     if (r.status === 'saved') return 'saved';
-    if (r.status === 'error' ? r.gone : r.status === 'stale' && isAnother(edit, r.theirs.content)) {
-      const where = await follow(e, path);
-      if (where === 'moved' && moves++ < 3) continue;
-      return where === 'kept' ? 'kept' : 'again';
-    }
     if (r.status !== 'stale') {
       const moved = pathOf(e) !== path; // renamed meanwhile: refused at the old path only
       return r.status === 'locked' || r.again || moved ? 'again' : 'kept';
@@ -172,6 +135,8 @@ async function saveDetached(e: Waiting, typed: boolean): Promise<'saved' | 'agai
       await pauseBeforeRead(merges);
       try { theirs = await lockedNotesApi.read(path, { quiet: true }); } catch { return 'again'; }
     }
+    // Its note is elsewhere, and where is not for sure: a copy of the file has the same id. Show finds it.
+    if (isAnother(edit, theirs.content)) return pathOf(e) !== path ? 'again' : 'kept';
     if (theirs.content === edit.text) return 'saved';
     const merged = mergeEdit(edit, theirs.content);
     if (merged == null) return 'conflict';
@@ -250,22 +215,20 @@ export function takeUnsavedEdit(path: string): LockedEdit | null {
 }
 
 /**
- * The note at `path` is open and reads `content`: an edit of it that waits under a name it had before
- * (renamed in another window) waits at `path` from now on, for Show to take.
+ * Where the edit waits that Show of the note at `path`, which reads `content`, puts back: there, or
+ * under a name the note had before (renamed in another window). It stays there until Show takes it:
+ * moved here by a Show that was left, it could be saved unseen, and this file may be a copy.
  */
-export async function bringRenamedEdit(path: string, content: string): Promise<void> {
+export async function editWaitsAt(path: string, content: string): Promise<string> {
   const id = noteIdOf(content);
-  if (id === null || waiting.has(path)) return;
+  if (id === null || waiting.has(path)) return path;
   for (const [from, e] of [...waiting]) {
     if (e.owner || idOf(e.edit) !== id) continue;
-    // A copy of the file has the same id: the edit goes along only when its own note is not there.
+    // A copy of the file has the same id: the edit is taken only when its own note is not there.
     const there = await lockedNotesApi.read(from, { quiet: true }).catch((err: unknown) => (err instanceof VaultApiError && err.status === 404 ? null : undefined));
-    if (there === undefined || (there !== null && !isAnother(e.edit, there.content))) continue;
-    if (pathOf(e) !== from || waiting.has(path)) return;
-    waiting.delete(from);
-    waiting.set(path, e);
-    return;
+    if (there !== undefined && (there === null || isAnother(e.edit, there.content))) return pathOf(e) ?? path;
   }
+  return path;
 }
 
 /** Save every waiting edit no panel holds, while this window has an unlock. Never a sheet. */
