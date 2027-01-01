@@ -22,6 +22,9 @@ const ALLOWED: Record<string, string> = {
   // Hands the row to its host's attachments line (user-row-attachments.ts): only the browser side
   // panel answers, with the page selection the person attached, never a hint's own words.
   'components/sessions/SessionMessage.tsx': 'the side panel draws the selection the person attached',
+  // Only whether a row is the message a switch of engines brought its turns on (its kind): where the
+  // stretch on the other engine stands in the chat.
+  'components/sessions/task-stages.ts': 'the kind alone, to place what another engine did',
   // A mail rule's own hints (its matcher's notes per row, whenOfRows), not a message's.
   'components/settings/sections/MailRuleEditor.tsx': 'mail rule hints, a local of whenOfRows',
   // The hints a send with passage comments ASKS for (passage-comments.ts composeForSend), handed to

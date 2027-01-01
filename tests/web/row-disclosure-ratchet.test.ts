@@ -39,7 +39,6 @@ const NOT_ROW_STATE: Record<string, string> = {
   'components/sessions/SessionChatHistory.tsx:cardOpen': 'the Ask here card over the chat',
   'components/sessions/SessionChatHistory.tsx:mapDoneOpen': 'the thread map beside the chat',
   'components/sessions/ChatEarlierBlock.tsx:expanded': 'how many earlier pages are loaded, saved rows only',
-  'components/sessions/TaskEarlierSessions.tsx:open': 'earlier sessions of the task, saved rows only',
   'components/sessions/WorkflowProgress.tsx:expandedAgent': 'the Background ledger, pinned above the chat',
   'components/sessions/WorkflowProgress.tsx:showScript': 'the Background ledger, pinned above the chat',
   'components/sessions/WorkflowProgress.tsx:collapseOverride': 'the Background ledger, pinned above the chat',

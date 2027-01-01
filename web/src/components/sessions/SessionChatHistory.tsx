@@ -32,7 +32,7 @@ import { BackgroundTasksChip, BackgroundTasksPanelHost, type KnownAgent } from '
 import { setLiveLanes, setToolSource } from '@/stores/background-panel-store';
 import { EMPTY_TOOL_SOURCE } from '@/stream/command-view';
 import { ChatEarlierBlock, useChatEarlier } from './ChatEarlierBlock';
-import { TaskEarlierSessions } from './TaskEarlierSessions';
+import { TaskEarlierSessions, usePlacedStages } from './TaskEarlierSessions';
 import { DeliveryMetaLine } from './DeliveryMetaLine';
 import { HeldSince, LeftQueueNote, QueueNote, QueuedWaitNote } from './QueuedRowNotes';
 import { latestTurnStartTop, READER_SCROLL_EVENT, readerAsked } from './phone-session-layer';
@@ -513,8 +513,10 @@ interface SessionChatHistoryProps {
   /** The session runs a chat (a lane session): what the chat said before it is
    *  shown above its first message (ChatEarlierBlock). */
   chatLane?: boolean;
-  /** The session an engine switch started: its task's earlier sessions show above it (TaskEarlierSessions). */
+  /** The session an engine switch started or took up again: its task's other sessions show where they ran (TaskEarlierSessions). */
   earlierSessionsTaskId?: string;
+  /** When its last switch was: another one reads those sessions again. */
+  earlierSessionsAt?: string;
   /** Open one of those earlier sessions in its own panel. */
   onOpenEarlierSession?: (sessionId: string) => void;
   /** The session this one was forked from, for the line that opens it (EarlierInSourceLine). Left out
@@ -863,7 +865,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -1144,14 +1146,22 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Where each gap inside the loaded rows sits: the index of the row after it.
   // A stretch left out on purpose is a break of the same kind: rows on either
   // side never merge across it.
+  // The task's stretches on other engines, each before the row it came before (task-stages.ts): a break too.
+  const stagesFromStart = (olderHidden === 0 && !olderWindowed) || !!olderUnavailable;
+  const stages = usePlacedStages({
+    taskId: earlierSessionsTaskId, sessionId, switchedAt: earlierSessionsAt, messages,
+    fromStart: stagesFromStart, ready: !loading || messages.length > 0,
+  });
   const gapAt = useMemo(() => {
-    const at = new Map<number, HistoryGap | ResolvedSkip>();
+    const at = new Map<number, HistoryGap | ResolvedSkip | 'stages'>();
+    for (const i of stages.at.keys()) at.set(i, 'stages');
     for (const gap of gaps) { const i = gapIndex(messages, gap); if (i > 0) at.set(i, gap); }
     for (const skip of resolvedSkips) at.set(skip.end, skip);
     return at;
-  }, [messages, gaps, resolvedSkips]);
+  }, [messages, gaps, resolvedSkips, stages.at]);
   const gapDivider = (index: number) => {
     const gap = gapAt.get(index);
+    if (gap === 'stages') return null; // drawn as rows of their own (stagesBefore)
     if (gap && 'skip' in gap) {
       return <RenderSkipDivider turns={gap.turns} rows={gap.end - gap.start}
         onShow={() => setRenderSkips((list) => list.filter((s) => s !== gap.skip))} />;
@@ -4853,6 +4863,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // message has not persisted yet, so its index is one past history's tail.
   const boundaryHasForkDivider = forkBoundaryIndex != null
     && forkBoundaryIndex === messages.length;
+  // So is a stretch on another engine that nothing saved follows yet: the live rows come after it.
+  const boundaryBreaks = boundaryHasForkDivider || stages.at.has(messages.length);
   // The live turn a received message started: that message (and any tool rows
   // history already holds after it) and the stream's leading run are ONE fold,
   // "Received a message, used 2 tools ›", the shape the turn has once it is
@@ -4892,7 +4904,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // under that question.
   const liveTailKey = leadingGroup?.members.length ? streamItemKey(leadingGroup.members[0]) : streamThreadKey;
   const liveTailStart = (() => {
-    if (stackMode || boundaryHasForkDivider || !leadingGroup) return -1;
+    if (stackMode || boundaryBreaks || !leadingGroup) return -1;
     // Runtime lines left in the stream once the turn is over (an endpoint wait, an
     // execution error) are no running turn: each shows as its own line.
     if (!liveHere && leadingGroup.members.every((k) => stepKinds[k] === 'notice')) return -1;
@@ -4938,7 +4950,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   })();
   const mergeBoundary = liveTailStart < 0
     && boundaryHistoryRun != null
-    && !boundaryHasForkDivider
+    && !boundaryBreaks
     && leadingStreamRunIndices.length > 0;
   const boundaryStreamIndices = liveTailStart >= 0 && leadingGroup ? new Set(leadingGroup.members)
     : mergeBoundary ? new Set(leadingStreamRunIndices) : new Set<number>();
@@ -6658,8 +6670,19 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     : wordsAre({ text: m.text ?? '', lines: m.hidden, msgId: m.msgId, calls: !!m.tools?.length }, calling));
   /** Its words alone: a run of steps beside them shares the row's index, and folds as any. */
   const holdsCard = (part: HistoryPart): boolean => part.kind === 'msg' && !part.toolsAfter && cardRows.has(part.globalIndex);
+  // The task's stretches on other engines that stand before row `g`: rows of the list with a key of their own, so one
+  // that is open stays as it is while the rows around it land. None on a question's page, nor one above the drawn rows.
+  const stagesDue = onQuestionPage ? [] : [...stages.at].filter(([at]) => at >= hiddenCount).sort(([a], [b]) => a - b);
+  const stagesBefore = (g: number) => {
+    while (stagesDue.length && stagesDue[0][0] <= g) {
+      const [, group] = stagesDue.shift()!;
+      emitQuiet();
+      pageRows.push(<TaskEarlierSessions key={group.key} group={group} sessionId={sessionId} rows={stages.rows} onOpenSession={onOpenEarlierSession} />);
+    }
+  };
   const place = (item: Item) => {
     const g = headOf(item.part).globalIndex;
+    stagesBefore(g);
     const t = turnOfIndex.get(g);
     // The one read of a row's turn, live and after a reload alike (fold-rows.ts placeRead).
     const quietRow = joinsQuiet(placeRead(t, g, {
@@ -6689,6 +6712,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (convMode) {
       for (const item of foldParts(visibleHistoryParts.slice(0, tailFrom), (part) => foldGroupOf(threadTree, partThreadKey(part)), groupFolded)) {
         if (item.kind === 'fold') {
+          stagesBefore(headOf(item.part).globalIndex);
           emitQuiet();
           const first = item.part.kind === 'msg' ? item.part.m : item.part.members[0].m;
           const rowId = first.msgId ?? first.walnutMessageId;
@@ -6706,6 +6730,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // The notes after the person's words open the live turn's row too.
     const tailCarry = tailOpen && (!convMode || carriedKey() === liveTailKey) ? takeCarried() : null;
     emitQuiet();
+    if (rowsBelow === 0) stagesBefore(messages.length);
     // The running turn's row of the last render: a new key keeps its open state (carryTurnFold).
     const prevLiveKey = liveTailKeyRef.current;
     liveTailKeyRef.current = null;
@@ -8036,8 +8061,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {!onQuestionPage && hiddenOnPage === 0 && chatEarlier.length > 0 && (
           <ChatEarlierBlock rows={chatEarlier} />
         )}
-        {!onQuestionPage && hiddenOnPage === 0 && earlierSessionsTaskId && (
-          <TaskEarlierSessions taskId={earlierSessionsTaskId} sessionId={sessionId} onOpenSession={onOpenEarlierSession} />
+        {!onQuestionPage && hiddenOnPage === 0 && stagesFromStart && stages.top && (
+          <TaskEarlierSessions group={stages.top} top sessionId={sessionId} rows={stages.rows} onOpenSession={onOpenEarlierSession} />
         )}
         {!onQuestionPage && earlierSessionsTaskId && !error && !hasContent && !loading && !phase2Pending && !loadingFrom && (
           <p className="text-muted session-switch-ready" role="status" data-testid="session-switch-ready">

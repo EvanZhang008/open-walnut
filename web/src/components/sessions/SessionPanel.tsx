@@ -4784,6 +4784,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             fullscreen={shownFullscreen}
             chatLane={!!session?.lane?.startsWith('chat:')}
             earlierSessionsTaskId={(session?.engineSwitch || session?.resumedBySwitch) && session.taskId ? session.taskId : undefined}
+            earlierSessionsAt={session?.resumedBySwitch?.at ?? session?.engineSwitch?.at}
             onOpenEarlierSession={onSessionClick}
             forkSourceId={session?.forkedFromSessionId}
             optimisticMessages={optimisticMsgs}

@@ -1,13 +1,15 @@
 /**
- * The task's earlier sessions above its current one (core/sessions/engine-switch.ts):
- * a task that switched engines keeps each earlier session as its history. Each one
- * is a collapsed, read-only block naming its engine and model; opening it reads
- * that session's transcript (the phone's row shape, GET /api/v1/sessions/:id/transcript).
- * A divider says where the engine changed and what the new session got.
+ * The parts of a task's conversation that ran in other sessions (core/sessions/engine-switch.ts), each
+ * where it happened in this session's chat (task-stages.ts): above its first message, or between its
+ * words before it was left and those after it came back. Each part is a collapsed, read-only block
+ * naming its engine and model; opening it reads that session's transcript (the phone's row shape,
+ * GET /api/v1/sessions/:id/transcript). Parts with nothing of this session between them are one line
+ * that opens. A divider says where the engine changed and what went along.
  */
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { apiGet } from '@/api/client';
+import { ApiError } from '@/api/api-error';
 import { fetchTaskSessions, type TaskSessionRow } from '@/api/engine-switch';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useHostDisplayLabels } from '@/hooks/useHostDisplayLabel';
@@ -17,18 +19,21 @@ import { log } from '@/utils/log';
 import { pointInTime } from '@/utils/time';
 import { AgentText } from '@/components/common/AgentText';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
+import { useKeepPlaceBelow } from './earlier-rows-place';
 import { markOpenedOnPurpose } from './EngineSwitch';
-import { switchHead } from './switch-head';
+import { carriedWords, switchHead, turnsText } from './switch-head';
+import { useRowDisclosure } from './row-disclosure';
+import { placeStages, taskStages, type Stage, type StageEntry, type StageGroup, type StageRowLike } from './task-stages';
 import { DisclosureButton } from '@/components/controls';
 import '@/styles/chat-earlier.css';
 import '@/styles/engine-switch.css';
 
-/** The task's sessions, fetched once per (task, current session). */
-export function useTaskSessions(taskId: string | undefined, sessionId: string, enabled: boolean): TaskSessionRow[] {
+/** The task's sessions, fetched once per (task, current session, its last switch). */
+function useTaskSessions(taskId: string | undefined, sessionId: string, switchedAt: string | undefined): TaskSessionRow[] {
   const [rows, setRows] = useState<{ key: string; rows: TaskSessionRow[] } | null>(null);
-  const key = `${taskId}|${sessionId}`;
+  const key = `${taskId}|${sessionId}|${switchedAt ?? ''}`;
   useEffect(() => {
-    if (!enabled || !taskId || rows?.key === key) return;
+    if (!taskId || rows?.key === key) return;
     let cancelled = false;
     fetchTaskSessions(taskId).then(
       (a) => { if (!cancelled) setRows({ key, rows: a.sessions }); },
@@ -38,41 +43,111 @@ export function useTaskSessions(taskId: string | undefined, sessionId: string, e
       },
     );
     return () => { cancelled = true; };
-  }, [enabled, taskId, key, rows?.key]);
-  return rows?.key === key ? rows.rows : [];
+  }, [taskId, key, rows?.key]);
+  return rows?.key === key ? rows.rows : NO_ROWS;
+}
+const NO_ROWS: TaskSessionRow[] = [];
+
+export interface PlacedStages { rows: readonly TaskSessionRow[]; top: StageGroup | null; at: ReadonlyMap<number, StageGroup> }
+const NONE: PlacedStages = { rows: NO_ROWS, top: null, at: new Map() };
+
+/**
+ * The other sessions' parts of this chat and the row each stands before (placeStages). `fromStart`: the
+ * loaded rows begin where the transcript does. None while the rows are still to come (`ready` false), so
+ * no part is drawn and then pushed away by the rows above it.
+ */
+export function usePlacedStages(at: {
+  taskId: string | undefined; sessionId: string; switchedAt: string | undefined;
+  messages: readonly StageRowLike[]; fromStart: boolean; ready: boolean;
+}): PlacedStages {
+  const { sessionId, messages, fromStart } = at;
+  const rows = useTaskSessions(at.taskId, sessionId, at.switchedAt);
+  const stages = useMemo(() => taskStages(rows), [rows]);
+  return useMemo(() => (at.ready && stages.length > 1 ? { rows, ...placeStages(stages, sessionId, messages, fromStart) } : NONE),
+    [rows, stages, sessionId, messages, fromStart, at.ready]);
 }
 
-function EarlierSessionBlock({ row, onOpen }: { row: TaskSessionRow; onOpen?: (sid: string) => void }) {
+/** One row of GET /api/v1/sessions/:id/transcript. */
+type TranscriptRow = { role: 'user' | 'assistant'; text: string; timestamp?: string; kind?: ChatEarlierMessage['kind']; msgId?: string; id?: string };
+/** Messages a page of a part reaches back for, at least. */
+const PAGE_MESSAGES = 40;
+
+interface StageRows { rows: ChatEarlierMessage[]; oldest?: string; more: 'page' | 'elsewhere' | null }
+
+/** A page of `stage`'s rows, the newest one or the one before `held`. */
+async function readStageRows(stage: Stage, held: StageRows | null): Promise<StageRows> {
+  const before = held?.oldest ?? (stage.to !== null ? new Date(stage.to).toISOString() : undefined);
+  const b = await apiGet<{ messages?: TranscriptRow[]; truncated?: boolean; pageable?: boolean }>(
+    `/api/v1/sessions/${encodeURIComponent(stage.row.session_id)}/transcript`,
+    { rich: '1', visible: String(PAGE_MESSAGES), ...(before ? { before } : {}) }, { priority: 'low' },
+  );
+  const page = Array.isArray(b.messages) ? b.messages : [];
+  const inStage = (at: string | undefined) => {
+    const t = at ? Date.parse(at) : NaN;
+    return Number.isNaN(t) || ((stage.from === null || t >= stage.from) && (stage.to === null || t < stage.to));
+  };
+  const rows = page.filter((m) => inStage(m.timestamp)).map((m, i): ChatEarlierMessage => ({
+    id: m.id ?? `${m.timestamp ?? ''}:${m.msgId ?? ''}:${i}`, role: m.role, text: m.text, ...(m.kind ? { kind: m.kind } : {}),
+  }));
+  const oldest = page[0]?.timestamp;
+  // Older rows of this part: some are left out, and the page did not begin before the part did.
+  const older = !!b.truncated && (oldest === undefined ? page.length > 0 : oldest !== before && (stage.from === null || Date.parse(oldest) >= stage.from));
+  return {
+    rows: [...rows, ...(held?.rows ?? [])], ...(oldest ? { oldest } : {}),
+    more: !older ? null : b.pageable && oldest ? 'page' : 'elsewhere',
+  };
+}
+
+function EarlierSessionBlock({ stage, onOpen }: { stage: Stage; onOpen?: (sid: string) => void }) {
   const catalog = useEngineCatalog();
-  const [open, setOpen] = useState(false);
-  const [msgs, setMsgs] = useState<ChatEarlierMessage[] | null>(null);
-  const [failed, setFailed] = useState(false);
-  useEffect(() => {
-    if (!open || msgs) return;
-    let cancelled = false;
-    apiGet<{ messages?: ChatEarlierMessage[] }>(`/api/v1/sessions/${encodeURIComponent(row.session_id)}/transcript`, undefined, { priority: 'low' })
-      .then((b) => { if (!cancelled) setMsgs(Array.isArray(b.messages) ? b.messages : []); })
-      .catch(() => { if (!cancelled) setFailed(true); });
-    return () => { cancelled = true; };
-  }, [open, msgs, row.session_id]);
-  const parts = useMemo(() => earlierParts(msgs ?? []), [msgs]);
-  const name = engineEntry(catalog, row.engine).displayName;
+  const { row } = stage;
+  const [open, setOpen] = useRowDisclosure(`stage-${stage.key}`, false);
+  const [read, setRead] = useState<StageRows | null>(null);
+  const [failed, setFailed] = useState<'unreadable' | 'nothing' | null>(null);
+  const [asked, setAsked] = useState<'first' | 'older' | null>(null);
+  const shown = useRef(true);
+  useEffect(() => { shown.current = true; return () => { shown.current = false; }; }, []);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const keepPlace = useKeepPlaceBelow(bodyRef, read);
+  const load = (held: StageRows | null) => {
+    setAsked(held ? 'older' : 'first');
+    setFailed(null);
+    readStageRows(stage, held).then(
+      (next) => { if (!shown.current) return; if (held) keepPlace(); setRead(next); setAsked(null); },
+      (err: unknown) => {
+        if (!shown.current) return;
+        // A session left before any message has no transcript to read: that is no fault.
+        setFailed(err instanceof ApiError && err.status === 404 && row.no_turns ? 'nothing' : 'unreadable');
+        setAsked(null);
+      },
+    );
+  };
+  useEffect(() => { if (open && !read && !failed && !asked) load(null); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps -- one read per opening
+  const parts = useMemo(() => earlierParts(read?.rows ?? []), [read]);
   return (
     <section className="task-earlier-session" data-testid="task-earlier-session" data-session-id={row.session_id}>
       <div className="task-earlier-head">
         <DisclosureButton className="task-earlier-toggle" expanded={open} onClick={() => setOpen((o) => !o)}>
-          {name} session{row.model ? ` · ${formatModelName(row.model)}` : ''}
-          {row.message_count ? ` · ${row.message_count} messages` : ''}
-          {row.started_at ? ` · ${pointInTime(row.started_at)}` : ''}
+          {engineEntry(catalog, row.engine).displayName} session{row.model ? ` · ${formatModelName(row.model)}` : ''}
+          {stage.turns !== null ? ` · ${turnsText(stage.turns)}` : ''}
+          {/* The divider above it says when, where there is one. */}
+          {stage.entry.from ? '' : ` · ${pointInTime(stage.entry.at)}`}
         </DisclosureButton>
         {onOpen && (
           <button type="button" className="btn btn-sm" onClick={() => { markOpenedOnPurpose(row.session_id); onOpen(row.session_id); }}>Open</button>
         )}
       </div>
       {open && (
-        <div className="task-earlier-body chat-earlier">
-          {!msgs && !failed && <LoadingState size="row" title="Loading this session…" />}
-          {failed && <UnavailableState size="row" title="This session could not be read" />}
+        <div ref={bodyRef} className="task-earlier-body chat-earlier">
+          {!read && !failed && <LoadingState size="row" title="Loading this session…" />}
+          {failed === 'unreadable' && <UnavailableState size="row" title={read ? 'The earlier turns could not be read' : 'This session could not be read'} onRetry={() => load(read)} />}
+          {(failed === 'nothing' || (read && parts.length === 0 && !read.more)) && <p className="chat-earlier-steps" data-testid="task-earlier-nothing">Nothing was said here.</p>}
+          {read?.more === 'page' && failed === null && (
+            <button type="button" className="session-show-earlier-btn" disabled={asked === 'older'} onClick={() => load(read)}>
+              {asked === 'older' ? 'Loading earlier turns…' : 'Load earlier turns'}{/* empty-state-ok: button label */}
+            </button>
+          )}
+          {read?.more === 'elsewhere' && <p className="chat-earlier-steps">Its earlier turns are in the session itself.</p>}
           {parts.map((part) => part.kind === 'steps' ? (
             <div key={`steps-${part.key}`} className="chat-earlier-steps">
               {part.count === 1 ? '1 step' : `${part.count} steps`}
@@ -96,66 +171,77 @@ function EarlierSessionBlock({ row, onOpen }: { row: TaskSessionRow; onOpen?: (s
   );
 }
 
-/** The head of `row`'s divider: `earlier` is the session it took over from (its engine, and its row when the list holds it). */
-function useSwitchHead(row: TaskSessionRow, earlier: { session_id: string; engine: string }, rows: readonly TaskSessionRow[]): { head: string; to: string } {
+/** "Switched Claude Code → Codex · 14:03 · the whole conversation went along" (switch-head.ts). */
+function StageDivider({ entry, from, to, rows }: {
+  entry: StageEntry;
+  /** The session the reader sees before it, when the one it took over from held nothing to show. */
+  from?: TaskSessionRow;
+  to: TaskSessionRow;
+  rows: readonly TaskSessionRow[];
+}) {
   const catalog = useEngineCatalog();
   const hostName = useHostDisplayLabels();
-  const fromRow = rows.find((r) => r.session_id === earlier.session_id);
-  const to = engineEntry(catalog, row.engine).displayName;
-  return {
-    head: switchHead(
-      { engine: engineEntry(catalog, earlier.engine).displayName, ...(fromRow ? { host: hostName(fromRow.host) } : {}) },
-      { engine: to, host: hostName(row.host) },
-    ),
-    to,
-  };
-}
-
-/** "Switched Codex → Claude Code · 14:20 · resumed this session with the 3 turns it missed" */
-function ResumeDivider({ row, rows }: { row: TaskSessionRow; rows: readonly TaskSessionRow[] }) {
-  const r = row.resumed;
-  const { head } = useSwitchHead(row, r ?? { session_id: '', engine: row.engine }, rows);
-  if (!r) return null;
+  if (!entry.from) return null;
+  const fromRow = from ?? rows.find((r) => r.session_id === entry.from!.session_id);
+  const name = (engine: string) => engineEntry(catalog, engine).displayName;
+  const head = switchHead(
+    { engine: name(fromRow?.engine ?? entry.from.engine), ...(fromRow ? { host: hostName(fromRow.host) } : {}) },
+    { engine: name(to.engine), host: hostName(to.host) },
+  );
+  const carried = carriedWords(entry);
   return (
-    <div className="chat-earlier-divider task-earlier-divider" role="separator" data-testid="engine-switch-divider" data-kind="resumed">
-      <span>{head} · {pointInTime(r.at)} · resumed this session with the {r.carried_turns} turn{r.carried_turns === 1 ? '' : 's'} it missed</span>
+    <div className="chat-earlier-divider task-earlier-divider" role="separator" data-testid="engine-switch-divider" data-kind={entry.kind}>
+      <span>{head} · {pointInTime(entry.at)}{carried ? ` · ${carried}` : ''}</span>
     </div>
   );
 }
 
-/** "Switched Claude Code → Codex · 14:03 · carried 12 turns", or "Moved This Mac → Dev box · 14:03 · carried 12 turns" */
-function SwitchDivider({ row, rows }: { row: TaskSessionRow; rows: readonly TaskSessionRow[] }) {
-  const s = row.switched_from;
-  const { head, to } = useSwitchHead(row, s ?? { session_id: '', engine: row.engine }, rows);
-  if (!s) return null;
-  const carried = `carried ${s.compacted ? 'the summary and ' : ''}${s.carried_turns} turn${s.carried_turns === 1 ? '' : 's'}`;
-  const trimmed = s.trimmed_turns > 0 ? ` (${s.trimmed_turns} older left out to fit ${to}'s window)` : '';
-  return (
-    <div className="chat-earlier-divider task-earlier-divider" role="separator" data-testid="engine-switch-divider">
-      <span>{head} · {pointInTime(s.at)} · {carried}{trimmed}</span>
+/** The parts of `group` with the divider before each, and, when there are several, one line that opens them. */
+function StageParts({ group, before, rows, onOpen }: {
+  group: StageGroup;
+  /** The session the reader sees above the group: this chat's own, unless the group stands over all of it. */
+  before?: TaskSessionRow;
+  rows: readonly TaskSessionRow[];
+  onOpen?: (sid: string) => void;
+}) {
+  const catalog = useEngineCatalog();
+  const [open, setOpen] = useRowDisclosure(group.stages.length > 1 ? group.key : undefined, false);
+  const parts = group.stages.map((stage, i) => (
+    <div key={stage.key}>
+      <StageDivider entry={stage.entry} from={i > 0 ? group.stages[i - 1].row : before} to={stage.row} rows={rows} />
+      <EarlierSessionBlock stage={stage} onOpen={onOpen} />
     </div>
+  ));
+  if (parts.length < 2) return <>{parts}</>;
+  const engines = [...new Set(group.stages.map((s) => engineEntry(catalog, s.row.engine).displayName))].join(', ');
+  const turns = group.stages.every((s) => s.turns !== null) ? group.stages.reduce((n, s) => n + s.turns!, 0) : null;
+  return (
+    <section className="task-earlier-group" data-testid="task-earlier-group">
+      <div className="task-earlier-head">
+        <DisclosureButton className="task-earlier-toggle" expanded={open} onClick={() => setOpen((o) => !o)}>
+          {parts.length} {group.back ? 'earlier' : 'later'} parts · {engines}{turns !== null ? ` · ${turnsText(turns)}` : ''} · {pointInTime(group.stages[0].entry.at)}
+        </DisclosureButton>
+      </div>
+      {open && <div className="task-earlier-group-body">{parts}</div>}
+    </section>
   );
 }
 
-export function TaskEarlierSessions({ taskId, sessionId, onOpenSession }: {
-  taskId: string;
+/** The parts of the task's conversation that stand at one place of this session's chat, and how the chat went on after them. */
+export function TaskEarlierSessions({ group, top, sessionId, rows, onOpenSession }: {
+  group: StageGroup;
+  /** It stands above everything of this session's own. */
+  top?: boolean;
   sessionId: string;
+  rows: readonly TaskSessionRow[];
   onOpenSession?: (sid: string) => void;
 }) {
-  const rows = useTaskSessions(taskId, sessionId, true);
   const current = rows.find((r) => r.session_id === sessionId);
-  // Every other session of the task, oldest first: a resumed session has later ones too.
-  const others = rows.filter((r) => r.session_id !== sessionId);
-  if (!current || others.length === 0) return null;
+  const last = group.stages[group.stages.length - 1];
   return (
-    <div className="task-earlier-sessions" data-testid="task-earlier-sessions">
-      {others.map((row, i) => (
-        <div key={row.session_id}>
-          {i > 0 && <SwitchDivider row={row} rows={rows} />}
-          <EarlierSessionBlock row={row} onOpen={onOpenSession} />
-        </div>
-      ))}
-      {current.resumed ? <ResumeDivider row={current} rows={rows} /> : <SwitchDivider row={current} rows={rows} />}
+    <div className="task-earlier-sessions" data-testid="task-earlier-sessions" data-find-skip="">
+      <StageParts group={group} before={top ? undefined : current} rows={rows} onOpen={onOpenSession} />
+      {current && group.back && <StageDivider entry={group.back} from={last?.row} to={current} rows={rows} />}
     </div>
   );
 }

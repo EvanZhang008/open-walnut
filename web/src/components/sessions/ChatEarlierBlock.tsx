@@ -10,12 +10,13 @@
  * none of a session row's actions (rewind, pin, fork) can apply to them.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet } from '@/api/client';
 import { log } from '@/utils/log';
 import { AgentText } from '@/components/common/AgentText';
 import '@/styles/chat-earlier.css';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
+import { useKeepPlaceBelow } from './earlier-rows-place';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS } from '@open-walnut/history-turn-window';
 
 export type { ChatEarlierMessage } from './chat-earlier-parts';
@@ -76,21 +77,11 @@ export function ChatEarlierBlock({ rows }: { rows: readonly ChatEarlierMessage[]
   const [expanded, setExpanded] = useState(0);
   const shown = Math.max(expanded, historyTurnWindowLimit(windowRows, INITIAL_HISTORY_TURNS));
   const sectionRef = useRef<HTMLElement>(null);
-  // The reader's distance from the timeline's bottom when they asked for more:
-  // the rows open ABOVE them, and WebKit has no scroll anchoring to hold their
-  // place (the timeline's own "Show earlier" restores the same way).
-  const pendingBottom = useRef<number | null>(null);
-  useLayoutEffect(() => {
-    const dist = pendingBottom.current;
-    pendingBottom.current = null;
-    const scroller = sectionRef.current?.closest<HTMLElement>('.session-history');
-    if (dist !== null && scroller) scroller.scrollTop = scroller.scrollHeight - dist;
-  }, [shown]);
+  const keepPlace = useKeepPlaceBelow(sectionRef, shown);
   if (parts.length === 0) return null;
   const hidden = Math.max(0, parts.length - shown);
   const showMore = () => {
-    const scroller = sectionRef.current?.closest<HTMLElement>('.session-history');
-    if (scroller) pendingBottom.current = scroller.scrollHeight - scroller.scrollTop;
+    keepPlace();
     setExpanded(parts.length - hidden + historyTurnWindowLimit(windowRows, EARLIER_HISTORY_TURNS, undefined, hidden));
   };
   return (
