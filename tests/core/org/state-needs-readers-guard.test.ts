@@ -46,7 +46,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/ask-named-again.ts': [3, 'own'],
   'src/core/human-inbox/letter-to-thread.ts': [1, 'own'],
   'src/core/human-inbox/sign-in-card.ts': [3, 'own'],
-  'src/core/org/ask-alike.ts': [2, 'own'],
+  'src/core/org/ask-alike.ts': [3, 'own'],
   'src/core/org/ask-beside-reply.ts': [1, 'own'],
   // When the question it asks now was put: a press kept through an outage is judged against it.
   'src/core/org/held-press.ts': [1, 'own'],

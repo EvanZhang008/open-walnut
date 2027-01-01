@@ -136,7 +136,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('the status answer that asks it is stored asking nothing, and the status question lists it with its id', async () => {
     await seed(); await ask(); await plain()
     const task = await getTask(N) as never, id = await keptId()
-    expect(askedOnThreads(task, (await threads()) as never)).toEqual([{ ask: Q, thread: ID, id }])
+    expect(askedOnThreads(task, (await threads()) as never)).toEqual([{ ask: Q, thread: ID, id, since: expect.any(String) }])
     expect(asksOwn(await askOnNeedsThread(N, report(Q, id) as never))).toBe(false)
     expect(asksOwn(await askOnNeedsThread(N, report(Q, 'ask-other4') as never))).toBe(false)
     expect(asksOwn(await askOnNeedsThread(N, report(ELSE, 'ask-other5', ['Pine', 'Cedar']) as never))).toBe(true)

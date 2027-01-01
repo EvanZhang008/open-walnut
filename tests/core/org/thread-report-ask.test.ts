@@ -483,11 +483,17 @@ describe('a decision a thread already carries in needs is that thread\'s (thread
     expect(askedOnThreads({ threads_on: true }, [needs, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01' }])
     expect(askedOnThreads({ threads_on: true }, [{ ...needs, askId: 'ask-aaaa01' }, other])).toEqual([{ ask: ASK, thread: 'th-aaaaaa01', id: 'ask-aaaa01' }])
     expect(askedOnThreads({ threads_on: true, org_role: 'lead' }, [needs, other])).toEqual([])
+    // Its own question stored as left open too is that one question, named once.
+    const at = '2026-12-24T09:00:00.000Z', own = { name: 'A1', at, filedAt: at, kind: 'ask', from: 'ask', text: ASK, ask: ASK, askId: 'ask-aaaa01', undecided: true, keptOpen: at }
+    const kept = { ...needs, askId: 'ask-aaaa01', messages: [{ id: 'tm-aaaaaa01', at, text: 'The hedge, please.', via: 'chat', replies: [own] }] } as never
+    expect(askedOnThreads({ threads_on: true }, [kept]).map((d) => d.ask)).toEqual([ASK])
     const TAIL = ' None of these is said again in FOR_USER_ASK, however worded (your earlier ask too, once a card asks it): he would see it twice and answer one. FOR_USER_ASK is for another decision only; for one of these, FOR_USER_ASK_SAME is its card\'s id (th-...). FOR_USER_STATE is needs-you while one waits on him.'
     const up = (ask: string) => ({ ask, thread: 'th-aaaaaa01' })
     expect(decisionsUpPart([])).toBe('')
     // By its card, which the answer names when it asks that decision again in other words.
     expect(decisionsUpPart([up(ASK)])).toBe(`\nYour threads' cards already ask him: th-aaaaaa01 "${ASK}".${TAIL}`)
+    // The newest first: the one just put up is the one its session says again.
+    expect(decisionsUpPart(['One?', 'Two?', 'Three?', 'Four?'].map((q, i) => ({ ...up(q), since: `2026-12-24T09:0${i}:00.000Z` })))).toContain('th-aaaaaa01 "Four?"; th-aaaaaa01 "Three?"; th-aaaaaa01 "Two?".')
     const many = decisionsUpPart(['One?', 'Two?', 'Three?', 'Four?', 'x'.repeat(400)].map(up))
     expect(many).toContain('"One?"; th-aaaaaa01 "Two?"; th-aaaaaa01 "Three?".')
     expect(many).not.toContain('Four?')

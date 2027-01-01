@@ -56,7 +56,7 @@ export function markAsks<T extends { id: string }>(listed: readonly T[], dropped
   });
 }
 
-/** How many decisions already up the question quotes, and how much of each. */
+/** How many decisions already up the question quotes (the newest: the one its session just put up is the one it says again), and how much of each. */
 const UP_MAX = 3;
 const UP_ASK_MAX = 160;
 
@@ -69,8 +69,9 @@ const UP_ASK_MAX = 160;
  * of their own, and a session said "different" of the other tasks' asks while it asked its card's
  * decision again. The session's word decides: a report that asks beside one all the same is kept, and both show. Pure.
  */
-export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; thread: string }>): string {
-  const quoted = asks.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `${a.thread} "${w.slice(0, cutEnd(w, UP_ASK_MAX))}"`; });
+export function decisionsUpPart(asks: ReadonlyArray<{ ask: string; thread: string; since?: string }>): string {
+  const newest = [...asks].sort((a, b) => (b.since ?? '').localeCompare(a.since ?? ''));
+  const quoted = newest.slice(0, UP_MAX).map((a) => { const w = a.ask.replace(/\s+/g, ' ').trim(); return `${a.thread} "${w.slice(0, cutEnd(w, UP_ASK_MAX))}"`; });
   if (!quoted.length) return '';
   return `\nYour threads' cards already ask him: ${quoted.join('; ')}. None of these is said again in FOR_USER_ASK, however worded (your earlier ask too, once a card asks it): he would see it twice and answer one. FOR_USER_ASK is for another decision only; for one of these, FOR_USER_ASK_SAME is its card's id (th-...). FOR_USER_STATE is needs-you while one waits on him.`;
 }

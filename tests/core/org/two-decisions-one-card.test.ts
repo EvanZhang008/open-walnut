@@ -17,6 +17,7 @@ import { updateConfig } from '../../../src/core/config-manager.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { decisionsAsked } from '../../../src/core/org/ask-alike.js'
 import { cardAsk, cardPointed, hisAnswersSince, pointerTo, repliesToPointed, type DecisionPointer } from '../../../src/core/org/card-pointer.js'
+import { askedOnThreads } from '../../../src/core/org/card-decision.js'
 import { decisionMessage } from '../../../src/core/org/choice-reads.js'
 import { boxFields } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread } from '../../../src/core/org/thread-reply.js'
@@ -24,6 +25,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, mergeThread, openNodeThread, patchThread, readThreads, splitThread } from '../../../src/core/org/threads-store.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { decisionsUpPart } from '../../../src/core/sessions/status-thread-asked.js'
 import { addTask, getTask, updateTaskRaw } from '../../../src/core/task-manager.js'
 import type { Task } from '../../../src/core/types.js'
 import { cardBoxStatus, conversationsOf } from '../../../web/src/components/org/conversation-status'
@@ -328,6 +330,12 @@ it('the one in the decision\'s box is said at the time of its own message', asyn
     expect(asked(await drawn(two))).toEqual(each('pump'))
     expect(await stands(refs.bed)).toMatchObject({ ask: ASKS.bed.q, answered: true })
     expect(await stands(refs.pump)).not.toHaveProperty('answered')
+  })
+
+  it('five put up one after another: the status question names the newest three, the one just put up first', async () => {
+    const t = await openNodeThread(N, { title: 'Garden fence', text: 'The fence is next.', from: 'node', state: 'answered', reply: 'The fence is next.' } as never, by())
+    for (const q of ['One?', 'Two?', 'Three?', 'Four?', 'Five?']) { await patch(t.id, { state: 'needs', ask: q, reply: `${q} Both are ready.`, options: [{ label: 'Yes' }, { label: 'No' }], decision: 'new', ...KIND }); await new Promise((r) => setTimeout(r, 5)) }
+    expect(decisionsUpPart(askedOnThreads((await getTask(N))!, await rows()))).toContain(`${t.id} "Five?"; ${t.id} "Four?"; ${t.id} "Three?".`)
   })
 
   it('no question is beside the one a card asks alone', async () => {

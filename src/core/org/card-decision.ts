@@ -160,8 +160,13 @@ export function threadDecisionsOf(task: Pick<Task, 'org_role' | 'threads_on'> | 
  * the status question (sessions/status-thread-asked.ts decisionsUpPart): none with the experiment
  * off, or for Main and the leads, whose asks never place. Pure.
  */
-export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): Array<{ ask: string; id?: string; thread: string }> {
-  return threadDecisionsOf(task, threads).filter((d) => d.open).map((d) => ({ ask: d.ask, thread: d.thread, ...(d.id ? { id: d.id } : {}) }));
+export function askedOnThreads(task: Pick<Task, 'org_role' | 'threads_on'> | null | undefined, threads: readonly OrgThread[]): Array<{ ask: string; id?: string; thread: string; since?: string }> {
+  // By the newest message that asks it: the time its card is in needs since is that of the first question there.
+  const askedAt = new Map<string, string>();
+  for (const t of threads) for (const h of [t.opener, ...t.messages]) for (const r of validReplies(h?.replies)) {
+    if (r.kind === 'ask' && r.askId && r.at > (askedAt.get(r.askId) ?? '')) askedAt.set(r.askId, r.at);
+  }
+  return threadDecisionsOf(task, threads).filter((d) => d.open).map((d) => { const since = (d.id && askedAt.get(d.id)) || d.since; return { ask: d.ask, thread: d.thread, ...(d.id ? { id: d.id } : {}), ...(since ? { since } : {}) }; });
 }
 
 /** The decisions his reply ended on the task's threads with no answer to it yet, for the same status question (status-thread-asked.ts endedPart). Pure. */

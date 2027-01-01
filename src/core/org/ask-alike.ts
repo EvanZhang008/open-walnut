@@ -8,7 +8,7 @@ import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isDecisionId, type AskMemory, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
-import { asksDecision, keptDecisions } from './undecided.js';
+import { asksDecision, keptDecisions, leftBeside } from './undecided.js';
 import { asQuestion } from './kept-served.js';
 
 /** What of a decision line is compared. */
@@ -45,7 +45,8 @@ export const asksHim = (t: OrgThread): boolean => !t.closed && !t.movedTo && !t.
  */
 export function decisionsAsked(t: OrgThread): OrgThread[] {
   if (!asksHim(t)) return [];
-  const kept = [...keptDecisions(t)].sort((x, y) => y.at.localeCompare(x.at)).map((r) => asQuestion(t, r));
+  // In needs, its own question may be stored as left open too: that is the one `t` itself asks.
+  const kept = keptDecisions(t).filter((r) => t.state !== 'needs' || leftBeside(r, t)).sort((x, y) => y.at.localeCompare(x.at)).map((r) => asQuestion(t, r));
   return t.state === 'needs' ? [t, ...kept] : kept;
 }
 

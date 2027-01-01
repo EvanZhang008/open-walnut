@@ -310,6 +310,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/kept-served.ts#asksNow': { how: 'own', why: 'a question of one card against a later wording of it kept beside it, all of that card' },
   'src/core/org/kept-served.ts#askedUnder': { how: 'own', why: 'the message of the same card the question it asks now is stored under' },
   'src/core/org/kept-served.ts#servedAsking': { how: 'own', why: 'the card is served with the id of the question it keeps itself' },
+  'src/core/org/card-decision.ts#askedOnThreads': { how: 'own', why: 'the newest message of the card that asks the decision the card itself lists, for the time it was asked' },
   'src/core/org/card-decision.ts#cardDecision': { how: 'own', why: 'a card asking its own question again keeps its id, with how it was given (askIdHow)' },
   'src/core/org/card-decision.ts#giveOwnCardsDecisions': { how: 'own', why: 'whether the card holds a decision id of its own already' },
   'src/core/org/ask-on-reply.ts#withExplanation': { how: 'other', why: 'the id on the card\'s question reply, to file what the report said about it under the same head' },
