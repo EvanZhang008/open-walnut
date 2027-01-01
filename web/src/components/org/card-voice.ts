@@ -29,7 +29,7 @@ export interface CardVoice {
   micOf: (words: HTMLElement | null) => HTMLElement | null;
   /** V. */
   press: () => void;
-  /** What Enter presses once he spoke, and after V ended that or Undo gave it back: the send of that field. */
+  /** What Enter presses once he spoke, and after V ended that: the send of that field. Never of words his Undo gave back, which he took back not to send. */
   sendKey: () => HTMLElement | null;
   /** Enter after he spoke: that send. Where only a sound says that he did, its words come first, and with none `otherwise` is what Enter does. */
   send: (otherwise: () => void) => void;
@@ -50,11 +50,10 @@ const TOLD_MS = 1_500;
 const markEmpty = (box: Element) => { if (!box.querySelector('textarea')?.value.trim() && !box.querySelector('.chat-image-preview')) box.setAttribute(VOICE_EMPTY, ''); };
 
 /** `turn`: it changes with each card that comes and each thing he does on one; '' where no mic opens by itself (he came back to it). */
-export function useCardVoice({ body, turn, words, again: back }: { body: () => HTMLElement | null; turn: string; words: () => HTMLElement | null; /** The field of words he took back with Undo. */ again: () => HTMLElement | null }): CardVoice {
+export function useCardVoice({ body, turn, words }: { body: () => HTMLElement | null; turn: string; words: () => HTMLElement | null }): CardVoice {
   const seats = useState(() => new Set<MicSeat>())[0], on = useRef(false), again = useRef(false), waits = useRef(false), ended = useRef<Element | null>(null), [now, setNow] = useState<CardVoice['now']>('');
-  const poll = useRef<ReturnType<typeof setInterval> | undefined>(undefined), openedAt = useRef(0), said = useRef(words), returned = useRef(back);
+  const poll = useRef<ReturnType<typeof setInterval> | undefined>(undefined), openedAt = useRef(0), said = useRef(words);
   said.current = words;
-  returned.current = back;
   const work = useLeanCallback((): MicSeat | null => [...seats].find((s) => s.busy() || s.open()) ?? null, [seats]);
   const seatOf = useLeanCallback((words: HTMLElement | null): MicSeat | null => { const box = words?.closest(COMPOSER); return (box && [...seats].find((s) => box.contains(s.el()))) || null; }, [seats]);
   const micOf = useLeanCallback((words: HTMLElement | null) => {
@@ -63,8 +62,8 @@ export function useCardVoice({ body, turn, words, again: back }: { body: () => H
     const el = seatOf(words)?.el();
     return el?.querySelector(`${MIC}:not(.mic-unconfigured)`) ? el : null;
   }, [seatOf]);
-  /** The send of the field whose take V ended, or whose words he took back, as long as they stand there. */
-  const unsent = useLeanCallback((): HTMLElement | null => { const box = ended.current ?? returned.current()?.closest(COMPOSER); return box?.isConnected && box.querySelector('textarea')?.value.trim() ? box.querySelector<HTMLElement>('.wn-input-send:not(:disabled)') : null; }, []);
+  /** The send of the field whose take V ended, as long as its words stand there. */
+  const unsent = useLeanCallback((): HTMLElement | null => { const box = ended.current; return box?.isConnected && box.querySelector('textarea')?.value.trim() ? box.querySelector<HTMLElement>('.wn-input-send:not(:disabled)') : null; }, []);
   const watch = useLeanCallback(() => {
     openedAt.current = Date.now();
     ended.current = null;

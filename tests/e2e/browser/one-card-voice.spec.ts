@@ -59,7 +59,7 @@ test.beforeAll(async ({ request }) => {
     }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
-      decides(1, 'The gate'), decides(2, 'The pump'), decides(3, 'The shed'), decides(4, 'The hose'), decides(5, 'The path'), decides(9, MILL, 'outward'),
+      decides(1, 'The gate'), decides(2, 'The pump'), decides(3, 'The shed'), decides(4, 'The hose'), decides(5, 'The path'), decides(9, MILL, 'outward'), decides(10, 'The weir', 'outward'),
       reads(6, 'The hedge', [reply(6, 1, 30, { text: 'The hedge is cut.' })]),
       reads(7, HOUSE, [reply(7, 1, 40, { text: 'The glass came this morning.' }), reply(7, 2, 30, { text: `Two panes are to be set.\n\n${ROW}\n\nThe frame is dry.` })]),
       reads(8, 'The arbor', [reply(8, 1, 38, { text: 'The posts are in.' }), reply(8, 2, 28, { text: 'The roses are tied.' })]),
@@ -218,7 +218,11 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     engine.release()
     await expect(field, 'nothing he said is lost').toHaveValue(FULL, { timeout: 15_000 })
     await still(page, 'v-undone', w)
-    await expect(thing(page).locator('.wn-input-send[data-cap="enter"]'), 'Enter sends it again').toBeVisible()
+    await expect(thing(page).locator('.wn-input-send[data-cap="enter"]'), 'Enter never sends what he took back').toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 30)
+    await expect(goes).toHaveCount(0)
+    await expect(field).toHaveValue(FULL)
     expect(await said(request, w), 'nothing of it went').toContain(JSON.stringify([MILL]))
 
     // Away and back, and he goes on: behind what stands there.
@@ -237,6 +241,32 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await page.keyboard.press('Enter')
     await expect(goes).toBeVisible()
     await expect.poll(() => said(request, w), { timeout: 30_000 }).toContain(JSON.stringify([MILL, `${BEGUN} ${FULL}`]))
+  })
+
+  test('not heard, tried again and taken back: his words are in the field, and the foot says one thing', async ({ page }) => {
+    await useSyntheticMic(page, { gain: 0.3 })
+    const engine = await stubEngine(page)
+    await open(page, w, 10)
+    const weir = thing(page).getByText('The weir', { exact: true }).first(), field = thing(page).locator('textarea:visible').last(), foot = at(page, 'one-card-did'), again = at(page, 'one-card-did-retry')
+    await expect(async () => { if (!(await weir.count())) await page.keyboard.press('ArrowRight'); await framesDrawn(page, 30); await expect(weir).toBeVisible({ timeout: 1_000 }) }).toPass({ timeout: 60_000 })
+    await page.keyboard.press('v')
+    await expect.poll(() => field.inputValue(), { timeout: 30_000 }).not.toBe('')
+    engine.fail = true
+    await page.keyboard.press('Enter')
+    await expect(again).toBeVisible({ timeout: 90_000 })
+    await expect(foot).toContainText('Voice not sent')
+    await still(page, 'v-not-heard', w)
+    engine.fail = false
+    await again.click()
+    await expect(at(page, 'one-card-goes')).toBeVisible()
+    await expect(foot).not.toContainText('Voice not sent')
+    await expect(again).toHaveCount(0)
+    await still(page, 'v-again', w)
+    await page.keyboard.press('z')
+    await expect(weir).toBeVisible()
+    await expect(field, 'where he looks').toHaveValue(FULL, { timeout: 15_000 })
+    await expect(page.getByText(/^Not sent: /)).toHaveCount(0)
+    await still(page, 'v-again-undone', w)
   })
 
   test('an answer he acknowledged is one line after its minute, and the one he has not read stays', async ({ page }) => {

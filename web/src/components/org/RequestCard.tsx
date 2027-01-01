@@ -233,7 +233,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const gives = (id: string) => [...answersIn(t).values()].some((all) => all.some((m) => m.id === id));
   const lasts = [...run].reverse().filter(({ b }) => filed(b)), asked = lasts.filter(({ b }) => b.messages.length > 0 || b.kind === 'opener'), at = (asked.find(({ b }) => !onlyDrawnIn(t, b, gives)) ?? asked[0] ?? lasts[0])?.b;
   // The decisions that wait in it, each with a field of its own, in a box (asking) or in the words that ask it.
-  const asking = !!inside?.some((d) => d.waits), fields = new Set([...(inside ?? []).filter((d) => d.waits).map((d) => d.key), ...parts.flat().filter((x) => !!askedIn(t, x.b, x.p)).map((x) => x.key)]);
+  const asking = !!inside?.some((d) => d.waits) || parts.flat().some((x) => !x.gave && x.each.status === 'decide'), fields = new Set([...(inside ?? []).filter((d) => d.waits).map((d) => d.key), ...parts.flat().filter((x) => !!askedIn(t, x.b, x.p)).map((x) => x.key)]);
   // On the lighter card each answer has its own Reply, with its own words in it, so a Request has a field of its own only where decisions wait in it (`owns`); what is typed there is kept from the first of them on.
   const decisions = useRef(false), ownDraft = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined;
   if (fields.size) decisions.current = true;

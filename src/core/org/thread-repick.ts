@@ -136,8 +136,10 @@ export function wroteSince(t: RepickThread, at: string, whose?: string): boolean
 /** Where another option of the decision `r` goes, held by box `re`; null once its pick stands: the node wrote since, the thread is over, or a letter holds it. `held`: he picked in this visit, and the card's row still asks it, the pick on it as `acted` alone; one he picked on another card (`there`) is changed on that card. Pure. */
 export function repickAt(t: RepickThread, r: ThreadReply, re: string, held = false): RepickPlace | null {
   const here = held && !!r.askId && t.askId === r.askId && r.acted?.how === 'choice' && !r.acted.there;
+  // Another question of the thread that waits stood there before his pick (one asked since is an act of the agent, wroteSince): it keeps this one's pick as little as no question does.
+  const other = !!r.askId && !!t.askId && t.askId !== r.askId;
   const by = pickOf(r, t)?.by ?? (here ? { at: r.acted!.at, via: undefined } : undefined);
-  return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name], ...(r.leavesHere && t.id ? { goesOut: t.id } : {}) } : null;
+  return by && by.via !== 'letter' && !t.closed && (t.state !== 'needs' || here || other) && !wroteSince(t, by.at, r.by) ? { re, replies: [r.name], ...(r.leavesHere && t.id ? { goesOut: t.id } : {}) } : null;
 }
 
 /** The asks of the decision `askId` of `t` that something acted on (none: of every decision), each with the box that holds it, the newest first. */

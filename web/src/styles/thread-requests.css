@@ -100,7 +100,7 @@
 .org-decided-options { margin-top: 8px; }
 .org-decided-options > .org-answer-options { display: flex; flex-wrap: wrap; gap: 8px; }
 /* Read in this visit, on a card that still waits for an answer: this part alone takes the grey of his press. */
-.org-request-asked.is-read :is(.org-thread-q, .org-request-words, .org-request-repeats) { --fg: var(--fg-muted); color: var(--fg-muted); }
+.org-request-asked.is-read :is(.org-thread-q, .org-request-words, .org-request-repeats):not([data-each="decide"] *) { --fg: var(--fg-muted); color: var(--fg-muted); }
 /* The card greyed whole by his last Acknowledge: a Request that still waits for its Response stays white, its status in sight (thread-ack-stay.css leaves it out). */
 .org-thread[data-ack-stay] .org-thread-box.is-request[data-waits] { color: var(--fg); }
 

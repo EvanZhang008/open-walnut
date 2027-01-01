@@ -19,7 +19,7 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { prepareThreadCapture, threadHintText } from '../../../src/core/org/thread-capture.js'
 import { replyOnThread, holdReplyWakesForTest } from '../../../src/core/org/thread-reply.js'
 import { pressOf } from '../../../src/core/org/thread-pressed.js'
-import { changedPicks, pickOf, repickBy, repickHeld, repickOn, repicksHeld, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
+import { changedPicks, pickOf, repickAt, repickBy, repickHeld, repickOn, repicksHeld, wroteSince, type RepickThread } from '../../../src/core/org/thread-repick.js'
 import type { OrgThread } from '../../../src/core/org/threads-model.js'
 import type { ThreadReply } from '../../../src/core/org/thread-requests.js'
 
@@ -56,6 +56,14 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     } as unknown as OrgThread] } }))
   })
   const pick = (text: string, box?: { re: string; replies: string[] }) => prepareThreadCapture({ task: { id: NODE, threads_on: true }, message: text, inChat: true, threadId: ID, key: `qm-${n}-${text}`, ...(box ? { box } : { press: { ask: 'ask-roof', pick: text } }) })
+
+  it('a question that waited beside it keeps his pick changeable; one asked since does not', async () => {
+    await (await pick('Replace the sheet'))!.commit({ told: false })
+    const t = view(await read()), r = askOf(t as unknown as OrgThread), other = (needsAt: string) => ({ ...t, state: 'needs', askId: 'ask-door', ask: 'Paint the door?', needsAt }) as unknown as RepickThread
+    const withAsk = (at: string): RepickThread => { const x = other(at) as unknown as { messages: Array<{ replies?: ThreadReply[] }> }; return { ...x, messages: x.messages.map((m, n) => (n ? m : { ...m, replies: [...(m.replies ?? []), { name: 'A2', id: 'rp-00000e1c02', at, filedAt: at, kind: 'ask', from: 'ask', text: 'Paint the door?', ask: 'Paint the door?', askId: 'ask-door', by: `task:${NODE}` }] })) } as unknown as RepickThread }
+    expect(repickAt(withAsk(ago(25)), r, M1)).toEqual({ re: M1, replies: ['A1'] })
+    expect(repickAt(withAsk(new Date(Date.now() + 60_000).toISOString()), r, M1)).toBeNull()
+  })
 
   it('another option is his pick, the change told once with both', async () => {
     const first = await pick('Replace the sheet')

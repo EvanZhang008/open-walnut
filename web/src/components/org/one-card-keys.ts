@@ -30,7 +30,8 @@ const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaEle
 
 /** `back`: he came back to this card to change what he chose. */
 export function cardKeysOf(body: Element, back: boolean): CardKeys {
-  const all = back ? decidedOptionsOf(body) : sweepOptionsOf(body, true);
+  // One he came back to whose pick can be changed no more leaves the numbers to a question that waits beside it.
+  const decided = back ? decidedOptionsOf(body) : [], all = back && decided.some(pressable) ? decided : sweepOptionsOf(body, true);
   // Several questions on one thread: the numbers are those of the one he looks at.
   const near = all.find((b) => inView(body, b)) ?? all[0], row = near?.closest(OPTIONS);
   const of1 = row ? all.filter((b) => b.closest(OPTIONS) === row) : [], options = of1.some(pressable) ? of1 : [];
@@ -41,7 +42,7 @@ export function cardKeysOf(body: Element, back: boolean): CardKeys {
   const enter = read ? { key: read.key, of: read.answer, closes: false } : many ? { key: many, of: many, closes: false } : close ? { key: close, of: close.closest(BOX) ?? close, closes: true } : null;
   const fields = [...body.querySelectorAll<HTMLElement>(FIELDS)].filter(takes);
   const of = row ?? enter?.of, from = of?.closest(BOX) ?? of;
-  return { enter, options, words: fields.find((f) => from?.contains(f)) ?? fields.find((f) => inView(body, f)) ?? fields[0] ?? null };
+  return { enter, options, words: fields.find((f) => from?.contains(f)) ?? fields.find((f) => inView(body, f)) ?? fields.find((f) => f.getBoundingClientRect().top > body.getBoundingClientRect().top) ?? fields.at(-1) ?? null };
 }
 
 /** The first answer he has not opened, where nothing else is left for Enter: it comes in sight. */

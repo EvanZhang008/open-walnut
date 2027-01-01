@@ -26,7 +26,7 @@ import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
-import { answerTakenBack, asAsked, asksHim, questionNameOf } from './kept-question';
+import { answerTakenBack, asAsked, asksHim, drawnBeside, questionNameOf } from './kept-question';
 import { askIdsOf, pickedSince } from './picked-since';
 import { eachOf } from './request-each';
 import { without } from './request-more-answers';
@@ -82,8 +82,11 @@ export const decidedStands = (store: AckStaysStore, card: string | undefined): b
 const asksIn = (row: OrgThread): ThreadReply[] => [row.opener, ...(row.messages ?? [])].flatMap((m) => ((m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask'));
 /** Those that nothing ended. */
 const openAsks = (row: OrgThread): ThreadReply[] => asksIn(row).filter((r) => !r.acted);
-/** The question of the picture `d`, as the thread kept it at his press. */
-const askedThen = (d: Decided): ThreadReply[] => openAsks(d.row);
+/**
+ * The question of the picture `d`, as the thread kept it at his press. Never one that stood open beside it: the picture does not say that one,
+ * and taken for its words it went from the card as he took his answer to it back (2027-01-01).
+ */
+const askedThen = (d: Decided): ThreadReply[] => { const beside = drawnBeside(d.row); return openAsks(d.row).filter((r) => !beside(r)); };
 /** The ids the server says its status by. */
 export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
 

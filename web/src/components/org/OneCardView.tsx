@@ -333,13 +333,23 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (its) { toSee(body, its, false, atOnce); setRepick(decidedOptionsOf(body).includes(its) ? { at, did } : null); }
     return !!its;
   };
+  /** His pick stands in a line that folded since: the lines from the last up are opened till it is there, each other one closed again. */
+  const unfoldTo = async (d: Did) => {
+    const body = bodyRef.current, lines = [...(body?.querySelectorAll<HTMLButtonElement>('.wn-disclosure[aria-expanded="false"]') ?? [])].reverse();
+    for (const line of lines) {
+      line.click();
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+      if (bodyRef.current !== body || !line.isConnected || showPick(d)) return;
+      line.click();
+    }
+  };
   const back = useLeanCallback((d: Did) => {
     // A part of the one on show: that part is his again, and he stays where he is.
     const here = d.part && d.id === at;
     dealtAt.current = -Infinity;
     // It went, and the card stays: what he chose comes in sight, and the numbers are its options'.
     if (here && !canUndo(d)) {
-      showPick(d);
+      if (!showPick(d)) void unfoldTo(d);
       return;
     }
     // A part of another card that went is taken back by nothing: its line stays, and he is led to what he chose.
@@ -359,7 +369,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     setBackTo(undone ? d : { ...d, had: undefined });
     setQueue((q) => takenBack(q, d.id));
   }, [undo, staysNow, at, did]);
-  const nameOf = (id: string) => threads.find((t) => t.id === id)?.title;
+  const threadOf = (id: string) => threads.find((t) => t.id === id), nameOf = (id: string) => threadOf(id)?.title;
   const open = (thread: string) => { const x = things.find((y) => y.t.id === thread); if (x) show(x.id); };
   // Words he left on one that is in the line no more: its whole card, those words in its field.
   const openLeft = (t: OrgThread) => {
@@ -460,7 +470,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     return { ...keys, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
   };
   // Each card that comes to him, and each thing he does on one that stays (never a grey that ends by itself, nor what he did on his phone); one he came back to opens no mic.
-  const mine = did[did.length - 1], mic = useCardVoice({ body: useLeanCallback(() => bodyRef.current, []), turn: at && !elsewhere && backTo?.id !== at ? `${at} ${mine?.key ?? ''} ${mine?.at ?? ''}` : '', words: () => keysNow()?.words ?? null, again: () => (backTo?.id === at && !!backTo.hold && !backTo.word.startsWith(CHOSE_WORD) ? cardKeysOf(bodyRef.current!, false).words : null) }), micRef = useRef(mic);
+  const mine = did[did.length - 1], mic = useCardVoice({ body: useLeanCallback(() => bodyRef.current, []), turn: at && !elsewhere && backTo?.id !== at ? `${at} ${mine?.key ?? ''} ${mine?.at ?? ''}` : '', words: () => keysNow()?.words ?? null }), micRef = useRef(mic);
   micRef.current = mic;
   // His Enter before this one: the next of a fast row of them, which read answers or bring a long one on, never closes a question.
   const enterAt = useRef(-Infinity);
@@ -707,6 +717,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const leftNow = every.filter((t) => wrote.has(t.id) && !inLine.has(t.id)).map((t) => served.find((x) => threadKey(x) === threadKey(t)) ?? t), unheard = unheardWrites().map((x) => x.id);
   const says = useRef<{ at: string | null; left: ReadonlySet<string>; unheard: ReadonlySet<string> } | null>(null);
   if (says.current?.at !== at || !at) says.current = { at, left: new Set(leftNow.map((t) => t.id)), unheard: new Set(unheard) };
+  const inList = (w: { id: string; thread?: string }) => says.current!.unheard.has(w.id) || (backTo?.id === at && !!w.thread && w.thread === cur?.t.id);
 
   const place = placeOf(queue), waits = rest(queue);
   return (
@@ -742,9 +753,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
       {(longer || below) && <div ref={belowRef} className="one-card-below">{below && <button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button>}</div>}
       <SkippedCards guard={guard} onOpen={(id) => { const t = every.find((x) => x.id === id); if (t) toCard(t); }} />
-      <UnheardVoices key={`voices ${at}`} nameOf={nameOf} onOpen={open} only={says.current.unheard} here={backTo?.id === at ? cur?.t.id : undefined} />
+      <UnheardVoices key={`voices ${at}`} nameOf={nameOf} threadOf={threadOf} onOpen={open} shows={inList} />
       <LeftWords key={`left ${at}`} of={leftNow.filter((t) => says.current!.left.has(t.id))} onOpen={openLeft} />
-      <OneCardDid key={at} did={foot} changed={changed} at={at} onBack={back} />
+      <OneCardDid key={at} did={foot} changed={changed} at={at} onBack={back} threadOf={threadOf} told={inList} />
     </div>
   );
 }

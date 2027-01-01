@@ -7,11 +7,11 @@ interface Clear { el: HTMLElement; under: boolean }
 /** Room a bubble of a few lines takes (px). */
 const BUBBLE_PX = 96;
 
-/** Where a bubble of `field` lies on no key of `card`: under the card where the field stands near its end and the pane goes on, else over the rows of keys that stand right on the field. */
+/** Where a bubble of `field` lies on no key of `card`: under the card where the pane goes on, so on none of its words either, else over the rows of keys that stand right on the field. */
 function clearOf(card: HTMLElement, field: HTMLElement): Clear | null {
   const pane = card.parentElement!.getBoundingClientRect();
   const end = card.getBoundingClientRect().bottom, own = field.getBoundingClientRect();
-  if (pane.bottom - end >= BUBBLE_PX && end - own.bottom < BUBBLE_PX * 2) return { el: card, under: true };
+  if (pane.bottom - end >= BUBBLE_PX) return { el: card, under: true };
   const keys = [...card.querySelectorAll<HTMLElement>('button')].filter((b) => !field.contains(b) && b.getClientRects().length > 0).map((el) => ({ el, at: el.getBoundingClientRect() })).sort((a, b) => b.at.bottom - a.at.bottom);
   let top: { el: HTMLElement; at: DOMRect } = { el: field, at: own };
   for (const k of keys) if (k.at.bottom <= top.at.top + 1 && top.at.top - k.at.bottom < BUBBLE_PX) top = k;

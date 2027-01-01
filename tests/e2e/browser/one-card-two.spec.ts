@@ -1,0 +1,200 @@
+/**
+ * Two questions of one thread on a card (web/src/components/org/OneCardView.tsx), and a long thread of several Requests. Real server,
+ * real keys, invented garden threads.
+ *
+ *  1. Back on the first of two: its pick takes another number while the other question waits, and the other keeps its numbers.
+ *  2. The newer answered, then the older, and the older taken back: it asks him again on this card at once.
+ *  3. Once what he chose has folded to a line, Back shows it.
+ *  4. 0 and V belong to the Request he reads, also where its field is not in sight yet.
+ *
+ * Stills: LOOK_SHOTS (thread-look-helpers.ts).
+ */
+import fs from 'node:fs'
+import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { discoverBrowserFixture } from './codex-test-audit'
+import { storedThreads } from '../../helpers/numbered-threads.js'
+import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { framesDrawn } from './thread-close-motion-helpers'
+import { openLead, preparePage } from './thread-leave-stay-helpers'
+import { shot } from './thread-look-helpers'
+import { removeTask, send, startNode } from './thread-reply-card-helpers'
+import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
+
+const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
+const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
+const FLAGS = [...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_card_view']
+const WIDTHS = [1440, 390] as const
+type Width = (typeof WIDTHS)[number]
+const leads = new Map<Width, { project: string; id: string; made: string[] }>()
+const idOf = (w: Width, n: number) => `th-0f${w === 390 ? 'b' : 'a'}${n}00000000`
+const LINES = Array.from({ length: 9 }, (_, n) => `Row ${n + 1} was walked from the wall to the lane, and each tree on it was looked at twice.`).join('\n\n')
+/** An answer that goes out to people: it waits before it goes, with an Undo. */
+const OUT = { userKind: 'outward', userKindWhy: 'The test plays an answer that goes out' }
+let release: RestoreServerFlags | undefined
+test.setTimeout(240_000)
+
+test.beforeAll(async ({ request }) => {
+  test.setTimeout(400_000)
+  if (PORT === 3456) throw new Error('never production')
+  const { walnutHome } = await discoverBrowserFixture(PORT)
+  release = await holdServerFlags(request, walnutHome, { ...TIME_SERVER_ON, threads_request_response: true })
+  const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
+  for (const w of WIDTHS) {
+    const project = `One card two ${w} ${STAMP}`, made: string[] = [], k = w === 390 ? 'b' : 'a'
+    made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Garden', project, source: 'local' })).task.id)
+    const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    made.push(lead)
+    leads.set(w, { project, id: lead, made })
+    const reply = (t: number, n: number, min: number, o: object) => ({ id: `rp-0f00000${k}${t}${n}`, name: `A${n}`, at: ago(min), filedAt: ago(min), kind: 'answer', from: 'answer', placed: true, ...o })
+    const asks = (t: number, n: number, min: number, q: string, options: string[], o: object = {}) => reply(t, n, min, { kind: 'ask', from: 'ask', text: `About it: ${q}`, ask: q, askId: `ak-0f00000${k}${t}${n}`, options, ...o })
+    const req = (t: number, n: number, min: number, words: string, replies: object[]) => ({ id: `tm-0f00000${k}${t}${n}`, at: ago(min), text: words.toLowerCase(), via: 'chat', readsNothing: true, req: n, round: 'A', asks: words, replies })
+    /** The older question stands beside the thread's own. */
+    const two = (t: number, title: string, kind: { userKind: string; userKindWhy: string } | object = {}) => ({ id: idOf(w, t), title, titled: true, state: 'needs', createdAt: ago(600), updatedAt: ago(20), ask: 'Which pail?', askId: `ak-0f00000${k}${t}3`, needsAt: ago(20), reply: 'About it: Which pail?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes',
+      messages: [req(t, 1, 60, 'How are the pails?', [reply(t, 1, 40, { text: 'Nine are whole.' }), asks(t, 2, 30, 'Zinc or wood?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20), ...kind }), asks(t, 3, 20, 'Which pail?', ['The small one', 'The deep one'], kind)])], ...kind })
+    /** And another Request of it with an answer he has not read, which keeps the card. */
+    const withOther = (x: ReturnType<typeof two>) => ({ ...x, messages: [...x.messages, req(x.title === 'The stable' ? 5 : 6, 2, 15, 'How is the roof?', [reply(x.title === 'The stable' ? 5 : 6, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
+    /** One question, with an answer over it and one he asked about before. */
+    const one = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.filter((_, n) => n !== 1) }] } }
+    fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+    fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
+      two(1, 'The yard'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(two(5, 'The stable')), withOther(two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'),
+      { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
+      { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
+    ] }))
+    await startNode(request, lead)
+  }
+})
+test.afterAll(async ({ request }) => { await release?.(request); for (const l of leads.values()) for (const id of [...l.made].reverse()) await removeTask(request, id) })
+
+const thing = (page: Page) => at(page, 'one-card-list')
+const still = (page: Page, name: string, w: Width) => shot(page, at(page, 'org-threads').first(), `${w}-${name}`)
+async function open(page: Page, w: Width, way: 'thread' | 'request'): Promise<void> {
+  await preparePage(page, { width: w === 390 ? 1256 : w, height: w === 390 ? 775 : 900, theme: 'light' }, FLAGS)
+  await openLead(page, leads.get(w)!.project, idOf(w, 8))
+  if (w === 390) { await page.setViewportSize({ width: w, height: 844 }); await page.getByTestId('org-rail-fullscreen').first().click() }
+  await at(page, 'org-threads-view-card').click()
+  await expect(thing(page)).toBeVisible()
+  await at(page, `org-threads-card-${way}`).click()
+  await framesDrawn(page, 40)
+}
+const option = (page: Page, label: string) => thing(page).locator('.org-answer-options button').filter({ hasText: label }).last()
+const go = (page: Page, title: string, has: string) => expect(async () => { const on = await thing(page).innerText(); if (!on.includes(title) || !(await option(page, has).count())) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 30) } expect(await thing(page).innerText()).toContain(title); expect(await option(page, has).count()).toBe(1) }).toPass({ timeout: 60_000 })
+const numbersOf = (page: Page, label: string) => option(page, label).evaluate((b) => b.closest('.org-answer-options')!.hasAttribute('data-picks'))
+const said = async (request: APIRequestContext, w: Width, n: number) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === idOf(w, n))!.messages.map((m) => m.text)
+
+for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
+  for (const [n, title, way] of [[1, 'The yard', 'thread'], [2, 'The cellar', 'request']] as const) test(`back on the first of two questions: another number changes it, and the other keeps its own (${way})`, async ({ page, request }) => {
+    await open(page, w, way)
+    await go(page, title, 'Zinc')
+    await option(page, 'Zinc').click()
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Zinc')
+    await expect.poll(() => numbersOf(page, 'The small one'), { message: 'the other waits: the numbers are its' }).toBe(true)
+    await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    await page.keyboard.press('z')
+    await expect.poll(() => numbersOf(page, 'Wood'), { message: 'he came back to change it' }).toBe(true)
+    await still(page, `t-back-${way}`, w)
+    await page.keyboard.press('2')
+    await expect(option(page, 'Wood')).toHaveAttribute('data-chosen', 'true')
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Wood')
+    await expect.poll(() => numbersOf(page, 'The small one'), { message: 'and the other has its numbers again' }).toBe(true)
+    // The keys of what his press brought do nothing for a moment: a second quick press was made for the one before.
+    await framesDrawn(page, 40)
+    // A number picks only what is in his sight, and first brings the rest there.
+    await option(page, 'The deep one').scrollIntoViewIfNeeded()
+    await page.keyboard.press('1')
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
+  })
+
+  for (const [title, way] of [['The barn', 'thread'], ['The attic', 'request']] as const) test(`the older of two questions taken back asks him again on this card (${way})`, async ({ page }) => {
+    await open(page, w, way)
+    await go(page, title, 'The small one')
+    await option(page, 'The small one').click()
+    await framesDrawn(page, 60)
+    await go(page, title, 'Zinc')
+    await option(page, 'Zinc').click()
+    await framesDrawn(page, 60)
+    await page.keyboard.press('z')
+    await framesDrawn(page, 60)
+    await still(page, `t-older-${way}`, w)
+    await expect(thing(page)).toContainText(title)
+    await expect(option(page, 'Zinc'), 'the question is on its card').toBeVisible()
+    await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
+    await page.keyboard.press('2')
+    await expect(at(page, 'one-card-did')).toContainText('Chose Wood')
+  })
+
+  for (const [title, way] of [['The porch', 'thread'], ['The pier', 'request']] as const) test(`the older taken back while both wait to go: it asks him again on this card at once (${way})`, async ({ page }) => {
+    await open(page, w, way)
+    await go(page, title, 'The small one')
+    await option(page, 'The small one').click()
+    await expect(at(page, 'one-card-goes').first()).toBeVisible()
+    await go(page, title, 'Zinc')
+    await option(page, 'Zinc').click()
+    await framesDrawn(page, 30)
+    await still(page, `t-both-wait-${way}`, w)
+    await page.keyboard.press('z')
+    await framesDrawn(page, 60)
+    await still(page, `t-both-back-${way}`, w)
+    await expect(option(page, 'Zinc'), 'the question is on its card').toBeVisible()
+    await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
+  })
+
+  for (const [n, title, way] of [[11, 'The fence', 'thread'], [12, 'The ditch', 'request']] as const) test(`back on what he chose: the answer he had read over it stays read (${way})`, async ({ page, request }) => {
+    await open(page, w, way)
+    await go(page, title, 'The small one')
+    await option(page, 'The small one').click()
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
+    await framesDrawn(page, 60)
+    await page.keyboard.press('z')
+    await framesDrawn(page, 60)
+    await expect(thing(page)).toContainText(title)
+    await expect(option(page, 'The small one')).toHaveAttribute('data-chosen', 'true')
+    await still(page, `t-read-${way}`, w)
+    await expect(thing(page).getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(0)
+  })
+
+  test('0 and V are the field of the Request he reads', async ({ page }) => {
+    await open(page, w, 'thread')
+    await expect(async () => { if (!(await thing(page).innerText()).includes('Part 1 is dug.')) { await page.keyboard.press('ArrowRight'); await framesDrawn(page, 30) } expect(await thing(page).innerText()).toContain('Part 1 is dug.') }).toPass({ timeout: 60_000 })
+    for (const n of [3, 4]) {
+      await thing(page).getByText(`Part ${n} is dug.`).evaluate((el) => el.scrollIntoView({ block: 'start' }))
+      await framesDrawn(page, 40)
+      const of = (cap: string) => thing(page).locator(`[data-cap="${cap}"]`).evaluate((el) => el.closest('.org-thread-box.is-request')?.textContent?.match(/Part (\d) is dug/)?.[1] ?? '?')
+      await expect.poll(() => of('0')).toBe(`${n}`)
+      await expect.poll(() => of('v')).toBe(`${n}`)
+    }
+  })
+
+  test('the newer answered and the rest read: Enter is the Acknowledge of the one that waits', async ({ page }) => {
+    await open(page, w, 'thread')
+    await go(page, 'The garage', 'Zinc')
+    await option(page, 'The small one').click()
+    await framesDrawn(page, 60)
+    await go(page, 'The garage', 'Zinc')
+    const roof = thing(page).locator('.org-thread-box.is-request').filter({ hasText: 'The roof holds.' }).getByRole('button', { name: 'Acknowledge', exact: true }).first()
+    await roof.scrollIntoViewIfNeeded()
+    await roof.click()
+    await framesDrawn(page, 60)
+    await still(page, 't-last-waits', w)
+    await expect(option(page, 'Zinc')).toBeVisible()
+    await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
+    await expect(thing(page).locator('[data-testid="org-thread-decision-ack"][data-cap="enter"]')).toHaveCount(1)
+  })
+
+  test('what he chose has folded: Back shows it', async ({ page }) => {
+    await open(page, w, 'thread')
+    await go(page, 'The stable', 'Zinc')
+    await option(page, 'The small one').click()
+    await framesDrawn(page, 60)
+    await go(page, 'The stable', 'Zinc')
+    await option(page, 'Zinc').click()
+    await framesDrawn(page, 60)
+    await expect(thing(page), 'the long answer he has not read keeps it').toContainText('The stable')
+    await expect(option(page, 'Zinc'), 'handled: a line after its minute').toHaveCount(0, { timeout: 100_000 })
+    await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    await page.keyboard.press('z')
+    await expect(option(page, 'Zinc')).toBeVisible()
+    await expect(option(page, 'Zinc')).toHaveAttribute('data-chosen', 'true')
+    await still(page, 't-unfolds', w)
+  })
+})
