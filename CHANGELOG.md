@@ -8,6 +8,8 @@ breaking changes).
 
 ### Changed
 
+- After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
+  Their words are kept
 - A subagent on another host (`subagent_run` with `host`) brings back only the files it puts in its
   out folder. A path its answer only names stays on that host and is listed there; `host_copy`
   fetches one. Links in the out folder are not followed.
@@ -39,6 +41,7 @@ breaking changes).
   start it again a few minutes later. What other tasks and triggers send it meanwhile waits in its
   queue, shown there with the reason, and goes in with your next message
 - A Codex turn that a restart of the machine cut goes on by itself, as a Claude Code one does
+- What you type right after Stop in a Codex session stays in the message box. It could vanish
 - A session no longer refuses every message as "open in a terminal" when the launcher that started its
   Claude Code ended and Claude Code itself lived on. Walnut ends that leftover process once it is
   proved to be the session's own, and the session goes on
