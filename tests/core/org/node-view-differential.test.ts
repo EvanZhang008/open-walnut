@@ -455,11 +455,13 @@ function srcFrame(stack: string): string {
  * file checks, the letters' language, the I/O log; past an await its stack starts in the file
  * read), an input the shared view keeps by identity, not by time. And a log line's own stamp
  * (logging/logger.ts): it decides nothing, and a line the store logs meanwhile (a reload after
- * another process wrote it, as the run makes) lands in the window.
+ * another process wrote it, as the run makes) lands in the window. And the list of a node's threads as
+ * every reader shares it (threads-store.ts sharedShown): which closed cards are in sight, a new list when one goes.
  */
 const CLOCK_READERS = /^core\/org\/node-view-compute\.ts:|^utils\/json-kept\.ts:|^core\/observability\/json-io\.ts:|^logging\/logger\.ts:/
 const IN_THREADS_READ = /at readThreads \(\S*\/src\/core\/org\/threads-store\.ts:/
-const readerOf = (stack: string): string | null => (IN_THREADS_READ.test(stack) ? null : srcFrame(stack))
+const SHARED_LIST = /^\s*at sharedShown \(\S*\/src\/core\/org\/threads-store\.ts:/m
+const readerOf = (stack: string): string | null => (IN_THREADS_READ.test(stack) || SHARED_LIST.test(stack) ? null : srcFrame(stack))
 
 describe('only the view\'s clock reads the time while a view is computed', () => {
   it('Date.now and new Date() are read nowhere else in computeNodeView, on every node of a busy run', async () => {

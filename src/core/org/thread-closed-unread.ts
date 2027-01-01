@@ -14,7 +14,7 @@
  * Ids and numbers only, of every task alike, kept local or not. Whether the user opened such a card after the close is stored nowhere, so
  * it is said to be not recorded.
  *
- * A card closed more than seven days ago is deleted, unless an agent or Walnut closed it over an unread answer (threads-model.ts closedKept).
+ * A card closed more than seven days ago is out of sight, unless an agent or Walnut closed it over an unread answer (threads-model.ts closedKept).
  * One whose close is written as the user's, or that the user wrote on after the answer, is gone by then: `older` is short of those, and
  * `older_holds` says so.
  *
@@ -70,7 +70,7 @@ export interface ClosedUnreadCount {
 const nothingRead = (): CardsRead => ({ nodes: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
 const none = (): ClosedUnread => ({ cards: 0, replies: 0, replies_with_later_word: 0, replies_without: 0, cards_whose_task_went_on: 0 });
 const DAY = 86_400_000;
-const OLDER_HOLDS = 'only the cards still kept: one closed as answered by the user, or written on by the user after the answer, is deleted after seven days';
+const OLDER_HOLDS = 'only the cards still in sight: one closed as answered by the user, or written on by the user after the answer, is out of sight after seven days';
 
 /** Walnut closed `t` by itself, its question over. Pure. */
 export function closedByItsQuestion(t: OrgThread): boolean {

@@ -122,7 +122,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/boards/choice-threads.ts noteSentToSession': [1, BOOK],
   'src/core/org/thread-reply.ts noteWordsTakenBack': [2, HIS],
   'src/core/org/thread-answers.ts setThreadAnswers': [1, ANSWER],
-  'src/core/org/thread-answers.ts sweepClosedThreads': [1, SETTLE],
+  'src/core/org/thread-answers.ts markClosedThreads': [1, SETTLE],
   'src/core/org/thread-for-now.ts writeThreadsFor': [2, PLACE],
   'src/core/org/thread-chat-first.ts mergeThread': [1, MERGE],
   'src/core/org/thread-chat-first.ts writeThreadsFor': [2, `${SETTLE}; and joinTurn opens a closed card a line of the turn opens, reached so only from writeCards, inside writtenByTurn: the line itself links the reply`],

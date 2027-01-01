@@ -14,6 +14,7 @@ import {
 import { reopenSettled, settledByWalnut, type SettleTask } from '../../../src/core/org/thread-settle.js';
 import { ARCHIVE_AFTER_MS, closedAsFinished, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { EXPERIMENTAL_FEATURES } from '../../../src/core/experimental.js';
+import { outOfSightAt } from '../../helpers/threads-in-sight.js';
 
 const DAY = 24 * 3600_000;
 const NOW = Date.UTC(2026, 11, 10, 9, 0, 0);
@@ -59,10 +60,10 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     expect(c.known).toBeUndefined();
     expect(c.reactedAt).toBeUndefined();
     expect(c.messages.every((m) => m.readAt === undefined)).toBe(true);
-    // In Done, and kept from every prune while he has not read it.
+    // In Done, and in sight past its week while he has not read it.
     expect(closedAsFinished(c)).toBe(true);
     expect(model.closedKept(c)).toBe(true);
-    expect(model.sweepClosed(r.file, iso(-30 * DAY)).dropped).toBe(0);
+    expect(outOfSightAt(r.file, iso(-30 * DAY))).toBe(0);
     // With no summary over it, its unread answer keeps it the same way.
     const bare = completeCloseFile(fileOf(thread('th-mint', { reply: undefined, replyAt: undefined })), task(), { now: NOW }).file;
     expect(model.closedKept(bare.threads[0]!)).toBe(true);
@@ -186,15 +187,15 @@ describe('a completed task\'s answered threads close into Done (threads_complete
     expect(completeCloseFile(closed, task({ phase: 'IN_PROGRESS', completed_at: undefined }), { now: NOW }).file.threads[0]!.closed?.settled).toBe('complete');
   });
 
-  it('like every close: Done for a day, then Archived, and kept from every prune while he has not read it', () => {
+  it('like every close: Done for a day, then Archived, and in sight past its week while he has not read it', () => {
     drawDoneGroup(true);
     const c = completeCloseFile(fileOf(thread('th-g')), task(), { now: NOW }).file.threads[0]!;
     expect(threadGroupOf(c, true, NOW)).toBe('finished');
     expect(threadGroupOf(c, true, NOW + ARCHIVE_AFTER_MS - 1)).toBe('finished');
     expect(threadGroupOf(c, true, NOW + ARCHIVE_AFTER_MS)).toBe('archived');
     expect(threadGroupOf(c, true, NOW + 30 * DAY)).toBe('archived');
-    // Still unread there: no prune, cap or sweep takes it.
+    // Still unread there: its week does not take it out of sight.
     expect(model.closedKept(c)).toBe(true);
-    expect(model.sweepClosed(fileOf(c), iso(-30 * DAY)).dropped).toBe(0);
+    expect(outOfSightAt(fileOf(c), iso(-30 * DAY))).toBe(0);
   });
 });

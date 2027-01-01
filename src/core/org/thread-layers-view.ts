@@ -198,9 +198,9 @@ export function linesOf<T extends Linked>(threads: readonly T[], ids: Iterable<s
 
 /**
  * The ids anything here hangs under: every stored link, the pointer a moved thread leaves too (what is
- * below it is still here). THE one rule of what holds a closed parent (threads-model.ts prune,
- * thread-layers.ts parentsKept); the database's sweep reads the same links off its rows (threads-db.ts
- * dropExpired; tests/core/org/thread-parents-kept.test.ts runs both). Pure.
+ * below it is still here). THE one rule of what holds a closed parent (threads-week.ts,
+ * thread-layers.ts parentsKept); the database reads the same links off its rows (threads-db.ts
+ * markParents; tests/core/org/thread-parents-kept.test.ts runs both). Pure.
  */
 export function parentIds(threads: readonly Linked[]): Set<string> {
   return new Set(threads.flatMap((t) => (t.branchOf ? [t.branchOf.id] : [])));

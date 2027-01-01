@@ -123,7 +123,7 @@ describe('a line for a thread another node holds', () => {
     })
 
     it('a line with nothing for him on a thread Walnut settled moves its TL;DR alone, however much it says, and the answer he read stays; plain words at work open it', async () => {
-      const settled = { how: 'acked', at: at(2), by: 'agent', settled: 'answered' }
+      const settled = { how: 'acked', at: new Date(Date.now() - 3600_000).toISOString(), by: 'agent', settled: 'answered' }
       const close = async (id: string) => writeThreadsFor(CHILD, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id ? { ...t, state: 'answered', reply: table, closed: settled } as unknown as OrgThread : t)) }, out: undefined }))
       const bare = await childThread(); await close(bare)
       await write([{ thread: bare, part: 'On it.', latest: 'Pond pump: a second look at the seal', state: 'working', nothing: true }])

@@ -25,7 +25,7 @@
  * Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { mergeThreads, normalizeThreads, sweepClosed, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
+import { mergeThreads, normalizeThreads, threadIdNow, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { mergedAway, normalizeMergedRecord, validMerged, validMergeKept, withMergeNote } from '../../../src/core/org/thread-merged-record.js'
 import { unmergeThread } from '../../../src/core/org/thread-unmerge.js'
 import { FIRST_MARKS, withRequests } from '../../../src/core/org/thread-requests-write.js'
@@ -33,6 +33,7 @@ import { guardWrite, unseenWordsOf } from '../../../src/core/org/organize/guards
 import { sharedAnswers } from '../../../src/core/org/thread-view.js'
 import { asStored } from '../../../src/core/org/thread-merge-keeps.js'
 import { releaseModule } from '../../helpers/release-threads-reader.js'
+import { seenAt } from '../../helpers/threads-in-sight.js'
 
 const NODE = 'node-garden-unmerge'
 const BY = `task:${NODE}` as const
@@ -605,13 +606,9 @@ describe('upgrade and downgrade: the record with the kept fields', () => {
 })
 
 describe('how long a merge can be taken back', () => {
-  it('its record stays for its week past the cap of closed threads, and takes no place of theirs; then it goes', () => {
-    const closed = Array.from({ length: 230 }, (_, i) => thread(`th-0000000c${String(i).padStart(4, '0')}`, `Bed ${i}`, [q(`tm-0000000c${String(i).padStart(4, '0')}`, 10, 'Dug?', 'Dug.', true)], { closed: { how: 'acked', at: at(200 + i), by: 'human', told: true } }))
+  it('its record is in sight for its week, then out of it, still stored', () => {
     const merged = mergeThreads({ version: 1, taskId: NODE, threads: [heaterAgain(), thread(B, 'Heater', [q(B_1, 5, 'Is it on?', 'It is on.')])] }, A, B, BY, at(100)).file
-    const many = { ...merged, threads: [...merged.threads, ...closed] }
-    const day = sweepClosed(many, at(24 * 60)).file.threads
-    expect(day.find((t) => t.id === A)?.mergeKept).toBeDefined()
-    expect(day.filter((t) => t.closed && !t.mergedInto)).toHaveLength(200)
-    expect(sweepClosed(many, at(8 * 24 * 60)).file.threads.find((t) => t.id === A)).toBeUndefined()
+    expect(seenAt(merged, at(24 * 60)).threads.find((t) => t.id === A)?.mergeKept).toBeDefined()
+    expect(seenAt(merged, at(8 * 24 * 60)).threads.find((t) => t.id === A)).toBeUndefined()
   })
 })

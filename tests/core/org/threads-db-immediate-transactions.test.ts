@@ -57,7 +57,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { log } from '../../../src/logging/index.js'
 import { blockingCallsWithin, installBlockingCallTiming, _resetBlockingCallsForTesting } from '../../../src/core/blocking-calls.js'
 import { normalizeThreads, ThreadError, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { closeThreadsDb, markDirty, replaceNode, setMeta, threadsDb, threadsDbPath } from '../../../src/core/org/threads-db.js'
+import { closeThreadsDb, loadNode, markDirty, replaceNode, setMeta, threadsDb, threadsDbPath } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { armThreadsBootRead } from '../../../src/core/org/threads-boot-arm.js'
 import * as sync from '../../../src/core/org/threads-sync.js'
@@ -71,7 +71,7 @@ const DB_FILE = 'src/core/org/threads-db.ts'
 const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backend.ts', 'src/core/org/threads-sync.ts']
 /**
  * Every transaction made on the connection, by the function that makes it. Each one writes:
- *  - dropExpired: the sweep reads the ids of the threads closed past their week, then deletes them;
+ *  - markParents: the closed threads past their week that one in sight hangs under, marked until none is left;
  *  - dbRewriteNode: a node's threads as stored, some of them put anew (the change of the stored shape,
  *    thread-one-shape-run.ts), read and written under the one lock;
  *  - importAll: the one-time move of every node's file into the database;
@@ -86,7 +86,7 @@ const USERS = ['src/core/org/thread-holder-find.ts', 'src/core/org/threads-backe
  */
 const WRITE_TRANSACTIONS: Record<string, string[]> = {
   'src/core/org/threads-backend.ts': ['importAll'],
-  'src/core/org/threads-db.ts': ['dropExpired'],
+  'src/core/org/threads-db.ts': ['markParents'],
   'src/core/org/threads-sync.ts': ['dbRewriteNode', 'mutateNow', 'putNow', 'syncFromJson'],
 }
 /**
@@ -309,15 +309,17 @@ describe('a write of the Threads store while another connection holds the write 
     }
   })
 
-  it('the sweep\'s delete, which reads the threads closed past their week first, waits and deletes them', async () => {
-    await home([node('field-w', 3, true)])
-    const count = (): number => (threadsDb().prepare('SELECT COUNT(*) AS n FROM threads WHERE node = ?').get('field-w') as { n: number }).n
-    expect(count()).toBe(3)
+  it('the pass that marks a closed parent past its week waits and marks it', async () => {
+    const file = node('field-w', 3, true), parent = file.threads[2]!
+    file.threads[0] = { ...file.threads[0]!, branchOf: { id: parent.id, by: 'human', at: at(1), via: 'moved' } }
+    await home([file])
+    const seen = (): string[] => loadNode('field-w').file.threads.map((t) => t.id)
+    expect(seen()).not.toContain(parent.id)
     holder = await holdWriteLock(threadsDbPath(), HOLD_MS)
     holder.aboutToWrite()
-    expect(await sync.dbDropExpired('field-w', Date.now())).toBe(1)
+    expect(await sync.dbMarkParents('field-w', Date.now())).toBe(1)
     expect(holder.lettingGo()).toBe(true)
-    expect(count()).toBe(2)
+    expect(seen()).toContain(parent.id)
   })
 
   it('a file changed outside while changes here waited, merged with the node as read inside the transaction, waits and is taken in', async () => {

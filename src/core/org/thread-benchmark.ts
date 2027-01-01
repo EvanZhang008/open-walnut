@@ -35,7 +35,7 @@ export const SETTLE_MS = 6 * HOUR;
 /**
  * A node counted for the first time gets this many days before yesterday too, and one counted again
  * after days with no count (the server was off) those days, at most this many, from what its threads
- * still hold (a closed thread is kept a week, at most CLOSED_KEPT of them a node), marked `backfilled`.
+ * still hold (a closed thread is in sight a week), marked `backfilled`.
  */
 export const BACKFILL_DAYS = 7;
 /** A completed task is still counted this long after it last changed (its last day gets its final row). */

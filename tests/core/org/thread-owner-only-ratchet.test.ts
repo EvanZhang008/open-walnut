@@ -48,7 +48,7 @@ const WRITERS: Record<string, string> = {
   writeOwnThreads: 'a task\'s own writes on its own records',
   placeTaskAsk: 'marks which of the task\'s own records holds its ask, in place',
   giveOldReadsEverywhere: 'read marks put once on the older cards of a node, in place on the node that holds them (thread-old-reads.ts)',
-  sweepClosedThreads: 'deletes records past their week',
+  markClosedThreads: 'marks on a node\'s own closed threads what hangs under them',
   updateReplyDeliveries: 'moves a reply\'s delivery on the owner\'s record',
   writeThreadsFor: 'a letter\'s one thread, under an id of the letter, written on the node that holds it (human-inbox/letter-threads.ts follows a move first)',
 }

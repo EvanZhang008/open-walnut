@@ -180,12 +180,12 @@ function groupThread(name: string, by: ThreadWriter, at: string, id = newThreadI
 /**
  * What a write leaves of the node's parents, in one pass (threads-store.ts mutateThreads, every write).
  * A named parent from before (`tp-...`) becomes its thread, its old id kept in `was`. A closed thread
- * anything hangs under (parentIds) is marked `holds`, so the database's week never deletes it out of the
- * middle of a chain (threads-model.ts closedKept; prune reads the links themselves). When the last one
- * leaves, whichever way (moved, taken out, merged, deleted by its own week), its week starts then
+ * anything hangs under (parentIds) is marked `holds`, so its week never takes it out of sight in the
+ * middle of a chain (threads-model.ts closedKept; threads-week.ts reads the links themselves). When the last one
+ * leaves, whichever way (moved, taken out, merged, out of sight past its own week), its week starts then
  * (`heldUntil`, closedSinceMs), so an Undo of that finds it as it was; its close time stays its own.
  * `on` false (threads_layers off, or not read yet
- * at a boot): no named parent is changed; the marks are kept all the same, as a delete is for good.
+ * at a boot): no named parent is changed; the marks are kept all the same.
  * `hidden`: the stored threads this write does not see (ask-threads.ts askThreadsWriteView): each still holds the parent it hangs under.
  * Pure; the same file when nothing changes.
  */

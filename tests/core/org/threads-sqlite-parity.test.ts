@@ -68,7 +68,7 @@ async function scenario(): Promise<unknown[]> {
   await step('an unknown thread', () => store.patchThread(NODE, 'th-ffffffffffff', { title: 'x' }, 'human'))
   await step('a bad node id', () => store.readThreads('../etc'))
   await step('where it lives', () => store.threadHolder(NODE, t3.id))
-  await step('the sweep a week later', () => store.sweepClosedThreads(T0 + 9 * 24 * 3600_000))
+  await step('the sweep a week later', () => store.markClosedThreads(T0 + 9 * 24 * 3600_000))
   await step('nodes', async () => ({ list: (await store.listThreadNodes()).sort(), ids: (await store.threadTaskIds()).sort() }))
   return steps
 }

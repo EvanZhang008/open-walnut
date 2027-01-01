@@ -11,6 +11,7 @@ import { forgetNodeCloses, setNodeCloses, withNodeCloses, NODE_CLOSE_SWAPS } fro
 import { closedAsFinished, drawnGroups, groupThreads, drawDoneGroup, threadGroupOf } from '../../../src/core/org/thread-groups.js';
 import { planThreadWrites } from '../../../src/core/sessions/status-thread-line.js';
 import { THREADS_RULE_FORMS } from '../../../src/core/sessions/session-context.js';
+import { seenAt } from '../../helpers/threads-in-sight.js';
 
 const T0 = Date.UTC(2026, 11, 10, 9, 0, 0);
 const at = (sec: number) => new Date(T0 + sec * 1000).toISOString();
@@ -129,21 +130,12 @@ describe('a node closes its finished thread (threads_node_closes_finished)', () 
     const ordinary = (i: number): model.OrgThread => ({ ...nodeClosed(i, false), closed: { how: 'acked', at: closedAt, by: 'human' } });
     const ids = (f: model.ThreadsFile) => f.threads.map((t) => t.id);
 
-    it('past its week: the unread one stays, the read one goes', () => {
+    it('past its week: the unread one stays in sight, the read one goes out of it', () => {
       const file: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [nodeClosed(1, false), nodeClosed(2, true), ordinary(3)] };
       expect(model.closedKept(file.threads[0]!)).toBe(true);
       expect(model.closedKept(file.threads[1]!)).toBe(false);
-      const swept = model.sweepClosed(file, new Date(Date.parse(closedAt) + model.CLOSED_KEEP_MS + 60_000).toISOString());
-      expect(ids(swept.file)).toEqual([nodeClosed(1, false).id]);
-    });
-
-    it('past the cap of closed threads: the unread one stays, the read one goes', () => {
-      const newer = Array.from({ length: model.CLOSED_KEPT }, (_, i) => ({ ...ordinary(10 + i), closed: { how: 'acked' as const, at: at(200 + i), by: 'human' as const } }));
-      const file: model.ThreadsFile = { version: 1, taskId: 'lead', threads: [nodeClosed(1, false), nodeClosed(2, true), ...newer] };
-      const swept = model.sweepClosed(file, at(500));
-      expect(ids(swept.file)).toContain(nodeClosed(1, false).id);
-      expect(ids(swept.file)).not.toContain(nodeClosed(2, true).id);
-      expect(swept.dropped).toBe(1);
+      const seen = seenAt(file, new Date(Date.parse(closedAt) + model.CLOSED_KEEP_MS + 60_000).toISOString());
+      expect(ids(seen)).toEqual([nodeClosed(1, false).id]);
     });
   });
 });

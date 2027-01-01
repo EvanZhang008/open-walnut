@@ -77,6 +77,8 @@ describe('(a) every reason is classified once', () => {
 })
 
 const at = (min: number) => new Date(Date.UTC(2026, 11, 1, 9, min)).toISOString()
+/** A close of this week: an older one is out of sight (threads-week.ts). */
+const CLOSED_AT = new Date(Date.now() - 3600_000).toISOString()
 const NODE = 'task:garden-1' as const
 const OLD = 'The balcony gets six hours of sun: basil and thyme go on the rail.'
 const NEW = 'Potting the basil now; the rail planter comes on Friday.'
@@ -113,10 +115,10 @@ const FACTS: Record<string, (f: ThreadsFile, id: string) => ThreadsFile> = {
   acknowledged: (f, id) => ackKnown(put(f, id, (t) => ({ ...t, state: 'answered' })), id, at(4)).file,
   'own pending': (f, id) => put(f, id, (t) => { const { lineState: _l, ...rest } = t; return { ...rest, state: 'pending' } }),
   'waits on him': (f, id) => put(f, id, (t) => ({ ...t, state: 'needs', needsAt: at(4) })),
-  closed: (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: NODE } })),
-  'closed by him': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: at(4), by: 'human' } })),
+  closed: (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: CLOSED_AT, by: NODE } })),
+  'closed by him': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'dropped', at: CLOSED_AT, by: 'human' } })),
   // Read as open by a line with news, which plans a reopen; the store makes it with the switch on (writeOwnThreads reopensSettled).
-  'closed by Walnut as settled': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'acked', at: at(4), by: 'agent', settled: 'chat' } })),
+  'closed by Walnut as settled': (f, id) => put(f, id, (t) => ({ ...t, closed: { how: 'acked', at: CLOSED_AT, by: 'agent', settled: 'chat' } })),
   'he wrote since': (f, id) => fileMessage(f, { text: 'and the mint?', via: 'follow-up', at: at(6), threadId: id }).file,
 }
 const ENDED = at(5)

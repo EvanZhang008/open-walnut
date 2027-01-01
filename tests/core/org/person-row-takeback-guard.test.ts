@@ -231,8 +231,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(reply.match(/markWithdrawn\(/g)).toHaveLength(3) // its definition, the listener, the sweep's taken-back
   })
 
-  it('a closed thread holding his reply on its way is never pruned, capped or swept from storage', () => {
-    expect(model.slice(model.indexOf('function prune('), model.indexOf('export function sweepClosed('))).toMatch(/!isOpen\(t\) && !closedKept\(t\)/)
+  it('a closed thread holding his reply on its way is in sight past its week', () => {
     // closedKept: his reply on its way, and a node's finished close he has not read (threads_node_closes_finished).
     expect(model.slice(model.indexOf('export function closedKept('))).toMatch(/^[^\n]*\n\s+return holdsHisWords\(t\) \|\| /)
     const db = read('src/core/org/threads-db.ts')

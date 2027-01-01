@@ -8,7 +8,7 @@
  *    is decoded before the rest: the wait is the node's own threads, however many nodes there are
  *    (counted in threads decoded, never in time).
  *  - A change of a node made here while the read is under way (a write, a file changed outside
- *    taken in, the sweep's delete) leaves that node to itself: the snapshot never replaces it.
+ *    taken in, closed parents marked) leaves that node to itself: the snapshot never replaces it.
  *  - A read that fails, a reopened database and a stopping server end it, and each node loads in
  *    place as before.
  *  - With the experiment off, or the database given up at its making ready, it is never started: a
@@ -93,11 +93,20 @@ function node(name: string, threads = 4, closed = 0): ThreadsFile {
   }, name)
 }
 
+/** node(name, 5, 2) with an open thread under each closed one, which the pass over closed threads marks once their week is over. */
+function nodeWithParents(name: string): ThreadsFile {
+  const file = node(name, 5, 2), [a, b] = file.threads
+  const under = (i: number, parent: string) => { file.threads[i] = { ...file.threads[i]!, branchOf: { id: parent, by: 'human', at: at(20), via: 'moved' } } }
+  under(2, a!.id)
+  under(3, b!.id)
+  return file
+}
+
 /** The third of `name`'s five threads, closed eight days ago. */
 const PAST_WEEK = 2
 /**
  * A node of five threads, the third closed eight days ago: past its week, so no load reads it, and
- * its row keeps its place until the sweep deletes it. The places a load finds then have a gap
+ * its row keeps its place. The places a load finds then have a gap
  * (0, 1, 3, 4), which is what a write compares its own places with.
  */
 function nodePastWeek(name: string): ThreadsFile {
@@ -681,25 +690,26 @@ describe('a node changed here while the read is under way is left to itself', ()
     expect(got).toEqual(base('field-c').get('field-c')!.file)
   })
 
-  it('the sweep\'s delete', async () => {
-    await home(NODES.map((n) => node(n, 5, 2)))
+  it('the closed parents marked by the pass', async () => {
+    await home(NODES.map(nodeWithParents))
     const held = holdWorker(worker)
     armThreadsBootRead()
     const read = sync.dbReadThreads('field-a')
     await held.snapshot
-    expect(await sync.dbDropExpired('field-d', Date.now() + 30 * 86_400_000)).toBe(2)
+    expect(await sync.dbMarkParents('field-d', Date.now() + 30 * 86_400_000)).toBe(2)
     held.release()
     await read
     await sync._threadsBootReadInFlightForTesting()
     expect(stats()).toMatchObject({ seeded: 4, left: 1 })
     const got = await sync.dbReadThreads('field-d')
-    expect(got.threads.length).toBe(3)
+    expect(got.threads.length).toBe(5)
+    expect(got.threads.filter((t) => t.holds)).toHaveLength(2)
     expect(got).toStrictEqual(base('field-d').get('field-d')!.file)
   })
 
-  it('while the rows are decoded: a node half decoded that the sweep changes is dropped whole, and a write of a node not yet decoded waits for it and gets it next', async () => {
+  it('while the rows are decoded: a node half decoded that the pass over closed threads changes is dropped whole, and a write of a node not yet decoded waits for it and gets it next', async () => {
     const names = ['plot-a', 'plot-b', 'plot-c', 'plot-d']
-    await home(names.map((n) => node(n, 5, 2)))
+    await home(names.map(nodeWithParents))
     const before = base(...names)
     // A turn of the loop after every thread, and the decode held before its fourth: plot-a, first in node order, has three of its five.
     let slices = 0
@@ -713,8 +723,8 @@ describe('a node changed here while the read is under way is left to itself', ()
     expect((await sync.dbReadThreads('plot-none')).threads).toEqual([])
     await atFourth
     expect(stats()).toMatchObject({ decoded: 3, seeded: 0 })
-    // The sweep deletes plot-a's two closed threads, both among the three decoded.
-    expect(await sync.dbDropExpired('plot-a', Date.now() + 30 * 86_400_000)).toBe(2)
+    // The pass marks plot-a's two closed threads, both among the three decoded.
+    expect(await sync.dbMarkParents('plot-a', Date.now() + 30 * 86_400_000)).toBe(2)
     // A write of plot-c, which the decode has not come to.
     let got: string[] | null = null
     const write = sync.dbMutateThreads('plot-c', (cur) => { got = cur.threads.map((t) => JSON.stringify(t)); return addMessage(cur) }, on)
@@ -728,7 +738,8 @@ describe('a node changed here while the read is under way is left to itself', ()
     expect(stats()).toMatchObject({ seeded: 3, left: 1, decoded: 3 + 15 })
     expect(stats().order).toEqual(['plot-c', 'plot-b', 'plot-d'])
     const a = await sync.dbReadThreads('plot-a')
-    expect(a.threads.length).toBe(3)
+    expect(a.threads.length).toBe(5)
+    expect(a.threads.filter((t) => t.holds)).toHaveLength(2)
     expect(a).toEqual(base('plot-a').get('plot-a')!.file)
     expect((await sync.dbReadThreads('plot-c')).threads[0]!.messages.at(-1)!.id).toBe('tm-new')
     expect(await sync.dbReadThreads('plot-b')).toStrictEqual(before.get('plot-b')!.file)
@@ -1061,9 +1072,9 @@ describe('another connection writes the database after the read began', () => {
     armThreadsBootRead()
     const read = sync.dbReadThreads('field-b')
     await held.snapshot
-    // Our own writes while the rows wait: a row of the store's own, and a sweep that deletes nothing.
+    // Our own writes while the rows wait: a row of the store's own, and a pass that marks nothing.
     setMeta('own-write', at(1))
-    expect(await sync.dbDropExpired('field-a', Date.now())).toBe(0)
+    expect(await sync.dbMarkParents('field-a', Date.now())).toBe(0)
     held.release()
     await read
     await sync._threadsBootReadInFlightForTesting()

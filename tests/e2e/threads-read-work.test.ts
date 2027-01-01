@@ -41,7 +41,7 @@ import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { log } from '../../src/logging/index.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTasksBulk, taskStoreSnapshot, updateTaskRaw } from '../../src/core/task-manager.js'
-import { sweepClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { markClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync } from '../../src/core/user-status-sync.js'
 import { treeAround } from '../../src/core/same-ask-tree.js'
 import { treeShapeRowsRead } from '../../src/core/task-tree-index.js'
@@ -178,7 +178,7 @@ beforeAll(async () => {
   expect(res.status).toBe(200)
   // Each node's first write stamps what this seed left out (a summary's time, a decision's id), so the
   // sweep 60 s after the start would change every file, and every view with it, amid the counts. It is made here.
-  await sweepClosedThreads()
+  await markClosedThreads()
   // The boot's status passes over the board, before anything is counted.
   await settleUserStatusSync()
   // The start's own look for cards with nothing left for him (thread-settle-run.ts), 10 s in, reads every node.

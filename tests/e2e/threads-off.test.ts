@@ -30,7 +30,7 @@ import { toolListingOfTask } from '../../src/core/sessions/tool-listing-role.js'
 import { listedForRole } from '../../src/ops/op-groups.js'
 import { userAwayText } from '../../src/core/hints/hint-registry.js'
 import { recheckBody } from '../../src/core/sessions/needs-recheck.js'
-import { sweepClosedThreads } from '../../src/core/org/threads-store.js'
+import { markClosedThreads } from '../../src/core/org/threads-store.js'
 
 let base = ''
 let mainId = ''
@@ -177,7 +177,7 @@ describe('turned on in Settings, off again, on again', () => {
     expect(offKept.kept).toBeGreaterThanOrEqual(1)
     // A VP that has threads reads none of them back, and the sweep deletes and closes nothing.
     expect(namesThreads(await ownReadbackText(await getTask(leadId), 'compact'))).toEqual([])
-    expect(await sweepClosedThreads()).toBe(0)
+    expect(await markClosedThreads()).toBe(0)
     await expectReadsNone(leadId)
     expect((await threadsAsSession(leadId)).status).toBe(409)
     expect((await say(leadId, 'And the beans?')).status).toBe(409)

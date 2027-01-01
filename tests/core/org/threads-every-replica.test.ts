@@ -21,7 +21,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-threads-every-replica'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { fileThreadMessage, listThreadNodes, readThreads, setThreadAnswers, sweepClosedThreads } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, listThreadNodes, readThreads, setThreadAnswers, markClosedThreads } from '../../../src/core/org/threads-store.js'
 import { runThreadFollowPass } from '../../../src/core/org/thread-follow.js'
 import { isFollower } from '../../../src/core/server-role.js'
 
@@ -65,7 +65,7 @@ describe('the store, with the real server role and no cloud mode', () => {
     expect(await listThreadNodes()).toEqual([])
     await expect(fileThreadMessage(NODE, { text: 'a second ask', via: 'chat', at: new Date().toISOString() })).rejects.toMatchObject({ status: 501 })
     expect(await setThreadAnswers(NODE, new Map([['tm-x', { text: 'an answer', at: new Date().toISOString() }]]))).toBe(0)
-    expect(await sweepClosedThreads()).toBe(0)
+    expect(await markClosedThreads()).toBe(0)
     expect(await runThreadFollowPass()).toBe(0)
     expect(hashOf(threadsFile())).toBe(fileHash)
   })

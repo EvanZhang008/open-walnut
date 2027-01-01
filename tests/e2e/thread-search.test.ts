@@ -3,7 +3,7 @@
  * lead's Threads is found by keyword as soon as its node syncs (src/core/search/thread-index.ts),
  * the row names the thread, the request and its first message; the default search (agents' `search`
  * op) leaves threads out; a merge moves the hit to the thread that holds the request now; a closed
- * thread is found marked closed, and once the sweep deletes it, it is gone; the switch off finds
+ * thread is found marked closed, and once its week is over, it is gone; the switch off finds
  * nothing and deletes the thread index's file. Every thread document is in the thread index
  * (src/core/search/thread-search-index.ts), none in the shared one. Meaning is checked on the library with the text embedder
  * (tests/core/search/thread-docs.test.ts): an isolated server runs keyword only.
@@ -20,7 +20,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-searc
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { fileThreadMessage, mergeThread, patchThread, sweepClosedThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, patchThread, markClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { getSearchV2Index } from '../../src/core/search/wiring.js'
 import { THREAD_DOC_KIND } from '../../src/core/search/thread-docs.js'
 import { getThreadSearchIndex, threadSearchIndexPath } from '../../src/core/search/thread-search-index.js'
@@ -111,10 +111,13 @@ describe('thread search on a real server', () => {
     }, { timeout: 15_000, interval: 100 })
   }, 40_000)
 
-  it('a closed thread is found marked closed; once the sweep deletes it, it is gone', async () => {
+  it('a closed thread is found marked closed; once its week is over, it is gone', async () => {
     await patchThread(lead, blueberry, { close: 'dropped' }, 'human')
     await vi.waitFor(async () => expect((await threadRows('blueberry pine mulch'))[0]?.thread).toMatchObject({ threadId: blueberry, closed: true, done: true }), { timeout: 15_000, interval: 100 })
-    expect(await sweepClosedThreads(Date.now() + 8 * 24 * 3600_000)).toBeGreaterThan(0)
+    await markClosedThreads()
+    const past = new Date(Date.now() - 8 * 24 * 3600_000).toISOString()
+    await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === blueberry ? { ...t, closed: { ...t.closed!, at: past } } : t)) }, out: null }))
+    await markClosedThreads()
     await vi.waitFor(async () => expect(await threadRows('blueberry pine mulch')).toEqual([]), { timeout: 15_000, interval: 100 })
   }, 40_000)
 

@@ -56,7 +56,7 @@ const LOOPS: Record<string, Array<[Kind, string]>> = {
   ],
   'src/core/replication/kinds/threads.ts': [['short', 'leaderRows: reads each node of a task on a host for that host\'s copy, its version first, writes nothing']],
   'src/core/org/thread-holder-find.ts': [['short', 'findThreadHolder: reads only, the nodes whose stored text names the id']],
-  'src/core/org/threads-store.ts': [['short', 'sweepClosedThreads: deletes closed threads past their week, a store write a node']],
+  'src/core/org/threads-store.ts': [['short', 'markClosedThreads: marks the closed threads others hang under, a store write a node']],
   'src/core/human-inbox/letter-threads.ts': [['short', 'syncAllLetterThreads: store writes of letters and threads']],
   'src/core/boards/choice-threads.ts': [['short', 'syncAllChoiceThreads: store writes of Board choices\' threads']],
   'src/core/decision-owner.ts': [['short', 'cardInReach: reads the threads of the nodes in the asker\'s reach for the one card a pointer names, reads only']],

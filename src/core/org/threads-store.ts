@@ -35,12 +35,13 @@ import { noteSnoozes } from './thread-snooze-times.js';
 import { withWaitTime } from './thread-wait-time.js';
 import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letters/languages.js';
 import {
-  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, sweepClosed, ThreadError, threadIdNow, updateThread, 
+  ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, ThreadError, threadIdNow, updateThread, 
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
   type MergedId,
 } from './threads-model.js';
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
+import { inSight, writeInSight } from './threads-week.js';
 import { wordsTakenBack } from './thread-take-back.js';
 import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
@@ -69,7 +70,7 @@ import { sameQuestionText, says } from './thread-text-stands.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
-import { dbDropExpired, dbMutateThreads, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
+import { dbMarkParents, dbMutateThreads, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, asksNow } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
@@ -187,18 +188,19 @@ function shownFile(file: ThreadsFile): ThreadsFile {
 }
 
 /**
- * shownFile of a stored version every reader shares, kept per version until a record in it leaves
- * reach: while a press can be taken back, readers still share one object (the memos keyed on it hit).
+ * A stored version as every reader shares it: no closed card past its week (threads-week.ts), and
+ * shownFile of the rest. Kept per version until a card or a record in it goes out of reach, so
+ * readers still share one object (the memos keyed on it hit).
  */
 const shownKept = new WeakMap<ThreadsFile, { file: ThreadsFile; until: number }>();
-function sharedShown(file: ThreadsFile): ThreadsFile {
-  if (!file.threads.some((t) => t.ackUndo)) return file;
+function sharedShown(stored: ThreadsFile): ThreadsFile {
   const now = Date.now();
-  const hit = shownKept.get(file);
+  const hit = shownKept.get(stored);
   if (hit && now < hit.until) return hit.file;
-  const shown = freezeReadForTests(shownFile(file));
-  shownKept.set(file, { file: shown, until: recordsShownUntil(file.threads, now) });
-  return shown;
+  const seen = inSight(stored, now), file = shownFile(seen.file);
+  if (file !== stored) freezeReadForTests(file);
+  shownKept.set(stored, { file, until: Math.min(seen.until, recordsShownUntil(seen.file.threads, now)) });
+  return file;
 }
 
 /**
@@ -509,7 +511,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
       await jsonReady(taskId);
       let same = false;
       try {
-        await updateJsonFile<unknown>(file, null, (raw) => step(normalizeThreads(raw, taskId, titleLang)), { onUnchanged: () => { same = true; } });
+        await updateJsonFile<unknown>(file, null, (raw) => writeInSight(normalizeThreads(raw, taskId, titleLang), step), { onUnchanged: () => { same = true; } });
         fileWritten = !same;
       } finally {
         // The shared read goes now, not at the next stamp check. A write that changed no byte left the
@@ -1957,21 +1959,27 @@ function openAskThreadIn(file: ThreadsFile, ask: TaskAsk, taskId: string, at: st
   return { ...r.file, threads: r.file.threads.map((t) => (t.id === r.thread.id ? thread : t)) };
 }
 
-/** The primary's sweep: every node's closed threads past their week are deleted for good. */
-export async function sweepClosedThreads(now = Date.now()): Promise<number> {
-  // Off as a whole: nothing is deleted, in either store.
+/** Each node's closed threads in sight at the last pass (markClosedThreads). */
+const closedInSight = new Map<string, ReadonlySet<string>>();
+
+/**
+ * The primary's pass over every node: what a closed thread holds or no longer holds is marked
+ * (thread-layers.ts parentsKept, threads-db.ts markParents), so that one past its week is in sight
+ * while a thread there hangs under it, and for a week after. Its listeners are told of a node where one
+ * went out of sight since the last pass, so the search holds none nobody can open. Deletes nothing.
+ * How many came back in sight.
+ */
+export async function markClosedThreads(now = Date.now()): Promise<number> {
   if (isFollower() || !threadsOnNow()) return 0;
   const db = await useThreadsDb();
-  let dropped = 0;
-  const at = new Date(now).toISOString();
+  let marked = 0;
   for (const taskId of await threadTaskIds()) {
-    // The database never loads a closed thread past its week: the sweep deletes those rows itself.
-    const gone = db ? await dbDropExpired(taskId, now) : 0;
-    const n = gone + await mutateThreads(taskId, (cur) => {
-      const r = sweepClosed(cur, at);
-      return { file: r.file, out: r.dropped };
-    });
-    if (n) { dropped += n; emit({ taskId, kind: 'swept' }); }
+    const n = db ? await dbMarkParents(taskId, now) : 0;
+    const closed = await mutateThreads(taskId, (cur) => ({ file: cur, out: new Set(cur.threads.filter((t) => t.closed).map((t) => t.id)) }));
+    const went = [...closedInSight.get(taskId) ?? []].some((id) => !closed.has(id));
+    closedInSight.set(taskId, closed);
+    marked += n;
+    if (n || went) emit({ taskId, kind: 'swept' });
   }
-  return dropped;
+  return marked;
 }

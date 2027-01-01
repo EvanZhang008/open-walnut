@@ -264,7 +264,7 @@ describe('a reaction is durable news provenance, not a state', () => {
       'addMovedMessages', 'carryHisWords', 'closeQuoteOf', 'credentialFreeTitles', 'emptyThreads', 'enteredNeeds', 'fileMessage', 'keepMergedIds', 'lastReactionAt', 'lastUserAt', 'linesNow', 'markClosesTold',
       'markRechecked', 'markSnoozesEnded', 'mergeThreads', 'moveThreadIn', 'moveThreadOut', 'normalizeThreads', 'openThread', 'putSnoozes',
       'relocateThreadOut', 'sentToSession', 'setAnswers', 'splitMessageInto', 'splitThreadMessage',
-      'stampLegacyReplyAt', 'sweepClosed', 'threadIdNow', 'updateThread', 'withHisMessage', 'withHisWordsFrom',
+      'stampLegacyReplyAt', 'threadIdNow', 'updateThread', 'withHisMessage', 'withHisWordsFrom',
     ].sort());
   });
 });

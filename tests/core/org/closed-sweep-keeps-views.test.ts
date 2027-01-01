@@ -93,9 +93,9 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     const before = await lists()
     swept.length = 0
 
-    expect(await store.sweepClosedThreads()).toBe(0)
+    expect(await store.markClosedThreads()).toBe(0)
 
-    expect(await viewsComputedBy(readAll), 'views computed again after a sweep that deleted nothing').toBe(0)
+    expect(await viewsComputedBy(readAll), 'views computed again after a pass that changed nothing').toBe(0)
     const after = await lists()
     after.forEach((list, i) => expect(list).toBe(before[i]))
     expect(swept).toEqual([])
@@ -112,34 +112,41 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
     expect(leadAfter).toBe(lead)
   })
 
-  it('a closed thread past its week is deleted and told, and no other node is touched', async () => {
+  it('a closed thread past its week is out of sight and stays stored; its node is told once it went', async () => {
     const due = `th-due-${tag}`
-    // Closed two days ago: a sweep run as if 5.5 days later finds this one past its week, and no other.
-    await store.writeThreadsFor(TASK, (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => !t.closed), card(due, closedFor(2))] }, out: null }))
-    const [lead] = await lists()
+    await store.writeThreadsFor(TASK, (cur) => ({ file: { ...cur, threads: [...cur.threads, card(due, closedFor(8))] }, out: null }))
+    const before = await lists()
     swept.length = 0
 
-    expect(await store.sweepClosedThreads(Date.now() + 5.5 * DAY)).toBe(1)
+    expect(await store.markClosedThreads()).toBe(0)
 
-    const [leadAfter, task] = await lists()
-    expect(task!.map((t) => t.id)).toEqual([`th-open-${tag}`])
+    const after = await lists()
+    after.forEach((list, i) => expect(list).toBe(before[i]))
+    expect(after[1]!.map((t) => t.id)).not.toContain(due)
+    expect(swept).toEqual([])
+    // One that was in sight at the last pass and is not now: its node is told, no other.
+    await store.writeThreadsFor(TASK, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === `th-kept-${tag}` ? { ...t, ...closedFor(8) } : t)) }, out: null }))
+    swept.length = 0
+    expect(await store.markClosedThreads()).toBe(0)
     expect(swept).toEqual([TASK])
-    expect(leadAfter).toBe(lead)
+    const stored = (await store.storedThreads(TASK)).stored as { threads: Array<{ id: string; messages: unknown[] }> }
+    expect(stored.threads.find((t) => t.id === due)?.messages).toHaveLength(1)
   })
 
-  it('a closed thread past its week with a thread still under it is never deleted, marked or not, the switch off', async () => {
+  it('a closed thread past its week with a thread still under it is in sight, marked or not, the switch off', async () => {
     const node = `vp-orchard-${tag}`
     const id = (n: number) => `th-00000000${onDb ? 'd' : 'a'}00${n}`
     const under = (parent: string) => ({ branchOf: { id: parent, by: 'human', at: ago(9), via: 'moved' as const } })
     // Stored as an older release leaves it: no mark on the parent; a closed one between it and the open one.
     await seed(node, [card(id(1), closedFor(8)), card(id(2), { ...closedFor(8), ...under(id(1)) }), card(id(3), under(id(2))), card(id(4), closedFor(8))])
-    expect(await store.sweepClosedThreads()).toBe(1)
+    // A file's readers see it by its links; the database marks its rows.
+    expect(await store.markClosedThreads()).toBe(onDb ? 2 : 0)
     const ids = async () => (await store.readThreads(node)).threads.map((t) => t.id).sort()
     const kept = [id(1), id(2), id(3)]
     expect(await ids()).toEqual(kept)
     // Any write after it, and the next sweep, keep them with their messages.
     await store.patchThread(node, id(3), { title: 'Bed three' }, 'human')
-    expect(await store.sweepClosedThreads()).toBe(0)
+    expect(await store.markClosedThreads()).toBe(0)
     expect(await ids()).toEqual(kept)
     expect((await store.readThreads(node)).threads.every((t) => t.messages.length === 1)).toBe(true)
   })
@@ -163,7 +170,7 @@ describe.each([['the JSON files', false, 'json'], ['the database', true, 'db']] 
         : fsp.readFile(path.join(WALNUT_HOME, 'org', 'threads', `${n}.json`), 'utf8')
       expect(await stored(), 'the setup stored the code').toContain(CODE)
 
-      await store.sweepClosedThreads()
+      await store.markClosedThreads()
 
       expect(await stored()).not.toContain(CODE)
       expect((await one(n, 'th-code')).title).not.toContain(CODE)
