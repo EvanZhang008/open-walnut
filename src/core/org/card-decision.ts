@@ -45,7 +45,7 @@ import { askIdHow, holdsDecisionId, replyAsksDecision, shownAskId, type AskIdHow
 export { asksHim, inNeeds } from './ask-alike.js';
 
 /** A report's ask as the threads compare it: its decision id, its words, its choices. */
-export const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}), ...(r.ask_distinct ? { distinct: true } : {}), ...(r.ask_heard ? { heard: true } : {}) });
+export const reportWords = (r: StatusReport, id: string | undefined): DecisionWords => ({ id, ask: r.ask, ...(r.ask_options?.length ? { options: r.ask_options.map((o) => o.label) } : {}), ...(r.ask_distinct ? { distinct: true } : {}), ...(r.ask_apart?.length ? { apart: r.ask_apart } : {}), ...(r.ask_heard ? { heard: true } : {}) });
 
 /** The task's own session wrote what thread `t` asks (its summary's writer, else its last writer). Pure. */
 export const putUpByTask = (t: Pick<OrgThread, 'reply_by' | 'by'>, taskId: string): boolean => (t.reply_by ?? t.by) === `task:${taskId}`;
@@ -60,7 +60,7 @@ export const asideNotByHim = (t: OrgThread, now: number = Date.now()): boolean =
  * The open thread that already carries this decision waiting on him, in needs or left open by a plain
  * reply (ask-alike.ts decisionsAsked), or null (always null with Threads off): the one holding its id for certain (holdsDecisionId), or asking the same question with the
  * same choices word for word (ask-alike.ts sameDecisionExactly), never one whose words merely look
- * alike. Never one an agent put aside (asideNotByHim): a decision on a card out of his sight is
+ * alike, and never one the session said it is not (`apart`). Never one an agent put aside (asideNotByHim): a decision on a card out of his sight is
  * asked nowhere. Pure.
  */
 export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords | null | undefined): OrgThread | null => decisionOn(threads, ask)?.card ?? null;
@@ -68,14 +68,15 @@ export const needsThreadOf = (threads: readonly OrgThread[], ask: DecisionWords 
 /** needsThreadOf, and the card as it asks that very decision (`as`; the card itself for its own in needs). Pure. */
 export function decisionOn(threads: readonly OrgThread[], ask: DecisionWords | null | undefined): { card: OrgThread; as: OrgThread } | null {
   if (!threadsOnNow() || !ask?.ask?.trim()) return null;
-  const now = Date.now(), asked = threads.filter((t) => asksHim(t) && !asideNotByHim(t, now)).flatMap((card) => decisionsAsked(card).map((as) => ({ card, as })));
+  const now = Date.now(), apart = (t: OrgThread): boolean => !!ask.apart?.some((id) => holdsDecisionId(t, id));
+  const asked = threads.filter((t) => asksHim(t) && !asideNotByHim(t, now)).flatMap((card) => decisionsAsked(card).map((as) => ({ card, as }))).filter(({ as }) => !apart(as));
   // One left open and asked again with a choice it does not offer is not that one: he would never see the new choice.
   const own = asked.find(({ card, as }) => holdsDecisionId(as, ask.id) && (as === card || !offersMore(ask, threadWords(as)))) ?? asked.find(({ as }) => sameDecisionExactly(threadWords(as), ask));
   if (own) return own;
   const card = threads
     // His reply there ended this decision and has no answer yet: the task's own question never puts it back first, by its id or in the very same words with the same choices (askedExactly). A question that only reads like it is another one, and he sees it.
     // Asked knowing what he wrote to it (`heard`), it is never held back: the card that waits to answer him asks nothing, so it would be asked nowhere.
-    .find((t) => !ask.heard && endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || (!ask.distinct && askedExactly(t, ask))));
+    .find((t) => !ask.heard && !apart(t) && endedUnanswered(t, true) && (holdsDecisionId(t, ask.id) || (!ask.distinct && askedExactly(t, ask))));
   return card ? { card, as: card } : null;
 }
 

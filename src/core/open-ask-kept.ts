@@ -23,7 +23,7 @@
  */
 import type { Task } from './types.js';
 import type { StatusReport } from './user-status.js';
-import { answerContextOf, ASK_OVER, askedOnCard, besideAsks, handedTo, memoryOf, optionsChanged, readDeclared, stampSaidDecision, type AskOver } from './ask-decision.js';
+import { answerContextOf, ASK_OVER, askedOnCard, besideAsks, handedTo, memoryOf, readDeclared, sentTwice, stampSaidDecision, type AskOver } from './ask-decision.js';
 import { answerFor, answersOf, askedInWords, foldOfReport, type AskAnswer } from './same-ask.js';
 import { besideQuestion } from './turn-said.js';
 import { sameDecisionId } from './org/ask-id-words.js';
@@ -170,11 +170,11 @@ export async function keepOpenQuestion(task: Parameters<typeof askFactsOf>[0], g
   return withOpenQuestion(report, prev, { ...facts, ...(takenBy ? { takenBy } : {}) }, by, report.at);
 }
 
-/** `given` puts the question `was` asks, or asked last: by the id it said, or with none said, word for word. Never by likeness. Pure. */
+/** `given` puts the question `was` asks, or asked last: by the id it said, or with none said, word for word; said to be "new", only where it is that very write again (sentTwice). Never by likeness. Pure. */
 export function asksItAgain(given: StatusReport, was: StatusReport | null | undefined): boolean {
   const before = openQuestion(was) ? { id: was.ask_id, ask: was.ask, kind: was.ask_kind, options: was.ask_options?.map((o) => o.label) } : was?.last_ask, said = readDeclared(given.ask_id, undefined);
   if (!before || !given.ask?.trim()) return false;
-  return said.id ? sameDecisionId(said.id, before.id) : askedInWords(given.ask, before.ask) && !(said.isNew && optionsChanged(before, given));
+  return said.id ? sameDecisionId(said.id, before.id) : askedInWords(given.ask, before.ask) && (!said.isNew || sentTwice(was!, given));
 }
 
 /**

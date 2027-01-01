@@ -6,10 +6,11 @@
 import { describe, expect, it } from 'vitest'
 import { askDecisionQuestion, besideAsks, pointsElsewhere, readDeclared, stampSaidDecision } from '../../src/core/ask-decision.js'
 import { closeOf } from '../../src/core/open-ask-kept.js'
+import { withApart } from '../../src/core/org/ask-apart.js'
 import { looseTaken, takenAgain, takenOff, takenOnCard, withoutAnswered, withoutTaken } from '../../src/core/org/ask-taken-report.js'
 import { keepThreadDecisions, stampAskIds } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
-import { heldAfterReport } from '../../src/core/sessions/hold-items.js'
+import { heldAfterReport, idBesideHeld } from '../../src/core/sessions/hold-items.js'
 import { phaseForReport } from '../../src/core/sessions/report-phase.js'
 import { reportOfChange } from '../../src/core/sessions/report-set.js'
 import { wholeAsk } from '../../src/core/sessions/standing-asks.js'
@@ -118,6 +119,37 @@ describe('a question put again while another was asked since', () => {
     expect(put('What shall the fence be painted with?')).not.toMatch(/ask-(paint1|shed01)/)
     expect(put(PAINT, { ask_id: 'ask-shed01' })).toBe('ask-shed01')
     expect(put(PAINT, { ask_id: 'new', ask_kind: 'single', ask_options: [{ id: '1', label: 'Oil' }] })).not.toBe('ask-paint1')
+  })
+  it('said to be new, the same words are another question: his yes to one thing is never the yes to the next', () => {
+    const shed: StatusReport = { state: 'needs', ask: 'Go ahead?', ask_more: 'I paint the shed.', ask_id: 'ask-shed99', at: T(5) }
+    const said = (over: Partial<StatusReport>, prev: StatusReport = shed) => stampSaidDecision({ state: 'needs', ask: 'Go ahead?', ask_id: 'new', at: T(6), ...over }, prev).ask_id
+    expect(said({ ask_more: 'I cut the hedge.' })).not.toBe('ask-shed99')
+    expect(said({})).not.toBe('ask-shed99')
+    // Answered, the first is over: the next needs his own yes, told the same way or not.
+    expect(said({ ask_more: shed.ask_more }, { state: 'working', at: T(5), last_ask: { id: 'ask-shed99', ask: 'Go ahead?', at: T(4) } })).not.toBe('ask-shed99')
+    // The very same write sent twice while it waits asks him once; a choice explained in other words is another.
+    expect(said({ ask_more: shed.ask_more })).toBe('ask-shed99')
+    const told = (detail: string): Partial<StatusReport> => ({ ask_more: shed.ask_more, ask_kind: 'single', ask_options: [{ id: '1', label: 'Yes', detail }] })
+    expect(said(told('Cut the hedge'), { ...shed, ...told('Paint the shed') })).not.toBe('ask-shed99')
+  })
+  it('said to be new, it is none of those in the same words on a card or in a refused close, and keeps that when it is put again', () => {
+    const hedge: StatusReport = { state: 'needs', ask: 'Go ahead?', ask_more: 'I cut the hedge.', ask_id: 'new', at: T(6) }
+    const card = (needsAt: string) => ({ id: 'th-abc123', title: 'The shed', state: 'needs', ask: 'Go ahead?', askId: 'ask-shed99', needsAt, reply: 'I paint the shed.', messages: [], createdAt: T(0), updatedAt: needsAt }) as unknown as OrgThread
+    const was: StatusReport = { state: 'working', at: T(5) }
+    expect(withApart(hedge, was, [card(T(4))]).ask_apart).toEqual(['ask-shed99'])
+    // Put on the card since that report, it is the question of this turn itself; said without "new", its words join it.
+    expect(withApart(hedge, was, [card(T(5.5))])).not.toHaveProperty('ask_apart')
+    expect(withApart({ ...hedge, ask_id: undefined }, was, [card(T(4))])).not.toHaveProperty('ask_apart')
+    const now = { ...hedge, ask_id: 'ask-hedge1', ask_apart: ['ask-shed99'] }
+    for (const ask_id of ['new', 'ask-hedge1', undefined]) expect(withApart({ ...hedge, ask_id, at: T(7) }, now, []).ask_apart, String(ask_id)).toEqual(['ask-shed99'])
+    // By its id, in other words and back, it is none of them still; so does the stamp of a report that says its id alone.
+    expect(withApart({ ...now, ask: 'May I cut the hedge now?' }, now, []).ask_apart).toEqual(['ask-shed99'])
+    expect(stampSaidDecision({ state: 'needs', ask: 'May I cut the hedge now?', ask_id: 'ask-hedge1', at: T(7) }, now).ask_apart).toEqual(['ask-shed99'])
+    const held = { result_report: { at: T(1), owed: { items: ['Go ahead?'], ask: 'Go ahead?', ids: { 'Go ahead?': 'ask-shed99' }, at: T(1), by: 'self', forms: { 'Go ahead?': { more: 'I paint the shed.' } } } } } as unknown as Parameters<typeof idBesideHeld>[0]
+    expect(idBesideHeld(held, hedge)).toBeUndefined()
+    expect(idBesideHeld(held, { ...hedge, ask_more: 'I paint the shed.' })).toBe('ask-shed99')
+    expect(idBesideHeld(held, { ...hedge, ask_id: undefined })).toBe('ask-shed99')
+    expect(idBesideHeld({ ...held, status_report: now }, { ...hedge, ask_id: undefined })).toBeUndefined()
   })
 })
 
