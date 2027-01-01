@@ -1,4 +1,5 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback, type ComponentProps } from 'react';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { isPhoneLayout, usePhoneLayout } from '@/hooks/usePhoneLayout';
 import { fullTime, lineStart, pointInTime, timeAgo } from '@/utils/time';
 import type { Editor } from '@tiptap/core';
@@ -315,7 +316,7 @@ export function MarkdownEditorPanel({
   const contentRef = useRef(content);
   contentRef.current = content;
   /** The raw view shows the doc's own bytes, never the editor's spelling of them: what is typed there is then all that changes. */
-  const showRaw = useCallback((body: string) => {
+  const showRaw = useLeanCallback((body: string) => {
     setRawText(body.replace(/\r\n?/g, '\n')); // the view knows no other line end
     rawTextRef.current = body;
     rawSeedRef.current = body;
