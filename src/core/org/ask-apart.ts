@@ -5,7 +5,7 @@
  * report keeps which ones it is not (StatusReport.ask_apart).
  */
 import { besideAsks, readDeclared, sentTwice } from '../ask-decision.js';
-import { askedInWords, exactWords } from '../same-ask.js';
+import { askedInWords } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
 import { askedExactly, decisionsAsked } from './ask-alike.js';
 import { sameDecisionId, shownAskId } from './ask-id-words.js';
@@ -26,7 +26,7 @@ export function withApart(said: StatusReport, prev: StatusReport | null | undefi
 
 /** Those a card of the task asked him before the report `prev`: one put on a card since is of the same turn, the question of `said` itself. */
 function onCards(said: StatusReport, prev: StatusReport | null | undefined, threads: readonly OrgThread[]): string[] {
-  const words = reportWords(said, undefined), same = (t: OrgThread): boolean => exactWords(t.reply) === exactWords(said.ask_more);
-  return threads.flatMap((t) => [t, ...decisionsAsked(t)]).filter((as) => !!as.needsAt && !!prev && as.needsAt <= prev.at && askedExactly(as, words) && !same(as))
+  const words = reportWords(said, undefined);
+  return threads.flatMap((t) => [t, ...decisionsAsked(t)]).filter((as) => !!as.needsAt && !!prev && as.needsAt <= prev.at && askedExactly(as, words))
     .flatMap((as) => shownAskId(as) ?? []);
 }
