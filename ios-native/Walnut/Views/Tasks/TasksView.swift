@@ -512,6 +512,11 @@ struct TasksView: View {
                 }
                 .listSectionSpacing(2)
 
+                // A search that is one link says first who made it.
+                if !query.isEmpty, ArtifactsModel.shared.isOn {
+                    LinkAnswerSection(query: query, search: globalSearch) { openSearchHit($0) }
+                }
+
                 if assembly.sections.active {
                     statusBoard(assembly.sections, entries: entries, isEmpty: bands.isEmpty)
                 } else {
@@ -536,7 +541,8 @@ struct TasksView: View {
                     GlobalSearchSection(
                         query: query,
                         search: globalSearch,
-                        visibleTaskIds: alreadyVisibleTaskIds,
+                        visibleTaskIds: ArtifactsModel.shared.isOn
+                            ? alreadyVisibleTaskIds.union(LinkAnswer.tasks(globalSearch.answer(for: query))) : alreadyVisibleTaskIds,
                         nothingAbove: alreadyVisibleTaskIds.isEmpty,
                         localDone: tasks.tasks(for: .done),
                         storeTasks: tasks.tasks,
