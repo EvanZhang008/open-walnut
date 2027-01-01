@@ -34,7 +34,7 @@ import type { ViewClock } from './view-clock.js';
 import type { AskOption, StatusReport, UserStatus } from '../user-status.js';
 import type { Task } from '../types.js';
 import { openNotWaiting, snoozedNow, type ThreadHeldAsk } from './thread-view.js';
-import { threadIdNow, type OrgThread, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
+import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadReportAsk, type ThreadsFile } from './threads-model.js';
 import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDeclared, sameOwnDecision, stampAskDecision, stampSaidDecision, type DecisionWords } from '../ask-decision.js';
 import { asksItAgain } from '../open-ask-kept.js';
 import { choiceShapes } from './ask-card.js';
@@ -62,9 +62,10 @@ import { oneCardNow } from './one-card.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { answersPlace } from './thread-repick.js';
+import { answersDecision } from './thread-picked.js';
 import { decisionSettled } from './decision-mark.js';
 import { hisOwnAct, type ThreadReply } from './thread-requests.js';
-import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
+import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, sameDecisionId, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
 import { besideQuestion } from '../turn-said.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { askTakenOf, saysWhatItAsks, stampedAsCardHolds, stillTaken, takenAskedBack, takenFull, takenOff, underCardsId, withoutOwnAsk, type AskTaken } from './ask-taken-report.js';
@@ -241,13 +242,23 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
   return open.length === 1 && (!open[0].messages.length || open[0].messages.some((m) => before(m.at))) ? open[0].id : null;
 }
 
+/** His message `m` on `t` is to the question `id`: its answer, or words he wrote with that question before him. Pure. */
+const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || answersDecision(t, m, id));
+
+/** He wrote to the question `id` on a card of the task after `since`. */
+export async function wroteToQuestion(taskId: string, id: string, since: string | null): Promise<boolean> {
+  const { threads } = await (await import('./threads-store.js')).readThreads(taskId);
+  return threads.some((t) => t.messages.some((m) => m.at > (since ?? '') && wroteTo(t, m, id)));
+}
+
 /**
  * He answered the decision `t` holds, and a later report asks it again under the same id: the place is made anew, with the
  * time, the words and the choices it is asked with now. Kept as it was, his next answer was read against the question he
- * had answered already: a pick from new choices was no pick, and his own words took nothing's place (2026-12-26).
+ * had answered already: a pick from new choices was no pick, and his own words took nothing's place (2026-12-26). Asked knowing his words, any
+ * of them the question keeps as its answer count, typed in its box too: kept as it was, the place read them as an answer given since.
  */
 const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id === ask.id && !!ask.reported
-  && t.messages.some((m) => answersPlace(m, t.reportAsk!) && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
+  && t.messages.some((m) => (answersPlace(m, t.reportAsk!) || (!!ask.asked?.heard && wroteTo(t, m, ask.id))) && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
 
 /** When the report last asked: the session's own write keeps its time, for the end of its turn moves `at` and asks nothing anew (own-ask-write.ts keepOwnTurnWrite). Pure. */
 const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;

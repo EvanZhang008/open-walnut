@@ -64,6 +64,7 @@ import { withoutOwnAsk } from './org/ask-taken-report.js';
 import { hisOwnMessage } from './org/thread-answer-facts.js';
 import { threadAskText } from './org/thread-task-ask.js';
 import { asksItAgain, openQuestion } from './open-ask-kept.js';
+import { askedKnowing } from './sessions/user-spoke.js';
 import { answeredAsksOn, asksAnew, askingNow, closedAsksOn, hisChoice, picksNone, type AnsweredAsk, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
@@ -484,7 +485,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     if (!found) return keep;
     const stands = answerStands(found.answer);
     /** The question kept though he wrote to it: asked knowing those words. */
-    const knowing = <T extends StatusReport>(x: T): T => ({ ...x, ask_heard: true as const });
+    const knowing = <T extends StatusReport>(x: T): T => askedKnowing(x, found.answer.at);
     /** `x` asks the question whose answer stands, and says nothing new about it, nor that it is another decision: he is not asked it again. */
     const repeats = (x: StatusReport): boolean => stands && !!x.ask?.trim() && !x.ask_distinct && !readDeclared(undefined, x.ask_new).newFact
       && (x.ask_id ? namesAnswered({ id: x.ask_id, said: true }, found.answer) : askedInWords(x.ask, found.answer.ask));

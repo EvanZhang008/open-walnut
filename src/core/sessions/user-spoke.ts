@@ -51,10 +51,11 @@ const SHORT_OPENING = 6;
  * asked too, else this report's own time. Stored on every report (status-question.ts, report-set.ts). Pure.
  */
 export function needsSinceOf(
-  report: Pick<StatusReport, 'state' | 'at' | 'turn_ended_at'>,
+  report: Pick<StatusReport, 'state' | 'at' | 'turn_ended_at' | 'needs_since'>,
   prev: Pick<StatusReport, 'state' | 'at' | 'turn_ended_at' | 'needs_since'> | null | undefined,
 ): string | undefined {
   if (report.state !== 'needs') return undefined;
+  if (report.needs_since && prev?.needs_since && report.needs_since > prev.needs_since) return report.needs_since;
   if (prev?.state === 'needs') return askSinceOf(prev) ?? askSinceOf({ at: report.at, turn_ended_at: report.turn_ended_at }) ?? report.at;
   // A new ask shows from its turn's end: the report is read a little later, and a reply typed in between is since.
   return askSinceOf({ at: report.at, turn_ended_at: report.turn_ended_at }) ?? report.at;
@@ -66,16 +67,27 @@ export function needsSinceOf(
  * Stamped after the decision id (status-question.ts, report-set.ts). Pure.
  */
 export function askSinceStamp(
-  report: Pick<StatusReport, 'state' | 'ask' | 'ask_id' | 'at' | 'turn_ended_at'>,
+  report: Pick<StatusReport, 'state' | 'ask' | 'ask_id' | 'at' | 'turn_ended_at' | 'ask_since'>,
   prev: Pick<StatusReport, 'state' | 'ask' | 'ask_id' | 'ask_since' | 'at' | 'turn_ended_at' | 'needs_since'> | null | undefined,
 ): string | undefined {
   if (report.state !== 'needs' || !report.ask) return undefined;
   const own = askSinceOf({ at: report.at, turn_ended_at: report.turn_ended_at }) ?? report.at;
+  if (report.ask_since && prev?.ask_since && report.ask_since > prev.ask_since) return report.ask_since;
   if (prev?.state === 'needs' && prev.ask && report.ask_id && prev.ask_id === report.ask_id) {
     // A report an older Walnut stored has no ask_since: the start of its run of asks.
     return prev.ask_since ?? askSinceOf(prev) ?? own;
   }
   return own;
+}
+
+/**
+ * `r` asks its question knowing what he wrote to it, his words as of `his` where that is known: it is asked anew from now, though the report before
+ * asked it too. With the start of that one kept, the words the task already knew read as his answer since, and ended the question at the next pass
+ * while nobody asked it again. Pure.
+ */
+export function askedKnowing<T extends StatusReport>(r: T, his?: string): T {
+  const own = askSinceOf({ at: r.at, turn_ended_at: r.turn_ended_at }) ?? r.at, since = his && his > own ? his : own;
+  return { ...r, ask_heard: true as const, ask_since: since, needs_since: since };
 }
 
 /** When the decision the task asks now appeared (askSinceStamp), else when its run of asks began. Pure. */
