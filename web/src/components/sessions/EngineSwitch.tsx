@@ -59,6 +59,20 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
+/**
+ * Whether the picker beside this session's box switches its task's engine. A session a switch is replacing now still
+ * does: one that stopped its turn retires it before the summary is written, and a second pick made meanwhile waits
+ * behind the first (every other engine read as locked until then, with the words of a session that cannot switch).
+ */
+export function switchesEngine(
+  session: Pick<SessionRecord, 'taskId' | 'lane' | 'archive_reason' | 'claudeSessionId'> | null | undefined, task: Pick<Task, 'engine_switch'> | null | undefined,
+): boolean {
+  if (!session?.taskId || session.lane) return false;
+  const sw = task?.engine_switch;
+  const beingReplaced = !!sw && sw.from_session_id === session.claudeSessionId && (sw.state === 'pending' || sw.state === 'switching');
+  return beingReplaced || !session.archive_reason?.startsWith('engine_switched:');
+}
+
 export function useEngineSwitchPick(opts: {
   sessionId: string;
   session: SessionRecord | null | undefined;
@@ -83,7 +97,7 @@ export function useEngineSwitchPick(opts: {
   const onPurpose = purposeRef.current.on;
   const current = resolveEngine(session?.engine);
   // A task's own session switches; a chat lane (Ask Walnut) and a replaced session do not.
-  const enabled = !!session?.taskId && !session.lane && !session.archive_reason?.startsWith('engine_switched:');
+  const enabled = switchesEngine(session, task);
   // A pick of this panel's still unanswered (sent, no word from Walnut yet: it may be restarting).
   const unanswered = useRef<string | null>(null);
   // The person picked the task's engine again while such a pick still waits: closing the picker
@@ -267,6 +281,8 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
   const serverLive = server?.state === 'pending' || server?.state === 'switching' || server?.state === 'failed';
   const toName = useMemo(() => engineName(catalog, pick?.engine ?? sending ?? (serverLive ? server?.to.engine : undefined) ?? undefined),
     [catalog, server?.to.engine, serverLive, pick?.engine, sending]);
+  // The engine the server's own switch goes to, whatever was picked after it (that one is `next`).
+  const takingOver = serverLive ? engineName(catalog, server?.to.engine) : toName;
   const held = server?.display_text ?? server?.message;
   // A move to another host (task_move) is the same switch with another host: it reads as a move.
   const moveTo = server?.move ? (!server.to.host || server.to.host === '__local__' ? localHostWords() : server.to.host) : null;
@@ -275,7 +291,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
   const next = waiting?.at(-1);
   const nextWords = waiting?.map((p) => p.display_text ?? p.message).filter(Boolean).join('\n\n');
   const nextUp = next ? <> Next it switches to <strong>{engineName(catalog, next.to.engine)}</strong>{nextWords ? <>, with: <em className="engine-switch-held">{nextWords}</em></> : '.'}</> : null;
-  const mine = [server && serverLive && held && !moveTo && !asker ? held : '', nextWords ?? ''].filter(Boolean).join('\n\n');
+  const mine = [server && serverLive && held && (!moveTo || server.typed) && !asker ? held : '', nextWords ?? ''].filter(Boolean).join('\n\n');
   const box = sessionId ?? server?.from_session_id;
   const callOff = () => void cancel(false, box ? { sessionId: box, words: mine } : undefined);
 
@@ -291,8 +307,8 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
               ? <><strong>{asker}</strong> is moving this task to <strong>{moveTo}</strong>{why}. {movesWhen}</>
               : <>You asked to move this task to <strong>{moveTo}</strong>{why}. {movesWhen}</>
             : asker
-              ? <><strong>{asker}</strong> is switching this task to <strong>{toName}</strong>{why}. It switches when this turn ends</>
-              : <>Switches to <strong>{toName}</strong> when this turn ends</>}
+              ? <><strong>{asker}</strong> is switching this task to <strong>{takingOver}</strong>{why}. It switches when this turn ends</>
+              : <>Switches to <strong>{takingOver}</strong> when this turn ends</>}
           {held && !moveTo ? <>, then sends: <em className="engine-switch-held">{held}</em></> : moveTo ? null : '.'}
           {nextUp}
         </span>
@@ -310,8 +326,8 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
         <span className="engine-switch-text">Writing a summary of this conversation. {moveTo
           ? <>Then this task moves to <strong>{moveTo}</strong> and goes on from it.</>
           : held
-            ? <>Then <strong>{toName}</strong> goes on from it, with: <em className="engine-switch-held">{held}</em></>
-            : <>Then <strong>{toName}</strong> goes on from it.</>}{nextUp}</span>
+            ? <>Then <strong>{takingOver}</strong> goes on from it, with: <em className="engine-switch-held">{held}</em></>
+            : <>Then <strong>{takingOver}</strong> goes on from it.</>}{nextUp}</span>
         {held && !moveTo && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(true)}>Send here instead</button>}
         <button type="button" className="btn btn-sm" disabled={busy} onClick={callOff}>{moveTo ? 'Cancel move' : 'Cancel'}</button>
       </div>
@@ -326,7 +342,7 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
           ? <>{server.error}</>
           : moveTo
             ? <>{asker ? <><strong>{asker}</strong> is moving</> : 'Moving'} this task&apos;s work and conversation to <strong>{moveTo}</strong>…</>
-            : <>Starting {toName} from this task&apos;s conversation…</>}{nextUp}</span>
+            : <>Starting {takingOver} from this task&apos;s conversation…</>}{nextUp}</span>
         {next && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(false, box ? { sessionId: box, words: nextWords ?? '' } : undefined)}>Cancel {engineName(catalog, next.to.engine)}</button>}
       </div>
     );
@@ -353,12 +369,12 @@ export function EngineSwitchLine({ pick, server, waiting, refused, sending, cata
     return (
       <div className="engine-switch-line engine-switch-line-error" role="alert" data-testid="engine-switch-line" data-state="failed">
         <span className="engine-switch-text">
-          {moveTo ? <>The move to {moveTo} did not happen: {why}</> : <>The switch to {toName} did not start: {why} The task stays on this session.</>}
+          {moveTo ? <>The move to {moveTo} did not happen: {why}</> : <>The switch to {takingOver} did not start: {why} The task stays on this session.</>}
           {unsent ? <> {asker ? 'The message sent with it' : 'Your message'} was not {asker ? 'delivered' : 'sent'}: <em className="engine-switch-held">{unsent}</em></> : null}
         </span>
         {signIn && <EngineSignInButton signIn={signIn} host={server.to.host} />}
         {offerSend && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => void cancel(true)}>Send here</button>}
-        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDismissedFail(server.id); if (held) void cancel(false); }}>Dismiss</button>
+        <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setDismissedFail(server.id); if (held) callOff(); }}>Dismiss</button>
       </div>
     );
   }

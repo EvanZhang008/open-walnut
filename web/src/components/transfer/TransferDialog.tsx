@@ -10,7 +10,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { useDraft } from '@/hooks/useDraft';
-import { draftKey } from '@/utils/drafts';
+import { draftKey, shownDraft } from '@/utils/drafts';
 import { createPortal } from 'react-dom';
 import { useModalOverlay } from '@/hooks/useModalOverlay';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
@@ -53,6 +53,35 @@ function Group({ label, children, wide }: { label: string; children: ReactNode; 
   );
 }
 
+/** What was typed in the window, kept per task while it is closed, and given to a fresh form. */
+export function useKeptWords({ options, form, busy, error, onChange }: Pick<Props, 'options' | 'form' | 'busy' | 'error' | 'onChange'>) {
+  const taskId = options?.taskId ?? null;
+  const messageDraft = useDraft(taskId ? draftKey('transfer', taskId, 'message') : null);
+  const pathDraft = useDraft(taskId ? draftKey('transfer', taskId, 'path') : null);
+  // A fresh form (the dialog was closed, or the page reloaded) takes the kept words back.
+  const hasForm = !!form;
+  useEffect(() => {
+    if (!hasForm || busy) return;
+    const patch: Partial<TransferForm> = {};
+    // Read from the store: the form and the task's id arrive in one render, in which the two drafts still
+    // show the words of no task (the field came back empty after a stray click closed the window).
+    const message = shownDraft(messageDraft.key), customPath = shownDraft(pathDraft.key);
+    if (!form!.message && message) patch.message = message;
+    if (!form!.customPath && customPath) patch.customPath = customPath;
+    if (Object.keys(patch).length) onChange(patch);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasForm, taskId]);
+  // A refused transfer: the words in the form are unsent again (each refusal
+  // ends a busy spell, so the same message twice is caught too).
+  useEffect(() => {
+    if (busy || !error || !form) return;
+    if (form.message) messageDraft.setText(form.message);
+    if (form.customPath) pathDraft.setText(form.customPath);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [error, busy]);
+  return { messageDraft, pathDraft };
+}
+
 export function TransferDialog({ options, loadError, form, busy, error, onChange, onSubmit, onClose, onRetryLoad }: Props) {
   // On a phone its keys take the finger's size (is-phone-layer, as every portalled layer with family keys).
   const phone = usePhoneLayout();
@@ -68,27 +97,7 @@ export function TransferDialog({ options, loadError, form, busy, error, onChange
   const mode = form && options ? effectiveMode(form, options) : null;
   useEffect(() => { if (form?.dir === 'custom') customRef.current?.focus(); }, [form?.dir]);
 
-  const taskId = options?.taskId ?? null;
-  const messageDraft = useDraft(taskId ? draftKey('transfer', taskId, 'message') : null);
-  const pathDraft = useDraft(taskId ? draftKey('transfer', taskId, 'path') : null);
-  // A fresh form (the dialog was closed, or the page reloaded) takes the kept words back.
-  const hasForm = !!form;
-  useEffect(() => {
-    if (!hasForm || busy) return;
-    const patch: Partial<TransferForm> = {};
-    if (!form!.message && messageDraft.text) patch.message = messageDraft.text;
-    if (!form!.customPath && pathDraft.text) patch.customPath = pathDraft.text;
-    if (Object.keys(patch).length) onChange(patch);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hasForm, taskId]);
-  // A refused transfer: the words in the form are unsent again (each refusal
-  // ends a busy spell, so the same message twice is caught too).
-  useEffect(() => {
-    if (busy || !error || !form) return;
-    if (form.message) messageDraft.setText(form.message);
-    if (form.customPath) pathDraft.setText(form.customPath);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [error, busy]);
+  const { messageDraft, pathDraft } = useKeptWords({ options, form, busy, error, onChange });
   const setMessage = (message: string) => { messageDraft.setText(message); onChange({ message }); };
   const setCustomPath = (customPath: string) => { pathDraft.setText(customPath); onChange({ customPath }); };
   // Transfer while the mic records waits for the final words, then transfers.

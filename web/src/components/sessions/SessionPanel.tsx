@@ -112,6 +112,7 @@ import { useOpenTask } from '@/hooks/useOpenTask';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { renderMarkdownWithRefs } from '@/utils/markdown';
 import { useSessionSend } from '@/hooks/useSessionSend';
+import { useQueuedEditRescue } from '@/hooks/useQueuedEditRescue';
 import { handedBackByRow, handedBackOf, type QueuedCancelledWire } from '@/hooks/handed-back';
 import { useGivenBack } from '@/hooks/useGivenBack';
 import type { ComposerAttachment } from '@/components/common/composer-attachments';
@@ -720,6 +721,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     onRestoredGoneRef.current(sessionId);
   }, [missing, sessionId]);
   const { optimisticMsgs, composerError: sendError, redirectedTo, send, interruptSend, stopTurn, retryFailed, dismissFailed, handleMessagesDelivered, handleBatchCompleted, handleBatchFailed, handleDeliveryWaiting, handleEditQueued, handleDeleteQueued, addExternalQueued, queueSync, settleShownInHistory } = useSessionSend(sessionId, { autoResend: true });
+  useQueuedEditRescue();
   // Only the read's failure reaches the timeline, as a stable object: a read that changes nothing re-renders nothing.
   const queueSyncError = queueSync.error;
   const queueSyncProp = useMemo(() => (queueSyncError ? { error: queueSyncError } : undefined), [queueSyncError]);
