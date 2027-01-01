@@ -254,7 +254,7 @@ struct OrgLightBox: View {
                 }
             }
             if !box.messages.isEmpty, box.sending == nil, let chat = acts.chat { Button("Show in chat", systemImage: "text.bubble") { chat(row) }.accessibilityIdentifier("org.thread.box.chat") }
-            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = MessageAboutTag.strip(box.text ?? box.messages.map(\.text).joined(separator: "\n")) }.accessibilityIdentifier("org.thread.box.copy")
+            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = MessageAboutTag.strip(CardTagLines.strip(box.text ?? box.messages.map(\.text).joined(separator: "\n"))) }.accessibilityIdentifier("org.thread.box.copy")
         } label: { OrgLightDots() }
         .walnutMenuTouch()
         .accessibilityLabel("More for this message")

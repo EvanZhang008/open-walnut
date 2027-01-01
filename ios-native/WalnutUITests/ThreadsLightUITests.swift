@@ -135,7 +135,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("49-three-dots-of-a-reply")
         let chat = app.buttons["Show in chat"].firstMatch
         XCTAssertTrue(chat.waitForExistence(timeout: 5), "no Show in chat")
-        XCTAssertTrue(app.buttons["Copy"].firstMatch.exists, "no Copy")
+        XCTAssertTrue(app.buttons["Copy"].firstMatch.waitForExistence(timeout: 5), "no Copy")
         chat.tap()
         XCTAssertTrue(el("threadsOnly.chatBack").waitForExistence(timeout: 10), "the chat did not come up")
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Two hinges or three for the door?'")).firstMatch.waitForExistence(timeout: 10),

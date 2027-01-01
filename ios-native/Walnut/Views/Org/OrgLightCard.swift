@@ -231,7 +231,7 @@ struct OrgLightCard: Equatable {
         let words = title ?? asks ?? drawn.messages.first?.text ?? b.asks(on: t) ?? b.text ?? ""
         var out = Row(box: drawn, state: state, decision: decision, change: state.ended?.chosen == nil || decision == nil || held(b, x) != nil ? nil : change(b, x), titled: titled,
                       later: place?.later ?? [:], replyTo: replyTo, name: title == nil ? OrgKeysBelow.firstWords(words, 14) : words, untitled: title == nil, request: request)
-        out.long = b.text.flatMap { OrgLight.long(MessageAboutTag.strip($0)) }
+        out.long = b.text.flatMap { OrgLight.long(MessageAboutTag.strip(CardTagLines.strip($0))) }
         switch state {
         case .reads, .decides: break
         case .ended(let e): out.settled = !e.snoozed

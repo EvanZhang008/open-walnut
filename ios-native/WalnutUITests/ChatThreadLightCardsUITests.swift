@@ -100,7 +100,7 @@ extension ChatThreadCardsUITests {
         XCTAssertTrue(input.waitForNonExistence(timeout: 15), "the box stayed open after his words went")
         let said = part(app, "said", of: Self.hoseID)
         XCTAssertTrue(said.waitForExistence(timeout: 15), "his words do not stand on the card")
-        XCTAssertTrue(said.label.contains("Is it the longer of the two?"), said.label)
+        XCTAssertTrue(waitForLabelMatching(said) { $0.contains("Is it the longer of the two?") }, "other words stand on the card")
         shot(app, "26-new-look-written")
     }
 

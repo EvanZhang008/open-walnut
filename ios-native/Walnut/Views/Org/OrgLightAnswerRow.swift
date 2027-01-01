@@ -34,7 +34,7 @@ struct OrgLightAnswerRow<Time: View, Dots: View, Keys: View>: View {
             } else {
                 ZStack(alignment: .topLeading) {
                     fits {
-                        Button(OrgAckStay.undoWord) {}.buttonStyle(.orgLight(.tinted))
+                        Button {} label: { Text(OrgAckStay.undoWord) }.buttonStyle(.orgLight(.tinted))
                         OrgLightDone(from: .distantPast, id: "", onFold: nil)
                     }.hidden().accessibilityHidden(true)
                     fits { keys }
