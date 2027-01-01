@@ -620,9 +620,11 @@ const HISTORY_CONTEXTS: Record<string, { reads: number; why: string }> = {
  * this chat's own session id: a line of another chat gives this one the same array.
  * 2026-12-31: why this panel's own pod sends nothing in (web/src/components/pods/PodWakingLine.tsx),
  * read from its own task's row and its own host's link.
+ * 2027-01-01: whether the strip of artifacts is on (the experiment artifacts_shown), which the panel's menu asks for its
+ * first link: one value for every panel, changed in Settings.
  */
 const BODY_STORES: Record<string, number> = {
-  '(body)': 26,
+  '(body)': 27,
   'useBoardTab': 1,
   'useChatCardsView>useView': 1,
   'useEngineSettingsEntry': 2,

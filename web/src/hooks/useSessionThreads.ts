@@ -161,7 +161,7 @@ export function useSessionThreads(
   const unsaved = useRef<Map<string, SessionThreadAnchor>>(new Map());
 
   const held = useRef((serverAnchors?.length ?? 0) > 0);
-  const hasHeld = useCallback(() => held.current, []);
+  const hasHeld = useLeanCallback(() => held.current, []);
 
   const adopt = useCallback((next: SessionThreadAnchor[]) => {
     for (const a of next) {
