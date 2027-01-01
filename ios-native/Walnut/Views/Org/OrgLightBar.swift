@@ -156,7 +156,8 @@ struct OrgLightOver<Head: View>: View {
     }
 }
 
-/// The card's own title and grey line while its heading is pinned over them: not drawn, so none shows cut in half under it.
+/// The card's own title while its heading is pinned over it: not drawn, or it reads twice. Its grey line and tag go on under the
+/// heading as everything else does: hidden too, they left a blank band that still took his finger.
 struct OrgLightUnderHeading: ViewModifier {
     let card: String?
     @Environment(\.orgLightPage) private var page

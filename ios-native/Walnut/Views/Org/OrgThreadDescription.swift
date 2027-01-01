@@ -97,7 +97,6 @@ struct OrgThreadDescriptionRow: View {
                     .accessibilityValue(open ? "Open" : "Folded")
                     .accessibilityIdentifier("org.thread.description")
                 }
-                .modifier(OrgLightUnderHeading(card: row))
                 // The words under it can be selected, and take the touches around them too.
                 .zIndex(1)
             }
