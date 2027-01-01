@@ -140,12 +140,12 @@ import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from
 import { handledBy, type HisAct } from './request-replied.js';
 import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed, requestSeen } from './thread-requests-ack.js';
 import {
-  THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
+  THREAD_CLOSE_HOWS, THREAD_ID_RE, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
   type ThreadWatched, type QuoteKept, type ThreadRecheck,
   type ThreadMove, type ThreadMoveKind, type ThreadSnoozed, type ThreadsFile,
 } from './thread-types.js';
 export {
-  THREAD_CLOSE_HOWS, THREAD_SOURCES, type OrgThread, type ThreadApart, type ThreadApartOut, type ThreadClosed,
+  THREAD_CLOSE_HOWS, THREAD_ID_RE, THREAD_SOURCES, type OrgThread, type ThreadApart, type ThreadApartOut, type ThreadClosed,
   type ThreadCloseHow, type ThreadSettled, type ThreadKnown, type ThreadOpener, type ThreadSource,
   type ThreadSnoozed, type ThreadWatched, type QuoteKept, type ThreadRecheck,
   type ThreadMove, type ThreadMoveKind, type ThreadAskOwner, type ThreadReportAsk,
@@ -178,7 +178,6 @@ const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
  */
 export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
 
-export const THREAD_ID_RE = /^th-[a-f0-9]{6,32}$/;
 export const THREAD_MESSAGE_ID_RE = /^tm-[a-f0-9]{6,32}$/;
 
 /**

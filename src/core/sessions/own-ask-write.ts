@@ -43,7 +43,8 @@ import type { StatusReport } from '../user-status.js';
 import { readDeclared } from '../ask-decision.js';
 import { askedInWords } from '../same-ask.js';
 import type { TurnBound } from '../org/reply-card-op.js';
-import { THREAD_ID_RE } from '../org/threads-model.js';
+// From the types, never the model: every `walnut` command carries this file (src/cli-fast.ts), and the model brings the store.
+import { THREAD_ID_RE } from '../org/thread-types.js';
 
 /** A turn end asked again for the same turn reads it within this of the first (report-phase.ts turnAnsweredPerson). */
 const SAME_TURN_MS = 5_000;
