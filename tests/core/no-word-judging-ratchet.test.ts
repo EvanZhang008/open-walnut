@@ -14,7 +14,7 @@
  *   same     one stored value compared with itself after a write or a resend (never "do these say the same?"); and a question with no
  *            id on one side, asked again in its very words (same-ask.ts askedInWords): anything else is two questions, and both show
  *   goes     a rule that judges meaning and is still here: it is being removed, and the list only gets shorter
- * Nothing new may go under `goes`.
+ * Nothing new may go under `goes`. Who calls a comparison from another file is no-word-judging-calls-ratchet's.
  */
 import { describe, expect, it } from 'vitest'
 import { execFileSync } from 'node:child_process'
