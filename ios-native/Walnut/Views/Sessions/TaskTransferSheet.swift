@@ -9,6 +9,7 @@ struct TaskTransferSheet: View {
     let host: String
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var options: TransferOptions?
     @State private var pick: TransferPick?
     @State private var loadError: String?
@@ -16,6 +17,8 @@ struct TaskTransferSheet: View {
     /// Why the server would not move it: an alert, seen wherever the form is scrolled to.
     @State private var refusal: String?
     @State private var sending = false
+    /// The server took the move: the sheet closes as it stands, with no word about a move on its way.
+    @State private var started = false
     /// Cancel was pressed while the move was on its way to the server: it is taken back once that answers.
     @State private var calledOff = false
     @State private var open = true
@@ -30,7 +33,7 @@ struct TaskTransferSheet: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("transfer.oldServer")
                 } else if let options, let pick {
-                    if let moving, !sending {
+                    if let moving, !sending, !started {
                         Section {
                             Text("This task is already on its way. " + moving.words)
                                 .foregroundStyle(.secondary)
@@ -39,7 +42,7 @@ struct TaskTransferSheet: View {
                     }
                     if macAway {
                         Section {
-                            Text("Your Mac is not answering. This phone keeps the move and starts it once your Mac is back and Walnut is open here.")
+                            Text("Your Mac is not answering. This phone keeps the move and starts it once your Mac is back and Walnut is open here. The harness stays the same.")
                                 .foregroundStyle(.secondary)
                                 .accessibilityIdentifier("transfer.macAway")
                         }
@@ -61,11 +64,11 @@ struct TaskTransferSheet: View {
                         row("Start from a summary", picked: pick.shownMode(options) == "brief", id: "transfer.mode.brief") { self.pick?.mode = "brief" }
                         row("Carry the conversation", picked: pick.shownMode(options) == "carry", id: "transfer.mode.carry") { self.pick?.mode = "carry" }
                     } header: {
-                        Text("Start")
+                        Text("Conversation")
                     } footer: {
                         Text(pick.shownMode(options) == "brief"
-                             ? "This session writes a summary for the new one first, which can take a few minutes. When it cannot, the new one gets the conversation if it fits."
-                             : "The new session gets the whole conversation when it fits, or else a summary.")
+                             ? "The summary is written first, which can take a few minutes."
+                             : "One too long to fit goes as a summary.")
                     }
                 } else if options != nil {
                     Text("This task has no conversation to move.").foregroundStyle(.secondary)
@@ -76,7 +79,7 @@ struct TaskTransferSheet: View {
                     Button("Retry") { Task { await load() } }
                 }
             }
-            .disabled(sending)
+            .disabled(sending || started)
             // With many hosts how the conversation goes is further down than the button that starts it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let options, let pick, !blocked {
@@ -94,7 +97,7 @@ struct TaskTransferSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { Button("Cancel") { calledOff = sending; dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if sending { ProgressView() } else {
+                    if sending || started { ProgressView() } else {
                         Button("Transfer") { Task { await transfer() } }
                             .disabled(blocked)
                             .accessibilityIdentifier("transfer.submit")
@@ -104,7 +107,7 @@ struct TaskTransferSheet: View {
             .task { await load() }
             .onDisappear {
                 open = false
-                if !sending, moving == nil { TaskTransfers.shared.picks[taskId] = pick }
+                if !sending, !started, moving == nil { TaskTransfers.shared.picks[taskId] = pick }
             }
             .alert("Not transferred", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
                 Button("OK", role: .cancel) {}
@@ -131,7 +134,7 @@ struct TaskTransferSheet: View {
                 HStack {
                     Text(title).foregroundStyle(blocked == nil ? .primary : .secondary)
                     Spacer()
-                    if now { Text("Now").font(.caption).foregroundStyle(.secondary) }
+                    if now, !typeSize.isAccessibilitySize { nowMark }
                     if picked { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.tint) }
                 }
                 .contentShape(Rectangle())
@@ -141,10 +144,14 @@ struct TaskTransferSheet: View {
             .accessibilityAddTraits(picked ? .isSelected : [])
             .accessibilityHint(blocked ?? "")
             .accessibilityIdentifier(id)
+            // Beside a name at the largest sizes it leaves no room for one word of it.
+            if now, typeSize.isAccessibilitySize { nowMark }
             // Outside the button: a disabled one fades what it holds, and the reason has to be read.
             if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary) }
         }
     }
+
+    private var nowMark: some View { Text("Now").font(.caption).foregroundStyle(.secondary) }
 
     private func load() async {
         loadError = nil
@@ -175,6 +182,7 @@ struct TaskTransferSheet: View {
         do {
             try await TaskTransfers.shared.start(taskId: taskId, body: pick.body, place: pick.place(options), from: sessionId)
             TaskTransfers.shared.picks[taskId] = nil
+            started = true
             if calledOff { return await TaskTransfers.shared.cancel(taskId: taskId) }
             AppLog.info("transfer", "task transfer started", ["taskId": taskId, "engine": pick.engine, "host": pick.host])
             UINotificationFeedbackGenerator().notificationOccurred(.success)

@@ -42,7 +42,7 @@ final class TaskTransfers {
         private var stageWords: String {
             switch stage {
             case .moving: return place.map { "Moving to \($0)…" } ?? "Starting a new session…"
-            case .waitingForMac: return place.map { "Moves to \($0) when your Mac is back" } ?? "Starts a new session when your Mac is back"
+            case .waitingForMac: return place.map { "Moves to \($0) once your Mac is back and Walnut is open" } ?? "Starts a new session once your Mac is back and Walnut is open"
             case .waitingForTurn: return place.map { "Moves to \($0) when this turn ends" } ?? "Starts a new session when this turn ends"
             case .writingSummary: return "Writing a summary first…"
             case .landed: return place.map { "Moved to \($0)" } ?? "The new session is ready"

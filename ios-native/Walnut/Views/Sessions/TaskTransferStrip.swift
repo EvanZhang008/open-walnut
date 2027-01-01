@@ -82,6 +82,7 @@ struct TaskTransferStrip: View {
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
         HStack(spacing: 10, content: content)
             .padding(.horizontal, 14)
+            .padding(.vertical, 6)
             .frame(minHeight: 44)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
             .background(MessageBox.shape.fill(ComposerCard.fill))
@@ -104,15 +105,15 @@ struct TaskTransferPage: ViewModifier {
 
     @Environment(TasksStore.self) private var tasksStore: TasksStore?
     @State private var onScreen = false
-    /// The whole sheet at once: at half height how the conversation goes is under the fold.
-    @State private var height = PresentationDetent.large
     /// `busy` as it is now, for the step after a wait (the property is this render's).
     @State private var busyNow = false
 
     /// A quick move can land while its own sheet still closes: it is looked at again once the sheet is gone.
+    /// So is a page that was busy: the chat goes on once he is done there.
     private struct LandingKey: Equatable {
         let stage: TaskTransfers.Stage?
         let sheetUp: Bool
+        let busy: Bool
     }
 
     private var run: TaskTransfers.Run? { session.taskId.flatMap { TaskTransfers.shared.runs[$0] } }
@@ -127,7 +128,8 @@ struct TaskTransferPage: ViewModifier {
             .panel(isPresented: $showTransfer) {
                 if let taskId = session.taskId {
                     TaskTransferSheet(taskId: taskId, sessionId: session.id, host: session.host)
-                        .presentationDetents([.medium, .large], selection: $height)
+                        // Whole: at half height how the conversation goes is under the fold.
+                        .presentationDetents([.large])
                         .presentationDragIndicator(.visible)
                 }
             }
@@ -137,7 +139,7 @@ struct TaskTransferPage: ViewModifier {
                 TaskTransfers.shared.seen(session.id)
             }
             .onChange(of: busy, initial: true) { _, now in busyNow = now }
-            .task(id: LandingKey(stage: stage, sheetUp: showTransfer)) { await landed() }
+            .task(id: LandingKey(stage: stage, sheetUp: showTransfer, busy: busy)) { await landed() }
             .alert("The transfer did not finish", isPresented: Binding(get: { failure != nil }, set: { if !$0 { clear() } })) {
                 Button("OK", role: .cancel) { clear() }
             } message: {
@@ -149,7 +151,7 @@ struct TaskTransferPage: ViewModifier {
         if let taskId = session.taskId { TaskTransfers.shared.clear(taskId: taskId) }
     }
 
-    /// When it lands. A page that is busy then stays, and its strip offers Open.
+    /// When it lands. A page that is busy then stays until it is not, and its strip offers Open meanwhile.
     private func landed() async {
         guard let taskId = session.taskId, case .landed(let id) = stage else { return }
         if id == session.id { TaskTransfers.shared.opens(taskId: taskId, sessionId: id); return }
