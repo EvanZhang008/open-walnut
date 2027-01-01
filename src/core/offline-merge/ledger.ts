@@ -77,6 +77,8 @@ export interface LedgerOutcome {
   taskId?: string;
   /** A keyed create's: the id its key gives (core/task-create-key.ts), so the same op id sent with another key is told apart. */
   keyTaskId?: string;
+  /** A session start's: what its request asked for (core/sessions/start-press.ts), so the same op id sent with another start is told apart. */
+  asked?: string;
 }
 
 export interface LedgerEntry extends LedgerOutcome {
@@ -552,6 +554,9 @@ export async function settleOpsInFlight(ms: number): Promise<number> {
 
 /** What a write still running when this server stopped is answered on every later copy of its id. */
 export const CUT_BY_STOP_DETAIL = 'the server stopped while this write was still running: it may have been applied in part, in full or not at all, and it is not run again under this op id';
+
+/** The same, as whoever sent the write again reads it. */
+export const CUT_BY_STOP_WORDS = 'This write was still running when Walnut restarted, so it may have been saved in part or in full. It was not run again. Check what it changed, then send it again as a new action if something is missing.';
 
 /** What a stop's mark did: rows written to the ledger file, and marks it could keep only in memory (lost). */
 export interface CutMarks { marked: number; notKept: number }

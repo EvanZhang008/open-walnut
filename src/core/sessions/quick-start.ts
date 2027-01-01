@@ -380,6 +380,11 @@ export interface LaunchTaskInput {
   key?: string;
 }
 
+/** What a press asked for, as its task's row keeps it with the key: never the title and tier worked out from it. */
+export function launchPayloadOf(o: LaunchTaskInput): Record<string, unknown> {
+  return { message: o.message, cwd: o.cwd, host: o.host, project: o.project, taskMeta: o.taskMeta, taskTitle: o.taskTitle };
+}
+
 /** The task a launch makes: one rule for this server's own launches and the cloud companion's (leader/start-doors.ts). */
 export async function addLaunchTask(o: LaunchTaskInput): Promise<{ task: Task; cwd: string; project: string; wordsTitle: string; reused: boolean }> {
   const { message, host, taskMeta, source, walnutAgent, askAgent, inOwnTaskDir } = o;
@@ -498,8 +503,7 @@ export async function addLaunchTask(o: LaunchTaskInput): Promise<{ task: Task; c
       // Whose ask (absent for the Personal AI): the drawer's per-agent list
       // and the drift repair read it back.
       ...(askAgent && askAgent.id !== GENERAL_AGENT_ID ? { agent_id: askAgent.id } : {}),
-    // The press as it was sent, for a press sent again; never the title and tier worked out from it.
-    }, o.key, { message, cwd: o.cwd, host, project: o.project, taskMeta, taskTitle: o.taskTitle }));
+    }, o.key, launchPayloadOf(o)));
   } catch (err) {
     // Client-supplied project seed the registry rejects — a caller error, not
     // a server fault. Name gate (path separators etc.) → 400; provider-claimed

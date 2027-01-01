@@ -4729,6 +4729,16 @@ host's SSH daemon). Works on BOTH boxes:
     returned `sessionId` immediately works with the stream/messages AND
     transcript endpoints — the transcript answers `200 messages: []` during
     the pre-spawn window (see above), then fills in as turns complete.
+  - One press, one start (additive, 2027-01): a client may name the press in the
+    header `x-walnut-op-id` (1 to 80 letters, digits, `-`, `_`), here and on
+    `POST /api/v1/tasks/:id/start`, and send the same id again when no answer
+    came. The repeat is answered with the first start's answer (its task and
+    session), also while the first is still going on, after a restart, and
+    through the cloud companion. Kept 30 days. The same id with another body is
+    refused (`409 op_id_reused`) and starts nothing. A start that a restart cut
+    off is `409 op_cut_by_restart`: look for its task, then send a new id. After a
+    `5xx`, `408` or `429` send the same id again; after any other refusal, a new
+    one. With no header every request is a start of its own, as before.
 - Ask launch (additive, 2026-09): the phone's New chat. `POST /api/v1/sessions`
   body `{ "walnutAgent": true, "agentId"?, "message"?, "taskId"?, "model"? }`,
   with no `cwd` and no `host` → the same `201 { "sessionId", "taskId", "title" }`.

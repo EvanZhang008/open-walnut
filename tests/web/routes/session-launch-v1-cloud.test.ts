@@ -40,6 +40,7 @@ import express from 'express';
 import request from 'supertest';
 import { sessionLaunchV1Router } from '../../../src/web/routes/session-launch-v1.js';
 import { errorHandler } from '../../../src/web/middleware/error-handler.js';
+import { pressAsked } from '../../../src/core/sessions/start-press.js';
 import { WALNUT_HOME } from '../../../src/constants.js';
 
 function createApp() {
@@ -128,6 +129,20 @@ describe('POST /sessions on a REPLICA', () => {
     expect(cmd).toBe('session.launch');
     expect(payload).toEqual({ action: 'launch', params: { ...goodBody, person: true } });
     expect(timeout).toBe(30_000);
+  });
+
+  it('names the press it relays, the same one after a relay whose answer was lost', async () => {
+    bridgeRequestMock.mockRejectedValueOnce(new Error('bridge request timed out'));
+    bridgeRequestMock.mockResolvedValue({ ok: false, error: 'used for another start', errorKind: 'op_id_reused' });
+    const send = () => request(createApp()).post('/api/v1/sessions').set('x-walnut-op-id', 'press-1').send(goodBody);
+    expect((await send()).status).toBe(503);
+    expect((await send()).status).toBe(409);
+    const presses = bridgeRequestMock.mock.calls.map((c) => c[2].params.press);
+    expect(presses[0]).toEqual({ id: 'press-1', asked: pressAsked('POST /api/v1/sessions', goodBody) });
+    expect(presses[1]).toEqual(presses[0]);
+    // What a body says of a press is no press: only the header names one.
+    await request(createApp()).post('/api/v1/sessions').send({ ...goodBody, press: { id: 'x', asked: 'y' } });
+    expect(bridgeRequestMock.mock.calls[2][2].params.press).toBeUndefined();
   });
 
   it('fast-fails validation locally without a bridge round trip', async () => {

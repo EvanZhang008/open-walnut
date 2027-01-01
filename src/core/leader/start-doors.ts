@@ -19,9 +19,9 @@ import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { bus, EventNames } from '../event-bus.js'
 import { INBOX_PROJECT } from '../inbox-project.js'
 import { leaderAnswers } from '../server-role.js'
-import { taskIdForKey } from '../task-create-idempotency.js'
+import { createdByKey, isCreatedByKey, taskIdForKey } from '../task-create-key.js'
 import { isPersonSource } from '../sessions/send-sent-by.js'
-import type { QuickStartTaskMeta } from '../sessions/quick-start.js'
+import type { LaunchTaskInput, QuickStartTaskMeta } from '../sessions/quick-start.js'
 import type { Task } from '../types.js'
 import { needsLeaderAnswer, refusalAnswer } from '../../replica/write-port.js'
 import { log } from '../../logging/index.js'
@@ -116,10 +116,7 @@ async function startNew(asker: StartAsker, press: Press, id: string, asked: Reco
 async function makeTask(asker: StartAsker, press: Press, id: string): Promise<Task> {
   const { source } = press
   const { addLaunchTask } = await import('../sessions/quick-start.js')
-  const { task } = await addLaunchTask({
-    message: press.message, cwd: press.cwd, host: CLOUD_BOX_HOST_ALIAS, project: press.project ?? '', projectFromFolder: press.projectFromFolder,
-    taskTitle: press.taskTitle, taskMeta: press.taskMeta, source, key: keyOf(id),
-  })
+  const { task } = await addLaunchTask(taskOfPress({ ...press, host: CLOUD_BOX_HOST_ALIAS }, id))
   await (await import('../recent-task-touch.js')).recordRecentTaskTouch(task.id, source, task.created_at)
   // Its create goes to the primary's journal by this event; sent again for a task whose create never left here.
   bus.emit(EventNames.TASK_CREATED, { task, ...(asker.person && isPersonSource(source) ? { humanTouchAt: task.created_at } : {}) }, ['web-ui'], { source })
@@ -128,6 +125,12 @@ async function makeTask(asker: StartAsker, press: Press, id: string): Promise<Ta
 }
 
 const keyOf = (id: string): string => `press:${id}`
+
+type PressTask = Pick<Press, 'message' | 'cwd' | 'host' | 'project' | 'projectFromFolder' | 'taskTitle' | 'taskMeta' | 'source'>
+const taskOfPress = (press: PressTask, id: string): LaunchTaskInput => ({
+  message: press.message, cwd: press.cwd, host: press.host, project: press.project ?? '', projectFromFolder: press.projectFromFolder,
+  taskTitle: press.taskTitle, taskMeta: press.taskMeta, source: press.source, key: keyOf(id),
+})
 
 /** The task an earlier send of this press made here, or that the primary took from here since. */
 export async function pressTask(id: string): Promise<Task | null> {
@@ -138,12 +141,18 @@ export async function pressTask(id: string): Promise<Task | null> {
 
 /**
  * On the primary, a press the companion may have taken while the primary was away, sent again: the task it made
- * there and its session, if that is here already. Null: none, or the switch is off.
+ * there and its session, if that is here already. Null: none, or the switch is off. `press`: what it asks
+ * for now; `other` then says that the task was made of another ask under the same id.
  */
-export async function pressTakenAway(id: unknown): Promise<{ taskId: string; sessionId?: string } | null> {
+export async function pressTakenAway(id: unknown, press?: PressTask): Promise<{ taskId: string; sessionId?: string; other?: true } | null> {
   if (typeof id !== 'string' || !(await (await import('../replica-takeover.js')).leaderExperimentOn(STARTS_SESSIONS_EXPERIMENT))) return null
   const task = await pressTask(id)
   if (!task) return null
+  if (press && isCreatedByKey(task.created_by_op)) {
+    const { launchPayloadOf } = await import('../sessions/quick-start.js')
+    const made = taskOfPress(press, id)
+    if (createdByKey(keyOf(id), launchPayloadOf(made), { title: '' }) !== task.created_by_op) return { taskId: task.id, other: true }
+  }
   const { getSessionsForTask } = await import('../session-tracker.js')
   const sessionId = task.session_id ?? (await getSessionsForTask(task.id))[0]?.claudeSessionId
   return { taskId: task.id, ...(sessionId ? { sessionId } : {}) }

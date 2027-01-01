@@ -62,10 +62,12 @@ import {
   launchErrorCodeOf,
   performMobileLaunch,
   validateMobileLaunchBody,
-  MOBILE_DRAFT_TIER,
+  draftTaskMeta,
 } from '../../core/sessions/mobile-launch.js'
 import { CWD_MISSING_CODE, QuickStartError } from '../../core/sessions/quick-start.js'
 import { log } from '../../logging/index.js'
+import { LAUNCH_ROUTE, OTHER_PRESS_CODE, otherPressWords, pressAsked } from '../../core/sessions/start-press.js'
+import { opIdOf } from '../middleware/op-id.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { frameForRelay, relayAskerOf } from './relay-framing.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
@@ -167,6 +169,8 @@ function captureJson(real: Response): {
 function relayErrorStatus(errorKind: string): number {
   if (errorKind === 'not_found') return 404
   if (errorKind === 'conflict' || errorKind.startsWith('host_')) return 409
+  // The press was answered already, or it was another start's id (core/sessions/start-press.ts).
+  if (errorKind.startsWith('op_')) return 409
   if (errorKind === 'internal') return 500
   if (errorKind === 'engine_config') return 422
   return 400
@@ -436,8 +440,11 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
       const { getConfig } = await import('../../core/config-manager.js')
       // For the companion's own machine while it leads: started there, or why not (leader/start-doors.ts).
       const { launchOnOwnMachine } = await import('../../core/leader/start-doors.js')
+      // The press as its client sent it, before this route fills anything in (core/sessions/start-press.ts).
+      const pressId = opIdOf(req)
+      const press = pressId ? { id: pressId, asked: pressAsked(LAUNCH_ROUTE, req.body) } : undefined
       const own = await launchOnOwnMachine(req, {
-        ...input, source: startRouteSource('mobile-launch', req), taskMeta: { pinTier: MOBILE_DRAFT_TIER, ...(input.sync ? { sync: input.sync } : {}) },
+        ...input, source: startRouteSource('mobile-launch', req), taskMeta: draftTaskMeta(input),
         needsPrimary: [input.walnutAgent && 'a new chat', input.fromProject && 'a start from a project', input.voice && 'a start by voice'],
       })
       if (own?.kind === 'answer') {
@@ -490,13 +497,23 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
       }
       const message = await frameForRelay(input.message, asker)
       // The envelope crosses older bridges too: no new protocol field is needed to keep its author.
-      await relayLaunchAction(res, 'launch', { ...req.body, message, person: asker.person, standIn: undefined, ...asker.wire }, 201)
+      await relayLaunchAction(res, 'launch', { ...req.body, message, person: asker.person, standIn: undefined, ...asker.wire, press }, 201)
       return
     }
 
     try {
       // A caller with no session that is not the person is capped as an outside one (changed-by.ts).
       const callerSid = callerSidOrOutside(req)
+      const pressId = input.taskId || isFollower() ? undefined : opIdOf(req)
+      // The same press, taken by the companion while this server was away: its task, never a second.
+      const taken = pressId ? await (await import('../../core/leader/start-doors.js')).pressTakenAway(pressId, { ...input, source: 'mobile-launch', taskMeta: draftTaskMeta(input) }) : null
+      if (taken?.other) { sendError(res, 409, OTHER_PRESS_CODE, otherPressWords(pressId!)); return }
+      if (taken?.sessionId) {
+        const { getTask } = await import('../../core/task-manager.js')
+        res.status(201).json({ sessionId: taken.sessionId, taskId: taken.taskId, title: (await getTask(taken.taskId)).title })
+        return
+      }
+      if (taken) input.taskId = taken.taskId
       const result = await performMobileLaunch(input, startRouteSource('mobile-launch', req), { callerSid, callerUnproven: callerUnprovenOf(req) })
       res.status(201).json(result)
     } catch (err) {

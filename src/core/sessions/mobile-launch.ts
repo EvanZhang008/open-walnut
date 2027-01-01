@@ -20,7 +20,7 @@ import { thisMachineLabel } from '../own-machine.js';
 import { QUICK_START_MESSAGE_HARD_LIMIT } from '../../constants.js';
 import { getConfig } from '../config-manager.js';
 import { getFrequentDirs, scoreFrequentDir } from '../frequent-dirs.js';
-import { CWD_MISSING_CODE, quickStartSession, QuickStartError } from './quick-start.js';
+import { CWD_MISSING_CODE, quickStartSession, QuickStartError, type QuickStartTaskMeta } from './quick-start.js';
 import { mobileWorkspacePlace } from '../workspaces/launch.js';
 import { checkProjectStartBody, mobileProjectStart } from './mobile-project-launch.js';
 import { resolveModelSwitchValue, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODEL_IDS, VALID_SESSION_MODE_IDS } from '../types.js';
@@ -37,6 +37,7 @@ import {
 } from './ask-launch-plan.js';
 import { engineHostBlocker } from '../transfer/planner.js';
 import { voiceReplyBlock } from './voice-reply.js';
+import { relayedOncePerPress, type RelayReply } from './start-press.js';
 import { launchNamesOwnPair, pickLaunchDefaults, projectLaunchDefaultsOf, type LaunchSourceRecord } from './project-launch-defaults.js';
 import { log } from '../../logging/index.js';
 
@@ -333,6 +334,10 @@ export const MOBILE_HOST_GATE_DEADLINE_MS = 10_000;
 
 /** The board tier a task-less phone launch is born in: the web draft's default. */
 export const MOBILE_DRAFT_TIER = 'focus';
+/** What a phone launch says of the task it makes, whichever server makes it. */
+export function draftTaskMeta(input: Pick<MobileLaunchInput, 'sync'>): QuickStartTaskMeta {
+  return { pinTier: MOBILE_DRAFT_TIER, ...(input.sync ? { sync: input.sync } : {}) };
+}
 
 /**
  * Config host check + the shared quickStartSession core. Throws
@@ -397,7 +402,7 @@ export async function performMobileLaunch(
       // default (Satellite) put every phone session out of sight (2026-10-03).
       // A launch FROM a task keeps that task's tier (taskMeta is ignored on
       // retry anyway).
-      taskMeta: { pinTier: MOBILE_DRAFT_TIER, ...(input.sync ? { sync: input.sync } : {}) },
+      taskMeta: draftTaskMeta(input),
     }),
     source,
     requestTs: Date.now(),
@@ -510,7 +515,7 @@ async function planMobileAsk(input: MobileLaunchInput): Promise<{ agentId: strin
 export async function handleLaunchRelayRequest(
   action: string,
   params: unknown,
-): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; error: string; errorKind: string; details?: Record<string, unknown> }> {
+): Promise<RelayReply> {
   try {
     if (action === 'options') {
       const result = await computeLaunchOptions();
@@ -521,13 +526,16 @@ export async function handleLaunchRelayRequest(
       // crosses a semi-trusted box, so the PRIMARY's checks are the real gate.
       const input = validateMobileLaunchBody(params);
       const { asRelayedStandIn, relayedByPerson, relayedSourceOf } = await import('./relayed-asker.js');
-      const { person, standIn } = (params ?? {}) as { person?: unknown; standIn?: unknown };
+      const { person, standIn, press } = (params ?? {}) as { person?: unknown; standIn?: unknown; press?: unknown };
       // Anyone but the user is capped as an outside caller: no session id that came across the bridge is proven here.
-      const result = await asRelayedStandIn({ standIn }, () => performMobileLaunch(
-        input, relayedSourceOf('mobile-launch-bridge', input.message, person),
-        relayedByPerson(input.message, person) ? {} : { callerUnproven: true },
-      ));
-      return { ok: true, result: result as unknown as Record<string, unknown> };
+      // The companion names the press it relays: sent again after a lost answer, it is the same start.
+      return await relayedOncePerPress(press, async () => {
+        const result = await asRelayedStandIn({ standIn }, () => performMobileLaunch(
+          input, relayedSourceOf('mobile-launch-bridge', input.message, person),
+          relayedByPerson(input.message, person) ? {} : { callerUnproven: true },
+        ));
+        return { ok: true, result: result as unknown as Record<string, unknown> };
+      });
     }
     return { ok: false, error: `Unknown launch action: ${action}`, errorKind: 'bad_request' };
   } catch (err) {

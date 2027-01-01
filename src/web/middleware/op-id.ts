@@ -21,7 +21,8 @@
  *     first: a late copy of a write already applied answers its first answer;
  *     A create is answered with its task where the row cannot say it (op-id-create.ts): one a
  *     drain made, and a keyed one whose task has its session, which then says it was there already;
- *   - the same id on another route answers `409 op_id_reused` and runs nothing there;
+ *   - the same id on another route answers `409 op_id_reused` and runs nothing there, and so does a
+ *     session start that asks for something else than the first one did (core/sessions/start-press.ts);
  *   - an id whose request was still running when the server that took it stopped (a restart, a
  *     handover that cut it past its settle) answers `409 op_cut_by_restart` and runs nothing: that
  *     server marked it on its way out (ledger.ts markOpsCutByStop), and the write may have applied in
@@ -46,8 +47,9 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express';
 import { answerErrorCode, unconfirmedWrite } from '../../lib/unconfirmed-write.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
-import { LOCAL_HOST, lookupApplied, lookupDrained, opInFlight, recordApplied, reserveOp, type LedgerEntry, type LedgerKey, type LedgerOutcome } from '../../core/offline-merge/ledger.js';
+import { CUT_BY_STOP_WORDS, LOCAL_HOST, lookupApplied, lookupDrained, opInFlight, recordApplied, reserveOp, type LedgerEntry, type LedgerKey, type LedgerOutcome } from '../../core/offline-merge/ledger.js';
 import { answerOfCreateAgain, keyTaskIdOf, taskOfCreateAgain } from './op-id-create.js';
+import { OTHER_PRESS_CODE, isOtherPress, otherPressWords, pressAsked } from '../../core/sessions/start-press.js';
 import { hostClockOffset } from '../../core/offline-merge/host-clock.js';
 import { forwardHostOfPeer } from '../../lib/forward-lane-ports.js';
 import { setAwakeTimeout, type AwakeTimer } from '../../lib/awake-deadline.js';
@@ -121,7 +123,7 @@ function replay(res: Response, entry: LedgerOutcome | LedgerEntry, opId: string)
   res.setHeader('x-walnut-op-replayed', '1');
   if (entry.outcome === 'cut') {
     // No answer was ever recorded: the write ran when its server stopped (ledger.ts markOpsCutByStop).
-    refuse(res, 409, 'op_cut_by_restart', 'This write was still running when Walnut restarted, so it may have been saved in part or in full. It was not run again. Check what it changed, then send it again as a new action if something is missing.', { opId, duplicate: true });
+    refuse(res, 409, 'op_cut_by_restart', CUT_BY_STOP_WORDS, { opId, duplicate: true });
     return;
   }
   // A write the drain refused or gave up (no HTTP answer stored) did not land: never a 200.
@@ -140,7 +142,11 @@ function replay(res: Response, entry: LedgerOutcome | LedgerEntry, opId: string)
 }
 
 /** `replay`, but for a create the ledger's row cannot answer by itself (op-id-create.ts). */
-function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerEntry, opId: string, route: string): void {
+function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerEntry, opId: string, route: string, asked: string | undefined): void {
+  if (isOtherPress(entry, asked)) {
+    log.web.warn('op id: the same id arrived for another start; not applied', { opId, route });
+    return refuse(res, 409, OTHER_PRESS_CODE, otherPressWords(opId));
+  }
   const made = taskOfCreateAgain(entry, route, req.body);
   if (!made) return replay(res, entry, opId);
   if (made === 'other-key') {
@@ -250,6 +256,8 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     const home = opts.home ?? WALNUT_HOME;
     const key: LedgerKey = { hostKey, home, opId, rev: 1 };
     const route = `${req.method} ${req.originalUrl.split('?')[0]}`;
+    // Read before the handler, which may fill the body in.
+    const asked = opId ? pressAsked(route, req.body) : undefined;
     // An op this server already answered answers the same again, however late this copy
     // arrives: a stale forward of an APPLIED write must not read as "not applied".
     // A host drain that applied this op counts too (any rev): under the request's own host
@@ -262,7 +270,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     if (seen) {
       if (seen.route && seen.route !== route) return reused(res, opId, seen.route, route, hostKey);
       log.web.info('op id: a write already applied answers its first answer', { method: req.method, path: req.originalUrl, hostKey, opId, status: seen.status, outcome: seen.outcome });
-      return answerAgain(req, res, seen, opId, route);
+      return answerAgain(req, res, seen, opId, route, asked);
     }
     // A copy of a write whose first copy is still running waits for that answer below, never
     // refused on age: the first copy applies, and a "send it again" would apply it twice.
@@ -286,7 +294,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       void held.wait.then((first) => {
         if (res.writableEnded || res.destroyed) return;
         if (first?.route && first.route !== route) return reused(res, opId, first.route, route, hostKey);
-        if (first) return answerAgain(req, res, first, opId, route);
+        if (first) return answerAgain(req, res, first, opId, route, asked);
         // The first attempt never answered (its handler was dropped): this one may run.
         opIdMiddleware(opts)(req, res, next);
       });
@@ -299,7 +307,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       // Its client had gone, and the handler stopped for that: nothing to keep, and a copy may run.
       if (status === CLIENT_GONE_STATUS) return held.finish(null);
       const keyTaskId = answer.outcome === 'applied' ? keyTaskIdOf(route, req.body) : undefined;
-      const recorded: LedgerOutcome = { ...answer, source: 'http', route, ...(keyTaskId ? { keyTaskId } : {}) };
+      const recorded: LedgerOutcome = { ...answer, source: 'http', route, ...(keyTaskId ? { keyTaskId } : {}), ...(asked ? { asked } : {}) };
       if (settles(status, answer.body)) recordApplied(key, recorded, now());
       // A waiter gets this answer either way; only a settled one is kept for later retries.
       held.finish(recorded);

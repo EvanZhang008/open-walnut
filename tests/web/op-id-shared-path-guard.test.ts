@@ -54,6 +54,7 @@ const READERS: Record<string, string> = {
   'src/web/routes/task-v1.ts': 'a replica keeps a session start for the Mac under the id; the Mac\'s start of it dedupes there',
   'src/web/routes/session-extras-v1.ts': 'a queued message\'s edit or delete made on the host a companion leads: the id names the press to that host, which acts on it once; the route itself passed the middleware',
   'src/web/routes/session-lifecycle-v1.ts': 'an interrupt made on the host a companion leads: the id names the press to that host, which acts on it once',
+  'src/web/routes/session-launch-v1.ts': 'names a launch to the companion\'s own machine and to the Mac it relays to (core/sessions/start-press.ts, the same ledger), and finds a press the companion took; the route itself passed the middleware',
   'src/web/routes/session-send-v1.ts': 'the interrupt of an "interrupt and send" on such a host, named the same way',
   'src/web/routes/human-inbox-v1.ts': 'attributes the write to the op call that made it (opTurn); the write passed the middleware',
   'src/web/routes/org-threads-v1.ts': 'attributes the write to its op call (opTurn) and reads a held replay\'s mark; the write passed the middleware',
@@ -85,6 +86,7 @@ describe('every route that takes an op id goes through the shared path', () => {
     expect(callers.map((c) => c.file).sort()).toEqual([
       'src/core/offline-merge/ledger.ts', // reserveJournaled: a drain's record, recorded after its apply
       'src/core/plugins/backend-leader-writes.ts',
+      'src/core/sessions/start-press.ts', // a launch the companion relays over its bridge: recorded once it started
       'src/web/middleware/op-id.ts',
     ])
     for (const c of callers.filter((x) => x.file !== 'src/core/offline-merge/ledger.ts')) expect(c.args, c.file).toMatch(/\{\s*route\b/)
