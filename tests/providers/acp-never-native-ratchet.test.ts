@@ -52,10 +52,9 @@ describe('an ACP session is never run as a Claude Code CLI', () => {
     const src = read('src/providers/offline-host-core.ts')
     const lines = src.split('\n')
     const bare = lines.map((l, i) => ({ l: l.trim(), n: i + 1 })).filter(({ l }) => /\bdeps\.isLive\(/.test(l))
-    // Listed: liveHere itself, and two reads that only show a state (task_get's execution, a session list's status).
+    // Listed: liveHere itself, and one read that only shows a state (a session list's status).
     const allowed = [
       /return deps\.isLive\(sid\) && !sessionOf\(home, sid\)\?\.acp/,
-      /const running = .*deps\.isLive\(s\.sid\)\)$/,
       /status: deps\.isLive\(s\.sid\) \? 'running' : 'stopped'/,
     ]
     for (const { l, n } of bare) expect(allowed.some((re) => re.test(l)), `offline-host-core.ts:${n} ${l}`).toBe(true)
