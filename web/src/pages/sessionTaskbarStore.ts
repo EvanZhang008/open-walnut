@@ -7,7 +7,7 @@
 // from any panel (utils/taskbar-minimize.ts, heard here), the bar's own x, drag and open.
 
 import { useSyncExternalStore } from 'react';
-import { readColumns, readLayoutField, writeLayoutField } from '@/utils/layout-record';
+import { peekColumns, readLayoutField, writeLayoutField } from '@/utils/layout-record';
 import { onMinimizeToTaskbar } from '@/utils/taskbar-minimize';
 import {
   forgetMinimizedMark, minimizeOffStrip, moveChip, recentToChips, removeChip, restoreTaskbar, sameList, taskbarAfterStripChange, type TaskbarLists,
@@ -20,7 +20,7 @@ let lists: TaskbarLists | null = null;
 
 /** The ids of Home's saved strip: a mark is kept only for a session on it. */
 function stripIds(): string[] {
-  return readColumns('homeColumns', { session: null }).map(s => s.id);
+  return peekColumns('homeColumns', { session: null }).map(s => s.id);
 }
 const listeners = new Set<() => void>();
 

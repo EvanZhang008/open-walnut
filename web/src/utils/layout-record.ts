@@ -30,7 +30,7 @@
  */
 
 import { isPlaceholderColumnId, isWorkspaceWaitColumnId } from './column-ids';
-import { asShared, ownValue, showsInWindow } from './window-own';
+import { asShared, ownValue, showsInWindow, withoutShowing } from './window-own';
 
 /** A column of a strip (the same shape as pages/sessionColumns.ts's LayoutSlot; utils/ never imports pages/). */
 export interface LayoutSlot {
@@ -184,6 +184,9 @@ export function parseSlots(value: unknown): LayoutSlot[] {
 export function readColumns(field: LayoutField, stores: LayoutStores = {}): LayoutSlot[] {
   return parseSlots(readLayoutField(field, stores));
 }
+
+/** The same, by code that reads another page's strip and does not show it (window-own.ts withoutShowing). */
+export const peekColumns = (field: LayoutField, stores: LayoutStores = {}): LayoutSlot[] => withoutShowing(() => readColumns(field, stores));
 
 /**
  * Persist a strip. Placeholders (`draft:`/`pending:`) resolve to nothing after a reload and are

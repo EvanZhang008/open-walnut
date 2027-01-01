@@ -17,6 +17,7 @@
  */
 
 import { __resetUrlTakenForTests, urlValueTaken } from './url-taken';
+import { forgetShown } from './window-own';
 
 export interface LatePrefsHost {
   /** Mount the app again, so every useState initializer reads the user's values. */
@@ -87,6 +88,7 @@ function canRemountNow(): boolean {
 }
 
 function remountNow(): void {
+  forgetShown();
   host?.remount();
   stale.clear();
   watchInteraction(false);

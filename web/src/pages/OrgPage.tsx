@@ -41,7 +41,7 @@ import { hydrateTaskSessionStatuses } from '@/api/sessions';
 import { resolveOrgContact, ensureMainTask, startOrgNode } from '@/api/org';
 import { sessionStatusStore } from '@/stores/session-status-store';
 import { resolveTaskSessionId, taskOfSession } from '@/utils/session-status';
-import { createStripWriter, readColumns } from '@/utils/layout-record';
+import { createStripWriter, peekColumns, readColumns } from '@/utils/layout-record';
 import { recordTaskOpened } from '@/utils/recent-opened';
 import { log } from '@/utils/log';
 import { beginSessionOpen } from '@/utils/session-open-latency';
@@ -346,10 +346,10 @@ export function OrgPage() {
   // Watching) and the ones whose session panel is locked, on Home (this window's strip, read from the
   // saved layout: another window's lock arrives with `storage`, and coming back to the page reads it
   // again) or beside this page (live).
-  const [homeLocks, setHomeLocks] = useState(() => readColumns(homeColumnsField()));
+  const [homeLocks, setHomeLocks] = useState(() => peekColumns(homeColumnsField()));
   useEffect(() => {
     const reread = () => setHomeLocks((prev) => {
-      const next = readColumns(homeColumnsField());
+      const next = peekColumns(homeColumnsField());
       return JSON.stringify(next) === JSON.stringify(prev) ? prev : next;
     });
     const onVisible = () => { if (document.visibilityState === 'visible') reread(); };

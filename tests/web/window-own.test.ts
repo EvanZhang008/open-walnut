@@ -76,6 +76,62 @@ describe('what a window shows comes back with it', () => {
     expect(localStorage.getItem(TODO)).toBe('true')
   })
 
+  it('a value read again is what the window shows by then', async () => {
+    elsewhere(TODO, 'true')
+    const tab = new FakeStorage()
+    const a = await open(tab)
+    localStorage.getItem(TODO)
+    elsewhere(TODO, 'false')
+    localStorage.getItem(TODO)
+    a.leave()
+    elsewhere(TODO, 'true')
+    await open(tab)
+    expect(localStorage.getItem(TODO)).toBe('false')
+  })
+
+  it('the app mounted again on prefs that came late: its layout is the one that comes back, not the one before', async () => {
+    elsewhere(TODO, 'true')
+    const tab = new FakeStorage()
+    const a = await open(tab)
+    const remount = await import('../../web/src/utils/ui-prefs-remount')
+    const mount = vi.fn(() => { localStorage.getItem(TODO) })
+    mount()
+    // A plugin's or a page's read from before, which this mount makes no more.
+    localStorage.getItem('open-walnut-home-calendar-visible')
+    remount.setLatePrefsHost({ remount: mount, canRemount: () => true })
+    remount.watchInteraction(true)
+    elsewhere(TODO, 'false')
+    expect(remount.showLatePrefs([[TODO, 'false']])).toBe('remounted')
+    expect(mount).toHaveBeenCalledTimes(2)
+    a.leave()
+    expect(JSON.parse(tab.held.get('walnut.selfMove.window')!).keys, 'nothing of the first mount is left').toEqual([[TODO, 'false']])
+    elsewhere(TODO, 'true')
+    await open(tab)
+    expect(localStorage.getItem(TODO)).toBe('false')
+  })
+
+  it('an order that follows the other windows as they write is no window\'s own', async () => {
+    const ORDER = 'walnut-todo-tier-order'
+    elsewhere(ORDER, '["a","b"]')
+    const tab = new FakeStorage()
+    const a = await open(tab)
+    localStorage.getItem(ORDER)
+    a.leave()
+    elsewhere(ORDER, '["b","a"]')
+    await open(tab)
+    expect(localStorage.getItem(ORDER)).toBe('["b","a"]')
+  })
+
+  it('a page knows whether it came with what the one before it showed', async () => {
+    const tab = new FakeStorage()
+    const a = await open(tab)
+    expect(a.own.cameAsItWas()).toBe(false)
+    localStorage.getItem(TODO)
+    a.leave()
+    expect((await open(tab)).own.cameAsItWas()).toBe(true)
+    expect((await open(tab)).own.cameAsItWas(), 'his own reload').toBe(false)
+  })
+
   it('a load the reader asks for reads the shared store, and so does one after it', async () => {
     elsewhere(TODO, 'true')
     const tab = new FakeStorage()
@@ -137,7 +193,7 @@ describe('what a window shows comes back with it', () => {
     const a = await open(tab)
     a.layout.readColumns('homeColumns')
     elsewhere(COLUMNS, strip('s9'))
-    a.layout.readColumns('homeColumns')
+    expect(a.layout.peekColumns('homeColumns').map((c) => c.id), 'the other window\'s lock is seen').toEqual(['s9'])
     a.leave()
     const b = await open(tab)
     expect(b.layout.readColumns('homeColumns').map((c) => c.id)).toEqual(['s1'])
