@@ -182,7 +182,7 @@ describe('Find a setting matcher', () => {
       expect(ids('thread')).toEqual(['experimental-artifacts_shown', 'experimental-threads'])
       expect(ids('  THREADS ')).toEqual(['experimental-artifacts_shown', 'experimental-threads'])
       // A word the pane's name holds next to a row's word: still the row.
-      expect(ids('experimental threads')).toEqual(['experimental-threads'])
+      expect(ids('experimental threads')).toEqual(['experimental-artifacts_shown', 'experimental-threads'])
     })
 
     it.each(['', '   ', 'zzzq', 'glass zzzq', 'exper', 'experiment', 'experimental', 'developer'])(

@@ -265,6 +265,8 @@ export async function installBrowserAudit(page: Page, walnutHome: string): Promi
               // sends, closes or changes folder cancels its read, so a late answer never
               // labels another draft.
               || pathname === '/api/engines/claude/launch-mode'
+              // A folder's listing in a draft's pickers: another folder or machine, or a closed picker, cancels it.
+              || pathname === '/api/sessions/list-dirs'
               // Who-am-I, read at every page load: a reload cuts the previous one.
               || pathname === '/api/v1/me'
               // The sign-in cookie refresh, also sent at every page load (web/src/api/device-token.ts).

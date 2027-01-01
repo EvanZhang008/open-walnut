@@ -81,6 +81,7 @@ describe('the experiment threads', () => {
   // Threads, so it must read off with them. One that is about something else and only mentions
   // them (its work goes on with Threads off) must say so here, with what it is about.
   const ONLY_MENTIONS: Record<string, string> = {
+    artifacts_shown: 'the reviews, tickets and documents of a piece of work; a task list and a search show them with Threads off too',
     chat_glass_edges: 'how a chat\'s edges look; the threads line is one of the things above a chat',
     chat_reader_anchor: 'keeps the reading place in a chat; a thread card is one thing that changes height',
     chat_hidden_parts: 'shows what a chat hides; thread lines are one kind of hidden line',

@@ -235,8 +235,9 @@ describe('several answered decisions fold into one line with none of the answer 
   }
   /** How many of the answers each folded line says: none, to keep the line short; the answer words are in it once it is open. */
   const ends = () => Array.from(host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]'), (el) => [LAST, 'mine to the first', 'mine to the second'].filter((w) => el.textContent!.includes(w)).length), BOTH = [0]
-  /** What is drawn whole, its options in sight. */
-  const wholes = () => Array.from(host.querySelectorAll('[data-testid="org-request-answered"] .org-thread-q, [data-testid="org-request-answered"] .session-msg-user'), (el) => el.textContent!.trim()).filter((x, i, a) => a.indexOf(x) === i)
+  /** What is drawn whole, its options in sight; a message's bubble also holds its time, which is none of its words. */
+  const words = (el: Element) => { const own = el.cloneNode(true) as Element; own.querySelectorAll('.org-request-when').forEach((at) => at.remove()); return own.textContent!.trim() }
+  const wholes = () => Array.from(host.querySelectorAll('[data-testid="org-request-answered"] .org-thread-q, [data-testid="org-request-answered"] .session-msg-user'), words).filter((x, i, a) => a.indexOf(x) === i)
   it('the agent has not replied to the newest', async () => {
     await draw(three())
     expect(count(LAST), host.textContent!).toBe(1)
