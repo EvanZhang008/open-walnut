@@ -6,7 +6,7 @@
  * askAnswerText) says it by those words, exactly. Any other send says nothing here, and gets the default reading. Pure.
  */
 import { cardAnswerReadings } from '../user-status.js';
-import type { PressRef } from './box-ref.js';
+import type { BoxRef, PressRef } from './box-ref.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { isDecisionAck } from './decision-ack.js';
 import { taskAskWaits } from './thread-decision-waits.js';
@@ -84,6 +84,33 @@ export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { w
   const was = q?.asked && !q.waits && q.pick !== undefined ? pickOf(q.asked, t)?.label : undefined;
   return was !== undefined && was !== q!.pick ? { was, options: [...q!.options], ...(q!.id ? { askId: q!.id } : {}) } : undefined;
 }
+
+/** Where a send says it was typed: the box of a card and the replies it names there (threads-model.ts FileMessageInput). */
+export interface PlaceRef { re?: string | undefined; reReplies?: readonly string[] | undefined; reReply?: { id: string } | undefined }
+
+/**
+ * A send that names a question by its id and, in the same breath, the place of another: the id is the question he answered, and the place
+ * counts only where it names that same one (or none). A page left open from before keeps sending both, and its place can be an older
+ * question's: taken by it, his answer is stored on that one and the question he answered goes on waiting. `other`: the card knows the id,
+ * so the place is dropped. `unknown`: it does not, and his words answer nothing here, never the place's question. Every door asks this. Pure.
+ */
+export function idOverPlace(t: OrgThread, press: PressRef | undefined, place: PlaceRef | undefined): 'other' | 'unknown' | undefined {
+  const ask = press?.ask;
+  if (ask === undefined || place?.re === undefined) return undefined;
+  const head = place.re === 'opener' ? t.opener : t.messages.find((m) => m.id === place.re);
+  const placed = (head?.replies?.length ? validReplies(head.replies) : []).flatMap((r) => (r.kind === 'ask' && r.askId && (place.reReplies?.includes(r.name) || (!!r.id && r.id === place.reReply?.id)) ? [r.askId] : []));
+  if (!placed.length || placed.some((id) => sameId(id, ask))) return undefined;
+  // A question joined to another is one with it, by the id of either: the one reading of an id (pressedQuestion) says which.
+  const question = (id: string) => pressedQuestion(t, '', { ask: id }), named = question(ask);
+  if (!named) return 'unknown';
+  return placed.some((id) => { const q = question(id); return !!q?.id && !!named.id && sameId(q.id, named.id); }) ? undefined : 'other';
+}
+
+/** Over a send's own fields: it has no place, and goes by the id it names, as a send that never had one. */
+export const NO_PLACE = { re: undefined, reAt: undefined, reReplies: undefined, reReply: undefined, fromCard: undefined, boxOff: undefined } as const;
+
+/** The place a box names, as the filing reads it. Pure. */
+export const placeOf = (box: BoxRef | undefined): PlaceRef | undefined => box && { re: box.re, reReplies: box.replies, ...(box.reply ? { reReply: { id: box.reply } } : {}) };
 
 /**
  * What a send from the box of a question kept beside the card's own says he chose there: the option it names as pressed, or, with none

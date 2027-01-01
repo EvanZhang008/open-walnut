@@ -6,7 +6,7 @@ import { answerFollowUp } from './follow-up-answer.js';
 import { acksAnswered } from './ack-of-answered.js';
 import { answersAnother } from './held-press.js';
 import { isDecisionAck } from './decision-ack.js';
-import { offersNoSuchPick } from './pressed-question.js';
+import { idOverPlace, offersNoSuchPick, placeOf } from './pressed-question.js';
 import { holdsChoice } from './choice-thread-model.js';
 import { keepsItem } from './kept-served.js';
 import { holdsLetter } from './letter-thread-model.js';
@@ -17,10 +17,11 @@ import { askFormFrom } from '../user-status.js';
 import type { OrgThread } from './threads-model.js';
 import type { Task } from '../types.js';
 
-export async function lateSendAnswersAnother(send: { taskId: string; threadId: string; text: string; person: boolean; clientId: string; at: string; press?: PressRef }): Promise<boolean> {
+export async function lateSendAnswersAnother(send: { taskId: string; threadId: string; text: string; person: boolean; clientId: string; at: string; press?: PressRef | undefined; box?: BoxRef | undefined }): Promise<boolean> {
   const { taskId, threadId, text, person, clientId } = send;
   const thread = (await readThreads(taskId)).threads.find((t) => t.id === threadId);
-  if (!thread || !answersAnother(thread, send.at, text, send.press)) return false;
+  // Typed in a box, his words are about that box; a place that gives way to the id beside it is none (pressed-question.ts idOverPlace).
+  if (!thread || (send.box && !idOverPlace(thread, send.press, placeOf(send.box))) || !answersAnother(thread, send.at, text, send.press)) return false;
   return !(await answerFollowUp({ taskId, text, person, threadId, clientId, confirmOnly: true }));
 }
 
@@ -59,20 +60,24 @@ async function ackRefused(send: AnswerSend): Promise<string | undefined> {
   if (!taskId || !threadId || !isDecisionAck(text)) return undefined;
   const at = await cardOf(taskId, threadId);
   if (!at || (key && at.t.messages.some((m) => m.key === key))) return undefined;
-  if (acksAnswered(at.t, { press, box })) return QUESTION_ANSWERED;
+  // A place that names another question than the id beside it is none (pressed-question.ts idOverPlace).
+  if (acksAnswered(at.t, { press, box: idOverPlace(at.t, press, placeOf(box)) ? undefined : box })) return QUESTION_ANSWERED;
   const now = press?.saw !== undefined && press.ask !== undefined ? askedNow(at.task, at.t, press.ask) : [];
   return now.length > 0 && !now.includes(press!.saw!) ? QUESTION_REWORDED : undefined;
 }
 
 /**
- * Why what he sends is not sent, for every door that can answer him: his Acknowledge (ackRefused), or an option the question it
- * names never offered (pressed-question.ts offersNoSuchPick). Nothing is written. Undefined: it goes.
+ * Why what he sends is not sent, for every door that can answer him: his Acknowledge (ackRefused), an option the question it
+ * names never offered (pressed-question.ts offersNoSuchPick), or an id the card does not know beside the place of a question it
+ * holds (idOverPlace). Nothing is written. Undefined: it goes.
  */
 export async function sendRefused(send: AnswerSend): Promise<string | undefined> {
-  const { taskId, threadId, press, key } = send;
-  if (press?.pick === undefined) return ackRefused(send);
+  const { taskId, threadId, press, box, key } = send, picks = press?.pick !== undefined;
+  if (!picks && !(box && press?.ask !== undefined)) return ackRefused(send);
   const at = taskId && threadId ? await cardOf(taskId, threadId) : undefined;
-  return at && !(key && at.t.messages.some((m) => m.key === key)) && offersNoSuchPick(at.t, press) ? QUESTION_REWORDED : undefined;
+  if (!at || (key && at.t.messages.some((m) => m.key === key))) return undefined;
+  if (idOverPlace(at.t, press, placeOf(box)) === 'unknown' || offersNoSuchPick(at.t, press)) return QUESTION_REWORDED;
+  return picks ? undefined : ackRefused(send);
 }
 
 interface AnswerSend { taskId: string | undefined; threadId: string | undefined; text: string; press: PressRef | undefined; box?: BoxRef | undefined; key?: string | undefined }

@@ -60,7 +60,7 @@ import type { AskOption } from '../user-status.js';
 import { AskOptionsError, threadOptionsOf } from './thread-options.js';
 import { tookOf, validOnQuestion, validTook } from './thread-take-back.js';
 import { askInBox, repickBy, validRepick, type RepickThread } from './thread-repick.js';
-import { offersNoSuchPick, chosenInBox, pressedQuestion, repickedBy } from './pressed-question.js';
+import { chosenInBox, idOverPlace, NO_PLACE, offersNoSuchPick, pressedQuestion, repickedBy } from './pressed-question.js';
 import { homeOf } from './thread-home.js';
 import { asStored, changedFields } from './thread-kept-fields.js';
 import { mergeMarks, validTaken, type BranchBefore, type TakenFrom } from './thread-undoable.js';
@@ -1011,6 +1011,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // The thread his words name as it is now: an id a merge put under another names that one (threadIdNow).
   const namedId = input.threadId ? threadIdNow(file, input.threadId) : undefined;
   const named = namedId ? file.threads.find((t) => t.id === namedId) : undefined;
+  // The question's id wins over a place that names another one: every filing ends here, so a door that forgets it files it right all the same.
+  const over = named && idOverPlace(named, input.press, input);
+  if (over) input = { ...input, ...NO_PLACE };
   // His words to a letter this card holds no more (another question took its place, or it ended): about that letter alone,
   // as words typed in one box are about that box. They answer and read nothing of what the card asks now (2026-12-25: a
   // line on the old letter took a new question, which he had never answered, off Needs you). A row that names no letter is
@@ -1095,7 +1098,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // The question he answers, when the send says it: by its id, or by quoting it. `other`: not the one that waits on him now, which
   // he may never have seen, so nothing of that one is answered, read or taken off by these words (pressed-question.ts).
   // An option that question never offered is no answer to it (a door that could not refuse it: held-send.ts sendRefused): his words, beside what waits.
-  const stray = !!target && !inBox && !notHis && offersNoSuchPick(target, input.press);
+  const stray = !!target && !inBox && !notHis && (over === 'unknown' || offersNoSuchPick(target, input.press));
   const said = target && !inBox && !stray ? pressedQuestion(target, text, input.press) : undefined, other = !!said && !said.waits;
   if (other) { message.notLive = true; message.readsNothing = true; }
   const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !stray && !!named && named === target && isOpen(named) && !reopened && !other && (named.state === 'needs' || taskAsks);

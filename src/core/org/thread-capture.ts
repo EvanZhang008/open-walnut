@@ -52,7 +52,7 @@ import { saidNoteOf, type SaidNote } from './thread-capture-said.js';
 import { mergedAway } from './thread-merged-record.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { asksThere, picksChoice } from './thread-return.js';
-import { pressedQuestion } from './pressed-question.js';
+import { idOverPlace, placeOf, pressedQuestion } from './pressed-question.js';
 import { pressOf, pressedOnThread } from './thread-pressed.js';
 import { pressedButtonLine, type PressedButton } from '../pressed-button.js';
 
@@ -165,8 +165,9 @@ async function askThreadCapture(taskId: string, input: CaptureInput, words: NonN
     ...await boxFields(input),
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
-  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, !!input.box, input.press);
-  const pressed = ended || input.box ? undefined : pressedOnThread(target, words.text, undefined, pressedQuestion(target, words.text, input.press)?.by);
+  const inBox = !!input.box && !idOverPlace(target, input.press, placeOf(input.box));
+  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, inBox, input.press);
+  const pressed = ended || inBox ? undefined : pressedOnThread(target, words.text, undefined, pressedQuestion(target, words.text, input.press)?.by);
   return {
     hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { ...(isDecisionAck(words.text) ? { acked: true as const } : { endedAsk: true as const, endedOnly: true as const }), ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
     ...(ended ? {} : { silent: true as const }),

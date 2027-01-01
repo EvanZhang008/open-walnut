@@ -24,13 +24,14 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { pressWire, QUESTION_CHANGED, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
 import { waitingOnCard } from '../../src/core/org/asked-answer.js'
+import { DECISION_ACK_TEXT } from '../../src/core/org/decision-ack.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
 import { fileMessage } from '../../src/core/org/threads-model.js'
-import { readThreads } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, readThreads } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
 type Any = any
-interface Node { id: string; sid: string }
+interface Node { id: string; sid: string; above?: string }
 interface Q { ask: string; picks: string[] }
 const MONTH: Q = { ask: 'When do we sow the carrots?', picks: ['In March', 'In April'] }
 /** The same question in other words, with another choice. */
@@ -52,7 +53,7 @@ async function call(method: string, p: string, body?: unknown, sid?: string): Pr
 }
 async function garden(parent?: string): Promise<Node> {
   n += 1
-  const { id } = (await call('POST', '/api/tasks', { title: `Garden ${n}`, source: 'local', ...(parent ? { parent_task_id: parent } : {}) })).task, w: Node = { id, sid: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd` }
+  const { id } = (await call('POST', '/api/tasks', { title: `Garden ${n}`, source: 'local', ...(parent ? { parent_task_id: parent } : {}) })).task, w: Node = { id, ...(parent ? { above: parent } : {}), sid: `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd` }
   await createSessionRecord(w.sid, id, '', WALNUT_HOME); await updateSessionRecord(w.sid, { process_status: 'stopped' } as never)
   await updateTaskRaw(id, { phase: 'IN_PROGRESS', session_id: w.sid, threads_on: true } as never, { source: 'test' })
   return w
@@ -181,11 +182,83 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     expect(await waits(w)).toEqual(said(MONTH))
   })
 
+  /** The box an older page sends beside the id: where a question of the card stands, and its name there. */
+  const placeOf = async (w: Node, id: string, q: Q) => {
+    const t = (await stored(w)).find((x) => x.id === id), head = [t.opener, ...t.messages].filter(Boolean).find((m: Any) => m.replies?.some((r: Any) => r.kind === 'ask' && r.ask === q.ask))
+    return { threadRe: head === t.opener ? 'opener' : head.id, threadReplies: head.replies.findLast((r: Any) => r.kind === 'ask' && r.ask === q.ask).name }
+  }
+  const askIdOf = async (w: Node, id: string, q: Q): Promise<string> => waitingOnCard((await stored(w)).find((t) => t.id === id)).find((k) => k.ask === q.ask)!.id!
+  type Door = (w: Node, threadId: string, text: string, ask: string, pick: string | undefined, place: object, refused?: string) => Promise<void>
+  const DOORS: Record<string, Door> = {
+    'the chat': (w, threadId, text, ask, pick, place, refused) => sends(w, threadId, text, { ...pressWire({ ask, ...(pick ? { pick } : {}) }), ...place }, refused),
+    'the phone': async (w, threadId, text, asked, pick, place, refused) => {
+      const r = await ask('POST', `/api/v1/sessions/${w.sid}/messages`, { text, threadId, ...pressWire({ ask: asked, ...(pick ? { pick } : {}) }), ...place })
+      expect([r.status < 300 ? 'taken' : r.status, r.json.error?.message]).toEqual(refused ? [409, refused] : ['taken', undefined])
+    },
+    // Its page sends his reply by this way from the Threads of a task above.
+    'the Threads page': async (w, thread, text, asked, pick, place, refused) => {
+      const r = await ask('POST', `/api/v1/tasks/${w.above}/threads`, { text, thread, ask_id: asked, ...(pick ? { threadPick: pick } : {}), ...place })
+      expect([r.status < 300 ? 'taken' : r.status, r.json.error?.message]).toEqual(refused ? [409, refused] : ['taken', undefined])
+    },
+  }
+  describe.each(Object.entries(DOORS))('a page left open sends the id of one question with the place of another, by %s', (_door, goes) => {
+    it.each([
+      ['the card\'s own by its id, in the place of an older one', DOOR, MONTH, 'Blue door', 'Blue door'],
+      ['the same option offered by both', AGAIN, MONTH, 'In March', 'In March'],
+      ['the older one by its id, in the place of the card\'s own', MONTH, DOOR, 'In April', 'In April'],
+      ['a whole label typed', AGAIN, MONTH, 'In March', undefined],
+    ] as Array<[string, Q, Q, string, string | undefined]>)('%s: the id wins', async (_how, named, placed, text, pick) => {
+      const w = await garden((await garden()).id), asked = [MONTH, DOOR, AGAIN].filter((q) => q === named || q === placed), id = await card(w, 'The carrots', true, ...asked)
+      await goes(w, id, text, await askIdOf(w, id, named), pick, await placeOf(w, id, placed))
+      await vi.waitFor(async () => expect(await picked(w, id)).toEqual({ [named.ask]: text }), SOON)
+      expect(await waits(w)).toEqual(said(placed))
+    })
+
+    it('id and place of one question: as ever', async () => {
+      const w = await garden((await garden()).id), id = await card(w, 'The carrots', true, MONTH, DOOR)
+      await goes(w, id, 'In April', await askIdOf(w, id, MONTH), 'In April', await placeOf(w, id, MONTH))
+      await vi.waitFor(async () => expect(await picked(w, id)).toEqual({ [MONTH.ask]: 'In April' }), SOON)
+      expect(await waits(w)).toEqual(said(DOOR))
+    })
+
+    it('an id the card does not know, with the place of a question it holds: refused, and nothing is written', async () => {
+      const w = await garden((await garden()).id), id = await card(w, 'The carrots', true, MONTH, DOOR), before = (await stored(w)).find((t) => t.id === id)
+      await goes(w, id, 'In April', 'ask-zzzzzz', 'In April', await placeOf(w, id, MONTH), QUESTION_REWORDED)
+      expect((await stored(w)).find((t) => t.id === id)).toEqual(before)
+    })
+  })
+
   it('a door that cannot refuse it files his words beside what waits: no pick is replaced, no question ends', async () => {
     const w = await garden(), id = await card(w, 'The carrots', false, MONTH, DOOR)
     const t = (await stored(w)).find((x) => x.id === id), doorId = waitingOnCard(t).find((k) => k.ask === DOOR.ask)!.id!
     const made = fileMessage({ version: 1, taskId: w.id, threads: [t] } as never, { text: 'In April', at: new Date().toISOString(), via: 'follow-up', threadId: id, press: { ask: doorId, pick: 'In April' } } as never)
     expect(made.message).toMatchObject({ text: 'In April', beside: true })
     expect(made.thread).toMatchObject({ state: 'needs', ask: DOOR.ask, askId: doorId, options: t.options })
+  })
+
+  it.each([['an option', 'In April'], ['a whole label typed', undefined]] as const)('the same door, an id the card does not know beside the place of a question it holds, %s: beside what waits, never the answer of that place', async (_how, pick) => {
+    const w = await garden(), id = await card(w, 'The carrots', true, MONTH, DOOR), { threadRe: re, threadReplies } = await placeOf(w, id, MONTH)
+    const made = await fileThreadMessage(w.id, { text: 'In April', at: new Date().toISOString(), via: 'follow-up', threadId: id, re, reReplies: [threadReplies], press: { ask: 'ask-zzzzzz', ...(pick ? { pick } : {}) } })
+    expect(made.message).toMatchObject({ text: 'In April', beside: true })
+    expect(await picked(w, id)).toEqual({})
+    expect(await waits(w)).toEqual(said(MONTH, DOOR))
+  })
+
+  it('his Acknowledge of a question by its id, with the place of one he has answered: it goes, and ends the one its id names', async () => {
+    const w = await garden(), id = await card(w, 'The carrots', true, MONTH, DOOR), monthId = await askIdOf(w, id, MONTH), doorId = await askIdOf(w, id, DOOR), place = await placeOf(w, id, MONTH)
+    await sends(w, id, 'In April', pressWire({ ask: monthId, pick: 'In April' }))
+    await sends(w, id, DECISION_ACK_TEXT, { ...pressWire({ ask: doorId }), ...place })
+    expect(await waits(w)).toEqual([])
+    expect(await picked(w, id)).toEqual({ [MONTH.ask]: 'In April' })
+  })
+
+  it('kept by an older page while Walnut was away, with the place of another question: judged by the question its id names', async () => {
+    const w = await garden(), id = await card(w, 'The carrots', true, AGAIN, MONTH), pressed = Date.now(), monthId = await askIdOf(w, id, MONTH), place = await placeOf(w, id, AGAIN)
+    await new Promise((r) => setTimeout(r, 20))
+    const again = { ...MONTH, picks: ['In March', 'In June'] }
+    await asks(w, id, again, { decision: monthId })
+    await asks(w, id, DOOR)
+    await sends(w, id, 'In March', { ...pressWire({ ask: monthId, pick: 'In March' }), ...place, userUuid: randomUUID(), pressed_ago: Date.now() - pressed }, QUESTION_CHANGED)
+    expect(await waits(w)).toEqual(said(again, DOOR, AGAIN))
   })
 })

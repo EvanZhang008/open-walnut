@@ -78,6 +78,7 @@
 import { listedNote } from '../../core/org/thread-listed.js'
 import { clause } from '../../utils/format.js';
 import { answersAnother, newsSince, pressedAt } from '../../core/org/held-press.js';
+import { idOverPlace, placeOf } from '../../core/org/pressed-question.js';
 import { answerTo } from '../../core/org/thread-said.js';
 import { Router, type NextFunction, type Request, type Response } from 'express'
 import { withReadScope } from '../../core/read-scope.js'
@@ -795,17 +796,18 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
   if (askOnly && !(thread && (await readThreads(task.id)).threads.some((t) => t.id === thread && isAskThread(t) && !t.closed))) keeperOnly(task)
   const at = str(b, 'at')
   // Kept by his page while Walnut was away (`pressed_ago`): said when he said it, so what came since is still his to read.
-  const pressed = (await writerOf(req)) === 'human' ? pressedAt(b.pressed_ago) : undefined
+  const person = (await writerOf(req)) === 'human', pressed = person ? pressedAt(b.pressed_ago) : undefined
   const atIso = at && !Number.isNaN(Date.parse(at)) ? new Date(at).toISOString() : pressed ?? new Date().toISOString()
   // His reply on a task's thread below: filed on that one record and sent to its owner (core/org/thread-reply.ts).
   // `owner`: the task whose card he typed in (namedPlace); else the one record below, as before.
   const named = thread && !askOnly ? await namedPlace(task.id, thread, b.owner) : undefined
   const there = named !== undefined ? named : thread && !askOnly ? await elsewhereThread(task.id, thread) : null
   // His late answer to a question this thread asks no more is no answer to the one it asks now (core/org/held-press.ts).
-  const late = thread && b.threadRe === undefined ? pressed : undefined
+  const late = thread ? pressed : undefined
+  const place = person ? boxRefOf(b.threadRe, b.threadReAt, b.threadReplies, b.threadReply) : undefined
   if (late) {
-    const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === thread), key = str(b, 'key'), ask = str(b, 'ask_id'), pick = str(b, 'threadPick')
-    if (now && !(key && now.messages.some((m) => m.key === key)) && answersAnother(now, late, text, ask ? { ask, ...(pick !== undefined ? { pick } : {}) } : undefined)) throw new ThreadError('thread_changed', 409, QUESTION_CHANGED)
+    const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === thread), key = str(b, 'key'), ask = str(b, 'ask_id'), pick = str(b, 'threadPick'), press = ask ? { ask, ...(pick !== undefined ? { pick } : {}) } : undefined
+    if (now && (!place || idOverPlace(now, press, placeOf(place))) && !(key && now.messages.some((m) => m.key === key)) && answersAnother(now, late, text, press)) throw new ThreadError('thread_changed', 409, QUESTION_CHANGED)
   }
   // His Acknowledge of a question he has answered, or one asked in other words since his card drew it (`threadSaw`), closes nothing, and an option that question never offered picks nothing.
   const unasked = thread ? await (await import('../../core/org/held-send.js')).sendRefused({ taskId: there?.node ?? task.id, threadId: thread, text, press: pressRefOf(b.ask_id, b.threadPick, undefined, b.threadSaw), box: boxRefOf(b.threadRe, b.threadReAt, b.threadReplies, b.threadReply), key: str(b, 'key') }) : undefined

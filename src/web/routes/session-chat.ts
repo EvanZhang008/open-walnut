@@ -308,8 +308,8 @@ export function registerSessionChatRpc(): void {
       const atHost = record?.taskId ? await held.lateAnswerAtHost({ taskId: record.taskId, threadId: namedThread!, sessionId: data.sessionId, host: record.host, lineUuid: userUuid!, messageId: ownId! }) : 'no'
       if (atHost === 'there') return { messageId: ownId, alreadyDelivered: true }
       if (atHost === 'ask-again') throw new Error('needs_leader: needs_mac')
-      if (!namedBox && record?.taskId && await held.lateSendAnswersAnother({
-        taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
+      if (record?.taskId && await held.lateSendAnswersAnother({
+        taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress, box: namedBox,
       })) throw new Error(QUESTION_CHANGED)
     }
     // His Acknowledge of a question he has answered, or one asked in other words since his card drew it, closes nothing, and an option that question never offered picks nothing (core/org/held-send.ts).

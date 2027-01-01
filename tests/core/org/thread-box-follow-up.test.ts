@@ -326,8 +326,9 @@ describe('a box send on a card waiting on his decision', () => {
       ['src/providers/daemon-connection.ts', /await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/],
     ] as const) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(re)
     // Every caller of answerFollowUp is one of these (a new one fails until it passes the box on). held-send.ts names no box:
-    // it is asked only of a send without one, and only finds an answer on record.
-    expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/session-chat.ts'), 'utf8')).toMatch(/if \(!namedBox && [^\n]*lateSendAnswersAnother/)
+    // it asks only for a send with none, or one whose place gives way to the question's id, and only finds an answer on record.
+    expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/session-chat.ts'), 'utf8')).toMatch(/lateSendAnswersAnother\(\{[\s\S]{0,250}box: namedBox/)
+    expect(fs.readFileSync(path.join(ROOT, 'src/core/org/held-send.ts'), 'utf8')).toMatch(/\(send\.box && !idOverPlace\([^\n]*answersAnother\([^\n]*return false;\n\s*return !\(await answerFollowUp/)
     const callers: string[] = []
     const walk = (d: string) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name) && /answerFollowUp\(\{/.test(fs.readFileSync(path.join(ROOT, p), 'utf8'))) callers.push(p) } }
     walk('src')

@@ -29,6 +29,7 @@ import type { DeliveryTrail } from '../sessions/delivery-ledger.js';
 import { rowsHeTookBack } from '../sessions/person-row-guard.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { marksOnly } from '../../lib/threads-change.js';
+import { idOverPlace, NO_PLACE } from './pressed-question.js';
 
 const GATHER_MS = 1_500;
 const SWEEP_MS = 5 * 60_000;
@@ -101,6 +102,8 @@ export interface ThreadReplyInput {
 export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
   const store = await import('./threads-store.js');
   const cur = (await store.readThreads(input.node)).threads.find((t) => t.id === input.threadId);
+  // A place that names another question than the id beside it is none: his answer is to the one he named (pressed-question.ts idOverPlace).
+  if (cur && input.askId && idOverPlace(cur, { ask: input.askId }, input)) input = { ...input, ...NO_PLACE };
   // Current: the needs the card stores, or the task's own question it holds (its place: the card reads
   // needs under that id, thread-report-ask.ts withHeldAsk). Without the second case, an answer on a request
   // card holding the question reads as stale, and the needs card asking that question keeps asking.
