@@ -14,9 +14,9 @@ import { Editor } from '@tiptap/core';
 import { buildNotesExtensions } from './editor-harness';
 import { breathe, random, type Random } from './random-notes';
 import { normalizeForEditor } from '@/components/notes/notes-content-preprocess';
-import { generateNoteId, stampId, withNoteId } from '../../../src/core/parse-frontmatter';
-import { pathNoteId } from '../../../src/core/notes/vault-files';
-import { isPathNoteId, noteIdOf, stampNoteId } from '@/components/notes/frontmatter';
+import { generateNoteId, parseFrontmatter, stampId, withNoteId } from '../../../src/core/parse-frontmatter';
+import { noteIdFromPath, pathNoteId } from '../../../src/core/notes/vault-files';
+import * as frontmatter from '@/components/notes/frontmatter';
 import { ApiError } from '@/api/api-error';
 
 const server = vi.hoisted(() => ({ files: new Map<string, string>(), slow: 0, away: false }));
@@ -87,6 +87,7 @@ const { MarkdownEditorPanel } = await import('@/components/notes/MarkdownEditorP
 const { useNoteContent } = await import('@/hooks/useNoteContent');
 const { clearNoteContentCache } = await import('@/stores/note-content-cache');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+const { isPathNoteId, noteIdOf, stampNoteId } = frontmatter;
 
 let root: Root | null = null, host: HTMLElement;
 function Page({ path }: { path: string }) {
@@ -291,6 +292,92 @@ describe('frontmatter typed in the raw view of a note that shows none is its fro
   });
 });
 
+/** What is typed or pasted at the top and is no frontmatter the server can read for certain. */
+const NOT_PLAIN = {
+  'a title with a second colon': '---\ntitle: My plan: part two\n---\n',
+  'a bracket not closed yet': '---\ntitle: x\ntags: [a\n---\n',
+  'an at sign': '---\nauthor: @bob\n---\n',
+  'the same key twice': '---\ntitle: x\ntitle: y\n---\n',
+  'an id that is a number': '---\nid: 5\ntitle: x\n---\n',
+  'an empty id': '---\nid:\ntitle: x\n---\n',
+  'the id of another note': '---\nid: n_other\ntitle: x\n---\n',
+  'a rule and words under it': '---\nTodo: call Bob\n\n* eggs: two\n* milk\n\n---\n',
+  'a rule and one line under it': '---\nTodo: call Bob\n---\n',
+};
+describe('a block that may be no frontmatter is text, and the note keeps its id', () => {
+  for (const [what, block] of Object.entries(NOT_PLAIN)) for (const [had, start] of [['with an id', `${ID}Hello\n`], ['with none yet', 'Hello\n']] as const) for (const second of ['raw', 'rendered'] as const) {
+    it(`${what}, in a note ${had}, typed on in the ${second} view`, async () => {
+      await open(start);
+      await typeRaw((s) => block + s); await pass(4_000);
+      const id = had === 'with an id' ? 'n1' : noteIdOf(file());
+      let text = 'Hello';
+      const same = (when: string) => expect(file(), when).toBe(`---\nid: ${id}\n---\n${block}${text}\n`);
+      same('the first save');
+      const more = async (k: string) => { if (second === 'raw') await typeRaw((s) => s.replace(text, () => text + k)); else await typeRendered(text, k); text += k; await pass(4_000); };
+      for (const k of ['a', 'b', 'c']) { await more(k); same(`after ${k}`); }
+      await show('b.md'); await pass(200); await show('c.md'); await pass(100);
+      await view('raw');
+      expect(raw.value, 'opened again, it is there to be read and mended').toBe(`${block}${text}\n`);
+      for (const k of ['d', 'e']) { await more(k); same(`opened again, after ${k}`); }
+    });
+  }
+
+  it('left while the save that gives the note its id is out: the id stays', async () => {
+    for (const [first, then] of [['---\ntitle: x\n---\n', '---\ntitle: x: y\n---\n'], ['---\ntitle: x: y\n---\n', '---\ntitle: x\n---\n']]) {
+      const path = `${first.length}.md`;
+      server.files.set(path, 'Hello\n'); await show(path);
+      server.slow = 2_500;
+      await typeRaw((s) => first + s); await pass(1_600);
+      const id = /^id: (.+)$/m.exec(server.files.get(path)!)![1];
+      await typeRaw((s) => s.replace(first, () => then)); await show('b.md'); await pass(10_000);
+      server.slow = 0;
+      await show(path); await pass(100);
+      await typeRendered('Hello', '!'); await pass(4_000);
+      expect(server.files.get(path)!.match(/^id: .+$/gm)).toEqual([`id: ${id}`]);
+      expect(server.files.get(path)).toContain(then.slice(4));
+    }
+  });
+
+  it('once it is finished it is the frontmatter', async () => {
+    for (const start of [`${ID}Hello\n`, 'Hello\n']) {
+      const path = `${start.length}.md`;
+      server.files.set(path, start); await show(path);
+      await typeRaw((s) => `---\ntags: [a\n---\n${s}`); await pass(4_000);
+      const id = noteIdOf(server.files.get(path)!);
+      await typeRaw((s) => s.replace('[a', '[a]')); await pass(4_000);
+      await typeRendered('Hello', '!'); await pass(4_000);
+      expect(server.files.get(path)).toBe(`---\nid: ${id}\ntags: [a]\n---\nHello!\n`);
+      await show('b.md'); await pass(100);
+    }
+  });
+
+  it('what the page takes for frontmatter the server reads, whatever it says', () => {
+    const r = random(23), { isPlainBlock } = frontmatter;
+    const bits = ['title', 'tags', 'id', 'a-b', 'x', ':', ': ', ': ', ' ', '  - ', '- ', '[', ']', '[a, b]', ', ', '"', '"q: r"', "'", "'s'", '#', ' #', '@', '*', '&', '!', '|', '>', '%', '`', '{', '}', '?', '~', '<<', 'https://a.b/c', '2027-13-45', '1e9', '0x', 'null', 'true', '\\', '\t', '\r', '\u00a0', '\u2028', '\u0085', '\ufeff', '\u4e2d', '\u{1F389}', '-', '...'];
+    let plain = 0;
+    for (let i = 0; i < 300_000; i++) {
+      const line = () => (r.upTo(3) ? `${r.pick(['title', 'tags', 'x', 'id', 'a_1'])}:${r.pick([' ', ' ', '', '  '])}` : r.pick(['', '  - ', '- ', '# '])) + Array.from({ length: r.upTo(4) }, () => r.pick(bits)).join('');
+      const eol = r.upTo(8) ? '\n' : '\r\n';
+      const block = ['---', ...Array.from({ length: 1 + r.upTo(4) }, line), '---', ''].join(eol);
+      const split = frontmatter.splitFrontmatter(`${block}Hello\n`);
+      if (split.frontmatter !== block || !isPlainBlock(block)) continue;
+      plain++;
+      const text = stampNoteId(`${block}Hello\n`, 'n1');
+      expect(withNoteId(text, null, 'c.md'), JSON.stringify(block)).toEqual({ content: text, id: 'n1' });
+      expect(Object.keys(parseFrontmatter(text).data).length, JSON.stringify(block)).toBeGreaterThan(1);
+    }
+    expect(plain).toBeGreaterThan(20_000);
+    for (const block of ['---\ntitle: "My plan: part two"\n---\n', '---\n# a remark\ntitle: x\ntags:\n  - a\n  - b c\nurl: https://a.b/c\n---\n', '---\ntags: [a, b-c]\ncreated: 2027-01-01\nempty:\n---']) expect(isPlainBlock(block), block).toBe(true);
+    for (const [what, block] of Object.entries(NOT_PLAIN)) expect(isPlainBlock(block), what).toBe(false);
+  });
+
+  it('the page knows the notes that get no id, and makes an id as the server does', () => {
+    for (const path of ['a.md', 'memory/a.md', 'skills/x/SKILL.md', 'projects/p/memory/a.md', 'projects/p/a.md', 'projects/p/q/memory/a.md', 'my/skills/a.md', 'global-notes.md', 'Global-Notes.md', 'x/global-notes.md', 'memory.md']) expect(frontmatter.hasPathId(path), path).toBe(noteIdFromPath(path));
+    for (let i = 0; i < 100; i++) expect(frontmatter.mintNoteId()).toMatch(/^n_[0-9a-z]{11}$/);
+    expect(generateNoteId()).toMatch(/^n_[0-9a-z]{11}$/);
+  });
+});
+
 const ANY: Array<(r: Random, k: number) => string> = [
   (_r, k) => `<!-- remark ${k} -->`,
   (r, k) => `<!-- remark ${k}\n${r.pick(['over two lines', '* not a list', '---'])} -->`,
@@ -330,7 +417,7 @@ describe('any line typed in the raw view is in the note byte for byte', () => {
         const step = !plan && r.upTo(8) === 0 ? 'frontmatter' : r.pick(['raw', 'raw', 'raw', 'rendered', 'rendered', 'leave', 'away', 'theirs']);
         did.push(`${step} ${place}`);
         if (step === 'frontmatter') {
-          plan = r.pick([PLAN, '---\n# a remark\ntitle: x\n---\n', '---\ntags:\n  - a\n---\n']);
+          plan = r.pick([PLAN, '---\n# a remark\ntitle: x\n---\n', '---\ntags:\n  - a\n---\n', ...Object.values(NOT_PLAIN)]);
           await typeRaw((s) => plan + s); want = plan + want;
         } else if (step === 'raw') {
           const line = r.pick(ANY)(r, k), put = (s: string) => s.replace(new RegExp(`^(?=${place})`, 'm'), () => `${line}\n\n`);
@@ -353,7 +440,7 @@ describe('any line typed in the raw view is in the note byte for byte', () => {
       server.away = false;
       await pass(60_000);
       const id = noteIdOf(server.files.get(path)!);
-      if (id !== null) want = stampId(want, id);
+      if (id !== null) want = Object.values(NOT_PLAIN).includes(plan) ? `---\nid: ${id}\n---\n${want}` : stampId(want, id);
       expect(server.files.get(path), `seed ${seed}, a save takes ${server.slow} ms: ${did.join(', ')}`).toBe(want);
       await show('b.md'); await pass(5_000);
     }
