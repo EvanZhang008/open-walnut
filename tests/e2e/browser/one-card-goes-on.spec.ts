@@ -65,6 +65,8 @@ test.beforeAll(async ({ request }) => {
       // Two answers he has not read, then the question of the same Request.
       ...([[4, 'The pond'], [5, 'The brook']] as const).map(([n, title]) => { const t = decides(n, title), m = t.messages[0]! as { replies: object[] }; return { ...t, messages: [{ ...m, replies: [reply(n, 2, 40, { text: `${title} was drained.` }), reply(n, 3, 30, { text: 'The clay has two cracks.' }), ...m.replies] }] } }),
       { ...reads(3, 'The meadow', []), messages: Array.from({ length: PARTS }, (_, n) => ({ ...asked(3, 90 - n * 5, `How is strip ${n + 1}?`, [reply(3, n + 1, 60 - n * 5, { text: `Part ${n + 1} of the meadow.\n\n${LINES}` })]), id: `tm-0fc0000${k}3${n + 1}`, req: n + 1 })) },
+      // Much he is done with, and one answer more.
+      { ...reads(0, 'The grove', []), messages: Array.from({ length: 12 }, (_, n) => { const last = n === 11, min = 400 - n * 30, text = `Tree ${n + 1} of the grove is sound.`; return { ...asked(0, min, `How is tree ${n + 1}?`, [reply(0, n + 1, min - 10, { text, ...(last ? {} : { acted: { how: 'ack', at: ago(min - 15), by: 'human' } }) })]), id: `tm-0fc0000${k}0${n + 1}`, req: n + 1, ownAnswer: true, answer: { text, at: ago(min - 10) }, answerFiled: 'made-up', ...(last ? {} : { readAt: ago(min - 15) }) } }) },
     ] }))
     await startNode(request, lead)
   }
@@ -111,6 +113,24 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(ackOf(page, five)).toHaveCount(0)
     await expect(async () => { if (await ackOf(page, six).count()) await page.keyboard.press('Enter'); await framesDrawn(page, 20); expect(await ackOf(page, six).count()).toBe(0) }).toPass({ timeout: 20_000 })
     await expect(ackOf(page, `Part 1 of the ${name}.`)).toHaveCount(1)
+  })
+
+  for (const way of ['thread', 'request'] as const) test(`the foot holds one line for one press, after an Undo and the same press again, and Z acts with the focus nowhere (${way})`, async ({ page }) => {
+    await open(page, w, 0)
+    await at(page, `org-threads-card-${way}`).click()
+    const last = 'Tree 12 of the grove is sound.', did = at(page, 'one-card-did')
+    await go(page, last)
+    for (const round of [1, 2, 3]) {
+      await ackOf(page, last).click()
+      await expect(did).toContainText('Acknowledged')
+      await expect(thing(page), 'the next card is there').not.toContainText(last)
+      await framesDrawn(page, 90)
+      if (round === 1) await at(page, 'one-card-back').last().click()
+      else { await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await page.keyboard.press('z') }
+      await expect(ackOf(page, last), `round ${round}: taken back`).toHaveCount(1)
+      await framesDrawn(page, 90)
+      await expect(did, `round ${round}: nothing he did stands`).not.toContainText('Acknowledged')
+    }
   })
 
   test('the next one is the one below what he pressed, though the end of a long one still stands over it', async ({ page }) => {

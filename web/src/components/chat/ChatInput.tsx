@@ -33,6 +33,7 @@ import { arrowSwitchesTab } from './mention-sources-model';
 import type { Task } from '@open-walnut/core';
 import { StatusBadge } from '../common/StatusBadge';
 import { MicButton, type MicControl } from '../common/MicButton';
+import { useLeftTake } from './useLeftTake';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/dictation-takes';
 import { SendsVoiceNow, markedText, textBack } from '@/voice/said-now';
@@ -2153,6 +2154,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     shownTextRef.current = write.text;
     handleChange(write.text);
   };
+
+  useLeftTake(draftKey, { mic: micControlRef, el: textareaRef, dictation: dictationRef, shown: shownTextRef, put: putDictation });
 
   /** Words land now. Whether they are in the box after it (a refined final may find its words gone). */
   const landArrival = (arrival: Arrival): boolean => {

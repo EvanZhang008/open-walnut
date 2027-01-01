@@ -2966,6 +2966,9 @@ List.
   something on it waits for his words to be in the field; where they could not be made out it does not happen, and the mic says so
   there, with Retry. A mic nobody speaks into closes after 2 minutes (our own number) and with the page out of sight, and comes
   again by V alone; no mic opens as the view does.
+- **A take whose box goes away** (another view, another task, a closed panel) is heard all the same (`voice/left-takes.ts`): its words go
+  in the draft that box wrote, over their live preview, in the box that shows this draft by then or in the kept draft. Every composer
+  with a draft key has it (`components/chat/useLeftTake.ts`). A draft let go of since the person began to speak gets none.
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
   reaches the server. One that waits for its Undo first is heard meanwhile: taken back, its words are in the field. One that

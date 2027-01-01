@@ -36,6 +36,8 @@ export interface MicControl extends DictationControl {
   discard: () => void;
   /** Take the running clip off the mic, before its words are ready (useSpeechToText handOff). */
   handOff: () => Promise<HandedClip | null>;
+  /** Whether something was said in the take that runs. */
+  heard: () => boolean;
 }
 
 interface MicButtonProps {
@@ -170,9 +172,9 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
   // Hand the parent a stable way to abandon a live recording.
   useEffect(() => {
     if (!controlRef) return;
-    controlRef.current = { discard: discardRecording, finish: finishRecording, busy: isBusy, handOff };
+    controlRef.current = { discard: discardRecording, finish: finishRecording, busy: isBusy, handOff, heard };
     return () => { controlRef.current = null; };
-  }, [controlRef, discardRecording, finishRecording, handOff, isBusy]);
+  }, [controlRef, discardRecording, finishRecording, handOff, heard, isBusy]);
   // A view that works its fields' mics by keys of its own (voice/mic-seats.ts).
   const seats = useContext(MicSeatsContext);
   useEffect(() => {

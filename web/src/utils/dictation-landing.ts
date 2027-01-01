@@ -93,6 +93,24 @@ export function shiftCaret(pos: number, start: number, oldLen: number, newLen: n
   return Math.min(pos, start + newLen);
 }
 
+/** A letter of a script that puts spaces between its words: two of them side by side are in one word. */
+const LETTER = /[\p{Script=Latin}\p{Script=Greek}\p{Script=Cyrillic}\p{N}]/u;
+/**
+ * The words of a take whose box went before they were ready (voice/left-takes.ts): `text` with them over their preview, else at its
+ * end, and the place of a caret at `pos` in it. The preview is the whole words nearest to where it stood: the same words written by
+ * the person elsewhere in the text stay. One they changed stays too, with the words behind it: said twice is seen, lost is not.
+ */
+export function withLeftWords(text: string, words: string, shown: { words: string; start: number } | null): { text: string; caret: (pos: number) => number } {
+  let at = -1;
+  const len = shown?.words.length ?? 0;
+  for (let i = len ? text.indexOf(shown!.words) : -1; i >= 0; i = text.indexOf(shown!.words, i + 1)) {
+    const inWord = (k: number) => k > 0 && k < text.length && LETTER.test(text[k - 1]!) && LETTER.test(text[k]!);
+    if (!inWord(i) && !inWord(i + len) && (at < 0 || Math.abs(i - shown!.start) < Math.abs(at - shown!.start))) at = i;
+  }
+  if (at < 0) return { text: spliceDictation(text, text.length, null, words).next, caret: (pos) => pos };
+  return { text: text.slice(0, at) + words + text.slice(at + len), caret: (pos) => (pos <= at ? pos : shiftCaret(pos, at, len, words.length)) };
+}
+
 /** One edit of a box's text: the `removed` characters at `start` became `added` characters. */
 export interface TextEdit { start: number; removed: number; added: number }
 

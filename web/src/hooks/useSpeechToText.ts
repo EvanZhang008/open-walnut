@@ -139,7 +139,7 @@ export interface UseSpeechToTextReturn {
 }
 
 /** A clip taken off the mic. `landed`: the preview of it that went in the box as text at its stop; null: it was still recording, or had none. */
-export interface HandedClip extends VoiceClip { landed: string | null }
+export interface HandedClip extends VoiceClip { landed: string | null; /** When it began to record. */ startedAt?: number }
 
 /** How a dictation a send waited on ended. */
 export interface DictationOutcome {
@@ -342,7 +342,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   const micHoldRef = useRef<MediaHoldHandle | null>(null);
   useEffect(() => () => {
     const recorder = mediaRecorderRef.current;
-    if (recorder && recorder.state !== 'inactive') return;
+    // One just stopped closes its stream first too.
+    if (recorder) return;
     micHoldRef.current?.release();
     micHoldRef.current = null;
   }, []);
@@ -685,7 +686,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         const format = formatOfMime(recorder.mimeType);
         const clip: HandedClip = {
           blob, format, secs: startedAt ? Math.max(1, Math.round((stoppedAt - startedAt) / 1000)) : 1, landed: null,
-          ...(languageRef.current ? { language: languageRef.current } : {}), ...(aheadId ? { take: aheadId } : {}),
+          ...(languageRef.current ? { language: languageRef.current } : {}), ...(aheadId ? { take: aheadId } : {}), ...(startedAt ? { startedAt } : {}),
         };
         const taker = handOffRef.current;
         if (taker) {
@@ -771,9 +772,12 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         // words the user has, or dismissing the error, or the next recording,
         // loses it.
         let unstoredClip: string | null = null;
-        const pass = { clip: { ...clip, landed: provisional }, taken: false };
+        const pass: { clip: HandedClip; taken: boolean } = { clip: { ...clip, landed: provisional }, taken: false };
+        // From here on its clip can be handed over, though no request hears it yet.
+        passRef.current = pass;
         try {
           const base64 = await readBlobBase64();
+          if (pass.taken) return;
           log.info('stt', `Sending ${(blob.size / 1024).toFixed(1)}KB ${format} for transcription`);
           lastAudioRef.current = { base64, format, blob };
           savedRecordingRef.current = null;
@@ -785,7 +789,6 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
           // The clip itself, as raw bytes: no length a take reaches is refused.
           const hearing = transcribeAudio(blob, format, languageRef.current, undefined, { take: aheadId });
           pass.clip.hearing = hearing;
-          passRef.current = pass;
           const result = await hearing;
           unstoredClip = null;
           if (pass.taken) return;
@@ -1312,6 +1315,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         recorder.stop();
       });
     }
+    // Stopped a moment ago: its clip is on its way, for the one who asked first.
+    if (recorder && !discardedRef.current && !handOffRef.current) return new Promise((resolve) => { handOffRef.current = resolve; });
     const pass = passRef.current;
     if (!pass) return Promise.resolve(null);
     pass.taken = true;

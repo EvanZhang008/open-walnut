@@ -68,7 +68,8 @@ export function pageShortcutBlocked(e: KeyboardEvent, own?: Element | null): boo
     if (sheet.getClientRects().length && !inOwn(sheet)) return true;
   }
   if (hasOpenOverlayLayer()) return true;
-  for (const el of document.querySelectorAll('[role="dialog"]:not([hidden]), [role="menu"]:not([hidden]), [role="alertdialog"]')) {
+  // A closed one kept in the page is out of use: in a narrow window the navigation is such a drawer.
+  for (const el of document.querySelectorAll('[role="dialog"]:not([hidden], [inert]), [role="menu"]:not([hidden], [inert]), [role="alertdialog"]')) {
     if (el.getClientRects().length && !inOwn(el)) return true;
   }
   return false;

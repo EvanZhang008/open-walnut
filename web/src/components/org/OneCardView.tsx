@@ -270,7 +270,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         const wrote = l.sent || spoke || (box ? !!stay?.followed?.has(box) : l.wrote > 0);
         const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ...(cur?.asks || (backTo?.id === id && backTo.asked) ? { asked: true as const } : {}), ack: gave ? WORDS : way === 'thread' ? (wrote ? undefined : box) : (wrote ? undefined : justDid) ?? ackOf(stays, y.c), had: l.word, ...(wrote && backTo?.id === id && !!l.word && word === l.word ? { say: 'Sent' } : {}), at: Date.now(), ...(hold ? { hold } : {}), ...(gave ? { say: gave.word, ...(gave.grace ? { grace: gave.grace } : {}) } : {}) };
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
-        setDid((d) => [...d.filter((p) => p.key !== id), named(one, stays, l)]);
+        // The press that ended it may have been said as a part of it a draw before, while the rest still waited: one press, one line, or its Undo leaves the other.
+        const part = `${id} ${one.ack ?? (box && stay?.followed?.has(box) ? box : WORDS)}`;
+        setDid((d) => [...d.filter((p) => p.key !== id && p.key !== part), { ...(hold ? {} : heldAs(d, part)), ...named(one, stays, l) }]);
         dealtAt.current = pressedAt.current;
         q = dealtWith(q);
       } else if (l.needed && x?.needs) {
@@ -530,7 +532,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   pressed.current = onKeyDown;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!/^([0-9zZvV]|Enter|ArrowLeft|ArrowRight)$/.test(e.key) || e.target !== document.body || !pressedIn.current || pageShortcutBlocked(e)) return;
+      if (!/^([0-9zZvV]|Enter|ArrowLeft|ArrowRight)$/.test(e.key) || e.target !== document.body || !pressedIn.current || pageShortcutBlocked(e, viewRef.current)) return;
       if (!onlyView(viewRef.current)) return;
       bodyRef.current?.focus({ preventScroll: true });
       pressed.current(e);

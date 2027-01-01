@@ -198,6 +198,7 @@ export function clearDraft(key: string | null | undefined): void {
  */
 export function discardDraft(key: string, opts?: { keepPictures?: boolean }): void {
   discardedAt.set(key, ++saveSeq);
+  discardedWhen.set(key, Date.now());
   // Its dictations are gone with its words.
   forgetDictatedTakes(key);
   writeDraft(key, '');
@@ -245,8 +246,14 @@ export function discardedSince(key: string, mark: number): boolean {
   return (discardedAt.get(key) ?? 0) > mark;
 }
 
+/** Was the key discarded since `time`: what was being said for it then goes with it. */
+export function discardedAfter(key: string, time: number): boolean {
+  return (discardedWhen.get(key) ?? -1) >= time;
+}
+
 let saveSeq = 0;
 const discardedAt = new Map<string, number>();
+const discardedWhen = new Map<string, number>();
 
 /**
  * The box sent `text` from `key`. From now on a copy of those words is never

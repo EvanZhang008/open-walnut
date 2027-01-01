@@ -9,16 +9,17 @@
  *  4. Words he spoke to a question whose answer goes out wait with an Undo, which brings them back into the field. New words go behind those
  *     that stand in a field, and after V Enter sends them.
  *  5. An answer he is through with is one line after its minute, as in the List, though its card is all he looks at; the one he has not read stays, whole.
+ *  6. He leaves for another view in the middle of a sentence: all he said is in that thread's field there, and back on the card.
  *
  * Stills: LOOK_SHOTS (thread-look-helpers.ts).
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { storedThreads } from '../../helpers/numbered-threads.js'
 import { useSyntheticMic } from './fake-mic'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { FULL, stubEngine } from './send-waits-helpers'
+import { DRAFTED, FULL, stubEngine } from './send-waits-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { shot } from './thread-look-helpers'
@@ -62,6 +63,7 @@ test.beforeAll(async ({ request }) => {
       reads(6, 'The hedge', [reply(6, 1, 30, { text: 'The hedge is cut.' })]),
       reads(7, HOUSE, [reply(7, 1, 40, { text: 'The glass came this morning.' }), reply(7, 2, 30, { text: `Two panes are to be set.\n\n${ROW}\n\nThe frame is dry.` })]),
       reads(8, 'The arbor', [reply(8, 1, 38, { text: 'The posts are in.' }), reply(8, 2, 28, { text: 'The roses are tied.' })]),
+      reads(0, 'The lane', [reply(0, 1, 26, { text: 'The lane was raked.' })]),
     ] }))
     await startNode(request, lead)
   }
@@ -252,5 +254,27 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     // His press on the line shows it again.
     await thing(page).getByText('Acknowledged').first().click()
     await expect(answer).toBeVisible()
+  })
+
+  test('he leaves for the List as he speaks, and all he said is in his field there and back on the card', async ({ page }) => {
+    await useSyntheticMic(page, { gain: 0.3 })
+    const engine = await stubEngine(page)
+    await open(page, w, 0)
+    const field = (within: Locator) => within.locator('textarea:visible').last(), body = at(page, 'one-card-body')
+    await expect(async () => { if (!(await thing(page).getByText('The lane was raked.').count())) await page.keyboard.press('ArrowRight'); await framesDrawn(page, 30); await expect(thing(page).getByText('The lane was raked.')).toBeVisible({ timeout: 500 }) }).toPass({ timeout: 60_000 })
+    await body.focus()
+    await page.keyboard.press('v')
+    await expect(field(thing(page))).toHaveValue(DRAFTED, { timeout: 30_000 })
+    engine.held = true
+    await at(page, 'org-threads-view-list').click()
+    await expect(thing(page)).toHaveCount(0)
+    const card = page.locator(`[data-testid="org-thread"][data-thread-id="${idOf(w, 0)}"]`).filter({ visible: true }).first()
+    await expect(field(card), 'the start of it is there at once').toHaveValue(DRAFTED)
+    await expect.poll(() => engine.parked.length, { timeout: 30_000 }).toBeGreaterThan(0)
+    engine.release()
+    await expect(field(card)).toHaveValue(FULL)
+    await still(page, 'left-list', w)
+    await at(page, 'org-threads-view-card').click()
+    await expect(field(thing(page))).toHaveValue(FULL)
   })
 })
