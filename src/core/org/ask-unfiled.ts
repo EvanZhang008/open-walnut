@@ -33,19 +33,25 @@ const leftNeeds = (t: OrgThread): boolean => t.state !== 'needs' && !t.closed &&
 /** The decision's message, on the request it goes under: a new one, or (`name`) the one there that a later result stands over. */
 type Unfiled = { key: string; reply: Omit<ThreadReply, 'name'> & { name?: string } };
 
-/** The decision of `t` that waits on him by its card alone, as its message; null where there is none, or nowhere to put it. */
-function unfiledAsk(t: OrgThread): Unfiled | null {
-  if (!eachMessageRead() || isPointerThread(t) || (!t.ask && !t.options?.length)) return null;
+/** Why such a decision gets no message: nothing on the card has a number to put it under yet, its own id was asked and settled there before, or Requests are off here. */
+export type AskUnplaced = 'no_number' | 'asked_before' | 'requests_off';
+/** The decision of `t` that waits on him by its card alone, as its message, or why it can have none; null where there is none. */
+function lookUnfiled(t: OrgThread): Unfiled | AskUnplaced | null {
+  if (isPointerThread(t) || (!t.ask && !t.options?.length)) return null;
   const waits = waitingOnCard(t), bare = waits.find((w) => w.kind === 'own' && !w.r);
+  // With no number on the card a reader shows the question as if it had its message: none is stored.
+  if (!bare && waits.some((w) => w.kind === 'own') && !new Edit(t).keys().length) return eachMessageRead() ? 'no_number' : 'requests_off';
   // The task's own question shown there ends by its place, and is no message of the card.
   if (!bare || waits.some((w) => w.kind === 'report' && w.id === bare.id)) return null;
+  if (!eachMessageRead()) return 'requests_off';
   const at = t.needsAt ?? t.replyAt ?? t.createdAt, e = new Edit(t), key = e.askedBy(at);
   // Its message is there, and a result filed after it hides it from the status rule: left open by its mark, as a write does today (undecided.ts).
   // Asked twice under one id, the newest wording is the card's.
   const asked = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => asksIt(r, t, bare.ask) && !decisionSettled(r)).map((r) => ({ k, r }))).reduce<{ k: string; r: ThreadReply } | null>((a, b) => (a && a.r.at > b.r.at ? a : b), null);
   if (asked) return asked.r.undecided ? null : { key: asked.k, reply: leftOpen(asked.r, at) };
   // One he answered under this id is no decision to ask again.
-  if (!key || (bare.id && holdsAsk(e))) return null;
+  if (!key) return 'no_number';
+  if (bare.id && holdsAsk(e)) return 'asked_before';
   // The words over a decision are its own, unless a message says them already: said once.
   const words = over(t), said = !!words && [t.opener, ...t.messages].some((m) => validReplies(m?.replies).some((r) => saysSummary(t, r.text)));
   return { key, reply: {
@@ -53,6 +59,10 @@ function unfiledAsk(t: OrgThread): Unfiled | null {
     ...(t.reply_by && t.reply_by !== 'human' ? { by: t.reply_by } : {}), ...(t.reply_sid ? { sid: t.reply_sid } : {}), ...(t.reply_host ? { host: t.reply_host } : {}),
   } };
 }
+
+const unfiledAsk = (t: OrgThread): Unfiled | null => { const u = lookUnfiled(t); return typeof u === 'string' ? null : u; };
+/** Why the decision `t` waits on by its card alone is filed nowhere; undefined: it can be, or there is none. */
+export const askUnplaced = (t: OrgThread): AskUnplaced | undefined => { const u = lookUnfiled(t); return typeof u === 'string' ? u : undefined; };
 
 /** Puts it on `e`, as it is named there. */
 function put(e: Edit, { key, reply }: Unfiled): ThreadReply | null {

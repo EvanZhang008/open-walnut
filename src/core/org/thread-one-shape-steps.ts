@@ -8,7 +8,7 @@ import { questionsBack, type Questions, type QuestionsBack } from './thread-ques
 import { notesCut, type NotesCut } from './thread-notes-cut.js';
 import { summarySaid, type SummarySaid } from './thread-summary-said.js';
 import { copiesApart, copiesJoined, type CopiesJoined, type CopyApart } from './thread-copies-joined.js';
-import { textsSaid, type TextsSaid } from './thread-text-said.js';
+import { lacksNumbers, textsSaid, type TextsSaid } from './thread-text-said.js';
 import { askSaid, type AskSaid } from './thread-ask-said.js';
 import { backToWip, decisionPairs, decisionsHold, type DecisionPairs } from './thread-decision-pairs.js';
 import { questionWords, type QuestionWords } from './thread-question-words.js';
@@ -49,6 +49,8 @@ export interface OnNode { named: ReadonlySet<string>; /** Its threads with the n
 /** One stored thread in today's shape (`made`), what it was in numbers and is, and what of it does not add up. */
 export interface InShape {
   made: Raw; changes: boolean; before: ShapeCounts; after: ShapeCounts; faults: ShapeFault[]; read: boolean;
+  /** A step left something of it for want of a number on its messages, or of Requests: it is made here once they are there. */
+  waits?: true;
   /** Each step that changed it, with what it left: the way back is written down from here (thread-one-shape-back.ts). */
   stages: Array<{ step: ShapeStep; made: Raw; joined: readonly Joined[] }>;
   joined: Joined[]; two: WordsJoined['two']; twice: number; /** What each step that joins found. */ by: Array<[ShapeStep, WordsJoined]>; /** What was put back, what was settled, what came back of his decisions, and which of his messages wait no more. */ back?: PutBack; settled?: Settled; questions?: QuestionsBack; answered?: Answered; /** The question whose time was put right. */ timed?: string; /** The copies of older replies cut from newer ones. */ notes?: NotesCut; summary?: SummarySaid; texts?: TextsSaid; copies?: CopiesJoined; merges?: MergesSaid; /** Replies stored as the answer to what he asked later (thread-answered-list.ts earlyAnswers), as the step leaves it. */ early?: EarlyAnswer[]; decided?: DecisionPairs; question?: QuestionWords; records?: RecordsPut; /** The message each card's words were found in. */ last?: LastNamed; ids?: IdsGiven; /** The decision that took an id, or why it stays (`ask_ids`). */ askIds?: AskIdGiven; /** Marked read though he had not seen it: counted, nothing changed. */ unseen?: ReadUnseen; /** Its Requests with no title, on an open card: counted alone. */ untitled?: Untitled | null; missed?: Missed; asked?: AskSaid; follows?: FollowsOn; titled?: PostsTitled; given?: QuestionsGiven; /** Messages two copies of which say other words, after the step `old_texts`. */ apart?: CopyApart[]; reworded?: Reworded; paired?: Pairs; chat?: ChatAnswers; placed?: PlacedList; requests?: RequestsJoined;
@@ -236,6 +238,8 @@ export function inShape(kept: Raw, read: ReadBy, now: number, steps: readonly st
   if (steps.includes('left_notes') && itself) out.leftNotes = leftNotes(out.made, read);
   if (steps.includes('requests_untitled') && itself && t) out.untitled = untitledOn(t, now);
   if (steps.includes('follows_joined') && itself) out.follows = followsOn(kept, read, now) ?? undefined;
+  // No number on its messages, or no Requests here: a message a step would store has nowhere to stand yet.
+  if (out.texts?.unnumbered || out.asked?.left === 'requests_off' || ((out.summary?.left === 'no_message' || out.asked?.left === 'no_number') && lacksNumbers(out.made))) out.waits = true;
   return out;
 }
 

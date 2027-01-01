@@ -5,7 +5,7 @@
  * What the user sees of the card stays: the decision waits as it did, now under its message's id, and at the next ordinary write too
  * (thread-step-check.ts). One where that is not so is left as it is, and named with why. Pure.
  */
-import { withAskFiled } from './ask-unfiled.js';
+import { askUnplaced, withAskFiled, type AskUnplaced } from './ask-unfiled.js';
 import { repliesIn, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import type { RequestFields } from './thread-requests.js';
@@ -16,7 +16,7 @@ import type { OrgThread } from './threads-model.js';
 /** `under`: `opener`, or the user's message whose Request it was asked in. */
 export interface AskPut { reply: string; under: string; choices: number; characters: number; /** Its words were counted unread as the card's summary too. */ fewer: 0 | 1 }
 /** `his_words`: the card's text over the decision is the user's own, which no message of the agent takes. */
-export type AskLeft = 'would_change_more' | 'next_write' | 'his_words';
+export type AskLeft = 'would_change_more' | 'next_write' | 'his_words' | AskUnplaced;
 export interface AskSaid { made: Raw; put?: AskPut; left?: AskLeft }
 
 /**
@@ -36,7 +36,8 @@ export function withAskKept(t: OrgThread, was: OrgThread, now: number): OrgThrea
 
 export function askSaid(kept: Raw, read: ReadBy, now: number): AskSaid {
   const t = read(kept), filed = t && withAskKept(t, t, now);
-  if (!t || !filed || filed === t) return { made: kept };
+  if (!t || !filed) return { made: kept };
+  if (filed === t) { const left = askUnplaced(t); return { made: kept, ...(left ? { left } : {}) }; }
   if (t.reply_by === 'human') return { made: kept, left: 'his_words' };
   // The one reply it has more, and the message of the card it is under.
   let ask: Raw | undefined, under: unknown;

@@ -33,7 +33,12 @@ import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
 import { setThreadsOn } from '../../../src/core/org/keeps-threads.js'
 import { AWAITING_NOD, SHAPES, _shapesForTesting, makeShapes } from '../../../src/core/org/thread-shapes.js'
 import { SHAPE_STEPS } from '../../../src/core/org/thread-one-shape-steps.js'
-import { _atNodeWriteForTesting } from '../../../src/core/org/thread-one-shape-run.js'
+import { _atNodeWriteForTesting, runOneShape } from '../../../src/core/org/thread-one-shape-run.js'
+import { updateConfig } from '../../../src/core/config-manager.js'
+import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
+import { eachMessageRead, setEachMessageRead } from '../../../src/core/org/reads-nothing.js'
+import { requestResponseNow } from '../../../src/core/org/request-response-switch.js'
+import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { madeUpThread, seeded } from '../../helpers/made-up-threads.js'
 
 type Raw = Record<string, any>
@@ -300,6 +305,65 @@ describe('a step in the list', () => {
     backFails.on = false
     expect((await makeShapes()).map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['ask_ids', 0], ['question_words', 0]])
     expect(await askOnB()).toMatch(/^ak-/)
+  })
+
+  describe('cards an older release stored with no numbers (0.6.53 with Threads on alone)', () => {
+    const ID = 'th-0000000000b1', DECIDES = 'th-0000000000b2'
+    const old = (id: string, more: Raw): Raw => ({ id, title: 'The gate', titled: true, by: 'agent', createdAt: at(0), updatedAt: at(40), messages: [{ id: `tm-${id.slice(3)}`, at: at(1), text: 'Can you fix the gate?', via: 'chat' }], reply: 'The gate hangs again.', replyAt: at(30), reply_by: 'agent', ...more })
+    // As from the release these steps come with: every install has Requests.
+    beforeEach(async () => { await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS } } as never); await refreshPromptInputs() })
+    const bare = async (): Promise<void> => {
+      const threads = [old(ID, { state: 'answered' }), old(DECIDES, { state: 'needs', ask: 'Oak or larch for the post?', options: [{ id: 'o1', label: 'Oak' }, { id: 'o2', label: 'Larch' }], needsAt: at(30) })]
+      await fsp.writeFile(file('bed-a'), JSON.stringify({ version: 1, taskId: 'bed-a', threads }))
+      await fsp.writeFile(file('bed-b'), JSON.stringify({ version: 1, taskId: 'bed-b', threads: [] }))
+    }
+    const said = async (id: string): Promise<Raw[]> => { const t = (await stored('bed-a')).find((x) => x.id === id)!; return [t.opener, ...t.messages].filter(Boolean).flatMap((h: Raw) => h.replies ?? []) }
+
+    it('a step that had no number to put a message under is not made for that task: the next start tries it there alone', async () => {
+      await lay(); await bare()
+      _shapesForTesting(['summary_reply', 'asks_filed'])
+      const first = await makeShapes()
+      expect(first).toEqual([{ step: 'summary_reply', written: 0, refused: 0, left: 1 }, { step: 'asks_filed', written: 0, refused: 0, left: 1 }])
+      const state = JSON.parse(await fsp.readFile(stateFile(), 'utf8'))
+      expect([state.made.summary_reply.left, state.made.asks_filed.left]).toEqual([['bed-a'], ['bed-a']])
+      // Numbered since, as any ordinary write of the task does it.
+      await store.patchThread('bed-a', ID, { title: 'The north gate' } as never, 'task:bed-a')
+      await makeShapes()
+      expect((await said(ID)).map((r) => r.text)).toContain('The gate hangs again.')
+      expect((await said(DECIDES)).some((r) => r.kind === 'ask' && r.ask === 'Oak or larch for the post?')).toBe(true)
+      expect(await makeShapes()).toEqual([])
+    })
+
+    it('a start that only tries again never pushes out the record of the run that wrote', async () => {
+      await lay(); await bare()
+      // One task has its numbers and is written at the first start; the other waits for them at every one.
+      await fsp.writeFile(file('bed-b'), JSON.stringify({ version: 1, taskId: 'bed-b', threads: [old('th-0000000000b9', { state: 'answered' })] }))
+      await store.patchThread('bed-b', 'th-0000000000b9', { title: 'The south gate' } as never, 'task:bed-b')
+      _shapesForTesting(['summary_reply'])
+      for (let i = 0; i < 13; i++) await makeShapes()
+      const runs = JSON.parse(await fsp.readFile(stateFile(), 'utf8')).made.summary_reply.runs as Raw[]
+      expect([runs.length, runs.map((r) => r.written).filter(Boolean)]).toEqual([10, [1]])
+    })
+
+    it('a decision on an install with no Requests is counted as left, never passed by in silence', async () => {
+      await lay(); await bare()
+      _shapesForTesting(['asks_filed'])
+      expect(eachMessageRead()).toBe(true)
+      setEachMessageRead(() => false)
+      try {
+        const dry = await runOneShape({ dryRun: true, step: 'asks_filed' })
+        expect([dry.asks!.put.count, dry.asks!.left.why, dry.unnumbered_nodes]).toEqual([0, { requests_off: 1 }, ['bed-a']])
+      } finally { setEachMessageRead(requestResponseNow) }
+    })
+
+    it('with old_texts first every card has its numbers, by the write\'s own rule, and the steps after it leave none', async () => {
+      await lay(); await bare()
+      _shapesForTesting(['old_texts', 'summary_reply', 'asks_filed'])
+      expect((await makeShapes()).map((x) => 'left' in x && x.left)).toEqual([0, 0, 0])
+      expect((await said(ID)).map((r) => r.text)).toEqual(['The gate hangs again.'])
+      expect((await said(DECIDES)).filter((r) => r.kind === 'ask')).toHaveLength(1)
+      expect(await makeShapes()).toEqual([])
+    })
   })
 
   it('with Threads off nothing is made', async () => {

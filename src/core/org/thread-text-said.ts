@@ -40,7 +40,7 @@ export interface TextPut { reply: string; under: string; unread: boolean; open: 
  * `decision`: his own words on a card that waits for a decision, which are that decision's (the step `asks_filed` leaves it too).
  */
 export interface TextLeft { under: string; why: 'question_waits' | 'would_change_more' | 'next_write' | 'no_number' | 'no_request' | 'letter' | 'decision'; length: number }
-export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[]; /** Its messages that had no number have theirs. */ numbered?: true; /** With them, the decision only its card showed got its message: how long it is, and thread-ask-said.ts `fewer`. */ asked?: { characters: number; fewer: 0 | 1 } }
+export interface TextsSaid { made: Raw; put: TextPut[]; left: TextLeft[]; /** Its messages that had no number have theirs. */ numbered?: true; /** They have none still: with them he would see something else. */ unnumbered?: true; /** With them, the decision only its card showed got its message: how long it is, and thread-ask-said.ts `fewer`. */ asked?: { characters: number; fewer: 0 | 1 } }
 
 /** A text no message says; `silent`: the page draws it with no status, so nothing asks him to read it. */
 type Text = Unrecorded & { silent?: true };
@@ -80,7 +80,7 @@ export const lacksNumbers = (kept: Raw): boolean => kept.tno === undefined || (i
 export function textsSaid(kept: Raw, read: ReadBy, now: number, numbered?: Raw): TextsSaid {
   const out = nodesTexts(kept, read, now, numbered), his = hisWordsSaid(out.made, read, now);
   return {
-    ...out, made: his.made,
+    ...out, ...(numbered && !out.numbered ? { unnumbered: true as const } : {}), made: his.made,
     put: his.put ? [...out.put, { reply: his.put.reply, under: SUMMARY, unread: false, open: his.put.open, characters: his.put.characters, was: 0, by: 'his' }] : out.put,
     left: his.left ? [...out.left, { under: SUMMARY, why: his.left === 'no_message' ? 'no_number' : his.left, length: his.length! }] : out.left,
   };
