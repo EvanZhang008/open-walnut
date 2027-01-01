@@ -62,3 +62,42 @@ export function withoutNoteId(raw: string): string {
   const rest = frontmatter.replace(/^id:[^\n]*\n/m, '');
   return /^---\r?\n---/.test(rest) ? body : rest + body;
 }
+
+/** The note's bytes as the server writes them when they name no id: a line in the first block, else a block of its own (stampId, src/core/parse-frontmatter.ts). */
+export function stampNoteId(raw: string, id: string): string {
+  const { frontmatter, body } = splitFrontmatter(raw);
+  if (!frontmatter) return `---\nid: ${id}\n---\n${raw}`;
+  const eol = frontmatter.includes('\r\n') ? '\r\n' : '\n';
+  const inner = frontmatter.replace(/^---\r?\n/, '').replace(/\r?\n---[ \t]*(?:\r?\n)?$/, '');
+  return `---${eol}id: ${id}${inner ? eol + inner : ''}${eol}---${eol}${body}`;
+}
+
+/** An id made from the note's path (pathNoteId, src/core/notes/vault-files.ts): the server never writes it in the file. */
+export const isPathNoteId = (id: string): boolean => /^n_w[0-9a-f]{14}$/.test(id);
+
+/** A block with the id the server gives a note, and nothing else. */
+export const isOnlyId = (frontmatter: string): boolean => { const id = noteIdOf(frontmatter); return id !== null && frontmatter === stampNoteId('', id); };
+
+/** `key: value` in the line right under the first `---`. The editor puts a blank line under a rule, so nobody wrote this in the rendered view. */
+const TYPED_BLOCK_RE = /^---\r?\n(?:#[^\n]*\n)*["']?\w[\w. -]*["']?:(?=\s)/;
+
+/**
+ * `body` with its frontmatter, where the raw view may have typed one: a note with no frontmatter but the id the
+ * server gave it shows none there, so a block typed at the top of its text is its frontmatter, and the id goes into
+ * it, as the server puts it there on the first save. A note has one block: with the id's own put before it the typed
+ * one is text, and its title and tags are gone. Not when the note as last written (`written`) has such a block in
+ * its text already: that stays what it is.
+ */
+export function joinTyped(frontmatter: string, body: string, written: string | null): string {
+  if (!TYPED_BLOCK_RE.test(body) || !isOnlyId(frontmatter)
+    || written === null || TYPED_BLOCK_RE.test(splitFrontmatter(written).body)) return joinFrontmatter(frontmatter, body);
+  const block = splitFrontmatter(body).frontmatter;
+  if (!block) return joinFrontmatter(frontmatter, body);
+  return noteIdOf(block) === null ? stampNoteId(body, noteIdOf(frontmatter)!) : body;
+}
+
+/** The other way round: the block the raw view typed stays in the text, and the id alone is what the view does not show. */
+export function splitTyped(raw: string): SplitNote {
+  const id = noteIdOf(raw);
+  return { frontmatter: id === null ? '' : stampNoteId('', id), body: withoutNoteId(raw) };
+}

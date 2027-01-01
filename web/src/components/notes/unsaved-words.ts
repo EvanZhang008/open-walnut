@@ -14,7 +14,7 @@
  */
 import { threeWayMerge, type MergeResult } from '@open-walnut/three-way-merge';
 import type { Editor } from '@tiptap/core';
-import { splitFrontmatter, withoutNoteId } from './frontmatter';
+import { isOnlyId, joinTyped, splitFrontmatter, withoutNoteId } from './frontmatter';
 
 /** A hash no version has. A save of text whose version is unknown names it: refused, so merged or kept beside, never written over a note. */
 export const UNREAD_HASH = 'unread';
@@ -48,8 +48,12 @@ export function mergeOver(base: string | null, sent: readonly SentText[], ours: 
   const from = sent.find((s) => sameText(s.landed, theirs))?.text ?? base;
   if (from == null) return { ok: false, conflicts: 1, regions: [], overBudget: false, oursText: ours, theirsText: theirs };
   // The first save of a note gives it its frontmatter: no change of anyone's.
-  const given = splitFrontmatter(from).frontmatter || splitFrontmatter(ours).frontmatter ? '' : splitFrontmatter(theirs).frontmatter;
-  return threeWayMerge(given + from, given + ours, theirs, { idFrom: 'theirs' });
+  const first = splitFrontmatter(from).frontmatter ? '' : splitFrontmatter(theirs).frontmatter;
+  const { frontmatter, body } = splitFrontmatter(ours);
+  // Typed in the raw view, and in the note by now: the server gave it the id.
+  if (first && frontmatter && sameText(frontmatter, first)) return threeWayMerge(first + from, first + body, theirs, { idFrom: 'theirs' });
+  const given = frontmatter && !isOnlyId(first) ? '' : first;
+  return threeWayMerge(given + from, joinTyped(given, ours, from), theirs, { idFrom: 'theirs' });
 }
 
 /**
