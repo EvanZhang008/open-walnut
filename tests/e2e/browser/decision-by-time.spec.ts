@@ -16,6 +16,7 @@ import { nodeOpens, nodeSays, numberThreads, removeTask, send, startNode, writeL
 import { PROD } from './thread-leave-stay-helpers'
 import { TIME_SERVER_ON } from './thread-time-helpers'
 import { shot } from './thread-look-helpers'
+import { threadsOf } from './thread-sweep-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -110,6 +111,8 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   await page.keyboard.type(SHED)
   await page.keyboard.press('Enter')
   await expect(card().getByText(SHED).filter({ visible: true }).first()).toBeVisible()
+  // The card shows his words from the press on; an agent answers only what the thread holds, and each message has the time it came there.
+  await expect.poll(async () => (await threadsOf(request, lead.task)).find((t) => t.id === id)?.messages.map((m) => m.text) ?? [], { message: 'his words are on the thread before they are answered', timeout: 30_000 }).toContain(SHED)
   await nodeSays(request, lead.task, id, { state: 'answered', reply: DRY })
   await news()
   await expect(card()).toContainText(DRY)
