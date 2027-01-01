@@ -158,6 +158,7 @@ const BAR = 'inside: the few lines of the bar over a Threads list stand by it (t
 const WRITTEN_INHERITED: Record<string, string> = {
   '--ack-line': 'one decision above a chat: its last row and the key in it read it', '--ack-end': 'one decision above a chat: its last row reads it', '--ack-row-end': 'one decision above a chat: its last row reads it',
   '--one-end': 'the one card above a chat at its least room; the rows held at its end read it',
+  '--one-lead': 'the first of those held rows, one row of keys or choices: the ground drawn over it (a pseudo-element) reads it',
   '--line-kept': 'the head of a thread\'s card: its line, one child of it, reads how many lines it keeps',
   '--line-gone': 'the head of a thread\'s card or the title of a Request: a name, its line and a time; the line in it reads it too (thread-keys-below.css)',
   '--ask-card-floor': LEAF, '--drawing-scale': LEAF, '--corner-stack-rail': LEAF, '--corner-stack-lift': LEAF,
