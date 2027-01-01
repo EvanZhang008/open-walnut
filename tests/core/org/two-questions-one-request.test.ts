@@ -189,8 +189,9 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
         const newer = (await ids(id)).find((x) => x !== older)!
         expect(await waits(id)).toHaveLength(2)
         await joins(id, given, older!)
-        // thread_update gives its choices whole, so with no detail they have none; a line can only name them.
-        expect(await says(id)).toEqual([{ id: older, ask: AGAIN, says: given.words ?? 'The soil is warm in May.', options, details: door === 'a thread_update' && given.options ? [] : details, kind: given.kind ?? 'outward' }])
+        // Named by its id, it is the same question, and the newest asking wrote the detail under these very words: a write that gives the
+        // same labels alone says nothing new of them, so "In May" keeps its line at both doors. Other labels are a new list, with none.
+        expect(await says(id)).toEqual([{ id: older, ask: AGAIN, says: given.words ?? 'The soil is warm in May.', options, details, kind: given.kind ?? 'outward' }])
         // The asking that stands says which it took the place of: the page then draws one decision, and names the pick once.
         const askings = (await heads(id)).flatMap((h) => (h.replies ?? []).filter((r: Raw) => r.kind === 'ask') as Raw[]), stands = askings.find((r) => !r.acted)!
         expect(askings.find((r) => r.name === stands.replaces)?.ask, 'the older asking is its earlier wording').toBe(WHEN)
