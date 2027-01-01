@@ -42,6 +42,7 @@ import type { SessionRecord, Task } from '../types.js'
 import { normalizeHostKey } from '../host-key.js'
 import { keptLocal } from '../private-tasks/visibility.js'
 import { matchIdRef } from '../../lib/id-ref.js'
+import { armKept, keepStoreWork, storeWork } from '../../lib/kept-work.js'
 import { keptManifestHash, manifestHashOf, sha12, type ManifestEntry } from './kind.js'
 import type { KindManifest } from './kind-leader.js'
 
@@ -437,7 +438,7 @@ export const PRIVACY_WATCH_MS = 2_000
 /** `hosts`: which hosts are shared changed (the kept tasks may stand as they were). */
 type PrivacyListener = (moved: { hosts: boolean }) => void
 const privacyListeners = new Set<PrivacyListener>()
-interface PrivacyWatch { timer: ReturnType<typeof setTimeout> | null; sig: string | null; mark: string; name: string; offs: Array<() => void> }
+interface PrivacyWatch { timer: (() => void) | null; sig: string | null; mark: string; name: string; offs: Array<() => void> }
 let privacyWatch: PrivacyWatch | null = null
 
 /**
@@ -468,10 +469,10 @@ export function onHostPrivacyChange(fn: PrivacyListener, read: () => Promise<Hos
     }
     const later = (): void => {
       if (w.timer || privacyWatch !== w) return
-      w.timer = setTimeout(() => { w.timer = null; void check().catch(() => {}) }, PRIVACY_WATCH_MS)
-      w.timer.unref?.()
+      // Nobody awaits this read of the task store: kept, so a test's end cancels it or waits it out before its store goes.
+      w.timer = armKept(storeWork(), PRIVACY_WATCH_MS, () => { w.timer = null; return check() }, () => { w.timer = null })
     }
-    void check().catch(() => {})
+    void keepStoreWork(check()).catch(() => {})
     void import('../event-bus.js').then(({ bus }) => {
       if (privacyWatch !== w) return
       bus.subscribe(w.name, (event) => { if (event.name.startsWith('task:')) later() }, { global: true, interest: ['task:'] })
@@ -486,7 +487,7 @@ export function onHostPrivacyChange(fn: PrivacyListener, read: () => Promise<Hos
     if (privacyListeners.size > 0 || !privacyWatch) return
     const w = privacyWatch
     privacyWatch = null
-    if (w.timer) clearTimeout(w.timer)
+    w.timer?.()
     for (const off of w.offs) off()
     void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(w.name)).catch(() => {})
   }

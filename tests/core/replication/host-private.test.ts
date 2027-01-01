@@ -198,6 +198,26 @@ describe('which tasks a host never holds', () => {
     }
   }, 15_000)
 
+  it('a read nobody awaits is held: a test\'s end waits out the one that runs and cancels the one still to come', async () => {
+    const { endKeptWork, keptWorkIdle } = await import('../../helpers/end-kept-work.js')
+    const { bus } = await import('../../../src/core/event-bus.js')
+    let reads = 0
+    let ended = 0
+    const stop = onHostPrivacyChange(() => {}, async () => { reads++; await new Promise((r) => setTimeout(r, 20)); ended++; return privacy([]) })
+    try {
+      expect(keptWorkIdle(), 'the first read runs').toBe(false)
+      await endKeptWork()
+      expect({ reads, ended }).toEqual({ reads: 1, ended: 1 })
+      // Its bus subscription comes a moment later: armed once a change is heard.
+      await vi.waitFor(() => { bus.emit('task:updated', { task: { id: 'open' } }, ['web-ui']); expect(keptWorkIdle()).toBe(false) })
+      expect(await endKeptWork(), 'the read still to come is cancelled').toBe(1)
+      expect(reads).toBe(1)
+      // And the watch hears the next change.
+      bus.emit('task:updated', { task: { id: 'open' } }, ['web-ui'])
+      await vi.waitFor(() => expect(ended).toBe(2), { timeout: 5_000 })
+    } finally { stop() }
+  }, 15_000)
+
   it('a session written with no task change is heard too: one that moved machine moves its task', async () => {
     let kept: string[] = []
     let reads = 0
