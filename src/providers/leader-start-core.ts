@@ -36,13 +36,21 @@ import type { OfflineHost } from './offline-host-core.js'
 import type { FollowerAnswer, FollowerEntry } from './follower-entry-core.js'
 
 export interface LeaderStartDeps {
-  leaderBook: Pick<LeaderBook, 'fence' | 'backupLead' | 'drainsFor'>
+  leaderBook: Pick<LeaderBook, 'fence' | 'backupLead' | 'drainsFor' | 'primaryAgeMs'>
   offline: Pick<OfflineHost, 'onCompanionMachine' | 'hostOf' | 'sessionsOfTask' | 'startedRuns' | 'runsForLeader'>
   entry: Pick<FollowerEntry, 'start' | 'sessions'>
   /** The permission mode a live session runs in now. */
   modeOf(sid: string): string | undefined
+  /** The tasks' sessions of this Walnut that were started here at `since` or later, by whoever asked, as they are now. */
+  startedSince?(home: string, since: number): StartedHere[]
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
 }
+
+/** A session this process manager runs or ran, by its own record of the spawn. */
+export interface StartedHere { sid: string; taskId: string; cwd?: string; mode?: string; startedAt: number; state: 'working' | 'idle' | 'stopped' }
+
+/** How long before the primary fell silent a session of its own may be in no copy yet: a copy takes a few seconds. */
+const NOT_COPIED_MS = 60_000
 
 export function createLeaderStart(deps: LeaderStartDeps) {
   const no = (error: string, extra: Record<string, unknown>): FollowerAnswer => ({ ok: false, error, extra })
@@ -123,6 +131,8 @@ export function createLeaderStart(deps: LeaderStartDeps) {
    * `starting`: the starts under way, in no journal yet. A start in neither list is not here, and a companion
    * that lost its answer, or restarted meanwhile, knows it by that.
    * `made`: the records of a run's task, when this journal made it: no copy the companion holds has it.
+   * On that machine also each session the primary itself started right before it fell silent (`primary: true`):
+   * its name may be in no copy, and its task's. The companion names one only when it knows its task.
    */
   function sessions(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): FollowerAnswer {
     const led = ledHome(cmd, speaksFor)
@@ -137,10 +147,13 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       const mode = s.state === 'stopped' || (told && !told.has(sid)) ? undefined : deps.modeOf(sid)
       if (mode) modes[sid] = mode
     }
+    const listed = new Set(runs.map((r) => r.run.sid))
+    const fresh = own ? (deps.startedSince?.(home, Date.now() - deps.leaderBook.primaryAgeMs(home) - NOT_COPIED_MS) ?? []).filter((s) => !listed.has(s.sid)) : []
+    for (const s of fresh) if (s.state !== 'stopped' && s.mode) modes[s.sid] = s.mode
     return {
       ok: true,
       result: {
-        sessions: runs.map(({ run: r, made }) => {
+        sessions: [...runs.map(({ run: r, made }) => {
           const now = live.get(r.sid)
           return {
             sid: r.sid, taskId: r.taskId, title: r.title, cwd: r.cwd, mode: modes[r.sid] ?? r.mode, startedAt: r.startedAt,
@@ -148,7 +161,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
             state: now?.state ?? 'stopped', ...(now?.lastActiveAt ? { lastActiveAt: now.lastActiveAt } : {}),
             ...(made ? { made } : {}),
           }
-        }),
+        }), ...fresh.map((s) => ({ ...s, primary: true }))],
         starting: [...underWay].filter(([key]) => key.startsWith(`${home}\n`)).map(([key, sid]) => ({ sid, taskId: key.slice(home.length + 1) })),
         modes,
       },

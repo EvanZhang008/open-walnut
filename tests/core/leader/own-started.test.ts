@@ -23,6 +23,7 @@ const reader = () => createOwnStarted({
   starts: async () => pm.on, hosts: async () => pm.hosts, lists: async () => pm.linked,
   lead: async () => ({ walnutId: 'w', epoch: 1 }),
   made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
+  titleOf: async (taskId) => (taskId === TASK ? 'Count the ropes' : null),
   request: async () => {
     pm.asked++
     const said = { ok: true, sessions: pm.sessions, starting: pm.starting, modes: {} }
@@ -36,6 +37,19 @@ beforeEach(() => {
   fs.rmSync(WALNUT_HOME, { recursive: true, force: true })
   _resetOwnStartedForTesting()
   Object.assign(pm, { asked: 0, linked: true, on: false, hosts: true, sessions: [], starting: [], during: null })
+})
+
+describe('a session the primary started itself right before it fell silent', () => {
+  it('is one of the machine\'s as any run, with its task\'s title, and only when its task is known here', async () => {
+    pm.on = true
+    pm.sessions = [
+      { sid: 'own-1', taskId: TASK, state: 'idle', cwd: '/srv/dock', primary: true },
+      { sid: 'own-2', taskId: 'mtaskrope-0002', state: 'idle', primary: true },
+      { sid: 'run-1', taskId: 'mtaskrope-0003', state: 'idle', title: 'Tie the rope' },
+    ]
+    const rows = await reader().rows(() => false)
+    expect(rows.map((r) => [r.claudeSessionId, r.title, r.cwd])).toEqual([['own-1', 'Count the ropes', '/srv/dock'], ['run-1', 'Tie the rope', undefined]])
+  })
 })
 
 describe('whether anybody is asked', () => {

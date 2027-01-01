@@ -4981,6 +4981,11 @@ async function cmdFollowerStart(ws: ServerWebSocket<WsData>, id: number, cmd: Re
 const leaderStart = createLeaderStart({
   leaderBook, offline: offlineHost, entry: followerEntry,
   modeOf: (sid) => sessions.get(sid)?.mode,
+  startedSince: (home, since) => [...sessions].flatMap(([sid, s]) => {
+    const taskId = s.spawnInfo?.task
+    if (!taskId || !(s.spawnTs && s.spawnTs >= since) || sessionHomeOf(sid) !== home) return []
+    return [{ sid, taskId, cwd: s.cwd, mode: s.mode, startedAt: s.spawnTs, state: s.state !== 'running' ? 'stopped' as const : s.foldState?.turnActive ? 'working' as const : 'idle' as const }]
+  }),
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 

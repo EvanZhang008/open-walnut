@@ -9,7 +9,8 @@
  *   one of the Mac's own from before                  stopped there and written to again
  *   one of the Mac's own whose process ended there
  *
- * And one stopped with nothing after it stays stopped.
+ * And one stopped with nothing after it stays stopped. One the Mac started the moment before it left is written to
+ * from the phone all the while: its machine names it, no copy does yet.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -114,9 +115,18 @@ describe('the Mac, back, shows what a session did last', () => {
     await waitFor(() => fs.readFileSync(path.join(replica.box.data, 'cache', 'journal', 'drains.json'), 'utf8').includes('task-start-primary'), 120_000, 'the Mac\'s first read of the companion\'s journal')
     for (const r of Object.values(rows)) await waitFor(async () => (await getTask(r.task)).phase === 'NEED_ACTION', 60_000, 'its first turn to be over on the Mac')
 
+    // One more, started the moment before it leaves: no copy has its name yet, its machine does.
+    const late = (await addTask({ title: 'started as the Mac left', project: 'Garden' })).task.id
+    await waitFor(() => boxHolds(late), 60_000, 'the companion\'s copy of the task')
+    const lateSid = await waitFor(async () => (await mac('POST', `/api/v1/tasks/${late}/start`, { message: stays('first') })).body.sessionId as string, 60_000, 'its session to start')
+    rows['started as the Mac left'] = { task: late, sid: lateSid }
     macLeaves()
+    const copied = boxHolds(lateSid)
     await waitFor(leads, 90_000, 'the companion to lead its machine')
     for (const name of ['stopped and written to', 'stopped, written to, its process ended', 'its process ended', 'stopped alone']) rows[name] = await startFrom('phone', name, name === 'its process ended' ? 'count the beds' : stays('first'))
+    expect(copied, 'its name had reached no copy').toBe(false)
+    await waitFor(() => results(lateSid) > 0, 60_000, 'its first answer')
+    await say(lateSid, stays('again'))
     for (const [name, r] of Object.entries(rows)) {
       if (name.includes('stopped')) await stop(r.sid)
       if (name.includes('written to')) await say(r.sid, name.includes('process ended') ? 'count the rows' : stays('again'))

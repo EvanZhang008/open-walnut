@@ -47,6 +47,8 @@ export interface OwnStartedDeps {
   forget(still: () => boolean): Promise<void>
   /** The rows it listed last, as kept on disk, and the keeping of them. */
   kept?(): Promise<SessionRecord[]>
+  /** The title of a task this companion holds, null for one it does not: a session of the primary's own is named only of a task that is known here. */
+  titleOf?(taskId: string): Promise<string | null>
   keep?(rows: readonly SessionRecord[]): Promise<void>
   now(): number
   /** Tests only: another NOT_REACHED_MS. */
@@ -133,7 +135,18 @@ export function createOwnStarted(deps: OwnStartedDeps): StartedReader {
     let r: Record<string, unknown>
     try { r = await deps.request('leader.sessions', { walnutId: lead.walnutId, epoch: lead.epoch }, ASK_TIMEOUT_MS) } catch { return null }
     if (!isStartedAnswer(r)) return null
-    return { answer: r, settle: (rows) => settled(asked, made, r, rows) }
+    return { answer: { ...r, sessions: await knownHere(r.sessions as Array<Record<string, unknown>>) }, settle: (rows) => settled(asked, made, r, rows) }
+  }
+
+  /** Every run, and of the sessions the primary started itself a moment before it fell silent (`primary`) those of a task known here. */
+  async function knownHere(listed: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+    const out: Array<Record<string, unknown>> = []
+    for (const s of listed) {
+      if (s.primary !== true) { out.push(s); continue }
+      const title = await deps.titleOf?.(String(s.taskId)).catch(() => null)
+      if (typeof title === 'string') out.push({ ...s, title })
+    }
+    return out
   }
 
   /** What an answer asked at `asked` says of the starts sent from here, and of the mark on disk. */
@@ -188,6 +201,7 @@ export function ownStarted(): StartedReader {
       return bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected ? bridgeHasCapability(CLOUD_BOX_HOST_ALIAS, LEADER_START_CAPABILITY) : null
     },
     request: async (cmd, params, timeoutMs) => (await import('../../web/ws/bridge-registry.js')).bridgeRequest(CLOUD_BOX_HOST_ALIAS, cmd, params, timeoutMs),
+    titleOf: async (taskId) => (await import('../task-manager.js')).getTask(taskId).then((t) => t.title, () => null),
     hosts: hostsSessions, made: startsMade, forget: forgetStartsMade, kept: startsKept, keep: keepStarts,
     now: () => Date.now(),
     ...(notReachedMs !== undefined ? { notReachedMs } : {}),

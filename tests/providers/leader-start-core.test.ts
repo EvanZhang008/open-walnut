@@ -43,6 +43,26 @@ function rig() {
   return { state, list, start: (sid: string, taskId = TASK) => core.start({ walnutId: 'w', epoch: 2, sid, taskId }, () => true) }
 }
 
+describe('the sessions the primary started itself right before it fell silent', () => {
+  it('are listed beside the runs, each once, back to a minute before its last word', () => {
+    const asked: number[] = []
+    const core = createLeaderStart({
+      leaderBook: { fence: () => ({ ok: true, home: HOME, epoch: 2 }), primaryAgeMs: () => 20_000 },
+      offline: { onCompanionMachine: () => true, startedRuns: () => [{ sid: 'run-1', taskId: TASK, title: 'Count the ropes', cwd: '/srv/dock', mode: 'default', startedAt: 1 }] },
+      entry: { sessions: () => ({ sessions: [] }) },
+      modeOf: () => undefined, log: () => {},
+      startedSince: (_home: string, since: number) => {
+        asked.push(Date.now() - since)
+        return [{ sid: 'run-1', taskId: TASK, startedAt: 2, state: 'idle' }, { sid: 'own-1', taskId: 'mtaskrope-0002', cwd: '/srv/dock', mode: 'plan', startedAt: 3, state: 'working' }]
+      },
+    } as unknown as LeaderStartDeps)
+    const r = core.sessions({ walnutId: 'w', epoch: 2 }, () => true) as { ok: true; result: { sessions: unknown[]; modes: unknown } }
+    expect(r.result.sessions).toEqual([expect.objectContaining({ sid: 'run-1', title: 'Count the ropes' }), { sid: 'own-1', taskId: 'mtaskrope-0002', cwd: '/srv/dock', mode: 'plan', startedAt: 3, state: 'working', primary: true }])
+    expect(r.result.modes).toEqual({ 'own-1': 'plan' })
+    expect(Math.round(asked[0]! / 1_000)).toBe(80)
+  })
+})
+
 describe('leader.start half way', () => {
   it('a start is in one of the two lists for as long as it goes on, and in neither once it failed', async () => {
     for (const ok of [true, false]) {
