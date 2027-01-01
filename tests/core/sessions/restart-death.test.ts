@@ -132,6 +132,7 @@ function walk(dir: string, out: string[] = []): string[] {
  * restart recovery speak first. A new writer fails here until it is listed.
  */
 const DEATH_WRITERS: Record<string, { count: number; why: string }> = {
+  'src/core/sessions/session-stop.ts': { count: 1, why: 'a host asked late answers that the person\'s older stop was carried out and that the process started after it ended by itself: until that answer the stop is pending, which restart recovery leaves alone' },
   'src/core/session-snapshot-apply.ts': { count: 1, why: 'applySnapshot notes a dead snapshot through noteRestartDeath before its write (every snapshot source: reconnect, the 30 s pull, a push, a recheck)' },
   'src/providers/daemon-connection.ts': { count: 2, why: 'the legacy reconnect relabel calls noteRestartDeath first; the ACP worker-gone relabel is an ACP engine, which restart recovery does not resume' },
   'src/providers/claude-code-session.ts': { count: 1, why: 'a live runner saw its remote CLI exit over a working link: no restart; its phase edge still passes the applySessionPhase gate' },
