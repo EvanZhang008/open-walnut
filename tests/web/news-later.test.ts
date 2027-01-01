@@ -7,12 +7,14 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { drawnOf, knownOf, newsWords, readOn, showWaits, waitsUnread } from '../../web/src/components/org/news-later'
 import { asksOn } from '../../web/src/components/org/thread-light-count'
+import { named } from '../../src/core/org/which-message-name'
 
 const T0 = Date.parse('2026-12-01T10:00:00.000Z'), at = (min: number) => new Date(T0 + min * 60_000).toISOString()
 type Row = Record<string, unknown>
 const reply = (n: number, text: string, more: Row = {}): Row => ({ id: `rp-0000000000a${n}`, name: `A${n}`, at: at(n), filedAt: at(n), kind: 'answer', text, from: 'answer', placed: true, ...more })
 const his = (n: number, replies: Row[], more: Row = {}): Row => ({ id: `tm-0000000000b${n}`, at: at(n * 10 - 10), text: `Ask ${n}`, asks: `Ask ${n}`, via: 'chat', readsNothing: true, req: n, round: 'A', replies, ...more })
-const thread = (messages: Row[], more: Row = {}): OrgThread => ({ id: 'th-0000000000c1', title: 'Garden gate', state: 'answered', createdAt: at(0), updatedAt: at(1), messages, ...more }) as unknown as OrgThread
+/** As the server sends it: its words naming the messages they are. */
+const thread = (messages: Row[], more: Row = {}): OrgThread => named({ id: 'th-0000000000c1', title: 'Garden gate', state: 'answered', createdAt: at(0), updatedAt: at(1), messages, ...more }) as unknown as OrgThread
 const IN_SIGHT = () => true, OUT_OF_SIGHT = () => false
 const texts = (t: OrgThread) => t.messages.flatMap((m) => ((m as unknown as { replies?: Array<{ text: string }> }).replies ?? []).map((r) => r.text))
 const NOW = T0 + 3_600_000
@@ -32,6 +34,14 @@ describe('an answer that comes', () => {
     expect(asksOn(t, undefined, NOW).read, 'what a press on the card may read').toBe(1)
     expect(asksOn(SECOND, undefined, NOW).read, 'what the bar counts').toBe(2)
     expect(drawn(had), 'the same object, so the card is not drawn again').toBe(t)
+  })
+  it('behind an answer he has read: the card shows nothing unread, for its old summary is that answer still', () => {
+    const read = reply(1, 'The hinge is on.', { acted: { how: 'ack', at: at(1) } }), old = { reply: 'The hinge is on.', replyAt: at(1) }
+    const had = knownOf(thread([his(1, [read])], old))
+    expect(asksOn(drawn(had), undefined, NOW)).toMatchObject({ decide: 0, read: 0 })
+    readOn(had, thread([his(1, [read, reply(2, 'It holds in the wind.')])], { reply: 'It holds in the wind.', replyAt: at(2) }), IN_SIGHT, NOW)
+    expect(drawn(had).whichMessage).toEqual(thread([his(1, [read])], old).whichMessage)
+    expect(asksOn(drawn(had), undefined, NOW)).toMatchObject({ decide: 0, read: 0 })
   })
   it('is not what the card says it goes to, so no Reply and no press of his reads it, till he has it', () => {
     const had = knownOf({ ...FIRST, drawn_to: at(1) })

@@ -10,6 +10,8 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { RECORD_OWNS, inServedOrder, takeRows, withRecord } from '../../web/src/components/org/thread-row-merge'
+import { SAID } from '../../web/src/components/org/news-later'
+import { SUMMARY_FIELDS } from '../../src/core/org/thread-kept-fields'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { latestLine, openCardLatest } from '../../web/src/components/org/thread-reply-card-model'
 import type { OrgThread } from '../../web/src/api/org-threads'
@@ -74,6 +76,12 @@ describe('the server record over a listed row', () => {
     // The summary's time goes with its words in updateThread.
     expect(model).toMatch(/else delete next\.replyAt/)
     expect(RECORD_OWNS as readonly string[]).toContain('replyAt')
+  })
+
+  it('both lists of the page hold every field that is the summary, or say why not: one left behind is of other words than those beside it', () => {
+    // Each of these is told from the summary it was written for, and says nothing beside another.
+    const TELLS_ITSELF = ['seenNote', 'replyJoined', 'latestCut', 'wordsOver', 'lineReplyAt', 'compact']
+    for (const list of [RECORD_OWNS, SAID] as ReadonlyArray<readonly string[]>) expect([...SUMMARY_FIELDS].filter((f) => !list.includes(f))).toEqual(TELLS_ITSELF)
   })
 
   it('every merge of a server record over a row in the Threads store goes through withRecord', () => {
