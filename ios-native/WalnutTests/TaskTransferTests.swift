@@ -60,6 +60,26 @@ final class TaskTransferTests: XCTestCase {
         XCTAssertEqual(pick.place(options), "Codex on Dev box")
     }
 
+    @MainActor
+    func testWhatWasTypedOnTheOldSessionGoesOnInTheNewOne() {
+        let drafts = ComposerDrafts()
+        let old = "session:move-from-\(UUID().uuidString)", new = "session:move-to-\(UUID().uuidString)"
+        defer { drafts.clear(old); drafts.clear(new) }
+        drafts.setDraft("Water the ferns @[Garden]", key: old)
+        drafts.setRefs(["@[Garden]": "<task-ref id=\"t-9\"/>"], key: old)
+        drafts.moves(old, into: new)
+        XCTAssertEqual(drafts.draft(new), "Water the ferns @[Garden]")
+        XCTAssertEqual(drafts.refs(new), ["@[Garden]": "<task-ref id=\"t-9\"/>"])
+        XCTAssertEqual(drafts.draft(old), "")
+        // Words typed in both: none of them go.
+        drafts.setDraft("And the moss", key: old)
+        drafts.moves(old, into: new)
+        XCTAssertEqual(drafts.draft(new), "And the moss\nWater the ferns @[Garden]")
+        // Nothing typed there: the new box keeps its own.
+        drafts.moves(old, into: new)
+        XCTAssertEqual(drafts.draft(new), "And the moss\nWater the ferns @[Garden]")
+    }
+
     private func job(_ json: String) throws -> TransferJob { try JSONDecoder().decode(TransferJob.self, from: Data(json.utf8)) }
 
     func testAnAcceptedMoveIsNotADoneOne() throws {

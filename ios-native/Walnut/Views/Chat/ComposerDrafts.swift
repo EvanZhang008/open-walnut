@@ -279,6 +279,22 @@ final class ComposerDrafts {
         persistNow()
     }
 
+    /// Everything unsent in `from`, with its pictures, files and references, goes on in `into`, ahead of what is there
+    /// already: a task's new session opens with the words that were in the box of the one it replaced.
+    func moves(_ from: String, into: String) {
+        let words = draft(from), pictures = images(from), attached = files(from)
+        guard from != into, holds(from) || !attached.isEmpty else { return }
+        let there = draft(into)
+        setDraft(words.isEmpty ? there : there.isEmpty ? words : words + "\n" + there, key: into)
+        setImages(pictures + images(into), key: into)
+        setFiles(attached + files(into), key: into)
+        setRefs(refs(into).merging(refs(from)) { there, _ in there }, key: into)
+        begins(into, on: begun(from))
+        goesOn(from, into: into)
+        setRefs([:], key: from)
+        clear(from)
+    }
+
     /// Every file any draft holds, so a launch-time sweep keeps their copies.
     var heldFileIDs: Set<String> { Set(files.values.flatMap { $0.map(\.id) }) }
 

@@ -26,6 +26,8 @@ final class TaskTransfers {
     struct Run: Equatable {
         /// "Dev box", "Codex", "Codex on Dev box"; nil: a new session where the task runs now.
         var place: String?
+        /// The session it was asked on: what was typed there and not sent goes on in the new one.
+        var from: String?
         var stage: Stage = .moving
         /// What came of a Cancel that did not take the move back.
         var cancelNote: String?
@@ -62,6 +64,7 @@ final class TaskTransfers {
         let taskId: String
         let body: TransferBody
         var place: String?
+        var from: String?
         var askedAt = Date()
         /// On its way to the Mac: with no answer after that, it may have been made, so it is never sent again.
         var sent = false
@@ -104,8 +107,8 @@ final class TaskTransfers {
     // MARK: - Starting and taking back
 
     /// Throws the server's refusal while the sheet is still open to show it.
-    func start(taskId: String, body: TransferBody, place: String?) async throws {
-        let one = Record(taskId: taskId, body: body, place: place)
+    func start(taskId: String, body: TransferBody, place: String?, from: String) async throws {
+        let one = Record(taskId: taskId, body: body, place: place, from: from)
         let asked = pairing
         do {
             let job = try await api.transferTask(taskId: taskId, body: body)
@@ -114,6 +117,12 @@ final class TaskTransfers {
             guard pairing == asked, save(one) else { throw error }
             wait(one)
         }
+    }
+
+    /// The new session opens, here or from the board: the box there holds what was typed on the old one.
+    func opens(taskId: String, sessionId: String, drafts: ComposerDrafts = .shared) {
+        if let from = runs[taskId]?.from { drafts.moves("session:\(from)", into: "session:\(sessionId)") }
+        clear(taskId: taskId)
     }
 
     /// He saw how it ended, or it is not wanted any more.
@@ -150,7 +159,7 @@ final class TaskTransfers {
             // An end nobody looked at for two days is on the board by now.
             if Date().timeIntervalSince(one.askedAt) > 2 * Self.keptFor { drop(one.id); continue }
             if one.transferId == nil || one.failed != nil {
-                runs[one.taskId] = Run(place: one.place, stage: .failed(one.failed ?? Self.unknownEnd))
+                runs[one.taskId] = Run(place: one.place, from: one.from, stage: .failed(one.failed ?? Self.unknownEnd))
                 continue
             }
             begin(one, .moving)
@@ -168,7 +177,7 @@ final class TaskTransfers {
 
     private func begin(_ one: Record, _ stage: Stage, note: String? = nil) {
         active[one.taskId] = one.id
-        runs[one.taskId] = Run(place: one.place, stage: stage, cancelNote: note)
+        runs[one.taskId] = Run(place: one.place, from: one.from, stage: stage, cancelNote: note)
     }
 
     private func accepted(_ one: Record, _ job: TransferJob, note: String? = nil) {
@@ -353,6 +362,12 @@ final class TaskTransfers {
             one.failed = why
             save(one)
         }
+    }
+
+    /// Refused once its sheet was closed: the page says why, as for a move that failed on its way.
+    func refused(taskId: String, place: String?, why: String) {
+        guard runs[taskId] == nil else { return }
+        runs[taskId] = Run(place: place, stage: .failed(why))
     }
 
     private func forget(_ one: Record) {

@@ -4,6 +4,7 @@ import SwiftUI
 /// permissions and folder keep what the task has; the web window changes those too.
 struct TaskTransferSheet: View {
     let taskId: String
+    let sessionId: String
     /// Where the task runs, as its session says: "" is the Mac.
     let host: String
 
@@ -15,6 +16,9 @@ struct TaskTransferSheet: View {
     /// Why the server would not move it: an alert, seen wherever the form is scrolled to.
     @State private var refusal: String?
     @State private var sending = false
+    /// Cancel was pressed while the move was on its way to the server: it is taken back once that answers.
+    @State private var calledOff = false
+    @State private var open = true
     private let api = WalnutAPI()
 
     var body: some View {
@@ -69,7 +73,7 @@ struct TaskTransferSheet: View {
             .navigationTitle("Transfer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .topBarLeading) { Button("Cancel") { calledOff = sending; dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     if sending { ProgressView() } else {
                         Button("Transfer") { Task { await transfer() } }
@@ -79,6 +83,7 @@ struct TaskTransferSheet: View {
                 }
             }
             .task { await load() }
+            .onDisappear { open = false }
             .alert("Not transferred", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -138,13 +143,15 @@ struct TaskTransferSheet: View {
         sending = true
         defer { sending = false }
         do {
-            try await TaskTransfers.shared.start(taskId: taskId, body: pick.body, place: pick.place(options))
+            try await TaskTransfers.shared.start(taskId: taskId, body: pick.body, place: pick.place(options), from: sessionId)
+            if calledOff { return await TaskTransfers.shared.cancel(taskId: taskId) }
             AppLog.info("transfer", "task transfer started", ["taskId": taskId, "engine": pick.engine, "host": pick.host])
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
         } catch {
             AppLog.info("transfer", "task transfer refused", ["taskId": taskId])
-            refusal = SessionControlsSheet.friendlyControlError(error)
+            let why = SessionControlsSheet.friendlyControlError(error)
+            if open { refusal = why } else if !calledOff { TaskTransfers.shared.refused(taskId: taskId, place: pick.place(options), why: why) }
         }
     }
 }

@@ -27,7 +27,7 @@ struct TaskTransferStrip: View {
                     Button("Open") {
                         Task {
                             guard let next = await tasksStore?.resolveSession(id: id, task: tasksStore?.taskRows.row(taskId)) else { return }
-                            TaskTransfers.shared.clear(taskId: taskId)
+                            TaskTransfers.shared.opens(taskId: taskId, sessionId: id)
                             openSession(next)
                         }
                     }
@@ -91,7 +91,7 @@ struct TaskTransferPage: ViewModifier {
         content
             .panel(isPresented: $showTransfer) {
                 if let taskId = session.taskId {
-                    TaskTransferSheet(taskId: taskId, host: session.host)
+                    TaskTransferSheet(taskId: taskId, sessionId: session.id, host: session.host)
                         .presentationDetents([.medium, .large])
                         .presentationDragIndicator(.visible)
                 }
@@ -114,11 +114,11 @@ struct TaskTransferPage: ViewModifier {
     /// When it lands. A page that is busy then stays, and its strip offers Open.
     private func landed() async {
         guard let taskId = session.taskId, case .landed(let id) = stage else { return }
-        if id == session.id { clear(); return }
+        if id == session.id { TaskTransfers.shared.opens(taskId: taskId, sessionId: id); return }
         guard onScreen, !busy,
               let next = await tasksStore?.resolveSession(id: id, task: tasksStore?.taskRows.row(taskId)),
               onScreen, !busyNow, stage == .landed(sessionId: id) else { return }
-        clear()
+        TaskTransfers.shared.opens(taskId: taskId, sessionId: id)
         openSession(next)
     }
 }
