@@ -47,7 +47,6 @@ const READERS: Record<string, string> = {
   'src/core/org/request-replied.ts repliedTo': 'his act reads the one box it is in, never its whole Request',
   'src/core/org/thread-ended.ts hisOpenWords': 'his act is no word of his left open (the sweeps and the settled rule hold no card for it)',
   'src/core/org/thread-missed.ts missedOn': 'his act answers no decision in words, so it is no typed answer to count',
-  'src/core/org/thread-pick-unseen.ts isPick': 'his Acknowledge of a question picks no option, so it is no pick to count',
   'src/core/org/thread-answer-facts.ts asksAnswer': 'his act asks no answer: the card face never draws it as a question with no answer yet',
 }
 /** Readings of his words that are no reading of the act. */

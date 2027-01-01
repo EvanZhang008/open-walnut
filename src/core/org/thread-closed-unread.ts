@@ -28,7 +28,6 @@ import { isAskThread } from './ask-thread-mark.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { closedBy } from './thread-closed-by.js';
 import { countMerged, nothingMerged, type MergedUntold, type UntoldAnswer } from './thread-merged-untold.js';
-import { picksOn, type PickRead } from './thread-pick-unseen.js';
 import { repliesOn } from './thread-return.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 
@@ -66,8 +65,6 @@ export interface ClosedUnreadCount {
   stuck_open: { last_7_days: number; older: number };
   /** Questions of other tasks a merge brought under a card, and whether their task was told his answer there (thread-merged-untold.ts); `merged_untold`: each answer it is not known to have been told. */
   merged: MergedUntold; merged_untold: UntoldAnswer[];
-  /** Each pick that may have read an answer never on the screen (thread-pick-unseen.ts): a count to be taken once. */
-  picks: PickRead[];
 }
 
 const nothingRead = (): CardsRead => ({ nodes: 0, cards: 0, closed: 0, for_a_question: 0, for_a_question_closed: { its_question: 0, user: 0, session: 0, rule: 0, moved_or_merged: 0 }, answered_after_the_user: 0, acts: {} });
@@ -126,11 +123,11 @@ function add(to: ClosedUnread, x: ClosedUnread): void { for (const k of Object.k
 export async function countClosedUnread(now = Date.now()): Promise<ClosedUnreadCount> {
   const [{ listThreadNodes, readThreads }, { taskStoreSnapshot }] = await Promise.all([import('./threads-store.js'), import('../task-manager.js')]);
   const byId = tasksByIdOf(await taskStoreSnapshot());
-  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), merged_untold: [], picks: [] };
+  const out: ClosedUnreadCount = { at: new Date(now).toISOString(), total: none(), last_7_days: none(), by_day: {}, older: none(), older_holds: OLDER_HOLDS, opened_after_the_close: 'not recorded', read: nothingRead(), threads: [], stuck_open: { last_7_days: 0, older: 0 }, merged: nothingMerged(), merged_untold: [] };
   for (const node of (await listThreadNodes()).sort()) {
     const { threads } = await readThreads(node), task = byId.get(node);
     out.read.nodes += 1;
-    for (const t of threads) { countedIn(out.read, t); out.picks.push(...picksOn(t, node)); }
+    for (const t of threads) countedIn(out.read, t);
     for (const t of threads) countMerged(t, node, threads, byId, now, () => out.merged, (_asker, one) => { out.merged_untold.push(one); });
     if (task?.phase === 'COMPLETE') {
       const n = threads.filter((t) => stuckOpen(t, task.completed_at, now)).length;

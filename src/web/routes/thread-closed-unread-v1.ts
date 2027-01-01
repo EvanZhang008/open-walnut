@@ -2,10 +2,8 @@
  * The cards Walnut closed over an answer nobody had read, counted (core/org/thread-closed-unread.ts). Read only: no card is opened, no
  * mark is set, no time moves.
  *
- *   GET /api/v1/thread-closed-unread[?totals=1][&skip=<id>,<id>]
- *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads or answers. `pick_unseen` is a count to be
- *       taken once (core/org/thread-pick-unseen.ts); `skip` leaves out of it the cards it names by their id or their task's,
- *       whole or by its start.
+ *   GET /api/v1/thread-closed-unread[?totals=1]
+ *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads or answers.
  *   POST /api/v1/thread-closed-unread/tell { question }
  *       The task that asked `question`, brought by a merge onto a card where the user answered it, is told that answer, once
  *       (sessions/card-answered.ts tellMergedAnswer). Called by hand alone: nothing tells an old answer by itself. 409 with the reason when
@@ -38,10 +36,8 @@ threadClosedUnreadV1Router.get('/thread-closed-unread', async (req: Request, res
     try { out = await within(run, COUNT_HOLD_MS) } catch (err) { if (going === run) going = null; throw err }
     if (out === TIMED_OUT) { res.status(202).json({ running: true }); return }
     if (going === run) going = null
-    const { threads, merged_untold, picks, ...counts } = out
-    const skip = typeof req.query.skip === 'string' ? req.query.skip.split(',').map((id) => id.trim()).filter(Boolean) : []
-    const { threads: picked, ...pick_unseen } = (await import('../../core/org/thread-pick-unseen.js')).pickUnseenOf(picks, skip)
-    res.json(req.query.totals === '1' || req.query.totals === 'true' ? { ...counts, pick_unseen } : { ...counts, pick_unseen: { ...pick_unseen, threads: picked }, merged_untold, threads })
+    const { threads, merged_untold, ...counts } = out
+    res.json(req.query.totals === '1' || req.query.totals === 'true' ? counts : { ...counts, merged_untold, threads })
   } catch (err) { fail(req, res, err) }
 })
 
