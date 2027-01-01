@@ -19,6 +19,7 @@ import { sweepCount, type SweepCard, type SweepCount } from '../../../../src/cor
 import { greyedOn, type Stay } from './ack-stay';
 import { keptSweepRead } from './kept-sweep-read';
 import { statusAfter } from './stay-head-part';
+import { asksHim } from './kept-question';
 import type { Press } from './thread-pressed';
 
 /** The groups top to bottom, as both layouts of the grouped list draw them (Watching and Pending triage hold no card of the count). */
@@ -66,7 +67,7 @@ export function drawnSweepCards(d: SweepDrawn, now: number): { cards: SweepCard[
       if (held === 'whole') whole.add(t.id);
       // Needs you holds both his decisions and what he has to read (headOf); the count tells them apart by the row's own state.
       // His press took a card out of the group for him unless it still waits on his decision.
-      const group: ThreadGroup = headOf(g) !== 'needs' ? g : t.state === 'needs' ? 'needs' : held ? PRESSED_GROUP : 'read';
+      const group: ThreadGroup = headOf(g) !== 'needs' ? g : asksHim(t) ? 'needs' : held ? PRESSED_GROUP : 'read';
       const status = held && held !== 'whole' ? statusAfter(t, held, now) : undefined;
       cards.push({ t, group, shown: d.shown(drawn), ...(t.owner ? {} : { shared: d.shared }), ...(status ? { status } : {}) });
     }
@@ -80,7 +81,7 @@ export interface PageSweep { count: SweepCount; order: string[] }
 export const NO_SWEEP: PageSweep = { count: { recent: [], older: [], decisions: [], needs: [] }, order: [] };
 
 /** How his press holds each card, as the count reads it (`stays`: useAckStay's `greyed.stays`). Pure. */
-export const heldBy = (stays: ReadonlyMap<string, Pick<Stay, 'whole' | 'boxes' | 'said' | 'seen'>>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : greyedOn(s)) : null; };
+export const heldBy = (stays: ReadonlyMap<string, Pick<Stay, 'whole' | 'boxes' | 'said' | 'seen' | 'asks'>>) => (id: string): SweepHeld | null => { const s = stays.get(id); return s ? (s.whole ? 'whole' : greyedOn(s)) : null; };
 
 /**
  * The count of one list. A card greyed whole is never among the unseen, nor among the open decisions, so not among the ones that still need him:

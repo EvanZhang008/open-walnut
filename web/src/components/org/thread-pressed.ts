@@ -15,7 +15,7 @@ import { readWithAnswer } from '../../../../src/core/org/request-replied';
 import { markedAnswer } from '../../../../src/core/org/thread-said';
 import { DECISION_KEY, messageStatus, status5Of, statusItemsOf, type Served5, type Status5Thread, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { sweepAsks, type SweepAsks } from '../../../../src/core/org/thread-sweep';
-import { asksOwnBeside, asksHim, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
+import { asksOwnBeside, askNameOf, asksHim, boxAskOf, drawnBeside, keptQuestionOf, withGaveOver } from './kept-question';
 import { heardOn } from './thread-drawn-now';
 import { answersReadOn, type AckSeen } from './thread-left';
 import { replyBox } from '../../../../src/core/org/thread-requests';
@@ -23,7 +23,7 @@ import { replyBox } from '../../../../src/core/org/thread-requests';
 /** His presses on a card: the boxes pressed, each by its id as the card gives it and the time it showed; `card`: the whole card, by his words on it; `acks`: every message of it to read, by the card's own Acknowledge; `acked`: its decision acknowledged without choosing, with nothing else left on the card. */
 export type Pressed = readonly Press[] | 'card' | 'acks' | 'acked';
 const ACKED: Press = { id: DECISION_KEY, there: true, ack: true };
-export interface Press { id: string; at?: string; /** It reads no other message of the card: his answer on another card ended the decision here (src/core/org/answered-there.ts), or he acknowledged it without choosing (decision-ack.ts: `ack`). */ there?: true; ack?: true; /** On a decision: how far the card went for him then (box-ref.ts BoxRef.drewTo); none: as it is drawn. */ drewTo?: string }
+export interface Press { id: string; at?: string; /** It reads no other message of the card: his answer on another card ended the decision here (src/core/org/answered-there.ts), or he acknowledged it without choosing (decision-ack.ts: `ack`). */ there?: true; ack?: true; /** On a decision: how far the card went for him then (box-ref.ts BoxRef.drewTo); none: as it is drawn. */ drewTo?: string; /** On a decision: the question he answered (kept-question.ts boxAskOf); none: the one the box asks. */ asks?: string }
 /** A stored reply as this file reads it. */
 type Reply = { id?: string; from?: string; kind?: string; acted?: unknown };
 
@@ -60,11 +60,14 @@ const answeredByServer = (items: readonly Served5[], p: Press): boolean => {
   const its = p.at ? items.filter((x) => x.item.author === 'node' && saidAt(x) === p.at) : [];
   return its.length > 0 && its.every((x) => !!x.item.acted);
 };
+/** The press `p` answered another question than the one the decision's box of `t` asks now: that one is over, or stands beside it. Nothing of the box is read by it. Pure. */
+const ofAnother = (t: OrgThread, p: Press): boolean => { const now = p.asks === undefined ? null : boxAskOf(t); return now !== null && now !== p.asks; };
 /** The press reads what its box had said by the time it showed, as the server reads it (thread-requests-write.ts actOn): two updates of a card the agent opened stand in one box, and his press on the first read both here, so the card said Done with one unread (2026-12-25). Pure. */
 const readBy = (t: OrgThread, on: readonly Press[], beside = drawnBeside(t)) => (x: Served5): boolean => on.some((p) => {
   const at = saidAt(x);
   // The summary he saw, whatever box its words stand in: the server reads it by where it came from (thread-requests-write.ts saidIn). Not with his answer to a decision: news beside it stays his.
   if (p.id === 'description' && p.at && at === p.at && x.reply?.r.from === 'summary' && !on.some((o) => o.id === DECISION_KEY)) return true;
+  if (p.id === DECISION_KEY && ofAnother(t, p)) return x.item.kind === 'ask' && !!x.reply && askNameOf(x.reply.r) === p.asks;
   if (!x.boxes?.includes(p.id)) return false;
   // The list names one box for every question that stands: his answer to the one drawn there is none to another (2026-12-27: the card greyed whole with the second still to answer).
   if (p.id === DECISION_KEY && x.reply && x.item.kind === 'ask' && beside(x.reply.r)) return false;
@@ -79,7 +82,7 @@ const standing = (t: OrgThread, pressed: readonly Press[]): readonly Press[] => 
   const items = pressed.some((p) => p.at) ? statusItemsOf(t as unknown as Status5Thread) : [];
   // Answered by the server, a press says nothing more: what is left is what the row says.
   const on = pressed.filter((p) => !p.at || !(cameSince(t, { id: p.id, at: p.at }) || answeredByServer(items, p)));
-  return on.some((p) => p.id === DECISION_KEY) ? [...on, ...saidWithDecision(t).filter((s) => !on.some((p) => p.id === s.id))] : on;
+  return on.some((p) => p.id === DECISION_KEY && !ofAnother(t, p)) ? [...on, ...saidWithDecision(t).filter((s) => !on.some((p) => p.id === s.id))] : on;
 };
 
 /** The boxes of `t` his answer to its decision leaves nothing in to read: what stood in the decision's Request, and his card had drawn (`drewTo`), goes with it, as the server files it (request-replied.ts). Pure. */
@@ -129,7 +132,7 @@ export function pressedOn(t: OrgThread, pressed: Pressed, at: string): OrgThread
   const on = card ? saidWithDecision(t) : toRead ? [...[...toRead].filter((id) => id !== DECISION_KEY).map((id): Press => ({ id })), ...(acked ? [ACKED] : [])] : standing(t, pressed as readonly Press[]);
   const ids = new Set(on.map((p) => p.id)), beside = drawnBeside(t), reads1 = readBy(t, on, beside);
   const hit = items.filter((x) => x.item.author === 'node' && !x.item.acted && (card ? !(x.item.kind === 'ask' && x.reply && beside(x.reply.r)) : reads1(x)));
-  const answered = card || ids.has(DECISION_KEY);
+  const answered = card || on.some((p) => p.id === DECISION_KEY && !ofAnother(t, p));
   const reads = on.filter((p) => p.id !== DECISION_KEY), drewTo = on.find((p) => p.id === DECISION_KEY)?.drewTo ?? t.drawn_to;
   // A box with no time shown is read as it stands (the server's AckSeen: no `at`, no check).
   const marked = reads.length ? answersReadOn(t, reads as readonly AckSeen[], at) : null;

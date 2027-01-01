@@ -36,7 +36,10 @@ import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
-import { removeTask, send } from './thread-reply-card-helpers'
+import { nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
+import { loadHome, seedColumns } from './draft-helpers'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
+import { isolateUiPrefs } from './todo-panel-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { PROD, cardSel, openLead, preparePage, type View } from './thread-leave-stay-helpers'
 import { DOT, asked, bar, belowBar, card, cardBase, cardBefore, greyed, holdSweepMoment, key, keysSay, numbered, openSessionPanel, rail, railShot, readToEnd, ringed, said, settle, showThreadsPane, sweepTo, swept, threadsOf } from './thread-sweep-helpers'
@@ -509,5 +512,67 @@ test('his pick reads the update over it in its Request, and one he has not read 
     await expect(head).not.toContainText('Needs you')
   } finally {
     await release(request)
+  }
+})
+
+for (const [n, [w, h, how]] of ([[1568, 995, 'an option'], [390, 844, 'an option'], [1568, 995, 'words'], [390, 844, 'an Acknowledge'], [1568, 995, 'an Acknowledge'], [390, 844, 'words']] as const).entries()) test(`he answers one of two questions on a card by ${how}: the bar says that it needs him for the other, from his press on and after a reload, ${w}`, async ({ page: p, request }) => {
+  test.setTimeout(240_000)
+  const STATUS = ['threads_kept_by_walnut', 'threads_box_input', 'threads_conversation_status', 'threads_requests', 'threads_card_boxes', 'threads_choice_reads_box', 'threads_holding_ack', 'threads_keys_below', 'threads_request_response', 'threads_leave_at_once', 'threads_time_view', 'threads_answer_before_ask']
+  const release = await holdServerFlags(request, home, Object.fromEntries(STATUS.map((f) => [f, true])))
+  const own: string[] = []
+  try {
+    const project = `Garden poles ${n} ${STAMP}`
+    own.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Set the poles ${STAMP}`, project, source: 'local' })).task.id)
+    const node = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
+    own.push(node)
+    const sid = await startNode(request, node)
+    // Its agent asks one question, then another beside it: the older one stays open, the newer stands in the decision's box.
+    const { thread: { id } } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${node}/threads`, { text: 'How are the bean poles doing?' })
+    const asks = (ask: string, options: string[], title = {}) => nodeSays(request, node, id, { ...title, state: 'needs', decision: 'new', ask, reply: `${ask} Both are in the shed.`, options, user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+    await asks('Reed or willow for the last one?', ['Reed', 'Willow'], { title: `Bean poles ${STAMP}` })
+    await asks('Which can waters them?', ['The tin one', 'The long one'])
+    await send(request, 'patch', `/api/tasks/${node}`, { threads_only: true })
+    const pane = p.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view'), its = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`), bar = pane.getByTestId('thread-sweep')
+    const open = async () => {
+      await p.setViewportSize({ width: w, height: h })
+      await isolateUiPrefs(p)
+      await pinPageFlags(p, dailyPageFlags([...ON, ...STATUS]), ['threads_light_card'])
+      await seedColumns(p, [sid])
+      await loadHome(p)
+      await expect(its).toBeVisible({ timeout: 60_000 })
+    }
+    await open()
+    await pane.getByTestId('org-threads-view-list').click()
+    await expect(bar).toContainText('1 needs you')
+    await expect(its.locator('[data-testid="org-answer-option"]:enabled')).toHaveCount(4)
+    // Every word the bar has from his press on.
+    await bar.evaluate((el) => {
+      const seen = (window as unknown as { barSaid: string[] }).barSaid = []
+      const look = () => { const now = el.querySelector('[data-testid="thread-sweep-key"], [data-testid="thread-sweep-said"]')?.textContent ?? ''; if (seen.at(-1) !== now) seen.push(now); requestAnimationFrame(look) }
+      look()
+    })
+    // The page's own read of the card with his answer on it: from then on the other question stands in the decision's box.
+    const heard = p.waitForResponse(async (r) => new RegExp(`/api/v1/tasks/${node}/threads(\\?|$)`).test(r.url()) && r.request().method() === 'GET' && /"how":"(choice|close|reply)"/.test(await r.text().catch(() => '')), { timeout: 30_000 })
+    const second = its.locator('[data-decision-box]')
+    if (how === 'an option') await second.getByTestId('org-answer-option').filter({ hasText: 'The long one' }).click()
+    else if (how === 'words') { await second.getByPlaceholder(/Reply to this decision/).click(); await p.keyboard.type('Whichever holds more'); await p.keyboard.press('Enter') }
+    else await second.getByTestId('org-thread-decision-ack').click()
+    const status = async () => (await threadsOf(request, node) as unknown as Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: unknown }> }>; status5?: { thread: string } }>).find((t) => t.id === id)
+    await expect.poll(async () => !!(await status())?.messages.flatMap((m) => m.replies ?? []).find((r) => r.ask === 'Which can waters them?')?.acted, { timeout: 30_000 }).toBe(true)
+    expect((await status())?.status5?.thread, 'the other still waits').toBe('decide')
+    await heard
+    // The other question keeps its keys.
+    await expect(its.getByTestId('org-answer-option').filter({ hasText: 'Reed' })).toBeEnabled()
+    await framesDrawn(p, 90)
+    await expect(bar).toContainText('1 needs you')
+    expect(await p.evaluate(() => (window as unknown as { barSaid: string[] }).barSaid)).toEqual(['1 needs you'])
+    await p.screenshot({ path: `${OUT}/two-questions-one-left-${n}-${w}.png` })
+    await open()
+    await expect(bar).toContainText('1 needs you')
+    await its.getByTestId('org-answer-option').filter({ hasText: 'Reed' }).click()
+    await expect(bar).toContainText('All seen', { timeout: 30_000 })
+  } finally {
+    await release(request)
+    for (const t of [...own].reverse()) await removeTask(request, t)
   }
 })

@@ -378,6 +378,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/ack-stay-draw.ts#choiceTakenBack': { how: 'own', why: 'the same card before and after an answer taken back: that very question asked again' },
   'web/src/components/org/decision-ended.ts#endedOf': { how: 'own', why: 'an ended message of a card against the later asking of that very question on the same card' },
   'web/src/components/org/decision-ended.ts#sameQuestion': { how: 'own', why: 'a question of one card against the other wordings of it kept beside it, all of that card' },
+  'web/src/components/org/kept-question.ts#askNameOf': { how: 'own', why: 'one stored question\'s own name, to hold his press to that question of that very card' },
+  'web/src/components/org/kept-question.ts#boxAskOf': { how: 'own', why: 'the name of the question this very card\'s box asks now, to tell it from the one his press answered' },
   'web/src/components/org/kept-question.ts#heldAsAsked': { how: 'own', why: 'what a card asked at his press, held on that very card while his answer stands' },
   'web/src/components/org/kept-question.ts#drawnBeside': { how: 'own', why: 'one stored question of a card against another reading of that same question' },
   'web/src/components/org/kept-question.ts#answerTakenBack': { how: 'own', why: 'whether his answer to the question this very card asks was taken back, by the id the answer names' },

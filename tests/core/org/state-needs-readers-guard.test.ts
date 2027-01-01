@@ -193,7 +193,6 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'web/src/components/org/thread-card-actions.ts': [1, 'own'],
   'web/src/components/org/thread-card-decision.tsx': [1, 'own'],
   'web/src/components/org/thread-drawn-now.ts': [2, 'move'],
-  'web/src/components/org/thread-sweep-page-model.ts': [1, 'words'],
   'web/src/components/org/thread-tldr.ts': [2, 'words'],
   'web/src/components/org/thread-triage.ts': [1, 'own'],
   'web/src/components/sessions/chat-thread-card-model.ts': [1, 'line'],

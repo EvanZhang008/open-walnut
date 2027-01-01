@@ -90,6 +90,19 @@ export const isBoxless = (t: object): boolean => !!(t as Partial<AskedRow>).noBo
 
 export { questionNameOf };
 
+/** The question the reply `r` puts, by its own name: its id, else the place and time it was put at. Pure. */
+export const askNameOf = (r: Pick<ThreadReply, 'askId' | 'name' | 'at'>): string => r.askId ?? keyOf(r);
+/**
+ * The question the decision's box of `t` asks him now, by the same name; null where it asks none. Once that one is answered, another the
+ * card keeps open stands in the very box, so a press on the box is told from it by this name alone (ack-stay.ts stayChose). Pure.
+ */
+export function boxAskOf(t: OrgThread): string | null {
+  if (t.heldAsk) return t.heldAsk.id;
+  const kept = keptQuestionOf(t);
+  if (kept) return kept.id ?? keyOf({ name: kept.box.replies?.[0] ?? '', at: kept.at });
+  return asksHim(t) ? t.askId ?? t.needsAt ?? '' : null;
+}
+
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
 /** Each question of a card he answered on another one while he looks at this: as it asked him, and as that answer ended it. */
 export type Gave = Readonly<Record<string, { asked: ThreadReply; ended: ThreadReply }>>;
