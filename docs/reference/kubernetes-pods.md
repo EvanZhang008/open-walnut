@@ -590,9 +590,10 @@ session ended. One carries a loss at a time, so the session is started once:
 
 - restart recovery leaves a loss marked `by: 'pod'` alone while the pod is on its way back, and takes it on if that
   ended without it;
-- a pod that could not be opened again, or a session it could not bring back, hands the task back with the reason;
+- a pod that could not be opened again, or a session it could not bring back, hands the task back with the reason.
+  So does the minute's pass for a loss whose pod is not on its way at all;
 - restart recovery's limit (3 in 6 hours) counts only resumes that got nowhere. One that held for 10 minutes, or
-  whose turn ended well, gives it back; 12 in 6 hours end it whatever they did. A loss past a limit is handed back
+  whose turn ended well, gives it back; 12 in 6 hours end it whatever came of them. A loss past a limit is handed back
   with the reason, never refused in silence.
 
 A new way to hand a task back, or to mark a pod's session as ended, is checked by

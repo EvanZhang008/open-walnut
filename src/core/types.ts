@@ -3320,8 +3320,8 @@ export interface SessionUsageLimitContinued {
 export interface SessionAutoRecoverState {
   /** Auto-resumes fired inside the rolling window since the session last got anywhere (session-auto-recover.ts). */
   attempts: number;
-  /** All of them in that window, those that held for a while included: a machine its own work brings down ends somewhere. */
-  total?: number;
+  /** When each resume of that window fired, those that held for a while included: a machine its own work brings down ends somewhere. */
+  resumedAt?: string[];
   /** ISO timestamp of the most recent fire — the window anchor. */
   lastAt: string;
   /** status_reason that triggered the most recent fire (post-mortem). */

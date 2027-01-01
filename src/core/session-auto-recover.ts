@@ -48,6 +48,7 @@
 
 import { bus, EventNames } from './event-bus.js'
 import type { BusEvent } from './event-bus.js'
+import type { SessionResultEvent } from './event-types.js'
 import type { RestartLossCause, SessionRecord, SessionRestartLoss, StatusReason } from './types.js'
 import { heldBySwitch } from './sessions/switch-hold.js'
 import { heldByPersonStop } from './sessions/person-stop.js'
@@ -173,7 +174,7 @@ export class SessionAutoRecover {
   get enabled(): boolean { return this.cfg.enabled && !this.stopped }
 
   handleEvent = (event: BusEvent): void => {
-    if (event.name === EventNames.SESSION_RESULT) { this.noteFinishedTurn(event.data as Parameters<SessionAutoRecover['noteFinishedTurn']>[0]); return }
+    if (event.name === EventNames.SESSION_RESULT) { this.noteFinishedTurn(event.data as Partial<SessionResultEvent>); return }
     if (event.name !== EventNames.SESSION_DELETED) return
     const d = event.data as { sessionId?: string; sessionIds?: string[] }
     for (const id of d.sessionIds ?? (d.sessionId ? [d.sessionId] : [])) this.queue.delete(id)
@@ -196,28 +197,28 @@ export class SessionAutoRecover {
    */
   private attemptsSpent(record: Pick<SessionRecord, 'autoRecover'>): number { return this.budget(record).attempts }
 
-  private budget(record: Pick<SessionRecord, 'autoRecover'>): { attempts: number; total: number } {
+  /** `times`: every resume of the window, whatever came of it. */
+  private budget(record: Pick<SessionRecord, 'autoRecover'>): { attempts: number; times: string[] } {
     const st = record.autoRecover
-    const last = Date.parse(st?.lastAt ?? '')
-    if (!st || Number.isNaN(last) || this.deps.now() - last > this.cfg.windowMs) return { attempts: 0, total: 0 }
-    return { attempts: st.attempts, total: st.total ?? st.attempts }
+    const inWindow = (at: string) => this.deps.now() - Date.parse(at) <= this.cfg.windowMs
+    return { attempts: st && inWindow(st.lastAt) ? st.attempts : 0, times: (st?.resumedAt ?? []).filter(inWindow) }
   }
 
-  /** A turn that ended well: whatever was resumed got its work done. */
-  private noteFinishedTurn(d: { sessionId?: string; isError?: boolean; processDied?: boolean; interrupted?: boolean }): void {
-    if (!d.sessionId || d.isError || d.processDied || d.interrupted) return
+  /** A turn that ended well: whatever was resumed got its work done. The count of all resumes stays. */
+  private noteFinishedTurn(d: Partial<SessionResultEvent>): void {
+    if (!d.sessionId || d.isError || d.processDied || d.interrupted || d.teamActive || d.backgroundActive) return
     const rec = this.deps.getSessionSync(d.sessionId)
     if (!rec?.autoRecover?.attempts || recoveryJudgedElsewhere(rec)) return
-    void this.deps.noteAttempt(d.sessionId, 0, rec.autoRecover.cause, 0).catch(() => undefined)
+    void this.deps.noteAttempt(d.sessionId, 0, rec.autoRecover.cause, this.budget(rec).times).catch(() => undefined)
   }
 
   /** A new loss of a session whose last resume held for a while: counted from none again. Returns why it must not be resumed at all, or null. */
   private async spentAtLoss(record: SessionRecord): Promise<string | null> {
-    const { attempts, total } = this.budget(record)
+    const { attempts, times } = this.budget(record)
     const hours = Math.round(this.cfg.windowMs / 3_600_000)
-    if (total >= Math.max(MAX_TOTAL_RESUMES, this.cfg.maxAttempts)) return `Walnut started it again ${total} times within ${hours} h, and its process was lost each time`
+    if (times.length >= Math.max(MAX_TOTAL_RESUMES, this.cfg.maxAttempts)) return `Walnut started it again ${times.length} times within ${hours} h, and its process was lost each time`
     if (attempts > 0 && this.deps.now() - Date.parse(record.autoRecover!.lastAt) >= HELD_MS) {
-      await this.deps.noteAttempt(record.claudeSessionId, 0, record.autoRecover!.cause, total)
+      await this.deps.noteAttempt(record.claudeSessionId, 0, record.autoRecover!.cause, times)
       return null
     }
     return attempts >= this.cfg.maxAttempts ? `Walnut started it again ${attempts} times within ${hours} h, and its process was lost each time before it got anywhere` : null
@@ -805,6 +806,10 @@ export class SessionAutoRecover {
         // Its pod's recovery goes on after a restart too; one that ended without it leaves it to this one.
         if (await this.deps.podComesBack?.(rec).catch(() => true) ?? true) continue
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, by: undefined, told: false })
+        if (this.deps.now() - lossClock(loss) > this.waitCap(loss)) {
+          await this.giveUp(rec, 'its machine was lost, and it was not brought back in time')
+          continue
+        }
       }
       if (this.deps.now() - lossClock(loss) > this.waitCap(loss)) {
         // Past its wait while the server was down: a start death, or rows it released,
@@ -1028,7 +1033,7 @@ export class SessionAutoRecover {
       }
       // Persist BEFORE sending: if the send wedges or the server dies mid-resume,
       // the attempt must still count, or a crash loop gets unlimited retries.
-      await this.deps.noteAttempt(sid, attempts, rec.status_reason, this.budget(rec).total + 1)
+      await this.deps.noteAttempt(sid, attempts, rec.status_reason, [...this.budget(rec).times, new Date(this.deps.now()).toISOString()])
       log.session.info('restart recovery: resuming', {
         sessionId: sid, taskId: rec.taskId, host: item.hostKey, attempt: attempts, lost: loss.lost,
       })
@@ -1078,7 +1083,7 @@ export class SessionAutoRecover {
       })
       // Back into the queue: the budget check above bounds the retries.
       const rec = await this.deps.getSession(sid).catch(() => null)
-      if (rec?.restartLoss && (rec.restartLoss.state === 'queued' || rec.restartLoss.state === 'sent')) {
+      if (rec?.restartLoss && rec.restartLoss.by !== 'pod' && (rec.restartLoss.state === 'queued' || rec.restartLoss.state === 'sent')) {
         await this.deps.patchLoss(sid, (cur) => cur && { ...cur, state: 'queued' }).catch(() => null)
         this.requeue(item, this.cfg.retryDelayMs)
       }
@@ -1101,7 +1106,8 @@ export class SessionAutoRecover {
       // Stopped meanwhile: no more is read (the store may be gone by now).
       if (this.stopped) return
       const rec = await this.deps.getSession(item.sid)
-      if (!rec) return
+      // Its pod went back to an earlier state meanwhile, and that recovery has it now.
+      if (!rec || rec.restartLoss?.by === 'pod') return
       // A record that already read live before the send is back once its status
       // moved (the respawn writes one), else when its host says so (asked on the
       // first poll, then every 5th).
@@ -1141,7 +1147,7 @@ export class SessionAutoRecover {
    * task stays held, and the queued message goes out when the daemon serves again.
    */
   private async waitForHost(item: QueueItem, rec: SessionRecord, attempt: number, error: string, messageId?: string): Promise<void> {
-    await this.deps.noteAttempt(item.sid, Math.max(0, attempt - 1), rec.status_reason, Math.max(0, this.budget(rec).total - 1))
+    await this.deps.noteAttempt(item.sid, Math.max(0, attempt - 1), rec.status_reason, this.budget(rec).times.slice(0, -1))
     const since = new Date(this.deps.now()).toISOString()
     await this.deps.patchLoss(item.sid, (cur) => cur && {
       ...cur, state: 'queued', reason: `waiting for ${hostName(rec)}: ${error}`,

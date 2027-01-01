@@ -106,8 +106,8 @@ export interface AutoRecoverDeps {
   /** 1-minute load per CPU of this machine; over `line`, our own processes' share of it (hosts/own-load.ts). */
   loadPerCpu: (line: number) => number
   /** Persist the attempt budget on the record (survives a server restart). */
-  noteAttempt: (sessionId: string, attempts: number, cause: StatusReason | undefined, total: number) => Promise<void>
-  /** Is its pod still being brought back, its sessions not told yet (pods/sessions-back.ts)? Optional in tests. */
+  noteAttempt: (sessionId: string, attempts: number, cause: StatusReason | undefined, resumedAt: string[]) => Promise<void>
+  /** Is a loss its pod's recovery has still that one's to end? False once the pod is up with nothing left to tell. Optional in tests. */
   podComesBack?: (record: SessionRecord) => Promise<boolean>
   /** Atomically rewrite `restartLoss`; returns the stored value (null = session gone). */
   patchLoss: (sessionId: string, fn: (cur: SessionRestartLoss | undefined) => SessionRestartLoss | undefined) => Promise<SessionRestartLoss | null>
@@ -154,8 +154,13 @@ function syncSessionGetter(): (sessionId: string) => SessionRecord | null {
 // use (it pulls in the config), the whole load until then.
 let placement: typeof import('../hosts/host-loads.js') | null = null
 
-async function podComesBack(record: SessionRecord): Promise<boolean> {
+async function podGoesBack(record: SessionRecord): Promise<boolean> {
   return /^pod-/.test(record.host ?? '') && !!(await (await import('../pods/manager.js')).taskOfPod(record.host!))?.pod?.back
+}
+/** A pod that is not up is the pods' pass's to judge: it brings it back, or hands the task back (sessions-back.ts endStranded). */
+async function podComesBack(record: SessionRecord): Promise<boolean> {
+  const pod = (await (await import('../pods/manager.js')).taskOfPod(record.host ?? ''))?.pod
+  return pod?.state !== 'awake' || !!pod.back
 }
 
 export function defaultDeps(): AutoRecoverDeps {
@@ -239,7 +244,7 @@ export function defaultDeps(): AutoRecoverDeps {
     recoveryOwner: async (record) => {
       if (record.stopRequest?.state === 'pending') return 'daemon'
       // Its pod went back to an earlier state, and its sessions are still to be told: that comes first (pods/sessions-back.ts).
-      if (await podComesBack(record)) return 'unknown'
+      if (await podGoesBack(record)) return 'unknown'
       const { getConnectedDaemonConnection } = await import('../../providers/daemon-connection.js')
       const conn = getConnectedDaemonConnection(cliHostOf(record))
       if (!conn || !conn.capabilitiesKnown) return 'unknown'
@@ -298,11 +303,11 @@ export function defaultDeps(): AutoRecoverDeps {
     bootTimeMs: () => Date.now() - os.uptime() * 1000,
     loadPerCpu: (line) => (placement ? placement.localLoadPerCpu(line) : os.loadavg()[0] / Math.max(1, os.cpus().length)),
     podComesBack,
-    noteAttempt: async (sessionId, attempts, cause, total) => {
+    noteAttempt: async (sessionId, attempts, cause, resumedAt) => {
       const { updateSessionRecordConditionally } = await import('../session-tracker.js')
       // Deliberately NOT a status write, so the snapshot gate never drops it.
       await updateSessionRecordConditionally(sessionId, {
-        autoRecover: { attempts, total, lastAt: new Date().toISOString(), cause },
+        autoRecover: { attempts, resumedAt, lastAt: new Date().toISOString(), cause },
       } as Partial<SessionRecord>, () => true, { preserveLastActiveAt: true })
     },
     patchLoss: async (sessionId, fn) => {

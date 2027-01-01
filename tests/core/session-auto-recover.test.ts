@@ -111,8 +111,8 @@ class World {
       taskDir: async (taskId) => `/state/open-walnut/tasks/${taskId}`,
       bootTimeMs: () => BOOT,
       loadPerCpu: () => this.load,
-      noteAttempt: async (sid, attempts, _cause, total) => {
-        this.patch(sid, { autoRecover: { attempts, total, lastAt: new Date(this.t).toISOString() } })
+      noteAttempt: async (sid, attempts, _cause, resumedAt) => {
+        this.patch(sid, { autoRecover: { attempts, resumedAt, lastAt: new Date(this.t).toISOString() } })
       },
       patchLoss: async (sid, fn) => {
         const r = this.records.get(sid)
@@ -824,26 +824,34 @@ describe('no double recovery', () => {
     const { w } = await lostWith({ attempts: 3, lastAt: minAgo(19) })
     expect(w.sends).toHaveLength(1)
     expect(w.tasks.get('task-s')?.phase).toBe('IN_PROGRESS')
-    expect(w.records.get('s')!.autoRecover).toMatchObject({ attempts: 1, total: 4 })
+    expect(w.records.get('s')!.autoRecover).toMatchObject({ attempts: 1, resumedAt: [expect.any(String)] })
   })
 
   it('a machine its own work brings down again and again ends somewhere', async () => {
-    const { w } = await lostWith({ attempts: 1, total: 12, lastAt: minAgo(19) })
+    const { w } = await lostWith({ attempts: 1, resumedAt: Array.from({ length: 12 }, (_, i) => minAgo(19 + i * 25)), lastAt: minAgo(19) })
     expect(w.sends).toEqual([])
     expect(w.loss('s')?.state).toBe('gave_up')
     expect(w.tasks.get('task-s')?.phase).toBe('NEED_ACTION')
+  })
+
+  it('the same twelve over two days are none of that', async () => {
+    const { w } = await lostWith({ attempts: 1, resumedAt: Array.from({ length: 12 }, (_, i) => minAgo(19 + i * 240)), lastAt: minAgo(19) })
+    expect(w.sends).toHaveLength(1)
   })
 
   it('a turn that ended well gives the budget back; one that failed, was stopped or died does not', async () => {
     const w = new World()
     const sar = make(w)
     const { rec } = dead(w, 's', 'IN_PROGRESS')
-    w.records.set('s', { ...rec, process_status: 'idle', autoRecover: { attempts: 2, total: 2, lastAt: minAgo(1) } })
+    w.records.set('s', { ...rec, process_status: 'idle', autoRecover: { attempts: 2, resumedAt: [minAgo(9), minAgo(1)], lastAt: minAgo(1) } })
     const ended = async (over: object) => { sar.handleEvent({ name: 'session:result', data: { sessionId: 's', ...over } } as never); await w.advance(0); return w.records.get('s')!.autoRecover?.attempts }
     expect(await ended({ isError: true })).toBe(2)
     expect(await ended({ processDied: true })).toBe(2)
     expect(await ended({ interrupted: true })).toBe(2)
+    expect(await ended({ backgroundActive: true })).toBe(2)
     expect(await ended({})).toBe(0)
+    // What counts every resume is not given back: a turn that ends well and then loses its machine, over and over, ends too.
+    expect(w.records.get('s')!.autoRecover?.resumedAt).toHaveLength(2)
   })
 
   it('a loss its pod\'s recovery carries is held and left to it, a restart later too; dropped by the pod, it is taken on here', async () => {

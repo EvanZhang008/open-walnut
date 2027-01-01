@@ -533,6 +533,8 @@ async function openNow(taskId: string): Promise<void> {
       copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older and cannot be opened now; earlier conversations and code are in the older versions of its copy, kept for days (docs/reference/kubernetes-pods.md, "An earlier copy, taken back")` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
       back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone. A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
     }
+    // Lost at work, and what was kept here as an earlier pod of it closed is all there is.
+    if (files && pod.back?.working?.length) back = { ...pod.back, ready: { since: pod.saved!.at, text: `This machine was lost, and you are on a new one with what was kept on ${pod.saved!.at}. What you did after that is not here, while what you sent or pushed then did go out: check before you do it again.` } }
     await overLinks(b, pod.name, setup, by, () => startSetup(pod.name, copy.cwd, ask.repo))
     log.session.info('pods: what was kept is back', { taskId, pod: pod.name, files, fromBucket: !files && !!pod.bucket })
   }
@@ -922,6 +924,7 @@ export async function sweepPods(): Promise<void> {
     }
   }
   await dropLeftRows(config.hosts ?? {})
+  await (await import('./sessions-back.js')).endStranded((id) => driving.has(id)).catch((err: unknown) => log.session.warn('pods: a lost session with no pod on its way could not be handed back', { error: String(err) }))
   await keepBackends(await taskStoreSnapshot()).catch((err: unknown) => log.session.warn('pods: the clusters could not be remembered', { error: String(err) }))
   await tellMonth(monthTogether(config.pods, podBackends(config).map((b) => b.id)))
   await keepMonths().catch((err: unknown) => log.session.warn('pods: the month could not be kept', { error: String(err) }))
@@ -949,17 +952,20 @@ const savedIsNewest = (pod: TaskPod) => !!pod.saved && !(Date.parse(pod.bucket?.
 
 /** Gone from its cluster with its disk. A message that waits opens it again at once, from the copy outside the cluster when there is one. */
 async function lostPod(taskId: string, name: string): Promise<void> {
-  const pod = (await taskOf(taskId))?.pod
+  const task = await taskOf(taskId)
+  const pod = task?.pod
   const copy = pod?.bucket
   // Deleted by this Walnut, whose answer from the cluster never came (closing.ts).
   const kept = pod && savedIsNewest(pod) ? pod.saved : undefined
   // A session at work as it was lost goes on without being asked: nobody else knows that it stopped.
   const { endedWithPod, sessionsAtWork } = await import('./sessions-back.js')
   const working = pod?.back?.working ?? await sessionsAtWork(name)
+  // A done task's pod that this Walnut deleted stays gone.
+  const goOn = working.length > 0 && !!(copy || kept) && !(kept && task?.phase === 'COMPLETE')
   await endedWithPod(taskId, working, copy || kept ? undefined : 'Its pod was lost while it worked, and nothing of it was kept.')
-  await say(taskId, { state: 'closed', wants: undefined, ...(working.length && copy && !kept && !pod?.back ? { back: { at: now(), to: 'copy' as const, working } } : {}), message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' && pod.back.snapshot ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
+  await say(taskId, { state: 'closed', wants: undefined, ...(goOn && !pod?.back ? { back: { at: now(), to: 'copy' as const, working } } : {}), message: kept ? 'Its pod is gone from the cluster. Its conversations and files are kept here.' : copy && pod?.back?.to === 'copy' && pod.back.snapshot ? `Its pod was lost, and its copy of ${copy.at} is newer than its last snapshot. A message makes it again from that copy.` : copy ? `Its pod was lost with its disk. A message makes it again from the copy of ${copy.at}.` : 'Its pod is gone from the cluster, and its disk with it.' })
   await removePodHost(name).catch((err: unknown) => log.session.warn('pods: the host of a lost pod could not be removed; the next pass tries again', { pod: name, error: String(err) }))
-  if ((copy || kept) && ((working.length && !kept) || await hasPending(name))) await wakeForHost(name, working.length ? 'its session was at work as its pod was lost' : 'a message waits, and its pod was lost')
+  if (goOn || ((copy || kept) && await hasPending(name))) await wakeForHost(name, goOn ? 'its session was at work as its pod was lost' : 'a message waits, and its pod was lost')
 }
 
 /** Its cluster still lists it and says it is lost. With a copy outside, the remains go and a message makes it again; without one it says so, and nothing is deleted. */

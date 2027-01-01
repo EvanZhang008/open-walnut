@@ -129,9 +129,31 @@ export async function carriedByPod(sids: readonly string[]): Promise<void> {
 /** The pod's recovery is over, and these were not brought back: their tasks go back to their owner, with the reason. */
 export async function notBroughtBack(taskId: string, pod: string, why: string): Promise<void> {
   const { listSessionsWhere } = await import('../session-tracker.js')
+  await endedWithPod(taskId, (await listSessionsWhere((r) => r.host === pod && !r.archived && carried(r))).map((s) => s.claudeSessionId), why)
+}
+const carried = (r: SessionRecord) => r.restartLoss?.by === 'pod' && r.restartLoss.state === 'queued'
+
+/** What a loss is written down with comes a moment after it (manager.ts): none is called stranded before that. */
+const STRANDED_MS = 2 * 60_000
+/**
+ * Every minute: a loss written down as its pod's to carry on, with no pod on its way, holds its task for nobody.
+ * It goes back to its owner with the reason. `driving`: an open or a wake of this task runs now.
+ */
+export async function endStranded(driving: (taskId: string) => boolean): Promise<void> {
+  const { listSessionsWhere, updateSessionRecord } = await import('../session-tracker.js')
+  const held = await listSessionsWhere((r) => !r.archived && carried(r) && Date.now() - Date.parse(r.restartLoss!.at) > STRANDED_MS)
+  if (!held.length) return
   const { podCarriesOn } = await import('../sessions/restart-loss.js')
-  const left = await listSessionsWhere((r) => r.host === pod && !r.archived && r.restartLoss?.state === 'queued' && podCarriesOn(r.restartLoss))
-  await endedWithPod(taskId, left.map((s) => s.claudeSessionId), why)
+  const { taskStoreSnapshot } = await import('../task-manager.js')
+  const tasks = await taskStoreSnapshot()
+  for (const s of held) {
+    const pod = tasks.find((t) => t.pod?.name === s.host)?.pod
+    const coming = pod && (pod.wants || driving(s.taskId) || (pod.back && pod.state !== 'closed' && pod.state !== 'failed'))
+    if (coming && podCarriesOn(s.restartLoss)) continue
+    // A message started it again meanwhile: nothing is left to carry on.
+    if (pod?.state === 'awake' && !pod.back && (s.process_status === 'running' || s.process_status === 'idle')) await updateSessionRecord(s.claudeSessionId, { restartLoss: { ...s.restartLoss!, state: 'resumed' } })
+    else await endedWithPod(s.taskId, [s.claudeSessionId], `Its machine was lost while it worked, and ${coming ? 'could not be brought back within a day' : 'its pod was not opened again'}. A message to it tries once more.`)
+  }
 }
 
 export interface WentBack {

@@ -694,6 +694,25 @@ describe('a pod whose machine was lost', () => {
       expect(w.restored).toEqual([]); expect(w.copied).toEqual([old])
       expect(w.notices).toHaveLength(1)
     })
+    it('with only what an earlier pod of it left here, it goes on from that by itself; a done task\'s pod stays gone', async () => {
+      const kept = { bucket: undefined, saved: { at: recent(), sessions: 1, files: 1, bytes: 1 } }
+      lost(kept); cluster.pods.clear(); w.keptFiles = 2
+      await sweepPods(); await awake()
+      expect(w.restored).toEqual(['pod-t1']); expect(w.notices).toEqual([expect.stringMatching(/^queued s qm-pod-back[\s\S]*what was kept on/)])
+      expect(podOf().back).toBeUndefined(); expect(w.sessions[0]!.restartLoss).toMatchObject({ by: 'pod', state: 'sent' })
+      lost(kept); cluster.pods.clear(); w.tasks.get('t1')!.phase = 'COMPLETE'
+      await sweepPods()
+      expect(podOf()).toMatchObject({ state: 'closed' }); expect(podOf().back).toBeUndefined()
+    })
+    it('one whose pod nobody opens again goes back with the reason in a few minutes, never held for a day', async () => {
+      const loss = (min: number) => ({ by: 'pod', state: 'queued', at: new Date(Date.now() - min * 60_000).toISOString() })
+      lost({ state: 'closed', wants: undefined, back: { at: before, to: 'copy', working: ['s'] } }); Object.assign(w.sessions[0]!, { taskId: 't1', process_status: 'stopped', restartLoss: loss(1) })
+      await sweepPods(); expect(w.steps).not.toContain('hand back t1')
+      w.sessions[0]!.restartLoss = loss(3)
+      await sweepPods()
+      expect(w.sessions[0]).toMatchObject({ process_status: 'error', errorMessage: expect.stringContaining('was not opened again'), restartLoss: { state: 'gave_up' } })
+      expect(w.steps.filter((s) => s === 'hand back t1')).toHaveLength(1)
+    })
     it('one that was written down as out of reach meanwhile was at work too', async () => {
       lost({}); Object.assign(w.sessions[0]!, { process_status: 'error', status_reason: 'remote_unreachable' })
       Object.assign(cluster.pods.get('pod-t1')!, { state: 'crashed', savedAt: recent() })
