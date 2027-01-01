@@ -123,9 +123,9 @@ final class ThreadReadKeyUITests: ThreadStagesUITestCase {
     }
 
     /// The first Acknowledge below the words, where they stand last: the line under the card's title may say them too, and
-    /// the Reply beside each Acknowledge and the field at the foot of the card name them.
+    /// the Reply beside each Acknowledge, its microphone and the field at the foot of the card name them.
     private func key(under words: String, on card: String) -> XCUIElement? {
-        let drawn = NSPredicate(format: "label CONTAINS %@ AND NOT (identifier IN {'org.thread.box.reply', 'org.thread.option.own'} OR identifier BEGINSWITH 'org.thread.followUp.')", words)
+        let drawn = NSPredicate(format: "label CONTAINS %@ AND NOT (identifier IN {'org.thread.box.reply', 'org.thread.box.reply.mic', 'org.thread.option.own'} OR identifier BEGINSWITH 'org.thread.followUp.')", words)
         let text = element(card).descendants(matching: .any).matching(drawn).allElementsBoundByIndex.map(\.frame).max { $0.minY < $1.minY }
         guard let text else { return nil }
         return acknowledges(on: card).allElementsBoundByIndex.filter { $0.frame.midY > text.midY }.min { $0.frame.midY < $1.frame.midY }

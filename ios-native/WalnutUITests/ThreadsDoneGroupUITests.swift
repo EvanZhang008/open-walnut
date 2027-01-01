@@ -199,6 +199,10 @@ final class ThreadsDoneGroupUITests: XCTestCase {
         // 3. A card drawing two answers reads both at once: one write naming each as it was drawn.
         let pair = element(app, "org.thread.\(Self.pairID)")
         XCTAssertTrue(pair.waitForExistence(timeout: 10), "no card for the two answers")
+        // The page opened on another card: the key names the answers that were on the screen, and is there from the first of them.
+        for words in ["Answer one", "Answer two"] {
+            XCTAssertTrue(bringIntoSight(app, pair.staticTexts[words].firstMatch), "\(words) is not in sight")
+        }
         let ack = pair.buttons.matching(identifier: "org.thread.ack").firstMatch
         XCTAssertTrue(bringIntoSight(app, ack), "the card's Acknowledge is not in sight")
         XCTAssertEqual(ack.label, "Acknowledge all \u{00B7} 2")
