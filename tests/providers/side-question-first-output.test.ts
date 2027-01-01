@@ -4,7 +4,7 @@
  * (src/providers/first-output.ts). The wait is in askSideQuestion itself, which always runs where the
  * session runs, so the title, and any question added later, has it on every host.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-first-output'))
@@ -29,7 +29,11 @@ function sessionWith(newProcess: boolean) {
   return { session, inside, asked }
 }
 const started = (parent: string | null) => JSON.stringify({ type: 'stream_event', parent_tool_use_id: parent, event: { type: 'message_start', message: { id: 'msg_1' } } })
-const tick = (ms = 30) => new Promise((r) => setTimeout(r, ms))
+/** On the fake clock: every timer due by then ran, and what it set off. */
+const tick = (ms = 30) => vi.advanceTimersByTimeAsync(ms)
+
+beforeEach(() => { vi.useFakeTimers() })
+afterEach(() => { vi.useRealTimers() })
 
 describe('a side question beside the first request of a process', () => {
   it('goes once the main loop began to answer, not on a subagent line', async () => {
@@ -61,7 +65,9 @@ describe('a side question beside the first request of a process', () => {
   it('goes anyway when no output comes, and never after it was taken back', async () => {
     const late = sessionWith(true)
     void late.session.askSideQuestion('A title?', 300).catch(() => {})
-    await tick(200)
+    await tick(firstOutputWait(300) - 1)
+    expect(late.asked()).toBe(0)
+    await tick(1)
     expect(late.asked()).toBe(1)
     const dropped = sessionWith(true)
     const answer = dropped.session.askSideQuestion('A title?', 60_000, false, 'q1').catch((e: Error) => e.message)
