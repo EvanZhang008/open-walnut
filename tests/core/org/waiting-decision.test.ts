@@ -152,6 +152,14 @@ describe('a decision that is over', () => {
     expect(threadRow(his)).not.toHaveProperty('ask')
   })
   const over = () => card([asked(10, 'A2', 'ask-pump01', WORDS, PICKS, { ask: Q, acted: { at: at(15), how: 'choice', pick: { label: 'Carry on' } } })], { ask: Q, state: 'answered' })
+  it('is named beside his pick in thread_get, once, and beside no other message of his', () => {
+    const t = over(), pick = { id: 'tm-00000000000f', at: at(15), text: 'Carry on', via: 'follow-up', req: 9, answers: { ask_id: 'ask-pump01' } } as never
+    t.messages = [...t.messages, pick]
+    for (const view of [threadRead(t), threadRead(t, { message: 'tm-00000000000f' })]) {
+      const rows = (view.messages_shown as Array<{ id: string; to_question?: string }>).filter((m) => m.to_question)
+      expect(rows.map((m) => [m.id, m.to_question])).toEqual([['tm-00000000000f', Q]])
+    }
+  })
   it('is named by none of them', () => {
     expect(asksDecision(over())).toBe(false)
     expect(waitingDecision(over())).toBeUndefined()

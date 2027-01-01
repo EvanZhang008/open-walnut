@@ -15,6 +15,7 @@ import { deliveryOpen, heldOpen } from '../core/org/thread-answer-facts.js'
 import { briefSectionsBlock } from '../core/sessions/brief-structure.js'
 import { requestsOn } from '../core/org/request-list.js'
 import { requestOn, type ThreadReply } from '../core/org/thread-requests.js'
+import { answeredAll } from '../core/org/thread-picked.js'
 import { isOpenerCopy } from '../core/org/thread-message-fields.js'
 import { askBesideReply, waitingDecision } from '../core/org/kept-served.js'
 import { STATUS5_WORDS, type Status5 } from '../core/org/thread-status5.js'
@@ -245,6 +246,7 @@ export function repliesShownWhole(t: ThreadLike, answer: unknown): string[] {
 function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number, max: number, dedupe: boolean, t: ThreadLike): Obj {
   const said = answerTo(m), earlier = said && dedupe ? all.slice(0, i).find((x) => answerTo(x)?.text === said.text) : undefined
   const text = typeof m.text === 'string' ? m.text : ''
+  const asked = [...new Set(answeredAll({ messages: [], ...t } as OrgThread, m).map((r) => (r.ask ?? r.text).trim()).filter(Boolean))]
   const answer = said
     ? earlier ? { same_as: earlier.id, at: said.at }
       : { text: cut(said.text, max), at: said.at, ...(said.text.length > max ? { chars: said.text.length } : {}), ...(said.clipped ? { clipped: STORED_CUT } : {}), ...(heldOpen(t, m) ? { interim: true, ...(said.handedTo ? { handed_to: said.handedTo } : {}) } : {}) }
@@ -254,6 +256,8 @@ function messageView(m: ThreadMessage, all: readonly ThreadMessage[], i: number,
   return {
     ...(of ? { request: `#${of.req}`, ...(of.reqNode ? { node: of.reqNode } : {}) } : {}), ...itemPlace(m), id: m.id, at: m.at, ...(m.via && m.via !== 'chat' ? { via: m.via } : {}),
     text: cut(text, max), ...(text.length > max ? { chars: text.length } : {}), ...(m.clipped ? { clipped: deliveryOpen(m) ? COMING_WHOLE : STORED_CUT } : {}),
+    // A pick alone ("Yes") says nothing to whoever reads it later: the question it answered, which its card shows no more.
+    ...(asked.length ? { to_question: cut(asked.join(' / '), TO_QUESTION_MAX) } : {}),
     ...(m.images?.length ? { images: m.images.length } : {}),
     ...(answer ? { answer } : {}),
     ...(m.readAt ? { read: true } : {}),
@@ -288,6 +292,9 @@ const replyRow = (r: ThreadReply, head: { req?: number; reqNode?: string }, s5?:
 /** Thread_get's answer: the thread's head and its newest messages, or one message whole. */
 /** Thread_get's most: one whole message (his words, or its answer: each up to THREAD_ANSWER_MAX, 16,000), both where they fit. */
 export const THREAD_GET_MAX = ANSWER_CEILING_CHARS
+
+/** The question his message answered, as it stands beside that message (messageView). */
+const TO_QUESTION_MAX = 200
 
 /** His words an unread message stands under, as thread_get {"unread": true} gives them: enough to head an answer with. */
 const ASKED_MAX = 400
