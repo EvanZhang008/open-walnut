@@ -17,7 +17,7 @@ final class HiddenLinesUITests: XCTestCase {
     @MainActor
     func testTheFoldOpensToTheHiddenLinesAndCloses() throws {
         let app = UITestLaunch.launch(["--timeline-harness-hidden-lines"])
-        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS 'production serves it'")).firstMatch
+        let reply = app.textViews.matching(NSPredicate(format: "value CONTAINS 'every row now ends with its own label'")).firstMatch
         XCTAssertTrue(reply.waitForExistence(timeout: 30), "the reply never showed")
         let fold = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Hidden by Walnut'")).firstMatch
         XCTAssertTrue(fold.waitForExistence(timeout: 10), "no Hidden by Walnut row under the reply")
