@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { asksAlone, asRequest, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
 import { requestHeads, runOfBox, runsOf } from '../../web/src/components/org/request-runs'
+import { asksNamed } from '../../web/src/components/org/request-stands'
 import { greyedIn } from '../../web/src/components/org/ThreadTimeList'
 import { status5Of } from '../../src/core/org/thread-status5'
 import { DECISION_BOX, type AckStays } from '../../web/src/components/org/ack-stay'
@@ -41,6 +42,17 @@ describe('the Request a decision stands in', () => {
     const own = { ...t, messages: t.messages.map((m) => ({ ...m, replies: [] })) } as OrgThread, home = (min: number) => homeOf(requestHeads(own), own, decision({ at: at(min) }))
     expect([20, 10, 5, 0].map(home)).toEqual(['m2', 'm2', 'm1', 'm1'])
     expect(runOfBox(heads, decision())).toBe('decision decision')
+  })
+  it('asked again by its task\'s report under its id, after he answered it: a question of its own, in the last Request, and never named as the one he answered', () => {
+    const done = thread({ answered: true }), held = { ...done, heldAsk: { at: at(35) }, reportAsk: { id: 'ak-1', at: at(35), ask: ASK } } as unknown as OrgThread, again = decision({ at: at(35) })
+    expect(asksNamed(held)).toEqual([])
+    expect(homeOf(requestHeads(held), held, again)).toBe('m2')
+    // His answer files it, under that Request: it is named as that message, and the first one keeps its own name.
+    const filed = { ...held, messages: [held.messages[0]!, { ...held.messages[1]!, replies: [reply('9', 35, { kind: 'ask', from: 'ask', text: 'The pond froze.', ask: ASK, askId: 'ak-1', options: ['Tuesday', 'Later'], acted: { how: 'choice', at: at(40), pick: { id: 'o2', label: 'Later' } } })] }] } as unknown as OrgThread
+    expect(asksNamed(filed)).toEqual(['ask rp-9'])
+    expect(homeOf(requestHeads(filed), filed, again)).toBe('m2')
+    // One he has not answered, or answered since the report put it, is the one a message holds.
+    for (const t of [{ ...thread(), ...{ heldAsk: held.heldAsk, reportAsk: held.reportAsk } }, { ...done, heldAsk: { at: at(20) }, reportAsk: { id: 'ak-1', at: at(20), ask: ASK } }]) expect(asksNamed(t as OrgThread)).toEqual(['ask rp-2'])
   })
   it('none asked by no message of his, his words with no title before it: with them, whatever he asks after it', () => {
     const [first, later] = t.messages.map((m) => ({ ...m, replies: [] })), before = { ...t, messages: [{ ...first!, asks: undefined }] } as OrgThread, after = { ...before, messages: [...before.messages, { ...later!, at: at(30) }] } as OrgThread

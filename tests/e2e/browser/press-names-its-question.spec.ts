@@ -3,8 +3,8 @@
  * while the task asks another with the same options: the press answers the drawn one, and the other keeps waiting.
  * An option sent with a typed line, and words alone in the decision's own field, stand after a reload as they stood when sent:
  * the question with its explanation, its options off, the typed words. The explanation of a decided question is on the card once,
- * with that question, in every view. On a card made by a report, asking the question again
- * leaves the answered one folded. An unanswered question of the task's report keeps its options, not only a text field,
+ * with that question, in every view. On a card made by a report, asking the question again,
+ * with what changed since, leaves the answered one folded. An unanswered question of the task's report keeps its options, not only a text field,
  * after another card of the task is answered and a turn reports nothing. The page's own presses, a real server, invented garden words.
  */
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
@@ -12,7 +12,7 @@ import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
-import { SAID_VIEWS, saidThere } from './said-once-helpers'
+import { SAID_VIEWS, saidThere, saysAcknowledged } from './said-once-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
 import { chatForThread, nodeOpens, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
@@ -51,8 +51,9 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
   await isolateUiPrefs(page); await pinPageFlags(page, FLAGS, []); await seedColumns(page, [sid]); await loadHome(page)
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('threads-only-view')
   const cards = async (): Promise<Row[]> => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Row[] }).threads.filter((t) => !t.closed)
-  const report = (more: string, asked = ask) => expect(async () => {
-    const res = await request.put(`/api/v1/tasks/${task}/report`, { data: { state: 'needs', ask: asked, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND }, headers: { 'x-walnut-caller-sid': sid } })
+  const put = (more: string, asked = ask, changed?: string) => request.put(`/api/v1/tasks/${task}/report`, { data: { state: 'needs', ask: asked, ask_more: more, ask_kind: 'single', ask_options: ['Larch', 'Oak'], ...KIND, ...(changed ? { same_ask_reason: changed } : {}) }, headers: { 'x-walnut-caller-sid': sid } })
+  const report = (more: string, asked = ask, changed?: string) => expect(async () => {
+    const res = await put(more, asked, changed)
     expect(res.ok(), await res.text()).toBe(true)
   }).toPass({ timeout: 90_000 })
   let id = ''
@@ -75,7 +76,7 @@ async function start(page: Page, request: APIRequestContext, s: number, how: str
   const open = async () => { const all = pane.getByText('Expand all').first(); if (await all.isVisible()) await all.click() }
   const text = async () => (await card.innerText()).replace(/\s+/g, ' ')
   const again = async () => { await page.reload(); await expect(card).toBeVisible({ timeout: 60_000 }); await expect(pane.getByTestId('org-threads-view-list')).toBeVisible() }
-  return { task, sid, id, ask, pane, card, box, report, now, answered, option, shot, open, text, again }
+  return { task, sid, id, ask, pane, card, box, put, report, now, answered, option, shot, open, text, again }
 }
 
 for (const [s, [w]] of SIZES.entries()) {
@@ -129,7 +130,10 @@ for (const [s, [w]] of SIZES.entries()) {
     await expect(c.card.locator('[data-testid="org-answer-option"][data-chosen="true"]')).toHaveCount(how === 'both' ? 1 : 0)
     const said = await c.text()
     for (const x of ['Oak lasts twice as long at the gate.', words]) expect(said.split(x).length - 1, `"${x}" in: ${said}`).toBe(1)
-    expect(said).not.toMatch(/Acknowledged|No longer asked|Answer to "/)
+    // Its own word is his answer; "Acknowledged" is only the name of the line it opened from.
+    await expect(c.card.getByText(how === 'both' ? 'Replied (Chose Oak)' : 'Replied').filter({ visible: true }), 'it says he answered').toHaveCount(1)
+    expect(await saysAcknowledged(c.card), said).toBe(0)
+    expect(said).not.toMatch(/No longer asked|Answer to "/)
   })
 
   test(`on the card a report made, the question asked again leaves the one he answered decided, and nothing moves at his next press: ${w}`, async ({ page, request }) => {
@@ -138,13 +142,16 @@ for (const [s, [w]] of SIZES.entries()) {
     await c.option('Oak').click()
     await expect.poll(c.answered, { timeout: 60_000 }).toEqual([[c.ask, 'choice', 'Oak']])
     await nodeSays(request, c.task, c.id, { state: 'answered', reply: 'Noted, the boards come on Friday.' })
-    await c.report(AGAIN)
+    // Refused as it is, for he answered it; asked again once the task says what changed since (ask-repeat.ts).
+    const refused = await c.put(AGAIN)
+    expect([refused.status(), await refused.text()], 'he answered it: refused').toEqual([409, expect.stringContaining('same_ask')])
+    await c.report(AGAIN, c.ask, 'The oak came in after all.')
     await expect.poll(async () => (await c.now()).reportAsk?.explained, { timeout: 30_000 }).toBe(AGAIN)
     await c.again()
     await expect(c.box).toContainText('The oak came in this morning', { timeout: 60_000 })
     await c.box.scrollIntoViewIfNeeded()
     await c.shot('1-asked-again')
-    await expect(c.card.getByText('Chose Oak').first(), 'the one he answered is folded to its line').toBeVisible()
+    await expect(c.card.getByTestId('org-request-read'), 'the one he answered is folded to the one line').toHaveText('Acknowledged')
     expect((await c.text()).split('Oak lasts twice as long').length - 1, 'its explanation is behind that line').toBe(0)
     await expect(c.card.getByTestId('org-answer-option').filter({ visible: true }), 'the options of the one that waits alone').toHaveCount(2)
     const top = async () => Math.round((await c.box.boundingBox())!.y), was = await top()
