@@ -792,15 +792,25 @@ function useFill(view: RefObject<HTMLElement | null>, root: RefObject<HTMLElemen
       if (!box.clientHeight) return;
       const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
       // What the list says under it (what his choice of places hides) keeps its room.
-      let under = 0;
-      for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (n instanceof HTMLElement && getComputedStyle(n).position !== 'absolute') under += n.offsetHeight;
-      const px = Math.max(MIN_PX, Math.floor(box.clientHeight - top - under - END_PX));
+      let last: HTMLElement | null = null;
+      for (let n = el.nextElementSibling; n; n = n.nextElementSibling) if (n instanceof HTMLElement && n.offsetHeight && getComputedStyle(n).position !== 'absolute') last = n;
+      // To its foot, the gaps between included; the view's own margin is taken out of the distance.
+      const under = last ? Math.ceil(last.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom - (Number.parseFloat(el.style.marginBottom) || 0)) : 0;
+      // What the boxes round it keep at their foot: over END_PX it made the pane scroll by the rest, and the whole view slid by that.
+      let foot = 0;
+      for (let up = el.parentElement; up; up = up === box ? null : up.parentElement) foot += Number.parseFloat(getComputedStyle(up).paddingBottom) || 0;
+      const into = under ? 0 : Math.max(0, foot - END_PX), px = Math.max(MIN_PX, Math.floor(box.clientHeight - top - under - Math.max(END_PX, foot - into)));
       if (el.style.height !== `${px}px`) el.style.height = `${px}px`;
+      if (el.style.marginBottom !== (into ? `${-into}px` : '')) el.style.marginBottom = into ? `${-into}px` : '';
     };
     read();
     const later = frameLater(read), ro = new ResizeObserver(later);
     ro.observe(box);
-    for (let up = el.parentElement; up && up !== box; up = up.parentElement) for (const x of up.children) if (!x.contains(el)) ro.observe(x);
-    return () => { later.cancel(); ro.disconnect(); };
+    const round = () => { for (let up = el.parentElement; up && up !== box; up = up.parentElement) for (const x of up.children) if (!x.contains(el)) ro.observe(x); };
+    round();
+    // A line that comes under it while it stands (a place he hid gets its first thread), or goes.
+    const mo = new MutationObserver(() => { round(); later(); });
+    if (el.parentElement) mo.observe(el.parentElement, { childList: true });
+    return () => { later.cancel(); ro.disconnect(); mo.disconnect(); };
   }, [view, root]);
 }

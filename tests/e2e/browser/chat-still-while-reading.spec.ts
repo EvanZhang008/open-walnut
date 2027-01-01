@@ -242,3 +242,65 @@ test('he stands at the end and takes back a long draft, letter by letter: the ne
   await frames(page)
   expect(await page.evaluate(() => (window as unknown as { __off: number }).__off), 'the farthest the chat stood from its end (px)').toBeLessThanOrEqual(3)
 })
+
+test('following the newest message, the view stands at the end in every painted frame as the chat gets another width', async ({ page }) => {
+  test.setTimeout(240_000)
+  await pinExperiment(page, true, { chat_render_window_bound: true })
+  const rows: Row[] = []
+  for (let t = 0; t < 20; t++) { rows.push(ask()); for (let k = 0; k < 4; k++) rows.push(call(), said(3)) }
+  rows.push(ask())
+  await mockSession(page, rows, 'running')
+  const hist = await open(page)
+  await waitForWs(page)
+  await waitForStream(page)
+  await expect(hist).toContainText('RS_ASK', { timeout: 60_000 })
+  for (let k = 0; k < 10; k++) { await stream(page, call()); await stream(page, said(3)) }
+  const gap = () => hist.evaluate((b) => b.scrollHeight - b.scrollTop - b.clientHeight)
+  await expect.poll(gap, { timeout: 30_000 }).toBeLessThanOrEqual(2)
+  await frames(page)
+  // How far from the end the chat was painted, in every frame (see `watch`: read after the chat's own observers).
+  await hist.evaluate((b) => {
+    const s = (window as unknown as { __end: { far: number } }).__end = { far: 0 }
+    const speck = document.body.appendChild(document.createElement('i'))
+    speck.style.cssText = 'position:fixed;left:0;top:0;width:1px;height:1px;visibility:hidden'
+    let k = 0
+    new ResizeObserver(() => {
+      s.far = Math.max(s.far, Math.round(b.scrollHeight - b.scrollTop - b.clientHeight))
+      requestAnimationFrame(() => { speck.style.width = `${1 + (++k % 2)}px` })
+    }).observe(speck)
+  })
+  const step = async (what: string, act: () => Promise<unknown>) => {
+    await act()
+    await frames(page)
+    const far = await page.evaluate(() => { const s = (window as unknown as { __end: { far: number } }).__end, is = s.far; s.far = 0; return is })
+    expect.soft(far, `${what}: painted this far above the newest message (px)`).toBeLessThanOrEqual(2)
+    expect.soft(await gap(), `${what}: and stands there after it`).toBeLessThanOrEqual(2)
+  }
+  const width = (w: string) => hist.evaluate((b, w) => { b.style.width = w; }, w)
+  const wide = await hist.evaluate((b) => b.clientWidth)
+  for (const round of [1, 2, 3]) {
+    await step(`narrower, ${round}`, () => width(`${Math.round(wide * 0.6)}px`))
+    expect(await hist.evaluate((b) => b.clientWidth), 'the chat is narrower').toBeLessThan(wide * 0.7)
+    await step(`wider, ${round}`, () => width(''))
+  }
+  // A press in the chat (a link that opens beside it) just before the rows wrap anew is no leaving of the end.
+  const press = async () => { const b = (await hist.boundingBox())!; await page.mouse.click(b.x + 40, b.y + b.height / 2) }
+  await step('wider and narrower right after a press', async () => { await width(`${Math.round(wide * 0.6)}px`); await frames(page); await press(); await width(''); await frames(page); await press(); await width(`${Math.round(wide * 0.5)}px`) })
+  await step('back', () => width(''))
+  // The same with both widths in one task, the first laid out: what full screen with a view beside the chat does.
+  await step('wide for a moment, then narrower, right after a press', async () => {
+    await width(`${Math.round(wide * 0.6)}px`); await frames(page); await press()
+    await hist.evaluate((b, w) => { b.style.width = ''; void b.scrollHeight; b.style.width = w }, `${Math.round(wide * 0.5)}px`)
+  })
+  await step('back again', () => width(''))
+  await injectEvent(page, 'session:text-delta', { sessionId: SID, delta: 'RS_LINK the plan is in /tmp/rs-plan/notes.md now.', msgId: 'rs-link' })
+  await expect.poll(gap, { timeout: 30_000 }).toBeLessThanOrEqual(2)
+  await frames(page)
+  await page.evaluate(() => { (window as unknown as { __end: { far: number } }).__end.far = 0 })
+  await step('a file link in the chat opens beside it', () => hist.locator('a.file-link').last().click())
+  const files = page.locator('.main-page-session-column').getByRole('button', { name: 'Files', exact: true })
+  await step('Files goes to its root', () => files.first().click())
+  await step('Files closes', () => files.first().click())
+  await stream(page, said(3))
+  await expect.poll(gap, { timeout: 30_000 }).toBeLessThanOrEqual(2)
+})

@@ -1759,6 +1759,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  grew by in the meantime). */
   const shrinkChaseRaf = useRef<number | null>(null);
   const shrinkOwed = useRef(0);
+  /** The box's width as its resize observer last saw it (0: not yet). */
+  const boxWidth = useRef(0);
   const firstScrollDone = useRef(false);
   const initialLoadDone = useRef(false);  // true after Phase 2 completes for the first time
   /** The reader scrolled, dragged, touched or keyed in this open's timeline while its first
@@ -2886,6 +2888,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // Rows held below the drawn end are below the box too.
       setShowScrollArrow(windowEnd.below.current > 0 || (height > client && el.scrollTop + client < height - NEAR_BOTTOM_PX));
     };
+    /** The box has another width than its observers last saw: they are told in this same frame. */
+    const rewrapping = () => boxWidth.current > 0 && el.clientWidth !== boxWidth.current;
     // Jump tripwire state: previous geometry, to detect teleports between
     // consecutive scroll events. User scrolling (incl. momentum fling) moves
     // scrollTop ≤ a few hundred px per event; a single-event move of
@@ -3042,6 +3046,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       const rawSh = el.scrollHeight;
       const dTop = rawTop - prevTop;
       const dSh = rawSh - prevSh;
+      // The rows wrapped anew (a view opened beside the chat, full screen; wide for a moment on the way,
+      // where the browser cut the scroll to the shorter rows): this scroll is the browser's, never his
+      // leaving the end, however lately he pressed. Read as his, it turned following off, and the chat
+      // stayed thousands of px up. The line keeper puts the end back in this same frame, before paint
+      // (useLineAnchor.ts `resized`).
+      if (isAtBottom.current && rewrapping()) { prevTop = rawTop; prevSh = rawSh; return; }
       // scrollHeight collapse (content removed while in view) or an upward
       // teleport (this includes the browser clamping scrollTop after a
       // collapse, which moves the view abruptly toward the top).
@@ -3109,6 +3119,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // bottom, growth is expected follow-bottom churn).
     let pollSh = el.scrollHeight;
     let resync = false;
+    let wasOff = false;
     const pollTimer = setInterval(() => {
       // Hidden off Home: no layout read; the first look back takes a fresh baseline.
       if (!isShown(shownSignal)) { resync = true; return; }
@@ -3129,6 +3140,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       // then above the newest row while intent still says "following", which is
       // precisely when they need the way back.
       syncArrow();
+      // He follows, and the end is far below all the same: what he watches is not the newest. Not what he made
+      // himself: a tool run he opened at the end, words he selects while a reply comes.
+      const gap = windowEnd.below.current > 0 ? 0 : sh - el.scrollTop - el.clientHeight;
+      const off = isAtBottom.current && gap > 1000;
+      if (off && !wasOff && !selectionActive() && Date.now() - lastUserInput.current > 1500) jumpForensics('off-end', el, ` gap=${Math.round(gap)}`);
+      wasOff = off;
     }, 500);
     return () => {
       el.removeEventListener(ROWS_HELD_EVENT, onRowsHeld);
@@ -3659,8 +3676,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         return el.clientHeight - under('--sp-composer-h') - under('--sp-top-h');
       };
       let prevHeight = roomOf();
+      boxWidth.current = 0;
       const ro = new ResizeObserver(() => {
         if (!isShown(shownSignal)) return;
+        boxWidth.current = el.clientWidth;
         const newHeight = roomOf();
         const delta = newHeight - prevHeight;
         if (delta !== 0) {

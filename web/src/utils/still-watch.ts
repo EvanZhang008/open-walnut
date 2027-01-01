@@ -260,7 +260,19 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
   };
   // A part of the page takes him somewhere on purpose, however late (a find, a jump whose rows came slowly): his doing.
   const onTaken = () => { actAt = performance.now(); };
+  // A box inside this one that his line stands in scrolled (the Card view's own): heard here, or the line kept from before his scroll
+  // read as a move of the page at the next change, however long after.
+  const onInner = (e: Event) => {
+    if (e.target === box || !(e.target instanceof Element)) return;
+    // No line is kept while he scrolls: it is read once the scroll ends.
+    if (!line?.el) { if (!raf) readSoon(); return; }
+    if (!e.target.contains(line.el)) return;
+    const now = performance.now();
+    if (down || now - touchAt < COAST_MS) { inputAt = actAt = now; if (!down) touchAt = now; }
+    stir();
+  };
   box.addEventListener('scroll', onScroll, { passive: true });
+  box.addEventListener('scroll', onInner, { capture: true, passive: true });
   box.addEventListener(READER_SCROLL_EVENT, onTaken);
 
   // What a press moved besides what was pressed is logged too: a press on one thread must not make the box jump to
@@ -361,7 +373,7 @@ export function watchStill(box: HTMLElement, { name, of, rows, follows, far, on 
     box.removeEventListener(SCROLL_JUMP_EVENT, onJump);
     ro.disconnect();
     mo.disconnect();
-    box.removeEventListener('scroll', onScroll);
+    box.removeEventListener('scroll', onScroll); box.removeEventListener('scroll', onInner, true);
     box.removeEventListener(READER_SCROLL_EVENT, onTaken);
     delete (box as { scrollTop?: number }).scrollTop;
   };

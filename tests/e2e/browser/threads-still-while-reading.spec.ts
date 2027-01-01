@@ -49,7 +49,7 @@ test.beforeAll(async ({ request }) => {
   test.setTimeout(400_000)
   if (PORT === 3456) throw new Error('These checks write tasks and threads: run them on a test server, never production')
   const f = await discoverBrowserFixture(PORT)
-  release = await holdServerFlags(request, f.walnutHome, { ...Object.fromEntries(THREAD_FLAGS.map((x) => [x, true])), ...Object.fromEntries(THREAD_OFF.map((x) => [x, false])) })
+  release = await holdServerFlags(request, f.walnutHome, { ...Object.fromEntries(THREAD_FLAGS.map((x) => [x, true])), ...Object.fromEntries(THREAD_OFF.map((x) => [x, false])), threads_card_view: true })
   const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Garden ${STAMP}`, source: 'local' })
   ids.task = task.id
   await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
@@ -463,7 +463,8 @@ for (const view of ['Time', 'List'] as const) {
     await show(view)
     // The last: a reload, of the first card, over which nothing is still to be drawn: his field is one line tall as it comes.
     for (const [at, nth, back] of [['stays at the bottom of the view', 3, 'switch'], ['stands at the end of its card', 3, 'switch'], ['stands at the end of its card', 0, 'reload']] as const) {
-      const id = (await page.locator(`${BOX()} ${CARD}`).nth(nth).getAttribute('data-thread-id'))!
+      // Of the cards with a field at their foot: one with a single Request left open has that Request's own field alone.
+      const id = (await page.locator(`${BOX()} ${CARD}`).filter({ has: page.getByTestId('org-thread-follow-input') }).nth(nth).getAttribute('data-thread-id'))!
       const card = page.locator(`${BOX()} ${CARD}[data-thread-id="${id}"]`), field = card.getByTestId('org-thread-follow-input').last()
       // The card's end this far under the bottom of his view (above it: less than none).
       const under = at.startsWith('stays') ? 300 : -120
@@ -786,4 +787,50 @@ test('every card above the one he reads is closed on another screen, his wheel h
   expect(await wheels(-120), 'a wheel up at the top').toBe(0)
   expect(await wheels(60), 'a wheel down').toBe(60)
   expect(await wheels(40), 'and one more').toBe(40)
+})
+
+// The Card view scrolls in a box of its own, inside the list's: the list's box has nowhere to go (20 px of it took the whole view along at a
+// press), and a scroll of his in the card is no move of the page in the log, however long after it something changes.
+test('he reads on in the Card view: no update moves his line, the list around the card has nothing to scroll, and his own scroll is not logged as a move', async ({ page, request }) => {
+  const id = await thread(request, ['second', 'third', 'fourth', 'fifth'])
+  await agent(request, id, { reply: words('The long answer', 30), state: 'answered' })
+  const said: string[] = []
+  page.on('console', (m) => { if (m.text().includes('moved by itself')) said.push(m.text()) })
+  await open(page, 1)
+  await page.locator(panel()).getByTestId('org-threads-view-card').click()
+  await page.locator(BOX()).getByTestId('org-threads-card-thread').click()
+  const body = page.locator(`${BOX()} .one-card-body`)
+  await expect(body.locator(`[data-thread-id="${id}"]`).first()).toBeVisible({ timeout: 20_000 })
+  await rests(page, 1500)
+  const spare = () => page.locator(BOX()).evaluate((b) => b.scrollHeight - b.clientHeight)
+  expect(await spare(), 'the list around the card scrolls nowhere (px)').toBe(0)
+  const at = (await body.boundingBox())!
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await rests(page, 600)
+  await page.mouse.wheel(0, 300)
+  await expect.poll(() => body.evaluate((b) => b.scrollTop)).toBeGreaterThan(250)
+  await rests(page, 1500)
+  await watch(page)
+  await agent(request, id, { latest: 'Now with straw' }); await shows(page, id, 'Now with straw'); await stood(page, 'a new line of the card')
+  await agent(request, id, { reply: words('News on it', 5), state: 'answered' }); await shows(page, id, 'News on it'); await stood(page, 'another answer on the card')
+  await agent(request, ids.threads[0]!, { reply: words('Other news', 5), state: 'answered' }); await stood(page, 'an answer on another card')
+  await thread(request, []); await stood(page, 'a new thread')
+  await page.setViewportSize({ width: 1500, height: 930 }); await rests(page, 1200); await page.setViewportSize({ width: 1500, height: 950 }); await rests(page, 1200)
+  expect(await spare(), 'and nowhere after the pane was lower and is as tall again (px)').toBe(0)
+  // A line comes under the card as it stands (what the list says of a place he hid), and goes again.
+  const under = (on: boolean) => page.locator(BOX()).evaluate((b, on) => {
+    const view = b.querySelector('.one-card-body')!.closest('.org-threads > *')!
+    if (!on) { view.parentElement!.querySelector('[data-under]')!.remove(); return }
+    const line = view.parentElement!.appendChild(document.createElement('div'))
+    line.dataset.under = ''
+    line.style.cssText = 'flex:none;height:30px'
+  }, on)
+  const over = () => page.locator(BOX()).evaluate((b) => b.querySelector('.one-card-body')!.getBoundingClientRect().bottom - b.querySelector('[data-under]')!.getBoundingClientRect().top)
+  await under(true)
+  await expect.poll(spare, { message: 'the line under the card has its room, and the list still scrolls nowhere (px)' }).toBe(0)
+  expect(await over(), 'the card stands over no part of the line (px)').toBeLessThanOrEqual(0)
+  await under(false)
+  await rests(page, 600)
+  expect(await spare()).toBe(0)
+  expect(said, 'what the page log calls a move of its own').toEqual([])
 })
