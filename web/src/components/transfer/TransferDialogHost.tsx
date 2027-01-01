@@ -82,6 +82,14 @@ export function TransferDialogHost() {
   const loadFor = needsLoad ? state!.taskId : null;
   useEffect(() => { if (loadFor) load(loadFor); }, [loadFor, load]);
 
+  // Right after a switch the new session's conversation is not on record yet: asked again while the window is open.
+  const emptyFor = state?.visible && state.options && !state.options.source ? state : null;
+  useEffect(() => {
+    if (!emptyFor) return;
+    const t = setTimeout(() => load(emptyFor.taskId), 3_000);
+    return () => clearTimeout(t);
+  }, [emptyFor, load]);
+
   const setForm = useCallback((patch: Partial<TransferForm>) => {
     setState((s) => (s?.form && !s.busy ? { ...s, form: { ...s.form, ...patch }, error: null } : s));
   }, []);

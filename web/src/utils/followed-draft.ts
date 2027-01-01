@@ -18,6 +18,25 @@ interface Follow { from: string; typing: boolean; keys?: CaughtKeys }
 /** New draft key -> the one whose draft it takes over, and whether he was typing in that box. */
 const follows = new Map<string, Follow>();
 
+/** Draft key -> the boxes open on it. One whose session takes over another's while it is open turns to no new key: it is told. */
+const openBoxes = new Map<string, Set<() => void>>();
+/** Draft key -> what waits for a box to open on it. */
+const awaited = new Map<string, () => void>();
+/** `then` runs once a box is open on `key`: now, or in the commit that draws it. */
+export function whenBoxOpens(key: string, then: () => void): void {
+  if (openBoxes.has(key)) { then(); return; }
+  awaited.set(key, then);
+  if (awaited.size > 20) awaited.delete(awaited.keys().next().value!);
+}
+export function onDraftFollowed(key: string, cb: () => void): () => void {
+  const at = openBoxes.get(key) ?? new Set();
+  openBoxes.set(key, at.add(cb));
+  const then = awaited.get(key);
+  awaited.delete(key);
+  then?.();
+  return () => { at.delete(cb); if (at.size === 0 && openBoxes.get(key) === at) openBoxes.delete(key); };
+}
+
 export function followDraft(from: string, to: string): void {
   if (from === to) return;
   const at = typeof document === 'undefined' ? null : document.activeElement;
@@ -32,6 +51,8 @@ export function followDraft(from: string, to: string): void {
     follows.get(oldest)?.keys?.end();
     follows.delete(oldest);
   }
+  const [tell] = openBoxes.get(to) ?? [];
+  tell?.();
 }
 
 /** The keys he presses while one box gives way to the other. */
@@ -54,7 +75,7 @@ const CATCH_MS = 5_000;
  * shortcut: into the old box while it has the caret (it can go in the middle of a key press, which then types
  * nowhere: keydown there, its input on the page), onto the stored draft once it is gone. Nothing is held back here.
  */
-function catchKeys(box: HTMLTextAreaElement, from: string): CaughtKeys {
+export function catchKeys(box: HTMLTextAreaElement, from: string): CaughtKeys {
   let key = from;
   let last = performance.now();
   const inBox = () => document.activeElement === box && box.getAttribute('data-draft-key') === from;
@@ -73,6 +94,7 @@ function catchKeys(box: HTMLTextAreaElement, from: string): CaughtKeys {
       if (document.execCommand?.(back ? 'delete' : 'insertText', false, back ? undefined : e.key)) e.preventDefault();
       return;
     }
+    last = performance.now();
     const words = shownDraft(key);
     writeDraft(key, back ? Array.from(words).slice(0, -1).join('') : words + e.key);
     e.preventDefault();

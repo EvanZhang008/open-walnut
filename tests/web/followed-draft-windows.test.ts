@@ -10,7 +10,7 @@
  * events, in their order. Invented garden data.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { createElement as h, act, useLayoutEffect } from '../../web/node_modules/react/index.js'
+import { createElement as h, act, useLayoutEffect, useRef } from '../../web/node_modules/react/index.js'
 import { keyPage } from './helpers/key-page'
 
 vi.hoisted(() => {
@@ -38,8 +38,10 @@ const { initDraftSync, saveOwedWords } = await import('../../web/src/utils/draft
 const { rawLocalStorage, wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
 const { followDraft } = await import('../../web/src/utils/followed-draft')
 const { ChatInput } = await import('../../web/src/components/chat/ChatInput')
+const { rescueQueuedEdits, useQueuedEditGoesOn } = await import('../../web/src/hooks/useQueuedEditRescue')
 globalThis.fetch = (async () => new Response(JSON.stringify({ drafts: {} }), { status: 200, headers: { 'content-type': 'application/json' } })) as never
 ;(window as unknown as Record<string, unknown>).localStorage = localStorage
+if (!window.location) Object.defineProperty(window, 'location', { value: { pathname: '/', href: 'http://localhost/', search: '' }, configurable: true })
 wrapLocalStorageWrites(); await initDraftSync()
 
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
@@ -204,4 +206,78 @@ it('the new session comes long after the old one is replaced: he sees what he ty
   clock.mockRestore()
   await pause()
   expect(kept()).toEqual([null, 'Water the beds'])
+})
+
+it('the new session is open already, beside the old one: its box takes what was typed in the old one, and the caret', async () => {
+  const chat = (key: string) => h(ChatInput, { key, draftKey: key, onSend: () => {} } as never)
+  await act(async () => { root!.render(h('div', null, chat(OLD), chat(NEW))) })
+  await write('Water the beds')
+  await act(async () => { followDraft(OLD, NEW) })
+  const fresh = page.doc.querySelectorAll('textarea')[1] as unknown as HTMLTextAreaElement
+  expect(fresh.value).toBe('Water the beds')
+  expect(page.doc.activeElement).toBe(fresh)
+  await pause()
+  expect(kept()).toEqual([null, 'Water the beds'])
+})
+
+describe('a waiting message leaves while its edit is typed', () => {
+  const settled = { current: false }
+  const Editor = ({ id }: { id: string }) => {
+    const ref = useRef<HTMLTextAreaElement>(null)
+    useQueuedEditGoesOn(id, ref, settled)
+    return h('textarea', { ref, 'data-draft-key': `draft:queued-edit:${id}`, defaultValue: 'Water the beds' })
+  }
+  const row = (id: string, editing: boolean) => act(async () => { root!.render(h('div', null, editing ? h(Editor, { key: 'e', id }) : null, h(ChatInput, { key: 'c', draftKey: NEW, onSend: () => {} } as never))) })
+  const message = () => [...page.doc.querySelectorAll('textarea')].find((t) => t.getAttribute('data-draft-key') === NEW) as unknown as HTMLTextAreaElement
+  const edit = (id: string, words: string) => { caretIn = box(); page.type(box(), words); localStorage.setItem(`draft:queued-edit:${id}`, words) }
+  const press = async (keys: string) => { for (const key of keys) await say(window, 'keydown', { key }) }
+
+  it('the editor goes first: what he types until the message is delivered is in the message box, and he goes on there', async () => {
+    const id = `qm-first-${n}`
+    await row(id, true)
+    edit(id, 'Water the beds and')
+    await row(id, false)
+    await press(' the moss')
+    await act(async () => { expect(rescueQueuedEdits(`new-${n}`, [id])).toBe(1) })
+    expect(message().value).toBe('Water the beds and the moss')
+    expect(page.doc.activeElement).toBe(message())
+    expect(message().selectionEnd).toBe(message().value.length)
+    expect(localStorage.getItem(`draft:queued-edit:${id}`)).toBeNull()
+  })
+
+  it('the message box comes last of all: what he types until then is on its draft, and the caret goes there', async () => {
+    const id = `qm-late-${n}`
+    await act(async () => { root!.render(h('div', null, h(Editor, { key: 'e', id }))) })
+    edit(id, 'Water the beds')
+    await act(async () => { root!.render(h('div', null)) })
+    await press(' and')
+    expect(rescueQueuedEdits(`new-${n}`, [id])).toBe(1)
+    await press(' the moss')
+    await row(id, false)
+    expect(message().value).toBe('Water the beds and the moss')
+    expect(page.doc.activeElement).toBe(message())
+    expect(message().selectionEnd).toBe(message().value.length)
+  })
+
+  it('the message is delivered first: the words go once the editor does, once and whole', async () => {
+    const id = `qm-second-${n}`
+    await row(id, true)
+    edit(id, 'Water the beds')
+    expect(rescueQueuedEdits(`new-${n}`, [id])).toBe(0)
+    edit(id, 'Water the beds and the moss')
+    await row(id, false)
+    await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+    expect(message().value).toBe('Water the beds and the moss')
+  })
+
+  it('a saved edit leaves nothing behind', async () => {
+    const id = `qm-saved-${n}`
+    await row(id, true)
+    edit(id, 'Water the beds')
+    localStorage.removeItem(`draft:queued-edit:${id}`); settled.current = true
+    await row(id, false)
+    settled.current = false
+    expect(rescueQueuedEdits(`new-${n}`, [id])).toBe(0)
+    expect(message().value).toBe('')
+  })
 })

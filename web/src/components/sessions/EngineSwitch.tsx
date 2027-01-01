@@ -88,7 +88,14 @@ export function useEngineSwitchPick(opts: {
   const [refused, setRefused] = useState<{ engine: string; error: string; unconfirmed?: boolean } | null>(null);
   // Asked for and not yet seen on the server: the line says it starts at once.
   const [sending, setSending] = useState<string | null>(null);
-  useResetOnChange(sessionId, () => { setPick(null); setRefused(null); setSending(null); });
+  // The session this panel last went on to. A pick made while it did is for the next message all the same: dropped, that message
+  // went to the engine of the switch before it, and nothing said so.
+  const wentOnTo = useRef<string | null>(null);
+  useResetOnChange(sessionId, () => {
+    const now = task?.engine_switch?.session_id === sessionId ? task.engine_switch.to.engine : session?.engine;
+    setPick((p) => (p && wentOnTo.current === sessionId && p.engine !== resolveEngine(now) ? p : null));
+    setRefused(null); setSending(null);
+  });
   // An on-purpose open belongs to the panel that showed the session next (review round 3: a shared
   // mark held a second panel on it, and closing that one cleared the first's): it takes the mark,
   // and holds while it shows that session; once it moves on, the session follows again.
@@ -183,6 +190,7 @@ export function useEngineSwitchPick(opts: {
     if (server?.state !== 'done' || server.session_id !== newSid) return;
     if (watched.current !== 'sent' && watched.current !== server.id) return;
     log.info('engine-switch', 'panel follows the task to its new session', { sessionId, newSessionId: newSid, taskId: task?.id });
+    wentOnTo.current = newSid;
     onSessionReplaced(sessionId, newSid);
   }, [onSessionReplaced, newSid, sessionId, server?.state, server?.session_id, task?.id]);
   // Two switches back to back (a pick that waited, a restart between them): the task's record names the second one already,
@@ -191,6 +199,7 @@ export function useEngineSwitchPick(opts: {
   useEffect(() => {
     if (!onSessionReplaced || !passedTo || !watched.current) return;
     log.info('engine-switch', 'panel follows the task past the switch it watched', { sessionId, newSessionId: passedTo, taskId: task?.id });
+    wentOnTo.current = passedTo;
     onSessionReplaced(sessionId, passedTo);
   }, [onSessionReplaced, passedTo, sessionId, task?.id]);
   // Opened on a session a switch replaced (a plugin page keeps its own session id, a link, a

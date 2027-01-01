@@ -41,7 +41,7 @@ import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 import { sendingKept } from '@/utils/kept-attachments-key';
-import { takeFollowedDraft } from '@/utils/followed-draft';
+import { onDraftFollowed, takeFollowedDraft } from '@/utils/followed-draft';
 import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, holdsWords, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, saveBoxWords, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
@@ -794,6 +794,9 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const turnedToRef = useRef(draftKey);
   /** The key whose pictures come along, for the effect below. */
   const picturesFromRef = useRef<string | undefined>(undefined);
+  /** Goes up when this box's session takes over another's while it is open here already (a new session opened beside the old one). */
+  const [arrival, setArrival] = useState(0);
+  useLayoutEffect(() => (draftKey ? onDraftFollowed(draftKey, () => setArrival((n) => n + 1)) : undefined), [draftKey]);
   useLayoutEffect(() => {
     // Write the previous key's pending save now, under that key, before the new
     // key's draft is restored (a timer left to fire later used to write the old
@@ -835,7 +838,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (caret()) keys.end();
     else requestAnimationFrame(() => { caret(); keys.end(); });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKey]);
+  }, [draftKey, arrival]);
 
   useEffect(() => {
     const followed = picturesFromRef.current;
@@ -844,7 +847,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // key keeps its own, and this key's come back (a reload, another session).
     if (acceptsFiles) {
       const prev = attachmentsKeyRef.current;
-      if (prev !== (draftKey ?? null)) {
+      const turned = prev !== (draftKey ?? null);
+      if (turned) {
         if (prev && keepsKeyRef.current) writeKeptAttachments(prev, savedAttachments(attachments.items));
         releaseKeptKey(prev, keeperRef.current);
         attachments.clear();
@@ -857,6 +861,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
         writeKeptAttachments(draftKey, both);
         // No room for them there: they stay where they are.
         if (readKeptAttachments(draftKey).length === both.length) writeKeptAttachments(followed, []);
+      }
+      // Open on this key all along: the box keeps its own and takes those that came.
+      if (!turned && filesBoxRef.current) {
+        if (along.length > 0 && keepsKeyRef.current) bringAttachmentsBack(attachments, along);
+        return;
       }
       const bringBack = () => {
         const back = notSending(draftKey, readKeptAttachments(draftKey));
@@ -887,7 +896,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (keepsKeyRef.current) bringBack();
       else takeFiles(false);
     }
-  }, [draftKey]);
+  }, [draftKey, arrival]);
 
   // Every change of the box's attachments is kept under its draft (the first run
   // is the mount, before the kept ones are back).

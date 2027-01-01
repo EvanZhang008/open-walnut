@@ -201,6 +201,7 @@ import type {
   SessionEngine, SessionHistoryMessage, SessionHistoryTool, SessionPinnedQuote, SessionThreadAnchor,
 } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
+import { useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
 import type { ImageAttachment } from '@/api/chat';
 import { useSelectionScrollGuard, useSelectionFrozenWith, useSelectionAnchoredScroll } from '@/utils/selection-guard';
@@ -575,8 +576,10 @@ function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
   const { text: value, setText: setValue } = draft;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mic = useRef<BoxMicHandle | null>(null);
-  const save = () => { mic.current?.clear(); draft.clear(); onSave(value.trim() || message); };
-  const cancel = () => { draft.clear(); onCancel(); };
+  const settled = useRef(false);
+  const save = () => { settled.current = true; mic.current?.clear(); draft.clear(); onSave(value.trim() || message); };
+  const cancel = () => { settled.current = true; draft.clear(); onCancel(); };
+  useQueuedEditGoesOn(queueId, textareaRef, settled);
   // Save (button or Enter) while the mic records waits for its last words.
   const gate = useSendAfterDictation([mic], save);
 
