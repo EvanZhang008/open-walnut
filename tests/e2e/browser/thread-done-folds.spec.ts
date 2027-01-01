@@ -282,6 +282,44 @@ for (const [run, [w, light]] of RUNS.entries()) {
   })
 }
 
+/** Every other place that draws a Request, the Card view in both its ways among them. */
+const PLACES = [['org-threads-view-list', null], ['org-threads-view-time', 'org-threads-time-conversation'], ['org-threads-view-card', 'org-threads-card-request'], ['org-threads-view-card', 'org-threads-card-thread']] as const
+for (const [run, [w, light]] of RUNS.entries()) {
+  if (light) continue
+  const narrow = w < 500
+  test(`${w}: half a sentence in a Request's own field opens nothing that was in its line in the List, By conversation and the Card view, and after a reload of each`, async ({ page }) => {
+    test.setTimeout(300_000)
+    await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, [...FLAGS, 'threads_card_view'])
+    await openLead(page, project(run), ID(run, 0))
+    if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
+    const rail = page.locator('[data-testid="org-rail"]'), posts = rail.getByText('The posts are up.').filter({ visible: true }), wires = rail.getByText('The wires are up.').filter({ visible: true })
+    const pick = async (id: string) => { const key = at(page, id); await expect(key).toBeVisible({ timeout: 60_000 }); if (await key.getAttribute('aria-checked') !== 'true') await key.click() }
+    const see = async (view: string, way: string | null, when: string) => {
+      await pick(view)
+      if (way) await pick(way)
+      await framesDrawn(page, 20)
+      // The Card view has one at a time: on to this one.
+      if (view.endsWith('card')) await expect(async () => { if (!await posts.count()) await at(page, 'one-card-next').click({ timeout: 2_000 }); await framesDrawn(page, 10); expect(await posts.count()).toBe(1) }).toPass({ timeout: 60_000 })
+      await expect(posts, `${when}: unread`).toHaveCount(1)
+      await expect(wires, `${when}: in its line`).toHaveCount(0)
+    }
+    const one = card(page, run, 8)
+    await one.getByTestId('org-thread-box-reply').last().click()
+    await page.keyboard.type('And could the')
+    await framesDrawn(page, 20)
+    await expect(wires, 'as he types').toHaveCount(0)
+    for (const [view, way] of PLACES) {
+      const name = way ?? view
+      await see(view, way, name)
+      await pick('org-threads-view-tree')
+      await see(view, way, `${name}, away and back`)
+      await page.reload()
+      await see(view, way, `${name}, after a reload`)
+      await shot(page, rail, `done-folds-${w}-place-${name}`)
+    }
+  })
+}
+
 for (const [run, [w, light]] of RUNS.entries()) {
   const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
   test(`${look}: a decision that waits stands in its Request, with his choices, and once he chose the Request asks nothing`, async ({ page }) => {
