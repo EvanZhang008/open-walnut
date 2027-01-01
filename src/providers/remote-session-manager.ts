@@ -849,6 +849,8 @@ export class RemoteSessionManager implements SessionManager {
         fromOffset,
       })
       if (result.ok) {
+        // The host may have started it again while the link was down.
+        if (result.alive && typeof result.pid === 'number') this._pid = result.pid
         // Dead session → no watcher → currentOffset 0 is meaningless; skip.
         if (result.alive && typeof result.currentOffset === 'number') {
           this.adoptCursor(result.currentOffset)

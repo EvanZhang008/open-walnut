@@ -3392,6 +3392,11 @@ export class ClaudeCodeSession {
     return this.pid
   }
 
+  /** Its host started it again while this server was away, as `pid`: what is written from here on names that process, not the one that ended. */
+  runsAs(pid: number): void {
+    if (this.pid !== null) this.pid = pid
+  }
+
   /** MCP servers this session asked the CLI to mount (see the init mount-health check). */
   get requestedMcpServers(): readonly string[] {
     return this._requestedMcpServers

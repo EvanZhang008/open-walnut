@@ -599,6 +599,8 @@ export const sessionStops = new SessionStopCoordinator({
   save: async (sid, updates) => (await import('../session-tracker.js')).updateSessionRecord(sid, updates),
   confirm: async (sid, request, since) => {
     const { updateSessionRecordConditionally } = await import('../session-tracker.js')
+    // Before the record: the session's own object still names the process the stop ended, and writes it back.
+    if (since?.pid !== undefined) (await import('../../providers/claude-code-session.js')).sessionRunner.findSessionByClaudeId(sid)?.runsAs(since.pid)
     return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
       ...(since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {

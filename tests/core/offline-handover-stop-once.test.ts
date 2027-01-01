@@ -112,6 +112,18 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(host.looked).toEqual([S])
   })
 
+  it('the session here names the process that works on before the record does, so no later write of its own puts the old one back', async () => {
+    const said: Array<[number, number | undefined]> = []
+    const { sessionRunner } = await import('../../src/providers/claude-code-session.js')
+    const live = { runsAs: async (pid: number) => { said.push([pid, (await row()).pid]) }, keepUnreadStartLine: async () => {} }
+    const found = vi.spyOn(sessionRunner, 'findSessionByClaudeId').mockReturnValue(live as never)
+    const host = makeHost({ fence: STOP, pid: NEW_PID })
+    await host.drain(stop(1))
+    expect(said).toEqual([[NEW_PID, OLD_PID]])
+    expect((await row()).pid).toBe(NEW_PID)
+    found.mockRestore()
+  })
+
   it('started again and ended by itself since: the record says stopped', async () => {
     const host = makeHost({ fence: STOP, pid: null })
     await host.drain(stop(1), resume(2))
