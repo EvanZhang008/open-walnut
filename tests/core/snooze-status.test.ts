@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest'
 import { deriveUserStatus, NEEDS_RECHECK_MS, type StatusReport, type UserStatusInput } from '../../src/core/user-status.js'
 import { effectiveStartDate, snoozeEndedMs, snoozedUntil, startDateMs } from '../../src/core/snooze.js'
+import { snoozeEndsSoon } from '../../src/core/user-status-sync.js'
 import { recheckDue } from '../../src/core/sessions/needs-recheck.js'
 import { seenOf } from '../../src/core/sessions/status-push.js'
 import { snoozedLetterTask } from '../../src/core/human-inbox/snooze-letter.js'
@@ -133,6 +134,18 @@ describe('the reminders wait, and start fresh at the date', () => {
     const lists = briefSectionLines(owner as never, [owner, mk('a', true), mk('b', false)] as never, NOW)
     expect(lists.needs.map((l) => l.match(/id="(\w+)"/)?.[1])).toEqual(['b'])
     expect(lists.waiting).toEqual([`- <task-ref id="a" label="a"/>: snoozed until ${UNTIL} (then asks: "Sign in on the phone and say start")`])
+  })
+
+  it('is derived again at the end of the soonest snooze it shows, its date or one thing it asks, and at no end the minute sweep comes before', () => {
+    const in_ = (ms: number) => new Date(NOW + ms).toISOString(), item = (id: string, snoozedUntil?: string) => ({ kind: 'ask' as const, id, summary: id, ...(snoozedUntil ? { snoozedUntil } : {}) })
+    expect(snoozeEndsSoon({}, NOW)).toBeNull()
+    expect(snoozeEndsSoon({ snoozed: { until: in_(50_000) } }, NOW)).toBe(NOW + 50_000)
+    // One of two put aside: the task still asks the other, and carries no snooze of its own.
+    expect(snoozeEndsSoon({ actions: [item('gate'), item('well', in_(20_000)), item('hedge', in_(9_000))] }, NOW)).toBe(NOW + 9_000)
+    expect(snoozeEndsSoon({ snoozed: { until: in_(-1) }, actions: [item('gate', in_(3_600_000))] }, NOW)).toBeNull()
+    // A bare date is that day's midnight here, not in UTC.
+    const midnight = new Date(2026, 10, 13).getTime()
+    expect(snoozeEndsSoon({ snoozed: { until: UNTIL } }, midnight - 30_000)).toBe(midnight)
   })
 
   it('a letter names the snoozed task it is from or about', () => {

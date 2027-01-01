@@ -54,7 +54,7 @@ import { isExternalImportTask, isProgramRunTask, type Task } from './types.js';
 import type { ThreadCounts } from './org/thread-view.js';
 import { holderThreadsOf, holdsOnThread, repliedOnThread, threadRelatives, type HolderThreads } from './org/thread-held-decision.js';
 import type { OutlivingSource } from './sessions/outliving-work.js';
-import { snoozedUntil } from './snooze.js';
+import { snoozedUntil, startDateMs } from './snooze.js';
 import { isQuietTurn } from './sessions/quiet-turn.js';
 import { asksByName, namesRows, reportQuestionIds, spokeAt } from './sessions/person-inputs.js';
 import { decisionSinceOf } from './sessions/user-spoke.js';
@@ -1197,13 +1197,29 @@ export function handBackSettlesAt(
   return at > nowMs ? at : null;
 }
 
-/** Task id -> the timer that derives it again once its hand-back has settled. */
-const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
-function recheckAt(taskId: string, atMs: number): void {
-  if (!live || settleTimers.has(taskId)) return;
-  const t = setTimeout(() => { settleTimers.delete(taskId); mark(taskId); }, Math.max(0, atMs - Date.now()) + 50);
-  t.unref?.();
-  settleTimers.set(taskId, t);
+/** The timers that derive a task again at a known time, by task id: the soonest time asked for. */
+type Rechecks = Map<string, { at: number; timer: ReturnType<typeof setTimeout> }>;
+/** Once its hand-back has settled. */
+const settleTimers: Rechecks = new Map();
+/** Once a snooze on it ends (snoozeEndsSoon). */
+const snoozeTimers: Rechecks = new Map();
+function recheckAt(timers: Rechecks, taskId: string, at: number, lane: (taskId: string) => void): void {
+  const has = timers.get(taskId);
+  if (!live || (has && has.at <= at)) return;
+  if (has) clearTimeout(has.timer);
+  const timer = setTimeout(() => { timers.delete(taskId); lane(taskId); }, Math.max(0, at - Date.now()) + 50);
+  timer.unref?.();
+  timers.set(taskId, { at, timer });
+}
+
+/**
+ * When the soonest snooze `s` shows ends (ms), of the task or of one thing it asks, or null when none ends before the
+ * minute sweep has derived the task again, which asks this anew: so a time weeks away needs no timer, and a restart
+ * forgets none. Without it a question put aside came back up to a sweep late (2027-01-01).
+ */
+export function snoozeEndsSoon(s: Pick<UserStatus, 'snoozed' | 'actions'>, nowMs: number): number | null {
+  const ends = [s.snoozed?.until, ...(s.actions ?? []).map((a) => a.snoozedUntil)].map(startDateMs).filter((at) => at > nowMs && at <= nowMs + 2 * SWEEP_MS);
+  return ends.length ? Math.min(...ends) : null;
 }
 
 /** The facts a pass derives from the whole task list, beside the ones readStatusFacts reads:
@@ -1981,10 +1997,12 @@ async function derivePass(
     if (later > pass) { leftTo.add(later); return { next: null, asks, close }; }
     derivedBy.set(task.id, pass);
     noteIfNothingWakes(task, input, facts, nowMs);
+    const snoozeEnds = snoozeEndsSoon(next, nowMs);
+    if (snoozeEnds !== null) recheckAt(snoozeTimers, task.id, snoozeEnds, markNow);
     if (sameStatus(task.user_status, next)) return { next: null, asks, close };
     if (settlesAt !== null) {
       if (!settleTimers.has(task.id)) log.task.info('user-status: hand-back held', { taskId: task.id, untilMs: settlesAt });
-      recheckAt(task.id, settlesAt);
+      recheckAt(settleTimers, task.id, settlesAt, mark);
       return { next: null, asks, close };
     }
     return { next, asks, close };
@@ -2577,8 +2595,7 @@ export function stopUserStatusSync(): void {
   fast = new Set();
   derivedBy.clear();
   all = false;
-  for (const t of settleTimers.values()) clearTimeout(t);
-  settleTimers.clear();
+  for (const timers of [settleTimers, snoozeTimers]) { for (const t of timers.values()) clearTimeout(t.timer); timers.clear(); }
   threadOwners.clear();
   dropSlow();
   threadsChanged();

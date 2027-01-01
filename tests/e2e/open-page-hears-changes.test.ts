@@ -139,6 +139,20 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     page.close()
   }, 120_000)
 
+  it('a question put aside as an item of its task (Snooze this ask)', async () => {
+    const w = await node('Hedge'), page = await new Page(w).open()
+    await page.sees('asked', () => report(w), only, waits)
+    const item = async (): Promise<string> => (await call('GET', `/api/v1/tasks/${w.id}`)).task.user_status.actions.find((x: { kind: string }) => x.kind === 'ask').id
+    const aside = async (ms: number): Promise<number> => { const due = Date.now() + ms; await call('PUT', `/api/v1/tasks/${w.id}/actions/${await item()}/snooze`, { until: new Date(due).toISOString() }); return due }
+    let due = 0
+    await page.sees('the item snoozed', async () => { due = await aside(4_000) }, only, { state: 'pending' })
+    await page.sees('the item: time up', async () => {}, only, waits, due)
+    // Put off once more: the end that counts is the later one.
+    await page.sees('snoozed again', async () => { await aside(3_000); due = await aside(7_000) }, only, { state: 'pending' })
+    await page.sees('snoozed again: time up', async () => {}, only, waits, due)
+    page.close()
+  }, 120_000)
+
   it('a snooze whose time comes, and what another task or Walnut changes', async () => {
     const w = await node('Orchard'), page = await new Page(w).open()
     await page.sees('asked', () => report(w), only, waits)
