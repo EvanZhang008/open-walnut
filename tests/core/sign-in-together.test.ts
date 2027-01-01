@@ -141,6 +141,9 @@ describe('what stops, said by the sender (credential_ask stops)', () => {
     const { tldr } = signInCardLabel('en', m, clock)
     expect(tldr).toMatch(/^Stops Dec 17, 1:40 AM unless/)
     expect(latestFits(tldr)).toBe(true)
+    // Written in the old year, stopping in the new one: no year, which would push the words out of the line.
+    const over = await machines({ ...asked, folded: [{ ...asked.folded![0]!, expiresAt: Date.UTC(2027, 0, 1, 20) }] })
+    expect(signInCardLabel('en', over, { now: Date.UTC(2026, 11, 31, 20) }).tldr).toMatch(/^Stops Jan 1, 12:00 PM unless/)
   })
   it('one send names two credentials of a machine; the same ask again changes the words with no turn; renewed, they go', async () => {
     await wipeInbox(WALNUT_HOME)
