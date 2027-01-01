@@ -155,8 +155,8 @@ final class AnyFileUITests: XCTestCase {
         let app = try await openChat()
         tapFile(app, "for-older-app.pdf")
         XCTAssertTrue(element(app, "file.htmlPreview").waitForExistence(timeout: 30))
-        // Under the page's own "1 of 1" badge.
-        let painted = await paints(app, band: 0.24 ... 0.7)
+        // Where the words are on the page: under its "1 of 1" badge, above the spinner of a page that loads.
+        let painted = await paints(app, band: 0.24 ... 0.45, timeout: 40)
         shot(app, "open-as-page")
         XCTAssertTrue(painted, "the page view shows an empty page")
         done(app)
