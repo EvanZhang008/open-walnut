@@ -136,9 +136,9 @@ export function TaskMenuRows(p: TaskMenuRowsProps) {
       {p.heading && <MenuHeading testId="task-menu-heading">{p.heading}</MenuHeading>}
       {p.onSetStartDate && <TaskSnoozeRow task={task} onSetStartDate={p.onSetStartDate} afterAction={close} />}
       {!p.watchOutside && <WatchMenuItem task={task} afterAction={close} />}
-      {/* The phone's short menu has no Move & transfer group, so Background and Transfer keep their rows there. */}
+      {/* The phone's short menu has no Move & transfer group, so Background keeps its row there. Transfer has none: with one
+          more row the menu no longer fits a small screen, and the message box's + menu offers it (transfer-plus-action.tsx). */}
       {p.phoneMenu && <BackgroundMenuItem task={task} afterAction={close} />}
-      {p.phoneMenu && <TransferMenuItem task={task} afterAction={close} />}
       {/* A session menu's task already has its session: the row would launch a second one. */}
       {p.onStartSession && !isDone && !ownSession && (
         <Item icon={START_ICON} onClick={act(p.onStartSession)}>Start Session</Item>
