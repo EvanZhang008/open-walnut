@@ -469,7 +469,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   // His answer on it is to the words over it as well, so they grey with it; an answer drawn here that it leaves unread (another Request's) stays, with its key,
   // but one the card below says too (what its turn said after the question): that card has the key.
   const saidBelow = !!saidKeys && saidKeys.split(' ').every((k) => belowSays.split(' ').includes(k));
-  const grey = cardGreyOf(kind, { replied: reply.replied || (keyInBox && (standing?.foot !== 'ack' || boxSays || saidBelow || saysItsQuestion(t, standing.answer))) || standing?.how === 'replied' || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null, noBox: !!standing?.noBox, word: standing?.word });
+  const ownUnread = standing?.foot === 'ack' && !(boxSays || saidBelow || saysItsQuestion(t, standing.answer));
+  const grey = cardGreyOf(kind, { replied: reply.replied || (keyInBox && !ownUnread) || standing?.how === 'replied' || (!!answered && standing?.foot !== 'ack'), pressed: !!press, read: standing?.foot === 'read', acknowledged: standing?.how === 'acknowledged', mark: mark ?? null, earlier, boxFiledAt: standing?.foot === 'ack' ? standing.filedAt ?? null : null, noBox: !!standing?.noBox, word: standing?.word });
   const greyed = !!grey;
   // The head's word as it read before his press or his choice: the new one takes its room, so the title beside it wraps as it did.
   // One he chose on, drawn anew: as it stood at his press (chosenLook), unless its thread asks him this again.
@@ -499,10 +500,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const greyWord = kept ?? grey?.word;
   // What the head says of his choice: on this page's own, and after a reload where it did not arrive.
   const [headChose, headLost] = chose !== undefined ? [chose, lost] : keptLost ? [kept, keptLost] : answered && greyed ? [kept, null] : [];
-  // His choice says nothing of another answer of the thread he has not read: the head goes on asking for that one.
-  const overChoice = headChose !== undefined && !headLost && !past ? headOverChoice(badgeNow, t, now) : null;
-  // The head still asks for an answer elsewhere on the thread: its dot says so on a greyed card too (chat-thread-card.css).
-  const headAsks = !!overChoice || (headChose === undefined && headBadge?.label === STATUS_LOOK.read.word);
+  // His choice says nothing of an answer drawn here that it left unread: the head goes on asking for that one. One on another card says so there.
+  const overChoice = ownUnread && headChose !== undefined && !headLost && !past ? headOverChoice(badgeNow, t, now) : null;
   // His Undo takes back his Acknowledge only (of the box, else the card's mark, while in reach); a card his Reply greyed has none (a sent reply stays sent).
   const markUndo = !!grey?.byMark && !!mark && !press && now - Date.parse(mark.at) < SEEN_UNDO_MS;
   const undo = grey?.replied ? null : pressUndo ? onUndo : markUndo ? onUnmark : null;
@@ -541,7 +540,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   // One head row on every card, kept through the end line's arrival: a light card's row is this head with its words and keys after the title.
   return (
     <section ref={cardRef} className={`chat-thread-card${lighter ? ` ${LIGHT_CARD}` : ''}`} style={askedAnew.tall === undefined ? undefined : { minHeight: askedAnew.tall }} data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={away ?? standing?.foot ?? ''}
-      data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(headAsks ? { 'data-head-asks': '' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
+      data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
       {drawLighter ? (
         // Its thread's line is on its own page here, so its words are whole: none of them left to a head.
         <LighterChatCard t={t} state={here && host ? state : null} title={title} threadId={at.id} onOpen={host && !at.gone ? () => open(at) : null} merged={merged} writing={rowStreaming || !piece.closed}

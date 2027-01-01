@@ -178,17 +178,14 @@ export function chosenOn(options: readonly string[] | undefined, messages: reado
 export const answeredWord = (ended: { pick?: string; acked?: true }): string => (ended.pick ? choseWord(ended.pick) : ended.acked ? ACK_WORD : REPLIED_WORD);
 
 /**
- * The head of the greyed card of thread `t`, which says the thread's status as the Threads page does: it no longer asks
- * for what he did on this card (`done`: the answers his press or his Reply on it is of), and goes on saying "Needs you"
- * while any other answer of the thread is unread, by the one reading that page's heads ask (thread-pressed.ts
- * leftOnPress), so an Acknowledge on the newest of several unread answers never makes the head say Done. A decision
- * still on it (its group) stands. Pure but for the clock.
+ * The head of the greyed card of thread `t`, in the words of the Threads page: what he did on this card is done, so it asks for
+ * nothing more, whatever else of the thread is still his to read or decide. That stands on a card of its own, with its key, and says so there.
+ * `done`: the answers his press or his Reply on it is of. Pure but for the clock.
  */
-export function greyedHead<B extends { label: string; dot: string; group: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null, t: OrgThread, done: readonly Press[], now: number): B {
-  if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word || badge.group === 'needs') return badge;
+export function greyedHead<B extends { label: string; dot: string }>(badge: B, grey: Pick<CardGrey, 'replied' | 'labelled'> | null, t: OrgThread, done: readonly Press[], now: number): B {
+  if (!grey?.labelled || badge.label !== STATUS_LOOK.read.word) return badge;
   const left = leftOnPress(t, done, now);
-  if (left.his) return badge;
-  const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : left.status ?? 'done'];
+  const { word, dot } = STATUS_LOOK[grey.replied ? 'wip' : (!left.his && left.status) || 'done'];
   return { ...badge, label: word, dot };
 }
 

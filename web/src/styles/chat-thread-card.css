@@ -23,8 +23,6 @@
   row-gap: 2px;
   min-width: 0;
 }
-/* Greyed by what he did on it, while another answer of its thread is unread: the head's dot is no part of the grey (thread-ack-stay.css). */
-.chat-thread-card[data-ack-stay-box][data-head-asks] > .chat-thread-card-head .org-thread-state i { background-color: var(--error) !important; }
 /* The title is the card's (org-threads.css .org-thread-title): its words' size and weight on the line
    that holds the link, which inherits them (buttons.css .btn-link-inline); it wraps, never cuts. */
 .chat-thread-card-title {

@@ -55,7 +55,7 @@ const { ReplyThreadContext } = await import('../../web/src/components/sessions/r
 const NOW = Date.parse('2026-12-25T12:00:00.000Z'), ROW = NOW - 60 * 60_000
 const iso = (min: number) => new Date(ROW + min * 60_000).toISOString()
 const ID = 'th-0d0000000000', ASK = 'Which day do we plant the bulbs?', WORDS = `${ASK} The soil is ready on both days.`
-const LINE = 'Pick a planting day', LABELS = ['1 November', '15 November']
+const LINE = 'Pick a planting day', LABELS = ['The dry day', 'The windy day']
 
 /** The thread whose question he answered with `said`, five minutes after it was put; `latest`: its line now; `pick`: the question keeps the option he picked. */
 const thread = (said: string, how: 'choice' | 'reply', latest: string, pick = false) => ({
@@ -101,8 +101,8 @@ afterEach(async () => {
   vi.useRealTimers()
 })
 
-async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = LINE, pick = false) {
-  hold.threads = [thread(said, how, latest, pick)]
+async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = LINE, pick = false, t: object = thread(said, how, latest, pick)) {
+  hold.threads = [t]
   const piece = { kind: 'card' as const, thread: ID, text: WORDS, closed: true, tag: { state: 'needs', ask: ASK, options: LABELS, latest: LINE } }
   const card = createElement(ChatThreadCard, { piece, rowAt: iso(0), rowId: 'msg-bulbs-1', rowThreads: [{ id: ID, turnAt: iso(0) }], rowStreaming: false, scope: 'card-0', streaming: false, md: {} } as never)
   const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
@@ -114,9 +114,9 @@ async function drawn(said: string, how: 'choice' | 'reply' = 'choice', latest = 
 
 describe('a chat card that asked him, drawn anew once he answered', () => {
   it.each([['as his message names it', false], ['as the question keeps it', true]])('an option he picked, %s: head and foot say it, the line that asked is gone, its words and the question stand as written', async (_name, pick) => {
-    const c = await drawn('15 November', 'choice', LINE, pick)
+    const c = await drawn('The windy day', 'choice', LINE, pick)
     expect(c.head).toMatch(/^Chose/)
-    expect(c.foot).toContain('Chose 15 November')
+    expect(c.foot).toContain('Chose The windy day')
     expect([c.line, c.asked]).toEqual([null, 2])
     expect(c.text).not.toMatch(/WIP|Replied|Needs you/)
   })
@@ -127,8 +127,18 @@ describe('a chat card that asked him, drawn anew once he answered', () => {
     expect([c.line, c.asked]).toEqual([null, 2])
   })
 
+  // Its own card has the key of that one, and says so at its own head.
+  it('says what he chose at its head while another answer of its thread, on a card of its own, is unread', async () => {
+    const t = thread('The windy day', 'choice', LINE, true)
+    const news = { id: 'rp-0d0000000009', name: 'B1', at: iso(-20), filedAt: iso(-20), kind: 'answer', from: 'answer', text: 'The bulbs came this morning.' }
+    const more = { ...t, status5: { ...t.status5, thread: 'read', messages: { ...t.status5.messages, [news.id]: 'read' } }, messages: [{ id: 'tm-0d0000000009', at: iso(-30), text: 'Are the bulbs here?', via: 'chat', req: 3, replies: [news] }, ...t.messages] }
+    const c = await drawn('The windy day', 'choice', LINE, true, more)
+    expect(c.head).toMatch(/^Chose/)
+    expect(c.text).not.toMatch(/Needs you/)
+  })
+
   it('a line its thread wrote since stands there', async () => {
-    expect((await drawn('15 November', 'choice', 'The bulbs are ordered')).line).toBe('The bulbs are ordered')
+    expect((await drawn('The windy day', 'choice', 'The bulbs are ordered')).line).toBe('The bulbs are ordered')
   })
 })
 
@@ -138,7 +148,7 @@ describe('the other cards of the thread, which asked nothing', () => {
   })
   /** The cards of `rows` in one chat, as drawn. */
   async function chat(rows: ReturnType<typeof props>[], latest = LINE, pick = false) {
-    hold.threads = [thread('15 November', 'choice', latest, pick)]
+    hold.threads = [thread('The windy day', 'choice', latest, pick)]
     const value = { chat: 'task-bulbs-1', showOwn: () => {}, replyField: ChatCardReplyRow }
     const cards = createElement(DrawnCardsContext.Provider, { value: drawnCardsStore() } as never, ...rows.map((r) => createElement(ChatThreadCard, { key: r.scope, ...r } as never)))
     await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ReplyThreadContext.Provider, { value } as never, cards))) })
@@ -151,7 +161,7 @@ describe('the other cards of the thread, which asked nothing', () => {
   const below = () => props('The first bed is watered.', { state: 'answered', latest: 'First bulbs are in' }, 1)
   const none = (card: Element) => {
     expect(card.querySelector('[data-testid="chat-thread-card-decided"]')).toBeNull()
-    expect(card.textContent).not.toMatch(/November|Chose/)
+    expect(card.textContent).not.toMatch(/The (dry|windy) day|Chose/)
   }
 
   it.each([['still written', true], ['saved', false]])('the one above takes no part of the decision while the one that asked is %s', async (_name, streaming) => {
@@ -168,7 +178,7 @@ describe('the other cards of the thread, which asked nothing', () => {
   })
 
   // 2026-12-27: the turn's end stores a reply and its line in two writes. Read between them, the thread still had the line of the
-  // reply before, and for a moment two cards said "Chose 15 November": the one he picked on and the new one, just saved.
+  // reply before, and for a moment two cards said "Chose The windy day": the one he picked on and the new one, just saved.
   it('the one below, just saved, says its own line while the thread as read has the line of the reply before', async () => {
     const [, last] = await chat([asks(), props('The first bed is watered.', { state: 'answered', latest: 'First bulbs are in' }, 20)], LINE, true)
     none(last!)

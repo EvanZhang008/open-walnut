@@ -74,7 +74,7 @@ describe('cardGreyOf', () => {
   })
 })
 
-describe('greyedHead: a greyed card says the status of its thread, less what he did on it', () => {
+describe('greyedHead: a greyed card says its own status alone', () => {
   const badge = (label: string, group = 'read') => ({ label, dot: 'x', group })
   const grey = (more: object) => cardGreyOf('ack', { ...none, ...more })
   const NOW = Date.parse('2026-12-25T09:00:00.000Z')
@@ -89,12 +89,12 @@ describe('greyedHead: a greyed card says the status of its thread, less what he 
   const keys = (i: number) => { const t = thread([]); const a = partStandingOf({ ...t, status5: status5Of(t as unknown as Status5Thread, NOW) } as never, new Set(), NOW, { at: iso(i - 10), streaming: false }, { words: NEWS[i]!, closed: true }, true).answer!; return pressNames({ ack: a.ack!, ...(a.also ? { also: a.also } : {}) }) }
   const says = (g: ReturnType<typeof grey>, read: number[], done: number[], b = badge('Needs you')) => greyedHead(b, g, thread(read), done.flatMap(keys), NOW)
 
-  it('his press on one of three unread answers: Needs you while another is unread, before and after the server has it', () => {
-    expect(says(grey({ pressed: true }), [], [2])).toEqual(badge('Needs you'))
-    expect(says(grey({ pressed: true }), [2], [2])).toEqual(badge('Needs you'))
-    expect(says(grey({ pressed: true }), [1, 2], [2])).toEqual(badge('Needs you'))
-    expect(says(grey({ replied: true }), [], [2]), 'his Reply too').toEqual(badge('Needs you'))
-    expect(says(cardGreyOf('kept', { ...none, mark: { by: 'human' } }), [], []), 'his mark of a card with no box').toEqual(badge('Needs you'))
+  // Each of them stands on a card of its own, with its key, and says so there: said here too, a card he was done with went on asking for him.
+  it('his press on one of three unread answers: its own status, before and after the server has it, whatever else is unread', () => {
+    for (const read of [[], [2], [1, 2]]) expect(says(grey({ pressed: true }), read, [2]).label).toBe('Done')
+    expect(says(grey({ replied: true }), [], [2]).label, 'his Reply too').toBe('WIP')
+    expect(says(cardGreyOf('kept', { ...none, mark: { by: 'human' } }), [], []).label, 'his mark of a card with no box').toBe('Done')
+    expect(says(grey({ pressed: true }), [], [2], badge('Needs you', 'needs')).label, 'a decision on another card').toBe('Done')
   })
   it('his press on the last unread one: no longer asked for at once', () => {
     expect(says(grey({ pressed: true }), [0, 1], [2])).toMatchObject({ label: 'Done', group: 'read' })
@@ -104,9 +104,8 @@ describe('greyedHead: a greyed card says the status of its thread, less what he 
     expect(says(null, [0, 1], [2]).label).toBe('Needs you')
     expect(says(cardGreyOf('light', none), [0, 1], [2]).label).toBe('Needs you')
     expect(says(grey({ pressed: true }), [0, 1], [2], badge('WIP')).label).toBe('WIP')
-    expect(says(grey({ pressed: true }), [0, 1], [2], badge('Needs you', 'needs')), 'a decision on it still stands').toEqual(badge('Needs you', 'needs'))
   })
-  it('his choice says its own word at the head only once no other answer is unread', () => {
+  it('his choice says its own word at the head once no other answer drawn on the card is unread', () => {
     const asked = (read: number[]) => { const t = thread(read) as unknown as { state: string; options: object[]; messages: Array<{ replies: object[] }> }; t.state = 'needs'; t.options = [{ label: 'Oak' }, { label: 'Pine' }]; t.messages[2]!.replies = [{ ...t.messages[2]!.replies[0], kind: 'ask', ask: 'Oak or pine?', options: ['Oak', 'Pine'], acted: undefined }]; return t as unknown as OrgThread }
     expect(headOverChoice(badge('WIP'), asked([1]), NOW)).toMatchObject({ label: 'Needs you' })
     expect(headOverChoice(badge('WIP'), asked([0, 1]), NOW)).toBeNull()

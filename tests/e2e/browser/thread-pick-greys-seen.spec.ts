@@ -3,6 +3,7 @@
  * at 1568 and 390 px, on today's card and the lighter one. Three cards of one thread: an answer far up, never on his screen; an answer
  * right over the question; the question, with words over its options. He picks an option:
  *  1. At once the question's card and the answer over it are grey, and the one far up keeps its Acknowledge: grey or with a key, never neither.
+ *     The question's card says its own word at its head, never that the one far up needs him, and nothing moves at his press.
  *  2. The send names that one as not on his screen, so the server leaves it unread too (tests/web/not-on-screen.test.ts has its half).
  * And words of another Request over the options he picks keep their Acknowledge on that card. Invented garden data; the chat's rows are
  * mocked over a real lead task's threads.
@@ -99,10 +100,16 @@ for (const look of Object.keys(LOOKS) as Array<keyof typeof LOOKS>) for (const w
       w.__sent = []
       w.__capturedWs.send = (d) => { w.__sent.push(String(d)); out(d) }
     })
+    /** Where its name and its options stand. */
+    const places = () => asked.or(card(ASK[A]!)).last().evaluate((el) => [...el.querySelectorAll('[data-testid="chat-thread-card-title"], [data-testid="org-answer-option"]')].flatMap((x) => { const b = x.getBoundingClientRect(); return [b.left, b.top] }))
+    const was = await places()
     await option.click()
     await framesDrawn(page, 12)
     await page.screenshot({ path: `${OUT}/${name}-2-picked.png` })
     if (id === A) {
+      const are = await places()
+      expect(was.filter((x, k) => !(Math.abs(x - are[k]!) <= 1)), 'its name and its options stand where they stood').toEqual([])
+      await expect(asked.or(card(ASK[A]!)).last().getByText('Needs you', { exact: true }).filter({ visible: true }), 'a greyed card says its own status alone').toHaveCount(0)
       await expect.poll(async () => [await stands(card(FAR)), await stands(card(NEAR)), await stands(asked.or(card(ASK[A]!)).last())]).toEqual(['key', 'grey', 'grey'])
     } else {
       await expect.poll(() => stands(card(OTHER))).toBe('key')
