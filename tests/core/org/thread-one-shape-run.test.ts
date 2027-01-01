@@ -605,7 +605,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       // Its marks stand: nothing more is to be made, and the step asked for by name is refused.
       const { wrote } = await both()
       expect([wrote.steps, Object.keys(wrote.by_step)]).toEqual([['told', 'said_once'], ['said_once']])
-      for (const o of [{ dryRun: true }, { dryRunAt: ago(0) }]) await expect(runOneShape({ ...o, step: 'words_and_decision' })).rejects.toMatchObject({ status: 409, code: 'step_is_over' })
+      for (const step of ['words_and_decision', 'moved_times'] as const) for (const o of [{ dryRun: true }, { dryRunAt: ago(0) }]) await expect(runOneShape({ ...o, step })).rejects.toMatchObject({ status: 409, code: 'step_is_over' })
       await undo('said_once')
       expect(await stored()).toEqual(then)
       const back = await undo('words_and_decision')
