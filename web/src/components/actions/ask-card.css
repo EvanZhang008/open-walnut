@@ -284,7 +284,8 @@
 .ask-card.is-answered .ask-card-question::before { background: transparent; box-shadow: inset 0 0 0 1.5px var(--fg-muted); }
 .ask-card-answered { flex: 1 1 100%; min-width: 0; font-size: var(--font-size-md); line-height: 19px; color: var(--fg-muted); overflow-wrap: break-word; }
 .ask-card-answered-mark { margin-right: 6px; font-weight: 600; }
-.ask-card-answered-said { color: var(--fg); }
+/* His choice and the words he sent with it, each on its own line: on one line they read as one sentence. */
+.ask-card-answered-said { color: var(--fg); white-space: pre-line; }
 
 /* A narrow card (2026-11-21, UI audit: box, mic, send and Snooze crowded on one line): the box
    takes its own line and Snooze goes under it at the right, as the picked design draws it narrow. */

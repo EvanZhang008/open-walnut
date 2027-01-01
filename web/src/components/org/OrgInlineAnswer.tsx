@@ -33,6 +33,7 @@ import { DecidedPick, useDecisionField } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
+import { optionWithin } from '../../../../src/core/org/thread-repick';
 import { optionWithWords } from './option-words';
 import { HeldField } from './stay-said';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
@@ -187,7 +188,7 @@ interface FormProps {
   /** The answer goes now: the row goes with it (the page answers the click before the server
    *  does); settle it with the server's answer. `said` is what the answer says (a pick's label, the
    *  words), for a card that keeps it in sight once answered (actions/ask-pages.ts). */
-  onSend: (said?: string, drewTo?: string, /** `said` is what he pressed or ticked, not words he typed. */ pressed?: boolean) => AnswerSettle;
+  onSend: (said?: string, drewTo?: string, /** `said` is his choice: an option he pressed, ticked, or typed the whole label of. */ pressed?: boolean) => AnswerSettle;
 }
 
 function LetterAnswer({ alert, failure, greys, onSend, onWords }: FormProps & { onWords: () => void }) {
@@ -365,6 +366,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   const ack = useAskAck({ alert, greys, ...(threadId ? { threadId } : {}) }), waitsOnHim = useAskWaits();
   const fields = useContext(AnswerFieldsContext);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const options: AskOption[] = formOptions(alert.form);
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
@@ -374,7 +376,9 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
-    return ack.send(isDecisionAck(text), go, () => onSend(pick === undefined ? words : optionWithWords(pick, words), undefined, pick !== undefined));
+    // A label he typed whole is his choice, as the server reads it. Told by this question's own options: the card's row has none for a yes or no.
+    const typed = pick === undefined ? optionWithin(words, options.map((o) => o.label)) : undefined;
+    return ack.send(isDecisionAck(text), go, () => onSend(typed ?? (pick === undefined ? words : optionWithWords(pick, words)), undefined, (pick ?? typed) !== undefined));
   };
   const retry = () => {
     const settle = onSend('Retry');
@@ -388,7 +392,6 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       settle({ message: 'Retry failed.' });
     });
   };
-  const options: AskOption[] = formOptions(alert.form);
   const recommended = options.find((o) => o.recommended)?.id;
   const words = (
     <WordsField

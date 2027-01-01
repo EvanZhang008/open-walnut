@@ -32,6 +32,8 @@ const CASES = {
   noted: { own: false, ask: 'Which trees go by the wall', words: 'Only if the soil is deep', stored: ['choice', 'The oak, The pine'], word: 'Chose The oak, The pine', marked: ['The oak', 'The pine'] },
   // A sentence he writes at the foot of the Request after his pick is no other answer to the question.
   after: { own: true, ask: 'Which tree goes by the path', words: 'The oak', then: 'Leave room for a bench beside it.', stored: ['choice', 'The oak'], word: 'Chose The oak', marked: ['The oak'] },
+  // A yes or no has no options on the card's row, only in the question's own form.
+  yes: { own: false, kind: 'yes_no', ask: 'Does the hedge go by the road', words: 'yes', stored: ['choice', 'Yes'], word: 'Chose Yes', marked: ['Yes'] },
   over: { own: true, ask: 'Which tree goes by the shed', words: 'The oak\nis too dark there', stored: ['reply', ''], word: 'Replied', marked: [] },
 } as const
 
@@ -62,7 +64,7 @@ async function start(page: Page, request: APIRequestContext, w: number, h: numbe
   else {
     await nodeSays(request, task, id, { state: 'answered', reply: 'The soil is ready.' })
     await expect(async () => {
-      const res = await request.put(`/api/v1/tasks/${task}/report`, { data: { state: 'needs', ask, ask_more: why, ask_kind: 'multi', ask_options: TREES, ...KIND }, headers: { 'x-walnut-caller-sid': sid } })
+      const res = await request.put(`/api/v1/tasks/${task}/report`, { data: { state: 'needs', ask, ask_more: why, ...('kind' in x ? { ask_kind: x.kind } : { ask_kind: 'multi', ask_options: TREES }), ...KIND }, headers: { 'x-walnut-caller-sid': sid } })
       expect(res.ok(), await res.text()).toBe(true)
     }).toPass({ timeout: 90_000 })
   }
@@ -79,7 +81,7 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
     const card = saidCards(c.pane, c.id, from).filter({ hasText: x.ask }).first(), box = card.locator('[data-decision-box]').last()
     await expect(box).toContainText('keeps the wind off', { timeout: 60_000 })
     await box.scrollIntoViewIfNeeded()
-    if (!x.own) {
+    if (!x.own && !('kind' in x)) {
       if (x.words) await box.locator('textarea').first().fill(x.words)
       for (const t of x.marked) await box.getByTestId('org-answer-check').filter({ hasText: t }).click()
       await page.screenshot({ path: `${OUT}/${w}-${from}-${how}-ticked.png` })
