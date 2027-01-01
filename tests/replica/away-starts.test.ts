@@ -11,6 +11,7 @@
  * (start-ceiling.ts): a session starts work at most as loose as its own mode, and a plugin job only
  * its host's daemon vouched for goes uncapped.
  */
+import { writeOpId } from '../../src/lib/op-call-id.js'
 import { describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
@@ -349,6 +350,44 @@ describe('away starts', () => {
     expect(r.status).toBe(429)
     expect(r.body.error).toMatchObject({ code: 'throttled', why: 'live_limit', retryAfter: 60 })
     expect(h.calls).toEqual([])
+  })
+
+  it('the brake never hides what the Mac started here just before it went away: its session, or "it may have started"', async () => {
+    const full = (said: Record<string, unknown>) => {
+      const asked: Array<Record<string, unknown>> = []
+      const h = harness({ request: async (cmd, params) => {
+        if (cmd === 'follower.sessions') return { ok: true, sessions: Array.from({ length: 4 }, (_, i) => ({ sid: `s${i}`, state: 'idle' })) }
+        asked.push({ cmd, ...params })
+        return said
+      } })
+      return { h, asked }
+    }
+    const ran = full({ ok: true, sid: 'sid-led', taskId: 't1', duplicate: true })
+    expect(await ran.h.post('/v1/tasks/t1/start', { message: 'go' })).toEqual({ status: 200, body: { taskId: 't1', sessionId: 'sid-led', started: true, offline: true, duplicate: true } })
+    expect(ran.asked).toEqual([expect.objectContaining({ cmd: 'follower.start', run: 'task', check: true, started: true, taskId: 't1', opId: 'op-1' })])
+    expect(ran.h.deps.started).toHaveBeenCalledWith(expect.objectContaining({ sid: 'sid-led', taskId: 't1' }))
+    const unsure = full({ ok: false, errorKind: 'start_unconfirmed', error: 'follower.start: Your Mac may have started it' })
+    expect(await unsure.h.post('/v1/tasks/t1/start', { message: 'go' })).toMatchObject({ status: 504, body: { error: { code: 'start_unconfirmed', message: 'Your Mac may have started it' } } })
+    // Nothing of it ran, or an older daemon that only checks: the brake.
+    expect(await full({ ok: true, sid: 'x', checked: true }).h.post('/v1/tasks/t1/start', { message: 'go' })).toMatchObject({ status: 429 })
+    for (const x of [ran, unsure]) expect(x.h.calls).toEqual([])
+  })
+
+  it('a start the Mac may have made shows its session here; the same one asked again hears the same, never a message', async () => {
+    const h = harness({}, { start: { kind: 'refused', code: 'start_unconfirmed', message: 'this may be that start', detail: { sessionId: 'sid-led', taskId: 't1' } } })
+    const first = await h.post('/v1/tasks/t1/start', { message: 'go' }, 'op-again')
+    expect(first).toMatchObject({ status: 504, body: { error: { code: 'start_unconfirmed' } } })
+    expect(h.deps.started).toHaveBeenCalledWith(expect.objectContaining({ sid: 'sid-led', taskId: 't1' }))
+    expect(await h.post('/v1/tasks/t1/start', { message: 'go' }, 'op-again')).toEqual(first)
+    expect([h.calls.length, h.sends]).toEqual([1, []])
+  })
+
+  it('the words of a call\'s start go into the session under the call\'s own message id', async () => {
+    const ids: unknown[] = []
+    const h = harness({ port: { send: async (_w: unknown, _sid: string, _text: string, messageId?: string) => { ids.push(messageId); return { answered: false, status: 202, body: {} } } } as never })
+    await h.post('/v1/tasks/t3/start', { message: 'more' }, writeOpId('oc-gardenbed0001', 'POST', '/v1/tasks/t3/start', 0))
+    await h.post('/v1/tasks/t3/start', { message: 'more' }, 'op-minted')
+    expect(ids).toEqual(['qm-host-gardenbed0001', undefined])
   })
 
   it('a daemon that cannot start a task here, and an older Mac\'s refusal from the daemon, need the Mac', async () => {

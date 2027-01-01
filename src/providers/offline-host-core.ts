@@ -49,6 +49,7 @@ import { createTriggerWatches, type TriggerWatches } from '../core/routines/trig
 import { pickHostTriggerTarget, type HostTriggerSession, type HostTriggerTarget } from '../core/routines/host-trigger-target.js'
 // Which calls close which task, read as the op executor reads them: one rule with the companion and the Mac.
 import { requestIdOfMessage } from '../lib/op-call-id.js'
+import type { LeaderHadBook } from './leader-had-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { CLOSE_OPS, bulkWithout, closesOfCall, readAsExecutor, type CloseRow } from '../ops/close-call.js'
@@ -537,6 +538,10 @@ export interface OfflineHostDeps {
    * from it. Absent: not known, as before.
    */
   reached?: (sid: string, messageId: string) => Promise<boolean>
+  /** The calls this host relayed to the leader that make something (leader-had-core.ts). Absent: none known. */
+  leaderHad?: Pick<LeaderHadBook, 'message' | 'write' | 'sameCall'>
+  /** The sessions the leader started here for a task of `home` and when, by the spawn journal (daemon-spawn-journal.ts), the newest last. Absent: not known. */
+  startedForTask?: (home: string, taskId: string) => Array<{ sid: string; at: number }>
   /** How many live sessions this host's memory allows (lib/memory-live-limit.ts), for a message that would start one more. Absent: no limit. */
   liveLimit?: () => number
   /**
@@ -1572,6 +1577,37 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       return fail('needs_leader', 'your Mac runs an older Walnut that cannot take a session started here later; it needs your Mac', { detail: { why: 'mac_too_old' } })
     }
     return checkSession(home, sid, by, person, ahead)
+  }
+
+  /** How long before its last copy was made the leader may have started a session that copy does not name yet; two clocks apart too. */
+  const STARTED_BEFORE_COPY_MS = 60_000
+  /**
+   * A start of task `taskId` (the write `opId`) where the leader started a session for it here just before
+   * it went away, and no list names it yet: this Walnut's from now on. The very create that made the task,
+   * asked again: that session is its start (`ok`). Any other start may be the one that made it, or bring
+   * words of its own: nobody here can tell, so it is told the session (`detail.sessionId`), which takes its
+   * words as the task's own from then on. One the leader had and no session shows is told that too; only
+   * that very call waits for the leader. Null: nothing of it ran, so it starts here.
+   *
+   * A session from before the leader's last copy, which names it for no task, is none of this task's now.
+   */
+  function taskStarted(home: string, taskId: string, opId: unknown, title?: string): GatewayResult | null {
+    const copy = slices.get(home)
+    const last = (deps.startedForTask?.(home, taskId) ?? [])
+      .filter((s) => s.at >= (copy?.asOf ?? 0) - STARTED_BEFORE_COPY_MS || copy?.sessions.some((x) => x.sid === s.sid && x.taskId === taskId)).slice(-1)[0]?.sid
+    const made = last ? recordsOf(home).find((r) => r.kind === 'task-create' && (r as { taskId?: unknown }).taskId === taskId) as { opId?: unknown } | undefined : undefined
+    if (last) noteStarted(home, { sid: last, taskId, ...(title ? { title } : {}) })
+    if (last && made && deps.leaderHad?.sameCall(made.opId, opId)) {
+      deps.log('info', 'offline host: the leader started this task here before it went away; no second session', { home, taskId, sid: last })
+      return ok({ sid: last, taskId })
+    }
+    if (!last && !deps.leaderHad?.write(opId)) return null
+    deps.log('info', 'offline host: a start the leader may have made is not made again', { home, taskId, sid: last })
+    return last
+      ? fail('start_unconfirmed', `Your Mac started task ${taskId} here before it went away, and this may be that start: session ${last}. Nothing was started now. `
+        + 'Read it with task_history. If it does not have your words, send them to the task with task_send, or start the task again as a new call with a message: it goes on in that session.', { detail: { sessionId: last, taskId } })
+      : fail('start_unconfirmed', `Your Mac had this start of task ${taskId} before it went away, and no session of it shows here: it may still start it. Nothing was started now. `
+        + 'Once your Mac answers, send the very same call again (it runs at most once). If that cannot wait, start the task as a new call; your Mac may then start a second session of it.')
   }
 
   /** The sessions of a task on this host: the copy's, and the ones started here that it does not list yet. */
@@ -3088,6 +3124,40 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     return r
   }
 
+  /**
+   * Message `mid` for session `sid`, asked of this host after the leader had its call (the answer lost, the
+   * leader gone): `there`, its line is in the session, by the session's own write records; `unknown`, the
+   * leader may have it still (queued there, or on its way), so it is not written here; null: it never had it.
+   */
+  async function leaderWrote(sid: string, mid: string, handedOver = false): Promise<'there' | 'unknown' | null> {
+    if (!deps.leaderHad?.message(mid) && !handedOver) return null
+    return deps.reached && await deps.reached(sid, mid).catch(() => false) ? 'there' : 'unknown'
+  }
+
+  /**
+   * The answer to such a message of session `from`, or null: this host sends it. Asked before anything of the
+   * target's start is decided, for it waits. `to`: its session, or its task's, running or stopped here.
+   */
+  async function leaderSent(home: string, from: string, to: { sid?: string; taskId?: string } | undefined, mid: string, handedOver = false): Promise<GatewayResult | null> {
+    if (!handedOver && !deps.leaderHad?.message(mid)) return null
+    const pick = to ? stoppedTarget(home, to) : undefined
+    const sid = to?.sid || (to?.taskId ? liveOfTask(home, to.taskId) : '') || (pick && 'sid' in pick ? pick.sid : '')
+    if (!sid) return null
+    const toTaskId = to?.taskId ?? sessionOf(home, sid)?.taskId
+    const wrote = await leaderWrote(sid, mid, handedOver)
+    if (wrote) deps.log('info', 'offline host: a message the leader had is not written again', { home, from, to: sid, messageId: mid, wrote })
+    if (wrote === 'unknown') return leaderMayHaveSent()
+    if (!wrote) return null
+    return ok({
+      delivery: 'queued', offline: true, delivered: true, duplicate: true, targetSessionId: sid, targetTitle: sessionOf(home, sid)?.title ?? null,
+      ...(toTaskId ? { targetTaskId: toTaskId } : {}), messageId: mid,
+      outcome: 'This message was delivered already, before your Mac went away; it was not sent again. Do NOT resend.',
+      next: 'If you asked for a reply, it arrives in your session on its own; do not poll.',
+    })
+  }
+  const leaderMayHaveSent = (): GatewayResult => fail('hub_timeout', 'Your Mac had this message before it went away, and its session does not show it yet: it may still be delivered once your Mac is back. '
+    + 'It was not written again here. Do NOT send it as a new message; read the target with task_history, or send the very same call again once your Mac answers.')
+
   /** What the caller hears of a message whose write into its session (started for it, or running) broke off: it may be there. */
   function startMayHaveRunWords(what: 'message' | 'answer'): string {
     return `The write of this ${what} into the target session on this host broke off: it may have been delivered. `
@@ -3375,6 +3445,9 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     const early = admitRetiredLead(home, callerSid, named, args, text)
     if ('error' in early) return early.error
     let target = resolveSendTarget(home, args.to)
+    const mid = messageId(args.messageId)
+    const before = await leaderSent(home, callerSid, target.sid ? { sid: target.sid } : target.stopped, mid)
+    if (before) return before
     // Nothing of it runs here, but a session of it is stopped here: it is started with the message
     // (startForMessage), or, being started for another one right now, gets it once that start ended.
     // A quiet note starts nothing, and goes on as before.
@@ -3392,7 +3465,6 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if ('error' in admitted) return admitted.error
     const slice = slices.get(home)!
     const me = callerIdentity(home, callerSid)
-    const mid = messageId(args.messageId)
     const sendTo = async (to: { sid: string; title?: string }, start: boolean): Promise<GatewayResult> => {
       // The server's rule: a session asking another session wants the answer, except a note up to its
       // own leader (a report) and a note that asks nothing (wake false: delivered now, it cannot wait here).
@@ -3819,6 +3891,10 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     if (!sessionOf(home, from)) return fail('bad_request', 'the sender is not a session of that Walnut on this host')
     // An answer whose asker runs on another host (follower-peer-relay-v1): through the companion that leads.
     if (req.kind === 'reply' && req.relay === true && !online && !liveHere(home, to)) return followerRelayReply(home, req, opId, { from, to, text, mid })
+    if (!online && req.kind === 'send') {
+      const before = await leaderSent(home, from, { ...(to ? { sid: to } : {}), ...(str(req.toTaskId) ? { taskId: str(req.toTaskId) } : {}) }, mid, onlineClaims.get(`${walnutOf(home)}\n${mid}`)?.state === 'relayed')
+      if (before) return before
+    }
     // The target stopped here, as the follower saw it: started with the message (startForMessage), or,
     // running by now (another message started it), written into as any live one below.
     let start: { taskId?: string; sid?: string } | null = null
@@ -4249,6 +4325,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
           if (again) return again
           return ok({ queued: true, offline: true, kind: first.kind, seq: first.seq, opId: String(first.opId), rev: first.rev ?? 1, duplicate: true, ...(typeof firstTask === 'string' ? { taskId: firstTask } : {}), ...noteBits })
         }
+      }
+      // The leader had this very create before it went away. One under a key makes the leader's own task here
+      // (one id for both); with none, this host would make a second task, and cannot tell.
+      if (name === 'task_create' && req.check !== true && args.create_key === undefined && deps.leaderHad?.write(req.opId)) {
+        deps.log('info', 'offline host: a create the leader had is not made again', { home, opId: req.opId })
+        return fail('hub_timeout', 'Your Mac had this create before it went away and may have made the task: nothing was made here. Do not create it as a new call. '
+          + 'Once your Mac answers, send the very same call again (it runs at most once), or look for the task with task_list.')
       }
       const opId = typeof req.opId === 'string' ? req.opId : `op-${Math.floor(deps.now()).toString(16).padStart(12, '0')}${deps.randomHex(8)}`
       // WP11: a note save (cap note-journal-v1); its own checks and lock.
@@ -5958,6 +6041,18 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         return ok({ delivered: true, targetSessionId: sid, messageId: mid, duplicate: true })
       }
       const run = (async (): Promise<GatewayResult> => {
+        // The leader had the call before it went away: what it wrote is its own to record.
+        const wrote = key ? await leaderWrote(sid, mid) : null
+        if (wrote) deps.log('info', 'offline host: a message the leader had is not written again', { home, to: sid, messageId: mid, wrote })
+        if (wrote === 'there') return ok({ delivered: true, targetSessionId: sid, messageId: mid, duplicate: true })
+        if (wrote === 'unknown') return leaderMayHaveSent()
+        // In its session with no record of it here (a daemon killed between the two): recorded, not written again.
+        if (key && deps.reached && await deps.reached(sid, mid).catch(() => false)) {
+          deps.log('info', 'offline host: a message already in its session is not written again', { home, to: sid, messageId: mid })
+          append(home, { kind: 'delivery', fromSessionId: '', toSessionId: sid, messageId: mid, ...heard, ...(handOff ? { handOff } : {}) }, false, under)
+          if (keep) keptWordsBound(home)
+          return ok({ delivered: true, targetSessionId: sid, messageId: mid, duplicate: true })
+        }
         // Being started for another message right now (startForMessage, a fire): his waits for that one
         // start, no longer, and goes into the session that came up. It failed: started again below, by
         // the usual limits.
@@ -6375,7 +6470,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** noteRoutineTask, waiting out another process's journal lock: a routine run's task (clock-host-start-v1). */
     noteRoutineTaskWaiting: (home: string, rec: Parameters<typeof noteRoutineTask>[1], opId: string, jobId: string) => whenUnlocked(home, 'task-create', () => noteRoutineTask(home, rec, opId, jobId)),
     noteRoutineTask, checkRoutineRun, knowsSession,
-    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, heldSends, heldSendWent, heldSendOffered, targetOfCall, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, runsForLeader, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
+    pendingFor, journalStats, onResult, sweep, deliverTrigger, deliverTriggerTo, liveSessionsOf, heldSends, heldSendWent, heldSendOffered, targetOfCall, deliverFromLeader, deliverHuman, callerOf, threadWritesFor, heldFieldRefusal, withHeldHere, queuesTaskWrite, statusWhileLed, taskWritesForOwnServer, ownServerTook, noteTakenByOwnServer, answersRead, testRunWrite, sessionsOf, sliceRowsOf, noteSession, checkSession, checkTaskStart, engineOf, noteEngineStarted, taskStarted, sessionsOfTask, startedRuns, onCompanionMachine, triggerHolds, triggerHoldsByHome, applyTriggerHolds, homes: () => [...slices.keys()], freshHomes, journal, QUEUEABLE, RETIRED_TASK_INPUTS, CLOSE_NEEDS_SERVER, whileTakenOver, pendingStopOf, runsForLeader, /** The follower's read of this Walnut's triggers here (follower.triggers, follower-triggers-v1). */
     followerTriggers,
     /** The follower's trigger_test (follower.trigger.test): the check run once here, as this host's own trigger_test runs it. */
     followerTriggerTest: (home: string, req: { actor?: unknown; args?: unknown }): Promise<GatewayResult> => {

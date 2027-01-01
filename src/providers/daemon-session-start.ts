@@ -90,7 +90,9 @@ export interface DaemonSessionStartDeps<W extends object> extends DaemonReplies<
   persistRegistryDurable: () => Promise<void>
   logStateTransition: (sid: string, from: string, to: string, reason: string, source: string, extra?: Record<string, unknown>) => void
   spawnInfoFor: (args: string[], cwd: string, resume: boolean, origin: unknown) => SpawnInfo
-  appendSpawnJournal: (sid: unknown, rec: Record<string, unknown>) => void
+  appendSpawnJournal: (sid: unknown, rec: Record<string, unknown>, start?: boolean) => void
+  /** Says in the spawn journal that the start of that session failed (daemon-spawn-journal.ts). */
+  noteFailedStart: (sid: unknown) => void
   namedSessionId: (args: string[]) => string | undefined
   emptyTaskState: () => TaskState
   statSizeOrZero: (p: string) => number
@@ -145,7 +147,7 @@ export function landStartTime<W extends object>(
 }
 
 export function createDaemonSessionStart<W extends object>(deps: DaemonSessionStartDeps<W>) {
-  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, holdPlace, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, leftoverGroup, leaderGoneWithGroup, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, SERVICE_MODE, STREAMS_DIR, TASK_DIR_ROOT, GATEWAY_SOCK_PATH, SECRETS_ROOT, SESSION_RUNTIME_DIR, CLAUDE_PROJECTS_DIRS, sessions, core, spawn, execFile, childUse, spawnPool, runtimeTimers, clearInterval, sessionStopVersions, sessionStartGate, holdPlace, cronRuntime, daemonBootId, demoQuiesce, cliArgvFiles, cliOwner, hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid, readStartTimeAsync, leftoverGroup, leaderGoneWithGroup, killProcessGroup, reapSession, broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, noteFailedStart, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata, cronMetadataConfig, cronProcess, hostCallTokens, secretsSessionEnv, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf, buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf, turnSnapshots, ensureWatcher, addSubscriber, stopSessionWatcher, logMsg, sendOk, sendError } = deps
 
   async function cmdStart(ws: W, id: number, cmd: Record<string, unknown>) {
     const sid = cmd.sid as string
@@ -368,6 +370,8 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     const replacedPid = existing && existing.state === 'running' && existing.pid ? existing.pid : undefined
     const ownerClaim = ownedSid ? await cliOwner.claim(ownedSid, { exceptPid: replacedPid, home: ownerHome, ownGroup }) : null
     let ownerCommitted = false
+    /** The fresh session this start put in the spawn journal. */
+    let journaled: string | undefined
     try {
 
     if (existing) {
@@ -417,7 +421,8 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
     // Journal the id now when the args name it (a fork's own --session-id too); a new
     // or forked session the args do not name is journaled from its init line (the tailer below).
     const spawnInfo = spawnInfoFor(args, cwd, !!resume, (cmd as Record<string, unknown>).origin)
-    appendSpawnJournal(namedSessionId(args), spawnInfo)
+    appendSpawnJournal(namedSessionId(args), spawnInfo, true)
+    if (spawnInfo.kind === 'new') journaled = namedSessionId(args)
     // The task's durable working directory: made here, on the host the session
     // runs on, and handed to the CLI as WALNUT_TASK_DIR. A supervision respawn
     // carries no origin, so the task comes from the resume record.
@@ -733,6 +738,10 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       // A process a signal ended reads as 128 + n, never as the CLI's own failure (daemon-core.ts cliExitCode).
       if (sessionData.state === 'running') sessionData.exitWatchedAt = Date.now()
       reapSession(sid, cliExitCode(code, signal, os.constants.signals), 'proc-exit')
+      // Gone before its first line: no turn ran, so there is no conversation to go on in.
+      if (journaled && !sessionData.sawInit) {
+        void wroteNoInit(jsonlPath, sessionData.outputStartOffset ?? 0).then((none) => { if (none && sessions.get(sid) === sessionData) noteFailedStart(journaled) })
+      }
     }))
 
     // What this process writes starts here (reapSession reads only that).
@@ -783,9 +792,23 @@ export function createDaemonSessionStart<W extends object>(deps: DaemonSessionSt
       throw error
     }
     } catch (error) {
+      // The journal line was there before the process: with none running, the task has no session from it.
+      if (journaled && sessions.get(sid)?.state !== 'running') noteFailedStart(journaled)
       if (!ownerCommitted) await ownerClaim?.release()
       throw error
     }
+  }
+
+  /** Whether a process that ended wrote no init line after `from`. Its output is read up to a cap: past it, not known, so no. */
+  async function wroteNoInit(file: string, from: number): Promise<boolean> {
+    const max = 64 * 1024
+    try {
+      const f = await fs.promises.open(file, 'r')
+      try {
+        const { buffer, bytesRead } = await f.read(Buffer.alloc(max), 0, max, from)
+        return bytesRead < max && !/"subtype":\s*"init"/.test(buffer.toString('utf8', 0, bytesRead))
+      } finally { await f.close() }
+    } catch { return false }
   }
 
   /** leader-switch-home-stop-v1: a working folder in a marked data home refuses the start (lib/leader-home-gate.ts). */

@@ -87,6 +87,7 @@ import { createStartPlaces } from './start-places.js'
 import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, PASSING_REFUSAL_AGAIN_MS, refusalPasses, takenNotOf, tookNothing, type FollowerGatewayResponse, type GatewayCaller } from './follower-gateway-core.js'
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
+import { createLeaderHad } from './leader-had-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
@@ -606,7 +607,7 @@ const walnutScope = createWalnutScope({
 // ── Spawn journal (daemon-spawn-journal.ts): the CLI sessions this host started, and the Walnut a home names ──
 const spawnJournal = createDaemonSpawnJournal({ daemonEnv, HOME_DIR, STREAMS_DIR, ISOLATED_FOR: () => ISOLATED_FOR, walnutScope, hostServers: { walnutOf: (home) => hostServers.walnutOf(home), dataDirs: () => hostServers.dataDirs() } })
 const { SPAWN_JOURNAL, journaledHomes, journaledWalnuts, isJournalSid, journaledIds, forgetJournaledSids, journaledHome, servedWalnutOf, serverDataHomes,
-  walnutOfHome, livedHere, appendSpawnJournal, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime } = spawnJournal
+  walnutOfHome, livedHere, appendSpawnJournal, noteFailedStart, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime } = spawnJournal
 // The walnut file's runtime place a session keeps: a set's own (service-set.ts), never a deploy stage's.
 const SESSION_RUNTIME_DIR = setRuntimeTreesDirOf(daemonEnv, fs.realpathSync)
 
@@ -3075,6 +3076,8 @@ function deliverFromOfflineHost(sid: string, text: string, messageId: string, o:
  * --stop). Only its migrate(), after daemon.pid names this process, copies slices and
  * leader records, imports v1 journals or sweeps.
  */
+/** The calls that make something this host relayed to its leader, for a retry it answers once that is gone. */
+const leaderHad = createLeaderHad()
 /** The notice text a host writes itself while the server is away. */
 const noticeKit = createEnvelopeKit()
 const hostJournal = createHostJournal({
@@ -3113,6 +3116,8 @@ const hostJournal = createHostJournal({
     testRunLabel: parseTestRunLabel,
     requestIdOf: requestIdOfMessage,
     openedRequests: createOpenedRequests,
+    leaderHad,
+    startedForTask: (home, taskId) => spawnJournal.startedForTask(home, taskId, (sid) => sessions.has(sid)),
     openItems: createOpenItemsText(),
     // A snippet never shows a code or a password (core/credential-text.ts).
     search: createOfflineSearch({ clean: withoutCredentials }),
@@ -4902,7 +4907,7 @@ const DIE_AFTER_ROUTINE_SPAWN = !KEEPS_SESSIONS && daemonEnv.WALNUT_TEST_DIE_AFT
 /** How a start made on this host (a follower's ask, a routine run) runs its CLI: one set for both cores. */
 const hostStartSessions = {
   ran: (sid: string) => sessions.has(sid) || livedHere(sid),
-  spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, () => startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId } })),
+  spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, () => startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId, own: true } })),
   stop: (sid: string) => { const s = sessions.get(sid); if (s?.pid) void killProcessGroup(s.pid, 'SIGTERM') },
 }
 
@@ -6019,6 +6024,7 @@ function sendRelayAttempt(relayId: number, target: ServerWebSocket<WsData>): voi
   call.wentOn = target
   call.sentAt = Date.now()
   call.attempts += 1
+  leaderHad.sent(relayId, call.capability, call.payload)
   // Once a server named the op read-only it stays a read: a resend to a server that names no read
   // ops (an older one) does not turn it into a write the stop answers "it may have run".
   call.readOnly = call.readOnly === true || serverReadsOp(target, call)
@@ -6228,6 +6234,8 @@ function cmdGatewayResult(ws: ServerWebSocket<WsData>, id: number, cmd: Record<s
     logMsg('warn', 'gateway: result from another Walnut\'s server refused', { relayId, walnut: walnutScope.label(pending.call.home) })
     return sendError(ws, id, 'gateway-result: not this Walnut\'s relay', { errorKind: 'not_owner' })
   }
+  // A late answer counts too: the caller heard "timed out", and may ask again once the leader is gone.
+  if (typeof relayId === 'number' && ws.data?.origin !== 'bridge') leaderHad.settled(relayId, { error, errorCode, apiStatus: api?.status, detail })
   if (!pending) {
     // Its server did not run it (the relay reached it after this host's caller was told "timed out").
     if (isLateRelayRefusal(detail)) logMsg('info', 'gateway: the server did not run a relay that reached it after its caller stopped waiting', { relayId })
@@ -7480,7 +7488,7 @@ const sessionStart = createDaemonSessionStart({ daemonEnv, SERVICE_MODE, STREAMS
   clearInterval, sessionStopVersions, sessionStartGate, holdPlace: startPlaces.hold, cronRuntime: () => cronRuntime, daemonBootId: () => daemonBootId, demoQuiesce, cliArgvFiles, cliOwner,
   hostResume, strictStartRefusal, waitForStoppedProcess, requireBudgetAllowance, budgetRefusal, cancelledStartPath, isJournalSid,
   readStartTimeAsync, leftoverGroup, leaderGoneWithGroup: (pid) => sessionStop.leaderGoneWithGroup(pid), killProcessGroup, reapSession,
-  broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
+  broadcastSessionState, persistRegistryDurable, logStateTransition, spawnInfoFor, appendSpawnJournal, noteFailedStart, namedSessionId, emptyTaskState, statSizeOrZero, streamFold, streamWriterGone, streamCompact, foldCheckpoint, cronMetadata,
   cronMetadataConfig: () => cronMetadataConfig, cronProcess, hostCallTokens, sessionWalnutApiUrl, walnutThroughGateway, settingsEnvOf,
   buildSpawnPreamble, sessionPathDirs, sessionShell, passwdReady, shellSetupOfStart, gateClaudeLaunch, pwSilenceFile, pwSilenceOptions, killGuardOf,
   turnSnapshots: { onTurnStart: (sid, cwd) => turnSnapshots.onTurnStart(sid, cwd) },

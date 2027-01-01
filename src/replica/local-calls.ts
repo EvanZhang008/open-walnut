@@ -56,8 +56,8 @@ import { leaderWords } from '../core/replication/needs-leader.js'
 import { ledAsksSwitchOn } from '../core/approvals/led-asks.js'
 import { HOST_ACTS_WHY, hostActsOf, hostActsWords } from '../providers/away-host-answers-core.js'
 
-/** The route refusals that go back with their own code: the daemon's away answer, and the two a caller retries. */
-const LIFTED = ['needs_leader', 'queue_full', 'throttled'] as const
+/** The route refusals that go back with their own code: the daemon's away answer, the two a caller retries, and "it may have run". */
+const LIFTED = ['needs_leader', 'queue_full', 'throttled', 'hub_timeout'] as const
 
 /** Answered this much before the daemon's own timer ends the relay. */
 const ANSWER_MARGIN_MS = 500

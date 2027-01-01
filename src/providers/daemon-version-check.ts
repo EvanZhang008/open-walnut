@@ -588,6 +588,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/host-slice-delta-core.ts',
   // The requests this host's sessions opened at a leader, known from the relayed answer (opened-requests-core.ts).
   'src/providers/opened-requests-core.ts',
+  // The calls that make something this host relayed to its leader (leader-had-core.ts).
+  'src/providers/leader-had-core.ts',
   // Which calls close which task, read as the op executor reads them (offline-host-core.ts holdOwnClose).
   'src/ops/close-call.ts',
   'src/ops/arg-hints.ts',

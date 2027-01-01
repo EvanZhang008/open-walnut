@@ -137,8 +137,8 @@ describe('local calls', () => {
     expect((s.sent[0]!.detail as { final?: unknown }).final).toBeUndefined()
   })
 
-  it('a full journal and the live session brake go back as their own codes, with the route\'s wait', async () => {
-    for (const [code, status] of [['queue_full', 503], ['throttled', 429]] as const) {
+  it('a full journal, the live session brake and "it may have run" go back as their own codes, with the route\'s wait', async () => {
+    for (const [code, status] of [['queue_full', 503], ['throttled', 429], ['hub_timeout', 504]] as const) {
       resetRelayedCallsForTest()
       router.outcome = { ok: false, error: { code: 'internal', message: `Walnut API error (${code}): this host already holds 5000 records`, api: { status, code }, retryAfterMs: 60_000 }, opStatus: status }
       const s = setup()

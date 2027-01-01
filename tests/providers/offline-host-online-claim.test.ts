@@ -191,7 +191,8 @@ describe('an online hand-off is written once: by this host or by the leader, nev
     await c.settle()
     expect(c.relayed).toHaveLength(1)
     const away = await c.host.handleFollowerPeer(JHOME, { ...PEER, online: false, opId: 'op-away-2' })
-    expect(away).toMatchObject({ ok: false, error: { code: 'needs_leader', detail: { why: 'server_delivers' } } })
+    // The leader may have delivered it or not: said so, never that it will (leader-had-calls.test.ts).
+    expect(away).toMatchObject({ ok: false, error: { code: 'hub_timeout' } })
     expect(c.delivered).toEqual([])
     expect(c.journal.records(JHOME)).toEqual([])
   })

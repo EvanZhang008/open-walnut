@@ -14,7 +14,7 @@ import type { CronMetadataCursor } from './daemon-cron-replay.js'
 import type { createDaemonCronRuntime } from './daemon-cron-runtime.js'
 
 /** What the spawn journal records for a session once init names its id (a type, so it is a journal record as it is). */
-export type SpawnInfo = { kind: 'new' | 'fork' | 'resume'; parent?: string; cwd?: string; home?: string; task?: string; walnut?: string }
+export type SpawnInfo = { kind: 'new' | 'fork' | 'resume'; parent?: string; cwd?: string; home?: string; task?: string; walnut?: string; own?: true }
 
 /**
  * The runtime's per-session gate (DaemonSessionGate, daemon-cron-controller.ts): one start, send or

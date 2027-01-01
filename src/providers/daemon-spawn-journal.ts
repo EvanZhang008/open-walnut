@@ -69,6 +69,18 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
   // line: host-server-core.ts walnutOf at the spawn), so it stays that Walnut's after the server's
   // spec is gone. An older daemon reads the line without it, as before.
   const journaledWalnuts = new Map<string, string>()
+  // task -> the sessions whose first line names it (a start's origin.task) and when each started, in that
+  // order: the starts a leader asked for alone, never this host's own (`own`, kept by their session record).
+  const journaledTasks = new Map<string, Map<string, number>>()
+  function noteTaskOf(sid: string, rec: { task?: unknown; kind?: unknown; own?: unknown; at?: unknown }): void {
+    if (typeof rec.task !== 'string' || !rec.task || rec.kind !== 'new' || rec.own === true) return
+    const sids = journaledTasks.get(rec.task) ?? new Map<string, number>()
+    sids.set(sid, Date.parse(String(rec.at)) || 0)
+    journaledTasks.set(rec.task, sids)
+  }
+  // The starts whose process never came up, or ended before it took its message: a later line of the session
+  // (`kind: 'failed'`), until a start of it comes up. Every other reader goes by a session's first line.
+  const failedStarts = new Set<string>()
   // A crashed writer can leave a torn last line with no newline; the first append
   // then starts a fresh line instead of gluing its record onto the torn one.
   let journalTornTail = false
@@ -87,10 +99,15 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
       if (!line) continue
       try {
         const rec = JSON.parse(line)
+        if (isJournalSid(rec?.sid)) {
+          if (rec.kind === 'failed') failedStarts.add(rec.sid)
+          else failedStarts.delete(rec.sid)
+        }
         if (isJournalSid(rec?.sid) && !ids.has(rec.sid)) {
           ids.add(rec.sid)
           if (typeof rec.home === 'string' && rec.home) journaledHomes.set(rec.sid, rec.home)
           if (typeof rec.walnut === 'string' && path.isAbsolute(rec.walnut) && rec.walnut.length <= 1024) journaledWalnuts.set(rec.sid, rec.walnut)
+          noteTaskOf(rec.sid, rec)
         }
       } catch { /* torn tail from a crashed writer */ }
     }
@@ -114,6 +131,25 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     if (walnut) return walnutScope.canonical(walnut)
     const home = journaledHomes.get(sid)
     return home ? walnutOfHome(home) : home
+  }
+
+  /**
+   * The sessions the leader of the Walnut of `home` started here for task `taskId`, the newest last, but the starts
+   * that never came up: known to have failed, or neither `held` here nor ever heard to write (this process ended
+   * between the line and the CLI, or an older one that marks no failed start). Those stand in nobody's way.
+   */
+  function startedForTask(home: string, taskId: string, held: (sid: string) => boolean): Array<{ sid: string; at: number }> {
+    journaledIds()
+    const wrote = (sid: string): boolean => (fs.statSync(path.join(STREAMS_DIR, sid + '.jsonl'), { throwIfNoEntry: false })?.size ?? 0) > 0
+    return [...(journaledTasks.get(taskId) ?? [])]
+      .filter(([sid]) => !failedStarts.has(sid) && journaledHome(sid) === walnutOfHome(home) && (held(sid) || wrote(sid))).map(([sid, at]) => ({ sid, at }))
+  }
+
+  /** The start of `sid` failed: no process of it runs. */
+  function noteFailedStart(sid: unknown): void {
+    if (!isJournalSid(sid) || failedStarts.has(sid) || !journaledIds().has(sid)) return
+    failedStarts.add(sid)
+    appendLine(JSON.stringify({ v: 1, sid, at: new Date().toISOString(), kind: 'failed' }) + '\n')
   }
 
   /** The Walnut whose server here runs on data dir `home` (host-server-core.ts walnutOf), or undefined. */
@@ -159,23 +195,35 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     return journaledIds().has(sid)
   }
 
-  function appendSpawnJournal(sid: unknown, rec: Record<string, unknown>): void {
+  /** `start`: a process of it is about to come up; else only what is known of it (its init line, a backfill). */
+  function appendSpawnJournal(sid: unknown, rec: Record<string, unknown>, start = false): void {
     if (!isJournalSid(sid)) return
     const ids = journaledIds()
-    if (ids.has(sid)) return
+    // One line per session; one more when a start of it follows a failed one.
+    const again = ids.has(sid)
+    if (again && !(start && failedStarts.has(sid))) return
     const at = new Date().toISOString()
     let line = JSON.stringify({ v: 1, sid, at, ...rec }) + '\n'
     let full = true
     if (Buffer.byteLength(line) > SPAWN_JOURNAL_LINE_MAX) { line = JSON.stringify({ v: 1, sid, at, kind: rec.kind }) + '\n'; full = false }
+    if (!appendLine(line)) return
+    failedStarts.delete(sid)
+    ids.add(sid)
+    // Remember only what the line on disk says, so a restart reads the same: the first line of a session decides.
+    if (again || !full) return
+    if (typeof rec.home === 'string' && rec.home) journaledHomes.set(sid, rec.home)
+    if (typeof rec.walnut === 'string' && rec.walnut) journaledWalnuts.set(sid, rec.walnut)
+    noteTaskOf(sid, { ...rec, at })
+  }
+
+  /** One O_APPEND write; false: not kept (best effort: the scan also consults the streams dir). */
+  function appendLine(line: string): boolean {
     try {
       fs.mkdirSync(path.dirname(SPAWN_JOURNAL), { recursive: true })
       fs.appendFileSync(SPAWN_JOURNAL, (journalTornTail ? '\n' : '') + line, { mode: 0o600 })
       journalTornTail = false
-      ids.add(sid)
-      // Remember only what the line on disk says, so a restart reads the same.
-      if (full && typeof rec.home === 'string' && rec.home) journaledHomes.set(sid, rec.home)
-      if (full && typeof rec.walnut === 'string' && rec.walnut) journaledWalnuts.set(sid, rec.walnut)
-    } catch { /* best effort: the scan also consults the streams dir */ }
+      return true
+    } catch { return false }
   }
 
   // An ACP worker (Codex and the rest, acp-daemon.ts) is no CLI session: it never goes into the
@@ -266,6 +314,8 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
       cwd,
       home,
       task: text(o.task, 128),
+      // Started by this host itself (a follower's ask, a routine run), not by its leader.
+      own: o.own === true ? true : undefined,
       // A start from a server's own data dir: the Walnut it is for, kept on the journal line.
       walnut: home ? servedWalnutOf(home) : undefined,
     }
@@ -298,5 +348,5 @@ export function createDaemonSpawnJournal(deps: DaemonSpawnJournalDeps) {
     }
   }
 
-  return { SPAWN_JOURNAL, journaledHomes, journaledWalnuts, isJournalSid, journaledIds, forgetJournaledSids, journaledHome, servedWalnutOf, serverDataHomes, walnutOfHome, livedHere, appendSpawnJournal, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime }
+  return { SPAWN_JOURNAL, journaledHomes, journaledWalnuts, isJournalSid, journaledIds, forgetJournaledSids, journaledHome, startedForTask, noteFailedStart, servedWalnutOf, serverDataHomes, walnutOfHome, livedHere, appendSpawnJournal, spawnInfoFor, namedSessionId, backfillSpawnJournal, acpRuntimeOwner, recordAcpRuntime }
 }

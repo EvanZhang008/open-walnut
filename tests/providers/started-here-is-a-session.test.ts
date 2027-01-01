@@ -67,6 +67,7 @@ const COPY_ALONE = [
   'engineOf', // a session of another engine and the worker that runs it: a mark of the copy, and what is started here is none
   'resolveSendTarget', // its look for an ACP session in the task's slot, a mark of the copy
   'localTarget', // a send while the leader answers: one the copy does not name goes to that leader, which knows it
+  'taskStarted', // the spawn journal says what the leader started here; the copy only how far that is known
   'sliceRowsOf', // the copy's rows for this host's own server, which joins the started ones itself (follower.sessions)
 ]
 

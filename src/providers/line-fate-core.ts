@@ -535,8 +535,9 @@ export function lineReachedSession(scan: LineFateScan | null, writesText: string
     let rec: { pid?: number; uuid?: string; ids?: unknown; at?: unknown } | null = null
     try { rec = JSON.parse(records[i]) } catch { rec = null }
     if (!rec || typeof rec.pid !== 'number' || !Array.isArray(rec.ids)) continue
-    if (q.uuid && rec.uuid && rec.uuid !== q.uuid) continue
     const got = rec.ids as unknown[]
+    // A line of several messages (a leader's drained batch) goes under a uuid of its own (batch-uuid.ts lineUuidFor).
+    if (q.uuid && rec.uuid && rec.uuid !== q.uuid && got.length <= ids.length) continue
     if (!ids.every((id) => got.indexOf(id) !== -1)) continue
     const reached: LineReached = { by: 'record', pid: rec.pid }
     if (typeof rec.at === 'number' && Number.isFinite(rec.at)) reached.at = rec.at

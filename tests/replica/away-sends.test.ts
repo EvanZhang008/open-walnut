@@ -8,7 +8,9 @@
  */
 import { describe, expect, it, vi } from 'vitest'
 import type { Request, Response } from 'express'
-import { awaySends, callIdOfOpId, sendMessageIdOf, type AwaySendsDeps } from '../../src/replica/away-sends.js'
+import { awaySends, type AwaySendsDeps } from '../../src/replica/away-sends.js'
+import { sendMessageId } from '../../src/replica/write-port.js'
+import { callIdOfOpId } from '../../src/lib/op-call-id.js'
 import { PEER_RESUME_CAP } from '../../src/replica/away-resume.js'
 import { PEER_RELAY_CAP } from '../../src/replica/away-replies.js'
 import type { ReplicaWrite, ReplicaWriteResult } from '../../src/replica/dispatch.js'
@@ -82,9 +84,9 @@ describe('a message from this host, the follower\'s own rules', () => {
   it('the message id is the call\'s, as the daemon and the Mac pick it; the caller\'s own wins', () => {
     expect(callIdOfOpId(OP)).toBe('oc-feedfacefeedface')
     expect(callIdOfOpId('oc-feedfacefeedface-0a1b2c3d-0')).toBeNull()
-    expect(sendMessageIdOf(undefined, OP)).toBe('qm-host-feedfacefeedface')
-    expect(sendMessageIdOf('qm-mine-1', OP)).toBe('qm-mine-1')
-    expect(sendMessageIdOf(undefined, 'op-minted-1')).toBe('qm-op-minted-1')
+    expect(sendMessageId(undefined, OP)).toBe('qm-host-feedfacefeedface')
+    expect(sendMessageId('qm-mine-1', OP)).toBe('qm-mine-1')
+    expect(sendMessageId(undefined, 'op-minted-1')).toBe('qm-op-minted-1')
   })
 
   it('an implicit ask across the team opens a request; a note that asks nothing (wake false) or reports up opens none', async () => {

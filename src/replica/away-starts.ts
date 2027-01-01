@@ -37,6 +37,7 @@ import { memoryLiveLimit } from '../core/sessions/live-sessions.js'
 import { sessionExistsWords } from '../core/sessions/one-session-per-task.js'
 import { awayStartCaller, replicaStartCaller, type StartCallerDeps } from './start-ceiling.js'
 import { callerUnprovenOf } from '../lib/caller-unproven.js'
+import { messageIdOfStart } from '../lib/op-call-id.js'
 import { awayStartCore, type StartCoreDeps, type TaskSession } from './start-core.js'
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 
@@ -62,7 +63,7 @@ export function awayStarts(deps: AwayStartsDeps): RequestHandler {
   const core = awayStartCore<ReplicaWrite>({
     ...deps,
     async send(w, { sid, taskId, text, actor, job, handOff }) {
-      const a = await deps.port.send(w, sid, await deps.frame(text, actor, job), undefined, { framed: true, ...(handOff ? { handOff } : {}) })
+      const a = await deps.port.send(w, sid, await deps.frame(text, actor, job), messageIdOfStart(w.opId) ?? undefined, { framed: true, ...(handOff ? { handOff } : {}) })
       if (a.answered || a.status >= 300) return a
       deps.continued?.(sid)
       deps.log('info', 'replica: a message to a task on this host was delivered while the Mac is away', { taskId, sessionId: sid, opId: w.opId })

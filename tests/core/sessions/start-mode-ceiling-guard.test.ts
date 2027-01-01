@@ -103,7 +103,7 @@ const CAPS_WITHOUT_UNPROVEN: Record<string, { count: number; why: string }> = {}
 
 /** file -> its `follower.start` calls (a start the host's own server makes while the Mac is away), and how each is capped. */
 const FOLLOWER_STARTS: Record<string, { count: number; why: string }> = {
-  'src/replica/start-core.ts': { count: 2, why: 'task_start and task_create\'s start: capAwayStart before anything else, its mode sent; the start check\'s question (noStartHere, `check: true`), which starts nothing' },
+  'src/replica/start-core.ts': { count: 3, why: 'task_start and task_create\'s start: capAwayStart before anything else, its mode sent; two questions that start nothing (`check: true`): the start check\'s (noStartHere), and, past the cap on a full host, whether the Mac started this task here already (`started`)' },
   'src/replica/ask-launch.ts': { count: 2, why: 'a new ask (its check, then its start): capAwayStart, as the Mac\'s quick start caps it' },
 }
 

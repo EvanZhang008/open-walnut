@@ -26,6 +26,8 @@ import { sendV1Error as sendError } from './v1-control-relay.js'
 import { SENDER_LABEL_HEADER, senderLabel } from '../../lib/cli-sender.js'
 import { resendSource, routeSenderLabel } from '../../core/sessions/send-sent-by.js'
 import { callerSidHeader, OUTSIDE_CALLER_SID, wordsCallerSid } from './changed-by.js'
+import { messageIdOfOpId } from '../../lib/op-call-id.js'
+import { OP_ID_HEADER } from '../middleware/op-id.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 
 export const messagesV1Router = Router()
@@ -88,7 +90,9 @@ messagesV1Router.post('/messages', async (req: Request, res: Response, next: Nex
         title: str(b.title),
         force: b.force === true,
         reason: str(b.reason),
-        messageId: str(b.messageId),
+        // A call that named none goes under its call's own id, the one its host asks the session for when the
+        // answer was lost and this server is gone (lib/op-call-id.ts messageIdOfOpId).
+        messageId: str(b.messageId) ?? messageIdOfOpId(header(req, OP_ID_HEADER) ?? '') ?? undefined,
         // wake=false: a note that asks nothing starts no turn at once (sessions/quiet-notes.ts).
         ...(typeof b.wake === 'boolean' ? { wake: b.wake } : {}),
         // A reply's structured fields (core/peers/structured-reply.ts); absent on a plain send.

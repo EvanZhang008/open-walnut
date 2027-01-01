@@ -42,6 +42,7 @@
 
 import type { PeerHandOff } from '../core/sessions/send-rules.js'
 import crypto from 'node:crypto'
+import { messageIdOfOpId } from '../lib/op-call-id.js'
 import { attachJudgeFirst } from '../core/session-channel/host-judged-lines.js'
 import { sentWordsOut } from '../core/sessions/upstream-blocks.js'
 import { boxHopRefusal, boxWire, pressWire, THREAD_BOX_CAP, type BoxRef, type PressRef } from '../core/org/box-ref.js'
@@ -163,7 +164,7 @@ const STATUS_OF: Readonly<Record<string, number>> = {
   needs_leader: 503, queue_full: 503, journal_unwritable: 503, leader_unsure: 503, internal: 503,
   throttled: 429, not_found: 404, no_board: 404, bad_request: 400, bad_id: 400, message_too_long: 400,
   board_too_large: 413, board_version_conflict: 409, status_set_by_user: 409, not_running: 409, edit_not_found: 409,
-  op_id_reused: 409, idempotency_conflict: 409, session_exists: 409, start_unconfirmed: 504, start_not_known: 503,
+  op_id_reused: 409, idempotency_conflict: 409, session_exists: 409, hub_timeout: 504, start_unconfirmed: 504, start_not_known: 503,
 }
 
 /** The built-in Focus tiers; a custom tier is checked by the Focus routes (away-writes.ts), which know the board's. */
@@ -572,12 +573,13 @@ export function createWritePort(deps: WritePortDeps): WritePort {
 
 /**
  * The message id of a send (the daemon takes `qm-...` ids and delivers a repeated one
- * once): the client's own when it is one, else one made from the op id, so a lost
+ * once): the client's own when it is one, else its call's, the id the leader writes it
+ * under too (op-call-id.ts messageIdOfOpId), else one made from the op id, so a lost
  * answer asked again names the same message.
  */
-export function sendMessageId(given: string | undefined, opId: string): string {
-  if (given && /^qm-[A-Za-z0-9-]{1,64}$/.test(given)) return given
-  return `qm-${opId.replace(/[^A-Za-z0-9-]/g, '-')}`.slice(0, 67)
+export function sendMessageId(given: unknown, opId: string): string {
+  if (typeof given === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(given)) return given
+  return messageIdOfOpId(opId) ?? `qm-${opId.replace(/[^A-Za-z0-9-]/g, '-')}`.slice(0, 67)
 }
 
 /**

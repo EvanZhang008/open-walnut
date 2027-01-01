@@ -61,6 +61,15 @@ async function liveHere(deps: Pick<StartCoreDeps<never>, 'request' | 'log'>): Pr
   }
 }
 
+/** One question of the daemon that changes nothing, its refusal read as a write's. */
+async function askDaemon(deps: Pick<StartCoreDeps<never>, 'request'>, cmd: string, params: Record<string, unknown>): Promise<ReplicaWriteResult> {
+  let r: Record<string, unknown>
+  try { r = await deps.request(cmd, params, SESSIONS_TIMEOUT_MS) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
+  return r.ok === false
+    ? { kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'this host refused').replace(/^follower\.\w+: /, ''), detail: r.detail }
+    : { kind: 'applied', reply: r }
+}
+
 /** Starts under way in this process: counted against the limit until the daemon lists them. */
 let starting = 0
 
@@ -79,13 +88,7 @@ export interface NoStartHereDeps extends Pick<StartCoreDeps<never>, 'capabilitie
 export async function noStartHere(deps: NoStartHereDeps, actor: WriteActor): Promise<NoStartHere | null> {
   if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return { reason: NO_START_CAP }
   if (!deps.hostKey) return { reason: 'This host does not know its own name yet, so no start can name it; your Mac tells it on its next connect.' }
-  const ask = async (cmd: string, params: Record<string, unknown>): Promise<ReplicaWriteResult> => {
-    let r: Record<string, unknown>
-    try { r = await deps.request(cmd, params, SESSIONS_TIMEOUT_MS) } catch (err) { r = { ok: false, error: err instanceof Error ? err.message : String(err) } }
-    return r.ok === false
-      ? { kind: 'refused', code: typeof r.errorKind === 'string' ? r.errorKind : 'refused', message: String(r.error ?? 'this host refused').replace(/^follower\.\w+: /, ''), detail: r.detail }
-      : { kind: 'applied', reply: r }
-  }
+  const ask = (cmd: string, params: Record<string, unknown>) => askDaemon(deps, cmd, params)
   const create = await deps.port.createRefusal({ submit: (op, args, _base, by) => ask('follower.op', { op, args, actor: by, check: true }) }, actor)
   // The leader answers since this host last heard, so the next call is its own; or the caller's writes of this minute are spent.
   const back = (code: string) => (code === 'leader_answers' || code === 'throttled' ? { passing: true as const } : {})
@@ -210,6 +213,19 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
   const here = (s: TaskSession) => !!deps.hostKey && str(s.host) === deps.hostKey
   const latest = (list: TaskSession[]) => [...list].sort((a, b) => str(b.startedAt).localeCompare(str(a.startedAt)))[0]
 
+  /** The starts answered "it may have been started", by op id: the same one asked again hears the same, and its words never follow that session's first ones. */
+  const unsure = new Map<string, PortAnswer>()
+  function unsureStart(w: W, r: { code: string; message: string; detail?: unknown }, row: Omit<Parameters<StartCoreDeps<W>['started']>[0], 'sid'>): PortAnswer {
+    const answer = refusalAnswer(r.code, r.message, r.detail)
+    const sid = str((r.detail as { sessionId?: unknown } | null | undefined)?.sessionId)
+    // Its session is the task's here from now on: a message, or another start with words, goes on in it.
+    if (!sid) return answer
+    deps.started({ sid, ...row })
+    unsure.set(w.opId, answer)
+    if (unsure.size > 200) unsure.delete(unsure.keys().next().value as string)
+    return answer
+  }
+
   /** The start of a task under way here, by task: its session id (the Mac's pending starts). */
   const holding = new Map<string, string>()
 
@@ -226,6 +242,8 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
     // Held before anything of the task is read, so a second start under another op id never reads the task
     // as free while this one is under way. The same op asked again goes on: the daemon starts
     // one session per id.
+    const told = unsure.get(w.opId)
+    if (told) return told
     const sid = startSessionId(w.opId, taskId)
     const held = holding.get(taskId)
     if (held !== undefined && held !== sid) {
@@ -325,6 +343,15 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
     if (list.some((x) => x.sid === sid)) return { answered: false, status: 200, body: { taskId, sessionId: sid, started: true, offline: true, duplicate: true } }
     const live = list.length
     if (live + starting >= limit) {
+      // Full, and the Mac may have started this very task here just before it went away: that takes no place.
+      // An older daemon only says `checked`, and the brake answers as before.
+      const title = str(task.title) || taskId
+      const ran = await askDaemon(deps, 'follower.start', { run: 'task', check: true, started: true, sid, taskId, title, opId: w.opId, actor })
+      if (ran.kind === 'refused' && ran.code === 'start_unconfirmed') return unsureStart(w, ran, { taskId, cwd, mode: capped ?? 'default', title, project })
+      if (ran.kind === 'applied' && ran.reply.checked !== true && typeof ran.reply.sid === 'string') {
+        deps.started({ sid: ran.reply.sid, taskId, cwd, mode: capped ?? 'default', title, project })
+        return { answered: false, status: 200, body: { taskId, sessionId: ran.reply.sid, started: true, offline: true, duplicate: true } }
+      }
       deps.log('warn', 'replica: a task start was held, this host runs its live session limit', { taskId, live, starting, limit })
       return refusalAnswer('throttled', `${liveLimitWords(live + starting, limit)}; nothing was started. Try again once one ends.`, { why: 'live_limit' }, 60_000)
     }
@@ -384,6 +411,7 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
     if (at.check) return r.kind === 'refused' ? refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs) : { answered: false, status: 200, body: { checked: true } }
     if (r.kind === 'refused') {
       deps.log('warn', 'replica: a task start was refused by the host', { taskId, sessionId: sid, code: r.code, error: r.message })
+      if (r.code === 'start_unconfirmed') return unsureStart(w, r, { taskId, cwd, mode, title: str(task.title) || taskId, project: str(task.project) })
       const refusal = refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
       return deps.keeps?.(r) ? at.keep(refusal) : refusal
     }

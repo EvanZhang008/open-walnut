@@ -132,6 +132,8 @@ async function rig(o: { host?: string; drains?: string[]; env?: Record<string, s
   return r
 }
 
+const journalOf = (r: Rig) => fs.readFileSync(path.join(r.d.dir, 'spawn-journal.jsonl'), 'utf8')
+
 describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine (real process manager)', () => {
   beforeAll(() => { base = fs.mkdtempSync(path.join(os.tmpdir(), 'wls-')) })
   afterAll(async () => {
@@ -436,5 +438,47 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
       follower?.close()
       mac.close()
     }
+  }, 120_000)
+
+  it('a start of its own that failed stands in nobody\'s way: the next one runs', async () => {
+    const r = await rig()
+    const mock = path.join(base, `${r.name}-cli.cjs`)
+    const works = fs.readFileSync(mock, 'utf8')
+    fs.writeFileSync(mock, '#!/bin/false\n', { mode: 0o755 })
+    // Its program may take the message into its pipe before it ends, which reads as started: one that did not.
+    let taskId = ''
+    for (let i = 0; i < 20 && !taskId; i++) {
+      const id = `mtasknew-01${String(i).padStart(2, '0')}`
+      const a = await r.start({ taskId: id })
+      if (a.ok !== true) { expect(a).toMatchObject({ errorKind: 'internal' }); taskId = id }
+    }
+    // It was in the spawn journal before its process failed to come up.
+    expect(journalOf(r)).toContain(`"task":"${taskId}"`)
+    fs.writeFileSync(mock, works, { mode: 0o755 })
+    expect(await r.start({ taskId })).toMatchObject({ ok: true })
+  }, 90_000)
+
+  it('the primary\'s start stands in the way of a new one, unless it failed', async () => {
+    const r = await rig()
+    const mac = await connectWs(r.d.port)
+    const mock = path.join(base, `${r.name}-cli.cjs`)
+    const ends = path.join(base, `${r.name}-ends.cjs`)
+    fs.writeFileSync(ends, `#!${process.execPath}\nprocess.exit(1)\n`, { mode: 0o755 })
+    const ofPrimary = (taskId: string, program = mock) => { const sid = randomUUID(); return cmd(mac, { cmd: 'start', sid, args: [program, '--session-id', sid], cwd: r.cwd, message: 'Count the ropes', mode: 'default', origin: { home: HOME, task: taskId } }).then((a) => ({ ...a, sid })) }
+    const ran = await ofPrimary('mtasknew-0003')
+    expect(ran).toMatchObject({ ok: true })
+    // One whose program ends before a word of its own, and one gone before it could be handed its message.
+    await ofPrimary('mtasknew-0004', ends)
+    const never = path.join(base, `${r.name}-never.cjs`)
+    fs.writeFileSync(never, '#!/bin/false\n', { mode: 0o755 })
+    await ofPrimary('mtasknew-0005', never)
+    await vi.waitFor(() => expect(journalOf(r).match(/"kind":"failed"/g)).toHaveLength(2), { timeout: 30_000, interval: 100 })
+    mac.close()
+    for (const taskId of ['mtasknew-0004', 'mtasknew-0005']) {
+      await vi.waitFor(async () => { expect(await r.start({ taskId })).toMatchObject({ ok: true }) }, { timeout: 30_000, interval: 500 })
+    }
+    const refused = await r.start({ taskId: 'mtasknew-0003' })
+    expect(refused).toMatchObject({ ok: false, errorKind: 'start_unconfirmed' })
+    expect(JSON.stringify(refused)).toContain(ran.sid)
   }, 120_000)
 })

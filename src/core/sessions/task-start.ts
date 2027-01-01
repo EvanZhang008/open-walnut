@@ -80,6 +80,8 @@ export interface SessionStartParams {
   /** Its host's daemon could not prove `callerSid` (lib/caller-unproven.ts): the ceiling reads an outside caller. */
   callerUnproven?: boolean;
   startAttemptId?: string;
+  /** The id this start's words go into the task's running conversation under, once ever (continueTaskConversation). */
+  messageId?: string;
   source: string;
   /** Answer only once the session really started or failed (an engine switch must know the new id). */
   awaitStart?: boolean;
@@ -768,6 +770,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
       }
       const sent = await continueTaskConversation(conversation, {
         text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
+        ...(params.messageId ? { messageId: params.messageId } : {}),
         callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
         ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
         source: keptStartSource(params), startSource: params.source, expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
@@ -1189,6 +1192,7 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
   }
   const sent = await continueTaskConversation(record, {
     text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
+    ...(params.messageId ? { messageId: params.messageId } : {}),
     callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}),
     ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
     source: keptStartSource(params), startSource: params.source, expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,

@@ -41,7 +41,7 @@ export interface FollowerEntryDeps<L> {
   leaderBook: Pick<LeaderBook, 'recordOf' | 'primaryAgeMs' | 'heardSinceBoot' | 'backupLead'>
   offline: Pick<OfflineHost,
     | 'journalStats' | 'sessionsOf' | 'sliceRowsOf' | 'ownerOf' | 'pendingHandover' | 'deliverHuman' | 'handleFollowerPeer'
-    | 'handleFollowerWaiting' | 'followerTriggers' | 'followerTriggerTest' | 'pendingFor' | 'checkTaskStart'
+    | 'handleFollowerWaiting' | 'followerTriggers' | 'followerTriggerTest' | 'pendingFor' | 'checkTaskStart' | 'taskStarted'
     | 'checkSession' | 'noteSessionWaiting' | 'noteSession' | 'noteRoutineTask'>
   hostStart: HostStart
   /** A primary's socket for `home` is open (the twins' primarySocketOpen). */
@@ -335,6 +335,11 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     // the Mac adopts it as the task's own session, so only a Mac that drains `task-start`.
     const taskRun = cmd.run === 'task'
     if (taskRun) {
+      // The leader's own start of it, made here just before it went away: its session, or told it may have run.
+      // Before any limit: it takes no place. `check` with `started`: only this is asked, nothing starts (start-core.ts).
+      const ran = !check || cmd.started === true ? offline.taskStarted(home, String(cmd.taskId ?? ''), cmd.opId, typeof cmd.title === 'string' ? cmd.title : undefined) : null
+      if (ran?.ok) return ok({ ...ran.result as Record<string, unknown>, duplicate: true })
+      if (ran) { const r = startRefusal(ran.error); return startAnswer(r.ok ? r : { ...r, extra: { ...r.extra, ran: true } }) }
       const room = offline.checkTaskStart(home, sid, cmd.actor, by.person, check ? cmd.unmade === true ? 2 : 1 : undefined)
       if (!room.ok) return startAnswer(startRefusal(room.error))
       // Asked before its task is made: no folder and no template to plan with yet.

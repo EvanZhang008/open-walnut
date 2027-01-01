@@ -472,6 +472,8 @@ describe('lineReachedSession (trigger-resume-once): a host resume asks whether a
     // A batch that carried it counts; a record of another line does not.
     expect(reached('', lines(rec(40, ['qm-0', 'qm-1'])))).toMatchObject({ by: 'record', pid: 40 })
     expect(reached('', lines(rec(40, ['qm-2'])))).toBeNull()
+    // The leader's batch goes under a uuid of its own (batch-uuid.ts lineUuidFor), and carried it all the same.
+    expect(reached('', lines(JSON.stringify({ pid: 40, uuid: 'u-batch', ids: ['qm-0', 'qm-1'], at: 1 })))).toMatchObject({ by: 'record', pid: 40 })
     // A record under another uuid is another line; one with no uuid (an older daemon) still counts.
     expect(reached('', lines(JSON.stringify({ pid: 40, uuid: 'u-2', ids: ['qm-1'], at: 1 })))).toBeNull()
     expect(reached('', lines(rec(40, ['qm-1'])), { uuid: '', messageIds: ['qm-1'] })).toMatchObject({ by: 'record' })

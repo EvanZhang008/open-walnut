@@ -52,6 +52,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
       followerTriggers: (h: string, id: unknown) => ({ home: h, id }),
       followerTriggerTest: async () => ({ ok: false, error: { code: 'bad_request', message: 'no check' } }),
       pendingFor: (h: string, since: unknown) => ({ home: h, since }),
+      taskStarted: () => null,
       checkTaskStart: (...a: unknown[]) => { calls.push(['checkTaskStart', ...a]); return { ok: true } },
       checkSession: (...a: unknown[]) => { calls.push(['checkSession', ...a]); return { ok: true } },
       noteSessionWaiting: async (...a: unknown[]) => { calls.push(['noteSessionWaiting', ...a]); return noteOk ? ok({ seq: 9 }) : { ok: false, error: { code: 'journal_unwritable', message: 'no room' } } },
@@ -213,6 +214,22 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     const ahead = r.calls.filter((c) => String(c[0]).startsWith('check')).map((c) => [c[0], c[2], c[5]])
     expect(ahead.slice(0, 3)).toEqual([['checkSession', 'sid-1', 1], ['checkTaskStart', 'sid-2', 1], ['checkTaskStart', 'sid-3', 2]])
     expect(ahead.slice(3).map((c) => c[2])).toEqual(ahead.slice(3).map(() => undefined))
+  })
+
+  it('start: a session the leader started for the task is answered before any limit, and a check asks for it only by `started`', async () => {
+    const r = rig()
+    const offline = r.deps.offline as unknown as Record<string, unknown>
+    offline.checkTaskStart = () => ({ ok: false, error: { code: 'needs_leader', message: 'this machine is full', detail: { why: 'machine_full' } } })
+    offline.taskStarted = () => ({ ok: true, result: { sid: 'sid-led', taskId: 'task-1' } })
+    const e = make(r.deps)
+    const led = { ok: true, result: { sid: 'sid-led', taskId: 'task-1', duplicate: true } }
+    expect(await e.start(HOME, { sid: 'sid-1', run: 'task', taskId: 'task-1' })).toEqual(led)
+    expect(await e.start(HOME, { sid: 'sid-1', run: 'task', taskId: 'task-1', check: true, started: true })).toEqual(led)
+    expect(await e.start(HOME, { sid: 'sid-1', run: 'task', taskId: 'task-1', check: true })).toMatchObject({ ok: false, extra: { errorKind: 'needs_leader' } })
+    offline.taskStarted = () => ({ ok: false, error: { code: 'start_unconfirmed', message: 'it may have started' } })
+    // `ran`: the companion that asked keeps no such start for the leader (leader-start-core.ts).
+    expect(await e.start(HOME, { sid: 'sid-1', run: 'task', taskId: 'task-1' })).toEqual({ ok: false, error: 'follower.start: it may have started', extra: { errorKind: 'start_unconfirmed', ran: true } })
+    expect(r.calls.filter((c) => c[0] === 'noteSessionWaiting')).toEqual([])
   })
 
   it('start: the CLI runs, its record is journaled, the turn starts in the stream; a retry gets the first answer', async () => {

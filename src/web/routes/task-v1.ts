@@ -55,6 +55,8 @@ import { isKnownEngine } from '../../core/agents/engine-registry.js'
 import { PIN_TIER_POLICY, SESSION_ENGINE_IDS, migrateFocusTier } from '../../core/types.js'
 import { handsToAppErrorHandler } from '../middleware/link-failure-answer.js'
 import { logRouteError } from './route-error-log.js'
+import { messageIdOfStart } from '../../lib/op-call-id.js'
+import { OP_ID_HEADER } from '../middleware/op-id.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerSidOrOutside, wordsCallerSid } from './changed-by.js'
 
@@ -621,6 +623,9 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
       const started = await startSessionForTask({
         taskIdPrefix: id,
         message: await handedStartMessage(),
+        // The id its words go into the task's session under: its host looks for them by it when the answer
+        // was lost and this server is gone (lib/op-call-id.ts messageIdOfStart).
+        messageId: messageIdOfStart(String(req.headers[OP_ID_HEADER] ?? '')) ?? undefined,
         cwd: str('cwd'),
         // The person picked that folder: a VP or lead keeps it instead of its own directory (org-own-folder.ts).
         ...(b.cwd_chosen === true ? { cwdChosen: true } : {}),

@@ -43,9 +43,9 @@
 import crypto from 'node:crypto'
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { ReplicaWrite } from './dispatch.js'
-import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
+import { needsLeaderAnswer, refusalAnswer, sendMessageId, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import { escapeSenderWords } from '../providers/offline-host-core.js'
-import { messageIdOfCall, requestIdOfMessage, writeOpId } from '../lib/op-call-id.js'
+import { callIdOfOpId, requestIdOfMessage } from '../lib/op-call-id.js'
 import { kit, replyTo, serverDelivers, type ReplyContext } from './away-replies.js'
 import { frameAsCaller, taskSessions } from './away-starts.js'
 import { replicaStartCaller, vouchedActorJob } from './start-ceiling.js'
@@ -134,19 +134,6 @@ export function tasksWithOverlay<T extends { id: string }>(rows: readonly T[], o
     if (made) { out.push(made); seen.add(id) }
   }
   return out
-}
-
-/** The call id a self-call's op id was made from (op-call-id.ts writeOpId of POST /messages), or null. */
-export function callIdOfOpId(opId: string): string | null {
-  const m = /^(oc-[A-Za-z0-9_-]{8,48})-[0-9a-f]{8}-(\d+)$/.exec(opId)
-  return m && writeOpId(m[1]!, 'POST', '/messages', Number(m[2])) === opId ? m[1]! : null
-}
-
-/** The message id a send goes as: the caller's own, else its call's (as the daemon and the Mac pick), else its op id's. */
-export function sendMessageIdOf(given: unknown, opId: string): string {
-  if (typeof given === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(given)) return given
-  const callId = callIdOfOpId(opId)
-  return callId ? messageIdOfCall(callId) : `qm-${opId.replace(/[^A-Za-z0-9-]/g, '-')}`.slice(0, 67)
 }
 
 export function awaySends(deps: AwaySendsDeps): RequestHandler {
@@ -270,7 +257,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     // What the Mac alone decides: an answer for the user, and online a hand-off, a structured reply, or no words.
     if (b.withdraw_ask === true && b.answers_ask !== true) return refusalAnswer('bad_request', 'withdraw_ask requires answers_ask: true')
     // Away, an answer for the user is held whole for the Mac, as the daemon's own away answer holds it (holdWrite).
-    if (b.answers_ask === true && !online) return hold(w, sid, b, sendMessageIdOf(b.messageId, w.opId), 'answer_for_user')
+    if (b.answers_ask === true && !online) return hold(w, sid, b, sendMessageId(b.messageId, w.opId), 'answer_for_user')
     if (b.answers_ask === true || (online && (b.answers_ask !== undefined || b.withdraw_ask !== undefined))) return serverDelivers('Answering a task\'s ask of the user in their place needs your Mac.')
     if (online && (b.hands_on !== undefined || b.result !== undefined || b.evidence !== undefined || b.not_done !== undefined || b.score !== undefined || !text)) {
       return serverDelivers('Your Mac delivers this one.')
@@ -284,7 +271,7 @@ export function awaySends(deps: AwaySendsDeps): RequestHandler {
     if (!view?.host) return needsLeaderAnswer('sessions_unread', 'This host could not read its sessions just now; nothing was sent.')
     const me = await callerOf(sid, view)
     if (!me) return serverDelivers('This session is not one this host knows; your Mac delivers its message.')
-    const mid = sendMessageIdOf(b.messageId, w.opId)
+    const mid = sendMessageId(b.messageId, w.opId)
     const ctx: ReplyContext = { deps, w, sid, me, view, online, mid, b, admitComplete, peerAnswer, timeoutMs: PEER_TIMEOUT_MS, hold: (why) => hold(w, sid, b, mid, why) }
     if (b.in_reply_to !== undefined) return replyTo(ctx, text)
     if (!text) return refusalAnswer('bad_request', 'text must be a non-empty string')

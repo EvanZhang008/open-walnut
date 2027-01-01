@@ -123,6 +123,33 @@ export function writeOpId(callId: string, method: string, pathWithQuery: string,
   return `${callId}-${routeTag(route)}-${seq}`
 }
 
+/** The call a message's op id was made from (writeOpId of POST /messages), or null. */
+export function callIdOfOpId(opId: string): string | null {
+  const m = /^(oc-[A-Za-z0-9_-]{8,48})-[0-9a-f]{8}-(\d+)$/.exec(opId)
+  return m && writeOpId(m[1]!, 'POST', '/messages', Number(m[2])) === opId ? m[1]! : null
+}
+
+/**
+ * The message id the write under `opId` goes as when its caller gave none: its call's, so the leader, the
+ * host's own server and its process manager all name one call's message the same, and whichever answers the
+ * call's retry finds it. Null: no call's message. A call's second message is named by its op id.
+ */
+export function messageIdOfOpId(opId: string): string | null {
+  const callId = callIdOfOpId(opId)
+  if (!callId) return null
+  return opId.endsWith('-0') ? messageIdOfCall(callId) : `qm-${opId.split('_').join('-')}`.slice(0, 67)
+}
+
+/**
+ * The same for the words a task's start writes into the session the task has (the write under `opId` is
+ * the start, `POST /v1/tasks/:id/start`): its call's id, for a call starts one task and sends nothing else.
+ * Null: no op call's first start (a phone's, a queue's), whose words keep the id they had.
+ */
+export function messageIdOfStart(opId: string): string | null {
+  const callId = /^(oc-[A-Za-z0-9_-]{8,48})-[0-9a-f]{8}-0$/.exec(opId)?.[1]
+  return callId ? messageIdOfCall(callId) : null
+}
+
 /** Single-quoted for a POSIX shell. */
 function shellWord(s: string): string {
   return `'${s.replace(/'/g, `'\\''`)}'`
