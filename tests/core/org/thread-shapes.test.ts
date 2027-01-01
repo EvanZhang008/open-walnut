@@ -93,8 +93,8 @@ describe('the list', () => {
     await expect(fsp.access(stateFile())).rejects.toThrow()
   })
 
-  it('holds in_request, then ask_ids and question_words; each step it holds or waits with is a step, and none is in both', () => {
-    expect(SHAPES).toEqual(['in_request', 'ask_ids', 'question_words'])
+  it('holds in_request, then ask_ids; each step it holds or waits with is a step, and none is in both', () => {
+    expect(SHAPES).toEqual(['in_request', 'ask_ids'])
     for (const s of [...SHAPES, ...Object.keys(AWAITING_NOD)]) expect(SHAPE_STEPS as readonly string[]).toContain(s)
     for (const s of SHAPES) expect(Object.keys(AWAITING_NOD)).not.toContain(s)
   })
@@ -237,7 +237,7 @@ describe('a step in the list', () => {
     _shapesForTesting(null)
     expect(await askIdOf()).toBeUndefined()
     const first = await makeShapes()
-    expect(first.map((x) => x.step)).toEqual(['in_request', 'ask_ids', 'question_words'])
+    expect(first.map((x) => x.step)).toEqual(['in_request', 'ask_ids'])
     for (const x of first) expect(x).toMatchObject({ refused: 0, left: 0 })
     expect(await askIdOf()).toMatch(/^ak-[0-9a-f]{10}$/)
     const after = await Promise.all(NODES.map(stored))
@@ -252,14 +252,14 @@ describe('a step in the list', () => {
     const whole = await fsp.readFile(file('bed-b'), 'utf8')
     await fsp.writeFile(file('bed-b'), whole.slice(0, whole.length >> 1))
     const first = await makeShapes()
-    expect(first.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 1], ['ask_ids', 1], ['question_words', 1]])
+    expect(first.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 1], ['ask_ids', 1]])
     expect(await askIdOf()).toMatch(/^ak-/)
     expect(await recorded('bed-a')).toBeGreaterThan(0)
     const made = JSON.parse(await fsp.readFile(stateFile(), 'utf8')).made
-    for (const step of ['in_request', 'ask_ids', 'question_words']) expect(made[step].left).toEqual(['bed-b'])
+    for (const step of ['in_request', 'ask_ids']) expect(made[step].left).toEqual(['bed-b'])
     await fsp.writeFile(file('bed-b'), whole)
     const next = await makeShapes()
-    expect(next.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 0], ['ask_ids', 0], ['question_words', 0]])
+    expect(next.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 0], ['ask_ids', 0]])
     expect(await recorded('bed-b')).toBeGreaterThan(0)
     expect(await makeShapes()).toEqual([])
   })
@@ -273,7 +273,7 @@ describe('a step in the list', () => {
     const had = await copies(), made = JSON.parse(await fsp.readFile(stateFile(), 'utf8')).made.in_request
     _shapesForTesting(null)
     const next = await makeShapes()
-    expect(next.map((x) => x.step)).toEqual(['ask_ids', 'question_words'])
+    expect(next.map((x) => x.step)).toEqual(['ask_ids'])
     expect(await askIdOf()).toMatch(/^ak-/)
     expect(JSON.parse(await fsp.readFile(stateFile(), 'utf8')).made.in_request).toEqual(made)
     // Copies only of what the new steps wrote: bed-a, whose decision took an id.
@@ -296,14 +296,14 @@ describe('a step in the list', () => {
       await store.rewriteThreads(node, (kept: any) => ({ file: { ...kept, threads: kept.threads.map((t: Raw, i: number) => (i ? t : { ...t, title: `${t.title} again` })) }, ids: new Set([kept.threads[0].id]) }))
     })
     const first = await makeShapes()
-    expect(first.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 0], ['ask_ids', 1], ['question_words', 1]])
+    expect(first.map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['in_request', 0], ['ask_ids', 1]])
     const askOnB = async () => (await stored('bed-b')).find((t) => t.id === 'th-0000000ed00c')?.askId
     expect(await askOnB()).toBeUndefined()
     const made = JSON.parse(await fsp.readFile(stateFile(), 'utf8')).made
     expect(made.in_request.runs[0]).toMatchObject({ unlike: ['bed-b'], back: [] })
     expect(made.ask_ids.left).toEqual(['bed-b'])
     backFails.on = false
-    expect((await makeShapes()).map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['ask_ids', 0], ['question_words', 0]])
+    expect((await makeShapes()).map((x) => [x.step, 'left' in x ? x.left : x])).toEqual([['ask_ids', 0]])
     expect(await askOnB()).toMatch(/^ak-/)
   })
 

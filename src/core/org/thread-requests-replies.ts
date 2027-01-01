@@ -742,16 +742,16 @@ function withCardWords(e: Edit, r: ThreadReply, text: string): string {
 /** `p` is how a paragraph of `x` begins: the words of a long turn lose the end of the older ones on the card, with no mark (card-turn-join.ts within). */
 const beginsOne = (p: string, x: string): boolean => p.length >= CUT_MIN && paragraphsOf(x).some((y) => startsWithWords(y, p));
 /** Not a question another took the place of: he reads what that said only behind a press. */
-export const saysToHim = (r: ThreadReply): boolean => !(r.kind === 'ask' && r.acted?.how === 'legacy');
+const saysToHim = (r: ThreadReply): boolean => !(r.kind === 'ask' && r.acted?.how === 'legacy');
 
 /** The two texts of one question in one message are no longer than this. */
-export const SHOWN_MAX = 2 * THREAD_ANSWER_MAX + 2;
-/** That rule on a card as it is: `others` are the texts of its other messages. The step for older cards asks it too (thread-question-words.ts). */
-export function withShown(t: OrgThread, r: { id?: string }, text: string, others: readonly string[], max = SHOWN_MAX): string {
+const SHOWN_MAX = 2 * THREAD_ANSWER_MAX + 2;
+/** That rule on a card as it is: `others` are the texts of its other messages. */
+function withShown(t: OrgThread, r: { id?: string }, text: string, others: readonly string[]): string {
   if (t.state !== 'needs' || !r.id || lastMessageOf(t as never)?.id !== r.id) return text;
   const own = paragraphsOf(withoutAsk(splitEarlier(ownWordsOf(t as never)).head, t.ask)).filter((p) => standsIn(p, text) || !others.some((x) => standsIn(p, x) || beginsOne(p, x)));
   const whole = own.every((p) => standsIn(p, text)) ? text : wordsThenAsk(text, own.join('\n\n'));
-  return whole.length <= max ? whole : text;
+  return whole.length <= SHOWN_MAX ? whole : text;
 }
 
 /** The answer of `m` is filed. Found by its id: a reply put on a message makes that message anew, so the one held from before is on the card no more. */
