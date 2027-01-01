@@ -27,7 +27,8 @@ vi.mock('@/commands/index', () => ({ searchCommands: () => [], getCommand: () =>
 vi.mock('@/hooks/useChat', () => ({ MAX_QUEUE_SIZE: 10 }))
 
 import { ChatInput } from '../../web/src/components/chat/ChatInput'
-import { discardDraft } from '../../web/src/utils/drafts'
+import { discardDraft, sessionDraftKey } from '../../web/src/utils/drafts'
+import { sessionStatusStore } from '../../web/src/stores/session-status-store'
 import { followDraft, takeFollowedDraft } from '../../web/src/utils/followed-draft'
 import { readdirSync, statSync } from 'node:fs'
 import path from 'node:path'
@@ -266,6 +267,37 @@ describe('the draft survives the composer going away', () => {
     await h.render({ draftKey: 'draft:session:new' })
     expect(h.last()).toBe('')
     expect(storage.getItem('draft:session:old')).toBe('a note for the old one')
+    await h.unmount()
+  })
+
+  it('a session that a provider began anew keeps the words typed in the box of the one before', async () => {
+    const h = harness()
+    const status = (sessionId: string, statusRevision: number) => ({
+      sessionId, statusRevision, taskId: 'task-anew', process_status: 'idle', activity: null, mode: 'bypass', planCompleted: false,
+      archived: false, errorMessage: null, provider: 'cli', engine: 'codex', pendingPermissionTool: null, statusUpdatedAt: new Date().toISOString(),
+    })
+    const box = (sid: string) => ({ key: sid, draftKey: sessionDraftKey(sid) }) as Partial<Props>
+    sessionStatusStore.ingestStatusEvent({ status: status('thread-before', 1) })
+    await h.render(box('thread-before'))
+    await h.type('typed right after the Stop')
+    // The status event of the change; the panel of the new session then takes the old one's place.
+    sessionStatusStore.ingestStatusEvent({ status: status('thread-after', 2), previousSessionId: 'thread-before' })
+    expect(sessionStatusStore.resolveSessionId('thread-before')).toBe('thread-after')
+    await h.render(box('thread-after'))
+    expect(h.textarea().value).toBe('typed right after the Stop')
+    expect(storage.getItem(sessionDraftKey('thread-after'))).toBe('typed right after the Stop')
+    expect(storage.getItem(sessionDraftKey('thread-before'))).toBeNull()
+    await h.unmount()
+    sessionStatusStore.clearForTesting()
+  })
+
+  it('a session replaced twice before a box took the words still gets them', async () => {
+    const h = harness()
+    storage.setItem('draft:session:first', 'kept under the first')
+    followDraft('draft:session:first', 'draft:session:second')
+    followDraft('draft:session:second', 'draft:session:third')
+    await h.render({ draftKey: 'draft:session:third' })
+    expect(h.textarea().value).toBe('kept under the first')
     await h.unmount()
   })
 

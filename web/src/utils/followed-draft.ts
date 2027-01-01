@@ -1,9 +1,10 @@
 /**
  * An unsent draft goes along when another session takes the place of the one its box was open on (an engine
- * switch, a move): the box shows the new session next, and words typed while a summary was written would
- * otherwise stay under a session nobody opens again. The panel says which session replaced which
- * (followDraft); the box moves the draft in the same commit that turns it to the new key (ChatInput's key
- * change), so no key is pressed between the two.
+ * switch, a move, a provider that could not load its conversation and began a new one): the box shows the new
+ * session next, and words typed meanwhile would otherwise stay under a session nobody opens again. The panel
+ * says which session replaced which, and the status store when a session gets a new id (followDraft); the box
+ * moves the draft in the same commit that turns it to the new key (ChatInput's key change), so no key is
+ * pressed between the two.
  *
  * Every window open on the task follows the switch, each at its own time: one nobody types in at once, the
  * one being typed in when the typing lets the page change (utils/typing-now.ts), up to half a minute later.
@@ -19,9 +20,12 @@ const follows = new Map<string, Follow>();
 
 export function followDraft(from: string, to: string): void {
   if (from === to) return;
-  const at = document.activeElement;
+  const at = typeof document === 'undefined' ? null : document.activeElement;
   const box = at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === from ? at as HTMLTextAreaElement : null;
   follows.get(to)?.keys?.end();
+  // Replaced again before a box took the words: they are still under the first one's key.
+  const first = follows.get(from);
+  if (first && first.from !== to && !shownDraft(from).trim()) from = first.from;
   follows.set(to, { from, typing: !!box, ...(box ? { keys: catchKeys(box, from) } : {}) });
   if (follows.size > 20) {
     const oldest = follows.keys().next().value!;

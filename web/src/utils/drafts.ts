@@ -33,6 +33,14 @@ import { holdsWords, refusedInFront, tellDraftNews as tell, withoutWords } from 
 export { isDraftKey } from './draft-merge';
 export { holdsWords, onDraftSendNews, refusedInFront, withoutWords, type DraftSendNews } from './draft-send-news';
 
+/** Draft key a session composer persists under (ChatInput `draftKey`). */
+export function sessionDraftKey(sessionId: string): string {
+  const base = `draft:session:${sessionId}`;
+  return typeof window !== 'undefined' && window.location?.pathname === '/popout'
+    ? `${base}:popout`
+    : base;
+}
+
 /** A draft's key: `draft:<kind>:<id>…`, each part the id of what the box belongs to. */
 export function draftKey(kind: string, ...ids: Array<string | number>): string {
   return ['draft', kind, ...ids.map(String)].join(':');

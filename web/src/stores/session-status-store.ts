@@ -14,6 +14,8 @@ import type {
 } from '@/types/session';
 import { log } from '@/utils/log';
 import { isPlaceholderColumnId } from '@/utils/column-ids';
+import { sessionDraftKey } from '@/utils/drafts';
+import { followDraft } from '@/utils/followed-draft';
 
 export interface SessionStatusSnapshot {
   sessionId: string;
@@ -1020,6 +1022,8 @@ export class SessionStatusStore {
       this.settings.set(nextCanonical, previousSettings);
     }
     this.settings.delete(previousCanonical);
+    // So do the words in its message box, when a page turns to the new id.
+    followDraft(sessionDraftKey(previousCanonical), sessionDraftKey(nextCanonical));
     const cronChanged = this.moveCronToAliasTarget(previousCanonical, nextCanonical);
     this.epoch++;
     log.info('session-status', 'provider session alias promoted', {
