@@ -32,7 +32,6 @@ import { forgetPolled } from './status.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
 import type { PodView } from '../../pods/protocol.js'
-import { BUSY_UNSAID, BUSY_UPDATING } from './scripts.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 
 export const CHECK_EVERY_MS = 6 * 60 * 60_000
@@ -40,7 +39,13 @@ const SWEEP_MS = 15 * 60_000
 const SWEEP_BUDGET_MS = 30 * 60_000
 const FIRST_SWEEP_MS = 4 * 60_000
 const WAKE_MS = 8 * 60_000
-/** The cluster or the pod could not be reached, or its own Walnut server is being updated: looked at again after this. */
+/**
+ * A pod woken for the look runs what Walnut and its plugins do on a fresh link (an update of its Walnut
+ * server, of the model proxy): it is given this long to fall quiet before anything on it is checked.
+ */
+const SETTLE_LOOK_MS = 15_000
+const SETTLE_LOOKS = 20
+/** The cluster or the pod could not be reached, or it is busy right now: looked at again after this. */
 const AWAY_AGAIN_MS = 10 * 60_000
 /** Away this long, with this machine awake and online: the user is told it is still there. */
 const AWAY_TOLD_MS = 6 * 60 * 60_000
@@ -154,6 +159,7 @@ export interface ClosingDeps {
   sleep(name: string): Promise<void>
   removeHost(name: string): Promise<void>
   busy(name: string): Promise<string | null>
+  pause(ms: number): Promise<void>
   /** Every session a record places on the pod. */
   sessionsOn(name: string): Promise<Array<{ id: string; taskId?: string; ran: boolean }>>
   run: ScriptRunner
@@ -187,6 +193,7 @@ const real: ClosingDeps = {
   sleep: async (name) => (await import('./manager.js')).sleepPodQuiet(name),
   removeHost: async (name) => (await import('./manager.js')).removePodHost(name),
   busy: async (name) => (await import('./manager.js')).busyReason(name, false),
+  pause: (ms) => new Promise((r) => setTimeout(r, ms)),
   sessionsOn: async (name) => {
     const { listSessionsWhere } = await import('../session-tracker.js')
     return (await listSessionsWhere((s) => s.host === name)).map((s) => ({
@@ -375,12 +382,11 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
   if (isTestRunTask(task)) return await closeTestRunNow(taskId) ? 'closed' : 'skipped'
   const name = task.pod.name
 
-  const keep = async (why: string, err?: unknown): Promise<CloseOutcome> => {
+  const keep = async (why: string, err?: unknown, busy = false): Promise<CloseOutcome> => {
     const reason = why.slice(0, 600)
-    // The wake for this look starts an update of its Walnut server when that is old.
-    const away = why === BUSY_UPDATING || why === BUSY_UNSAID || err instanceof ControllerAwayError || linkIsDown(err)
+    const away = busy || err instanceof ControllerAwayError || linkIsDown(err)
     const since = away ? (await deps.task(taskId))?.pod?.away_since ?? iso(deps.now()) : undefined
-    // A connection that went says nothing of the pod: no word to the user, and it is looked at again soon.
+    // A connection that went, or a program that runs right now, says nothing of what is on the pod: no word to the user, and it is looked at again soon.
     // One that stays away is told like any other reason: its disk goes on costing money.
     if (since && !patience(AWAY_TOLD_MS, Date.parse(since)).over()) {
       await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, away_since: since, next_check: iso(deps.now() + AWAY_AGAIN_MS) } : undefined))
@@ -437,7 +443,8 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
       return await keep('it could not be woken to be checked')
     }
     why = await deps.busy(name)
-    if (why) return await keep(why)
+    for (let looks = SETTLE_LOOKS; why && slept && looks > 0; looks--) { await deps.pause(SETTLE_LOOK_MS); why = await deps.busy(name) }
+    if (why) return await keep(why, undefined, true)
     let verdict: { ok: boolean; reasons: string[] }
     let saved: SaveResult | null = null
     try {
@@ -451,7 +458,9 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }
     if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
 
-    why = await deps.busy(name) ?? await needed()
+    why = await deps.busy(name)
+    if (why) return await keep(why, undefined, true)
+    why = await needed()
     if (why) return await keep(why)
     // One locked write decides against a reopen that came meanwhile.
     const mine = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.name === name && !pod.wants && due(t as Task, deps.now())
@@ -461,7 +470,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     why = await deps.busy(name)
     if (why) {
       await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))
-      return await keep(why)
+      return await keep(why, undefined, true)
     }
     try { await client.close(name); forgetPolled(b.id) } catch (err) {
       await deps.edit(taskId, (pod) => ({ ...pod, state: 'awake', at: iso(deps.now()) }))

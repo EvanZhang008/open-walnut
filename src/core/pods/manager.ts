@@ -8,7 +8,7 @@
  * (start.ts), a message waits in its session's queue, and both go on once the pod is linked.
  */
 import { notePodReady, notePodWaiting } from '../../providers/host-link-ledger.js'
-import { isClaudeLine, isOwnUpdateLine } from '../../providers/pod-what-runs.js'
+import { isClaudeLine } from '../../providers/pod-what-runs.js'
 import { log } from '../../logging/index.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
@@ -16,7 +16,6 @@ import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { semaphore } from '../../utils/semaphore.js'
 import { PodsError, podNameFor, spentOf, type PodsStatus, type PodView } from '../../pods/protocol.js'
 import type { Task } from '../types.js'
-import { BUSY_UNSAID, BUSY_UPDATING } from './scripts.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { dropLeft, isFinalNetError, leftOf, NoClusterHelpsError, openInAny } from './another-cluster.js'
@@ -824,16 +823,10 @@ export async function busyReason(name: string, live: boolean): Promise<string | 
     // A snapshot keeps programs: only work holds it. A stop would end them: a live process holds it (the idle exit ends it first).
     if (live ? w.working || w.inTurn || (w.outliving?.length ?? 0) > 0 : w.alive) return w.working || w.inTurn ? 'its session is at work' : 'its session is still open'
   }
-  return busyWith(await whatRunsIn(name), live)
-}
-
-/** Why what runs in it (host.ts whatRunsIn) holds it, or null. A program of the task's is named before an update of Walnut's own. */
-export function busyWith(runs: string[] | null, live: boolean): string | null {
-  if (!runs) return BUSY_UNSAID
+  const runs = await whatRunsIn(name)
+  if (!runs) return 'it did not say what runs in it'
   const others = live ? runs.filter((r) => !isClaudeLine(r)) : runs
-  if (!others.length) return null
-  const first = others.find((r) => !isOwnUpdateLine(r))
-  return first ? `still running: ${first}` : BUSY_UPDATING
+  return others.length ? `still running: ${others[0]}` : null
 }
 
 /** Put it to sleep now. The caller knows nothing runs in it. */

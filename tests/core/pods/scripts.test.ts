@@ -7,7 +7,6 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { DAEMON_BOOT_SCRIPT_NAME } from '../../../src/providers/daemon-service-config.js'
 import { PROBATION_SCRIPT_NAME } from '../../../src/providers/daemon-update-probation.js'
 import { STANDIN_SCRIPT_NAME } from '../../../src/providers/daemon-update-standin.js'
-import { isOwnUpdateLine } from '../../../src/providers/pod-what-runs.js'
 import { DROP_PACK, linesOf, MAKE_COPY, PICK_BASE, SEED_HEAD, SETUP_DIR, SETUP_WAIT, START_SETUP, WHAT_RUNS } from '../../../src/core/pods/scripts.js'
 
 let root: string
@@ -217,13 +216,6 @@ describe('what runs in a pod', () => {
     const reads = ['510 91 /bin/bash -c cat /home/w/.local/share/open-walnut/daemon/daemon-probation.sh && make all', '511 510 make all']
     expect(said([...OWN, ...reads])).toContain('make all')
     expect(said([...OWN, '520 91 bash /home/w/.local/state/open-walnut/tasks/t1/run.sh', '521 520 sleep 600'])).toContain('sleep 600')
-  })
-  it('an update of Walnut\'s own server is one line, told from what the task runs', () => {
-    const update = ['530 91 /bin/sh /tmp/open-walnut-update.OgZ2F4GgXX/update.sh', '531 530 sleep 2', '532 530 /bin/sh -c crontab -l', '533 532 crontab -l']
-    const line = said([...OWN, ...update])
-    expect(line).toBe('/bin/sh /tmp/open-walnut-update.OgZ2F4GgXX/update.sh'); expect(isOwnUpdateLine(line)).toBe(true)
-    expect(said([...OWN, ...update, '540 91 make all'])).toContain('make all')
-    for (const other of ['bash /home/w/.local/state/open-walnut/tasks/t1/update.sh', 'cat /tmp/open-walnut-update.OgZ2F4GgXX/update.sh', 'sh -c /tmp/open-walnut-update.OgZ2F4GgXX/update.sh && make', 'node server.js']) expect(isOwnUpdateLine(other), other).toBe(false)
   })
   it('a session and a command are seen, whatever Walnut paths their arguments name', () => {
     expect(said([...OWN, '200 91 /home/w/.local/share/claude/versions/2.1/claude -p --settings /home/w/.local/share/open-walnut/hooks.json'])).toContain('claude')

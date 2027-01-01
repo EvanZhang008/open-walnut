@@ -14,12 +14,9 @@ const SCRIPT_FOLDER = '\\/daemon\\/'
  * `daemon` folder of the task's.
  */
 const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open-walnut|[.]open-walnut-host\\/walnuts\\/[^\\/ ]+)' + SCRIPT_FOLDER + '[^\\/ ]+[.]sh( |$)'
-/** The script that updates Walnut's own server there (daemon-net-update-io.ts), by where it is. */
-const UPDATE_SCRIPT = '^([^ ]*\\/)?sh \\/tmp\\/open-walnut-update[.][a-zA-Z0-9]+\\/update[.]sh( |$)'
 
 /**
  * On a pod: what runs there besides Walnut's own programs, one line each (none: it may sleep).
- * An update of Walnut's own server is one line, without what it starts: a stop would cut it short.
  * Idle shells do not count; a shell's child does. Task folders are in a folder of Walnut's
  * (`.../open-walnut/tasks/<id>`): a program a task built there is the task's, not Walnut's.
  * With WALNUT_IDS=1 each line starts with its pid and its parent's.
@@ -37,18 +34,10 @@ ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_I
       if (e ~ /\\/(walnut-net|coderelay)[^\\/]*$/ || (e ~ /\\/\\.?open-walnut(-host)?\\// && e !~ /\\/open-walnut\\/tasks\\//) || e ~ /(^|\\/)(tini|dtach|cron)$/) continue
       if (e ~ /(^|\\/)-?(ba|z|da)?sh$/ && (s ~ /${BOOT_SCRIPT}|walnut-pod-entrypoint/ || s !~ / [^-]/)) continue
       if (s ~ /${WALNUT_SCRIPT}/ || a[par[p]] ~ /${WALNUT_SCRIPT}/) continue
-      own=0
-      for (x=par[p]; x in par && !own; x=par[x]) own=(a[x] ~ /${UPDATE_SCRIPT}/)
-      if (own) continue
       print (ids ? p " " par[p] " " : "") substr(s, 1, 120)
     }
   }' | head -200
 `
-
-/** A line of WHAT_RUNS that is an update of Walnut's own server: over by itself within minutes. */
-export function isOwnUpdateLine(line: string): boolean {
-  return new RegExp(UPDATE_SCRIPT).test(line)
-}
 
 /** A line of WHAT_RUNS that is Claude Code itself: whether it works is its session's to say, not its process's. */
 export function isClaudeLine(line: string): boolean {
