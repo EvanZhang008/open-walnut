@@ -42,7 +42,8 @@ export async function startKeptWhy(): Promise<string> {
 
 export const MAY_HAVE_STARTED_CODE = 'start_unconfirmed'
 /** Said of a start with no clear answer: the caller neither starts it again nor makes another task. */
-export function mayHaveStartedWords(taskId: string): string {
+export function mayHaveStartedWords(taskId: string, person = false): string {
+  if (person) return 'The cloud companion\'s machine gave no clear answer, so this may have started. Do not press Start again: the task shows its session once it is up.'
   return `Task ${taskId} did not confirm it started: the cloud companion's machine gave no clear answer. It may have started. Do not start it again: task_get shows it running once it is up.`
 }
 

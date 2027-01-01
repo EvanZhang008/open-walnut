@@ -615,6 +615,17 @@ start would be refused). A delete or a close of the task, or a session it got an
 nothing started. While one is owed, no other door starts that task. Tests:
 `tests/e2e/companion-starts-owed-e2e.test.ts`, and on real processes `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
+**The same press asked again after a restart** (`src/core/leader/start-cut.ts`): a write a restart cut is refused for
+good (`op_cut_by_restart`), but the cut row of a start the companion was making names its task, so that one is looked
+up: answered with its session, made now under the same op id when there is none, or `start_not_known` while the primary
+has it. **Its engine**: a default other than Claude Code is not known to run there, so Claude Code runs, as online, and
+the start says it (`fallback`, `why: "mac_away"`), as does the task once the primary took it (`engine_fallback`); an
+engine named for the start is refused. **A session the primary started within a minute of its last word** is in no
+copy: the machine's process manager lists it to the companion (`primary: true`), so it is found like any other.
+**What a session did last decides what its task reads**: only a stop still pending holds the hand back of a turn that
+ended, and a stop asked late answers `ranSince` when a newer process came after it and ended by itself
+(`src/core/session-snapshot-apply.ts`, `tests/e2e/companion-own-machine-turn-end-e2e.test.ts`).
+
 **A task the Mac made itself starts there too, its first start alone** (`primary-task.ts`), where all of this holds; else
 the Mac is needed, with which of them it was:
 - the Mac says that it takes such a session (`task-start-primary` in its drains), else `mac_too_old`;

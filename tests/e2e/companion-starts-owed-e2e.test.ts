@@ -128,6 +128,8 @@ describe.each(DOORS)('%s, its start with no answer', (_name, press) => {
     expect(pm.asked.at(-1)).toMatchObject({ taskId, person: true, cwd: FOLDER })
     expect(pm.asked.at(-1)!.firstMessage).toContain('Count the beds')
     expect((await taskStoreSnapshot()).length).toBe(before + 1)
+    // The start itself asked again under its id is answered as started; another one hears that the task has its session.
+    expect(await user('POST', `/api/v1/tasks/${taskId}/start`, { message: 'Count the beds' }, { 'x-walnut-op-id': op })).toMatchObject({ status: 200, body: { sessionId: startSessionId(op, taskId), started: true } })
     expect((await user('POST', `/api/v1/tasks/${taskId}/start`, {})).body).toMatchObject({ existing_session_id: startSessionId(op, taskId) })
   }, 60_000)
 
@@ -143,6 +145,9 @@ describe.each(DOORS)('%s, its start with no answer', (_name, press) => {
     pm.start = 'ok'
     await payOwedStarts()
     expect(runsOf(taskId)).toHaveLength(0)
+    // Asked again meanwhile with the primary there: it is the primary's, and that is not known yet.
+    setLeaderPresence(true, 'test')
+    expect(await user('POST', `/api/v1/tasks/${taskId}/start`, { message: 'Count the beds' }, { 'x-walnut-op-id': op })).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
   }, 60_000)
 })
 

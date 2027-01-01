@@ -27,6 +27,8 @@
  *     handover that cut it past its settle) answers `409 op_cut_by_restart` and runs nothing: that
  *     server marked it on its way out (ledger.ts markOpsCutByStop), and the write may have applied in
  *     part, so running it again could apply it twice. The answer says to check, then send a new id.
+ *     A start the companion itself was making is told apart: answered with its session, or made then
+ *     (core/leader/start-cut.ts).
  *
  * The host a request came through is known from its socket, never from a header a
  * client could send: the forward lane registers the loopback connection it splices a
@@ -161,6 +163,21 @@ function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerE
   });
 }
 
+/** A start cut by a restart, asked again: its session, that it is not known yet, or (`run`) made now under the same id. */
+function askedAfterCut(req: Request, res: Response, cut: LedgerOutcome, { opId, route, taskId }: { opId: string; route: string; taskId: string }, run: () => void): void {
+  void import('../../core/leader/start-cut.js').then((m) => m.startAfterCut(taskId, route)).catch((err: unknown) => {
+    log.web.warn('op id: what became of a start a restart cut could not be read', { opId, taskId, error: err instanceof Error ? err.message : String(err) });
+    return null;
+  }).then((found) => {
+    if (res.writableEnded || res.destroyed) return;
+    log.web.info('op id: a start a restart cut is asked again', { path: req.originalUrl, opId, taskId, found: found === 'again' ? 'no session, made now' : found?.status ?? null });
+    if (found === 'again') return run();
+    if (!found) return replay(res, cut, opId);
+    res.setHeader('x-walnut-op-replayed', '1');
+    res.status(found.status).json({ ...found.body, opId });
+  });
+}
+
 /**
  * The same op id on another route: a client bug (one id per user action, one write each).
  * Answered loudly and applied nowhere, never with the other route's answer.
@@ -242,7 +259,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
   const now = opts.now ?? Date.now;
   const hostKeyOf = opts.hostKeyOf ?? forwardHostOf;
   const offsetOf = opts.offsetOf ?? hostClockOffset;
-  return (req: Request, res: Response, next: NextFunction): void => {
+  const serve = (req: Request, res: Response, next: NextFunction, again = false): void => {
     if (!WRITE_METHODS.has(req.method)) return next();
     if (SECRET_ROUTE_RE.test(req.originalUrl)) return next();
     const rawId = req.headers[OP_ID_HEADER];
@@ -267,8 +284,14 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     const seen = opId
       ? lookupApplied(key, now()) ?? lookupDrained(home, opId, hostKey === LOCAL_HOST ? undefined : hostKey, now())
       : null;
-    if (seen) {
+    // A start the companion itself was making when it stopped: what became of it can be told (core/leader/start-cut.ts).
+    const cutStart = seen?.outcome === 'cut' ? seen.taskId : undefined;
+    if (seen && !(cutStart && again && (!seen.route || seen.route === route))) {
       if (seen.route && seen.route !== route) return reused(res, opId, seen.route, route, hostKey);
+      if (cutStart) {
+        // Looked up afresh after it: a copy of this ask may have made the start meanwhile.
+        return askedAfterCut(req, res, seen, { opId, route, taskId: cutStart }, () => serve(req, res, next, true));
+      }
       log.web.info('op id: a write already applied answers its first answer', { method: req.method, path: req.originalUrl, hostKey, opId, status: seen.status, outcome: seen.outcome });
       return answerAgain(req, res, seen, opId, route, asked);
     }
@@ -296,7 +319,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
         if (first?.route && first.route !== route) return reused(res, opId, first.route, route, hostKey);
         if (first) return answerAgain(req, res, first, opId, route, asked);
         // The first attempt never answered (its handler was dropped): this one may run.
-        opIdMiddleware(opts)(req, res, next);
+        serve(req, res, next);
       });
       return;
     }
@@ -322,6 +345,7 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
     });
     next();
   };
+  return (req, res, next) => serve(req, res, next);
 }
 
 /**

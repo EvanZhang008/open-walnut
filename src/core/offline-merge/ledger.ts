@@ -73,7 +73,11 @@ export interface LedgerOutcome {
   source?: 'http' | 'drain';
   /** `METHOD /path` of the direct write, so the same id on another route is caught. */
   route?: string;
-  /** The task a drained create made, or met under its key: a client's retry of it here is answered with it (web/middleware/op-id-create.ts). */
+  /**
+   * The task a drained create made, or met under its key: a client's retry of it here is answered with it
+   * (web/middleware/op-id-create.ts). Of a `cut` row: the task this companion was starting on its own machine,
+   * the one cut write that is looked up and made again (core/leader/start-cut.ts).
+   */
   taskId?: string;
   /** A keyed create's: the id its key gives (core/task-create-key.ts), so the same op id sent with another key is told apart. */
   keyTaskId?: string;
@@ -474,6 +478,8 @@ interface Reservation {
   key: LedgerKey;
   /** A direct write's `METHOD /path` (the op-id middleware, a plugin backend's write): marked cut at a stop. */
   route?: string;
+  /** The task this write starts on the companion's own machine (noteOwnStart). */
+  startOf?: string;
 }
 const inFlight = new Map<string, Reservation>();
 /**
@@ -533,6 +539,11 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
   };
 }
 
+/** The running write `opId` is a start of `taskId` this companion makes itself, and nobody else was asked for it: its cut row says so. */
+export function noteOwnStart(opId: string, taskId: string): void {
+  for (const r of [...inFlight.values(), ...freedRunning]) if (r.key.opId === opId) r.startOf = taskId;
+}
+
 /**
  * Wait up to `ms` for every write with an op id still running in this process to record its answer
  * (a handover's `released` waits for it: the reservation is this process's own, so a write the new
@@ -584,7 +595,7 @@ export function markOpsCutByStop(now = Date.now()): CutMarks {
     try {
       // Never over an answer the same id already recorded (a finished copy under the same key).
       if (lookupApplied(r.key, now)) continue;
-      if (recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL }, now)) out.marked++;
+      if (recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL, ...(r.startOf ? { taskId: r.startOf } : {}) }, now)) out.marked++;
       else out.notKept++;
     } catch { out.notKept++; }
   }

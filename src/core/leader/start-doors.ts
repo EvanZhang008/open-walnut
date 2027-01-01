@@ -26,9 +26,10 @@ import { isPersonSource } from '../sessions/send-sent-by.js'
 import type { LaunchTaskInput, QuickStartTaskMeta } from '../sessions/quick-start.js'
 import type { Task } from '../types.js'
 import { needsLeaderAnswer, refusalAnswer } from '../../replica/write-port.js'
+import { noteOwnStart } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
 import { STARTS_SESSIONS_EXPERIMENT, ownStarted, startsSessionsHere, taskStarted } from './own-started.js'
-import { madeWhileAway, startedAlreadyOf } from './start-kept.js'
+import { madeWhileAway, mayHaveStartedWords, startedAlreadyOf } from './start-kept.js'
 import { checkStartAs, pressIdOf, startAs, startAskerOf, type Said, type StartAsker } from './start-here.js'
 import { endOwed, oweStart, takeInHand } from './starts-owed.js'
 
@@ -38,6 +39,8 @@ const LEAD_WAIT_MS = 8_000
 export interface Press {
   /** The id its client gives a press and its retries; else the request's `x-walnut-op-id`. */
   id?: string
+  /** The op id of its request, where a client gives a press one of its own too. */
+  requestId?: string
   host?: string
   cwd: string
   message: string
@@ -64,7 +67,7 @@ export type PressAnswer =
 export async function launchOnOwnMachine(req: IncomingMessage, press: Press): Promise<PressAnswer | null> {
   if (press.host !== CLOUD_BOX_HOST_ALIAS || !(await startsSessionsHere())) return null
   const asker = await startAskerOf(req)
-  return asker && launchAs(asker, { ...press, id: pressIdOf(req, press.id) })
+  return asker && launchAs(asker, { ...press, id: pressIdOf(req, press.id), requestId: pressIdOf(req) })
 }
 
 /** The same for a press that came by no request, its asker known (`press.id` checked by its caller). */
@@ -73,7 +76,7 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
   const id = press.id ?? crypto.randomUUID()
   const earlier = press.taskId ? null : await pressTask(id)
   if (earlier) {
-    const already = await sessionOf(earlier)
+    const already = await sessionOf(earlier, asker)
     if (already) return already
   }
   const place = await whoLeads()
@@ -81,6 +84,7 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
   if (place === 'nobody') {
     return said(needsLeaderAnswer('machine_not_reached', 'The cloud companion does not reach the part of its machine that runs your Mac\'s sessions right now. Nothing was started. Try again in a moment.') as Said)
   }
+  if (press.requestId) noteOwnStart(press.requestId, press.taskId ?? taskIdForKey(keyOf(id)))
   const asked = {
     message: press.message, host: CLOUD_BOX_HOST_ALIAS, cwd: press.cwd,
     ...(press.mode ? { mode: press.mode } : {}), ...(press.model ? { model: press.model } : {}),
@@ -184,13 +188,13 @@ export async function pressTakenAway(id: unknown, press?: PressTask): Promise<{ 
 }
 
 /** What this press started already, or null: nothing of it runs, as far as that is known. */
-async function sessionOf(task: Task): Promise<PressAnswer | null> {
+async function sessionOf(task: Task, asker: StartAsker): Promise<PressAnswer | null> {
   const [{ readCompanionTaskSessions }, at] = await Promise.all([import('../replication/kinds/sessions.js'), taskStarted(task.id)])
   const sid = at.state === 'session' ? at.sid : (await readCompanionTaskSessions(task.id))[0]?.claudeSessionId
   if (sid) return { kind: 'answer', status: 200, body: { taskId: task.id, sessionId: sid, title: task.title, started: true, duplicate: true } }
   // `not_known` is asked again by the start itself, which waits for the link.
   const no = at.state === 'may_have_started' ? startedAlreadyOf(task, at) : null
-  return no && said(refusalAnswer(no.code, no.message) as Said)
+  return no && said(refusalAnswer(no.code, asker.person ? mayHaveStartedWords(task.id, true) : no.message) as Said)
 }
 
 /** Its create is with the primary, or on its way there. */

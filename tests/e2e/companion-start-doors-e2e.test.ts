@@ -41,6 +41,10 @@ import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js
 import { madeWhileAway } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { launchAs } from '../../src/core/leader/start-doors.js'
+import { oweStart, endOwed } from '../../src/core/leader/starts-owed.js'
+import { LOCAL_HOST, lookupApplied, markOpsCutByStop, recordApplied } from '../../src/core/offline-merge/ledger.js'
+import { taskIdForKey } from '../../src/core/task-create-idempotency.js'
+import { startSessionId } from '../../src/replica/start-core.js'
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
 import { syncTaskReplica } from '../../src/core/replication/task-replica.js'
 import { setLeaderPresence } from '../../src/core/server-role.js'
@@ -77,6 +81,8 @@ const fromPhone = (more: Record<string, unknown> = {}, press = crypto.randomUUID
 /** The web draft: its press is the session id it minted. */
 const fromWeb = (more: Record<string, unknown> = {}, press = crypto.randomUUID()) =>
   user('POST', '/api/sessions/quick-start', { host: BOX, cwd: FOLDER, message: 'Count the ropes', project: 'Dock', sessionId: press, ...more })
+/** A task the person recorded here, not started. */
+const addedHere = async () => String((await user('POST', '/api/v1/tasks', { title: 'Coil the lines', project: 'Dock' })).body.task.id)
 const allTasks = async () => (await taskStoreSnapshot()).length
 const runsOf = (taskId: string) => [...pm.runs.values()].filter((r) => r.taskId === taskId)
 
@@ -253,6 +259,83 @@ describe.each([
   })
 })
 
+describe('a start a restart cut, asked again under its id', () => {
+  const key = (opId: string) => ({ hostKey: LOCAL_HOST, home: WALNUT_HOME, opId, rev: 1 })
+  /** The row the stop leaves of a write that still ran; `taskId` where it was a start made here. */
+  const cutRow = (opId: string, route: string, taskId?: string) => recordApplied(key(opId), { outcome: 'cut', source: 'http', route, ...(taskId ? { taskId } : {}) })
+  const startOf = (id: string, op: string) => user('POST', `/api/v1/tasks/${id}/start`, { message: 'Count the ropes' }, { 'x-walnut-op-id': op })
+
+  it('the stop writes down which task each was starting', async () => {
+    pm.start = 'slow'
+    const ops = [crypto.randomUUID(), crypto.randomUUID(), crypto.randomUUID()], id = await addedHere()
+    const sent = [fromPhone({}, ops[0]), user('POST', '/api/sessions/quick-start', { host: BOX, cwd: FOLDER, message: 'Count the ropes', project: 'Dock', sessionId: 'draft-1' }, { 'x-walnut-op-id': ops[1]! }), startOf(id, ops[2]!)]
+    await waitFor(() => pm.asked.length === 3, 20_000, 'the three starts to be under way')
+    markOpsCutByStop()
+    expect(ops.map((op) => lookupApplied(key(op))?.taskId)).toEqual([taskIdForKey(`press:${ops[0]}`), taskIdForKey('press:draft-1'), id])
+    await unlink()
+    await Promise.all(sent)
+    await link(CAPS)
+  }, 60_000)
+
+  it('cut before it made anything: made now, once, however often it is asked', async () => {
+    const op = crypto.randomUUID(), taskId = taskIdForKey(`press:${op}`), before = await allTasks()
+    cutRow(op, 'POST /api/v1/sessions', taskId)
+    const both = await Promise.all([fromPhone({}, op), fromPhone({}, op)])
+    for (const r of [...both, await fromPhone({}, op)]) expect(r, JSON.stringify(r)).toMatchObject({ status: 201, body: { taskId, sessionId: startSessionId(op, taskId) } })
+    expect([runsOf(taskId).length, await allTasks()]).toEqual([1, before + 1])
+  })
+
+  it('cut after it started: its session, and nothing is started or sent', async () => {
+    const id = await addedHere(), op = crypto.randomUUID()
+    const sid = (await startOf(id, op)).body.sessionId
+    cutRow(op, `POST /api/v1/tasks/${id}/start`, id)
+    const asked = pm.asked.length
+    expect(await startOf(id, op)).toMatchObject({ status: 200, body: { taskId: id, sessionId: sid, started: true, duplicate: true } })
+    expect(pm.asked).toHaveLength(asked)
+  })
+
+  it('with the primary now and no word of it yet: asked again in a moment, never started beside it', async () => {
+    const id = await addedHere(), op = crypto.randomUUID()
+    cutRow(op, `POST /api/v1/tasks/${id}/start`, id)
+    await oweStart({ taskId: id, opId: op, body: {}, by: { person: true, unproven: false }, at: Date.now() })
+    setLeaderPresence(true, 'test')
+    expect(await startOf(id, op)).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
+    await endOwed(id, 'the test is over')
+    expect(pm.asked).toHaveLength(0)
+  })
+
+  it('any other cut write is refused as before', async () => {
+    const op = crypto.randomUUID(), id = await addedHere()
+    cutRow(op, `POST /api/v1/tasks/${id}/start`)
+    expect(await startOf(id, op)).toMatchObject({ status: 409, body: { error: { code: 'op_cut_by_restart' } } })
+  })
+})
+
+describe('a project whose default engine is another than Claude Code', () => {
+  beforeAll(async () => { await setProjectMetadata('Forge', { default_host: BOX, default_cwd: FOLDER, default_engine: 'codex' }) })
+
+  it.each([['the phone', fromPhone], ['the web draft', fromWeb]] as const)('from %s: Claude Code runs, as online, and the answer says so', async (_name, start) => {
+    const r = await start({ project: 'Forge' })
+    expect(r.body, JSON.stringify(r)).toMatchObject({ fallback: { from: 'codex', to: 'claude', why: 'mac_away', host: BOX } })
+    expect(pm.asked).toMatchObject([{ insteadOf: 'codex' }])
+  })
+
+  it('chosen for this start: refused in plain words, and no task is left', async () => {
+    const before = await allTasks()
+    for (const start of [fromPhone, fromWeb]) {
+      const r = await start({ engine: 'codex' })
+      expect(r.status, JSON.stringify(r)).toBe(503)
+      expect(JSON.stringify(r.body)).toContain('Only a Claude Code session starts on the cloud companion\'s machine')
+    }
+    expect([pm.asked.length, await allTasks()]).toEqual([0, before])
+  })
+
+  it('with Claude Code the default, nothing of it is said', async () => {
+    expect((await fromPhone()).body.fallback).toBeUndefined()
+    expect(pm.asked[0]!.insteadOf).toBeUndefined()
+  })
+})
+
 describe('a local task runs here like any other', () => {
   const stranger = crypto.randomUUID()
   beforeAll(copyRound)
@@ -306,7 +389,14 @@ describe('a task the primary made itself', () => {
     expect(r, JSON.stringify(r)).toMatchObject({ status: 200, body: { taskId: id, started: true } })
     expect(pm.asked).toMatchObject([{ taskId: id, cwd: FOLDER, person: true, primaryTask: true }])
     expect(pm.asked[0]!.firstMessage).toContain('Two coats')
-    expect((await press(id)).status).toBe(409)
+    // Pressed again: what a person reads, and the session to open. An agent reads how to write to it.
+    const again = await press(id)
+    expect(again).toMatchObject({ status: 409, body: { existing_session_id: r.body.sessionId, error: { code: 'session_exists' } } })
+    expect(again.body.error.message).toBe(`Task "Tar the hull ${n}" is already started or starting. Nothing more was started. Open it to read it or write to it.`)
+    expect(JSON.stringify(await asSession(r.body.sessionId, 'task_start', { id }))).toContain('task_send')
+    // And an update made there says how it runs.
+    const updated = await asSession(r.body.sessionId, 'task_update', { id, priority: 'important' })
+    expect(updated.result?.task?.execution?.state, JSON.stringify(updated)).toBe('running')
     expect(runsOf(id)).toHaveLength(1)
   })
 

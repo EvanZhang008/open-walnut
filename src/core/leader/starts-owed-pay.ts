@@ -13,6 +13,8 @@
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { leaderAnswers } from '../server-role.js'
 import { isServerStopping } from '../server-stopping.js'
+import { WALNUT_HOME } from '../../constants.js'
+import { LOCAL_HOST, lookupApplied, recordApplied } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
 import { ownStarted, startMarked, taskStarted } from './own-started.js'
 import { payHere } from './start-here.js'
@@ -37,7 +39,14 @@ function lookOf(s: OwedStart): Look {
   if (have) return have
   const look = { since: Date.now(), tries: 0, next: 0 }
   looks.set(s.opId, look)
+  noteUnanswered(s)
   return look
+}
+
+/** Nobody was told what became of it, so the same press asked again is looked up by its task (start-cut.ts), whoever makes its session. */
+function noteUnanswered(s: OwedStart): void {
+  const key = { hostKey: LOCAL_HOST, home: WALNUT_HOME, opId: s.opId, rev: 1 }
+  if (!lookupApplied(key)) recordApplied(key, { outcome: 'cut', source: 'http', taskId: s.taskId })
 }
 
 /** Why nothing is owed for the task any more, or null. */
@@ -55,6 +64,7 @@ async function settledWhy(s: OwedStart): Promise<string | null> {
 export async function handOwedToPrimary(): Promise<void> {
   for (const s of await owedStarts()) {
     if (isInHand(s.taskId)) continue
+    lookOf(s)
     const why = await settledWhy(s)
     if (why) { await endOwed(s.taskId, why, s.opId); continue }
     if (startMarked(s.taskId) && Date.now() - lookOf(s).since < COMING_UP_MS) continue
@@ -83,8 +93,9 @@ export async function payOwedStarts(): Promise<void> {
   const all = await owedStarts()
   for (const s of all) {
     if (isServerStopping()) return
+    if (isInHand(s.taskId)) continue
     const look = lookOf(s)
-    if (isInHand(s.taskId) || Date.now() < look.next) continue
+    if (Date.now() < look.next) continue
     try {
       const why = await settledWhy(s)
       if (why) await endOwed(s.taskId, why, s.opId)

@@ -33,11 +33,11 @@ import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../
 import { isExternalCallerSid } from '../../providers/gateway-core.js'
 import { fromHost } from '../hosts/session-host-origin.js'
 import type { StartCaller } from '../sessions/delegated-mode.js'
-import { sessionExistsWords } from '../sessions/one-session-per-task.js'
+import { SESSION_EXISTS_PERSON, sessionExistsWords } from '../sessions/one-session-per-task.js'
 import type { SessionMode } from '../types.js'
 import type { ReplicaWriteResult } from '../../replica/dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor } from '../../replica/write-port.js'
-import { TASK_START_CAP, awayStartCore, type StartAsk, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
+import { TASK_START_CAP, awayStartCore, startSessionId, type StartAsk, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
 import { answersAsOwnServer } from './companion-own-server.js'
 import {
   MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords,
@@ -46,6 +46,7 @@ import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-
 import { primaryTaskRefusal } from './primary-task.js'
 import { noteStartsMade } from './starts-mark.js'
 import { endOwed, endsDebt, oweStart, owedStart, takeInHand, type OwedStart } from './starts-owed.js'
+import { noteOwnStart } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
 
@@ -307,10 +308,11 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given }: { r
   if (!task) return null
   const [w, ask] = await coreAsk(asker, task.id, body, given)
   const release = takeInHand(task.id)
+  if (given) noteOwnStart(given, task.id)
   try {
     const answer = await core.start(w, ask)
     if (answer.answered || endsDebt({ status: answer.status, mayHaveStarted: mayHaveStarted(answer) })) await endOwed(task.id, 'answered', w.opId)
-    return answer.answered ? null : await toCaller(answer, task, asker.person)
+    return answer.answered ? null : await toCaller(answer, task, asker.person, given && startSessionId(given, task.id))
   } finally { release() }
 }
 
@@ -343,17 +345,25 @@ async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unkn
 export type Said = Extract<PortAnswer, { answered: false }>
 
 /** The core's answer as its caller reads it: the session a task has already, a start as the app reads one, and what the person does next. */
-async function toCaller(answer: Said, task: TaskRow, person: boolean): Promise<Said> {
-  const { status, body } = answer
+async function toCaller(answer: Said, task: TaskRow, person: boolean, mine?: string): Promise<Said> {
+  const { status } = answer
+  let { body } = answer
   // The app decodes a start's answer with the task's title (the primary's start route gives it).
   if (body.started === true) return { answered: false, status, body: { title: String(task.title ?? ''), ...body } }
   const error = body.error as { code?: unknown; why?: unknown; message?: unknown } | undefined
-  if (error?.code === 'session_exists' && !body.existing_session_id) {
-    const at = await taskStarted(task.id)
-    return { answered: false, status, body: await existsBody(task.id, at.state === 'session' ? at.sid : undefined) }
+  if (error?.code === 'session_exists') {
+    if (!body.existing_session_id) {
+      const at = await taskStarted(task.id)
+      body = await existsBody(task.id, at.state === 'session' ? at.sid : undefined)
+    }
+    // The start that made it, asked again (`mine`: the session its op id names): that it started, not that it may not.
+    if (mine && body.existing_session_id === mine) return { answered: false, status: 200, body: { title: String(task.title ?? ''), taskId: task.id, sessionId: mine, started: true, duplicate: true } }
+    const message = `${sessionExistsWords({ id: task.id, title: String(task.title ?? '') }).head} ${SESSION_EXISTS_PERSON}`
+    return { answered: false, status, body: person ? { ...body, error: { code: 'session_exists', message } } : body }
   }
   if (!person) return answer
   const say = (message: string): Said => ({ answered: false, status, body: { ...body, error: { ...error, message } } })
+  if (error?.code === MAY_HAVE_STARTED_CODE) return say(mayHaveStartedWords(task.id, true))
   if (error?.code === START_NOT_KNOWN_CODE) return say(startNotKnownWords(task.id, true))
   if (error?.code !== 'needs_leader') return answer
   // Kept is said so; any other start of the person's that needs the primary is kept by nobody.

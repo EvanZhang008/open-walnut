@@ -364,14 +364,14 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     const recorded = String((await phone('POST', '/api/v1/tasks', { title: `Row to be ${words}`, project: 'Dock' })).body.task?.id)
     ownLinkMute = 'from a start on'
     const op = `press-${words}`
-    const press = (p: string, body: unknown) => fetch(`http://127.0.0.1:${replica.port}${p}`, { method: 'POST', headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json', 'x-walnut-op-id': op }, body: JSON.stringify(body) }).then((r) => r.status, () => 0)
+    const press = (p: string, body: unknown) => fetch(`http://127.0.0.1:${replica.port}${p}`, { method: 'POST', headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json', 'x-walnut-op-id': op }, body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as Record<string, any> }), () => ({ status: 0, body: {} as Record<string, any> }))
     const cut = press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` })
     const owes = (): string[] => { try { return (JSON.parse(fs.readFileSync(path.join(replica.box.data, 'cache', 'journal', 'starts-owed.json'), 'utf8')).starts as any[]).map((s) => s.taskId) } catch { return [] } }
     await waitFor(() => owes().includes(recorded), 20_000, 'the start to be on the companion\'s disk')
     ownLinkLate = by.startsWith('the Mac')
     await replica.restart()
     ownLinkMute = ''
-    expect(await cut, 'nobody was told it started').not.toBe(200)
+    expect((await cut).status, 'nobody was told it started').not.toBe(200)
     if (by.startsWith('the Mac')) macReturns()
     else {
       await waitFor(leads, 120_000, 'the companion to lead again')
@@ -384,6 +384,9 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     await waitFor(() => stream(sid).includes(`"result":"${words}-row"`), 90_000, 'its answer')
     ownLinkLate = false
     await waitFor(() => owes().length === 0 && !companionHolds(recorded).length, 120_000, 'nothing of it to be owed or held')
+    // The press asked again under its id: its session, whoever made it, and no second one.
+    const again = await waitFor(async () => { const r = await press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` }); return r.body.sessionId ? r : null }, 60_000, 'the press to be answered with its session')
+    expect(again).toMatchObject({ status: 200, body: { sessionId: sid, started: true } })
     // A moment for a second one, which must never come.
     await drainStartQueue()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
