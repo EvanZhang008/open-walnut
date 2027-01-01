@@ -134,7 +134,7 @@ function plays(file: string): { rows: number; found: boolean; inMotion: boolean 
  * `never`: what in the file takes the list's own leave away, read from its code.
  */
 const STAYS: Record<string, { why: string; never: RegExp }> = {
-  'web/src/components/org/ThreadRefCard.tsx': { why: 'a reference card in a chat, or floating where he clicked (threads_ref_cards): it goes only as he folds or closes it', never: /const \{ leave: _leave, isLeft: _left, \.\.\.rest \} = listed;\s+return rest;[\s\S]*useMemo\(\(\) => stayingState\(listed\), \[listed\]\)/ },
+  'web/src/components/org/ThreadRefCard.tsx': { why: 'a reference card in a chat, or floating where he clicked (threads_ref_cards): it goes only as he folds or closes it: what he presses on it greys in place (useAckStay, every press), and with the stays off the list\'s own leave is taken out', never: /const \{ leave: _leave, isLeft: _left, \.\.\.rest \} = listed;\s+return rest;[\s\S]*useMemo\(\(\) => \(stays \? listed : stayingState\(listed\)\), \[listed, stays\]\);\s+const \{ state, provide \} = useAckStay\(given, [^\n]*every: true/ },
 }
 
 describe('every surface that draws thread cards runs the shared close motion', () => {

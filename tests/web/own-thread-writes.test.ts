@@ -183,6 +183,12 @@ describe('on a page: his own move lands at once, someone else\'s waits (waitingI
     // At the very top with the list's own rule the same.
     expect([...waitingIn(root(), after, drawn, orHisOwn(new Set())).waiting.keys()]).toEqual([N])
   })
+  it('his write on a waiting card that floats over the page (a pop-up) leaves it waiting in the list; its dot still lands it', () => {
+    noteOwnWrite([N])
+    const sent = () => true, away = (id: string) => id === N
+    expect([...waitingIn(root(), after, drawn, orHisOwn(new Set(), undefined, undefined, sent, away), scrolled).waiting.keys()]).toEqual([N])
+    expect(waitingIn(root(), after, drawn, orHisOwn(new Set([N]), undefined, undefined, sent, away), scrolled).landed.get(N)).toBe('now')
+  })
   it('his write to another card frees only that one; a write long answered frees none', () => {
     noteOwnWrite([A])
     expect([...waitingIn(root(), after, drawn, orHisOwn(new Set()), scrolled).waiting.keys()]).toEqual([N])

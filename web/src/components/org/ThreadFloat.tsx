@@ -8,6 +8,7 @@ import { createPortal } from 'react-dom';
 import { useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { usePhoneLayout } from '@/hooks/usePhoneLayout';
+import { useFloating } from './floating-card';
 import { landedAt, landOnDecision } from './land-on-decision';
 import '@/styles/top-thread-row.css';
 
@@ -42,6 +43,7 @@ export function ThreadFloat({ id, testId, anchorRef, insideRef, boundsRef, width
   threadId: string; title: string; onClose: (reason: string) => void; children: ReactNode;
 }) {
   const floatRef = useRef<HTMLDivElement>(null);
+  useFloating(threadId);
   const phone = usePhoneLayout();
   const fills = room > 0;
   const placement = useMenuPlacement(width !== null, anchorRef, floatRef, {

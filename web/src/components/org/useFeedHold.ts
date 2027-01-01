@@ -22,7 +22,9 @@
  * page shown again or the window focused again (a return to the page
  * lands no waiting card). The rule that drew a new card in view at the very top (shows-new-at-top.ts) answers no.
  * Nothing waits on the first draw, in a section he just opened, or in a folded one.
- * A move the user's own action caused never waits (else a card would vanish on Unsnooze and stand
+ * A card that waits and is open in a card floating over the page (floating-card.ts) goes on waiting whatever he presses there, and
+ * after it closes: drawn by that press, the list and its bar moved under the card he was reading.
+ * Any other move the user's own action caused never waits (else a card would vanish on Unsnooze and stand
  * behind a dot until a click): R1 is for what others send. His actions are
  * known where every write of his passes (api/own-thread-writes.ts ownMove), never per key.
  *
@@ -40,6 +42,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { coveredTop, scrollBoxOf } from '@/utils/open-at-newest';
 import { barEndOf } from './thread-focus';
 import { onOwnWrite, ownMove } from '@/api/own-thread-writes';
+import { isFloating } from './floating-card';
 import { showsNewAtTopIn } from './shows-new-at-top';
 
 /** The view's top and bottom on the page: the scroll box clipped to the window. */
@@ -186,9 +189,9 @@ export function waitingIn(root: HTMLElement | null, sections: FeedSections, draw
  * page's own writes (api/own-thread-writes.ts), and by what the list read of the card (`sent`: his words on
  * the thread, whichever way they went, sent-on.ts, or a stay of it that ended). `letterOf`: the letter a card
  * holds, so his answer to that letter is a write to its card. Only the card his act named: no act of his
- * frees another card.
+ * frees another card. `away`: a card that waits and that he pressed on elsewhere, floating over the page: only its dot, or a jump to it, frees it.
  */
-export const orHisOwn = (landed: ReadonlySet<string>, now?: number, letterOf?: (id: string) => string | undefined, sent?: (id: string) => boolean): Pick<ReadonlySet<string>, 'has'> => ({ has: (id) => landed.has(id) || ownMove(id, now, letterOf?.(id)) || !!sent?.(id) });
+export const orHisOwn = (landed: ReadonlySet<string>, now?: number, letterOf?: (id: string) => string | undefined, sent?: (id: string) => boolean, away?: (id: string) => boolean): Pick<ReadonlySet<string>, 'has'> => ({ has: (id) => landed.has(id) || (!away?.(id) && (ownMove(id, now, letterOf?.(id)) || !!sent?.(id))) });
 
 /** The card `id` of `sections`, if one of them holds it. */
 function cardIn(sections: FeedSections | null, id: string): OrgThread | undefined {
@@ -223,12 +226,19 @@ export function useFeedHold(on: boolean, rootRef: RefObject<HTMLElement | null>,
   const [free, setFree] = useState<ReadonlySet<string>>(() => new Set());
   const [unseen, setUnseen] = useState<readonly string[]>([]);
   const [, setLook] = useState(0);
+  // The cards that waited as the last commit drew the list, and those of them he pressed on where they float over the page.
+  const waited = useRef<ReadonlySet<string>>(new Set());
+  const pressedAway = useRef<ReadonlySet<string>>(new Set());
+  const staysAway = (id: string): boolean => waited.current.has(id) && (pressedAway.current.has(id) || isFloating(id));
   // Read in render: the page as the last commit laid it out is where a new card would land.
-  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id), (id) => { const t = cardIn(sections, id); return !!t && goesNow(t); }), atTop) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
+  const decided = on && sections ? waitingIn(rootRef.current, sections, drawnRef.current, orHisOwn(free, undefined, (id) => letterIn(sections, id), (id) => { const t = cardIn(sections, id); return !!t && goesNow(t); }, staysAway), atTop) : { waiting: new Map<string, Place>(), landed: new Map<string, Landing>() };
   const waitSig = sig(decided.waiting);
   const latest = useRef({ sections, decided, waitSig, atTop });
   latest.current = { sections, decided, waitSig, atTop };
   useLayoutEffect(() => {
+    const ids = [...decided.waiting.keys()];
+    pressedAway.current = new Set(ids.filter(staysAway));
+    waited.current = new Set(ids);
     if (!on || !sections) { drawnRef.current = null; return; }
     const next = new Map<string, Set<string>>();
     for (const [key, list] of Object.entries(sections.lists)) if (sections.open.has(key)) next.set(key, new Set(list.filter((t) => !decided.waiting.has(t.id)).map((t) => t.id)));

@@ -15,7 +15,7 @@ import { nodeSays } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
-const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000', LATE = 'th-0f8b00000000'
+const LONG = 'th-0f8100000000', ASKS = 'th-0f8200000000', SHORT = 'th-0f8300000000', GONE = 'th-0f8400000000', INTO = 'th-0f8500000000', BEANS = 'th-0f8600000000', GATE = 'th-0f8700000000', FENCE = 'th-0f8800000000', CANS = 'th-0f8900000000', TILES = 'th-0f8a00000000', LATE = 'th-0f8b00000000', ROSES = ['th-0f8c00000000', 'th-0f8d00000000'] as const
 const PARA = 'The bed by the wall dries first, so it takes the water before the others. '
 let look: Look | undefined, release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -33,6 +33,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
     { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
+    ...ROSES.map((id, i) => ({ ...thread(id, `Dig the rose bed ${i + 1}`, [q(70, 'Is the water on?', PARA.repeat(5)), q(58, 'What does the soil say?', 'Not tested yet.')], 51 + i), ...watched })),
     // As a turn's end files its answer: said twelve seconds before it was filed (its marks: core/org/thread-watch-stamp.ts).
     { ...thread(LATE, 'Dig the pond', [...Array.from({ length: 5 }, (_, i) => q(90 - i * 10, `How deep is end ${i + 1}?`, PARA.repeat(9))), { ...q(3, 'Is it dug?', ''), answer: { text: 'The pond is dug.', at: ago(2), filedAt: ago(1.8), part: true } }], 50), watched: { at: ago(150), by: 'human', newsAt: ago(1.8), newsFrom: ago(2), seenAt: ago(5) } },
     { ...thread(INTO, 'Fix the pump', [q(52, 'Does it run?', 'It hums.')], 44) },
@@ -459,6 +460,47 @@ for (const light of [false, true]) test(`each new reply is in sight as he opens 
     await float.getByTestId('thread-watch-close').click()
     await expect(float).toHaveCount(0)
   }
+})
+
+/** What of the pop-up and of the bar over the list moved or changed its height since, in whole pixels, over every frame drawn until `stop`. */
+const watchMoves = (page: Page) => page.evaluate(() => {
+  const float = document.querySelector('[data-testid="thread-watch-card"]')!, all = [float, ...float.querySelectorAll('[data-request], [data-testid="org-request-response"], [data-decision-box], [data-testid="org-answer-option"], .org-thread-head'), ...document.querySelectorAll('[data-testid="thread-list-bar"]')]
+  const was = all.map((el) => el.getBoundingClientRect()).map((r) => [r.top, r.height]), moved = new Set<string>(), w = window as unknown as { __moves?: () => string[] }
+  let on = true
+  const look = () => {
+    all.forEach((el, i) => { const r = el.getBoundingClientRect(); if (was[i]![1]! > 0 && (!el.isConnected || Math.abs(r.top - was[i]![0]!) >= 1 || Math.abs(r.height - was[i]![1]!) >= 1)) moved.add(`${el.getAttribute('data-testid') ?? el.className}: ${Math.round(r.top - was[i]![0]!)} px, ${Math.round(r.height - was[i]![1]!)} px taller`) })
+    if (on) requestAnimationFrame(look)
+  }
+  w.__moves = () => { on = false; return [...moved] }
+  requestAnimationFrame(look)
+})
+const moves = (page: Page) => page.evaluate(() => (window as unknown as { __moves: () => string[] }).__moves())
+// Drawn by its record alone, the Request he answered folded to one line under his pointer; and his press drew the card in the list, which took the bar and the pop-up with it.
+for (const [i, width] of ([1568, 390] as const).entries()) test(`nothing moves as he acknowledges and chooses in the pop-up, ${width} px`, async ({ page, request }) => {
+  await open(page, width === 390 ? 1256 : width)
+  const float = page.getByTestId('thread-watch-card'), id = ROSES[i]!, filed = async () => JSON.stringify((await (await request.get(`/api/v1/tasks/${look!.lead}/threads?rows=whole&limit=100`)).json() as { threads: Array<{ id: string }> }).threads.find((t) => t.id === id))
+  await nodeSays(request, look!.lead, id, { state: 'answered', reply: `The soil is dry.\n\n${Array.from({ length: 16 }, (_, n) => `Spot ${n + 1}: dry to the depth of a spade, with a little clay under it.`).join('\n\n')}` })
+  await nodeSays(request, look!.lead, id, { state: 'needs', ask: 'May I dig out the old bed?', reply: 'It has not flowered for three years.', options: ['Dig it out', 'Leave it'], user_kind: 'user_own', user_kind_why: 'Only the gardener knows' })
+  await expect.poll(() => lit(page, id)).toBe(true)
+  await openAt(page, width, id, `Dig the rose bed ${i + 1}`)
+  const press = async (key: Locator, done: string) => {
+    // In the middle of the pop-up, with other rows of the card over it in view: one of those changing may take the scroll with it.
+    await key.evaluate((el) => { const box = el.closest<HTMLElement>('[data-testid="thread-watch-card"]')!, b = box.getBoundingClientRect(), r = el.getBoundingClientRect(); box.scrollTop += r.top - (b.top + b.height / 2) })
+    await key.hover()
+    await framesDrawn(page, 30)
+    await watchMoves(page)
+    await key.click()
+    await expect.poll(filed).toContain(done)
+    await framesDrawn(page, 90)
+    return moves(page)
+  }
+  await shot(page, `read-19-${width}-before`)
+  // Which row the browser holds its scroll by is its own pick, by what stands where: never a row of keys, as his press changes what is in it.
+  expect(await float.locator('.org-request-foot').evaluateAll((all) => [...new Set(all.map((el) => getComputedStyle(el).overflowAnchor))]), 'a row of keys holds no scroll').toEqual(['none'])
+  expect(await press(float.getByTestId('org-request-response').filter({ hasText: 'The soil is dry.' }).getByRole('button', { name: /^Acknowledge/ }), '"how":"ack"'), 'Acknowledge').toEqual([])
+  expect(await press(float.getByTestId('org-answer-option').filter({ hasText: 'Leave it' }), '"how":"choice"'), 'his choice').toEqual([])
+  await expect(float.getByTestId('org-answer-option').filter({ hasText: 'Leave it' }), 'what he chose stays in sight').toBeInViewport()
+  await shot(page, `read-20-${width}-chosen`)
 })
 
 test('more than the card has room for: the dot stays until the newest was in sight, and it opens where he left off', async ({ page, request }) => {

@@ -416,3 +416,7 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
   /* So does the ring of its minute: with it the time broke in two and stood under the Reply key. */
   .org-thread .org-thread-entry-meta[data-replies] .thread-ack-stay-label.is-slot.is-end > .thread-ack-stay-time { display: none; }
 }
+
+/* The row of keys under a message is no mark the browser holds a scroll by (a card floating over the page scrolls in a box of its own, with
+   no keeper of Walnut's): his press changes what stands in it, and the whole card went along with a key that stood lower. */
+.org-request-foot { overflow-anchor: none; }

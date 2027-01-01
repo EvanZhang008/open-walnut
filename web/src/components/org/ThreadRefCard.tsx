@@ -16,6 +16,7 @@ import { sharedAnswers, snoozedNow } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { LoadingState, UnavailableState } from '@/components/common/EmptyState';
 import { useStoreTask } from '@/contexts/TasksContext';
+import { useExperimental } from '@/hooks/useExperimental';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useTaskTitle } from '@/components/transfer/TransferLinks';
@@ -80,9 +81,13 @@ function useRefParts({ viewer, node, below, all, t }: { viewer: string; node: st
 
 function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) {
   const listed = useOrgThreads(node, true);
-  // Without the list's own "taken away" marks: here the card is redrawn in place by its record.
-  const state = useMemo(() => stayingState(listed), [listed]);
-  const all = listed.threads;
+  // What he presses on it greys where it stands, as in a list (useAckStay): drawn by its record alone, the Request he had just answered
+  // folded to one line under his pointer. No minute runs: one card he opened to read is his till he closes it. With the stays off it
+  // goes without the list's own "taken away" marks, redrawn in place by its record.
+  const stays = useExperimental('threads_ack_stays');
+  const given = useMemo(() => (stays ? listed : stayingState(listed)), [listed, stays]);
+  const { state, provide } = useAckStay(given, `card:${node}:${id}`, { node, every: true, noClock: true });
+  const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
   const whose = viewer !== node && <ThreadRefFrom node={node} />;
@@ -91,7 +96,7 @@ function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) 
   if (!t) {
     return <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node} data-away="true">{from}{listed.error || all ? <UnavailableState size="row" title={listed.error ? THREAD_NOT_READ : THREAD_NOT_LISTED} detail={listed.error ?? undefined} /> : <LoadingState size="row" title={THREAD_LOADING} />}</div>;
   }
-  return (
+  return provide(
     <div className="thread-ref-card" data-testid="thread-ref-card" data-thread-id={id} data-owner={node}>
       {from}
       <SeenElsewhere.Provider value={viewer !== node}>
@@ -101,7 +106,7 @@ function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) 
           {...(compact ? { compact: { onShowAll: compact, keysBelow: true } } : {})} />
       </ul>
       </SeenElsewhere.Provider>
-    </div>
+    </div>,
   );
 }
 
