@@ -75,8 +75,8 @@ export function sayParts<R extends Said>(words: string, messages: readonly R[]):
   }
   return [...out];
 }
-/** How the words `kept` at another place are the summary `words`: the same, or the summary is a part of them. */
+/** How the words `kept` at another place are the summary `words`: the same, or the summary is a part of them, as the store's own cut of a long first post is. */
 export function holdsSummary(words: string, kept: string): 'same' | 'part' | undefined {
   const own = flat(splitEarlier(words).head), its = flat(kept);
-  return !own ? undefined : its === own || flat(splitEarlier(kept).head) === own ? 'same' : its.includes(own) ? 'part' : undefined;
+  return !own ? undefined : its === own || flat(splitEarlier(kept).head) === own ? 'same' : its.includes(own) || standsIn(own, kept) ? 'part' : undefined;
 }

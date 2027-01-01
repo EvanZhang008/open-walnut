@@ -16,6 +16,7 @@ import { heldOn } from '../../../src/core/org/held-ask-view.js'
 import { setThreadsOn } from '../../../src/core/org/keeps-threads.js'
 import { setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, setStatusReads } from '../../../src/core/org/reads-nothing.js'
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
+import { clipTo } from '../../../src/core/org/thread-answer-max.js'
 import { replyKeyOf } from '../../../src/core/org/thread-said.js'
 import { messageStatus, status5Of, statusItemsOf, summaryUnsaid } from '../../../src/core/org/thread-status5.js'
 import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
@@ -70,6 +71,12 @@ describe.each([['by his acts on each message', true], ['by the older marks', fal
       expect(waits(picked(ACK)), `handled, and the page draws his pick before the server has it, asked at ${asked}`).toEqual([])
       expect(waits(picked({})), `not read, his pick drawn, asked at ${asked}`).toEqual([`read: ${long}`])
     }
+  })
+
+  it('of a long first post whose cut the card keeps as its summary: one message, not two', () => {
+    const long = Array.from({ length: 30 }, (_, i) => `Bed ${i} by the south wall is dug over, raked flat and covered for the winter.`).join('\n\n')
+    const t = readOne(card(1, [], { opener: { id: 'rp-0000000000f1', text: long, at: at(1), from: 'node', req: 5, round: 'A', replies: [said(1, 9, BEDS, ACK)] }, reply: clipTo(long, 2000), replyAt: at(1), reply_by: 'agent' }))
+    expect(waits(t)).toHaveLength(1)
   })
 
   it('of one answer kept on two messages he sent in a row, as the card gets its numbers', async () => {

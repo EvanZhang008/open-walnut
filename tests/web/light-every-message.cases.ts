@@ -90,6 +90,7 @@ const { asksOn } = await import('../../web/src/components/org/thread-light-count
 const { heardOn } = await import('../../web/src/components/org/thread-drawn-now')
 const { status5Of, statusItemsOf, messageStatus } = await import('../../src/core/org/thread-status5')
 const { clipTo } = await import('../../src/core/org/thread-answer-max')
+const { named } = await import('../../src/core/org/which-message-name')
 const { requestSwitches } = await import('../helpers/request-page')
 type Raw = Record<string, any>
 
@@ -249,7 +250,8 @@ async function draw(t: Raw): Promise<void> {
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(Drawn, { t }))) })
   await settle()
 }
-const served = (t: Raw, old?: boolean): Raw => (old ? t : { ...t, status5: status5Of(t as never, NOW) })
+/** As its server sends it: its words naming the messages they are, with each status. An older one sends neither. */
+const served = (t: Raw, old?: boolean): Raw => { if (old) return t; const row = named(t as never) as Raw; return { ...row, status5: status5Of(row as never, NOW) } }
 // A question asked under a sentence of his that itself answered an earlier question: it is of the Request that sentence is in (light-request.ts homeOf).
 const UNDER_ANSWER = 'a decision under words of his that answered another question'
 const D = (d: string) => `2026-12-${d}:00.000Z`
