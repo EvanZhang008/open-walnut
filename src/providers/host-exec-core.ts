@@ -758,7 +758,7 @@ export function createHostExec(deps: HostExecDeps) {
     const plain = (w: string) => (/^[\w@%+=:,./-]+$/.test(w) ? w : shellQuote(w))
     return deps.guards(req.home).judge({
       kind: 'line', cwd, taskDir, command: argv ? argv.map(plain).join(' ') : typeof asked.command === 'string' ? asked.command : line,
-      ...(argv ? { argv } : {}), ...(typeof asked.host === 'string' ? { host: asked.host } : {}), taskId: typeof req.taskId === 'string' ? req.taskId : null,
+      taskId: typeof req.taskId === 'string' ? req.taskId : null,
     }, { signal, ...(typeof asked.guardsMs === 'number' && asked.guardsMs > 0 ? { answerMs: asked.guardsMs } : {}) })
   }
 

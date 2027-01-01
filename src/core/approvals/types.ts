@@ -19,6 +19,15 @@ export type ApprovalMode = 'tap' | 'biometric'
 export type ApprovalDecision = 'approve' | 'deny'
 export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired' | 'canceled'
 
+/**
+ * The session id a machine's guards read when Walnut asks them about a line from elsewhere
+ * (providers/host-guards-core.ts), the task after it. No session has it: a guard that would ask the
+ * person for a yes gets a no at once, since nobody may be rung for a line nobody waits on.
+ */
+export const GUARD_ASKER = 'walnut-host-exec-'
+export const isGuardAsker = (sessionId: string | undefined): boolean => sessionId?.startsWith(GUARD_ASKER) === true
+export const GUARD_ASKS_WORDS = 'not asked: this command was sent to this machine from elsewhere, and nobody can be asked for a yes from there. Run it in a session on this machine, which can ask.'
+
 /** Who asked: what the asking process could tell about itself. */
 export interface ApprovalRequester {
   /** The machine the asking process ran on (a host name, or this machine's). */

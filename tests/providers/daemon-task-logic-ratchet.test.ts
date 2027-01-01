@@ -50,6 +50,8 @@ const TASK_LOGIC_MAX = 19
 
 /** Modules of src/core/ the runtime loads that are no task logic: pure helpers of the process itself. */
 const CORE_HELPERS = new Set([
+  // The approval types, and the session id a machine's guards read: names, no decision.
+  'src/core/approvals/types.ts',
   // The starved-span ledger (no imports): the daemon keeps its own host's holds in it, as the server does (providers/host-starved.ts).
   'src/core/machine-starved-ledger.ts',
   // The heap-shape estimator (counting only, no imports): the runtime's memory reading for an in-process server's ledger.

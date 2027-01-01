@@ -40,7 +40,7 @@ import { askedHereToo, mirrorsOnHisDevices } from './led-mirror-effects.js'
 import type { SupersedesClaim } from './supersedes.js'
 import {
   ANSWER_TAKE_MS, APPROVAL_DEFAULT_TIMEOUT_MS, APPROVAL_DETAIL_MAX, APPROVAL_KEEP_MAX, APPROVAL_KEEP_MS, APPROVAL_MAX_TIMEOUT_MS,
-  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, isTerminal,
+  APPROVAL_MIN_TIMEOUT_MS, APPROVAL_WAIT_MAX_MS, APPROVAL_WHAT_MAX, GUARD_ASKS_WORDS, isGuardAsker, isTerminal,
   type ApprovalAnswer, type ApprovalDecision, type ApprovalDeviceKind, type ApprovalRecord,
   type ApprovalRequester, type ApprovalsFile, type ApprovalView,
 } from './types.js'
@@ -437,6 +437,8 @@ function singleUseDetailMatches(detail: string | undefined, requester: ApprovalR
 
 export async function createApproval(input: CreateInput): Promise<{ approval: ApprovalView; waitToken: string; again?: true }> {
   const what = cleanWhat(input.what)
+  // An older CLI on the machine whose guard asks does not know the asker; nobody's device rings all the same.
+  if (isGuardAsker(input.requester.sessionId)) throw new ApprovalError(403, 'guard_asks', GUARD_ASKS_WORDS)
   if (input.singleUse && typeof input.detail === 'string' && wellFormed(input.detail) !== input.detail) {
     throw new ApprovalError(400, 'bad_request', 'Single-use operation context must be well-formed Unicode; it is never normalized.')
   }

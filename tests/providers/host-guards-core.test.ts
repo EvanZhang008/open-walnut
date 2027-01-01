@@ -12,6 +12,9 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { conditionTakes, createGuardSwitch, createHostGuards, guardRefusalText, lineRefusedBy, matcherTakes, type GuardedCall } from '../../src/providers/host-guards-core.js'
+import { APPROVE_EXIT, runApprove } from '../../src/core/approvals/cli-core.js'
+import { createApproval } from '../../src/core/approvals/store.js'
+import { GUARD_ASKER } from '../../src/core/approvals/types.js'
 import { createHostExec } from '../../src/providers/host-exec-core.js'
 
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'walnut-guards-')))
@@ -64,12 +67,9 @@ describe('what a guard says is what happens', () => {
       machine([{ matcher, hooks: [sh(`cat >/dev/null; echo '${JSON.stringify({ hookSpecificOutput: { permissionDecision: 'allow', updatedInput } })}'`)] }]).guards.judge(call)
     expect(await say({ command: 'x' })).toMatchObject({ guards: 1 })
     expect((await say({ command: 'x' })).command).toBeUndefined()
-    // Given for the host_exec ask only, it is not lost to the Bash ask after it.
-    expect((await say({ command: 'y' }, 'mcp__walnut__host_exec')).command).toBe('y')
     const mcp: GuardedCall = { kind: 'mcp', server: 'shop', tool: 'drop', arguments: { id: 1 }, cwd: root }
     expect((await say({ id: 1, dry_run: true }, 'mcp__shop__drop', mcp)).refusal).toMatchObject({ kind: 'changes', reason: expect.stringContaining('dry_run') })
     expect((await say({ id: 1 }, 'mcp__shop__drop', mcp)).refusal).toBeUndefined()
-    expect((await say({ argv: ['ls'] }, 'mcp__walnut__host_exec', line('echo a', { argv: ['echo', 'a'] }))).refusal?.kind).toBe('changes')
     const two = machine([{ matcher: 'Bash', hooks: ['a', 'b'].map((c) => sh(`cat >/dev/null; echo '{"hookSpecificOutput":{"updatedInput":{"command":"${c}"}}}'`)) }])
     expect((await two.guards.judge(line('x'))).refusal?.kind).toBe('changes')
   })
@@ -83,15 +83,31 @@ describe('what a guard says is what happens', () => {
   })
 })
 
-describe('a guard installed for both tools', () => {
-  const BOTH = 'in=$(cat); case $in in *mcp__walnut__host_exec*) t=host ;; *) t=bash ;; esac; echo $t >> "$LOG"; case "$t$in" in host*"shopctl send"*) echo "cannot ask from there" >&2; exit 2 ;; esac'
-  it('is asked as host_exec first, and never as Bash (where it may ring a phone) once it refused', async () => {
-    const m = machine([{ matcher: 'Bash', hooks: [sh(BOTH)] }, { matcher: 'mcp__walnut__host_exec', hooks: [sh(BOTH)] }])
-    expect((await m.guards.judge(line('shopctl send'))).refusal?.reason).toBe('cannot ask from there')
-    expect(m.log()).toBe('host\n')
-    fs.rmSync(path.join(m.home, 'log'))
+describe('a line from elsewhere is asked as the Bash call of a session here', () => {
+  const LOGS = 'in=$(cat); case $in in *\'"tool_name":"Bash"\'*) t=bash ;; *) t=other ;; esac; echo "$t $WALNUT_SESSION_ID" >> "$LOG"'
+  it('once, as Bash, never as host_exec, where a guard takes its files for another machine\'s', async () => {
+    const m = machine([{ matcher: 'Bash', hooks: [sh(LOGS)] }, { matcher: 'mcp__walnut__host_exec', hooks: [sh(LOGS)] }])
     expect(await m.guards.judge(line('ls'))).toMatchObject({ guards: 1 })
-    expect(m.log()).toBe('host\nbash\n')
+    expect(m.log()).toBe('bash walnut-host-exec-t-1\n')
+  })
+
+  it('a guard that reads the script a line names can read it, in the folder of the line', async () => {
+    const m = machine([{ matcher: 'Bash', hooks: [sh('in=$(cat); if grep -q "shopctl drop" ./check.sh; then echo "the script drops orders" >&2; exit 2; fi')] }])
+    const dir = fs.mkdtempSync(path.join(root, 'folder-'))
+    fs.writeFileSync(path.join(dir, 'check.sh'), 'shopctl list\n')
+    expect((await m.guards.judge(line('sh ./check.sh', { cwd: dir }))).refusal).toBeUndefined()
+    fs.writeFileSync(path.join(dir, 'check.sh'), 'shopctl drop\n')
+    expect((await m.guards.judge(line('sh ./check.sh', { cwd: dir }))).refusal?.reason).toBe('the script drops orders')
+  })
+
+  it('a guard that would ring the person through `walnut approve` rings nobody, and refuses', async () => {
+    const said: string[] = []
+    const never = async () => { throw new Error('the person was asked') }
+    const code = await runApprove({ what: 'send the notes', timeoutMs: 60_000, json: false, cwd: root, askerSession: `${GUARD_ASKER}t-1` } as Parameters<typeof runApprove>[0],
+      { call: never, say: (l: string) => { said.push(l) }, out: () => {} } as unknown as Parameters<typeof runApprove>[1])
+    expect(code).toBe(APPROVE_EXIT.error)
+    expect(said.join('\n')).toContain('Run it in a session on this machine')
+    await expect(createApproval({ what: 'send the notes', requester: { host: 'shop-box', sessionId: `${GUARD_ASKER}t-1` } } as Parameters<typeof createApproval>[0])).rejects.toMatchObject({ status: 403, code: 'guard_asks' })
   })
 })
 

@@ -45,7 +45,7 @@ import { unknownOption } from '../../ops/arg-hints.js'
 import { askOnce, definiteRefusal, waitThroughRestart } from '../../lib/wait-through-restart.js'
 import { approvalDigest } from './digest.js'
 import { randomBytes } from 'node:crypto'
-import { ANSWER_TAKE_MS } from './types.js'
+import { ANSWER_TAKE_MS, GUARD_ASKS_WORDS, isGuardAsker } from './types.js'
 import { findSavedAsk, isApprovalId, loadToken, removeToken, saveToken, sha256Hex, sweepTokens, tokenDir, type SavedApproval } from './cli-token.js'
 import { approvalOf, asking, envelopeOf, type Ask } from './cli-ask-again.js'
 
@@ -319,6 +319,7 @@ const ENDED = -1
  * on this machine's screen while its person uses it: here, so every CLI that runs the loop writes it.
  */
 export async function runApprove(args: ApproveArgs, io: ApproveIo): Promise<number> {
+  if (isGuardAsker(args.askerSession)) { io.say(`walnut approve: ${GUARD_ASKS_WORDS}`); return APPROVE_EXIT.error }
   const code = await approveLoop(args, io)
   if (code === APPROVE_EXIT.approved && args.screenPass === true) {
     const wrote = io.writeScreenPass ? (io.writeScreenPass(), true) : (await import('../../providers/screen-gate.js')).writeScreenPass() !== null

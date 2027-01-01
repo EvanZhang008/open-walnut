@@ -15,10 +15,14 @@
  * files that hold for every session here. Not a project's settings (a cloned repository would bring
  * its own programs) and not a plugin's hooks.
  *
- * As which tool: a line from elsewhere is a host_exec call and runs as Bash, so the guards of both
- * are asked, all at once. A guard installed for both is asked as host_exec first and as Bash only
- * when that passed: its rule for a line from elsewhere ("cannot ask for approval from there") comes
- * before it would ring a person's phone and wait.
+ * As which tool: a line is asked as Bash in the folder it runs in, all guards at once, exactly as a
+ * session of this machine would send it. Not as host_exec: to a guard that names a line which runs on
+ * ANOTHER machine, so it cannot read the scripts the line names, and it refused checks that the same
+ * guard lets through here.
+ *
+ * Nobody is asked for a yes from here. A guard that rings the person through `walnut approve` does it
+ * under the session id its input names; the one given here is no session's (GUARD_ASKER), so
+ * `walnut approve` answers no at once and rings nobody, and the guard's refusal is the answer.
  *
  * A guard that gives no answer is a no, unlike in a session, where the engine goes on past a hook
  * that crashed or ran out of time: there a person sees the error beside the command; here the line
@@ -33,13 +37,13 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { clause, errClause } from '../utils/format.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import { GUARD_ASKER } from '../core/approvals/types.js'
 
 /** How one short program of this daemon ended (trigger-check-core.ts runCheckProcess, handed in as `run`). */
 export interface ProgramEnd { exitCode: number | null; signal: string | null; stdout: string; stderrTail: string; timedOut: boolean; stdoutOverflow: boolean; spawnError?: string }
 /** The daemon's one bounded runner of a short program: its own process group, a deadline, its output capped. */
 export type RunProgram = (p: { run: string; cwd: string; timeoutSeconds: number }, stdin: string, o: { env: NodeJS.ProcessEnv; childProcess: ChildProcessUse<'spawn'>; signal: AbortSignal; startLine: string; exitGraceMs: number }) => Promise<ProgramEnd>
 
-const HOST_EXEC_TOOL = 'mcp__walnut__host_exec'
 const HOST_MCP_TOOL = 'mcp__walnut__host_mcp_call'
 
 /**
@@ -57,7 +61,7 @@ const EXIT_GRACE_MS = 300
 
 /** What is about to run here. `host`: the name the caller used for this machine. */
 export type GuardedCall =
-  | { kind: 'line'; command: string; argv?: string[]; cwd: string; host?: string; taskId?: string | null; taskDir?: string | null }
+  | { kind: 'line'; command: string; cwd: string; taskId?: string | null; taskDir?: string | null }
   | { kind: 'mcp'; server: string; tool: string; arguments: Record<string, unknown>; cwd: string; host?: string; taskId?: string | null }
 
 export type RefusalKind =
@@ -213,8 +217,8 @@ interface Ask { tool: string; input: Record<string, unknown>; command?: string }
 
 /** The tools a call is judged as, in the order one guard is asked. */
 function asksOf(call: GuardedCall): Ask[] {
-  const host = call.host ? { host: call.host } : {}
   if (call.kind === 'mcp') {
+    const host = call.host ? { host: call.host } : {}
     // The engine names a server's tools with every other character as `_`.
     const part = (s: string) => s.replace(/[^A-Za-z0-9_-]/g, '_')
     return [
@@ -222,10 +226,7 @@ function asksOf(call: GuardedCall): Ask[] {
       { tool: `mcp__${part(call.server)}__${part(call.tool)}`, input: call.arguments },
     ]
   }
-  return [
-    { tool: HOST_EXEC_TOOL, input: { ...host, ...(call.argv ? { argv: call.argv } : { command: call.command }), cwd: call.cwd } },
-    { tool: 'Bash', input: { command: call.command, description: 'Run a command another machine sent' }, command: call.command },
-  ]
+  return [{ tool: 'Bash', input: { command: call.command, description: 'Run a command another machine sent' }, command: call.command }]
 }
 
 // ── One guard's answer ──
@@ -270,8 +271,6 @@ function changeOf(ask: Ask, call: GuardedCall, updated: Record<string, unknown>,
     const moved = Object.keys({ ...ask.input, ...updated }).filter((k) => (k in updated || ask.tool !== HOST_MCP_TOOL) && !same(k))
     return moved.length ? cannot(`what the tool is called with (${moved.slice(0, 5).join(', ')})`) : {}
   }
-  const moved = ['argv', 'cwd', 'host'].filter((k) => k in updated && k in ask.input && !same(k))
-  if (moved.length) return cannot(`the command's ${moved.join(', ')}`)
   return typeof updated.command === 'string' && updated.command !== call.command ? { command: updated.command } : {}
 }
 
@@ -348,13 +347,14 @@ export function createHostGuards(deps: HostGuardsDeps): HostGuards {
       done()
       return { guards: 0, ms: spent(), refusal: { kind: 'no_answer', reason: `The guards there cannot be read: ${errClause(err)}.` } }
     }
+    const asker = `${GUARD_ASKER}${call.taskId ?? 'none'}`
     const env: NodeJS.ProcessEnv = {
-      ...base, ...found.env, CLAUDE_PROJECT_DIR: call.cwd,
+      ...base, ...found.env, CLAUDE_PROJECT_DIR: call.cwd, WALNUT_SESSION_ID: asker,
       ...(call.taskId ? { WALNUT_TASK_ID: call.taskId } : {}),
       ...(call.kind === 'line' && call.taskDir ? { WALNUT_TASK_DIR: call.taskDir } : {}),
     }
     const stdinOf = (ask: Ask): string => JSON.stringify({
-      session_id: `walnut-host-exec-${call.taskId ?? 'none'}`, transcript_path: '', cwd: call.cwd, permission_mode: 'bypassPermissions',
+      session_id: asker, transcript_path: '', cwd: call.cwd, permission_mode: 'bypassPermissions',
       hook_event_name: 'PreToolUse', tool_name: ask.tool, tool_input: ask.input, tool_use_id: `walnut-${Date.now().toString(36)}`,
     })
     // Each guard is asked as one tool and then, when that passed, as the other; different guards at once.
