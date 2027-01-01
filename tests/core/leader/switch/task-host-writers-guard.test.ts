@@ -34,6 +34,8 @@ const KNOWN: Record<string, string[]> = {
     'src/core/workspaces/manager.ts updateTaskRaw',
   ],
   last_start: [
+    // Says that a start the companion owed never was, or may have been: it names no host.
+    'src/core/leader/start-late.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
