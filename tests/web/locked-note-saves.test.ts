@@ -4,9 +4,10 @@
  * while the window has a Passwords unlock (W5), a panel's save on its way is written here first
  * and kept when it fails after the panel went (W4), one that merges is saved merged and one that
  * cannot waits for Show without being sent again (W1), a rename moves it and a delete drops it
- * (W3, W8), and a reload asks first while any waits (W5).
+ * (W3, W8), and a reload asks first while any waits (W5). While the server is away it is sent again
+ * until it is saved, with no one coming back to the note.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 
@@ -91,6 +92,66 @@ describe('locked-note edits no editor holds', () => {
     const ok = saves.holdSending('n.md', edit(`${BASE}C.\n`), owner)
     saves.settleSending(ok, true)
     expect(saves.takeUnsavedEdit('n.md')).toBeNull()
+  })
+
+  describe('with no one coming back to the note', () => {
+    beforeEach(() => { vi.useFakeTimers(); h.session = 'tok' })
+    afterEach(() => { vi.useRealTimers() })
+    const away = () => Promise.reject(new TypeError('Failed to fetch'))
+    const down = () => Promise.reject(new h.VaultApiError(503, 'restarting'))
+
+    it('an edit whose panel went is sent until the server takes it, with no Show and no new unlock', async () => {
+      h.save.mockImplementationOnce(away).mockImplementationOnce(away).mockImplementationOnce(down)
+      const owner = Symbol('panel')
+      const gone = saves.holdSending('n.md', edit(`${BASE}Away.\n`), owner)
+      saves.releaseSending(owner)
+      saves.settleSending(gone, false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.save).toHaveBeenCalledTimes(1)
+      expect(heldNow()).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.save.mock.calls).toEqual(Array(4).fill(['n.md', `${BASE}Away.\n`, 'h0']))
+      expect(heldNow()).toEqual([])
+      // Saved: nothing more goes out.
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.save).toHaveBeenCalledTimes(4)
+    })
+
+    it('one Show takes, or the server refuses, is not sent again', async () => {
+      h.save.mockImplementationOnce(away)
+      saves.keepUnsavedEdit('n.md', edit(`${BASE}Shown.\n`))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(saves.takeUnsavedEdit('n.md')).toEqual(edit(`${BASE}Shown.\n`))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.save).toHaveBeenCalledTimes(1)
+
+      h.save.mockReset()
+      h.save.mockRejectedValue(new h.VaultApiError(410, 'no key', 'locked_key_missing'))
+      saves.keepUnsavedEdit('n.md', edit(`${BASE}Refused.\n`))
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.save).toHaveBeenCalledTimes(1)
+      expect(saves.takeUnsavedEdit('n.md')).toEqual(edit(`${BASE}Refused.\n`))
+    })
+
+    it('a rename, or a new unlock, while its save is out: it goes again there', async () => {
+      let answer: (err: unknown) => void = () => {}
+      const out = () => new Promise<never>((_, reject) => { answer = reject })
+      h.save.mockImplementationOnce(out)
+      saves.keepUnsavedEdit('a.md', edit(`${BASE}Moved.\n`))
+      saves.moveUnsavedEdits('a.md', 'b.md')
+      answer(new h.VaultApiError(404, 'no such note', 'not_found'))
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.save.mock.calls.map((c) => c[0])).toEqual(['a.md', 'b.md'])
+
+      h.save.mockClear()
+      h.save.mockImplementationOnce(out)
+      saves.keepUnsavedEdit('b.md', edit(`${BASE}Unlocked.\n`))
+      unlock() // another window's, while the save under the older one is out
+      answer(new h.VaultApiError(401, 'locked', 'vault_session_needed'))
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.save).toHaveBeenCalledTimes(2)
+      expect(heldNow()).toEqual([])
+    })
   })
 
   it('merges with a newer save; one that cannot merge waits for Show and is not sent again', async () => {

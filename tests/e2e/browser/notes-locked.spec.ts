@@ -62,11 +62,19 @@ async function unlockInSheet(page: Page, button: 'Unlock' | 'Approve' = 'Unlock'
   await expect(sheet).toHaveCount(0, { timeout: 30_000 })
 }
 
-/** Holds every request to `url` while `held.on`; `release` lets them go on (or fail) and stops holding. */
+/**
+ * Holds every request to `url` while `held.on`; `release` lets them go on (or fail, and the next
+ * `more` with them) and stops holding. The route stays: the page sends a failed save again in the
+ * same moment, and a request that goes out just as `page.unroute` runs can hang, never sent.
+ */
 async function holdRequests(page: Page, url: string) {
-  const held = { on: true, routes: [] as Route[] }
-  await page.route(url, (route) => { if (held.on) held.routes.push(route); else void route.continue() })
-  const release = async (how: 'continue' | 'fail') => {
+  const held = { on: true, routes: [] as Route[], toFail: 0 }
+  await page.route(url, (route) => {
+    if (held.on) held.routes.push(route)
+    else if (held.toFail > 0) { held.toFail--; void route.abort('failed') } else void route.continue()
+  })
+  const release = async (how: 'continue' | 'fail', more = 0) => {
+    held.toFail = more
     held.on = false
     for (const r of held.routes.splice(0)) await (how === 'continue' ? r.continue() : r.abort('failed'))
   }
@@ -253,22 +261,22 @@ test('a quick note switch and a Passwords lock never lose what was typed', async
   await openNote(page, other)
   await expect(editorOf(page)).toContainText('A plain note.')
   await saves.release('fail')
-  await page.unroute('**/api/v1/vault/notes/save')
   await openNote(page, note)
   await page.getByTestId('locked-note-show').click()
   await expect(shown).toContainText('Fast words.', { timeout: 15_000 })
   await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('Fast words.')
 
-  // Typed, its save already on its way when the note is left, and that save then fails: the words
-  // were written aside before the save went, so they are kept and saved again.
+  // Typed, its save already on its way when the note is left, and that save then fails, as does the
+  // next one: the words were written aside before the save went, so they are kept, and sent again
+  // until they are saved, with no one coming back to the note.
   saves = await holdRequests(page, '**/api/v1/vault/notes/save')
   await typeAtEnd(page, 'Monday', ' Flight words.')
   await expect.poll(() => saves.held.routes.length, { timeout: 15_000 }).toBe(1)
   await openNote(page, other)
   await expect(editorOf(page)).toContainText('A plain note.')
-  await saves.release('fail')
-  await page.unroute('**/api/v1/vault/notes/save')
+  await saves.release('fail', 1)
   await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('Flight words.')
+  expect(saves.held.toFail).toBe(0)
   await openNote(page, note)
   await page.getByTestId('locked-note-show').click()
   await expect(shown).toContainText('Flight words.', { timeout: 15_000 })
