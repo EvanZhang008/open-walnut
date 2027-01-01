@@ -150,7 +150,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/turn-questions.ts': [2, 'line'],
   'src/core/org/turn-words.ts': [2, 'line'],
   'src/core/org/undecided-write.ts': [4, 'judge'],
-  'src/core/org/undecided.ts': [4, 'judge'],
+  'src/core/org/undecided.ts': [5, 'judge'],
   'src/core/recent-answers.ts': [1, 'task'],
   'src/core/same-ask.ts': [2, 'task'],
   'src/core/sessions/hold-items.ts': [3, 'task'],

@@ -1080,7 +1080,7 @@ function ownWaitsOn(e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean
 function staysBeside(e: Edit, ev: ReplyEvent, before?: OrgThread | null): (r: ThreadReply) => boolean {
   const beside = besideAsked(e, ev, before), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
   const own = ownWaitsOn(e, ev, before) ? ownIdOn(before) : undefined;
-  const waits = before ? questionsOn(before).filter((w) => !ofItem(w, before, e.t) && !(!!w.askId && w.askId === ev.askId) && !asksIt(w, ev)) : [];
+  const waits = before ? questionsOn(before, e.t).filter((w) => !(!!w.askId && w.askId === ev.askId) && !asksIt(w, ev)) : [];
   const stays = (r: ThreadReply): boolean => r.kind === 'ask' && (waits.some((w) => one(w, r)) || (!!own && r.askId === own && !ofItem(r, before!, e.t)));
   return waits.length || own ? (r) => beside(r) || stays(r) : beside;
 }

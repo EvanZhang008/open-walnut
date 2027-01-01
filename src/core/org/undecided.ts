@@ -19,7 +19,7 @@
  */
 import { eachMessageRead } from './reads-nothing.js';
 import { sameQuestionText } from './thread-text-stands.js';
-import { askStands, isPointerThread, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { askStands, decisionSettled, isPointerThread, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 
 /** The parts of a thread read here (threads-model.ts OrgThread). */
 export type AskingThread = Pick<RequestThread, 'state' | 'askId' | 'closed' | 'messages'> & {
@@ -48,13 +48,17 @@ export const heldOnClose = (t: AskingThread): ThreadReply[] => (t.closed ? keptD
 /** `t` asks him a decision of its own now: it is in needs, or one was left open on it. */
 export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state === 'needs' || keptDecisions(t).length > 0);
 
+/** `t` is in needs with another question than `id`. */
+const asksAnother = (t: AskingThread, id: string | undefined): boolean => t.state === 'needs' && !!t.askId && t.askId !== id;
+
 /**
  * The question of an item with an end of its own: the live letter or Board choice the thread waited with, or its task's report. `after`: the
  * thread as a write leaves it. A letter or a choice that write did not end still waits on him, so the write takes its question no more than any
- * other (2026-12-27: an agent's plain answer took a waiting letter's question off his card).
+ * other (2026-12-27: an agent's plain answer took a waiting letter's question off his card). On a card that asks another question of its own the
+ * place of the report shows nothing, so there the report's question stands by its message as any he has not answered.
  */
 export function ofItem(r: ThreadReply, t: AskingThread, after?: AskingThread): boolean {
-  if ([t.reportAsk, after?.reportAsk].some((place) => !!place && r.askId === place.id)) return true;
+  if ([t.reportAsk, after?.reportAsk].some((place) => !!place && r.askId === place.id)) return !asksAnother(after ?? t, r.askId);
   type Item = { done?: boolean; off?: boolean } | undefined;
   const live = (i: Item, now?: Item) => !!i && !i.done && !(after && !!now && !now.done && !now.off);
   return t.state === 'needs' && (live(t.letter, after?.letter) || live(t.choice, after?.choice)) && (!r.askId || !t.askId || r.askId === t.askId);
@@ -82,12 +86,14 @@ export function endsUndecided(t: AskingThread, m: { re?: string; reReplies?: rea
 /**
  * The questions that wait on `t`, that no item ends: several may stand under one message of his (a merge, or one asked beside one left
  * open). THE one reading of what waits on a card, whatever state the card is in: oneWaiting and what a new question leaves beside it
- * (thread-requests-replies.ts staysBeside) read it too. Pure.
+ * (thread-requests-replies.ts staysBeside) read it too. `after`: the card as a write leaves it. Where that puts another question in the place of
+ * the report's, which the card only showed, the message that asks that one is among them: he has not answered it. Pure.
  */
-export function questionsOn(t: AskingThread): ThreadReply[] {
+export function questionsOn(t: AskingThread, after?: AskingThread): ThreadReply[] {
   if (t.closed) return [];
-  const asked = requestsOf(t as never).flatMap((v) => undecidedOn(t, v.replies) ?? []), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
-  return [...asked, ...keptDecisions(t).filter((r) => !ofItem(r, t) && !asked.some((x) => one(x, r)))];
+  const asked = requestsOf(t as never).flatMap((v) => undecidedOn(t, v.replies, after) ?? []), one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
+  const shown = after && t.reportAsk && asksAnother(after, t.reportAsk.id) ? headsOf(t).flatMap((h) => validReplies(h.replies)).filter((r) => r.kind === 'ask' && r.askId === t.reportAsk!.id && !decisionSettled(r)).slice(-1) : [];
+  return [...asked, ...[...shown, ...keptDecisions(t)].filter((r, i, all) => !ofItem(r, t, after) && all.findIndex((x) => one(x, r)) === i && !asked.some((x) => one(x, r)))];
 }
 
 /** The id of the one question that waits on `t`: which one decision="same" and `covers` name. Undefined where none or several wait, for then they name none. Pure. */

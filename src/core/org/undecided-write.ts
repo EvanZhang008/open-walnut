@@ -16,7 +16,7 @@ import { questionsOn, sameReply as same, waitingOnCard } from './asked-answer.js
 import { pickedIn, withReplies } from './thread-picked.js';
 import { choicesOf } from './thread-ask-choices.js';
 import type { OrgThread } from './threads-model.js';
-import { asksDecision, heldOnClose, keptDecisions, leftOpen, ofItem, saysVoid, undecidedOn } from './undecided.js';
+import { asksDecision, heldOnClose, keptDecisions, leftOpen, saysVoid, undecidedOn } from './undecided.js';
 
 /**
  * A decision he has not made stays through a write of the agent that says nothing of it (undecided.ts): the ones that waited
@@ -56,12 +56,12 @@ export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boole
  */
 export function leaveWaiting(e: Edit, before: OrgThread | undefined, at: string, asOne?: ReadonlySet<string>): void {
   if (!eachMessageRead() || !before || before.closed || e.t.closed || e.t === before) return;
-  const was = questionsOn(before);
+  const was = questionsOn(before, e.t);
   if (!was.length) return;
   const stand = questionsOn(e.t), waits = (r: ThreadReply) => stand.some((s) => same(s, r) || (!!r.askId && s.askId === r.askId));
   for (const key of e.keys()) {
     const head = e.head(key), replies = head?.replies() ?? [];
-    const quiet = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !(r.askId && asOne?.has(r.askId.toLowerCase())) && was.some((w) => same(w, r) && !ofItem(w, before, e.t)) && !waits(r);
+    const quiet = (r: ThreadReply) => r.kind === 'ask' && !decisionSettled(r) && !(r.askId && asOne?.has(r.askId.toLowerCase())) && was.some((w) => same(w, r)) && !waits(r);
     if (replies.some(quiet)) head!.set({ replies: replies.map((r) => (quiet(r) ? leftOpen(r, at, alike(r, before)) : r)) });
   }
 }

@@ -108,4 +108,14 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const last = await now()
     expect([last.waits, last.ask, last.report], 'once he answered the new one').toEqual([[], undefined, undefined])
   })
+
+  it('another question on that card, with the older one not named: both wait, and each ends by his own answer to it', async () => {
+    const { w, card, id, puts, now } = await asked()
+    await puts(DEPTH, DEEP)
+    expect(await now()).toMatchObject({ waits: [line(DEPTH, DEEP), line(OLD, PICKS)].sort(), state: 'needs' })
+    await sends(w, card, 'A hand', pressWire({ ask: (await stored(w)).find((t) => t.id === card).askId, pick: 'A hand' }))
+    expect(await now(), 'once he answered the new one').toMatchObject({ waits: [line(OLD, PICKS)], state: 'needs', ask: OLD })
+    await sends(w, card, 'The long path', pressWire({ ask: id, pick: 'The long path' }))
+    expect((await now()).waits).toEqual([])
+  })
 })

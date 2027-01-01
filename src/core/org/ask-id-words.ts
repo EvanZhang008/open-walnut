@@ -220,6 +220,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/undecided-write.ts#endOn': { how: 'own', why: 'the message that ends is the one the card itself asks by' },
   'src/core/org/undecided-write.ts#endDecided': { how: 'other', why: 'the ids of the questions that wait, to read no other messages; decisionOf says which are one decision' },
   'src/core/org/node-view-compute.ts#pointersOf': { how: 'own', why: 'the owner a card names is of the question the card itself asks' },
+  'src/core/org/undecided.ts#asksAnother': { how: 'own', why: 'a question of this card against the one the card asks now' },
+  'src/core/org/undecided.ts#questionsOn': { how: 'own', why: 'the message of this card that asks the question its report put there' },
   'src/core/org/undecided.ts#leftBeside': { how: 'own', why: 'whether a question the card keeps open is the one that very card asks now' },
   'src/core/org/thread-requests-replies.ts#putsAgain': { how: 'own', why: 'another question of this card against the one this write puts on it' },
   'src/core/org/thread-requests-replies.ts#ownIdOn': { how: 'own', why: 'the id this card has for its own question' },
