@@ -212,13 +212,21 @@ describe.runIf(process.platform === 'linux')('a call whose line the ending servi
     const old = await stoppedService([p.entry])
     old.kill('SIGSTOP')
     const small = toolsCallLine('sid-1', { name: 'board_post', args: { task: 't1', thread: 'away', text: 'hi' }, callId: CALL_ID, client: 'cli' }, 30_000)
-    const client = createHostCallClient({ http, env: { WALNUT_CALL_SOCKET: p.entry, WALNUT_CALL_TOKEN: TOKEN }, platform: 'linux' })
+    // The client's own request says when it is connected and its whole line is with the kernel. The
+    // queue is not read from /proc/net/unix: not every kernel lists it (gVisor shows the listener alone).
+    let connected = false
+    let sent = false
+    const watched = { ...http, request: (o: http.RequestOptions, cb: (res: http.IncomingMessage) => void) => http.request(o, cb)
+      .on('socket', (s) => s.once('connect', () => { connected = true }))
+      .on('finish', () => { sent = true }) } as unknown as typeof http
+    const client = createHostCallClient({ http: watched, env: { WALNUT_CALL_SOCKET: p.entry, WALNUT_CALL_TOKEN: TOKEN }, platform: 'linux' })
     const posted = client.post(small.req as unknown as Record<string, unknown>, 10_000)
-    await until('the call to wait in the stopped service\'s queue', () => fs.readFileSync('/proc/net/unix', 'utf8').split('\n').filter((l) => l.endsWith(' ' + p.entry)).length >= 2)
+    await until('the call to connect to the stopped service and leave its line there', () => connected && sent)
     const gone = new Promise<void>((resolve) => old.once('exit', () => resolve()))
     old.kill('SIGKILL')
     await gone
-    expect((await posted).kind).toBe('not_taken')
+    // By the reset with the line unread, not because no connection was made.
+    expect(await posted).toMatchObject({ kind: 'not_taken', why: expect.stringContaining('with the line unread') })
   })
 })
 
