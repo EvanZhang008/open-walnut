@@ -106,13 +106,12 @@ describe('entry files render with their own writer', () => {
   })
 
   it("an earlier session's rows: the task's sessions keep their own source, chat-earlier rows have none", () => {
-    const [t] = inFn('components/sessions/TaskEarlierSessions.tsx', 'EarlierSessionBlock')
-    expect(t!.attrs.get('sessionId')).toBe('{row.session_id}')
-    expect(t!.attrs.get('host')).toBe('{row.host ?? undefined}')
-    expect(t!.attrs.get('cwd')).toBe('{row.cwd ?? undefined}')
-    const [c] = inFn('components/sessions/ChatEarlierBlock.tsx', 'ChatEarlierBlock')
-    expect(c!.attrs.get('unknownSource')).toBe('true')
-    for (const f of ['components/sessions/TaskEarlierSessions.tsx', 'components/sessions/ChatEarlierBlock.tsx']) {
+    // Both draw their rows with EarlierPartRow, which hands its words the writer it was given.
+    expect(inFn('components/sessions/EarlierPartRow.tsx', 'EarlierPartRow')).toHaveLength(1)
+    expect(src('components/sessions/EarlierPartRow.tsx')).toContain('<AgentText text={part.row.text} {...source} />')
+    expect(src('components/sessions/TaskEarlierSessions.tsx')).toMatch(/<EarlierPartRow [^\n]*source=\{\{ sessionId: row\.session_id, host: row\.host \?\? undefined, cwd: row\.cwd \?\? undefined \}\}/)
+    expect(src('components/sessions/ChatEarlierBlock.tsx')).toMatch(/<EarlierPartRow [^\n]*source=\{\{ unknownSource: true \}\}/)
+    for (const f of ['components/sessions/EarlierPartRow.tsx', 'components/sessions/TaskEarlierSessions.tsx', 'components/sessions/ChatEarlierBlock.tsx']) {
       expect(src(f), f).not.toMatch(/sessionCwd|StableMarkdownBody/)
     }
   })

@@ -125,8 +125,7 @@ const SURFACES: Record<string, 'hook' | 'fallback' | 'renderer'> = {
   'components/chat/SuggestSegments.tsx': 'fallback',
   'components/sessions/WorkflowTranscriptModal.tsx': 'renderer',
   // An earlier session's rows: its own id, host and cwd (task sessions) or no writer (chat-earlier).
-  'components/sessions/TaskEarlierSessions.tsx': 'renderer',
-  'components/sessions/ChatEarlierBlock.tsx': 'renderer',
+  'components/sessions/EarlierPartRow.tsx': 'renderer',
   // A markdown file's own preview: the file's links, opened by the app fallback too.
   'components/common/FileContentView.tsx': 'fallback',
   'components/inbox/LetterBody.tsx': 'renderer',

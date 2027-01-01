@@ -50,8 +50,8 @@ const SURFACES: Record<string, string> = {
   // The row component itself: placed by its caller.
   'web/src/components/sessions/SessionMessage.tsx': 'row',
   // Persisted rows only (the server's parse orders them, src/core/session-history.ts).
-  'web/src/components/sessions/ChatEarlierBlock.tsx': 'history only',
-  'web/src/components/sessions/TaskEarlierSessions.tsx': 'history only',
+  // One row of ChatEarlierBlock and TaskEarlierSessions.
+  'web/src/components/sessions/EarlierPartRow.tsx': 'history only',
   // A thread card drawn as boxes (threads_card_boxes): his stored thread messages in the chat's bubble, one per box, oldest first by their time; no live block (its words being written go in their box's answer place).
   'web/src/components/org/thread-bubble.tsx': 'his stored thread messages in the chat\'s bubble (a box, a chat card\'s Reply), no stream',
   // Before a session exists: queued messages and nothing streaming above them.

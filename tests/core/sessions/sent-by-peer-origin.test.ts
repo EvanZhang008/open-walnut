@@ -185,9 +185,9 @@ describe('every place that names a sender reads the origin', () => {
     expect(sites).toEqual({
       'core/session-projection.ts': 1,             // sentByOf: the history row carries agentOrigin
       'core/sessions/transcript-from-jsonl.ts': 1, // userRow: nonHumanLine(line), its origin and its turn (sent-by-scheduled-fire.test.ts)
-      'core/sessions/transcript-sent-by.ts': 2,    // the definition, and personWordsOf: it passes the row on, agentOrigin and injected with it
+      'core/sessions/transcript-sent-by.ts': 3,    // the definition, sentBySomebody and personWordsOf: each passes the row on, agentOrigin and injected with it
       'core/recent-task-touch.ts': 1,              // a send's own row: the queue's sentBy is its origin, read before it
-      'core/sessions/engine-switch-context.ts': 1, // unansweredPersonWords: the history row carries agentOrigin
+      'core/sessions/engine-switch-context.ts': 2, // opensNoTurn and unansweredPersonWords: the history row carries agentOrigin
       'core/sessions/line-taken.ts': 1,            // bringsReport: a queue row's sentBy is its origin, read before it; a delivery's marker holds no origin to pass
       'core/sessions/unread-lines.ts': 1,          // unreadLines: nonHumanLine(line), its origin as the CLI logged it
     });

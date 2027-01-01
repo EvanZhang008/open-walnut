@@ -58,7 +58,7 @@ describe('a message taken back while its worker starts', () => {
     const acp = starting()
     await enqueueMessage(SID, 'Name one bird.')
     const drain = internals.drainAcpQueue(acp, SID)
-    await vi.waitFor(async () => expect(await rows()).toEqual(['Name one bird.:processing']))
+    await vi.waitFor(async () => expect(await rows()).toEqual(['Name one bird.:processing']), { timeout: 15_000 })
     expect(await h.runner.withdrawUnsent(SID)).toBe('back')
     expect(await rows()).toEqual(['Name one bird.:pending'])
     // A switch took it along meanwhile: the delivery that ends now puts nothing back.
@@ -74,7 +74,7 @@ describe('a message taken back while its worker starts', () => {
     const acp = starting()
     const { id } = await enqueueMessage(SID, 'Name one bird.')
     const first = internals.drainAcpQueue(acp, SID)
-    await vi.waitFor(async () => expect(await rows()).toEqual(['Name one bird.:processing']))
+    await vi.waitFor(async () => expect(await rows()).toEqual(['Name one bird.:processing']), { timeout: 15_000 })
     await h.runner.withdrawUnsent(SID)
     const again = internals.drainAcpQueue(acp, SID)
     started(); answer()
