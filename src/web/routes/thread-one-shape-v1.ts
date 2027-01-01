@@ -69,6 +69,8 @@
  *     { step: "last_word_id", dry_run: true }    the message each card's last word is; then with dry_run_at each card stores its id.
  *                                                Counts too the cards whose id and words no longer agree. By name alone
  *     { step: "question_words", dry_run: true }  the waiting questions whose message lacks words their card shows; then with dry_run_at each message has them.
+ *     { step: "left_notes", dry_run: true }      only counted: lines a merge left on what is open that were filed as an answer (`notes`), and his
+ *                                                messages with no other answer, by id, on open cards (`waits_again`) and on closed ones (`closed`)
  *     { step: "in_request", dry_run: true }      the Requests of each card as its page draws them; then with dry_run_at each is a record on the card
  *                                                (after a way back, of any step, it runs again before anything reads the records)
  *                                                and each message holds the id of the one it is in. By name alone, again when there are more
