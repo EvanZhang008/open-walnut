@@ -220,7 +220,7 @@ export async function settleStrandedTransits(opts: { switches?: boolean } = {}):
       let to = t.from;
       if (t.kind === 'switch') {
         const { activeSessionFor } = await import('./sessions/engine-switch.js');
-        to = await activeSessionFor(t.from);
+        to = await activeSessionFor(t.from, { wait: true });
       }
       const rows = t.kind === 'switch' ? await (await import('./sessions/carried-files.js')).withCarriedFiles([], id, to) : [];
       // Its owner may have taken it up again while the address was looked up and the files were brought.

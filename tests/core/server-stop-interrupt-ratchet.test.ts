@@ -304,8 +304,6 @@ describe('a long transfer waits out a dropped link', () => {
     expect(r.slice(0, r.indexOf('noLinkWait('))).not.toMatch(LONG)
     // The new session holds the task and its messages before the source's cleanup runs.
     const hand = body(src, 'async function handOver(')
-    expect(hand.indexOf('flight.handedOver = true')).toBeGreaterThan(0)
-    expect(hand.indexOf('flight.handedOver = true')).toBeLessThan(hand.indexOf('clearMovedCopies('))
     expect(hand.indexOf('landHeldRows(')).toBeGreaterThan(0)
     expect(hand.indexOf('landHeldRows(')).toBeLessThan(hand.indexOf('clearMovedCopies('))
     const leavers = SOURCES.filter((f) => /\bnoLinkWait\(/.test(f.text) && f.rel !== 'src/core/transfer/link-wait.ts').map((f) => f.rel).sort()

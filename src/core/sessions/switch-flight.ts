@@ -21,12 +21,6 @@ export interface SwitchFlight {
   work: Promise<EngineSwitchResult>;
   maxMs: number;
   move: boolean;
-  /** Not a move, but its old session writes a summary now: a message for it is held as a move's is. */
-  holds?: boolean;
-  /** It held messages at some point: one stored late is still carried after the take. */
-  held?: boolean;
-  /** A move took the old session's held rows; a message from then on waits for it and goes to the new session. */
-  handedOver?: boolean;
 }
 
 /** taskId -> the switch this server runs now. Written by engine-switch.ts alone. */
@@ -92,26 +86,35 @@ export function switchHeldReason(sessionId: string): string {
   return leavesHost(sessionId) ? MOVE_HELD_REASON : SWITCH_HELD_REASON;
 }
 
-const heldFor = (sw: SwitchFlight): boolean => (sw.move || !!sw.holds) && !sw.handedOver;
+/** What `taskId` is in the middle of, for the sender of a message that is held through it: a move to another host, or a switch in place. */
+export function nextSessionOf(taskId: string | undefined): 'move' | 'switch' | undefined {
+  const from = taskId ? movingFrom({ taskId }) : undefined;
+  return from ? (leavesHost(from) ? 'move' : 'switch') : undefined;
+}
 
-/** The session a running MOVE (or a switch that `holds`) replaces, for `sessionId` or for its task: a message for it is held, never waited on. */
+/**
+ * The session a running move or switch replaces, for `sessionId` or for its task, from its start to its end: a message
+ * for it is held there and goes with the task, and its sender is answered at once. Never waited on: a switch takes 20 s
+ * and more, a call from another host is given up at 20 s (GATEWAY_HUB_TIMEOUT_MS), and a sender told "timed out" of a
+ * message that was kept and delivered sends it again.
+ */
 export function movingFrom(sessionIdOrTask: { sessionId?: string; taskId?: string }): string | undefined {
   const { sessionId, taskId } = sessionIdOrTask;
   if (taskId) {
     const sw = inFlight.get(taskId);
-    if (sw) return heldFor(sw) ? sw.from : undefined;
+    if (sw) return sw.from || undefined;
     return cutMoves.get(taskId);
   }
   if (!sessionId) return undefined;
-  for (const sw of inFlight.values()) if (heldFor(sw) && sw.from === sessionId) return sw.from;
+  for (const sw of inFlight.values()) if (sw.from === sessionId) return sw.from;
   for (const from of cutMoves.values()) if (from === sessionId) return from;
   return undefined;
 }
 
 /**
  * Whether a message may be sent to this session: it is not archived, or it is archived only because
- * its task is on its way to another session now. Its queue then holds the message (a move) or the send
- * waits (a switch), and either way it reaches the session that takes over. The one test every pick of
+ * its task is on its way to another session now. Its queue then holds the message, which reaches the
+ * session that takes over. The one test every pick of
  * a task's session uses (tests/core/sessions/task-session-pick-guard.test.ts).
  */
 export function takesMessages(s: { claudeSessionId?: string; archived?: boolean }): boolean {

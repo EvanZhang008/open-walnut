@@ -34,7 +34,7 @@ export const FIRST_STEP_LINK_WAIT_MS = 2 * 60_000
  */
 export interface ReadWait { readonly host: string; readonly ms: number; readonly since: number; usedMs: number; ended?: true; waiters: number; running?: { ms(): number } }
 
-/** How long an engine switch in place waits, in all, for the old session's host to answer reads: under what a message for the task waits for the switch (SWITCH_WAIT_MS). */
+/** How long an engine switch in place waits, in all, for the old session's host to answer reads: under what another pick waits for the switch (engine-switch.ts SWITCH_WAIT_MS). */
 export const SWITCH_READ_WAIT_MS = 60_000
 
 const store = new AsyncLocalStorage<{ ms: number; reads: ReadWait | null }>()

@@ -152,6 +152,11 @@ function sentWhere(b: Record<string, unknown>, to: string, forced: boolean): str
     return `Message to ${to}: not delivered yet. ${how}`
   }
   if (b.via === 'host' && b.offline === true) return `Message delivered on this host to ${to}: its session has it now, though your Mac is away. Not a completed reply. Do NOT resend.`
+  // Its session is being replaced now (core/sessions/switch-flight.ts): held, and why the new one reads it, not the old.
+  if (b.nextSession) {
+    return `Message kept for ${to}: that task is ${b.nextSession === 'move' ? 'moving to another host' : 'changing to a new session (another AI, or a fresh start)'} right now. `
+      + 'Its new session gets the message as soon as it is up, or the session it has now if that fails. Not a completed reply. Do NOT resend.'
+  }
   return `Message queued for ${to}${forced ? ' (forced: if it was complete, this reopens it)' : ''}. Accepted for delivery, not a completed reply. Do NOT resend.`
 }
 

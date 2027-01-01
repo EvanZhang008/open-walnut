@@ -208,14 +208,14 @@ export interface EngineSwitchResult {
 const LIVE = new Set(['running', 'idle']);
 const SWITCH_BUSY = 'This task is switching engines right now; send your message once the new session is up';
 /** A move copies and sets up repositories (a clone can take minutes). A message for the
- *  session it replaces never waits for it: it is held on the old session's queue
- *  (MOVE_HELD_REASON) and goes with the task (or back to the old session when the move fails). */
+ *  session a move or a switch replaces never waits for it: it is held on the old session's queue
+ *  (switchHeldReason) and goes with the task (or back to the old session when that fails). */
 const MOVE_WAIT_MS = 15 * 60_000;
 /** Read by the new session when the old one's background work was stopped (engine-switch-watch.ts). */
 export const BACKGROUND_CUT_NOTE = 'The previous session still had background work running (a detached command or an armed wakeup) '
   + 'when this switch ran, past the time a switch waits for it after the turn ends; that work was stopped. '
   + 'Check whether it finished, and run it again here if it is still needed.';
-/** A switch in place that writes no summary; one that does waits as a move does. */
+/** What waits for a switch in place (awaitSwitch: another pick, a person's words typed in the new session), when it writes no summary; for one that does, as for a move. */
 const SWITCH_WAIT_MS = 120_000;
 /** How many times more a switch reads the conversation when its host's server went and came back under the read. */
 const HOST_BACK_READS = 2;
@@ -1043,26 +1043,23 @@ export async function holdInDoubtMove(taskId: string, state: EngineSwitchState, 
 
 /**
  * The session a message for `sessionId` belongs in: itself, or, for a session an
- * engine switch replaced, its task's active session (waiting for a switch still
- * starting). Never throws: an unknown answer keeps `sessionId`.
+ * engine switch replaced, its task's active session. Never throws: an unknown answer keeps `sessionId`.
+ * While the task's switch or move runs, that is the session it replaces, whose queue holds the message for
+ * the new one (movingFrom). `wait`: for the new session itself instead, once it is up.
  */
-export async function activeSessionFor(sessionId: string, messageId?: string): Promise<string> {
+export async function activeSessionFor(sessionId: string, opts: { messageId?: string; wait?: boolean } = {}): Promise<string> {
   try {
-    // A message for the session a running switch replaces waits for the switch:
-    // it then belongs in the new session (or in this one again, when the start failed).
-    const switching = switchingFrom(sessionId);
-    // A move takes minutes: its message is held on this session and moves with the task.
     if (movingFrom({ sessionId })) return sessionId;
-    if (switching) await awaitSwitch(switching);
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const rec = await getSessionByClaudeId(sessionId);
-    // The session a running switch is starting, which a panel follows at once: its message waits
-    // until the switch stored what the session carries (review round 5), never the switch's own
-    // first message (`qm-<switch id>`).
-    const into = rec?.taskId ? inFlight.get(rec.taskId) : undefined;
-    if (into && into.from !== sessionId && !messageId?.startsWith('qm-es-')) await awaitSwitch(rec!.taskId!);
+    // The session a running switch is starting, or one the task had before: nothing goes into it until the switch
+    // stored what the new session carries (review round 5), but the switch's own first message (`qm-<switch id>`).
+    const from = rec?.taskId ? movingFrom({ taskId: rec.taskId }) : undefined;
+    if (from && !opts.messageId?.startsWith('qm-es-')) {
+      if (!opts.wait) return from;
+      await awaitSwitch(rec!.taskId!);
+    }
     if (!rec || !isSupersededSession(rec) || !rec.taskId) return sessionId;
-    await awaitSwitch(rec.taskId);
     const { taskConversation } = await import('./task-session-claim.js');
     const active = await taskConversation(rec.taskId);
     if (active && active.claudeSessionId !== sessionId) {
@@ -1211,11 +1208,9 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   let summary: HandoffSummary | undefined;
   if (plan.summarise) {
     let refusal: ReturnType<typeof lossRefusal> | undefined;
-    const flight = inFlight.get(taskId);
-    // A message for the task is held from here until its rows are taken (retire), as for a move: one the old
-    // session answered now would not be in the summary. One its host writes in by itself (from a session on the
-    // same host) is not held; it goes along with its answer among the newest messages, which are read after the stop.
-    if (flight) { flight.holds = true; flight.held = true; }
+    // A message for the task is held meanwhile, as all through a switch (switch-flight.ts): one the old session
+    // answered now would not be in the summary. One its host writes in by itself (from a session on the same
+    // host) is not held; it goes along with its answer among the newest messages, which are read after the stop.
     const cancelled = new AbortController();
     writing.set(state.id, cancelled);
     try {
@@ -1266,8 +1261,6 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
     // a restart from here on finds them there, never only in this run's memory. A take that
     // cannot be written leaves them on the old session, which stays the task's.
     let taken: HeldRow[];
-    const flight = inFlight.get(taskId);
-    if (flight) flight.holds = undefined;
     try {
       taken = await takeQueuedRows(old.claudeSessionId, state.id);
     } catch (err) {
@@ -1508,22 +1501,16 @@ async function handOver(
   if (state.move && state.from_host_lost) void import('../transfer/fetch-left-work.js').then((m) => m.fetchLeftWorkIfBack(normalizeHost(old.host))).catch(() => { /* said there */ });
   const { retargetRequestsToSession } = await import('../session-requests.js');
   const movedRequests = await retargetRequestsToSession(old.claudeSessionId, sessionId).catch(() => 0);
-  // Messages that came during a move (or before a restart cut an earlier try of it) are on the old session: they go too.
-  // So does one held while a summary was written that was stored only after the take.
-  if (state.move || inFlight.get(taskId)?.held) {
-    // From here a message waits for the move and goes to the new session (carryLateRows takes
-    // one that resolved to the old session before this).
-    const flight = inFlight.get(taskId);
-    if (flight) flight.handedOver = true;
-    // Into the same transit as the retire's take: put below in the same write. One that fails
-    // leaves them on the old session, for carryLateRows to take after the move.
-    const late = await takeQueuedRows(old.claudeSessionId, state.id).catch((err: unknown) => {
-      log.session.warn('task move: taking the old session\'s late messages failed; they wait there', { taskId, error: err instanceof Error ? err.message : String(err) });
-      return [] as HeldRow[];
-    });
-    // As the transit holds them: the first of these carries the conversation, and must land first.
-    held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(deliverableThere)]);
-  }
+  // Messages that came since the retire's take (or before a restart cut an earlier try of it) are on the old session:
+  // they go too. One that comes after this is held there still, and goes at the end (carryLateRows).
+  // Into the same transit as that take: put below in the same write. One that fails
+  // leaves them on the old session, for carryLateRows as well.
+  const late = await takeQueuedRows(old.claudeSessionId, state.id).catch((err: unknown) => {
+    log.session.warn('engine switch: taking the old session\'s late messages failed; they wait there', { taskId, error: err instanceof Error ? err.message : String(err) });
+    return [] as HeldRow[];
+  });
+  // As the transit holds them: the first of these carries the conversation, and must land first.
+  held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(deliverableThere)]);
   const carried = prepared.context
     ? await stashSwitchContext(sessionId, prepared.context, state.id, held).catch((err: unknown) => {
       log.session.warn('engine switch: the carried context could not be stored; the new session starts without it', { taskId, sessionId, error: errClause(err) });

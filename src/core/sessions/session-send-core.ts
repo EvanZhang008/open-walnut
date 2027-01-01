@@ -19,7 +19,7 @@
  * session-hooks/builtins.ts (turn-end edge) + the deadline sweeper.
  */
 
-import { takesMessages } from './switch-flight.js';
+import { movingFrom, nextSessionOf, takesMessages } from './switch-flight.js';
 import { log } from '../../logging/index.js';
 import { matchIdRef, refNamesId } from '../../lib/id-ref.js';
 import type { SessionRecord } from '../types.js';
@@ -201,6 +201,8 @@ export interface SessionSendResult {
   requestId?: string;
   /** A person stopped the target's session at this time (sessions/person-stop.ts): the message is held and goes in with their next words there. */
   personStoppedAt?: string;
+  /** The target is moving to another host, or changing its engine: the message is held and goes into its new session (switch-flight.ts). */
+  nextSession?: 'move' | 'switch';
   /** The target's session is stopped and its host has no room: the message waits, and goes on by itself (resume-pace.ts). */
   waits?: import('./resume-pace.js').SentWait;
   /** The target stood on an error (sessions/stopped-target.ts): since when, why, and what the send did. */
@@ -402,16 +404,12 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
 
   if (taskHit) {
     const { getSessionsForTask } = await import('../session-tracker.js');
-    let sessions = liveSessionsForTask(await getSessionsForTask(taskHit.id));
-    if (sessions.length === 0) {
-      // Mid engine switch the task has no active session for a few seconds: wait for the new one.
-      const { awaitSwitch, movingFrom } = await import('./engine-switch.js');
-      // A move takes minutes: the message is held on the session it replaces and moves with the task.
-      const moving = movingFrom({ taskId: taskHit.id });
-      const from = moving ? (await getSessionsForTask(taskHit.id)).find((s) => s.claudeSessionId === moving) : undefined;
-      if (from) sessions = [from];
-      else if (await awaitSwitch(taskHit.id)) sessions = liveSessionsForTask(await getSessionsForTask(taskHit.id));
-    }
+    const all = await getSessionsForTask(taskHit.id);
+    // While the task moves or changes its engine, the message is held on the session it leaves and goes with the task,
+    // whether or not the new one has its row already.
+    const moving = movingFrom({ taskId: taskHit.id });
+    const from = moving ? all.find((s) => s.claudeSessionId === moving) : undefined;
+    const sessions = from ? [from] : liveSessionsForTask(all);
     if (sessions.length === 0) {
       const waits = await (await import('./queued-target-words.js')).queuedTargetWords(taskHit.id).catch(() => null);
       if (waits) throw new SendError('task_has_no_session', waits.words, 409, { taskId: taskHit.id, queued: waits.queued });
@@ -1370,10 +1368,17 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     ...(request?.carries?.length ? { handedOn: request.carries } : {}),
     ...(request?.handOnRefused?.length ? { handOnRefused: request.handOnRefused } : {}),
     ...(messageId ? { messageId } : {}),
+    ...nextSessionFor(taskId),
     ...(await personStoppedAt(targetSid)),
     ...(delivery === 'queued' ? await roomWait(targetSid, source) : {}),
     ...(await stoppedTargetAnswer(stoppedPlan, request?.id ?? messageId ?? rowId, caller, input.title, !!request).catch(() => ({}))),
   };
+}
+
+/** Whether the message is held for the session its task changes to, said to its sender now. */
+function nextSessionFor(taskId: string | undefined): Pick<SessionSendResult, 'nextSession'> {
+  const nextSession = nextSessionOf(taskId);
+  return nextSession ? { nextSession } : {};
 }
 
 /** Whether the message waits for room on its host, said to its sender now (resume-pace.ts); never fails the send. */
@@ -1824,6 +1829,7 @@ async function performReply(
     ...(onward ? { answeredFor: onward.chain.map((r) => r.id) } : {}),
     ...(sameAs ? { sameAnswerAs: sameAs } : {}),
     ...(messageId ? { messageId } : {}),
+    ...(sameAs ? {} : nextSessionFor(origin.taskId)),
     ...(await personStoppedAt(originSid)),
   };
 }

@@ -515,7 +515,8 @@ export async function sendMessageToSession(
   // task's active session (sessions/engine-switch.ts).
   const { activeSessionFor, movingFrom } = await import('./sessions/engine-switch.js');
   const sentTo = sessionId;
-  sessionId = await activeSessionFor(sessionId, opts?.messageId);
+  // A person types in the new session's own chat as it starts: theirs waits for it, so the chat stays where they are.
+  sessionId = await activeSessionFor(sessionId, { ...(opts?.messageId ? { messageId: opts.messageId } : {}), wait: isPersonSendSource(opts?.source) });
   const { getSessionByClaudeId } = await import('./session-tracker.js');
   const areaRecord = await getSessionByClaudeId(sessionId);
   opts?.clock?.mark('enqueue.record');
@@ -545,7 +546,7 @@ export async function sendMessageToSession(
     const { assertAreaDelivery } = await import('./router/delivery-scope.js');
     const scopedArea = assertAreaDelivery(areaRecord, sessionId, opts?.source, opts?.messageId);
     await refuseOrgDeliveryWhileOff(sessionId, opts?.source, opts?.taskId);
-    // Its task is moving to another host: the row is held here and goes with the task.
+    // Its task is moving to another host or changing its engine: the row is held here and goes with the task.
     // Or a leader switch holds it (stopped in the data home, its records not yet in place): the switch releases it.
     const { heldBySwitch } = await import('./sessions/switch-hold.js');
     const heldForMove = movingFrom({ sessionId }) ? switchHeldReason(sessionId) : heldBySwitch(areaRecord) ? MOVE_HELD_REASON : undefined;

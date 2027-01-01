@@ -23,7 +23,7 @@ const NO_PICK: Record<string, string> = {
   'web/routes/sessions.ts': 'lists the sessions a page shows, and reads the plan session a person executes',
   'web/routes/quick-input-v1.ts': 'the session the task names, when it is up; else pickDeliverySession',
   'core/router/wake.ts': 'its items wait in the mailbox, and the next wake hands them over',
-  'core/sessions/session-send-core.ts': 'resolveTarget asks movingFrom and awaitSwitch right after it',
+  'core/sessions/session-send-core.ts': 'resolveTarget asks movingFrom first',
   'core/sessions/task-start.ts': 'a start is refused while its task moves (isSwitching), and says to message the task',
   'core/sessions/brief-refresh.ts': 'whether a turn runs now',
   'core/sessions/adopt-notice.ts': 'told only inside a running turn, by its own rule',
@@ -66,6 +66,13 @@ describe('a pick of a task\'s session knows a moving task', () => {
   it('none tests `archived` by itself', () => {
     const own = senders.filter((f) => !NO_PICK[f.rel]).flatMap((f) => f.lines.filter((x) => OWN_FILTER.test(x.l)).map((x) => `${f.rel}:${x.n} ${x.l.trim().slice(0, 140)}`));
     expect(own).toEqual([]);
+  });
+
+  // A send that waits for a switch is given up by its caller ("timed out") while its message is kept and delivered: it is
+  // held and answered at once instead (movingFrom), so nothing but the switch itself and a team move's own line waits.
+  it('no send waits for a switch to end', () => {
+    const waits = modules.filter((f) => f.lines.some((x) => /\bawaitSwitch\(/.test(x.l))).map((f) => f.rel);
+    expect(waits.sort()).toEqual(['core/sessions/engine-switch.ts', 'web/routes/task-move-v1.ts']);
   });
 
   it('lists no module that needs no exception', () => {

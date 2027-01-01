@@ -36,6 +36,10 @@ const edges = vi.hoisted(() => ({
   stuck: new Set<string>(),
   history: {} as Record<string, Array<Record<string, unknown>>>,
   gate: undefined as Promise<void> | undefined,
+  /** The same once the new session's row is here: its host has not said yet that it took the start. */
+  rowGate: undefined as Promise<void> | undefined,
+  /** What the history read of the old session waits for. */
+  readGate: undefined as Promise<void> | undefined,
   /** Sessions whose finished turn left a background command running. */
   outlives: new Set<string>(),
   /** What a remote host says it can run (core/agents/host-engines.ts). */
@@ -85,6 +89,7 @@ vi.mock('../../../src/core/sessions/session-lifecycle.js', () => ({
   readProviderSessionHistory: async (sid: string) => {
     if (edges.failHistory) throw new Error('the host dropped the connection');
     edges.reads.push({ sid, stopped: edges.stops.includes(sid) });
+    if (edges.readGate) await edges.readGate;
     return { messages: edges.history[sid] ?? [] };
   },
   // The real result shape: a confirmed stop reads `terminated`; a stuck one stays `pending`.
@@ -114,6 +119,7 @@ vi.mock('../../../src/core/sessions/task-start.js', () => ({
     };
     if (edges.rowLate) { edges.rowLate.push(born); return { started: true, sessionId: sid }; }
     await born();
+    if (edges.rowGate) await edges.rowGate;
     if (edges.failStart) throw edges.failWith ?? new Error('engine would not start');
     return { started: true, sessionId: sid };
   },
@@ -127,6 +133,7 @@ import {
   createSessionRecord, getSessionByClaudeId, updateSessionRecord, _resetSessionTrackerForTesting,
 } from '../../../src/core/session-tracker.js';
 import { requestEngineSwitch, cancelPendingSwitch, activeSessionFor, runEngineSwitch, _setSwitchTurnStopMsForTesting } from '../../../src/core/sessions/engine-switch.js';
+import { performSessionSend } from '../../../src/core/sessions/session-send-core.js';
 import { loadScaled } from '../../helpers/load-timeout-scale.js';
 import {
   resumeEngineSwitches, watchPendingSwitch, pendingVerdict,
@@ -155,7 +162,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true });
   await fsp.mkdir(WALNUT_HOME, { recursive: true });
   edges.starts.length = 0; edges.stops.length = 0; edges.writes.length = 0;
-  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failFile = false; edges.failStart = false; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
+  edges.filed.length = 0; edges.reads.length = 0; edges.stuck.clear(); edges.failFile = false; edges.failStart = false; edges.gate = edges.rowGate = edges.readGate = undefined; edges.failWith = undefined; edges.failBeforeRow = false; edges.rowLate = null; edges.failHistory = false; edges.history = {}; edges.outlives.clear(); edges.codexRefusal = undefined;
   // The queue store keeps a copy in memory: a row an earlier test left (no runner consumes it here) must not make this one busy.
   await mutateStore((st) => { st.queues = {}; }, false, true);
   owner.clear();
@@ -194,6 +201,67 @@ async function taskOn(engine: string, opts: { status?: string; host?: string } =
   edges.history[sid] = HISTORY;
   return { taskId: task.id, sid };
 }
+
+/**
+ * A switch takes 20 s and more, and the gateway of another host gives a call up at 20 s: a send that waited for the
+ * switch answered "timed out" while its message was kept and delivered, and its sender sent it again. So at every step of
+ * every switch a send is stored and answered at once, and its message goes into the new session, once.
+ */
+describe('a send to a task while it changes engine in place is answered at once', () => {
+  const STEPS = ['readGate', 'gate', 'rowGate'] as const;
+  const ANSWER_MS = loadScaled(15_000);
+  /** A switch of a task held at `step`; `during` runs there, and the switch then ends. */
+  const midSwitch = async <T>(step: (typeof STEPS)[number], during: (at: { taskId: string; sid: string }) => Promise<T>) => {
+    const { taskId, sid } = await taskOn('claude');
+    let open!: () => void;
+    edges[step] = new Promise<void>((r) => { open = () => { edges[step] = undefined; r(); }; });
+    const switching = requestEngineSwitch({ taskId, engine: 'codex', message: 'Carry on.', source: 'ui' });
+    switching.catch(() => {});
+    try {
+      await vi.waitFor(async () => {
+        if (step === 'readGate') expect(edges.reads.length).toBeGreaterThan(0);
+        else if (step === 'gate') expect(edges.starts).toHaveLength(1);
+        else expect(await getSessionByClaudeId(`new-sid-${edges.nextSid}`)).toMatchObject({ taskId, engine: 'codex' });
+      }, { timeout: loadScaled(20_000) });
+      const out = await during({ taskId, sid }).catch((err: unknown) => err);
+      return { taskId, sid, out, switching };
+    } finally { open(); await switching.catch(() => {}); }
+  };
+  const answered = <T>(send: Promise<T>): Promise<T | 'still waiting'> => Promise.race([send, new Promise<'still waiting'>((r) => { setTimeout(() => r('still waiting'), ANSWER_MS).unref(); })]);
+  const rowsWith = async (sid: string, words: string) => ((await getStore()).queues[sid] ?? []).filter((r) => r.message.includes(words));
+
+  it.each(STEPS.flatMap((step) => [[step, 'the task'], [step, 'its old session']] as const))('held at %s, sent to %s', async (step, to) => {
+    const { sid, out, switching } = await midSwitch(step, ({ taskId, sid: old }) => answered(performSessionSend({ to: to === 'the task' ? taskId : old, text: 'Count the HERON nests.', expectReply: false, deadline: true })));
+    expect(out).toMatchObject({ delivery: 'queued', nextSession: 'switch' });
+    const done = await switching;
+    expect(done.state).toBe('done');
+    await vi.waitFor(async () => expect(await rowsWith(done.sessionId!, 'HERON')).toMatchObject([{ status: 'pending' }]));
+    expect(await rowsWith(sid, 'HERON')).toEqual([]);
+  }, loadScaled(60_000));
+
+  it('sent to the new session as it starts: an agent\'s is held with the rest; a person\'s waits, so their panel stays there', async () => {
+    let his!: Promise<{ sessionId: string }>;
+    const { sid, out, switching } = await midSwitch('rowGate', async ({ taskId }) => {
+      const fresh = `new-sid-${edges.nextSid}`;
+      his = sendMessageToSession(fresh, 'Count the PLOVER nests.', { source: 'ui', taskId });
+      his.catch(() => {});
+      return answered(sendMessageToSession(fresh, 'Count the HERON nests.', { source: 'peer', taskId }));
+    });
+    expect(out).toMatchObject({ sessionId: sid, status: 'parked' });
+    const to = (await switching).sessionId!;
+    expect((await his).sessionId).toBe(to);
+    for (const w of ['HERON', 'PLOVER']) await vi.waitFor(async () => expect(await rowsWith(to, w)).toHaveLength(1));
+  }, loadScaled(60_000));
+
+  it.each(STEPS)('held at %s, the switch then fails: the message is the old session\'s again, once', async (step) => {
+    edges.failStart = true;
+    const { sid, out, switching } = await midSwitch(step, ({ taskId }) => answered(performSessionSend({ to: taskId, text: 'Count the HERON nests.', expectReply: false, deadline: true })));
+    expect(out).toMatchObject({ delivery: 'queued', nextSession: 'switch' });
+    await expect(switching).rejects.toThrow();
+    expect(await rowsWith(sid, 'HERON')).toMatchObject([{ status: 'pending' }]);
+    expect(await rowsWith(`new-sid-${edges.nextSid}`, 'HERON')).toEqual([]);
+  }, loadScaled(60_000));
+});
 
 describe('engine switch inside a task', () => {
   it.each(['task-move', 'automation:ticket-import', 'new-automation'])('a generated handoff from %s is never a person', async (source) => {
@@ -586,18 +654,18 @@ describe('engine switch inside a task', () => {
     expect(backToCodex.sessionId).not.toBe('codex-a');
   });
 
-  it('a message for the old session while the switch runs waits and lands in the new session', async () => {
+  it('a message for the old session while the switch runs is held there, and one after it goes to the new session', async () => {
     const { taskId, sid } = await taskOn('claude');
     let release!: () => void;
     edges.gate = new Promise<void>((r) => { release = r; });
     const run = requestEngineSwitch({ taskId, engine: 'codex', message: 'Go on.', source: 'ui' });
     await vi.waitFor(() => expect(edges.starts).toHaveLength(1));
-    const addressed = activeSessionFor(sid);
+    expect(await activeSessionFor(sid)).toBe(sid);
     // An agent's second pick while it runs is refused, never dropped silently.
     await expect(requestEngineSwitch({ taskId, engine: 'gemini', message: 'x', source: 'ui', callerSid: 'agent-sid' })).rejects.toMatchObject({ code: 'switch_in_progress' });
     release();
     const res = await run;
-    expect(await addressed).toBe(res.sessionId);
+    expect(await activeSessionFor(sid)).toBe(res.sessionId);
     edges.gate = undefined;
   });
 
