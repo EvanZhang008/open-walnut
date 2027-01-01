@@ -455,14 +455,12 @@ describe.each(Object.entries(WAYS))('a card of the task asks him, and beside it 
     expect(stateOf(await cardOf(w, fence))).toBe('needs')
   })
 
-  it('a task that may not read his words on a private card names it for that task: it is told where he answered, not what', async () => {
+  it('a task kept local is no different: another task that names its card for it is told what he answered there', async () => {
     const w = await node('Fence'), other = await node('Shed'), fence = await asking(w, 'The fence', PAINT)
     await setCardAnswered(w, fence)
     await updateTaskRaw(w.id, { sync_hold: true } as never, { source: 'test' })
     const refused = await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: PAINT_AGAIN.ask, ask_kind: 'single', ask_options: PAINT.picks, ...KIND, same_as: fence }, other.sid)
-    expect(refused.status, refused.text).toBe(409)
-    expect(refused.text).toContain(fence)
-    expect(refused.text).not.toContain('Linseed')
+    expect([refused.status, refused.text]).toEqual([409, expect.stringContaining('he chose \\"Linseed oil\\"')])
   })
 
   it.each(['a card of the task', 'a card of its own'])('its lead says, by the hedge question\'s id, that %s asks it already: that one call puts it there alone', async (whose) => {
