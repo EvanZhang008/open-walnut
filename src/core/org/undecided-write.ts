@@ -22,7 +22,8 @@ import { asksDecision, heldOnClose, keptDecisions, leftOpen, ofItem, saysVoid, u
  * A decision he has not made stays through a write of the agent that says nothing of it (undecided.ts): the ones that waited
  * before it, and that it neither answered, replaced (askedHere) nor called void, are left open, whatever state it gives the
  * thread; one called void keeps why beside it. His own words on the thread (`answer`: which they are, and what they make of it) end the one left open there; with
- * several they say not which, so each waits for its own. On a card this write opens again, a close had ended them: the agent's
+ * several, words that name none settle none here: under them on the card they end all that wait in their Request
+ * (request-replied.ts), from the chat none. On a card this write opens again, a close had ended them: the agent's
  * write leaves them so (`shut`), and his words answer one as they do on an open card.
  */
 export function keepUndecided(e: Edit, before: OrgThread, at: string, his: boolean, answer: { /** His new words since it was asked that name no other question. */ words: (r: ThreadReply) => Msg | undefined; settle: (r: ThreadReply, m: Msg) => ThreadReply }): void {

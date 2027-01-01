@@ -95,6 +95,14 @@ describe.each([['files', false], ['the database', true]] as const)('a sentence r
     expect((await card()).messages[0].replies[0].acted?.how).toBe('reply')
   })
 
+  it('two the card only keeps open, its state another one, both end by words under them that name none', async () => {
+    await put([mine(1, 1, [news(3, 20), asks(SHELF, KEPT), asks(POTS, KEPT)])], { state: 'answered', ask: undefined, askId: undefined, needsAt: undefined, options: undefined })
+    expect(await held()).toEqual({ [SHELF.id]: 'waits', [POTS.id]: 'waits' })
+    await type(61, { re: tm(1) })
+    expect(await held()).toEqual({ [SHELF.id]: 'his words', [POTS.id]: 'his words' })
+    expect((await card()).messages.at(-1).onQuestion?.named).toBeUndefined()
+  })
+
   it('a question his card had not drawn waits on', async () => {
     await put([mine(1, 1, [asks(SHELF, KEPT), asks(POTS, { at: at(50), filedAt: at(50) })])], { needsAt: at(50) })
     await type(61, { re: tm(1), drewTo: at(30) })
