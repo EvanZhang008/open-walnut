@@ -247,7 +247,7 @@ describe('another team names the decision he answered', () => {
     expect(r.text).not.toContain('Fig fleece')
   })
 
-  it('he asked back instead of choosing: no answer of his, another team\'s ask goes through', async () => {
+  it('he asked back instead of choosing: another team\'s ask is told his words once, as any he wrote, and then goes through', async () => {
     const hivesLead = await teamOf('Hives')
     const own = await taskWithSession('Hive frames', 'Hives', hivesLead)
     const ask = 'Replace the old hive frames this month, or keep them one more season?'
@@ -256,8 +256,9 @@ describe('another team names the decision he answered', () => {
     const askId = await shownId(own.id, card.id)
     expect((await call('POST', `/api/v1/tasks/${hivesLead}/threads`, { text: 'Which hive do you mean?', thread: card.id, ask_id: askId })).status).toBeLessThan(300)
     expect((await readThreads(own.id)).threads.find((t) => t.id === card.id)?.messages.at(-1)).toMatchObject({ text: 'Which hive do you mean?', answers: { ask_id: askId } })
-    const r = await report(await taskWithSession('Honey shed', 'Clover', await teamOf('Clover')), ask, ['Keep them one more season', 'Replace them this month'], askId)
-    expect(r.status, r.text).toBe(200)
+    const shed = await taskWithSession('Honey shed', 'Clover', await teamOf('Clover')), again = () => report(shed, ask, ['Keep them one more season', 'Replace them this month'], askId)
+    const no = await again(); expect(no.status, no.text).toBe(409); expect(no.text).toContain('Which hive do you mean?')
+    const r = await again(); expect(r.status, r.text).toBe(200)
     expect(r.text).not.toMatch(/he (?:chose|wrote) /)
   })
 

@@ -44,7 +44,6 @@ import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, ope
 import { withApart } from './ask-apart.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { endedUnanswered, owedSinceAsk, repliesOn } from './thread-return.js';
-import { asksBack } from './his-answers.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
 import { answerFor, answersOf, askedInWords } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
@@ -260,10 +259,9 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
 const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || sameDecisionId(askMarkId(t), id) || answersDecision(t, m, id));
 
 /** Words of his to a question, and the card they are on. */
-export interface WordsTo { at: string; back: boolean; /** The task has not replied to them yet. */ waits: boolean; text: string; threadId: string; title: string }
+export interface WordsTo { at: string; /** The task has not replied to them yet. */ waits: boolean; text: string; threadId: string; title: string }
 /**
- * The newest words he wrote after `since` to the question `q` on a card of the task, by its id or asked there in these very words. `back`: they ask
- * back, so they answer nothing, and no reader of his answers finds them (his-answers.ts): asked again after them, the question stays before him.
+ * The newest words he wrote after `since` to the question `q` on a card of the task, by its id or asked there in these very words.
  * `since` null: no report asks it now, so a card that asks it holds them as read already, and there are none.
  */
 export async function hisWordsTo(taskId: string, q: DecisionWords, since: string | null): Promise<WordsTo | undefined> {
@@ -273,7 +271,7 @@ export async function hisWordsTo(taskId: string, q: DecisionWords, since: string
     const ids = [q.id, ...repliesOn(t).flatMap((r) => (r.kind === 'ask' && r.askId && sameDecisionExactly({ ask: r.ask, options: r.options }, { ask: q.ask, options: q.options }) ? [r.askId] : []))].filter((id): id is string => !!id);
     return t.messages.filter((m) => m.at > (since ?? '') && ids.some((id) => wroteTo(t, m, id))).map((m) => ({ t, m }));
   }).sort((a, b) => a.m.at.localeCompare(b.m.at)).pop();
-  return to && { at: to.m.at, back: asksBack(to.m.text), waits: owedSinceAsk(to.t, true).some((m) => m.id === to.m.id), text: to.m.text, threadId: to.t.id, title: to.t.title };
+  return to && { at: to.m.at, waits: owedSinceAsk(to.t, true).some((m) => m.id === to.m.id), text: to.m.text, threadId: to.t.id, title: to.t.title };
 }
 
 /**

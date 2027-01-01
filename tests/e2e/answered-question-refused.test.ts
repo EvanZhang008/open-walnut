@@ -264,6 +264,21 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     for (const [w, how, what] of rows) await refused(w, how, await AGAIN[what]!(w))
   }, 180_000)
 
+  it.each([true, false].flatMap((own) => ['Which of them fruits sooner?', 'Anything that lasts.'].map((words) => [own ? 'a card of the task' : 'a card Walnut opened', words, own] as const)))('he writes back on %s, "%s", and the task asks the same again before it replies: the report tells it his words once and then goes through, and on the card it is refused until he has his reply', async (_on, words, own) => {
+    const back = async (): Promise<[Node, string]> => {
+      const w = await node('Garden'); if (own) await openCard(w, 'The garden')
+      expect((await puts(w)).status).toBe(200)
+      const on = await vi.waitFor(async () => { const t = (await cardsOf(w)).find((x) => stateOf(x) === 'needs' && !x.closed && x.ask === TREE.ask); expect(t).toBeDefined(); return t!.id }, SOON)
+      await says(w, on, words); await reads(w); await settled(w); return [w, on]
+    }
+    const [w] = await back(), no = await puts(w)
+    expect(no.status).toBe(409); expect(no.text).toContain(`and wrote: \\"${words}\\"`); expect(await needsYou(w)).toEqual([])
+    for (let i = 0; i < 2; i++) { expect((await puts(w)).status).toBe(200); expect(await needsYou(w)).toEqual([said(TREE.ask, TREE.picks)]) }
+    const [v, on] = await back(), asks = () => call('PATCH', `/api/v1/tasks/${v.id}/threads/${on}`, { state: 'needs', ask: TREE.ask, options: TREE.picks.map((label) => ({ label })), ...KIND }, v.sid)
+    for (let i = 0; i < 2; i++) { const held = await asks(); expect(held.status).toBe(409); expect(held.text).toContain(words) }
+    went(await call('PATCH', `/api/v1/tasks/${v.id}/threads/${on}`, { state: 'answered', reply: 'The apple does.' }, v.sid))
+    went(await asks()); await settled(v); expect(await needsYou(v)).toEqual([said(TREE.ask, TREE.picks)])
+  })
   it.each(STANDS)('he %s; the report says which term changed, or asks another question: it goes through and waits on him once', async (how) => {
     for (const more of [{ same_ask_reason: CHANGED }, { ask: OTHER }, { ask_id: 'new' }]) {
       const w = await node('Garden'); await answered(w, how)

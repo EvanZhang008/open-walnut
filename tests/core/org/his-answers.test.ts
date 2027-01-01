@@ -43,12 +43,16 @@ describe('his answer, as the message that asked keeps it', () => {
     ['asked again since in other words under the same id', card([asked(), asked({ name: 'A2', at: at(10), filedAt: at(10), ask: 'Lime it at all?', acted: undefined })])],
     ['the card asks it again and no message keeps that yet', card([asked()], [his()], { state: 'needs', ask: ASK, askId: 'ask-11aa22bb', needsAt: at(10) })],
     ['another task answered for him', card([asked({ acted: { at: at(9), how: 'choice' } })], [his({ text: 'Lime it', delivery: { state: 'delivered', at: at(9), by: 'task:node-b' } })])],
-    ['he asked back', card([asked({ acted: { at: at(9), how: 'reply', ended: true } })], [his({ text: 'How sour is it?' })])],
-    ['his choice, and a question under it', card([asked()], [his({ text: 'Lime it\nor is ash enough?' })])],
     ['he took it back', card([asked({ acted: undefined })], [his({ delivery: { state: 'dropped', at: at(9), withdrawn: true } })])],
     ['a letter\'s card', card([asked()], [his()], { letter: { id: 'lt-1' } } as Partial<OrgThread>)],
     ['he only read it', card([asked({ acted: { at: at(9), how: 'ack' } })], [])],
   ])('%s: none', (_name, t) => { expect(answeredAsksOn(t)).toEqual([]) })
+
+  it('a question of his counts as any other words: with no choice it picks none, and under his choice it goes with it', () => {
+    const [back] = answeredAsksOn(card([asked({ acted: { at: at(9), how: 'reply', ended: true } })], [his({ text: 'How sour is it?' })]))
+    expect([back?.chose, back?.pick]).toEqual(['How sour is it?', undefined])
+    expect(answeredAsksOn(card([asked()], [his({ text: 'Lime it\nor is ash enough?' })]))[0]).toMatchObject({ pick: 'Lime it', chose: 'Lime it\nor is ash enough?' })
+  })
 
   it('an id given by likeness of words is held, but not for certain', () => {
     for (const t of [

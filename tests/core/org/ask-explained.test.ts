@@ -128,6 +128,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   /** The agent's own write to the card puts the question to him otherwise: news. A report only says more under one that waits already. */
   const ITS_OWN = /^thread_update|^a card line/
   const REPORTS_OWN = /^the report's own question|^thread_create/
+  const TELLS = /^thread_create|on the (?:thread|card) (?:Walnut )?opened for it|after a report that asked nothing$/
   it.each(Object.keys(WAYS).filter((way) => ITS_OWN.test(way)))('%s: new words stand on the one card at their own time, and the same ones again write nothing', async (way) => {
     const [ask, again] = WAYS[way]!
     await ask()
@@ -165,6 +166,8 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     await ask(); const [was] = await asking(), page = drawn(was)
     if (his) { await later(); await fileThreadMessage(id, { threadId: was.id, text: 'Is the yard open on Sunday?', via: 'chat', at: new Date().toISOString() } as Any); await derive() }
     const before = (await stored()).find((t) => t.id === was.id)
+    // The doors that find what he wrote tell it once, a question of his as well.
+    if (his && TELLS.test(way)) await expect(again(NEW)).rejects.toThrow('Is the yard open on Sunday?')
     for (const words of [NEW, CODE, 'The mill called: both woods are in.']) { await later(); await again(words); await derive() }
     const [now, ...more] = await asking(), kept = (await stored()).find((t) => t.id === was.id)
     expect([now.id, more, drawn(now).says]).toEqual([was.id, [], page.says])

@@ -502,10 +502,10 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const saidId = r.ask_id ?? (asksItAgain(r, opts.prev) ? memoryOf(opts.prev)?.id : undefined);
     const found = named ?? await answeredAlready(opts.taskId, saidId ? { id: saidId, said: true } : { words: r.ask });
     if (!found) {
-      // Words of his that ask back are no answer, and words to a question the report still asks are none yet: asked again after the one, or by the turn that read the other, it is asked knowing them.
+      // Words to a question the report still asks are no answer yet: asked again by the turn that read them, it is asked knowing them.
       const was = opts.prev, same = openQuestion(was) && (saidId ? was.ask_id?.toLowerCase() === saidId.toLowerCase() : false);
       const his = await (await import('./org/thread-report-ask.js')).hisWordsTo(opts.taskId, reportWords(r, saidId), same ? decisionSinceOf(was) : null);
-      return his && (his.back || await opts.readHis?.()) ? { report: askedKnowing(r, his.at) } : keep;
+      return his && await opts.readHis?.() ? { report: askedKnowing(r, his.at) } : keep;
     }
     const stands = answerStands(found.answer);
     /** The question kept though he wrote to it: asked knowing those words. Never where the line that tells them got no answer: nobody read them then. */

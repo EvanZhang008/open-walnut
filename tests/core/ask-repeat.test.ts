@@ -52,12 +52,13 @@ describe('his answer, read from the thread record', () => {
     ['a card moved away', { movedTo: { task: 'node-c', title: 'x', at: ago(1), by: 'human' } }, {}],
     ['a card that waits on him again', { state: 'needs' }, {}],
     ['a card that asked again after his words (a reworded ask keeps its id)', { needsAt: ago(10) }, {}],
-    ['he asked back', {}, { text: 'Which beds do you mean?' }],
-    // "Which beds?" ending in the full-width mark (test data only).
-    ['he asked back, the full-width mark', {}, { text: '\u54ea\u51e0\u5757\u5730\uff1f' }],
     ['words typed in one box of the card', {}, { re: 'ta-0000aa' }],
   ])('%s: no answer of his', (_name, over, msg) => {
     expect(answersOn('node-a', [answeredCard(over as Partial<OrgThread>, msg)])).toEqual([])
+  })
+
+  it('words of his that are a question count as any others do', () => {
+    expect(answersOn('node-a', [answeredCard({}, { text: 'Which beds do you mean?' })])).toMatchObject([{ chose: 'Which beds do you mean?' }])
   })
 
   it('asked before his words and not since: his answer', () => {

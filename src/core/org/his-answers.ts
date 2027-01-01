@@ -124,8 +124,8 @@ function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut =
   // sentence may stand under two questions of a card, and the word for one says nothing of the other.
   const id = idOf(r), named = said && decisionNamedIn(said);
   const marked = !pick && !!said?.quoted && !!said.onQuestion?.named && (named ? !!id && named.toLowerCase() === id.toLowerCase() : asks.filter((x) => x.acted?.at === at).length === 1);
-  // Words that end as a question asked back, unless the agent read them and said they answer it.
-  if (!shut && (!chose || !(pick || r.acted.ended) || (!marked && asksBack(chose, pick)))) return null;
+  // What he wrote counts whatever it says, a question of his own too: the task that asks again reads it first.
+  if (!shut && (!chose || !(pick || r.acted.ended))) return null;
   const ask = its.ask?.trim() || said?.took?.ask?.trim();
   if (!ask) return null;
   // Asked again since, answered or not: that asking is the one to read.
@@ -145,7 +145,7 @@ function marked(t: OrgThread, m: ThreadMessage, asks: readonly ThreadReply[]): A
   // The card's own record of that question says he has not answered it.
   if (asks.some((r) => replyAsksDecision(r, id) && !decisionSettled(r))) return null;
   // A card that asked again after his words holds a question he never saw (the id stays with a reworded ask).
-  if (asksBack(m.text, pick) || later(t.needsAt, m.at)) return null;
+  if (later(t.needsAt, m.at)) return null;
   const its = !!took?.ask && (certainAskId(took) ?? id) === id, onCard = holdsDecisionId(t, id) || wordsOnlyAskId(t) === id;
   const ask = its ? took.ask : onCard ? t.ask : t.reportAsk?.id === id ? t.reportAsk.ask : undefined;
   // An older answer is to words the card no longer holds: nothing certain to read.
