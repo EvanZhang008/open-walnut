@@ -129,8 +129,11 @@ const MOUNT_TASK = {
    *  before; the line at the end of a chat is drawn for what it says, not for each draw of the chat, SessionWorkingIndicator.tsx.
    *  2027-01-01: 409, 302 and 3 before; the chats are mounted with their rows. Six runs of twelve switches read 364 or 436
    *  (a word of the streaming chat lands in the task), 120 and 0, and once 442: the 20 over the
-   *  most usual sum are for such small parts, and one chat's 13 rows drawn again are 26 parts at least. */
-  rendered: 436 + 120 + 20,
+   *  most usual sum are for such small parts, and one chat's 13 rows drawn again are 26 parts at least.
+   *  2027-01-02: with Home's chats read through before the switches (heavy-page.ts drawWholeChats) the chat the word is for
+   *  shows 80 folds, not 15, and the word drew each one's line and chevron again: 633 and 122. A shut fold's line is drawn for
+   *  what it says (web/src/components/sessions/TurnFolds.tsx): 36 switches read 288 or 395, 122 and 0. */
+  rendered: 395 + 122 + 20,
   /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
    *  chat (a name ending in @ counts every instance under it), the home page. The rows: none of a chat's own. The streaming
    *  reply's may draw for its words, once in each of the three commits after the mount at most; 0 or 1 in the 72 switches
