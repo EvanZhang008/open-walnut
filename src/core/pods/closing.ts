@@ -462,6 +462,8 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     if (why) return await keep(why, undefined, true)
     why = await needed()
     if (why) return await keep(why)
+    // The look took minutes: another machine may lead by now.
+    if (!mayClose()) return 'skipped'
     // One locked write decides against a reopen that came meanwhile.
     const mine = await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.name === name && !pod.wants && due(t as Task, deps.now())
       ? { ...pod, state: 'closing', at: iso(deps.now()), ...(saved?.ok ? { saved: { at: iso(deps.now()), sessions: saved.sessions, files: saved.files, bytes: saved.bytes } } : {}) } : undefined))

@@ -169,6 +169,10 @@ describe('its cluster or its link is away when its time comes', () => {
     expect(await closePodIfSafe('demo-1')).toBe('closed')
     expect(did.slice(0, 4)).toEqual(['pause', 'pause', 'pause', 'check']); expect(did.slice(4)).not.toContain('pause')
   })
+  it('a server that handed its lead over during the look deletes nothing', async () => {
+    world.run = async (h, script, args) => { at.follower = true; return run(h, script, args) }; setClosingDepsForTest(world)
+    expect(await closePodIfSafe('demo-1')).toBe('skipped'); expect(closed).toEqual([])
+  })
   it('a pod that was awake is not waited for', async () => {
     const c = world.client!(null as never); let waits = 0
     world.client = () => ({ ...c, status: async () => ({ pods: [{ name: POD, taskId: 'demo-1', state: 'awake' }] }) }) as never
@@ -181,8 +185,11 @@ describe('its cluster or its link is away when its time comes', () => {
     expect(await closePodIfSafe('demo-1')).toBe('closed')
     expect(closed).toEqual([POD]); expect(task.pod).not.toHaveProperty('away_since')
   })
-  it('and one that stays away is told once, since its disk goes on costing money', async () => {
-    world.client = () => ({ status: async () => away() }) as never; setClosingDepsForTest(world)
+  it.each<[string, RegExp, () => void]>([
+    ['stays away', /could not be reached/, () => { world.client = () => ({ status: async () => away() }) as never }],
+    ['stays busy', /node server[.]js/, () => { busy = 'still running: node server.js' }],
+  ])('and one that %s is told once, since its disk goes on costing money', async (_n, why, arrange) => {
+    arrange(); setClosingDepsForTest(world)
     let now = NOW; __resetSleepLedgerForTest({ now: () => now, monoNow: () => now })
     const hours = (n: number) => { delete task.pod.next_check; now = NOW + n * 60 * 60_000; vi.setSystemTime(now) }
     vi.useFakeTimers({ toFake: ['Date'], now: NOW })
@@ -190,7 +197,7 @@ describe('its cluster or its link is away when its time comes', () => {
       await closePodIfSafe('demo-1'); expect(task.pod.away_since).toBeTruthy()
       hours(5); await closePodIfSafe('demo-1'); expect(notices).toEqual([])
       hours(6); await closePodIfSafe('demo-1'); await closePodIfSafe('demo-1')
-      expect(notices).toHaveLength(1); expect(task.pod.kept_reason).toMatch(/could not be reached/)
+      expect(notices).toHaveLength(1); expect(task.pod.kept_reason).toMatch(why)
     } finally { vi.useRealTimers(); __resetSleepLedgerForTest() }
   })
 })
