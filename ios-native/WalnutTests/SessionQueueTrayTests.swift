@@ -225,6 +225,11 @@ final class SessionQueueTrayTests: XCTestCase {
         await queue.refresh()
         await queue.withdraw(queue.rows[0])
         XCTAssertEqual(queue.withdrawn?.restorePlan(rows: queue.rows).draftText?.hasPrefix(Self.imageHeader), true)
+
+        // One with words keeps both, without the note Walnut put in front.
+        var both = row("qm-parked-words", Self.notice + Self.photoText("Look at this"), status: "parked", sentBy: "person")
+        both.words = "Look at this"
+        XCTAssertEqual(both.setAsideText, Self.photoText("Look at this"))
     }
 
     // MARK: - Editing

@@ -539,6 +539,13 @@ struct SessionQueuedMessage: Codable, Identifiable, Equatable {
     /// included, so an older server never loses a picture to an edit.
     var editableText: String { words ?? message }
 
+    /// What a row set aside gives the message box back: the words typed, and the pictures and files
+    /// sent with them, which only the headers in the stored text carry. None of Walnut's own notes.
+    var setAsideText: String {
+        let own = PeerMessagePresentation.ownWords(message)
+        return AttachmentHeaders.split(own) == nil ? editableText : own
+    }
+
     /// The box holds words to save: not empty, and not what the row already holds.
     func isChanged(by text: String) -> Bool {
         let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
