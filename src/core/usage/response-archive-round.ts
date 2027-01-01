@@ -22,6 +22,7 @@ import { checkpointOffThread } from '../sqlite-wal-checkpoint.js';
 import { vacuumOffThread } from '../../lib/sqlite-vacuum.js';
 import { noteDiskWrite } from '../observability/disk-writes.js';
 import { log } from '../../logging/index.js';
+import { WAL_KEEP_BYTES } from './tracker.js';
 import { equalRows, packDay, RESPONSE_COLUMNS, type DayTotals, type ResponseRow } from './response-archive.js';
 import type { ResponseUsageStore } from './response-store.js';
 
@@ -32,7 +33,7 @@ export const MOVE_AFTER_MS = 24 * 3_600_000;
 /** How much a round copies: a busy day is 45,000 rows. */
 const ROUND_ROWS = 400_000;
 const PAGE = 50;
-/** Rows a move takes between two checkpoints: each leaves about 4.5 KB in the log, which would hold the whole round otherwise. */
+/** Rows a copy or a move takes between two checkpoints: each leaves about 5 KB in the log, which would hold the whole round otherwise (2 GB). */
 const ROWS_A_LOG = 40_000;
 /** The loop's other work goes between two pages. */
 const nextTurn = (): Promise<void> => new Promise((resolve) => { setImmediate(resolve); });
@@ -41,8 +42,8 @@ const EMPTY_PART = 0.2, EMPTY_BYTES = 256 * 1024 * 1024;
 /** Free disk space it takes first: it writes the rows that are left twice, beside whatever else fills the disk meanwhile. */
 const FREE_BYTES = 30 * 1024 ** 3;
 
-/** `until`: no day after it. `shrink`: the bounds of `giveBack`. */
-export interface ArchiveRoundOpts { now?: number; until?: string; rows?: number; moveAfterMs?: number; shrink?: { emptyBytes: number; freeBytes: number } }
+/** `until`: no day after it. `shrink`: the bounds of `giveBack`. `logRows`, `logBytes`: the bounds of the archive's log. */
+export interface ArchiveRoundOpts { now?: number; until?: string; rows?: number; moveAfterMs?: number; logRows?: number; logBytes?: number; shrink?: { emptyBytes: number; freeBytes: number } }
 export interface ArchiveRound { moved: number; copied: number; through: string; refused?: string }
 
 export async function archiveOldResponses(store: ResponseUsageStore, opts: ArchiveRoundOpts = {}): Promise<ArchiveRound | null> {
@@ -51,6 +52,7 @@ export async function archiveOldResponses(store: ResponseUsageStore, opts: Archi
   // `behind`: usage.sqlite lost what it counts from the archive; the next pass begins with taking it up again.
   if (!archive.file || !rollup.isReady() || !await archive.whole() || archive.behind()) return null;
   const round: ArchiveRound = { moved: 0, copied: 0, through: '' };
+  await emptyLog(archive.file, opts.logBytes);
   const waiting = archive.waiting();
   if (waiting?.at) {
     if (now - waiting.at < (opts.moveAfterMs ?? MOVE_AFTER_MS)) return null;
@@ -94,6 +96,17 @@ async function giveBack(store: ResponseUsageStore, { emptyBytes, freeBytes } = {
   });
 }
 
+/**
+ * Gives the disk back the archive's log once it is over `bytes`: nothing writes that file for a day after a copy, and its log
+ * would lie there as big as the copy made it. On a worker; only this pass writes the file, so nobody waits for its lock.
+ */
+async function emptyLog(file: string, bytes = WAL_KEEP_BYTES): Promise<void> {
+  const size = await fs.promises.stat(`${file}-wal`).then(s => s.size, () => 0);
+  if (size <= bytes) return;
+  const done = await checkpointOffThread(file, undefined, 'TRUNCATE');
+  if (!done.ok || done.busy) log.usage.info("usage archive: its log keeps its room; the next pass tries again", { bytes: size, why: done.message ?? 'a reader holds it' });
+}
+
 /** Adds the oldest rows to the archive. The number of them. */
 async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOpts): Promise<number> {
   const { archive, database: db } = store;
@@ -102,7 +115,7 @@ async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOp
   const read = db.prepare(`SELECT rowid, ${RESPONSE_COLUMNS.join(', ')} FROM response_usage WHERE date = ? AND rowid > ? ORDER BY rowid LIMIT ${PAGE}`);
   const nextDay = db.prepare('SELECT MIN(date) date FROM response_usage WHERE date > ?');
   const contexts = new Map<string, number>();
-  let copied = 0, after = 0;
+  let copied = 0, after = 0, logged = 0;
   for (let day = (nextDay.get('') as { date: string | null }).date; day !== null && day <= to && copied < (opts.rows ?? ROUND_ROWS);) {
     const page = read.all(day, after) as (ResponseRow & { rowid: number })[];
     if (!page.length) { day = (nextDay.get(day) as { date: string | null }).date; after = 0; continue; }
@@ -111,9 +124,10 @@ async function copy(store: ResponseUsageStore, now: number, opts: ArchiveRoundOp
     if (rows.length && !copied) archive.copyDone(0); // under way: cut short, it is made again
     if (rows.length) archive.append(rows, contexts);
     copied += rows.length;
+    if (copied - logged >= (opts.logRows ?? ROWS_A_LOG)) { logged = copied; await emptyLog(archive.file!, opts.logBytes); }
     await nextTurn();
   }
-  if (copied) archive.copyDone(now);
+  if (copied) { archive.copyDone(now); await emptyLog(archive.file!, opts.logBytes); }
   return copied;
 }
 

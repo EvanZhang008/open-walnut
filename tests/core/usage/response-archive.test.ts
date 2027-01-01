@@ -519,6 +519,22 @@ describe('archive of old responses', () => {
     expect(new ResponseUsageStore(file('twin.sqlite')).database.pragma('journal_size_limit', { simple: true })).toBe(64 * 1024 * 1024);
   });
 
+  it("the archive's log stays small while rows are copied, and one that an older build left big is emptied at the next pass", async () => {
+    const { s } = await pair();
+    const log = () => statSync(`${file('usage-archive.sqlite')}-wal`).size;
+    await s.importHost('box', evidence(Array.from({ length: 900 }, (_, i) => record(`m${i}`, `2026-08-03T12:00:00.${String(i).padStart(3, '0')}Z`))), owners);
+    let most = 0;
+    const look = setInterval(() => { most = Math.max(most, existsSync(`${file('usage-archive.sqlite')}-wal`) ? log() : 0); }, 0);
+    expect(await round(s, { logRows: 100, logBytes: 50_000 })).toMatchObject({ copied: 907 });
+    clearInterval(look);
+    expect(log()).toBeLessThanOrEqual(50_000);
+    expect(most).toBeLessThan(400_000); // 680 KB without it
+    s.archive.open()!.exec('CREATE TABLE filler (x); WITH RECURSIVE c(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM c WHERE n < 300) INSERT INTO filler SELECT zeroblob(3000) FROM c; DROP TABLE filler');
+    expect(log()).toBeGreaterThan(500_000);
+    expect(await round(s, { logBytes: 50_000, now: NOW + 1000 })).toBeNull(); // the copies wait for their day
+    expect(log()).toBe(0);
+  });
+
   it('an archive from before a batch was made again is not taken for the later one', async () => {
     const { s, twin } = await pair();
     await round(s);
