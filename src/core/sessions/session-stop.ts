@@ -9,7 +9,7 @@ import { leaveParked } from '../queue-held-spans.js'
 import { cliHostOf, thisHostKey } from './session-row-owner.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { isSwitchStop, overOf } from './switch-stop.js'
-import { endCauseOf, endStamp, isPersonsEnd, outranks, type EndCause } from './end-cause.js'
+import { endCauseOf, endStamp, isPersonsEnd, outranks, UNKNOWN_ASKER, type EndCause } from './end-cause.js'
 import { pressIsAbout, startOf, type Moment } from './stop-press.js'
 import type { AwayWork } from './away-work.js'
 import { acpWorkerReplyAlive, statusReplyAlive } from '../../providers/daemon-status-reply.js'
@@ -67,6 +67,10 @@ export interface SessionStopDeps {
    * whose other waiting rows follow to `fence`.
    */
   unpark?(sid: string, since: string, fence: string, rows?: { ids: readonly string[]; from: string | null }): Promise<void>
+  /** A stop that is, or may be, a person's did not happen: the session waits for their word no more, but for one pressed after `upTo`. */
+  unhold?(sid: string, upTo: string, why: string): Promise<void>
+  /** What that hold kept goes out. */
+  sendHeld?(sid: string, why: string): Promise<void>
   /** The link a stop of `sid` on `host` goes over (null: none up). */
   connection(host: string, sid?: string): Promise<SessionStopConnection | null>
   /** Whether what was done while this server was away is known here (away-work.ts), asked before a stop is sent late. Absent: it is. */
@@ -266,12 +270,22 @@ export class SessionStopCoordinator {
     return this.notStopped(sid, request, about, since, says)
   }
 
+  /**
+   * `request` did not happen, so nobody's messages wait for a word on account of it. Before the record says so:
+   * a server that ends in between tries the stop again, and never keeps a hold with no stop behind it.
+   */
+  private async unhold(sid: string, request: StopRequest, why: string): Promise<void> {
+    const { by } = endCauseOf(request)
+    if (by === 'human' || by === UNKNOWN_ASKER) await this.deps.unhold?.(sid, request.again?.at ?? request.requestedAt, why)
+  }
+
   /** The press ended nothing and the session works on: failed with why, so it takes messages again, and never said to be lost or stopped. */
   private async notStopped(sid: string, request: StopRequest, about: 'over' | 'unclear', since: WorksSince, says: { since?: WorksSince }): Promise<StopRequest> {
     const failed: StopRequest = { ...asked(request), state: 'failed', failedAt: new Date().toISOString(), error: about === 'over' ? STOP_OVERTAKEN : STOP_UNCLEAR }
+    await this.unhold(sid, request, 'the stop ended nothing: the session works on')
     let updated = await this.deps.confirm(sid, failed, since)
     if (updated?.hostLost && !updated.hostLost.endedAt) updated = await this.deps.save(sid, { hostLost: undefined }).catch(() => updated)
-    if (updated) { says.since = since; this.deps.changed(updated) }
+    if (updated) { says.since = since; this.deps.changed(updated); await this.deps.sendHeld?.(sid, 'the stop ended nothing') }
     return updated?.stopRequest ?? (await this.deps.get(sid))?.stopRequest ?? failed
   }
 
@@ -293,11 +307,18 @@ export class SessionStopCoordinator {
   /**
    * The stop `id` was in the journal of its host, which carried it out while this server was away, and that
    * journal is read: it ends now, by what the same journal says came after it. `looked`: the session works on.
+   * `from`: the stop it took the place of, which the rows in line are fenced by.
    */
-  settleDrained(sid: string, id: string, looked: () => void): Promise<void> {
+  settleDrained(sid: string, id: string, looked: () => void, from: string | null = null): Promise<void> {
     return this.serial(sid, async () => {
       const current = await this.deps.get(sid)
       if (current?.stopRequest?.state !== 'pending' || current.stopRequest.id !== id) return
+      // A host that refuses it after all gives back what waited here, and what the stop before it had set aside.
+      if (!this.asides.has(id)) {
+        const before = from ? this.asides.get(from) : undefined
+        if (from) this.asides.delete(from)
+        this.asides.set(id, before ?? { from, ids: [] })
+      }
       this.settle(sid, await this.deliverLate(current, undefined, { looked }))
     })
   }
@@ -547,8 +568,12 @@ export class SessionStopCoordinator {
       if (current?.archived && current.hostLost && !current.hostLost.endedAt) return
       const failed: StopRequest = { ...asked(request), state: 'failed', error: stopFailedText(request.error, tries) }
       this.asides.delete(id)
+      // Stopped here while its host is lost: that stands, and so does its wait for their word.
+      const stands = !!current?.hostLost && !current.hostLost.endedAt
+      if (!stands) await this.unhold(sid, request, 'its host never confirmed the stop')
       const updated = await this.deps.confirm(sid, failed)
       if (updated) this.deps.changed(updated)
+      if (updated && !stands) await this.deps.sendHeld?.(sid, 'its host never confirmed the stop')
       const { log } = await import('../../logging/index.js')
       log.session.warn('session stop: the host never confirmed it; the session takes messages again', { sessionId: sid, stopRequestId: id, tries, lastError: request.error })
     }).catch(() => {})
@@ -625,10 +650,12 @@ export class SessionStopCoordinator {
   private async refuse(record: SessionRecord, request: StopRequest, why: string): Promise<StopRequest> {
     const sid = record.claudeSessionId
     const failed: StopRequest = { ...asked(request), state: 'failed', refused: true, error: `${clause(why)}. ${STOP_REFUSED_LEAVES}` }
+    await this.unhold(sid, request, 'its host refused the stop')
     const updated = await this.deps.confirm(sid, failed)
     if (updated) {
       const aside = this.asides.get(request.id)
       if (aside) await this.deps.unpark?.(sid, request.requestedAt, request.id, aside)
+      else await this.deps.sendHeld?.(sid, 'its host refused the stop')
       this.deps.changed(updated)
     }
     const { log } = await import('../../logging/index.js')
@@ -775,9 +802,8 @@ export const sessionStops = new SessionStopCoordinator({
   unpark: async (sid, since, fence, rows) => {
     const { mutateStore } = await import('../session-queue-store.js')
     if (rows) await (await import('../session-queue-park.js')).refenceRows(sid, rows.from, fence)
-    // The host refused it and the session runs on: over before its rows go, or they would wait for a word (person-stop.ts).
-    const stopEnd = rows ? await (await import('./person-stop.js')).undoPersonStop(sid, 'its host refused the stop') : 'none'
-    const freed = rows && stopEnd !== 'stands' ? (await (await import('./cold-hold.js')).releaseColdHolds(sid, 'its host refused the stop')).count : 0
+    // The host refused it and the session runs on: what was held for a word goes too, unless another stop of a person stands.
+    const freed = rows && !(await (await import('./person-stop.js')).personStopNow(sid)) ? (await (await import('./cold-hold.js')).releaseColdHolds(sid, 'its host refused the stop')).count : 0
     const only = rows ? new Set(rows.ids) : null
     let back = 0
     const { STOP_PARKED_REASON } = await import('../relay-fates.js')
@@ -796,6 +822,10 @@ export const sessionStops = new SessionStopCoordinator({
     // Nothing else starts a session that is between turns: its queue is drained now.
     const [{ bus, EventNames }, record] = await Promise.all([import('../event-bus.js'), import('../session-tracker.js').then((m) => m.getSessionByClaudeId(sid))])
     bus.emit(EventNames.SESSION_SEND, { sessionId: sid, message: '', ...(record?.taskId ? { taskId: record.taskId } : {}) }, ['session-runner'], { source: 'stop-refused' })
+  },
+  unhold: async (sid, upTo, why) => { await (await import('./person-stop.js')).undoPersonStop(sid, why, upTo) },
+  sendHeld: async (sid, why) => {
+    if (!(await (await import('./person-stop.js')).personStopNow(sid))) await (await import('./cold-hold.js')).releaseAndSend(sid, why)
   },
   connection: stopConnectionOf,
   awayWork: async (host, connection) => (await import('./away-work.js')).readAwayWork(host, connection),

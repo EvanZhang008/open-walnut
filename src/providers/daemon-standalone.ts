@@ -4648,7 +4648,7 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  *                                                      first (the Mac records it by its id, as `by`'s)
  * And 'leader-control-v2' (session-act-core.ts), each once by its actId:
  *   interrupt {actId, requestedAt, person?}            ends the running turn, the process stays
- *   queue {actId, requestedAt, messageId, change, text?}  removes or rewords a message the Mac still queues
+ *   queue {actId, requestedAt, messageId, change, text?, by?}  removes or rewords a message the Mac still queues, as `by`
  */
 const STOP_NEEDS = 'leader.control: a stop needs stopRequestId and requestedAt'
 function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string; by: string | undefined } {

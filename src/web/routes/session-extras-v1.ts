@@ -626,7 +626,7 @@ async function queueChangeHere(sessionId: string, messageId: string, change: { r
   const { changeQueuedHere } = await import('../../core/send-queue-change.js')
   const lead = await leadHostOf(sessionId)
   return changeQueuedHere(sessionId, messageId, change, caller, lead && {
-    target: lead.target, control: { takesActs: lead.control.takesActs, queue: (t, id, c) => lead.control.queue(t, id, c, opId) },
+    target: lead.target, control: { takesActs: lead.control.takesActs, queue: (t, id, c, by) => lead.control.queue(t, id, c, by, opId) },
   })
 }
 

@@ -30,7 +30,7 @@ const CANCELLED_UNREAD = 'Not sent: the turn it waited behind was stopped before
 
 export interface LeadQueue {
   target: LeadHost;
-  control: { takesActs: (t: LeadHost) => boolean; queue: (t: LeadHost, messageId: string, change: QueueChange) => Promise<HostControlAnswer> };
+  control: { takesActs: (t: LeadHost) => boolean; queue: (t: LeadHost, messageId: string, change: QueueChange, by: string) => Promise<HostControlAnswer> };
 }
 export type QueueChange = { remove: true } | { text: string };
 
@@ -46,7 +46,7 @@ export async function changeQueuedHere(sessionId: string, messageId: string, cha
   if (!host || !callerIsPerson(caller)) return null;
   const prior = await readSendOutcome(sessionId, messageId);
   if (prior && prior.state !== 'relayed' && prior.state !== 'maybe-relayed') return inTheSession();
-  const answer = await host.control.queue(host.target, messageId, change);
+  const answer = await host.control.queue(host.target, messageId, change, caller.by);
   // A retry of the send, and the phone asking after it, hear that it never went.
   if (answer.status === 200 && 'remove' in change && prior) await markSendOutcome(sessionId, messageId, 'not-sent', { code: 'removed', message: REMOVED_BEFORE_SENT });
   return answer;
@@ -83,7 +83,7 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
     const elsewhere = prior?.state !== 'withdrawn' && (row.provablyUnsent !== true || prior?.state === 'maybe-relayed' || relayStillOut(messageId));
     if (elsewhere) {
       if (!host) return null;
-      const answer = await host.control.queue(host.target, messageId, change);
+      const answer = await host.control.queue(host.target, messageId, change, caller.by);
       if (answer.status !== 200) return answer;
     }
     const file = path.join(SEND_QUEUE_DIR, `${row.opId}.json`);
@@ -95,7 +95,7 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
     } else {
       await writeJsonFile(file, { ...row, ...await rewordedHeld(row, change.text, caller) }, { durable: true });
     }
-    log.session.info('send-queue: a held send was changed by its person', { opId: row.opId, sessionId, messageId, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
+    log.session.info('send-queue: a held send was changed', { opId: row.opId, sessionId, messageId, by: caller.by, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
     return { status: 200, body: { ok: true, viaCompanion: true } };
   } finally {
     changed();

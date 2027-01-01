@@ -270,9 +270,9 @@ export function createHostSessionControl(deps: HostControlDeps) {
   }
 
   /** A message the Mac still queues for the session: gone, or in new words, before the Mac can send it. */
-  async function queue(t: LeadHost, messageId: string, change: { remove: true } | { text: string }, opId?: unknown): Promise<HostControlAnswer> {
+  async function queue(t: LeadHost, messageId: string, change: { remove: true } | { text: string }, by: string, opId?: unknown): Promise<HostControlAnswer> {
     const r = await control(t, 'queue', {
-      actId: actIdOf(opId, 'queue', t.row.id, messageId), requestedAt: new Date().toISOString(), messageId,
+      actId: actIdOf(opId, 'queue', t.row.id, messageId), requestedAt: new Date().toISOString(), messageId, by,
       ...('text' in change ? { change: 'edit', text: change.text } : { change: 'remove' }),
     })
     if (r.ok) return { status: 200, body: { ok: true, viaCompanion: true } }

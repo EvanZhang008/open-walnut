@@ -45,6 +45,7 @@ import { noteFinalAnswer } from '../hosts/repeat-answers.js';
 import { isPersonSource } from './send-sent-by.js';
 import { ambientStandIn, type StandInSource } from './stand-in-client.js';
 import { markTemporary, tracksTemporaryModel, type ModelChoice } from './model-restore.js';
+import { askerFrom } from './end-cause.js';
 import { judgeOf } from './judge-of.js';
 import { dropModelHeldForSpawn, holdModelForSpawn } from './model-held-for-spawn.js';
 import { execHostOf } from './session-row-owner.js';
@@ -1294,11 +1295,10 @@ function relayedSource(p: Record<string, unknown>, origin: string | undefined): 
 
 /**
  * Who asked a relayed queue change: the companion names its caller (`by`, as its changedBy reads it).
- * An older companion names none; its forward carried no session's headers, so it was the person's
- * (the phone), as before (person-row-guard.ts).
+ * An older companion names none: who it was is not known, but for the person's own row (person-row-guard.ts callerOn).
  */
 function relayedRowCaller(p: Record<string, unknown>): import('./person-row-guard.js').RowCaller {
-  return { by: typeof p.by === 'string' && p.by.trim() ? p.by.trim().slice(0, 120) : 'human', door: 'companion' };
+  return { by: askerFrom(typeof p.by === 'string' ? p.by.trim() : undefined), door: 'companion' };
 }
 
 /**
@@ -1464,7 +1464,7 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
         break;
       }
       case 'terminate': {
-        const [{ terminateSession }, { askerFrom }] = await Promise.all([import('./session-lifecycle.js'), import('./end-cause.js')]);
+        const { terminateSession } = await import('./session-lifecycle.js');
         // A companion from before stops carried who asked says only whether a person did, or nothing.
         const by = askerFrom(p.by ?? (p.person === true ? 'human' : p.person === false ? 'agent' : undefined));
         result = await terminateSession(sessionId, { force: p.force === true, by, why: 'asked' }) as unknown as Record<string, unknown>;

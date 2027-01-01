@@ -29,6 +29,8 @@ export interface SessionActRecord {
   /** The queued message it changes: its row's id in the primary's queue, never a message this host delivered. */
   rowId?: string
   text?: string
+  /** Who changed that message, as the companion names them; absent: an older one, and it is not known. */
+  by?: string
 }
 
 /** The session's turn as this host folds it; null: no live process. */
@@ -203,6 +205,7 @@ export function createSessionActs(deps: SessionActDeps) {
     if (!deps.taken(home)) return Promise.resolve(no('primary_too_old', 'the primary does not take this change later'))
     return once(sid, actId, () => queueNow(home, {
       act: edit ? 'queue-edit' : 'queue-remove', sid, actId, requestedAt, rowId: messageId, ...(edit ? { text: cmd.text as string } : {}),
+      ...(typeof cmd.by === 'string' && cmd.by.length <= 300 ? { by: cmd.by } : {}),
     }, cmd))
   }
 

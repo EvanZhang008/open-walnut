@@ -109,7 +109,7 @@ describe('a message the Mac may hold a copy of', () => {
     expect(await bankedSendFor('qm-1')).toMatchObject({ message: 'Old words' })
     const yes = lead()
     expect((await changeQueuedHere(S, 'qm-1', { text: 'New words' }, HIM, yes.l))?.status).toBe(200)
-    expect(yes.q).toHaveBeenCalledWith(yes.l.target, 'qm-1', { text: 'New words' })
+    expect(yes.q).toHaveBeenCalledWith(yes.l.target, 'qm-1', { text: 'New words' }, 'human')
     expect(await bankedSendFor('qm-1')).toMatchObject({ message: 'New words' })
   })
 
@@ -119,6 +119,14 @@ describe('a message the Mac may hold a copy of', () => {
     expect(await changeQueuedHere(S, 'qm-1', { remove: true }, HIM, l)).toBeNull()
     expect(await changeQueuedHere(S, 'qm-2', { remove: true }, HIM, l)).toBeNull()
     expect(await bankedSendFor('qm-1')).toMatchObject({ message: 'Old words' })
+  })
+
+  it('an agent\'s change of a row nobody typed goes to the host as that agent\'s', async () => {
+    await hold('qm-1', 'Old words', { provablyUnsent: false, person: false })
+    await markSendOutcome(S, 'qm-1', 'maybe-relayed')
+    const { l, q } = lead()
+    expect((await changeQueuedHere(S, 'qm-1', { remove: true }, { by: 'task:mk1', door: 'api' }, l))?.status).toBe(200)
+    expect(q).toHaveBeenCalledWith(l.target, 'qm-1', { remove: true }, 'task:mk1')
   })
 
   it('one of the Mac\'s queue: the host is asked for the person, never for another caller', async () => {

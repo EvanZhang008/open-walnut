@@ -73,6 +73,34 @@ describe('the queue after a stop the host refused', () => {
     expect((await rows())['qm-held']).toBe(PERSON_STOP_REASON)
   })
 
+  it.each([
+    ['refused', { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }],
+    ['never confirmed', { ok: false, error: 'stop: process liveness is unknown; refusing to signal' }],
+  ])('a person\'s stop of the whole session that is %s leaves no wait for their word: another task\'s message goes', async (_how, reply) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      m.reply = reply
+      await enqueueMessage(SID, 'Carry on', { id: 'qm-held', sentBy: 'agent', heldReason: PERSON_STOP_REASON, coldSend: { source: 'peer' } })
+      await terminateSession(SID, { by: 'human', why: 'asked', force: true })
+      // While it is still tried, the session waits for their word.
+      if (_how === 'never confirmed') expect(await personStopNow(SID)).toMatchObject({ how: 'session' })
+      await vi.waitFor(async () => { await vi.advanceTimersByTimeAsync(600_000); expect((await getSessionByClaudeId(SID))?.stopRequest?.state).toBe('failed') }, { timeout: 15_000 })
+      await vi.waitFor(async () => expect((await rows())['qm-held']).toBe('pending'))
+    } finally { vi.useRealTimers() }
+    expect(await personStopNow(SID)).toBeNull()
+    expect(sends.length).toBeGreaterThan(0)
+  }, 30_000)
+
+  it('another task\'s stop that is refused ends no wait of a person who stopped the session before', async () => {
+    m.reply = { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }
+    await markPersonStop(SID, 'person', 'session')
+    const theirs = await personStopNow(SID)
+    await enqueueMessage(SID, 'Carry on', { id: 'qm-held', sentBy: 'agent', heldReason: PERSON_STOP_REASON, coldSend: { source: 'peer' } })
+    await sessionStops.request(SID, { by: 'task:mk1', why: 'asked' })
+    expect(await personStopNow(SID)).toEqual(theirs)
+    expect((await rows())['qm-held']).toBe(PERSON_STOP_REASON)
+  })
+
   it('a withdrawn stop sends nothing by itself', async () => {
     m.reply = { ok: false, error: 'stop: process identity changed; no further signals sent' }
     const stop = await sessionStops.request(SID, { by: 'human', why: 'asked' })

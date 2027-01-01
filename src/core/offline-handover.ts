@@ -425,9 +425,9 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
     stopsToRun.delete(conn.hostKey);
     try {
       const [{ sessionStops }, { judgeOf }] = await Promise.all([import('./sessions/session-stop.js'), import('./sessions/judge-of.js')]);
-      for (const [sid, stopId] of stops) {
+      for (const [sid, { id, from }] of stops) {
         // One its host judges is that host's to settle, as the flush leaves it.
-        if (judgeOf(sid) !== 'host') await sessionStops.settleDrained(sid, stopId, () => noteResumed(conn.hostKey, sid));
+        if (judgeOf(sid) !== 'host') await sessionStops.settleDrained(sid, id, () => noteResumed(conn.hostKey, sid), from);
       }
     } catch (err) {
       // Each stays pending on its record; the next connect runs it again.
@@ -1875,7 +1875,9 @@ async function applyRecord(
         // The session went on after the stop that waited, which nothing will confirm now: its hold is over.
         ...(!waits && workedSince && existing.personStop?.id === waiting?.id ? { personStop: undefined } : {}),
       });
-      stopsToRun.set(host, (stopsToRun.get(host) ?? new Map<string, string>()).set(record.sid, record.stopRequestId));
+      const stops = stopsToRun.get(host) ?? new Map<string, DrainedStop>();
+      // Two in one journal: what waits here is from before the first.
+      stopsToRun.set(host, stops.set(record.sid, { id: record.stopRequestId, from: stops.get(record.sid)?.from ?? existing.stopRequest?.id ?? null }));
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: askerFrom(record.by) });
       return;
@@ -1898,8 +1900,10 @@ function isRefusal(message: string): boolean {
   return ['bad_request', 'conflict', 'forbidden', 'not_found', 'unauthorized', 'validation_error', 'user_kind'].includes(code)
 }
 
-/** The stops drained from a host that its handover still runs, by session: each one's id. */
-const stopsToRun = new Map<string, Map<string, string>>();
+/** A stop drained from a host that its handover still runs: its id, and the one it took the place of here. */
+interface DrainedStop { id: string; from: string | null }
+/** Those, by host and session. */
+const stopsToRun = new Map<string, Map<string, DrainedStop>>();
 /** Sessions a host resumed itself, by host, that this handover still looks at (handover()). */
 const resumesToRescue = new Map<string, Set<string>>();
 function noteResumed(host: string, sid: string): void {

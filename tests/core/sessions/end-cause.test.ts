@@ -307,6 +307,51 @@ describe('the class: no new way of ending a session reads as a person\'s', () =>
     return found
   }
 
+  /**
+   * Where `text` sends any other act on a session to another machine or keeps one for it (an `actId`), and where it
+   * does not say who did it: `by`, or `person` for an act that is a person's or nobody's. An interrupt is kept only as the person's.
+   */
+  function actCarriers(file: string, text: string): { at: number; silent: string[] } {
+    const sf = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true)
+    const found = { at: 0, silent: [] as string[] }
+    const visit = (n: ts.Node): void => {
+      if (ts.isObjectLiteralExpression(n)) {
+        const has = (name: string) => n.properties.find((p) => p.name?.getText(sf) === name)
+        const act = has('act')
+        const theirs = !!act && ts.isPropertyAssignment(act) && /^'(?:interrupt|spoke)'$/.test(act.initializer.getText(sf))
+        if (has('actId') && has('requestedAt') && !theirs) {
+          found.at++
+          const inside = n.getText(sf).replace(/\/\*[\s\S]*?\*\/|\/\/[^\n]*/g, '')
+          if (!/[{,(]\s*(?:by|person)\s*[,:}]/.test(inside) || /\bby: (?:'human'|undefined)/.test(inside)) found.silent.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`)
+        }
+        // A caller written down as the person, where a door has to read who it is.
+        if (has('door') && /\bby: 'human'/.test(n.getText(sf))) { found.at++; found.silent.push(`${file}:${sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1}`) }
+      }
+      ts.forEachChild(n, visit)
+    }
+    visit(sf)
+    return found
+  }
+
+  it('every other act on a session that goes to another machine, or is kept for one, carries who did it', () => {
+    const all = files.map(({ file }) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }))
+      .filter(({ text }) => /\bactId\b|\bdoor:/.test(text)).map(({ file, text }) => ({ file, ...actCarriers(file, text) }))
+    expect(all.filter((f) => f.at > 0).map((f) => f.file)).toEqual(expect.arrayContaining(['src/core/leader/host-session-control.ts', 'src/providers/session-act-core.ts']))
+    expect(all.flatMap((f) => f.silent), 'say who did it (sessions/end-cause.ts askerFrom): `by`, as it was told here').toEqual([])
+  })
+
+  it.each([
+    ['an ask without it', "control(t, 'queue', { actId: id, requestedAt: at, messageId, change: 'remove' })"],
+    ['a record without it', "journal(home, { act: 'queue-remove', sid, actId, requestedAt, rowId })"],
+    ['a person, written down', "journal(home, { act: 'queue-edit', sid, actId, requestedAt, rowId, by: 'human' })"],
+    ['a replay that writes down the person', "const HIM = { by: 'human', door: 'companion' }"],
+  ])('a new act that does not say it is caught: %s', (_name, text) => { expect(actCarriers('new.ts', text).silent).not.toEqual([]) })
+
+  it('and one that does is not', () => {
+    for (const text of ["control(t, 'queue', { actId: id, requestedAt: at, messageId, by })", "control(t, 'interrupt', { actId: id, requestedAt: at, ...(person ? { person: true } : {}) })",
+      "journal(home, { act: 'interrupt', sid, actId, requestedAt })", "const c = { by: askerFrom(by), door: 'companion' }"]) expect(actCarriers('new.ts', text).silent, text).toEqual([])
+  })
+
   it('every stop that goes to another machine, or is kept for one, carries who asked for it', () => {
     const all = files.map(({ file }) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }))
       .filter(({ text }) => /requestedAt|terminate/.test(text)).map(({ file, text }) => ({ file, ...stopCarriers(file, text) }))

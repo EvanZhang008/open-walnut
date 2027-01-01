@@ -36,7 +36,7 @@ import { isHostAwayError } from '../hosts/remote-read-error.js';
 import { providerHistoryOptions } from './history-copy-first.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
 import { textMoved, type TextMovedError } from '../text-version.js';
-import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, spokenStop, undoPersonStop, type StoppedBy } from './person-stop.js';
+import { endPersonStop, heldByPersonStop, keepsStopped, markPersonStop, spokenStop, type StoppedBy } from './person-stop.js';
 
 // ── Shared helpers (moved from src/web/routes/sessions.ts) ──────────────────
 
@@ -940,10 +940,6 @@ export async function terminateSession(
     let confirmed = false;
     try {
       const request = await sessionStops.request(sessionId, cause);
-      // The host refused it: the session runs on, so nobody's messages wait for a word.
-      if (holdFor && request.state === 'failed' && await undoPersonStop(sessionId, 'its host refused the stop') === 'over') {
-        await (await import('./cold-hold.js')).releaseAndSend(sessionId, 'its host refused the stop');
-      }
       const { isHostLostStopError } = await import('./host-lost.js');
       const lost = request.state === 'pending' && isHostLostStopError(request.error)
         ? (await getSessionByClaudeId(sessionId))?.hostLost : undefined;

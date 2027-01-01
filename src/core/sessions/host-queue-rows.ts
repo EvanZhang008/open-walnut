@@ -232,10 +232,11 @@ export async function discardOnHost(sessionId: string, messageId: string): Promi
  */
 export async function discardQueued(sessionId: string, messageId: string, caller: RowCaller): Promise<boolean> {
   const { deleteMessage, getQueue } = await import('../session-message-queue.js')
-  const { callerIsPerson, keptFor, PersonWordsKeptError, removalExit } = await import('./person-row-guard.js')
+  const { callerIsPerson, callerOn, keptFor, PersonWordsKeptError, removalExit } = await import('./person-row-guard.js')
   const judge = (row: QueuedMessage) => { const kept = keptFor(row, caller, 'remove'); if (kept) throw new PersonWordsKeptError(kept) }
   const here = (await getQueue(sessionId)).find((m) => m.id === messageId)
   if (here) {
+    caller = callerOn(here, caller)
     judge(here)
     return deleteMessage(sessionId, messageId, { discarded: true, exit: removalExit(caller) })
   }
@@ -244,6 +245,7 @@ export async function discardQueued(sessionId: string, messageId: string, caller
   const listed = rows?.find((r) => r.id === messageId)
   if (!callerIsPerson(caller)) {
     if (!listed) return false
+    caller = callerOn(listed, caller)
     judge(listed)
   }
   if ((await discardOnHost(sessionId, messageId)) !== true) return false

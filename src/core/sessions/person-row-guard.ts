@@ -17,6 +17,7 @@
  * leaves unsent are listed with their reasons in tests/core/org/person-row-takeback-guard.test.ts.
  */
 import { EventNames } from '../event-bus.js';
+import { UNKNOWN_ASKER } from './end-cause.js';
 import type { RowEditor } from './queue-edit-frame.js';
 import type { ExitNote } from '../session-queue-exits.js';
 
@@ -59,6 +60,14 @@ export function personsRow(row: { sentBy?: string } | null | undefined): boolean
 /** The caller is the person himself (changedBy's 'human'). */
 export function callerIsPerson(caller: RowCaller): boolean {
   return caller.by === 'human';
+}
+
+/**
+ * `caller` on `row`. One nobody named (UNKNOWN_ASKER) came through an older companion, which let only the person
+ * change a row of theirs: such a row was changed by them. Of any other row it stays not known.
+ */
+export function callerOn(row: { sentBy?: string } | null | undefined, caller: RowCaller): RowCaller {
+  return caller.by === UNKNOWN_ASKER && personsRow(row) ? { ...caller, by: 'human' } : caller;
 }
 
 /** The caller as the editor of a row (queue-edit-frame.ts): undefined for the person, else an agent, by its task where it has one. */

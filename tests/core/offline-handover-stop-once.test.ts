@@ -48,7 +48,7 @@ const delivery = (seq: number) => rec(seq, { kind: 'delivery', fromSessionId: ''
 
 /** The session's host: the stop it holds, the process it runs, and whether it knows a stop it did before. */
 function makeHost(o: { fence?: string; pid: number | null; older?: boolean }) {
-  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[], startedMsAgo: 3_600_000, silent: null as null | 'throws' | 'refuses', worker: null as null | string }
+  const host = { fence: o.fence, pid: o.pid, asked: [] as string[], looked: [] as string[], startedMsAgo: 3_600_000, silent: null as null | 'throws' | 'refuses', worker: null as null | string, notOwned: false }
   const command = async (cmd: string, params: Record<string, unknown> = {}): Promise<Record<string, unknown>> => {
     host.asked.push(cmd)
     if (host.silent === 'throws') throw new Error('timed out after 10000 ms')
@@ -58,6 +58,7 @@ function makeHost(o: { fence?: string; pid: number | null; older?: boolean }) {
     if (cmd === 'status' && host.worker) return { ok: true, exists: false }
     if (cmd === 'status') return { ok: true, exists: true, alive: host.pid !== null, pid: host.pid }
     if (cmd !== 'stop') throw new Error(`the host was asked for ${cmd}`)
+    if (host.notOwned) return { ok: true, stopped: false, reason: 'not_owned', detail: 'not_this_server' }
     if (!o.older && host.fence === params.stopRequestId) return { ok: true, stopped: true, noop: true, reason: 'stop_already_done', running: host.pid !== null, ...(host.pid ? { pid: host.pid, startedMsAgo: host.startedMsAgo } : {}) }
     host.fence = params.stopRequestId as string
     host.pid = null
@@ -89,6 +90,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   _resetOfflineHandoverForTesting()
+  personStop._resetPersonStopForTesting()
   _setHandoverBackoffForTesting(null)
   _setFirstStopLookForTesting(null)
   _resetAwayWorkForTesting()
@@ -200,6 +202,25 @@ describe('a stop made while this server was away, taken when it is back', () => 
     await makeHost({ fence: LATER, pid: null }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord, resume(2), { ...stop(3, LATER), by: 'agent' } as unknown as OfflineRecord)
     expect(await row()).toMatchObject({ stopRequest: { id: LATER, state: 'confirmed' } })
     expect(heldByPersonStop(await row())).toBeNull()
+  })
+
+  it.each([['person', 'human'], ['nobody it names', undefined]] as const)('a stop of %s made away that its host refuses in the end: nothing waits for their word, and what waited here goes', async (_who, by) => {
+    await enqueueMessage(S, 'Carry on', { id: 'qm-peer', sentBy: 'agent', source: 'peer' })
+    const host = makeHost({ pid: OLD_PID })
+    host.notOwned = true
+    await host.drain({ ...stop(1), by } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ process_status: 'running', stopRequest: { id: STOP, state: 'failed', refused: true } })
+    expect(heldByPersonStop(await row())).toBeNull()
+    expect((await getQueue(S)).map((m) => [m.id, m.status, m.stopFence])).toEqual([['qm-peer', 'pending', STOP]])
+  })
+
+  it('a turn they ended away before that refused stop still waits for their word', async () => {
+    await personStop.markPersonStop(S, 'person', 'turn')
+    await updateSessionRecord(S, { personStop: { ...(await row()).personStop!, at: AT } })
+    const host = makeHost({ pid: OLD_PID })
+    host.notOwned = true
+    await host.drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
+    expect(heldByPersonStop(await row())).toMatchObject({ how: 'turn', at: AT })
   })
 
   it('a message of theirs that waits here, sent before the stop and queued after it, takes nothing from the hold', async () => {

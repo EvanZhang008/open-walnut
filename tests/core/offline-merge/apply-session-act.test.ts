@@ -30,6 +30,8 @@ vi.mock('../../../src/core/session-message-queue.js', async (orig) => {
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { runOfflineHandover, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { asReworded, enqueueMessage, getQueue, markProcessing, relayFateOf, removeProcessed, resetCache, revertToPending, withdrawRelayedMessage, type QueuedMessage } from '../../../src/core/session-message-queue.js'
+import * as queue from '../../../src/core/session-message-queue.js'
+import { bus, EventNames } from '../../../src/core/event-bus.js'
 import { createSessionRecord, _resetSessionTrackerForTesting } from '../../../src/core/session-tracker.js'
 import { personStopNow, _resetPersonStopForTesting } from '../../../src/core/sessions/person-stop.js'
 import { sessionRunner } from '../../../src/providers/claude-code-session.js'
@@ -116,6 +118,45 @@ it('his words to it after another stop do not end that one', async () => {
   await drain(act(1, { act: 'interrupt', actId: OTHER }))
   await drain(act(2, { act: 'spoke' }))
   expect(await personStopNow(S)).toMatchObject({ id: OTHER })
+})
+
+describe('who changed a queued message is who the record says', () => {
+  /** What the delivery ledger is told of each row that left the queue. */
+  const left: Record<string, string | undefined> = {}
+  beforeEach(() => {
+    for (const k of Object.keys(left)) delete left[k]
+    bus.subscribe('main-ai', (event) => {
+      if (event.name === EventNames.SESSION_QUEUE_LEFT) for (const [id, x] of Object.entries((event.data as { exits?: Record<string, { why?: string }> }).exits ?? {})) left[id] = x.why
+    })
+  })
+  afterEach(() => { bus.unsubscribe('main-ai') })
+  const agents = (id: string, words: string) => enqueueMessage(S, words, { id, source: 'peer', sentBy: 'agent', relayTaken: true })
+
+  it.each([
+    ['an agent', { by: 'task:mk1' }, 'agent', 'discarded by task:mk1 from the companion'],
+    ['the person', { by: 'human' }, 'person', 'discarded by human from the companion'],
+    ['nobody said, as an older companion', {}, 'agent', 'discarded by unknown from the companion'],
+    ['nobody said, but only the person could change theirs', {}, 'person', 'discarded by human from the companion'],
+  ] as const)('removed by %s', async (_who, by, row, why) => {
+    await (row === 'agent' ? agents : put)('qm-mobile-1', 'Old words')
+    await drain(act(1, { act: 'queue-remove', rowId: 'qm-mobile-1', ...by }))
+    expect(await rows()).toEqual([])
+    await vi.waitFor(() => expect(left['qm-mobile-1']).toBe(why))
+  })
+
+  it('an agent\'s new words stay an agent\'s', async () => {
+    const edit = vi.spyOn(queue, 'editMessage')
+    await agents('qm-mobile-1', 'Old words')
+    await drain(act(1, { act: 'queue-edit', rowId: 'qm-mobile-1', text: 'New words', by: 'task:mk1' }))
+    expect((await rows())[0]![1]).toContain('New words')
+    expect(edit).toHaveBeenCalledWith(S, 'qm-mobile-1', 'New words', { by: { source: 'api-agent', taskId: 'mk1' } })
+  })
+
+  it.each([['queue-remove', {}], ['queue-edit', { text: 'New words' }]] as const)('the person\'s words are not an agent\'s to change (%s): they go as written, and the record is done with', async (name, more) => {
+    await put('qm-mobile-1', 'Old words')
+    expect((await drain(act(1, { act: name, rowId: 'qm-mobile-1', by: 'task:mk1', ...more }))).acks).toEqual([1])
+    expect((await markProcessing(S)).map((m) => m.message)).toEqual(['Old words'])
+  })
 })
 
 describe('a message he removed', () => {

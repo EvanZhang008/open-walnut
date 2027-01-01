@@ -121,12 +121,12 @@ describe('a queued message', () => {
   it('is removed, or reworded, by a record for the primary', async () => {
     const w = world()
     expect(await w.acts.queue(HOME, S, change(1))).toMatchObject({ ok: true })
-    expect(await w.acts.queue(HOME, S, change(2, { messageId: 'qm-2', change: 'edit', text: 'New words' }))).toMatchObject({ ok: true })
+    expect(await w.acts.queue(HOME, S, change(2, { messageId: 'qm-2', change: 'edit', text: 'New words', by: 'task:mk1' }))).toMatchObject({ ok: true })
     // One he removed takes no edit after it: nothing would go out in those words.
     expect(await w.acts.queue(HOME, S, change(3, { change: 'edit', text: 'New words' }))).toMatchObject({ ok: false, errorKind: 'not_found' })
     expect(w.journal).toEqual([
       { act: 'queue-remove', sid: S, actId: id(1), requestedAt: AT, rowId: 'qm-1' },
-      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, rowId: 'qm-2', text: 'New words' },
+      { act: 'queue-edit', sid: S, actId: id(2), requestedAt: AT, rowId: 'qm-2', text: 'New words', by: 'task:mk1' },
     ])
   })
 
