@@ -52,7 +52,7 @@ function chat() {
 
 beforeAll(() => {
   const dom = parseHTML('<html><body></body></html>')
-  Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Event: dom.window.Event, CSS: { escape: (s: string) => s }, IS_REACT_ACT_ENVIRONMENT: true })
+  Object.assign(globalThis, { window: dom.window, document: dom.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, Event: dom.window.Event, CSS: { escape: (s: string) => s }, getComputedStyle: () => ({ display: 'block', position: 'static', paddingTop: '0px', paddingBottom: '0px' }), IS_REACT_ACT_ENVIRONMENT: true })
 })
 
 let root: ReturnType<typeof createRoot> | undefined

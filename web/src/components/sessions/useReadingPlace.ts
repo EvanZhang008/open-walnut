@@ -20,8 +20,8 @@
  * line under rows that grew. A box the reader never scrolled keeps nothing: it comes back to where it landed.
  *
  * Restores: before paint whenever the box shows a page (mount, another page, the
- * other view). A page with a kept place goes back there: the first kept row it
- * draws at the same height, or its end when the reader left it at the end. A kept
+ * other view). A page with a kept place goes back there: the line the reader looked at
+ * (else the first kept row it draws) at the same height, or its end when the reader left it at the end. A kept
  * row outside the box's render window moves the window to it first. Then it holds
  * that place against late layout (row heights, pictures, the map gutter, a new width) until
  * the reader moves, at most HOLD_MS, and owns the landing meanwhile: the
@@ -148,7 +148,7 @@ export function useReadingPlace(a: UseReadingPlaceArgs): ReadingPlaceApi {
     const el = containerRef.current;
     const key = keyRef.current;
     if (!shown() || !el || key === null || pending.current || hold.current) return;
-    const place = readPlace(el, boxId);
+    const place = readPlace(el, boxId, true);
     // A box with no row drawn stands at its end too: no place of the reader's.
     if (!place) return;
     // Left while it follows its end, it may have grown with the follow still to come (a hidden tab draws no frame): the end is

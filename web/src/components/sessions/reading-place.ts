@@ -10,10 +10,14 @@
  * back when it closes, a slide of the pages, a switch of view, a remount, a
  * reload) used to start the new box at the bottom, or at a raw scrollTop measured
  * in a box of another width. So the place is kept per PAGE, not per box, and by
- * content: the rows on screen with their height in the box, and whether the
- * reader was at the bottom. Any box showing the page puts the first of those
- * rows it draws back at the same height (the same share of the row when the box
- * is another width and the text rewraps).
+ * content: the line the reader looks at (reader-place.ts: the one the reader anchor
+ * holds once the page is open), the rows on screen with their height in the box, and
+ * whether the reader was at the bottom. A box of the same width puts that line back at
+ * the same height; any other, or one that draws the line no more, the first of those
+ * rows it draws (the same share of the row when the box is another width and the text
+ * rewraps). A row's top alone says where its line is only while every line of the row
+ * wraps as it did: a chat's record brings its question map after its rows, which narrows
+ * the text, and with the row held, the line read in it came back a line of text off.
  *
  * Kept in memory and in localStorage per session (the newest MAX_SESSIONS
  * sessions), so a reload and a restart of the Mac app, whose web view drops
@@ -24,6 +28,8 @@
  * stored there (`pageShown`): it may be read on in another window meanwhile. The pure part is here; the hook that records and restores
  * is useReadingPlace (same folder).
  */
+
+import { keptLineAt, linesToKeep, type KeptLine } from './reader-place';
 
 /** The main conversation's page key (thread-tree's ROOT_THREAD_KEY). */
 const ROOT = '';
@@ -38,6 +44,8 @@ export interface PlaceRow {
 export interface ReadingPlace {
   /** The rows on screen, top first (at most MAX_ROWS). */
   rows: PlaceRow[];
+  /** The line he looks at, and the next few (none: a place of rows alone). */
+  lines?: KeptLine[];
   /** The box's content width when it was read: another width rewraps the text. */
   width: number;
   /** Which box read it, and that box's top on screen then. Back in the SAME box,
@@ -180,8 +188,8 @@ function topRows(el: HTMLElement): HTMLElement[] {
     .filter((row) => !row.parentElement?.closest('[data-message-id]'));
 }
 
-/** Read where the reader is in `el`, or null when the box is not laid out. */
-export function readPlace(el: HTMLElement, boxId?: string): ReadingPlace | null {
+/** Read where the reader is in `el`, or null when the box is not laid out. `lines`: with the line he looks at. */
+export function readPlace(el: HTMLElement, boxId?: string, lines = false): ReadingPlace | null {
   if (!el.isConnected || el.clientHeight === 0) return null;
   const gap = el.scrollHeight - el.clientHeight - el.scrollTop;
   const box = el.getBoundingClientRect();
@@ -195,6 +203,7 @@ export function readPlace(el: HTMLElement, boxId?: string): ReadingPlace | null 
   }
   return {
     rows: rows.filter((x) => x.id), width: Math.round(el.clientWidth), atBottom: gap <= PLACE_BOTTOM_PX, at: Date.now(),
+    ...(lines && gap > PLACE_BOTTOM_PX ? { lines: linesToKeep(el) } : {}),
     ...(boxId ? { box: boxId, boxTop: Math.round(box.top) } : {}),
   };
 }
@@ -222,15 +231,34 @@ function targetIn(el: HTMLElement, box: DOMRect, place: ReadingPlace, kept: Plac
   return onScreen + height > 0 && onScreen < el.clientHeight ? onScreen : inBox;
 }
 
+/** How far the line the reader looks at stands from where it was kept (px down), by the first of the kept lines drawn.
+ *  Null in a box of another width, and when none of them is drawn or would stand in the box. */
+function lineDrift(el: HTMLElement, box: DOMRect, place: ReadingPlace, boxId?: string): number | null {
+  if (!place.lines?.length || Math.abs(place.width - Math.round(el.clientWidth)) > 2) return null;
+  const down = boxId && place.box === boxId && place.boxTop !== undefined ? place.boxTop - Math.round(box.top) : 0;
+  for (const line of place.lines) {
+    const at = keptLineAt(el, line);
+    if (!at) continue;
+    const wanted = line.top + down;
+    if (wanted + (at.bottom - at.top) > 0 && wanted < el.clientHeight) return (at.top - box.top) - wanted;
+  }
+  return null;
+}
+
 export type ApplyResult = 'bottom' | 'restored' | 'missing';
 
-/** Put `el` back at `place`: its end, or the first kept row it draws at its height. */
+/** Put `el` back at `place`: its end, the kept line at its height, or else the first kept row it draws. */
 export function applyPlace(el: HTMLElement, place: ReadingPlace, boxId?: string): ApplyResult {
   if (place.atBottom) {
     el.scrollTop = el.scrollHeight;
     return 'bottom';
   }
   const box = el.getBoundingClientRect();
+  const off = lineDrift(el, box, place, boxId);
+  if (off !== null) {
+    if (Math.abs(off) > 0.5) el.scrollTop += off;
+    return 'restored';
+  }
   for (const kept of place.rows) {
     const row = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(kept.id)}"]`);
     if (!row) continue;
@@ -243,10 +271,12 @@ export function applyPlace(el: HTMLElement, place: ReadingPlace, boxId?: string)
   return 'missing';
 }
 
-/** How far `el` is off `place` now (px), for the hold; null when no kept row is drawn. */
+/** How far `el` is off `place` now (px), for the hold; null when no kept line or row is drawn. */
 export function placeDrift(el: HTMLElement, place: ReadingPlace, boxId?: string): number | null {
   if (place.atBottom) return el.scrollHeight - el.clientHeight - el.scrollTop;
   const box = el.getBoundingClientRect();
+  const off = lineDrift(el, box, place, boxId);
+  if (off !== null) return off;
   for (const kept of place.rows) {
     const row = el.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(kept.id)}"]`);
     if (!row) continue;
