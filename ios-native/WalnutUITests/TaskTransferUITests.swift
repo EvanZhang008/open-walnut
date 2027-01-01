@@ -23,7 +23,7 @@ final class TaskTransferUITests: XCTestCase {
         XCTAssertTrue(scrim.waitForExistence(timeout: 10), "the board did not open")
     }
 
-    private func openTransfer(_ app: XCUIApplication) {
+    private func openTransfer(_ app: XCUIApplication, typing words: String? = nil) {
         openBoard(app)
         let search = app.searchFields["Search tasks & sessions"]
         XCTAssertTrue(search.waitForExistence(timeout: 30), "no search on the board")
@@ -35,6 +35,13 @@ final class TaskTransferUITests: XCTestCase {
         hit.tap()
         let menu = app.buttons["session.menu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20), "the hit opened no session")
+        if let words {
+            let box = app.descendants(matching: .any)["chat.composer"].firstMatch
+            XCTAssertTrue(box.waitForExistence(timeout: 20), "no message box")
+            box.tap()
+            XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 10), "no keyboard")
+            box.typeWhole(words)
+        }
         menu.tap()
         let row = app.buttons["session.transfer"]
         XCTAssertTrue(row.waitForExistence(timeout: 10), "no Transfer row in the session menu")
@@ -44,7 +51,8 @@ final class TaskTransferUITests: XCTestCase {
 
     func testPicksAHostWithTheSummaryAsTheDefaultAndTransfers() throws {
         let app = UITestLaunch.launch([UITestLaunch.serverURLArgument, Self.demoURL])
-        openTransfer(app)
+        let words = "Not sent yet"
+        openTransfer(app, typing: words)
 
         let submit = app.buttons["transfer.submit"]
         let cloud = app.buttons["transfer.host.cloud"]
@@ -66,9 +74,16 @@ final class TaskTransferUITests: XCTestCase {
         let progress = app.descendants(matching: .any)["transfer.progress"].firstMatch
         XCTAssertTrue(progress.waitForExistence(timeout: 5), "nothing says the move goes on")
         shot(app, "4-moving")
-        XCTAssertTrue(progress.waitForNonExistence(timeout: 30), "the move never ended")
+        // A page still typed on stays, and its strip offers the new session.
+        let open = app.buttons["transfer.open"]
+        XCTAssertTrue(pollUntil(timeout: 30) { open.exists || !progress.exists }, "the move never ended")
+        if open.exists { open.tap() }
+        XCTAssertTrue(progress.waitForNonExistence(timeout: 15), "the new session did not open")
         // The new session is a page over the old one: Back leads to the old chat.
         XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 15), "no chat after the move")
+        let held = NSPredicate(format: "value CONTAINS %@", words)
+        XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.composer").matching(held).firstMatch.waitForExistence(timeout: 10),
+                      "what was typed before the move is not in the new session's box")
         shot(app, "5-new-session")
         XCTAssertFalse(app.alerts.firstMatch.exists)
     }
