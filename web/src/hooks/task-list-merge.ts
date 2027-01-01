@@ -20,6 +20,7 @@ import type { Task } from '@open-walnut/core';
  * tests/web/task-list-merge.test.ts fails on a Task field in neither place, so a new one is decided.
  */
 export const UNCOMPARED_TASK_FIELDS: Readonly<Record<string, string>> = {
+  relief: 'the host a task is to relieve: the server reads it at a start, no row draws it',
   id: 'the two rows compared are one task',
   // Each write of these moves updated_at with it, or reaches the UI by another event.
   description: 'written with updated_at', summary: 'written with updated_at', note: 'written with updated_at',
