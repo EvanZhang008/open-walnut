@@ -22,6 +22,7 @@ struct TaskDetailSheet: View {
     @State private var showProjectPicker = false
     @State private var fieldEdit: TaskFieldEdit?
     @State private var openedTask: TaskOpenTarget?
+    @State private var artifacts: ArtifactListTarget?
     @State private var dueDraft = AppClock.now()
     /// The day the due picker opened on, for its hold: a day he picked and has not Set is kept.
     @State private var dueSeed = AppClock.now()
@@ -177,6 +178,11 @@ struct TaskDetailSheet: View {
                     detailController.save(edit.field, content, from: edit.from)
                 }
             }
+            .panel(item: $artifacts) { target in
+                ArtifactListView(target: target)
+                    .presentationDetents([.medium, .large])
+                    .presentationDragIndicator(.visible)
+            }
             .panel(item: $openedTask) { target in
                 TaskSessionSheet(target: target)
                     .presentationDetents([.large])
@@ -207,7 +213,8 @@ struct TaskDetailSheet: View {
                 confirmed = TasksStore.withPinned(confirmed, pinned)
             },
             links: detailController.detail?.links,
-            linksReady: detailController.detail != nil
+            linksReady: detailController.detail != nil,
+            openArtifacts: ArtifactsModel.shared.isOn ? { artifacts = $0 } : nil
         )
     }
 

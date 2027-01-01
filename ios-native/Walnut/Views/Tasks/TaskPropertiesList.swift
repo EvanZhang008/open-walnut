@@ -31,6 +31,8 @@ struct TaskPropertiesList: View {
     /// gone, so no link-looking tag is drawn: a removed file's raw path never shows and no Tags
     /// row appears only to fold away. After it, `links == nil` means an older server.
     var linksReady = true
+    /// Opens what the task holds; nil with `artifacts_shown` off: no row.
+    var openArtifacts: ((ArtifactListTarget) -> Void)? = nil
 
     @Environment(TasksStore.self) private var tasks
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -48,6 +50,10 @@ struct TaskPropertiesList: View {
             projectRow
             TaskPropertyDivider()
             dueRow
+            if let openArtifacts {
+                TaskPropertyDivider()
+                TaskArtifactsRow(task: task, links: links ?? [], open: openArtifacts)
+            }
             if let tags = task.tags.map({ TaskTagPills.visibleTags($0, links: links, ready: linksReady) }), !tags.isEmpty {
                 TaskPropertyDivider()
                 tagsRow(tags)
