@@ -253,7 +253,15 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // Home to /org the node's chat drew all its rows a second time when the check of the cached copy
   // came back the same. Rows equal to the ones held keep their objects, and an answer equal to what
   // is held keeps the array itself, so nothing draws (keep-equal.ts).
-  const [messages, messagesRef, setMessages] = useHeldState<SessionHistoryMessage[]>([], keepEqual);
+  //
+  // The copy the memory cache holds is in the chat's FIRST draw. The load below used to hand it over
+  // after the mount, so every chat a page switch brought back was drawn empty and then drawn again
+  // with all its rows, in one piece before the first frame, and nothing above a row could tell its
+  // first draw from a second one. The load still adopts it (its cursor, its refs, its check against
+  // the server): rows equal to the ones held change nothing. tests/web/history-first-draw.test.ts.
+  // Read by each state's lazy start, once, in the one render that mounts the chat.
+  const atMount = () => (sessionId ? getHistoryCache(sessionId) : undefined);
+  const [messages, messagesRef, setMessages] = useHeldState<SessionHistoryMessage[]>(() => atMount()?.messages ?? [], keepEqual);
   // The commit that put an open's full read on screen (session-open-latency.ts chatCurrent: the
   // open is current at the frame after it, drawn). A read that left the rows as they were (keepEqual
   // kept the array) commits nothing: drawn as it is. The rows a commit drew are the held ones then
@@ -289,8 +297,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const [staleBanner, setStaleBanner] = useSetOnChange<string | null>(null);
   const staleSinceRef = useRef(0);
   const [loadingFrom, setLoadingFrom] = useSetOnChange<string | null>(null);
-  const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(undefined);
-  const [earlierInSource, earlierInSourceRef, setEarlierInSource] = useHeldState(false);
+  const [forkBoundaryIndex, forkBoundaryRef, setForkBoundaryIndex] = useHeldState<number | undefined>(() => atMount()?.forkBoundaryIndex);
+  const [earlierInSource, earlierInSourceRef, setEarlierInSource] = useHeldState(() => !!atMount()?.earlierInSource);
   // The rows held are a fork's own alone because its sources could not be read now: the answer's
   // words for it. Set and cleared by the full answer that became the rows held (noteOlderSource).
   const [earlierNotReadable, earlierNotReadableRef, setEarlierNotReadable] = useHeldState<string | null>(null);
@@ -319,7 +327,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
   const baseOffsetRef = useRef(0);
-  const [olderHidden, setOlderHidden] = useSetOnChange(0);
+  const [olderHidden, setOlderHidden] = useSetOnChange<number>(() => atMount()?.baseOffset ?? 0);
   const [olderWindowed, olderWindowedRef, setOlderWindowed] = useHeldState(false);
   const [olderUnavailable, setOlderUnavailable] = useSetOnChange(false);
   const [olderUnavailableWhy, setOlderUnavailableWhy] = useSetOnChange<string | null>(null);
@@ -327,8 +335,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const pagedSessionRef = useRef<string | null>(null);
   // Gaps inside the held rows (history-gap.ts). The ref is what folds read, so a
   // fold in the same tick as the previous one sees its gaps.
-  const gapsRef = useRef<HistoryGap[]>([]);
-  const [gaps, setGapsState] = useState<HistoryGap[]>([]);
+  const [gaps, setGapsState] = useState<HistoryGap[]>(() => { const kept = atMount(); return kept ? liveGaps(kept.messages, kept.gaps) : []; });
+  const gapsRef = useRef<HistoryGap[]>(gaps);
   const setGaps = (next: HistoryGap[]) => {
     if (next.length === 0 && gapsRef.current.length === 0) return;
     gapsRef.current = next;
@@ -344,8 +352,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // deltas and degraded payloads don't carry it, so only adopt, never clear, except on
   // session switch and when an answer says the fork's earlier part is in its source
   // (history-merge.ts initialTextAfter). Ref mirror for cache writes inside callbacks.
-  const [initialUserText, setInitialUserText] = useSetOnChange<string | undefined>(undefined);
-  const initialUserTextRef = useRef<string | undefined>(undefined);
+  const [initialUserText, setInitialUserText] = useSetOnChange<string | undefined>(() => atMount()?.initialUserText);
+  const initialUserTextRef = useRef<string | undefined>(initialUserText);
   const adoptInitialUserText = (result: { initialUserText?: string; earlierInSource?: boolean }) => {
     const next = initialTextAfter(result, initialUserTextRef.current);
     if (next !== initialUserTextRef.current) {
@@ -732,8 +740,13 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
 
     // A first load says where the fork starts. A turn's delta keeps the held boundary: cleared at every
     // turn's end, the fork divider left the chat until a reload (2026-12-23).
-    setForkBoundaryIndex(undefined);
-    setEarlierInSource(false);
+    // The memory cache's copy says it itself (adoptCachedRows): cleared here first, a chat already drawn
+    // from that copy would draw once more for a value that ends where it began.
+    const cached = getHistoryCache(sessionId);
+    if (!cached) {
+      setForkBoundaryIndex(undefined);
+      setEarlierInSource(false);
+    }
     setEarlierNotReadable(null);
 
     const stage = sessionOpenStageRecorder(sessionId);
@@ -801,8 +814,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setForkBoundaryIndex(cached.forkBoundaryIndex);
       setEarlierInSource(!!cached.earlierInSource);
       adoptCursor(cached.msgCount);
-      gapsRef.current = liveGaps(cached.messages, cached.gaps);
-      setGapsState(gapsRef.current);
+      setGaps(liveGaps(cached.messages, cached.gaps));
       baseOffsetRef.current = cached.baseOffset ?? 0;
       setOlderHidden(cached.baseOffset ?? 0);
       // Hard adopt (not sticky): this branch also runs on session SWITCH, where
@@ -1067,7 +1079,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     };
 
     // Initial load (version === 0): memory cache → persistent tier → network.
-    const cached = getHistoryCache(sessionId);
     if (cached) {
       // Memory hit → 0ms instant display, then background Phase 2 verification.
       if (hasReadableOpenRows(cached.messages)) noteSessionOpenSource(sessionId, 'memory');
