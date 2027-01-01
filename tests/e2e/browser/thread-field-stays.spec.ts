@@ -30,7 +30,7 @@ const reply = (n: string, q: Asks, min: number, k: number) => ({ name: `A${k}`, 
 const asking = (n: string, q: Asks, more: Asks[] = []) => ({
   id: idOf(n), title: `Rose bed ${n} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(15), latest: q.said, state: 'needs', ask: q.ask, askId: askId(n, q), needsAt: at(15), reply: q.said, replyAt: at(15),
   options: q.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only he knows the garden',
-  messages: [{ id: `tm-0000c5${n}001`, at: at(50), text: 'what about the rose bed', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [...more.map((x, i) => reply(n, x, 30 - i, i + 1)), reply(n, q, 15, more.length + 1)] }],
+  messages: [{ id: `tm-0000c5${n}001`, at: at(50), text: 'what about the rose bed', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [...more.map((x, i) => ({ ...reply(n, x, 30 - i, i + 1), keptOpen: at(30 - i), undecided: true })), reply(n, q, 15, more.length + 1)] }],
 })
 const made: string[] = []
 let release: RestoreServerFlags | undefined, home = ''
@@ -43,8 +43,8 @@ test.beforeAll(async ({ request }) => {
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
 
-type View = 'list' | 'lighter' | 'conversation' | 'card'
-const NAMES: Record<View, string> = { list: 'List', lighter: 'List, the lighter card', conversation: 'By conversation', card: 'Card, one request' }
+type View = 'list' | 'lighter' | 'conversation' | 'lighter conversation' | 'card'
+const NAMES: Record<View, string> = { list: 'List', lighter: 'List, the lighter card', conversation: 'By conversation', 'lighter conversation': 'By conversation, the lighter card', card: 'Card, one request' }
 /** The Threads page of a lead whose one thread is `thread`, in `view`: the lead's task, and that thread's card. */
 async function drawn(page: Page, request: APIRequestContext, n: string, thread: ReturnType<typeof asking>, view: View, [width, height]: readonly [number, number], more: readonly object[] = []): Promise<{ task: string; sid: string; card: Locator }> {
   const project = `Beds ${n} ${STAMP}`
@@ -64,14 +64,19 @@ const below = (n: string) => ['a', 'b', 'c'].map((x, i) => ({ ...asking(`${n}${x
 async function opened(page: Page, sid: string, n: string, view: View, [width, height]: readonly [number, number]): Promise<Locator> {
   await page.setViewportSize({ width, height })
   await isolateUiPrefs(page)
-  await pinPageFlags(page, view === 'lighter' ? [...PAGE_ON, 'threads_light_card'] : PAGE_ON, [])
+  await pinPageFlags(page, view.startsWith('lighter') ? [...PAGE_ON, 'threads_light_card'] : PAGE_ON, [])
   await seedColumns(page, [sid])
   await loadHome(page)
   const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
   await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
-  await pane.getByTestId(view === 'card' ? 'org-threads-view-card' : view === 'conversation' ? 'org-threads-view-time' : 'org-threads-view-list').click()
-  if (view === 'conversation') await pane.getByTestId('org-threads-time-conversation').click()
-  return view === 'card' ? pane.getByTestId('one-card-body') : pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
+  await pane.getByTestId(view === 'card' ? 'org-threads-view-card' : view.endsWith('conversation') ? 'org-threads-view-time' : 'org-threads-view-list').click()
+  if (view.endsWith('conversation')) {
+    const way = pane.getByTestId('thread-time-way').first(), wide = pane.getByTestId('org-threads-time-conversation').first()
+    await expect(way.or(wide).filter({ visible: true }).first()).toBeVisible()
+    if (await wide.isVisible()) await wide.click()
+    else { await way.click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() }
+  }
+  return view === 'card' ? pane.getByTestId('one-card-body') : pane.locator(view.endsWith('conversation') ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
 }
 
 /** The field under question `q`: that of its choices. */
@@ -241,6 +246,11 @@ for (const [i, view] of (['list', 'conversation'] as const).entries()) {
   })
 }
 
+/** What he picked on each question, as the store has it. */
+async function picked(request: APIRequestContext, task: string, n: string): Promise<Record<string, string | undefined>> {
+  const t = ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> }> }> }).threads.find((x) => x.id === idOf(n))!
+  return Object.fromEntries(t.messages.flatMap((m) => m.replies ?? []).flatMap((r) => (r.ask ? [[r.ask, r.acted?.pick?.label] as const] : [])))
+}
 /** Each question as the store has it: how he answered each message that asked it, or that it waits. */
 async function answers(request: APIRequestContext, task: string, n: string): Promise<Record<string, string[]>> {
   const t = ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ ask?: string; acted?: { how: string } }> }> }> }).threads.find((x) => x.id === idOf(n))!
@@ -282,6 +292,25 @@ for (const [i, [w, h]] of ([[1568, 995], [390, 844]] as const).entries()) for (c
       const now = await answers(request, task, n)
       expect(waits.map((x) => now[x.ask]), 'the newer ones wait still').toEqual(waits.map(() => ['waits']))
     }
+  })
+}
+
+// He answers each question of a card, and may pick another option of the last one too while the agent has written nothing since (of each of
+// them, in every order: tests/web/three-picks-stay.test.ts).
+const PICKS = [['list', 1568, 995], ['list', 390, 844], ['conversation', 1568, 995], ['conversation', 390, 844], ['lighter', 1568, 995], ['lighter', 390, 844], ['lighter conversation', 1568, 995], ['lighter conversation', 390, 844]] as const
+const optionOf = (card: Locator, label: string) => card.getByTestId('org-answer-option').filter({ hasText: label, visible: true })
+for (const [i, [view, w, h]] of PICKS.entries()) {
+  test(`three questions of one card answered, another option of the last is still his to press: ${NAMES[view]}, ${w}`, async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = `d${i}0`, { task, card } = await drawn(page, request, n, asking(n, THIRD, [FIRST, SECOND]), view, [w, h])
+    // The thread's own question first: the last one stands beside its box, kept open.
+    for (const q of [THIRD, SECOND, FIRST]) {
+      await optionOf(card, q.options[0]!).click()
+      await expect(optionOf(card, q.options[0]!)).toHaveAttribute('aria-pressed', 'true')
+    }
+    await expect(optionOf(card, FIRST.options[1]!), 'before the agent writes again').toBeEnabled({ timeout: 10_000 })
+    await page.screenshot({ path: `${STILLS}/three-${view.replace(' ', '-')}-${w}.png` })
+    await expect.poll(() => picked(request, task, n), { timeout: 20_000 }).toEqual(Object.fromEntries([FIRST, SECOND, THIRD].map((q) => [q.ask, q.options[0]])))
   })
 }
 

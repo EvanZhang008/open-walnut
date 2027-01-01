@@ -9,16 +9,20 @@
 import { useRef, useState } from 'react';
 import { wasTakenBack } from '@/api/kept-writes';
 import type { OrgThread } from '@/api/org-threads';
-import { asAsked } from './kept-question';
+import { asAsked, withGave, type AskedRow } from './kept-question';
 import { pickNow, repickHeld, repicksHeld, type RepickThread } from '../../../../src/core/org/thread-repick';
 
 type PickPlace = NonNullable<ReturnType<typeof repickHeld>>;
-type Drawn = OrgThread & { repicks?: ReturnType<typeof repicksHeld> };
+type Drawn = AskedRow & { repicks?: ReturnType<typeof repicksHeld> };
 
-/** `picture`, a row drawn as at his press, with where each pick goes on `live`, the thread as it is; itself where he picked nothing there. Pure. */
+/**
+ * `picture`, a row drawn as at his press, with where each pick goes on `live`, the thread as it is; itself where he picked nothing there.
+ * A `live` that a list drew already says it, with what he gave: its questions stand there as they asked him, so nothing is read off them. Pure.
+ */
 export function withRepicks(picture: OrgThread, live: OrgThread): OrgThread {
-  const repicks = repicksHeld(live as RepickThread);
-  return repicks ? { ...picture, repicks } as Drawn : picture;
+  const { gave, repicks = repicksHeld(live as RepickThread) } = live as Drawn;
+  const drawn = gave ? withGave(picture, gave) : picture;
+  return repicks ? { ...drawn, repicks } as Drawn : drawn;
 }
 
 /** The row `t`, as it was read, holds his pick `label`: till it does, no other can take its place. Pure. */

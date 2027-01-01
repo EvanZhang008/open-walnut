@@ -9,7 +9,8 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { NO_STAYS, stayChose, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, settleStays } from '../../web/src/components/org/ack-stay-draw'
-import { asAsked, besideBox, gaveTo, heldAsAsked, isBoxless } from '../../web/src/components/org/kept-question'
+import { asAsked, askedAs, besideBox, gaveTo, heldAsAsked, isBoxless } from '../../web/src/components/org/kept-question'
+import { pickPlaceOn, withRepicks } from '../../web/src/components/org/pick-change'
 import { seatRows, seatsIn, type Seated } from '../../web/src/components/org/question-seats'
 
 const at = (min: number) => `2026-01-05T10:${String(min).padStart(2, '0')}:00.000Z`
@@ -66,4 +67,35 @@ describe('three questions he answers one after another', () => {
       expect([...new Set(lost)]).toEqual([])
     })
   }
+})
+
+// By conversation draws a card greyed whole by a pick as it stood at that press, where a list draws it as the thread is now.
+describe('another option of each question is his to press while the agent has written nothing since', () => {
+  for (const order of orders(QS)) it(`in a list and by conversation alike: ${order.join(', ')}`, () => {
+    let min = 10, m: AckStays = NO_STAYS, seats: ReadonlyMap<string, Seated> = new Map(), rows: OrgThread[] = []
+    const picked = new Map<Q, number>()
+    const reads = () => {
+      const t = served(++min, QS, new Set(picked.keys()), 0, false), [his] = t.messages as unknown as Array<{ replies: Row[] }>
+      for (const x of his!.replies) if (picked.has(x.askId as Q)) x.acted = { ...x.acted, at: at(picked.get(x.askId as Q)!) }
+      const row = { ...t, messages: [...t.messages, ...[...picked].map(([q, when]) => ({ id: `his-${q}`, at: at(when), text: 'No', answers: { ask_id: q } }))] } as unknown as OrgThread
+      rows = seatRows([row], seats)!
+      seats = new Map([['/th-1', { row, drawn: rows[0]!, seats: seatsIn(rows[0]!, seats.get('/th-1')?.seats) }]])
+      m = settleStays(m, rows, new Set(['th-1']), true)
+    }
+    reads()
+    for (const q of order) {
+      const row = heldAsAsked(drawStays(rows, m)![0]!)
+      m = stayChose(m, row, Date.parse(at(min)), 'Chose No', picked.size + 1 < QS.length, 'No')
+      picked.set(q, min)
+      reads()
+    }
+    const list = drawStays(rows, m)![0]!, conversation = withRepicks(m.stays.get('th-1')!.row, list)
+    expect(m.stays.get('th-1')!.whole).toBe(true)
+    for (const [where, t] of [['in a list', list], ['by conversation', conversation]] as const) for (const q of QS) {
+      const box = { re: 'm1', replies: [`r-${q}`] }
+      expect(pickPlaceOn(t, askedAs(t, put(q, QS.indexOf(q) + 1) as never, 'm1')), `${q} ${where}`).toEqual(box)
+      const beside = besideBox(t, true).find(({ r }) => r.askId === q)
+      if (beside) expect(gaveTo(t, beside.r)?.acted?.pick?.label, `his pick on ${q} ${where}`).toBe('No')
+    }
+  })
 })
