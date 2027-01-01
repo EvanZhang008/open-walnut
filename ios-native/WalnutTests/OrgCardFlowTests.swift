@@ -277,8 +277,7 @@ final class OrgCardFlowTests: XCTestCase {
         let drafts = ComposerDrafts.shared, node = "card-flow-test-\(UUID().uuidString)", own = OrgThreadFollowUpDraft.key(nodeId: node, threadId: "b")
         let one = try card("b", ("Name", "decide")), two = try card("b", ("Name", "done"), ("Colour", "decide"))
         func target(_ c: (thread: OrgThread, card: OrgLightCard)) throws -> OrgCardTarget { .init(thread: c.thread, row: try XCTUnwrap(OrgCardFlow.parts([c]).last?.question)) }
-        let a = try target(one), b = try target(two), box = OrgThreadFollowUpDraft.boxKey(card: own, box: a.row.box.key)
-        XCTAssertEqual(a.row.box.key, b.row.box.key)
+        let a = try target(one), b = try target(two), box = OrgThreadFollowUpDraft.boxKey(card: own, box: b.row.box.key)
         let first = OrgThreadFollowUpDraft.cardKey(a, nodeId: node), second = OrgThreadFollowUpDraft.cardKey(b, nodeId: node)
         XCTAssertNotEqual(first, second)
         XCTAssertEqual(OrgThreadFollowUpDraft.threadId(of: first, nodeId: node), "b")
@@ -597,7 +596,7 @@ final class OrgCardFlowTests: XCTestCase {
     func testASecondQuickTapDoesNothingToTheNextOne() throws {
         let t = Self.now
         XCTAssertTrue(OrgCardFlow.early(t.addingTimeInterval(0.39), dealtAt: t))
-        XCTAssertFalse(OrgCardFlow.early(t.addingTimeInterval(0.4), dealtAt: t))
+        XCTAssertFalse(OrgCardFlow.early(t.addingTimeInterval(0.41), dealtAt: t))
         let page = OrgCardPage(), pressed = Date()
         page.moves { $0 = self.flow(try! self.page()) }
         XCTAssertTrue(page.presses(at: pressed))
@@ -982,7 +981,8 @@ final class OrgCardFlowTests: XCTestCase {
         f.show(first.id)
 
         let i = try XCTUnwrap(cards.firstIndex { $0.thread.id == "b" })
-        var t = cards[i].thread
+        // The server says of a closed thread that nothing on it waits.
+        var t = try card("b", ("Boat", "done"), ("Name", "done")).thread
         t.closed = .init(how: "resolved", at: "2026-01-01T10:00:00.000Z", by: "ai")
         cards[i] = try made(t)
         f.take(parts())

@@ -22,6 +22,7 @@ final class OrgHadOnScreenTests: XCTestCase {
          "messages":[{"id":"tm-aaaa01","at":"2026-01-01T09:00:00.000Z","text":"words one","via":"chat","req":1,"replies":[
            \#(reply(first, "A1", "09:10", "words two", asks ? #""kind":"ask","ask":"Which shelf?","askId":"ask-1","options":["Oak","Pine"]"# : #""kind":"update""#)),\#(reply(late, "A2", "09:20", "words three"))]},
           {"id":"tm-aaaa02","at":"2026-01-01T09:30:00.000Z","text":"words four","via":"chat","req":2,"replies":[\#(reply(other, "A1", "09:35", "words five"))]}],
+         "requests":[],"requests_untitled":[{"ids":["tm-aaaa01"],"id":"tm-aaaa01"},{"ids":["tm-aaaa02"],"id":"tm-aaaa02"}],
          "status5":{"thread":"\#(asks ? "decide" : "read")","boxes":{},"messages":{"\#(first)":"\#(asks ? "decide" : "read")","\#(late)":"read","\#(other)":"read"}}}
         """#.utf8))
     }
