@@ -12,6 +12,7 @@
 import { log } from '../../logging/index.js';
 import { guardWrite, OrganizeGuardError } from './organize/guards.js';
 import { certainAskId } from './ask-id-words.js';
+import { askMarkId } from './ask-thread-mark.js';
 import { repliesOn } from './thread-return.js';
 import { unmergeThread, type Unmerged } from './thread-unmerge.js';
 import { CHANGE_GONE, MERGE_UNDONE, noUndo, said, UNDO_MOVES } from './thread-undo-words.js';
@@ -35,7 +36,7 @@ export async function wayHome(node: string, home: string): Promise<{ from: MoveE
  * the Undo then gave the question back to nobody, and it was asked nowhere).
  */
 const questionsHeld = (...cards: OrgThread[]): ReadonlySet<string> =>
-  new Set(cards.flatMap((t) => [t.reportAsk?.id, t.askThread?.id, ...repliesOn(t).map(certainAskId)]).filter((id): id is string => !!id));
+  new Set(cards.flatMap((t) => [t.reportAsk?.id, askMarkId(t), ...repliesOn(t).map(certainAskId)]).filter((id): id is string => !!id));
 
 /** Take the merge of `fromId` into `intoRaw` on `node` back (the header). */
 export async function splitBack(node: string, intoRaw: string, fromId: string, by: ThreadWriter, now = Date.now()): Promise<SplitBack> {
