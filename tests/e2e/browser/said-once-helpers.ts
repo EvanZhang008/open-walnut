@@ -24,10 +24,14 @@ export async function toView(pane: Locator, view: SaidView): Promise<void> {
 export async function saidThere(page: Page, pane: Locator, id: string, view: SaidView, words: readonly string[], shot?: string): Promise<{ words: number[]; picked: string[]; open: string[] }> {
   await toView(pane, view)
   const cards = saidCards(pane, id, view)
+  // What asks nothing of him any more is folded: a group of List (WIP), one line at the end of Time (time-for-him.ts restWords).
+  const rest = view === 'list' ? pane.locator('[data-testid="org-thread-group-head"][aria-expanded="false"]') : pane.getByRole('button', { name: /WIP and Done$/, expanded: false })
+  await cards.or(rest).first().waitFor({ state: 'visible', timeout: 30_000 })
+  if (view !== 'list' || !(await cards.first().isVisible())) for (let i = 0; i < 4 && (await rest.count()); i++) await rest.first().click()
   await cards.first().waitFor({ state: 'visible', timeout: 30_000 })
-  // What asks nothing of him any more is one line at the end of Time (time-for-him.ts restWords).
-  const rest = pane.getByRole('button', { name: /WIP and Done$/, expanded: false })
-  if (view !== 'list' && (await rest.count())) await rest.first().click()
+  // A card that asks nothing is one line of its group.
+  const show = cards.first().getByRole('button', { name: /^Show\b/ })
+  if (await show.count()) await show.first().click()
   const shut = cards.locator('button[aria-expanded="false"][data-testid$="-line"], [data-folded] button[aria-expanded="false"], [data-testid="org-request-read"] button[aria-expanded="false"], button[data-testid="org-request-read"][aria-expanded="false"]').filter({ visible: true })
   for (let i = 0; i < 12 && (await shut.count()); i++) await shut.first().click()
   const said = (await cards.allInnerTexts()).join(' ').replace(/\s+/g, ' ')

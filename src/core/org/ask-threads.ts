@@ -39,7 +39,7 @@ import { reportDecision } from '../ask-decision.js';
 import { askedInWords } from '../same-ask.js';
 import type { StatusReport, UserStatus } from '../user-status.js';
 import { statusReportAt } from '../report-written.js';
-import { ASK_OVER, askedOnCard, type AskOver } from '../ask-decision.js';
+import { ASK_OVER, askedOnCard, looseAsks, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
 import { openOwed, type TaskResultReport } from '../peers/structured-reply.js';
 import { log } from '../../logging/index.js';
@@ -99,10 +99,12 @@ export function askScopeOf(task: (ThreadKeeper & { result_report?: TaskResultRep
   if (!on || !holdsAskThreads(task, on)) return undefined;
   // One a card of its own took off the report is asked there, one it keeps on none beside its own over the chat (ask-taken-report.ts, which this file cannot import: a cycle).
   const { ask: at, thread: card } = (report as { ask_taken?: { thread?: string; ask?: { ask_id?: string } } } | null | undefined)?.ask_taken ?? {}, taken = at?.ask_id;
-  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken ? { why: card ? ASK_OVER.elsewhere : ASK_OVER.beside, at: report!.at, ...(card ? { card } : {}) } : undefined };
+  // With Threads on, one on no card yet is about to get one (ask-beside-ask.ts cardForBeside reads the store after this): the card that asks it keeps it until then.
+  const loose = keepsThreads(task) ? looseAsks(report).map((q) => q.ask_id!) : [], stands = !!taken && loose.includes(taken);
+  const { id, over } = report?.last_ask?.over ? report.last_ask : { id: taken, over: taken && !stands ? { why: card ? ASK_OVER.elsewhere : ASK_OVER.beside, at: report!.at, ...(card ? { card } : {}) } : undefined };
   // The write of a report may follow this read, so the question the report says is over is none of them, whatever the hold says yet:
   // but for one that is over by a line of his in the chat, which may be about anything, so the hold asks it on (heldAfterReport).
-  const hold = task?.result_report?.owed, kept = Object.values(openOwed(task?.result_report)?.ids ?? {}).filter((x) => x !== report?.ask_id && !(over && x === id && over.why !== ASK_OVER.chat));
+  const hold = task?.result_report?.owed, kept = [...loose, ...Object.values(openOwed(task?.result_report)?.ids ?? {})].filter((x, i, all) => all.indexOf(x) === i && x !== report?.ask_id && !(over && x === id && over.why !== ASK_OVER.chat));
   const ends = (hold?.ended ?? []).flatMap((e) => (e.id && e.note ? [{ id: e.id, why: e.note, at: e.at, ...(e.by ? { by: e.by } : {}) }] : []));
   // Settled as a whole (a lead's word), each question it still held ended with that.
   const whole = hold?.settled, ended = [...ends, ...(whole?.note ? Object.values(hold!.ids ?? {}).filter((x) => !ends.some((e) => e.id === x)).map((x) => ({ id: x, why: whole.note!, at: whole.at, ...(whole.by ? { by: whole.by } : {}) })) : [])];
