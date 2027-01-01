@@ -254,11 +254,15 @@ export const vaultApi = {
    * password. `quiet`: a check the page makes by itself (is this window still unlocked?), which is
    * no use of the vault (a share is none either: it renews nothing). `join: false` only reads: a
    * locked window stays locked, with `canJoin` saying whether `join()` would unlock it.
+   * An answer about an unlock this window no longer has (it unlocked or locked while the read was on
+   * its way) is read again, never handed out: landing after the newer read, it kept Settings on
+   * "Locked" beside an open vault.
    */
   async status(opts: { quiet?: boolean; join?: boolean } = {}): Promise<VaultStatus> {
     const used = { token: null as string | null }
     const quiet = quietHeader(opts.quiet)
     const st = await vaultCall<VaultStatus>('GET', '/vault/status', undefined, 20_000, quiet, used)
+    if (used.token !== vaultSession()) return vaultApi.status(opts)
     if (!st.unlocked && used.token) dropSession(used.token)
     if (st.unlocked || !st.canJoin || opts.join === false) return st
     if (!(await vaultApi.join())) return { ...st, canJoin: false } // the unlock ended meanwhile: the lock screen stays

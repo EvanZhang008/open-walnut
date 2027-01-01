@@ -34,7 +34,7 @@ const sent: Array<{ path: string; body?: unknown; session?: string; quiet?: stri
 let answer: { status: number; body: unknown } = { status: 200, body: {} }
 globalThis.fetch = (async (url: string, init: { headers: Record<string, string>; body?: string }) => {
   sent.push({ path: String(url), body: init.body ? JSON.parse(init.body) : undefined, session: init.headers['x-walnut-vault-session'], quiet: init.headers['x-walnut-vault-quiet'] })
-  return { ok: answer.status < 400, status: answer.status, json: async () => answer.body } as Response
+  return { ok: answer.status < 400, status: answer.status, json: async () => (typeof answer.body === 'function' ? answer.body(init.headers['x-walnut-vault-session']) : answer.body) } as Response
 }) as typeof fetch
 
 const { vaultApi, vaultSession, onVaultSessionChange } = await import('../../web/src/api/vault')
@@ -74,6 +74,27 @@ describe('the web app\'s Passwords unlock', () => {
     expect(local.getItem(KEY)).toBe('tok-c')
   })
 
+  it('a state read answered after an unlock made meanwhile is read again with it, never handed out as locked', async () => {
+    const real = globalThis.fetch
+    const first = Promise.withResolvers<void>()
+    const tokens: Array<string | undefined> = []
+    globalThis.fetch = (async (_url: string, init: { headers: Record<string, string> }) => {
+      const token = init.headers['x-walnut-vault-session']
+      tokens.push(token)
+      if (!token) await first.promise
+      return { ok: true, status: 200, json: async () => ({ setUp: true, unlocked: token === 'tok-new' }) } as Response
+    }) as typeof fetch
+    try {
+      const early = vaultApi.status() // sent while locked
+      local.setItem(KEY, 'tok-new') // the unlock lands
+      expect((await vaultApi.status()).unlocked).toBe(true)
+      first.resolve()
+      expect((await early).unlocked, 'the older read ends last').toBe(true)
+      expect(tokens).toEqual([undefined, 'tok-new', 'tok-new'])
+      expect(local.getItem(KEY)).toBe('tok-new')
+    } finally { globalThis.fetch = real }
+  })
+
   it('another tab\'s unlock or lock reaches this one\'s listeners', () => {
     let calls = 0
     const off = onVaultSessionChange(() => { calls++ })
@@ -102,9 +123,10 @@ describe('the web app\'s Passwords unlock', () => {
     await vaultApi.status({ quiet: true })
     expect(local.getItem(KEY)).toBeNull()
     local.setItem(KEY, 'tok-b')
-    const slow = vaultApi.status({ quiet: true }) // sent with tok-b
+    answer = { status: 200, body: (token?: string) => ({ unlocked: token === 'tok-c' }) }
+    const slow = vaultApi.status({ quiet: true }) // sent with tok-b, whose unlock is over
     local.setItem(KEY, 'tok-c') // another tab unlocked again before the answer
-    await slow
+    expect((await slow).unlocked, 'the state of the unlock this window has now').toBe(true)
     expect(local.getItem(KEY)).toBe('tok-c')
     vaultApi.forget('tok-b')
     expect(local.getItem(KEY)).toBe('tok-c')
