@@ -853,10 +853,10 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   if (!b) return
   // Its last turn's copy, before the machine goes. One that fails still lets it sleep: its disk keeps all.
   await savePodCopy(name).catch((err: unknown) => log.session.warn('pods: no copy before its sleep', { pod: name, error: String(err) }))
+  const left = task.phase === 'COMPLETE' ? await whatRunsIn(name) ?? [] : []
   // That took a while: a message may have come, and work begun.
   const busy = await busyReason(name, (await polledStatus(b)).capabilities.includes('live-sleep'))
   if (busy) { quiet.set(name, Date.now()); return }
-  const left = task.phase === 'COMPLETE' ? await whatRunsIn(name) ?? [] : []
   dozing.add(name)
   try {
     await setPodRowOn(name, false)

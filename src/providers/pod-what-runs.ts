@@ -21,17 +21,17 @@ const WALNUT_SCRIPT = '^([^ ]*\\/)?(ba|z|da)?sh [^ ]*\\/([.]local\\/share\\/open
  * (`.../open-walnut/tasks/<id>`): a program a task built there is the task's, not Walnut's.
  * With WALNUT_IDS=1 each line starts with its pid and its parent's. With WALNUT_YOUNGER=<seconds> a program
  * that has rested for that long is left out, with what it started: no terminal, and under 5% of a core over
- * its life, what its ended children used included (ps S).
+ * its life, what its ended children used included (ps S). One in a terminal or that computes is never, whatever started it.
  */
 export const WHAT_RUNS = `
 me=$$
-old=; tty=
+old=; held=
 if [ -n "\${WALNUT_YOUNGER:-}" ]; then
   ages=$(ps S -u "$(id -u)" -o pid= -o etimes= -o cputimes= -o tty=)
   old=" $(printf '%s\\n' "$ages" | awk -v max="$WALNUT_YOUNGER" '$4 == "?" && $2 + 0 >= max + 0 && $3 * 20 < $2 + 0 { printf "%s ", $1 }')"
-  tty=" $(printf '%s\\n' "$ages" | awk '$4 != "?" { printf "%s ", $1 }')"
+  held=" $(printf '%s\\n' "$ages" | awk '$4 != "?" || ($3 >= 60 && $3 * 20 >= $2 + 0) { printf "%s ", $1 }')"
 fi
-ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_IDS:-}" -v old="$old" -v tty="$tty" '
+ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_IDS:-}" -v old="$old" -v held="$held" '
   { pid=$1; par[pid]=$2; exe[pid]=$3; $1=""; $2=""; sub(/^ +/, ""); a[pid]=$0 }
   END {
     # This very run: its shell, and what started it.
@@ -46,7 +46,7 @@ ps -u "$(id -u)" -o pid= -o ppid= -o args= | awk -v me="$me" -v ids="\${WALNUT_I
     }
     for (p in task) {
       left=0
-      for (x=p; x in par && !left && !index(tty, " " x " "); x=par[x]) left=(x in task && index(old, " " x " "))
+      for (x=p; x in par && !left && !index(held, " " x " "); x=par[x]) left=(x in task && index(old, " " x " "))
       if (!left) print (ids ? p " " par[p] " " : "") substr(a[p], 1, 120)
     }
   }' | head -200

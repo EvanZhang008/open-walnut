@@ -231,6 +231,8 @@ describe('what runs in a pod', () => {
     const days = { 91: 400_000 }
     expect(said([...OWN, '620 91 tmux new-session -d', '621 620 bash', '622 621 vim a.txt', '623 621 make deploy'], '', { ...days, 620: 9_000, 621: [9_000, 1, 'pts/3'], 622: [9_000, 1, 'pts/3'], 623: [15, 1, 'pts/3'] }).split('\n').sort()).toEqual(['make deploy', 'vim a.txt'])
     expect(said([...OWN, '630 91 python train.py'], '', { ...days, 630: [9_000, 8_000, '?'] })).toBe('python train.py')
+    // Under a wrapper that rests, too.
+    expect(said([...OWN, '650 91 npm run train', '651 650 sh -c python train.py', '652 651 python train.py'], '', { ...days, 650: [9_000, 1, '?'], 651: [9_000, 0, '?'], 652: [9_000, 8_000, '?'] })).toBe('python train.py')
     // A loop that starts one short heavy step after the other: what they used is its own.
     expect(said([...OWN, '640 91 sh loop.sh', '641 640 python step.py'], '', { ...days, 640: [9_000, 8_000, '?'], 641: [5, 5, '?'] })).toContain('step.py')
   })
