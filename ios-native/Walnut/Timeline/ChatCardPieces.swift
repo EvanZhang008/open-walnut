@@ -22,7 +22,8 @@ enum ChatCardPieces {
     // MARK: - From the card lines
 
     /// The pieces of a reply as written, or nil when no thread has a part in it. Its opening line starts a
-    /// thread's words, which run to the next card line; an end line with no opening takes the words above it.
+    /// thread's words, which run to the next card line; an end line with no opening takes the words above it, and of the
+    /// lines of several cards the one whose they are (`CardPairs.shared`).
     /// `streaming`: a tag that started and has not closed is cut off with what follows it.
     static func read(_ raw: String, streaming: Bool = false) -> [Piece]? {
         guard holdsLines(raw) else { return nil }
@@ -46,7 +47,17 @@ enum ChatCardPieces {
             default: out.append(piece)
             }
         }
-        for span in spans {
+        /// The end lines of `spans` from `n` on that stand right below the same words.
+        func run(_ n: Int) -> [CardPairs.Line] {
+            var end = n
+            while end + 1 < spans.count, lines[(spans[end].end + 1)..<spans[end + 1].start].allSatisfy({ InternalLines.trimmed($0).isEmpty }) { end += 1 }
+            return spans[n...end].filter(\.closed).compactMap { CardPairs.cardLine(CardPairs.tagOf(lines, $0)) }
+        }
+        let worded = Set(spans.indices.filter { n in
+            let from = n == 0 ? 0 : spans[n - 1].end + 1
+            return !lines[from..<spans[n].start].allSatisfy { InternalLines.trimmed($0).isEmpty }
+        }.compactMap { CardPairs.cardLine(CardPairs.tagOf(lines, spans[$0]))?.thread })
+        for (n, span) in spans.enumerated() {
             let text = words(to: span.start)
             at = span.end + 1
             let tag = CardPairs.tagOf(lines, span)
@@ -57,8 +68,8 @@ enum ChatCardPieces {
             }
             if let thread = writing {
                 add(.card(thread: thread, text: text, closed: true))
-            } else if span.closed, let line = CardPairs.cardLine(tag), !opened.contains(line.thread), shows(text) {
-                add(.card(thread: line.thread, text: text, closed: true))
+            } else if span.closed, shows(text), let thread = CardPairs.shared(run(n), worded: worded) ?? CardPairs.cardLine(tag)?.thread, !opened.contains(thread) {
+                add(.card(thread: thread, text: text, closed: true))
             } else {
                 add(.words(text))
             }

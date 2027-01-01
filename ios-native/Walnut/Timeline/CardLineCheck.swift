@@ -89,7 +89,8 @@ enum CardLineCheck {
             guard InternalLines.test(threadID, under), under != thread, got["apart"] == nil else { return nil }
         }
         guard placesRead(said: said, continues: got["continues"], replaces: got["replaces"]) else { return nil }
-        return CardPairs.Line(thread: thread, state: state)
+        func says(_ name: String) -> Bool { !InternalLines.trimmed(got[name] ?? "").isEmpty }
+        return CardPairs.Line(thread: thread, state: state, saysNone: says("owed") || says("react") || (state == "done" && says("words")), asks: says("ask"))
     }
 
     /// The older word a line's two facts are read as, where the thread stands (wip, snoozed, done) and whether it

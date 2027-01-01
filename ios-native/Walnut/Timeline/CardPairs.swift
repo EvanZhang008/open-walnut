@@ -206,6 +206,24 @@ enum CardPairs {
         let state: String?
         var merge = false
         var saidAnswered = false
+        /// It says itself that no answer goes with it: still owed, an emoji, a close on the reader's own words.
+        var saysNone = false
+        /// It asks a question, which is its card's own words.
+        var asks = false
+        /// An answer goes with it, by its state alone.
+        var takes: Bool { ["answered", "done", "needs"].contains(state ?? "") }
+    }
+
+    /// Words right above the lines of several cards, nothing between (the server's `sharedRuns`, src/lib/card-shared-words.ts): the card that
+    /// has them, told by the lines' shape alone. `lines`: each of that run; `worded`: the threads with words of their own elsewhere in the
+    /// reply. Nil: they are not shared. `.some(nil)`: nobody can tell, and they are no card's. Pure.
+    static func shared(_ lines: [Line], worded: Set<String>) -> String?? {
+        guard Set(lines.map(\.thread)).count > 1, !lines.contains(where: \.merge) else { return nil }
+        // Of two lines of one card here the first is read.
+        let cards = lines.enumerated().filter { i, l in lines.firstIndex { $0.thread == l.thread } == i }.map(\.element)
+        let claims = cards.enumerated().filter { i, l in !l.saysNone && (i == 0 || (!worded.contains(l.thread) && !l.asks)) }.map(\.element)
+        guard let near = claims.first, claims.count == 1 || (near.takes && !claims.dropFirst().contains(where: \.takes)) else { return .some(nil) }
+        return .some(near.thread)
     }
     /// One message's card line and its part. `bare`: none of those words are its own (a line with
     /// only blank lines above it shares the part above, the server's `bare`), so it carries none

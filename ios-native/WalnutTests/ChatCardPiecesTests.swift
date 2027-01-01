@@ -34,6 +34,21 @@ final class ChatCardPiecesTests: XCTestCase {
         ])
     }
 
+    /// The server's cases (tests/core/org/whose-words.test.ts): the lines' shape says whose the words are, and where it does not, they are no card's.
+    func testWordsOverTheLinesOfTwoCardsAreTheOnesThatCanBeTold() {
+        func line(_ id: String, _ rest: String) -> String { "<walnut-card thread=\"\(id)\" \(rest)/>" }
+        let words = "Sample A has ten lines.", mine: [Piece] = [.card(thread: tiles, text: words, closed: true)], its: [Piece] = [.card(thread: hinge, text: words, closed: true)]
+        func read(_ first: String, _ second: String, after: String = "") -> [Piece]? { ChatCardPieces.read("\(words)\n\n\(line(tiles, first))\n\(line(hinge, second))\(after)") }
+        XCTAssertEqual(read("state=\"done\"", "state=\"wip\""), mine, "the nearest, and it alone carries an answer")
+        XCTAssertEqual(read("state=\"wip\" owed=\"yes\"", "state=\"wip\""), its, "one that is still owed has no claim")
+        XCTAssertEqual(read("state=\"done\" words=\"that is all\"", "state=\"wip\""), its, "nor one that closes on the reader's words")
+        XCTAssertNil(read("state=\"done\"", "state=\"done\""), "nobody can tell: no card has them")
+        XCTAssertNil(read("state=\"wip\"", "state=\"done\""), "the nearest carries none")
+        XCTAssertEqual(read("state=\"wip\"", "needs=\"you\" ask=\"Which list?\" options=\"One; Two\""), mine, "a decision further down has its question for words")
+        XCTAssertEqual(read("state=\"done\"", "state=\"done\"", after: "\n\nSample B is sorted.\n\(line(hinge, "state=\"done\""))"),
+                       mine + [.card(thread: hinge, text: "Sample B is sorted.", closed: true)], "the other has words of its own")
+    }
+
     func testAPartWhoseEndLineNeverCameIsACardThatStaysOpen() {
         let raw = "\(open(tiles))\nThe tiles come on"
         XCTAssertEqual(ChatCardPieces.read(raw, streaming: true), [.card(thread: tiles, text: "The tiles come on", closed: false)])
