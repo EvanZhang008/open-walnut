@@ -2920,6 +2920,8 @@ List.
 - **A question keeps its name** (`keepNames`): one an agent adds a line to is the same thing, not one that was handled.
   What is still his beside a question he answered is read from the thread's records (`one-card-still.ts` `waitsStill`), never
   from the keys drawn. What waits its ten seconds says "Changed" when an agent wrote on its thread meanwhile.
+- **A card that cannot be drawn takes no other with it** (`OneCardGuard.tsx`, around the view): the next one comes, and a line over
+  the foot names it, with Open in List and Try again. What he wrote on it is in its field then.
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
   reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.

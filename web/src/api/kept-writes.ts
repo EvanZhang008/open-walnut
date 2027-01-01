@@ -285,6 +285,8 @@ export function claimHold(thread: string): string | undefined {
   if (h) h.claimed = true;
   return h?.id;
 }
+/** The view that had them is drawn anew and does not know them any more: each that still waits is there to be taken over, as after a reload. */
+export function releaseHolds(): void { for (const h of holds) if (h.claimed && heldUntil(h.id) !== null) { h.claimed = undefined; h.over = true; } }
 /** When it goes out (ms); null: it went, or he took it back. */
 export function heldUntil(hold: string): number | null {
   const h = holds.find((x) => x.id === hold);

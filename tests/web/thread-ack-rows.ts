@@ -134,7 +134,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     PlacesKey: view('the same places behind the Filter key of the bar'),
     PlacesFoot: view('under the list: how many his choice of places hides, and the way back; its number moves with his acknowledge of a hidden card alone'),
     OrgThreadsByState: view('the list by state'),
-    OneCardView: view('the Card view (OneCardView.tsx): his own switch in the bar row draws it; an acknowledge there brings the next thing in its place'),
+    OneCardGuard: view('the Card view (OneCardView.tsx) and what holds a card of it that cannot be drawn: his own switch in the bar row draws it; an acknowledge there brings the next thing in its place'),
     ConversationList: view('the Time view by conversation (ThreadTimeList.tsx): his own switch in the bar row draws it; an acknowledge there greys its item in place'),
     OrgThreadsFlat: view('the flat list (OrgThreadsFlat.tsx), drawn while the groups are off'),
   },

@@ -43,5 +43,6 @@ export const writesIn = (body: Element | null): boolean => { const on = document
 
 /** Told as words he sent stand on the card `at`, and on that one alone: a function per card, which keeps no draw alive. */
 export const stoodFor = (at: string | null, landed: { readonly current: { id: string; sent?: boolean } | null }, sent: () => void) => (_thread: string, _s: unknown, on: boolean): void => { const l = landed.current; if (on && l?.id === at) { l.sent = true; sent(); } };
-export const newestOn = (t: OrgThread): string => [t.opener, ...t.messages].flatMap((m) => (m as { replies?: Array<{ at: string; filedAt?: string }> } | undefined)?.replies ?? []).flatMap((x) => [x.at, x.filedAt ?? '']).sort().pop() ?? '';
+/** When an agent last said something on it: a reply, or the answer an older record keeps on his message itself. */
+export const newestOn = (t: OrgThread): string => [t.opener, ...t.messages].flatMap((m) => { const x = m as { replies?: Array<{ at: string; filedAt?: string }>; answer?: { at?: string } } | undefined; return [...(x?.replies ?? []), { at: x?.answer?.at ?? '' } as { at: string; filedAt?: string }]; }).flatMap((x) => [x.at, x.filedAt ?? '']).sort().pop() ?? '';
 export const newestIn = (said: string): string => said.split(' ').map((x) => x.slice(x.lastIndexOf('@') + 1)).sort().pop() ?? '';

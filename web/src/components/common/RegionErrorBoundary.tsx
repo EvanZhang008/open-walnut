@@ -18,6 +18,8 @@ export const ERROR_REGIONS = {
   composer: 'The message box',
   'composer-controls': 'These controls',
   'side-threads': 'Side chats',
+  /** One card of the Card view; held by its own guard (org/OneCardGuard.tsx), which goes on to the next. */
+  'one-card': 'This card',
 } as const;
 
 export type ErrorRegion = keyof typeof ERROR_REGIONS;
@@ -30,7 +32,7 @@ export type ErrorRegion = keyof typeof ERROR_REGIONS;
  * region holds its crash and Retry brings it back (`key: '*'` crashes every region of
  * that kind). Without the flag nothing listens.
  */
-function CrashProbe({ region, ids }: { region: ErrorRegion; ids?: Record<string, string | undefined> }): null {
+export function CrashProbe({ region, ids }: { region: ErrorRegion; ids?: Record<string, string | undefined> }): null {
   const [crash, setCrash] = useState(false);
   const idsRef = useRef(ids);
   idsRef.current = ids;
