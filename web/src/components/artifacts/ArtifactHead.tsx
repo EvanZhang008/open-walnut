@@ -52,7 +52,8 @@ function useHeadRows({ rows, served }: Artifacts) {
     return () => clearTimeout(timer);
   }, [ready]);
   for (const r of rows) last.current.set(r.target, r);
-  if (ready && !filled.current) {
+  // A head drawn with none takes its first ones as they come: no label moves for them.
+  if (ready && (!filled.current || !targets.current.length)) {
     for (const r of rows) if (targets.current.length < ARTIFACTS_IN_HEAD && !targets.current.includes(r.target)) targets.current.push(r.target);
     // Past the wait with no answer yet, what it says later still fills the room left.
     filled.current = !!served;
@@ -102,7 +103,7 @@ function Head({ t, node, alone, onHeld }: { t: OrgThread; node: string; alone: t
           {n ? <>
             {shown.length > 2 && <span className="artifact-key-two">{`+${restOfTwo}`}</span>}
             <span className="artifact-key-more">{rest ? `+${rest}` : '+'}</span>
-            <span className="artifact-key-count"><LinkKindIcon group="link" />{n}<span className="artifact-key-word">{n === 1 ? 'artifact' : 'artifacts'}</span></span>
+            <span className="artifact-key-count"><LinkKindIcon group="link" />{n}<span className={`artifact-key-word${n > 9 ? ' is-long' : ''}`}>{n === 1 ? 'artifact' : 'artifacts'}</span></span>
           </> : <>{ICON_PLUS}Artifact</>}
         </button>
       </span>

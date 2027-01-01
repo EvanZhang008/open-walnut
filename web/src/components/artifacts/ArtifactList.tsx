@@ -38,12 +38,20 @@ function Status({ status }: { status: { tone: string; text: string } }) {
   return <span className="artifact-status" data-tone={status.tone} data-testid="artifact-status"><i className="artifact-dot" aria-hidden="true" />{status.text}</span>;
 }
 
-function Row({ row, known, tasks, threads, onRemove }: { row: ArtifactRow; known: boolean; tasks: readonly Task[]; threads: readonly ArtifactThread[]; onRemove: (row: ArtifactRow) => void }) {
+/** What tells a row apart where its name alone does not: two links of one name, or a file whose name was cut short. */
+function whereOf(row: ArtifactRow, twins: boolean): string | undefined {
+  const address = row.target.replace(/^https?:\/\//, '');
+  if (twins) return address;
+  const file = row.target.startsWith('http') ? '' : row.target.split('/').pop()!.replace(/\.\w+$/, '');
+  return file.length > row.name.length + 2 && file.replace(/[-_]+/g, ' ').toLowerCase().startsWith(row.name.toLowerCase()) ? file : undefined;
+}
+
+function Row({ row, where, known, tasks, threads, onRemove }: { row: ArtifactRow; where: string | undefined; known: boolean; tasks: readonly Task[]; threads: readonly ArtifactThread[]; onRemove: (row: ArtifactRow) => void }) {
   const changesOn = useExperimental('change_status');
   const openFile = useOpenArtifactFile(tasks);
   const holder = row.task ? tasks.find((t) => t.id === row.task) : undefined;
   const snap = changesOn && holder ? changeOfTag(holder, row.tag) : undefined;
-  const words = <span>{row.name}{row.title && <span className="artifact-title">{` ${row.title}`}</span>}</span>;
+  const words = <span>{row.name}{row.title && <span className="artifact-title">{` ${row.title}`}</span>}{where && <small className="artifact-where">{where}</small>}</span>;
   const name = row.target.startsWith('http')
     ? <a className="btn btn-link btn-link-title artifact-name" data-testid="artifact-name" title={row.target} href={row.target} target="_blank" rel="noopener noreferrer">{words}</a>
     : <button type="button" className="btn btn-link btn-link-title artifact-name" data-testid="artifact-name" title={row.target} onClick={() => openFile(row)}>{words}</button>;
@@ -132,7 +140,7 @@ export function ArtifactRows({ place, artifacts, threads, onChanged }: {
           return own.length > 0 && (
             <section key={title} aria-label={title}>
               <h5>{title}</h5>
-              {own.map((r) => <Row key={r.target} row={r} known={known} tasks={tasks} threads={threads} onRemove={(x) => void change({ remove: x.target })} />)}
+              {own.map((r) => <Row key={r.target} row={r} where={whereOf(r, drawn.some((x) => x !== r && x.name === r.name))} known={known} tasks={tasks} threads={threads} onRemove={(x) => void change({ remove: x.target })} />)}
             </section>
           );
         })}

@@ -25,7 +25,17 @@
   .artifact-key-more, .artifact-key-two { display: none; }
   .artifact-key-count { display: inline-flex; }
 }
-@container (max-width: 112px) { .artifact-key-word { display: none; } }
+@container (max-width: 112px) { .artifact-key-word.is-long { display: none; } }
+@container (max-width: 80px) { .artifact-key-word { display: none; } }
+/* Nothing stands before it on the line. */
+.artifact-head:first-child, .one-card .org-thread-description-row.is-offer .artifact-head { margin-inline-start: 0; }
+/* On a phone a thread's id lies at the end of this line (thread-keys-below.css): its room stays free. The Card view
+   draws no id, so the line is not drawn up to one. */
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  :is(.app-shell-navigation, .is-phone-layer) .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row .artifact-head { margin-inline-end: 92px; }
+  :is(.app-shell-navigation, .is-phone-layer) .one-card .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row.org-thread-description-row { margin-top: 0; }
+  :is(.app-shell-navigation, .is-phone-layer) .one-card .org-thread.is-keys-below > .org-thread-id + .org-thread-description-row .artifact-head { margin-inline-end: 0; }
+}
 /* On a page just opened the labels wait for the answer that says which come first, so none changes places. */
 .artifact-head.is-waiting { visibility: hidden; }
 /* The Card view draws no offer to add a description; what the thread holds stays. */
@@ -55,6 +65,7 @@
 .artifact-item > .tag-chip-icon { width: 12px; height: 12px; margin-top: 4px; color: var(--fg-muted); }
 .artifact-words { justify-self: start; font-size: var(--font-size-md); line-height: 20px; overflow-wrap: anywhere; color: var(--fg); }
 .artifact-title { color: var(--fg-secondary); }
+.artifact-where { display: block; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .artifact-by { grid-column: 2 / -1; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-secondary); }
 .artifact-status { display: inline-flex; align-items: center; gap: 4px; font-size: var(--font-size-sm); line-height: 20px; white-space: nowrap; color: var(--fg-secondary); }
 .artifact-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--change-quiet); }

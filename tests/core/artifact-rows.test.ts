@@ -24,9 +24,10 @@ describe('artifact rows', () => {
   it('keeps the links of both threads as one joins the other, the user\'s own first past the cap', () => {
     const his = { kind: 'link' as const, ref: 'https://docs.example.dev/a', by: 'user' as const }
     expect(artifactsJoined([{ kind: 'link', ref: 'https://docs.example.dev/A' }], [his, { kind: 'file', ref: '/work/b.md' }])).toEqual([{ kind: 'link', ref: 'https://docs.example.dev/A', by: 'user' }, { kind: 'file', ref: '/work/b.md' }])
-    const full = Array.from({ length: 20 }, (_, i) => ({ kind: 'link' as const, ref: `https://docs.example.dev/${i}` }))
+    const full = Array.from({ length: 100 }, (_, i) => ({ kind: 'link' as const, ref: `https://docs.example.dev/${i}` }))
+    expect(artifactsJoined(full.slice(0, 15), full.slice(15, 30))).toHaveLength(30)
     const joined = artifactsJoined(full, [his])
-    expect([joined.length, joined[0]]).toEqual([20, his])
+    expect([joined.length, joined[0]]).toEqual([100, his])
   })
 
   it('keeps a link the user put on a thread through an agent\'s whole list, until it is taken off by name', () => {

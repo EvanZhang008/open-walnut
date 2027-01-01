@@ -20,7 +20,7 @@ const Leave = createContext<(() => void) | undefined>(undefined);
 
 /** A link or a number only a link has (`CR-7777`): worth saying that nothing is on record for it. A word
  *  such as `gpt-5` is a search as any other. */
-const NAMES_A_LINK = /^(?:https?:\/\/\S+|[A-Z][A-Z0-9]*-\d{3,}|[\w./-]+#\d+)$/;
+const NAMES_A_LINK = /^(?:https?:\/\/\S+|[Cc][Rr]-\d{3,}|[A-Z][A-Z0-9]*-\d{3,}|[\w./-]+#\d+)$/;
 
 /** The words that name the link, without the title they stand under: a snippet often opens with it. */
 function wordsAfterTitle({ title, words }: LinkSearchAnswer['mentions'][number]): string {
@@ -41,7 +41,7 @@ function TaskLine({ id, title, children }: { id: string; title: string; children
   const label = useTaskLabel(id);
   return (
     <button type="button" className="btn btn-link btn-link-title link-answer-task" data-testid="link-answer-task" data-task-id={id} onClick={() => { leave?.(); openTask(id); }}>
-      {label?.title ?? title}{children && <small>{children}</small>}
+      <span>{label?.title ?? title}{children && <small>{children}</small>}</span>
     </button>
   );
 }

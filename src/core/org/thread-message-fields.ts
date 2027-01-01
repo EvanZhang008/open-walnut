@@ -22,6 +22,8 @@ export type ArtifactKind = typeof ARTIFACT_KINDS[number];
 /** `by: 'user'`: he put it there himself, so an agent's list never takes it off. */
 export interface ThreadArtifact { kind: ArtifactKind; ref: string; title?: string; by?: 'user' }
 export const THREAD_ARTIFACTS_MAX = 20;
+/** What a thread holds after merges: each thread's own links stay, a long way past what one may be given. */
+export const THREAD_ARTIFACTS_KEPT = 100;
 export const ARTIFACT_REF_MAX = 1000;
 export const ARTIFACT_TITLE_MAX = 200;
 /** A message's TL;DR: one line, at most this long. */
@@ -62,7 +64,7 @@ const validSnooze = (v: unknown): v is ReplySnooze => isObj(v) && isTime(v.until
 /** One line, not blank, at most ITEM_TLDR_MAX. */
 export const validTldr = (v: unknown): v is string => isStr(v) && !!v.trim() && v.length <= ITEM_TLDR_MAX && !/[\r\n]/.test(v);
 
-/** A list of artifacts as kept: the well-formed ones, each cut to its caps, at most THREAD_ARTIFACTS_MAX; null when `v` is no list. Pure. */
+/** A list of artifacts as kept: the well-formed ones, each cut to its caps, at most THREAD_ARTIFACTS_KEPT; null when `v` is no list. Pure. */
 export function artifactsOf(v: unknown): ThreadArtifact[] | null {
   if (!Array.isArray(v)) return null;
   const out: ThreadArtifact[] = [];
@@ -70,7 +72,7 @@ export function artifactsOf(v: unknown): ThreadArtifact[] | null {
     if (!isObj(a) || !(ARTIFACT_KINDS as readonly unknown[]).includes(a.kind) || !isStr(a.ref) || !a.ref.trim()) continue;
     const title = isStr(a.title) && a.title.trim() ? a.title.trim().slice(0, ARTIFACT_TITLE_MAX) : undefined;
     out.push({ kind: a.kind as ArtifactKind, ref: a.ref.trim().slice(0, ARTIFACT_REF_MAX), ...(title ? { title } : {}), ...(a.by === 'user' ? { by: 'user' as const } : {}) });
-    if (out.length >= THREAD_ARTIFACTS_MAX) break;
+    if (out.length >= THREAD_ARTIFACTS_KEPT) break;
   }
   return out;
 }
@@ -87,7 +89,7 @@ export function artifactsAfter(kept: readonly ThreadArtifact[] | undefined, s: P
   }
   if (s.artifact && 'remove' in s.artifact) { const off = is(s.artifact.remove); list = list.filter((a) => !off(a)); }
   if (s.artifact && 'add' in s.artifact && !list.some(is(s.artifact.add.ref))) list.push(s.artifact.add);
-  return list.slice(0, THREAD_ARTIFACTS_MAX);
+  return list.slice(0, THREAD_ARTIFACTS_KEPT);
 }
 
 /** The links of two threads that became one: the kept one's, then the other's. Past the cap the user's own stay. */
@@ -98,7 +100,7 @@ export function artifactsJoined(kept: readonly ThreadArtifact[] | undefined, gon
     all.set(a.ref.toLowerCase(), had ? { ...a, ...had, ...(a.by === 'user' ? { by: 'user' as const } : {}) } : a);
   }
   const list = [...all.values()];
-  return list.length <= THREAD_ARTIFACTS_MAX ? list : [...list.filter((a) => a.by === 'user'), ...list.filter((a) => a.by !== 'user')].slice(0, THREAD_ARTIFACTS_MAX);
+  return list.length <= THREAD_ARTIFACTS_KEPT ? list : [...list.filter((a) => a.by === 'user'), ...list.filter((a) => a.by !== 'user')].slice(0, THREAD_ARTIFACTS_KEPT);
 }
 
 /** A message's fields of this module as a record holds them. */

@@ -174,6 +174,33 @@ test('at phone width the whole list fits the window, and a finger can press its 
   for (const id of ['artifact-close', 'artifact-add']) expect(await list.getByTestId(id).evaluate((e) => parseFloat(getComputedStyle(e, '::before').height)), id).toBeGreaterThanOrEqual(40)
 })
 
+test('at phone width the count stays clear of the id past nine, and the Card view draws it', async ({ page, request }) => {
+  const card = await openThreads(page)
+  for (let n = 1; n <= 9; n++) await addTo(request, `https://docs.acme.dev/beds/plan-${n}`)
+  await page.setViewportSize({ width: 390, height: 844 })
+  const key = card.getByTestId('artifact-key')
+  await expect(key).toContainText(/\d{2}/)
+  const clear = (c: Locator) => c.evaluate((e) => {
+    const k = e.querySelector('[data-testid="artifact-key"]')!.getBoundingClientRect()
+    const id = e.querySelector('.org-thread-id')?.getBoundingClientRect()
+    return !id || !id.width || k.right <= id.left || k.bottom <= id.top || k.top >= id.bottom
+  })
+  expect(await clear(card)).toBe(true)
+  await shot(card, 'phone-many')
+  await page.getByTestId('org-threads-view-card').click()
+  await page.getByTestId('org-threads-card-thread').click()
+  const one = page.locator(`.one-card .org-thread[data-thread-id="${THREAD}"]`)
+  for (let n = 0; n < 4 && !(await one.isVisible()); n++) await page.getByTestId('one-card-next').click()
+  const count = one.getByTestId('artifact-key')
+  await expect(count).toBeVisible()
+  await shot(page.locator('.one-card'), 'phone-card-view')
+  // Nothing lies over it: a press reaches it and opens the list.
+  await count.click({ timeout: 5_000 })
+  await expect(page.getByTestId('artifact-list')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await page.getByTestId('org-threads-view-list').click()
+})
+
 test('the session header lists what the task made, the merged review included', async ({ page, request }) => {
   await openHome(page)
   const row = await taskRowFromSearch(page, 'Change status fixture', MAKER)

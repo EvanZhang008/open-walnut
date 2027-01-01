@@ -129,13 +129,14 @@ describe('artifacts', () => {
     expect(merged.thread.artifacts).toEqual([expect.objectContaining({ ref: TICKET, by: 'user' })])
   })
 
-  it('names no thread kept private to an agent that asks for the maker', async () => {
+  // Who a thread is kept from is one rule's to say (core/org/thread-kept-from.ts): a task kept off an outside service reads like any other.
+  it('names the thread of a task kept off an outside service to an agent that asks for the maker', async () => {
     expect((await taskArtifacts(maker, undefined))!.threads).toEqual([expect.objectContaining({ id: thread, node: lead })])
     expect((await taskArtifacts(maker, other))!.threads).toHaveLength(1)
     await setTaskSyncHold(lead, { state: 'private', by: 'words', target: 'tracker', at: '2026-01-02T00:00:00.000Z' } as never)
     expect((await getTask(lead)).sync_hold?.state).toBe('private')
-    expect((await taskArtifacts(maker, other))!.threads).toEqual([])
-    expect((await linksForSearch(CR, other)).links?.[0]?.threads ?? []).toEqual([])
+    expect((await taskArtifacts(maker, other))!.threads).toHaveLength(1)
+    expect((await linksForSearch(CR, other)).links?.[0]?.threads).toHaveLength(1)
     expect((await linksForSearch(CR, undefined)).links?.[0]?.threads).toHaveLength(1)
   })
 })
