@@ -306,7 +306,7 @@ export function createNetUpdateIo(conn: NetUpdateConn, opts: NetUpdateIoOptions 
     const shape = line.length <= ARGV_WORD_MAX ? { argv: ['/bin/sh', '-c', line] } : { command: line }
     const reply = await conn.send('exec.run', {
       jobId: `hx-walnut-update-${randomBytes(6).toString('hex')}`, ...shape, cwd: '/', timeoutMs: limit,
-      caller: { task: 'walnut-daemon-update' },
+      walnutOwn: true, caller: { task: 'walnut-daemon-update' },
     }, limit + 15_000)
     if (reply.ok !== true) throw new Error(`the host did not run the command: ${String(reply.error ?? reply.code ?? 'no answer')}`)
     const raw = typeof reply.output === 'string' ? reply.output : ''

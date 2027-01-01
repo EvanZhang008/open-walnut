@@ -343,7 +343,7 @@ export class DaemonPeer implements SwitchPeer {
     const env = Object.entries({ ...(this.machine.env ?? {}), OPEN_WALNUT_HOME: this.machine.home }).map(([k, v]) => `${k}=${v}`)
     const argv = ['env', ...env, ...(this.o.walnut ?? ['walnut']), ...targetJobArgs(switchId, this.standbyDir, opts.check)]
     const run = async (jobId: string): Promise<StartJobResult> => {
-      const r = await this.call('exec.run', { jobId, argv, background: true, endGroup: true, detach: true, timeoutMs: JOB_MAX_MS, caller: CALLER })
+      const r = await this.call('exec.run', { jobId, argv, background: true, endGroup: true, detach: true, timeoutMs: JOB_MAX_MS, walnutOwn: true, caller: CALLER })
       return { ok: true, ...(typeof r.pid === 'number' ? { pid: r.pid } : {}) }
     }
     const jobId = targetJobId(switchId, opts.check)

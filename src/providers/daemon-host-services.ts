@@ -32,6 +32,8 @@ import { daemonGitWriteRefusal, readOnlyGitEnv } from '../lib/leader-home-gate.j
 import { ownWalnutFirst, pathFirstScript } from './own-walnut-first.js'
 
 export interface DaemonHostServicesDeps<W extends object> {
+  /** Why this machine's own guards stop a project script's line, or null (host-guards-core.ts). */
+  lineRefused?: WorkspaceCoreDeps['lineRefused']
   daemonEnv: DaemonEnv
   DAEMON_DIR: string
   HOME_DIR: string
@@ -91,7 +93,7 @@ export function agentRootPids(
 }
 
 export function createDaemonHostServices<W extends object>(deps: DaemonHostServicesDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
+  const { lineRefused, daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg } = deps
 
   // ── The servers a session started (capability 'ports-v1', port-scan-core.ts) ──
   // PARITY: NOT in BRIDGE_ALLOWED_COMMANDS or
@@ -201,6 +203,7 @@ export function createDaemonHostServices<W extends object>(deps: DaemonHostServi
     randomId: () => crypto.randomBytes(6).toString('hex'),
     killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal as NodeJS.Signals) },
     log: (level, msg, data) => logMsg(level, msg, data),
+    lineRefused,
     // A service set's project scripts find its own `walnut` first (own-walnut-first.ts).
     ...(ownWalnutFirst(SET_ID) ? { scriptLine: (command: string) => pathFirstScript(command, GATEWAY_SHIM_DIR) } : {}),
   })

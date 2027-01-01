@@ -57,6 +57,8 @@ export interface WorkspaceCoreDeps {
   shareCheckout?: (dir: string) => { command: string; args: string[] }
   /** A project script's line and the env it adds: a service set's daemon puts its own `walnut` first after the login shell (own-walnut-first.ts pathFirstScript). */
   scriptLine?: (command: string) => { command: string; env: Record<string, string> }
+  /** Why this machine's own guards stop a project script's line, or null (host-guards-core.ts). */
+  lineRefused?: import('./host-guards-core.js').LineRefused
   /** Why a writing git may not run in that folder now, or null (lib/leader-home-gate.ts daemonGitWriteRefusal: a Walnut data home under a leader switch). */
   gitWriteRefused?: (argv: string[], cwd: string) => string | null
   /** The env a git child runs with so its reads write nothing (lib/leader-home-gate.ts readOnlyGitEnv). */
@@ -1679,8 +1681,10 @@ export function createWorkspaceCore(deps: WorkspaceCoreDeps) {
     var endGroup = cmd.endGroup === true
     var provider = spec ? spec.id : GIT_ID
     // The removal's key: a script and a removal of one workspace never run at once.
-    return startJob(h, cmd.jobId, 'script', provider, provider + '|' + root, (job) => {
+    return startJob(h, cmd.jobId, 'script', provider, provider + '|' + root, async (job) => {
       job.progress = 'Starting'
+      var refused = deps.lineRefused ? await deps.lineRefused(command, cwd, h, env.WALNUT_TASK_ID) : null
+      if (refused) throw coded(refused.why, refused.silent ? 'host_guard_silent' : 'host_guard')
       return spawnScript(command, cwd, env, secs * 1000, job, endGroup)
     })
   }

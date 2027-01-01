@@ -1387,6 +1387,11 @@ export const MACHINE_FAULT_KINDS = [
    * script is slow only because the host, or something they all wait on, is.
    */
   'host_slow',
+  /**
+   * A guard installed on the host gave no answer about the check (it crashed, or ran out of time), so
+   * the check did not run (host-guards-core.ts). A guard that says no is not that: it is told as the check's.
+   */
+  'host_guard',
 ] as const;
 export type MachineFaultKind = (typeof MACHINE_FAULT_KINDS)[number];
 
@@ -1506,7 +1511,7 @@ export const CHECK_FAULT_OP = 'trigger_check_fault';
 export const STRAIN_FAULT_KINDS: readonly MachineFaultKind[] = ['host_woke', 'host_starved'];
 export const isStrainFault = (k: unknown): boolean => (STRAIN_FAULT_KINDS as readonly unknown[]).includes(k);
 /** The faults the daemon reads off its own host: a check's `walnut` never reports one (noteFault, checkGatewayCall). */
-export const isHostReadFault = (k: unknown): boolean => isStrainFault(k) || k === 'host_shell' || k === 'host_slow';
+export const isHostReadFault = (k: unknown): boolean => isStrainFault(k) || k === 'host_shell' || k === 'host_slow' || k === 'host_guard';
 
 /** How long after a wake a failed check is still the wake's: the latest of 2026-12-21 came 3 min 5 s after it. */
 export const HOST_WAKE_SETTLE_MS = 5 * 60_000;
@@ -1724,6 +1729,10 @@ export function runCheckProcess(
     startsWaiting?: { n: number };
     /** Off the loop: told once its start is over (it runs, or it never will). */
     onStarted?: () => void;
+    /** Off the loop: the line its start waits in (default CHECK_START_LINE). A machine's guards take one of their own (host-guards-core.ts). */
+    startLine?: string;
+    /** Settle this long after its shell exited though a child it left still holds the output; default: only at the real end. */
+    exitGraceMs?: number;
   } = {},
 ): Promise<CheckProcessResult> {
   // A monotonic clock: a machine asleep mid-check does not count as check time (2026-12-14: a Mac
@@ -1780,7 +1789,7 @@ export function runCheckProcess(
         detached: true,
         stdio: ['pipe', 'pipe', 'pipe'],
         env: templateCheckEnv(spec.run, { ...(opts.childProcess?.env ?? process.env), ...(opts.env ?? {}) }, opts.templateShimDir, opts.walnutFirst === true),
-        ...(opts.childProcess?.spawn ? { offLoop: true as const, offLoopLine: CHECK_START_LINE } : {}),
+        ...(opts.childProcess?.spawn ? { offLoop: true as const, offLoopLine: opts.startLine ?? CHECK_START_LINE } : {}),
       };
       child = (opts.childProcess?.spawn ?? spawn)('/bin/sh', ['-c', spec.run], options) as OffLoopChild;
     } catch (err) {
@@ -1886,6 +1895,11 @@ export function runCheckProcess(
     child.stderr?.on('data', (buf: Buffer) => {
       stderr = (stderr + errDecoder.write(buf)).slice(-CHECK_STDERR_TAIL * 2);
     });
+    if (opts.exitGraceMs !== undefined) {
+      child.on('exit', (code, signal) => {
+        setTimeout(() => finish({ exitCode: code, signal }), opts.exitGraceMs).unref?.();
+      });
+    }
     child.on('close', (code, signal) => {
       gone();
       if (!stdoutOverflow) stdout += outDecoder.end();

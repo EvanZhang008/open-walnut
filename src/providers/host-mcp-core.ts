@@ -33,6 +33,7 @@ import path from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { shellQuote } from './host-exec-core.js'
+import { guardRefusalText, type HostGuards } from './host-guards-core.js'
 import { HOST_EXEC_PATH_FIRST_ENV, execLineWithPathFirst } from './own-walnut-first.js'
 
 export const CALL_DEFAULT_MS = 60_000
@@ -62,6 +63,8 @@ export interface HostMcpDeps {
   pathFirst?: string
   fetch?: typeof fetch
   now?: () => number
+  /** This machine's own guards, asked before a tool is called for another machine's session (host-guards-core.ts). */
+  guards?: (home: unknown) => HostGuards
 }
 
 export interface ServerDef {
@@ -80,7 +83,7 @@ export interface ServerDef {
   root?: string
 }
 
-export type McpError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'unknown_server' | 'unsupported_transport' | 'server_failed' | 'busy' | 'unknown_call'; error: string }
+export type McpError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'unknown_server' | 'unsupported_transport' | 'server_failed' | 'host_guard' | 'host_guard_silent' | 'busy' | 'unknown_call'; error: string }
 
 export interface ToolView { name: string; description?: string; inputSchema?: unknown }
 export interface CallResult {
@@ -521,13 +524,18 @@ export function createHostMcp(deps: HostMcpDeps) {
     })
   }
 
-  async function call(req: { callId?: unknown; taskId?: unknown; server?: unknown; tool?: unknown; arguments?: unknown; cwd?: unknown; timeoutMs?: unknown; wait?: unknown }): Promise<Record<string, unknown>> {
+  async function call(req: { callId?: unknown; taskId?: unknown; server?: unknown; tool?: unknown; arguments?: unknown; cwd?: unknown; timeoutMs?: unknown; wait?: unknown; home?: unknown; askedHost?: unknown }): Promise<Record<string, unknown>> {
     if (typeof req.tool !== 'string' || !req.tool) return bad('tool is required')
     if (req.arguments !== undefined && (typeof req.arguments !== 'object' || req.arguments === null || Array.isArray(req.arguments))) return bad('arguments must be an object')
     const p = await prepare(req)
     if ('ok' in p) return p
     const timeoutMs = Math.min(typeof req.timeoutMs === 'number' && req.timeoutMs > 0 ? req.timeoutMs : CALL_DEFAULT_MS, CALL_MAX_MS)
     return start(req, async () => {
+      const guarded = await deps.guards?.(req.home).judge({
+        kind: 'mcp', server: p.def.name, tool: req.tool as string, arguments: (req.arguments ?? {}) as Record<string, unknown>, cwd: p.cwd ?? deps.home,
+        ...(typeof req.askedHost === 'string' ? { host: req.askedHost } : {}), taskId: req.taskId as string,
+      })
+      if (guarded?.refusal) return bad(guardRefusalText(guarded.refusal), guarded.refusal.kind === 'no_answer' ? 'host_guard_silent' : 'host_guard') as Record<string, unknown>
       const c = await connFor(req.taskId as string, p.def, p.cwd)
       if ('ok' in c) return c
       try {

@@ -20,9 +20,12 @@ import type { ChildProcessFns } from './daemon-child-spawn.js'
 import type { createWalnutScope } from './walnut-scope-core.js'
 import type { createDaemonChanges } from './daemon-changes.js'
 import { ok, fail, type Answer, type Answers, type DaemonEnv, type DaemonLog } from './daemon-module-deps.js'
+import type { GuardSwitch } from './host-guards-core.js'
 import { daemonGitWriteRefusal, readOnlyGitEnv } from '../lib/leader-home-gate.js'
 
 export interface DaemonTranscriptsDeps<W extends object> {
+  /** Each Walnut's switch for this machine's own guards (host-guards-core.ts), sent with its turn settings. */
+  guardSwitch: Pick<GuardSwitch, 'set'>
   daemonEnv: DaemonEnv
   DAEMON_DIR: string
   /** The CLI's config home (CLAUDE_CONFIG_DIR or ~/.claude). */
@@ -45,7 +48,7 @@ export interface DaemonTranscriptsDeps<W extends object> {
 }
 
 export function createDaemonTranscripts<W extends object>(deps: DaemonTranscriptsDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, CLAUDE_CONFIG_HOME, execFileCb, walnutScope, gatewayClientHomes, sessionHomeOf, sessions, computeChangesCached, historyReady, logMsg } = deps
+  const { guardSwitch, daemonEnv, DAEMON_DIR, CLAUDE_CONFIG_HOME, execFileCb, walnutScope, gatewayClientHomes, sessionHomeOf, sessions, computeChangesCached, historyReady, logMsg } = deps
 
   // ── Transcript rewind probe (host-local — capability 'rewind-probe-v1') ──
   // Rewind's three questions about a session's JSONL (is this uuid resumable, what
@@ -181,6 +184,8 @@ export function createDaemonTranscripts<W extends object>(deps: DaemonTranscript
         case 'turns.configure': {
           const scope = walnutScope.resolve(cmd, gatewayClientHomes.get(from), 'turns.configure')
           if (!scope.ok) return fail(scope.error, { code: 'not_owner' })
+          // This Walnut's switch for the machine's own guards rides the same push (host-guards-core.ts); an older server sends none.
+          if (typeof cmd.hostGuards === 'boolean') await guardSwitch.set(scope.home, cmd.hostGuards)
           return ok(await turnSnapshots.configure({ enabled: cmd.enabled, keep: cmd.keep }, scope.home))
         }
         case 'turns.list':

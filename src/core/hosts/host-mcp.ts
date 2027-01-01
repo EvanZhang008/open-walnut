@@ -20,6 +20,7 @@
  */
 import { randomUUID } from 'node:crypto'
 import { log } from '../../logging/index.js'
+import { WALNUT_HOME } from '../../constants.js'
 import { HostExecError, heardMark, heardSince, hostLostError, assertStillGranted, budgetLeft, callerOf, dial, grantFor, redact, targetHost, type Caller } from './host-exec.js'
 import { ownerSaid, placeOwner } from './host-exec-slots.js'
 import { placeLine, waitedSaid } from './place-line.js'
@@ -78,7 +79,7 @@ async function daemonError(reply: Record<string, unknown>, fallback: string): Pr
   const code = typeof reply.code === 'string' ? reply.code : 'host_failed'
   const msg = typeof reply.error === 'string' ? (await redact(reply.error.replace(/^mcp\.\w+ failed: /, ''))).text : fallback
   const status = code === 'bad_request' || code === 'cwd_missing' || code === 'unsupported_transport' ? 400
-    : code === 'unknown_server' || code === 'unknown_call' ? 404 : code === 'busy' ? 429 : 502
+    : code === 'unknown_server' || code === 'unknown_call' ? 404 : code === 'busy' ? 429 : code === 'host_guard' || code === 'host_guard_silent' ? 409 : 502
   return new HostExecError(msg, status, code, code === 'busy' ? { cap: 'host-side' } : {})
 }
 
@@ -157,7 +158,7 @@ async function start(caller: Caller, host: string, cmd: 'mcp.tools' | 'mcp.call'
   hold(0)
   let reply: Record<string, unknown>
   try {
-    reply = await ask(conn, host, cmd, { ...params, callId, taskId: caller.taskId, wait }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))
+    reply = await ask(conn, host, cmd, { ...params, callId, taskId: caller.taskId, wait, home: WALNUT_HOME, askedHost: host }, wait + Math.min(REPLY_MARGIN_MS, Math.max(1_000, budgetLeft(caller, t0) - wait)))
   } catch (err) {
     if (err instanceof HostExecError) err.message += ` It may have started there as call ${callId}: read it with host_mcp_result before calling again.`
     throw err

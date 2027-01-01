@@ -117,7 +117,7 @@ export async function forgetNeverStarted(jobId: string, of: { taskId: string; ho
 /** What a read or stop of a run that never started is answered: the host's reason as it gave it, that nothing ran, and that it may be run again. */
 function neverStartedSaid(jobId: string, host: string, why: string, verb: 'read' | 'stop'): string {
   return `Job ${jobId} never started on ${host}: ${clause(why)}. Nothing ran, so there is nothing to ${verb}: stop asking for it. `
-    + `It may be run again: send its host_exec call once more (with "job_id":"${jobId}" or without job_id) and the command runs.`
+    + `It may be run again: send its host_exec call once more (with "job_id":"${jobId}" or without job_id) once what stopped it is gone.`
 }
 
 /**

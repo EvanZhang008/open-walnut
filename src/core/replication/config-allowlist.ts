@@ -220,6 +220,7 @@ export const CONFIG_COPY_DROPPED_FIELDS: Readonly<Record<string, Readonly<Record
     reply_language: 'the reply language every session\'s prompt carries, copied as its own row user_languages',
     outward_language: 'the language of words for other people, a line and a hook every session gets, copied as its own row user_languages',
     codex_provider_guard: 'a hook of every session, copied as its own row codex_provider_guard',
+    host_guards: 'sent by the leader to each host with the turn snapshot settings (turn-snapshots/settings-push.ts)',
     codex_default_mode: 'the preset a Codex start with no mode takes, copied as its own row codex_default_mode',
     idle_compaction: 'the idle compaction runs on the Mac only (sessions/idle-compaction.ts)',
     local_idle_exit_minutes: 'the idle exit of the Mac\'s own sessions, sized for that machine (sessions/live-sessions.ts)',

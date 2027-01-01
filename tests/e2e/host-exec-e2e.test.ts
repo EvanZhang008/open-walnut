@@ -60,6 +60,8 @@ import * as grantGate from '../../src/core/hosts/host-exec-grant.js'
 import { answerLetter, getLetter, sendLetter, settleLetter } from '../../src/core/human-inbox/store.js'
 import * as sendCore from '../../src/core/sessions/session-send-core.js'
 import { commandLine } from '../../src/providers/host-exec-core.js'
+import { createHostGuards } from '../../src/providers/host-guards-core.js'
+import { runCheckProcess } from '../../src/providers/trigger-check-core.js'
 import { updateHostProfile } from '../../src/core/hosts/host-profile.js'
 import { getConfig } from '../../src/core/config-manager.js'
 import { spawn as spawnChild } from 'node:child_process'
@@ -237,7 +239,26 @@ beforeAll(async () => {
     platform: 'darwin', cltInstalled: () => true, promptProbe: null, matcher: testMatcherStart(),
   })
   cores.push(keepCore)
+  // A machine whose person installed a guard (a PreToolUse hook that refuses `shopctl drop`), on a daemon that asks it (host-guards-v1).
+  const guardHome = path.join(hostRoot, 'guard-home')
+  await fs.mkdir(path.join(guardHome, '.claude'), { recursive: true })
+  const hook = path.join(guardHome, 'guard.sh')
+  await fs.writeFile(hook, '#!/bin/sh\nin=$(cat)\ncase $in in *"shopctl drop"*) echo "BLOCKED: shopctl drop needs its owner" >&2; exit 2 ;; *"shopctl slow"*) sleep 30 ;; esac\n', { mode: 0o755 })
+  await fs.writeFile(path.join(guardHome, '.claude', 'settings.json'), JSON.stringify({ hooks: { PreToolUse: [{ matcher: 'Bash|mcp__walnut__host_exec', hooks: [{ type: 'command', command: hook }] }] } }))
+  const guardEnv = { PATH: guardedPath([], '/usr/bin:/bin'), HOME: guardHome }
+  const guardCore = createHostExec({
+    spawn: (await import('node:child_process')).spawn,
+    killGroup: (pid, signal) => { if (pid > 1) process.kill(-pid, signal) },
+    shell: '/bin/sh', home: guardHome, taskDirRoot: path.join(hostRoot, 'guard-tasks'), stateDir: path.join(hostRoot, 'guard-state'),
+    env: guardEnv, promptProbe: null, matcher: testMatcherStart(),
+    guards: () => createHostGuards({ home: guardHome, env: () => guardEnv, run: runCheckProcess, managedFiles: [] }),
+  })
+  cores.push(guardCore)
+  const guardbox = currentHost('guardbox', guardCore, true, path.join(hostRoot, 'guard-tasks'))
+  const knows = guardbox.hasCapability
+  guardbox.hasCapability = (c: string) => c === 'host-guards-v1' || knows(c)
   const fakes: Record<string, unknown> = {
+    guardbox, plainbox: currentHost('plainbox'),
     macbox, devbox, strangerbox: devbox, 'Synthetic-Box-One': currentHost('Synthetic-Box-One'), 'synthetic-box': devbox,
     oldmac: olderHost('oldmac', path.join(hostRoot, 'old-tasks')), 'oldmac-nodir': olderHost('oldmac-nodir', null),
     tccmac: currentHost('tccmac', tccCore), waitless: currentHost('waitless', core, false),
@@ -263,7 +284,7 @@ beforeAll(async () => {
       'Synthetic-Box-One': { hostname: 'Synthetic-Box-One.walnut-net.invalid', label: 'Synthetic-Box-One', transport: 'net', endpoint: 'a'.repeat(64) },
       oldmac: { hostname: 'oldmac.example' }, 'oldmac-nodir': { hostname: 'oldmac-nodir.example' },
       tccmac: { hostname: 'tccmac.example' }, waitless: { hostname: 'waitless.example', label: 'Waitless box' },
-      keepmac: { hostname: 'keepmac.example' },
+      keepmac: { hostname: 'keepmac.example' }, guardbox: { hostname: 'guardbox.example' }, plainbox: { hostname: 'plainbox.example' },
     } as never,
     net: { enabled: true },
   } as never)
@@ -2016,5 +2037,38 @@ describe('host_exec', () => {
       const end = await api('GET', `/api/v1/hosts/macbox/exec/${r.result.jobId}?wait_ms=10000`, undefined, waiter.sid)
       expect(end.body).toMatchObject({ running: false, exitCode: 0, leftBehind: true })
     }, 30_000)
+  })
+})
+
+describe('the guards of the machine a command runs on', () => {
+  it('a machine\'s own guards read what this task wrote, in every form, and their no comes back in their words', async () => {
+    const call = (body: Record<string, unknown>) => api('POST', '/api/v1/hosts/guardbox/exec', body, OWN_SID)
+    const mark = path.join(hostRoot, 'guard-home', 'ran')
+    const bad = `touch ${mark}; echo shopctl drop cart`
+    for (const body of [{ command: bad }, { command: bad, strict: true }, { command: bad, keep: true }, { command: bad, background: true }, { argv: ['echo', 'shopctl drop cart'] }]) {
+      const no = await call(body)
+      expect(no, JSON.stringify(body)).toMatchObject({ status: 409, body: { code: 'host_guard' } })
+      expect(no.body.error).toContain('BLOCKED: shopctl drop needs its owner')
+    }
+    expect(existsSync(mark)).toBe(false)
+    // The guard reads the caller's own line, never Walnut's wrapper around it.
+    const last = (o: Record<string, unknown>) => sent.filter((m) => m.cmd === 'exec.run' && m.host === 'guardbox' && Object.entries(o).every(([k, v]) => JSON.stringify((m.params.asked as Record<string, unknown>)[k]) === JSON.stringify(v)))
+    expect(last({ command: bad })).toHaveLength(2)
+    expect(last({ argv: ['echo', 'shopctl drop cart'] })).toHaveLength(1)
+    // What it lets by runs as before, and nothing is said of guards that did their work.
+    for (const body of [{ command: 'echo shopctl list' }, { command: 'echo shopctl list', strict: true }, { command: 'echo shopctl list', keep: true }, { argv: ['echo', 'shopctl list'] }]) {
+      const ok = await call(body)
+      expect(ok, JSON.stringify(body)).toMatchObject({ status: 200, body: { exitCode: 0, output: expect.stringContaining('shopctl list\n') } })
+      expect(ok.body.hostGuards).toBeUndefined()
+    }
+    // A guard slower than a relayed call waits: a plain no before the caller gives up, never "it may have started".
+    const slow = await api('POST', '/api/v1/hosts/guardbox/exec', { command: `touch ${mark}; echo shopctl slow` }, OWN_SID, { 'x-walnut-answer-by': String(Date.now() + 14_000) })
+    expect(slow).toMatchObject({ status: 409, body: { code: 'host_guard_silent' } })
+    expect(slow.body.mayHaveStarted).toBeUndefined()
+    expect(existsSync(mark)).toBe(false)
+    // A machine whose Walnut server is from before this, and one with no guard: it runs, and that nothing read it is said once.
+    const old = async () => (await api('POST', '/api/v1/hosts/plainbox/exec', { command: 'true' }, OWN_SID)).body.hostGuards
+    expect(await old()).toContain('not asked')
+    expect(await old()).toBeUndefined()
   })
 })

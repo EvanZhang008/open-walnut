@@ -364,7 +364,9 @@ async function awaitRun(taskId: string, ws: TaskWorkspace, role: Role, jobId: st
     await writeRun(taskId, ws.root, role, (cur) => (cur?.job_id === jobId && cur.state === 'running' ? { ...cur, progress } : null))
   }, { minGapMs: PROGRESS_WRITE_MS })
   if (outcome.state === 'lost') return finishRun(taskId, ws.root, role, jobId, { state: 'failed', error: outcome.error })
-  if (outcome.state === 'failed') return finishRun(taskId, ws.root, role, jobId, { state: 'failed', error: outcome.error })
+  // A guard of that machine gave no answer, so the teardown did not run: no answer for this completion, as a busy host is none.
+  const unasked = role === 'teardown' && outcome.state === 'failed' && outcome.code === 'host_guard_silent'
+  if (outcome.state === 'failed') return finishRun(taskId, ws.root, role, jobId, { state: 'failed', error: outcome.error, ...(unasked ? { for_completion: undefined } : {}) })
   const r = outcome.result
   const code = typeof r.exitCode === 'number' ? r.exitCode : null
   const timedOut = r.timedOut === true

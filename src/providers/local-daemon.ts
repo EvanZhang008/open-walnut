@@ -1598,7 +1598,7 @@ export class LocalDaemon {
       const probe = async () => {
         const reply = await this.rpc(port, 'exec.run', {
           jobId: `hx-walnut-login-${Date.now().toString(36)}`, argv: ['/bin/sh', '-c', LOGIN_SESSION_PROBE_SCRIPT],
-          cwd: '/', timeoutMs: 10_000, caller: { task: 'walnut-login-session' },
+          cwd: '/', timeoutMs: 10_000, walnutOwn: true, caller: { task: 'walnut-login-session' },
         }, 20_000)
         return typeof reply?.output === 'string' ? reply.output : null
       }

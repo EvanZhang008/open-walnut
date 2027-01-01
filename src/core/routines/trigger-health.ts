@@ -259,6 +259,7 @@ export const MACHINE_FAULT_WORDS: Readonly<Record<MachineFaultKind, string>> = {
   host_starved: 'the machine could not give its programs time',
   host_shell: 'the machine could not run even a trivial command',
   host_slow: 'checks of several triggers there ran out of time together',
+  host_guard: 'a guard installed on that machine gave no answer about them, so they did not run',
 };
 
 /** What the owner (or its lead) reads once the machine has failed a trigger's checks for hours. */

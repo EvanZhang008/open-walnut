@@ -41,6 +41,19 @@ export interface RunRequest {
    * end. Taken only with `endGroup`; an older daemon ignores it and runs the line as always.
    */
   detach?: unknown
+  /**
+   * What the caller asked to run, when the server shaped `command` around it (strict, keep, the screen
+   * gate) or sent `argv`: this machine's guards read it (host-guards-core.ts), not the wrapper.
+   * `host`: the name the caller used for this machine. `wrapped`: what runs is not exactly that, so a
+   * guard that changes it is refused, never put in the wrapper's place. `guardsMs`: how long the guards
+   * may take, from how long the server waits for the start.
+   */
+  asked?: { command?: unknown; argv?: unknown; host?: unknown; wrapped?: unknown; guardsMs?: unknown }
+  /**
+   * Walnut's own program, not a line an agent wrote (an update, a leader switch, a standby's apply, a
+   * probe): this machine's guards are not asked, so a broken one cannot stop Walnut's own repair.
+   */
+  walnutOwn?: unknown
 }
 
 export interface JobView {
@@ -113,6 +126,8 @@ export interface RunReply extends JobView {
   /** The last `maxOutputBytes` of the output (stdout and stderr in the order written). */
   output: string
   truncated: boolean
+  /** How many of this machine's own guards read the line (host-guards-core.ts); 'off' where the person turned that off, absent for Walnut's own program. */
+  guards?: number | 'off'
 }
 
 export interface Job {

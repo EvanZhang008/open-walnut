@@ -419,3 +419,19 @@ describe('POST /api/config/test-connection — credential_process', () => {
     expect(res.body.error).toMatch(/awsCredentialExport command failed/);
   });
 });
+
+describe('session.host_guards, a machine\'s own guards (providers/host-guards-core.ts)', () => {
+  it('only the person turns it; a session that carries it back unchanged is fine', async () => {
+    const app = createApp();
+    const put = (v: unknown, sid?: string) => {
+      const r = request(app).put('/api/config');
+      return (sid ? r.set('x-walnut-caller-sid', sid) : r).send({ session: { host_guards: v } });
+    };
+    expect(await put(false, 'sess-made-up')).toMatchObject({ status: 403, body: { code: 'human_only' } });
+    expect((await put(true, 'sess-made-up')).status).toBe(200);
+    expect((await put('no')).status).toBe(400);
+    expect((await put(false)).status).toBe(200);
+    expect(await put(true, 'sess-made-up')).toMatchObject({ status: 403 });
+    expect((await request(app).get('/api/config')).body.config.session.host_guards).toBe(false);
+  });
+});

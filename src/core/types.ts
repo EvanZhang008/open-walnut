@@ -2301,6 +2301,11 @@ export interface Config {
      *  `GET/PUT/DELETE /api/v1/hints`; unset fields keep the built-in default. */
     hints?: Record<string, MessageHintSettings>;
 
+    /** `false`: a machine no longer asks its own guards (the PreToolUse hooks of its Claude Code
+     *  settings) before a command, an MCP tool, a trigger's check or a project's script Walnut runs
+     *  there (src/providers/host-guards-core.ts). Unset = on. Sent to every host with turn_snapshots. */
+    host_guards?: boolean;
+
     /** Per-turn working-tree snapshots: at every turn end of a session whose
      *  cwd is in a git repository, the session daemon records the tree under a
      *  hidden ref (refs/walnut/turns/<sessionId>/<n>) without touching the

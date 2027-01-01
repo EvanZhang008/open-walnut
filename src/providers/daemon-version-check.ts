@@ -280,6 +280,7 @@ export const DAEMON_SOURCE_FILES = [
   // Commands for tasks on other hosts (exec.*) — bundled into the binary AND
   // shipped as the host-exec-core.cjs sidecar, with the macOS dialog guards it imports.
   'src/providers/host-exec-core.ts',
+  'src/providers/host-guards-core.ts',
   'src/providers/host-exec-line.ts',
   // Which walnut CLI the processes of a service set find first (sessions, checks, host_exec runs, plugin jobs).
   'src/providers/own-walnut-first.ts',

@@ -8,7 +8,7 @@
  * (daemon-trigger-store.ts). Checks start with the runtime's childUse. The code is the runtime's
  * as it was; deps carry the runtime's own names.
  */
-import type { CheckCallers, MachineRecord, PendingFire, TriggerDef, TriggerHostState } from './trigger-check-core.js'
+import type { CheckCallers, CheckProcessResult, MachineRecord, PendingFire, TriggerDef, TriggerHostState } from './trigger-check-core.js'
 import { firstCheckAtMs, keptSlotMs } from './trigger-kept-slot.js'
 import { keepUnsentCheck } from './trigger-unsent-checks.js'
 import { otherWalnutDataRefusal } from './own-walnut-first.js'
@@ -19,6 +19,7 @@ import os from 'node:os'
 import type { ClockHostStart } from './clock-host-start-core.js'
 import type { createFollowerTriggerDelivery } from './follower-trigger-delivery-core.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
+import type { LineRefused } from './host-guards-core.js'
 import type { RuntimeTimers } from './daemon-runtime-timers.js'
 import type { ArmedTrigger, createDaemonTriggerStore } from './daemon-trigger-store.js'
 import type { DaemonEnv, DaemonLog, HostTriggerJudge } from './daemon-module-deps.js'
@@ -33,6 +34,8 @@ export interface DaemonTriggerRunsDeps {
   demoQuiesce: { readonly fenced: boolean }
   /** The runtime's child-process use: a check starts with the runtime's spawn and env. */
   childUse: ChildProcessUse
+  /** Why this machine's own guards stop a check, or null (host-guards-core.ts). */
+  lineRefused?: LineRefused
   /** A check's `walnut` calls act for its trigger's task (trigger-caller-v1). */
   checkCallers: CheckCallers
   GATEWAY_SOCK_PATH: string
@@ -142,7 +145,7 @@ export function slowTickReport(t: TickTimes, steps: Record<'start' | 'deliver' |
 }
 
 export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
-  const { daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg, machineRecord, noteMachineClocks, hostLoad } = deps
+  const { daemonEnv, triggerStore, demoQuiesce, childUse, lineRefused, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst = false, followerTriggers, clockHostStart, setInterval, clearInterval, logMsg, machineRecord, noteMachineClocks, hostLoad } = deps
   const { hostBatch, markHostBatch, applyCheckError, applyCheckOutcome, applyClockFire, buildCheckStdin, checkErrorOf, decideCheck, checkIdleOf, unreadableOfRun, fireDueOnHost, markHostDelivered, parseCheckStdout, runCheckProcess, CHECK_ERROR_BACKOFF_MS, HOST_DELIVERY_GRACE_MS, HOST_DELIVERY_RETRY_MS, MAX_CONSECUTIVE_CHECK_ERRORS, PENDING_FIRE_REPLAY_MS, applyMachineFault, checkStrainOf, nextRunAfterError, HOST_SHELL_CONTROL, HOST_SHELL_CONTROL_TIMEOUT_S, hostShellFailure, limitKillOf, othersOutOfTime, LIMIT_KILLS_OTHERS, HOST_SLOW_MAX_MS, checkCallerEnv, buildScheduledMessage, buildTriggerMessage, clockDueMs, clockFireOwed, clockStateOnArm, dropStaleClockFires, createClockSchedule } = deps.judge
   const { TRIGGER_TICK_MS, armedTriggers, hostDeliveriesInFlight, fireBeingSaved, markFireSaving, triggerChecksRunning, triggerKey, heldTrigger, fireHolders, readTriggerState, persistTriggerState, sendTriggerEvent, sendTriggerFire, sendCheck, settleChecks, checksToSendAgain } = triggerStore
 
@@ -168,6 +171,12 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     return { maySpawn: () => !demoQuiesce.fenced, signal: demoTriggerChecks.signal, children: demoTriggerCheckPids, childProcess: childUse, templateShimDir: GATEWAY_SHIM_DIR, walnutFirst }
   }
 
+  /** A check this machine's own guards stop, as a run that never started, or null (host-guards-core.ts). `guardSilent`: one gave no answer, the machine's fault. */
+  async function guardStop(check: { run: string; cwd?: string }, home: string, taskId?: string): Promise<CheckProcessResult & { guardSilent?: true } | null> {
+    const no = lineRefused ? await lineRefused(check.run, check.cwd || daemonEnv.HOME || os.homedir(), home, taskId) : null
+    return no === null ? null : { exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false, durationMs: 0, spawnError: no.why, ...(no.silent ? { guardSilent: true as const } : {}) }
+  }
+
   /**
    * The sign-ins the server named for this host's checks (trigger-sign-in-core.ts): a quiet or failed
    * run of a check that reads through one while it is signed out is reported as could not read.
@@ -187,9 +196,10 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     home: daemonEnv.HOME || os.homedir(),
   })
   /** A sign-in's probe: a short check of its own, behind the same fence; a stopping Demo starts none (unknown). */
-  function runSignInProbe(check: string): Promise<{ exitCode: number | null; timedOut?: boolean }> {
-    if (demoQuiesce.fenced) return Promise.resolve({ exitCode: null })
-    return runCheckProcess({ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S }, '{}', { ...checkRunFence() })
+  async function runSignInProbe(check: string): Promise<{ exitCode: number | null; timedOut?: boolean }> {
+    if (demoQuiesce.fenced) return { exitCode: null }
+    // A command from the config, so this machine's guards read it too; one they stop says nothing of the sign-in.
+    return await guardStop({ run: check }, '') ?? await runCheckProcess({ run: check, timeoutSeconds: SIGN_IN_PROBE_TIMEOUT_S }, '{}', { ...checkRunFence() })
   }
 
   /** The signed-out sign-in a run of this def read through, when the server reads unreadable reports. */
@@ -373,19 +383,25 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
     triggerChecksRunning.add(entry)
     // A sleep before this run is placed where it ended, not at this run's end (machine-record.ts).
     noteMachineClocks()
-    const startedAt = Date.now()
-    // The check's spawn call runs synchronously in this call, before it yields: the tick's start budget
-    // (startDueChecks) measures it on this thread, and a start handed to the spawn pool's thread counts
-    // in checkStarts until it is over. Yielding before runCheckProcess would make both a no-op.
+    let startedAt = Date.now()
+    // While this machine's guards read the check it counts as a start still waiting (checkStarts), the
+    // tick's limit on them (startDueChecks); its own start counts there again until it is over.
     // A configure that lands mid-run may have disarmed this trigger. The run is
     // discarded then: the server no longer knows this id, so the fire would name a
     // stranger, and the persisted state would be a stale write racing whatever a
     // re-arm has already read from that file.
+    // The one check this run is about: a push can swap the def while the guards read it, and what they read is what runs.
+    const check = entry.def.check
     const stillArmed = () => armedTriggers.get(triggerKey(entry.home, entry.def.id)) === entry
     try {
+      checkStarts.n++
+      const stopped = await guardStop(check, entry.home, entry.def.deliver?.taskId).finally(() => { checkStarts.n-- })
+      if (demoQuiesce.fenced || triggerChecksEnded) return { outcome: 'quiet', reason: 'demo_stopping' }
+      if (!stillArmed()) return { outcome: 'quiet' }
+      if (!stopped) startedAt = Date.now()
       // Its `walnut` calls act for this trigger's task (trigger-caller-v1), only while it runs.
       const caller = checkCallers.mint({ kind: 'armed', id: entry.def.id, ...(entry.home ? { home: entry.home } : {}) })
-      const proc = await runCheckProcess(entry.def.check, buildCheckStdin(entry.state, startedAt), {
+      const proc = stopped ?? await runCheckProcess(check, buildCheckStdin(entry.state, startedAt), {
         env: { WALNUT_TRIGGER_ID: entry.def.id, WALNUT_TRIGGER_NAME: entry.def.name, ...checkCallerEnv(caller.sid, GATEWAY_SOCK_PATH) },
         ...checkRunFence(), startsWaiting: checkStarts, onStarted: refillChecks,
       }).finally(() => caller.release())
@@ -413,15 +429,16 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const endedAt = Date.now()
       // Can this host run any command at all? Asked first: on a broken one a sign-in's probe fails too, and
       // its answer outranks the one excuse a sleep gives.
-      const shellBroken = error && !callFault ? await hostShellBroken() : null
+      const guardSilent = stopped?.guardSilent === true
+      const shellBroken = error && !callFault && !stopped ? await hostShellBroken() : null
       // A run that did not fire, of a check that reads through a sign-in the host says is out
       // (trigger-sign-in-core.ts): it could not read, whatever it printed. Asked before `now` is read,
       // as the probe may take a while; a script error with no sign-in out stays a script error.
       const ranQuiet = !error && parsed.ok && !parsed.output.fire && !unreadableOfRun(entry.def, parsed.output)
-      const signedOut = (error && !callFault && !shellBroken) || ranQuiet ? await signedOutOf(entry.def) : undefined
+      const signedOut = (error && !callFault && !shellBroken && !stopped) || ranQuiet ? await signedOutOf(entry.def) : undefined
       const now = Date.now()
       // A signed-out sign-in is told as could not read (below), never as the machine's.
-      const strain = error && !callFault && !signedOut && !shellBroken ? checkStrainOf(startedAt, endedAt, machineRecord(startedAt, endedAt)) : null
+      const strain = error && !callFault && !signedOut && !shellBroken && !stopped ? checkStrainOf(startedAt, endedAt, machineRecord(startedAt, endedAt)) : null
       // Stopped at its limit for no cause known above: this host's, when others were too (othersOutOfTime).
       const outOfTime = proc.timedOut && !callFault && !signedOut && !shellBroken
       if (outOfTime) entry.limitKill = limitKillOf(endedAt, triggerCadenceMs(entry), entry.def.check?.timeoutSeconds ?? 0)
@@ -430,7 +447,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
       const others = outOfTime ? othersOutOfTime(armedTriggers.values(), entry, endedAt) : 0
       if (others >= LIMIT_KILLS_OTHERS) entry.hostSlowSinceMs ??= endedAt
       const hostSlow = others >= LIMIT_KILLS_OTHERS && endedAt - entry.hostSlowSinceMs! < HOST_SLOW_MAX_MS
-      const fault = callFault ?? (shellBroken ? 'host_shell' as const : hostSlow ? 'host_slow' as const : strain?.kind)
+      const fault = callFault ?? (guardSilent ? 'host_guard' as const : shellBroken ? 'host_shell' as const : hostSlow ? 'host_slow' as const : strain?.kind)
       // A stopping Demo writes no state and sends no event for a run its stop ended.
       if (demoQuiesce.fenced || triggerChecksEnded) {
         logMsg('info', triggerChecksEnded ? 'trigger run discarded: the daemon is stopping' : 'trigger run discarded: Demo is stopping', { id: entry.def.id })
@@ -463,7 +480,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
         // here too (the backoff after five), still reported with its wake for the notice.
         const excused = strain !== null && !entry.strainExcused && !hostSlow
         // The state holds the time the check is reported at: a restart finds this next run only by that match (keptSlotMs).
-        if (callFault || shellBroken || hostSlow || excused) applyMachineFault(entry.state, endedAt)
+        if (callFault || guardSilent || shellBroken || hostSlow || excused) applyMachineFault(entry.state, endedAt)
         else applyCheckError(entry.state, endedAt)
         if (excused) entry.strainExcused = true
         // A run the machine failed by sleeping runs again once the wake's window is over (strainRecheckMs).
@@ -763,7 +780,7 @@ export function createDaemonTriggerRuns(deps: DaemonTriggerRunsDeps) {
   }
 
   return {
-    demoTriggerChecks, demoTriggerCheckPids, checkRunFence, otherWalnutDataOf,
+    demoTriggerChecks, demoTriggerCheckPids, checkRunFence, guardStop, otherWalnutDataOf,
     newArmedTrigger, armClock, runClock, runTrigger,
     startTriggers, stopTriggers,
   }

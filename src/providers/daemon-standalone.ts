@@ -190,6 +190,7 @@ import { createLogAppender, type LogAppender } from './log-appender-core.js'
 import { armFilePoolDeadline } from './file-pool-deadline.js'
 import { createStateFileWriter, sweepStaleTemps } from './state-file-writer-core.js'
 import { createHostExec, runWaitMatcher } from './host-exec-core.js'
+import { createGuardSwitch, createHostGuards, lineRefusedBy, type HostGuards } from './host-guards-core.js'
 import { matcherEnv } from './host-exec-matcher.js'
 import { createArchiveWorker, runArchiveWorker } from './transcript-archive-worker.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
@@ -7561,7 +7562,7 @@ let triggerWritesOurs = true
 options.onExitFlush?.(() => { try { if (triggerWritesOurs) flushTriggerWrites() } catch { /* exiting */ } })
 // So is a Walnut's copy whose file write was waiting for its gap (offline-host-core.ts persistSlice), under the same rule.
 options.onExitFlush?.(() => { try { if (triggerWritesOurs && ownsDaemonDir()) offlineHost.flushSlices() } catch { /* exiting */ } })
-const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg,
+const triggerRuns = createDaemonTriggerRuns({ judge: hostTriggerJudge, lineRefused: (...a) => lineRefusedBy(checkGuards)(...a), daemonEnv, triggerStore, demoQuiesce, childUse, checkCallers, GATEWAY_SOCK_PATH, GATEWAY_SHIM_DIR, walnutFirst: ownWalnutFirst(SET_ID), followerTriggers, clockHostStart, setInterval, clearInterval, logMsg,
   // Its sleeps and wakes, and the spans this host starved the daemon (host-starved.ts) during the run.
   // The probe looks first, so a hold that ended just before the failure is in the record (host-starved.ts).
   // Only a daemon whose probe runs reads its ledger: inside the Walnut server that ledger is the server's own,
@@ -7705,7 +7706,15 @@ function hostExecEnv(): Record<string, string> {
   env.HOME = daemonEnv.HOME || HOME_DIR
   return { ...env, ...killGuardOf(env), ...killGuardNodeEnv(env, KILL_GUARD_DIR, killGuardReady()) }
 }
+/** This machine's own guards (host-guards-core.ts), for everything Walnut runs here that is no session's own. */
+const guardSwitch = createGuardSwitch(path.join(HOST_EXEC_DIR, 'host-guards.json'))
+function hostGuards(home: unknown, more: { answerMs?: number; startLine?: string } = {}): HostGuards {
+  return createHostGuards({ ...more, home: HOME_DIR, run: triggerCheck.runCheckProcess, configDir: CLAUDE_CONFIG_HOME, env: hostExecEnv, childProcess: childUse, on: () => guardSwitch.on(home), log: (level, message, fields) => logMsg(level, message, fields) })
+}
+/** As asked for a trigger's check: in a line of their own, and out before the caller of a test gives up (its limit plus 20 s). */
+const checkGuards = (home: unknown): HostGuards => hostGuards(home, { answerMs: 15_000, startLine: 'check-guard' })
 const hostExec = createHostExec({
+  guards: (home) => hostGuards(home),
   spawn: (command, args, opts) => spawn(command, args, opts),
   killGroup: signalGroup,
   shell: sessionShell(),
@@ -7755,6 +7764,7 @@ function hostMcpEnv(): Record<string, string> {
   return env
 }
 const hostMcp = createHostMcp({
+  guards: (home) => hostGuards(home),
   spawn: (command, args, opts) => spawn(command, args, opts),
   killGroup: signalGroup,
   shell: sessionShell(),
@@ -7766,7 +7776,7 @@ const hostMcp = createHostMcp({
 const hostHttp = createHostHttp()
 
 // ── A session's servers, the host network, hub forwards, shared secrets, task workspaces (daemon-host-services.ts) ──
-const hostServices = createDaemonHostServices({ daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
+const hostServices = createDaemonHostServices({ lineRefused: lineRefusedBy((home) => hostGuards(home)), daemonEnv, DAEMON_DIR, HOME_DIR, SERVICE_MODE, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, SET_ID, GATEWAY_SHIM_DIR, PORT_FILE, NET_SURVIVES_RESTART, spawn, childUse, sessions, acp, gatewaySidAliases, freshLeaderLinks, leaderBook, streamRelay, isServerClient, walnutScope, gatewayClientHomes, daemonCommands, setInterval, clearInterval, logMsg })
 const { daemonPorts, DAEMON_MACHINE_ID, netSupervisor, hubForwards, hubLinksChanged, SECRETS_ROOT, secretStore, secretsSessionEnv, WORKSPACE_STATE_DIR } = hostServices
 
 // ── A session's first-paint view, parsed next to its transcript ('history-ready-v1') ──
@@ -7785,7 +7795,7 @@ const historyReady = createHistoryReady({
 })
 
 // ── Transcript reads: rewind probe, first-paint view, turn snapshots, outside sessions (daemon-transcripts.ts) ──
-const transcripts = createDaemonTranscripts({ daemonEnv, DAEMON_DIR, CLAUDE_CONFIG_HOME, execFileCb, walnutScope, gatewayClientHomes, sessionHomeOf, sessions, computeChangesCached, historyReady, logMsg })
+const transcripts = createDaemonTranscripts({ guardSwitch, daemonEnv, DAEMON_DIR, CLAUDE_CONFIG_HOME, execFileCb, walnutScope, gatewayClientHomes, sessionHomeOf, sessions, computeChangesCached, historyReady, logMsg })
 const { turnSnapshots } = transcripts
 
 // ── The commands answered by function (AnswerFn, daemon-module-deps.ts), by name ──

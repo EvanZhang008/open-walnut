@@ -220,6 +220,7 @@ SOURCES=(
   src/providers/pw-noactivate-core.ts
   src/lib/machine-hold.ts
   src/providers/host-exec-core.ts
+  src/providers/host-guards-core.ts
   src/providers/host-exec-line.ts
   src/providers/own-walnut-first.ts
   src/providers/host-exec-guards.ts

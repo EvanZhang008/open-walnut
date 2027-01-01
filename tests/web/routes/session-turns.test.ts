@@ -229,7 +229,7 @@ describe('turn snapshot settings push', () => {
     await pushTurnSnapshotSettings('__local__')
     expect(state.sent.filter((s) => s.cmd === 'turns.configure')).toHaveLength(1)
     // The push names this Walnut, so a daemon shared with another keeps each apart.
-    expect(state.sent[0].params).toEqual({ enabled: true, keep: 100, home: WALNUT_HOME })
+    expect(state.sent[0].params).toEqual({ enabled: true, keep: 100, hostGuards: true, home: WALNUT_HOME })
     stopTurnSnapshotSettingsSync() // clears what was pushed: a reconnect pushes again
     state.bareFirst = true // the pool entry lacks the capability; the capable twin gets it
     await pushTurnSnapshotSettings('__local__')

@@ -163,7 +163,7 @@ const NO_WORD_LEFT = { code: 255, stdout: '', stderr: 'walnut: the login shell n
 const RUN_NEVER_STARTED = /^no job \S+ on this host: it never started \(.+\), so nothing ran and it may be run again$/
 /** And what the server answers the task that reads such a run: the reason as the process manager gave it, that nothing ran, and that it may be run again. */
 const serverSaysNeverStarted = (id: string, host: string, why: string) => `Job ${id} never started on ${host}: ${why}. Nothing ran, so there is nothing to read: stop asking for it. `
-  + `It may be run again: send its host_exec call once more (with "job_id":"${id}" or without job_id) and the command runs.`
+  + `It may be run again: send its host_exec call once more (with "job_id":"${id}" or without job_id) once what stopped it is gone.`
 /** What a detached run's start is refused with when neither record of its pid was made in time. */
 const NOT_ON_RECORD = /^could not start the shell: its pid was not on record within \d+ ms$/
 

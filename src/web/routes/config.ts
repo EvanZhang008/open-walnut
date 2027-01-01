@@ -824,6 +824,21 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
       }
     }
 
+    // Whether a machine's own guards read what Walnut runs there (providers/host-guards-core.ts): a
+    // safety limit, so a session they refused cannot turn them off for itself (nor back on).
+    const hostGuards = (body.session as { host_guards?: unknown } | undefined)?.host_guards
+    if (hostGuards !== undefined) {
+      if (hostGuards !== null && typeof hostGuards !== 'boolean') {
+        res.status(400).json({ error: 'session.host_guards must be true or false', field: 'session.host_guards' })
+        return
+      }
+      const { isPersonCaller } = await import('./person-caller.js')
+      if ((hostGuards !== false) !== ((await getConfig()).session?.host_guards !== false) && !isPersonCaller(req)) {
+        res.status(403).json({ error: 'Only the person turns a machine\'s own guards off or on for what Walnut runs there.', code: 'human_only' })
+        return
+      }
+    }
+
     // Whether agents' steps wait for the person (core/approvals/ask-me.ts): the person's own choice,
     // from any of their screens. A session cannot turn the asking off (or on) for itself, and a test
     // browser cannot move the person's switch. A write that carries it back unchanged is fine.

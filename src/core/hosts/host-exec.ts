@@ -358,7 +358,7 @@ async function hideStepSecrets<T extends { command: string; text?: string; retur
 }
 
 /** The host's refusal as an answer: its words, and a status by its code. */
-const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 400, unknown_job: 404, task_dir_unset: 409, may_prompt: 409, job_exists: 409, busy: 429, HOME_HANDED_OVER: 409 }
+const DAEMON_STATUS: Record<string, number> = { cwd_missing: 400, bad_request: 400, unknown_job: 404, task_dir_unset: 409, may_prompt: 409, job_exists: 409, host_guard: 409, host_guard_silent: 409, stopped_first: 409, busy: 429, HOME_HANDED_OVER: 409 }
 
 export function daemonError(reply: Record<string, unknown>, fallback: string): HostExecError {
   const code = typeof reply.code === 'string' ? reply.code : 'host_failed'
@@ -902,6 +902,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   let kept: import('./host-exec-keep.js').Kept | null = null
   let keptDir: string | null = null
   let detach = false
+  let sentShaped = false
   try {
     // Each wait (the slot, the dial) is followed by a look at the grant and the host's stop,
     // before the time check, so a revoke answers as a revoke.
@@ -930,6 +931,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     const behindGate = gated === null ? null
       : gatedLine(shaped ?? (hasCommand ? params.command! : params.argv!.map(shellQuote).join(' ')), caller.taskId, gated, { away: screenAwaySeconds(), ...screenGateForTesting, stampEnd: !keep && params.strict !== true, token: jobId })
     const sent = behindGate ?? shaped
+    sentShaped = sent !== null
     const runParams = sent !== null ? { ...params, argv: undefined, command: sent } : params
     ;({ send, known: shape, before } = await (await import('./host-exec-legacy.js')).runRequest(conn, host, caller, runParams, sent ?? line))
     // Last look before anything reaches the host: from here to the send nothing waits.
@@ -946,8 +948,11 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     jobs.noteStarted({ jobId, taskId: caller.taskId, host, command: preview, startedAt: Date.now() })
     void import('../browser-control/agent-actions.js').then((a) => a.noteHostAction(caller.taskId, preview)).catch(() => {})
   }
-  const runIn = (cwd: string | null | undefined) => ask(conn, host, 'exec.run', {
+  const startWait = () => Math.min(REPLY_MARGIN_MS, budgetLeft(caller, t0))
+  const runIn = (cwd: string | null | undefined, wait = startWait()) => ask(conn, host, 'exec.run', {
     jobId, taskId: caller.taskId, ...send,
+    // What the caller wrote, for that machine's own guards (providers/host-guards-core.ts): `send` may hold it inside a wrapper.
+    asked: { ...(hasArgv ? { argv: params.argv } : sentShaped ? { command: params.command } : {}), ...(sentShaped ? { wrapped: true } : {}), host, guardsMs: Math.max(1_000, wait - GUARDS_BEFORE_REPLY_MS) },
     ...(cwd ? { cwd } : {}),
     // The user agreed to a dialog there: the host neither refuses the line nor stops it at one.
     ...(params.allow_prompts === true ? { allowPrompts: true } : {}),
@@ -960,7 +965,7 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
     // What its shell leaves in its process group is stopped when it exits (the help says so).
     ...(conn.hasCapability(GROUP_CAPABILITY) ? { endGroup: true } : {}),
     ...(detach ? { detach: true } : {}),
-  }, Math.min(REPLY_MARGIN_MS, budgetLeft(caller, t0)))
+  }, wait)
   // The host may have started it: the job keeps its slot until its deadline, and the
   // answer names it, so the session reads it instead of running the command again.
   const mayHaveStarted = async (err: unknown) => {
@@ -1066,6 +1071,8 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
   const out = await jobAnswer(host, jobId, last, { known: shape, bashLine: true })
   // An older daemon there leaves a child that sent its output elsewhere running: the answer says so.
   if (!conn.hasCapability(GROUP_CAPABILITY)) out.groupKept = true
+  const unguarded = unguardedSaid(caller.taskId, host, conn, reply)
+  if (unguarded) out.hostGuards = unguarded
   if (waited) out.waitedFor = await waits.shownWait(last, out, waited.waitedFor, waits.readAtOf(conn, host, caller, jobId, t0))
   if (cut && out.running === true && waits.ranOut(waited?.waitedFor)) out.heldMs = Date.now() - t0
   // It waited for a slot under a cap first: the answer says how long (2026-11-05 review).
@@ -1114,6 +1121,26 @@ async function execOnHostOnce(params: ExecParams, callerSid: string | undefined,
 
 function jobTaken(jobId: string): HostExecError {
   return new HostExecError(`Job ${jobId} is another run's; leave job_id out and Walnut picks a new one.`, 409, 'job_id_taken')
+}
+
+/** That machine's own guards are asked before the line runs there (providers/host-guards-core.ts). */
+const HOST_GUARDS_CAPABILITY = 'host-guards-v1'
+/** They must be done this long before the server stops waiting for the start, or a slow one reads as "may have started". */
+const GUARDS_BEFORE_REPLY_MS = 3_000
+/** Who was told that a host checks nothing, by task and host: once each. */
+const toldUnguarded = new Set<string>()
+
+/** Said once per task and host: the line ran and no guard of that machine read it, and why. Null where one did, or it was said. */
+function unguardedSaid(taskId: string, host: string, conn: HostLink, reply: Record<string, unknown>): string | null {
+  const old = !conn.hasCapability(HOST_GUARDS_CAPABILITY)
+  if (!old && reply.guards !== 0 && reply.guards !== 'off') return null
+  const key = `${taskId} ${host}`
+  if (toldUnguarded.has(key)) return null
+  if (toldUnguarded.size >= 5_000) toldUnguarded.clear()
+  toldUnguarded.add(key)
+  return old ? 'not asked: the Walnut server on that machine is from before it asked its own guards (it updates by itself)'
+    : reply.guards === 'off' ? 'off: the person turned these checks off, so no guard of that machine read this command'
+    : 'none: no guard installed on that machine read this command, so nothing there stops a wrong one'
 }
 
 /** sameJob's answer for a run the host says never started (neverStartedOf): why. Its caller runs the command. */

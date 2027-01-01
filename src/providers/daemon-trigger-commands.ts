@@ -44,7 +44,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
   const { triggerStore, triggerRuns, demoQuiesce, checkCallers, GATEWAY_SOCK_PATH, clockHostStart, walnutScope, gatewayClientHomes, foreignHomeRefusal, logMsg } = deps
   const { ackFire, buildCheckStdin, checkErrorOf, claimFires, clampTimeoutSeconds, decideCheck, unreadableOfRun, inputLinesWarning, emptyHostState, markHostDelivered, newItemsOf, parseCheckStdout, runCheckProcess, triggerStateFileName, MIN_EVERY_MS, checkCallerEnv, testCheckCaller, takeTriggerStateSnapshot, seedTriggerState } = deps.judge
   const { TRIGGER_STATE_DIR, armedTriggers, drainingTriggers, hostDeliveriesInFlight, triggerChecksRunning, triggerScopes, triggersConfigureGate, triggerKey, heldTrigger, triggerFor, triggerStateDirOf, triggerStatePath, persistTriggerState, persistTriggersFile, triggerWritesLanded, triggerFileUnsaved, triggerOwnerOf } = triggerStore
-  const { checkRunFence, otherWalnutDataOf, runClock, runTrigger } = triggerRuns
+  const { checkRunFence, guardStop, otherWalnutDataOf, runClock, runTrigger } = triggerRuns
 
   const TRIGGER_STDOUT_TAIL = 2_000
   /**
@@ -117,7 +117,7 @@ export function createDaemonTriggerCommands<W extends TriggerSocket>(deps: Daemo
       // Its calls go to the Walnut that asked for the test (the one whose trigger it is).
       const runHome = home || entry?.home
       const caller = checkCaller ? checkCallers.mint({ ...checkCaller, ...(runHome ? { home: runHome } : {}) }) : null
-      const proc = await runCheckProcess(spec, buildCheckStdin(state, now), {
+      const proc = await guardStop(spec, runHome ?? '', entry?.def.deliver?.taskId) ?? await runCheckProcess(spec, buildCheckStdin(state, now), {
         env: {
           WALNUT_TRIGGER_ID: entry ? entry.def.id : (targetId ?? 'trigger-test'),
           WALNUT_TRIGGER_NAME: entry ? entry.def.name : 'trigger test',

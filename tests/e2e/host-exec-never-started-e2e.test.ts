@@ -126,7 +126,7 @@ const readsOf = (id: string) => sent.filter((m) => m.cmd === 'exec.read' && m.pa
 const commandOf = (counter: string, said: string) => `echo run >> '${counter}'; echo ${said}`
 /** What a read or stop of a run that never started is answered, word for word. */
 const neverStartedSaid = (id: string, verb: 'read' | 'stop' = 'read') => `Job ${id} never started on ${HOST}: ${NEVER_TOLD}. Nothing ran, so there is nothing to ${verb}: stop asking for it. `
-  + `It may be run again: send its host_exec call once more (with "job_id":"${id}" or without job_id) and the command runs.`
+  + `It may be run again: send its host_exec call once more (with "job_id":"${id}" or without job_id) once what stopped it is gone.`
 
 /**
  * A call whose process manager dies before it tells the run to go: the link drops under the call,

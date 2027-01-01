@@ -777,6 +777,12 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // (its answer was lost in a restart) answers that run's result, kept 10 minutes, never a second
   // run. Such a script holds no update.
   'host-script-detach-v1',
+  // 'host-guards-v1': before a caller's line (`exec.run`), a tool of an MCP server here (`mcp.call`), a
+  // trigger's check or a project's script runs, this machine's own guards are asked: the PreToolUse
+  // hooks of its Claude Code settings (host-guards-core.ts). A refusal runs nothing and answers
+  // `host_guard` (`host_guard_silent` when a guard gave no answer); `exec.run` replies `guards`, how many
+  // were asked. `turns.configure {hostGuards: false}` turns them off for the Walnut that sends it.
+  'host-guards-v1',
   // 'net-v1' — the host network (net-core.ts): the daemon runs walnut-net (iroh) while
   // the server configured it: `net.configure {relays, relayRoots, members, enabled}`
   // writes its config (members with `accept: true` may open streams to this daemon;

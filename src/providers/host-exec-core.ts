@@ -40,7 +40,7 @@ import { ensureTaskDir } from './task-dir-core.js'
 import { permissionMessage, permissionRisk } from './host-exec-guards.js'
 import { cltInstalled, cltMessage, cltStubRun, loginPath, type CltFs } from './host-exec-clt.js'
 import { IDLE_WINDOW_MS, createPromptWatcher, macPromptProbe, type PromptBlock, type PromptProbe } from './host-exec-watch.js'
-import { bad, closeFd, commandLine, findBash, openRunLog, readLogLines, resolveCwd, shellPlan, tailLines, writeFd, type ExecError } from './host-exec-line.js'
+import { bad, closeFd, commandLine, findBash, openRunLog, readLogLines, resolveCwd, shellPlan, shellQuote, tailLines, writeFd, type ExecError } from './host-exec-line.js'
 import { waitBefore, waitOnJob, type HeldBefore, type WaitedFor } from './host-exec-wait.js'
 import { createMatcher, type MatcherStart } from './host-exec-matcher.js'
 import { stuckFileLooks } from './host-exec-probe.js'
@@ -54,6 +54,7 @@ import { createScriptRunner } from './host-exec-script.js'
 import { createDetachedScripts } from './host-script-detached.js'
 import { NEVER_TOLD, REFUSED_SUFFIX, createGates, detachedChild, exitFileOf, removeExitFile, wrapperArgv, type DetachedChild, type Gate } from './detached-run.js'
 import { ROLLBACK_NOTE, makeFifo, processCommandLine as psCommandLine, processStart as psStart, readRegistry, removeStaleTemps, settleAdoption, writtenWithin, type DetachedKind } from './detached-registry.js'
+import { guardRefusalText, type GuardVerdict, type HostGuards } from './host-guards-core.js'
 import { offLoopStart, type ChildProcessUse, type OffLoopChild, type OffLoopOutcome, type OffLoopSpawnOptions } from './daemon-child-spawn.js'
 
 export type { JobView, RunReply, RunRequest } from './host-exec-job.js'
@@ -179,6 +180,8 @@ export interface HostExecDeps {
    * the daemon runtime's own; default node's and process.env. Runs start through `spawn` with `env`.
    */
   childProcess?: ChildProcessUse<'execFile'>
+  /** This machine's own guards, asked before a caller's line runs (host-guards-core.ts). `home`: the Walnut that asks. */
+  guards?: (home: unknown) => HostGuards
 }
 
 /**
@@ -211,11 +214,19 @@ interface PendingRun {
    * next process manager, so a start it overtakes goes on.
    */
   rollback?: true
+  /** The task it is for, and a stop asked while this machine's guards still read its line: it never spawns (stopJob). */
+  taskId?: unknown
+  stopped?: true
+  /** Ends the wait for the guards, when this run is not to start any more. */
+  callOff?: () => void
 }
 /** The log a run with pipes has this daemon write: its descriptor, and the writes still under way. */
 interface RunLogWrites { fd: number; written: () => Promise<void> }
 /** Output of a run with pipes queued for its log past this pauses its pipes until the queue drains. */
 const LOG_QUEUE_MAX_BYTES = 1024 * 1024
+/** Who Walnut's own programs run as: a server from before `walnutOwn` says only that (no task id looks like these). */
+const WALNUT_OWN_TASKS: ReadonlySet<string> = new Set(['leader-switch', 'standby-copy', 'walnut-daemon-update', 'walnut-login-session'])
+const STOPPED_MESSAGE = 'it was stopped before it started, so nothing ran'
 const GOING_MESSAGE = 'the Walnut process manager on this host is ending (an update, a rollback or a restart), so nothing ran; run it again once it is back'
 
 /** Resolves once every promise settled, or after `ms`, whichever comes first. */
@@ -464,6 +475,7 @@ export function createHostExec(deps: HostExecDeps) {
       id, kind: req.resumable === true ? 'resumable' : req.detach === true && req.endGroup === true ? 'detached' : 'holds',
       settled: new Promise<void>((resolve) => { done = resolve }),
       ...(req.detach === true && req.endGroup === true ? { detach: true as const } : {}),
+      taskId: req.taskId,
     }
     pendingRuns.add(pending)
     const over = () => { if (pendingRuns.delete(pending)) done() }
@@ -519,9 +531,28 @@ export function createHostExec(deps: HostExecDeps) {
 
   /** The rest of run(), its id held: the checks that await, the spawn, and the job's record (`recorded`). */
   async function start(req: RunRequest, o: { line: string; cwd: string; allowPrompts: boolean; taskDir: string | null; background: boolean; timeoutMs: number; tailMax: number; id: string; recorded: () => void; pending: PendingRun }): Promise<RunReply | ExecError> {
-    const { line, cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id } = o
+    const { cwd, allowPrompts, taskDir, background, timeoutMs, tailMax, id } = o
+    let line = o.line
     // Unset, `$WALNUT_TASK_DIR/x` would be `/x`: refuse rather than run it there.
     if (!taskDir && /\bWALNUT_TASK_DIR\b/.test(line)) return bad('this host has no task directory for this task, so WALNUT_TASK_DIR is unset here; nothing ran', 'task_dir_unset')
+    // This machine's own guards, whoever sent the line. A refusal is on record as a run that never
+    // started, so a caller whose answer was lost reads why (recall.notStarted).
+    const calledOff = new AbortController()
+    o.pending.callOff = () => calledOff.abort()
+    const guarded = await askGuards(req, line, cwd, taskDir, calledOff.signal)
+    const refusal = guarded?.refusal
+    const wrapped = req.asked?.wrapped === true || req.asked?.command !== undefined
+    const error = o.pending.stopped ? STOPPED_MESSAGE : o.pending.ended ? GOING_MESSAGE : refusal ? guardRefusalText(refusal)
+      : guarded?.command !== undefined && wrapped ? guardRefusalText({ kind: 'changes', reason: 'It puts another command in its place.' }) : null
+    if (error !== null) {
+      const who = { task: typeof req.caller?.task === 'string' ? req.caller.task.slice(0, 128) : null, host: typeof req.caller?.host === 'string' ? req.caller.host.slice(0, 200) : null }
+      await audit({ event: 'start', jobId: id, ...who, taskId: typeof req.taskId === 'string' ? req.taskId : null, startedAt: now(), daemonPid: process.pid, cwd, command: line.slice(0, 2000), background, timeoutMs, ...(guarded ? { guards: guarded.guards, guardMs: guarded.ms } : {}) })
+      await endLineWritten(audit({ event: 'end', jobId: id, ...who, error: error }))
+      if (o.pending.stopped) return bad(error, 'stopped_first')
+      if (o.pending.ended) return bad(error, 'daemon_going')
+      return bad(error, refusal?.kind === 'no_answer' ? 'host_guard_silent' : 'host_guard')
+    }
+    if (guarded?.command !== undefined) line = guarded.command
     // A port or file the run will be waited on: is it there before the run could have made it?
     let before: HeldBefore = { ports: [], files: [] }
     if (req.until !== undefined) {
@@ -572,6 +603,7 @@ export function createHostExec(deps: HostExecDeps) {
     const startLine = {
       at: new Date(now()).toISOString(), event: 'start', jobId: id, ...who, taskId: job.taskId, startedAt: job.startedAt, daemonPid: process.pid, cwd, command: line.slice(0, 2000), background, timeoutMs,
       shell: plan.shell, loginShell: plan.loginShell, taskDir, logFile, ...(job.resumable ? { resumable: true } : {}),
+      ...(guarded ? guarded.off ? { guards: 'off' } : { guards: guarded.guards, guardMs: guarded.ms } : { guards: 'own' }),
       ...(job.detached ? { detach: true, exitFile: job.detached.exitFile, ...(allowPrompts ? { allowPrompts: true } : {}) } : {}),
     }
     // Ended while it was pending (endForUpdate, endForRollback): it never spawns. Asked after the
@@ -582,10 +614,11 @@ export function createHostExec(deps: HostExecDeps) {
     /** Its start line is written and this process manager is going: its end says nothing ran, as a failed spawn's does. */
     const going = async (): Promise<ExecError> => {
       notStarting()
-      await endLineWritten(audit({ event: 'end', jobId: id, ...who, error: GOING_MESSAGE }))
-      return bad(GOING_MESSAGE, 'daemon_going')
+      const why = o.pending.stopped ? STOPPED_MESSAGE : GOING_MESSAGE
+      await endLineWritten(audit({ event: 'end', jobId: id, ...who, error: why }))
+      return bad(why, o.pending.stopped ? 'stopped_first' : 'daemon_going')
     }
-    if (o.pending.ended) return going()
+    if (o.pending.ended || o.pending.stopped) return going()
 
     /**
      * Nothing ran: its end is written before the answer, so a call sent again with this id reads
@@ -713,7 +746,19 @@ export function createHostExec(deps: HostExecDeps) {
     if (startError) child.emit('error', startError)
     if (!background) await finished
     const tail = await replyTail(job)
-    return { ...(await view(job)), ...tail }
+    return { ...(await view(job)), ...tail, ...(guarded ? { guards: guarded.off ? 'off' as const : guarded.guards } : {}) }
+  }
+
+  /** What this machine's guards say of a caller's line (host-guards-core.ts); null for Walnut's own program. */
+  async function askGuards(req: RunRequest, line: string, cwd: string, taskDir: string | null, signal: AbortSignal): Promise<GuardVerdict | null> {
+    if (!deps.guards || req.walnutOwn === true || WALNUT_OWN_TASKS.has(String(req.caller?.task))) return null
+    const asked = req.asked && typeof req.asked === 'object' ? req.asked : {}
+    const argv = Array.isArray(asked.argv) ? asked.argv.map(String) : Array.isArray(req.argv) && typeof req.command !== 'string' ? req.argv.map(String) : undefined
+    const plain = (w: string) => (/^[\w@%+=:,./-]+$/.test(w) ? w : shellQuote(w))
+    return deps.guards(req.home).judge({
+      kind: 'line', cwd, taskDir, command: argv ? argv.map(plain).join(' ') : typeof asked.command === 'string' ? asked.command : line,
+      ...(argv ? { argv } : {}), ...(typeof asked.host === 'string' ? { host: asked.host } : {}), taskId: typeof req.taskId === 'string' ? req.taskId : null,
+    }, { signal, ...(typeof asked.guardsMs === 'number' && asked.guardsMs > 0 ? { answerMs: asked.guardsMs } : {}) })
   }
 
   /**
@@ -1079,6 +1124,8 @@ export function createHostExec(deps: HostExecDeps) {
 
   async function stopJob(req: { jobId?: unknown; taskId?: unknown }): Promise<JobView | ExecError> {
     await adopter.adoptedFirst(req.jobId)
+    // Still being looked at, by this machine's guards above all (they may take seconds): it never starts.
+    for (const p of pendingRuns) if (p.id === req.jobId && p.taskId === req.taskId && !p.spawning) { p.stopped = true; p.callOff?.() }
     await started(req.jobId)
     const j = await own(req.jobId, req.taskId)
     if (!j) return noJob(req.jobId, req.taskId)
@@ -1118,7 +1165,7 @@ export function createHostExec(deps: HostExecDeps) {
     for (const p of pendingRuns) {
       if (p.ended || p.kind === 'detached' || (only === 'resumable' && p.kind !== 'resumable')) continue
       if (p.spawning) (p.whenRecorded ??= []).push((j) => { endOneForUpdate(j, note, only) })
-      else p.ended = true
+      else { p.ended = true; p.callOff?.() }
       n++
     }
     for (const j of jobs.values()) if (endOneForUpdate(j, note, only)) n++
@@ -1150,7 +1197,7 @@ export function createHostExec(deps: HostExecDeps) {
     for (const p of pendingRuns) {
       if (p.ended || !p.detach) continue
       if (p.spawning) { (p.whenRecorded ??= []).push((j) => { endOneForRollback(j) }); p.rollback = true }
-      else p.ended = true
+      else { p.ended = true; p.callOff?.() }
       n++
     }
     for (const j of jobs.values()) if (endOneForRollback(j)) n++

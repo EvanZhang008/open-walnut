@@ -49,7 +49,7 @@ const T = Date.UTC(2026, 11, 21, 4, 16, 3)
  */
 const control = (r: Partial<CheckProcessResult>): CheckProcessResult =>
   ({ exitCode: null, signal: null, stdout: '', stderrTail: '', timedOut: false, stdoutOverflow: false, durationMs: 4, ...r })
-const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]>; controls?: CheckProcessResult[]; kills?: Array<Array<[number, number]>> }> = {
+const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?: Array<[number, number, MachineRecord]>; controls?: CheckProcessResult[]; kills?: Array<Array<[number, number]>>; said?: [string, string] }> = {
   disk_full: { answers: [fail('internal', { status: 507, code: 'disk_full' }), fail('internal', { status: 507 })] },
   server_away: { answers: [fail('hub_unreachable'), fail('internal', { status: 503, code: 'needs_leader' }), fail('internal', { status: 503, code: 'primary_unreachable' })] },
   host_offline: {
@@ -78,6 +78,8 @@ const PRODUCES: Record<MachineFaultKind, { answers?: GatewayResponse[]; records?
   },
   // When other triggers' checks were stopped at their limits, and how often each runs (othersOutOfTime at T).
   host_slow: { kills: [[[T - 9 * 60_000, 60_000], [T, 60_000]], [[T - 14 * 60_000, 15 * 60_000], [T - 2 * 60_000, 60_000]]] },
+  // A guard of the host that gave no answer about the check (host-guards-core.ts); run for real in host-guards-daemon-e2e.test.ts.
+  host_guard: { said: ['src/providers/daemon-trigger-runs.ts', "guardSilent ? 'host_guard' as const"] },
 }
 
 /** The script's own trouble: never a machine fault. */
@@ -102,7 +104,8 @@ describe('machine fault kinds (class guard)', () => {
     for (const kind of MACHINE_FAULT_KINDS) {
       const p = PRODUCES[kind]
       expect(p, `nothing produces "${kind}": add its source to machineFaultOf, checkStrainOf or hostShellFailure and a case here`).toBeDefined()
-      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0) + (p.controls?.length ?? 0) + (p.kills?.length ?? 0)).toBeGreaterThan(0)
+      expect((p.answers?.length ?? 0) + (p.records?.length ?? 0) + (p.controls?.length ?? 0) + (p.kills?.length ?? 0) + (p.said?.length ?? 0)).toBeGreaterThan(0)
+      if (p.said) expect(fs.readFileSync(path.resolve(__dirname, '../..', p.said[0]), 'utf8')).toContain(p.said[1])
       for (const resp of p.answers ?? []) expect(machineFaultOf(resp), JSON.stringify(resp)).toBe(kind)
       for (const [from, to, record] of p.records ?? []) expect(checkStrainOf(from, to, record)?.kind, JSON.stringify(record)).toBe(kind)
       for (const c of p.controls ?? []) expect(hostShellFailure(c), JSON.stringify(c)).toBeTruthy()

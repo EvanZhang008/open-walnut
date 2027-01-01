@@ -619,9 +619,9 @@ describe('ratchet: a run reads ended only after its end line, from one function 
 
   it('every end line is awaited where it is written: a run that never started (refused before its spawn, at its gate, or found never told), and endJob\'s', () => {
     const lines = members.flatMap((f) => read(f).split('\n').filter((l) => /event: 'end'/.test(l) && !/^\s*(\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
-    expect(lines).toHaveLength(4)
-    // Three of a run that never started (nothing ran: its end is written before its answer): two in start, one in endNeverStarted...
-    expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: id, \.\.\.who, error: /.test(l))).toHaveLength(2)
+    expect(lines).toHaveLength(5)
+    // Four of a run that never started (nothing ran: its end is written before its answer): three in start (the host's own guards refused it, its spawn failed, its gate), one in endNeverStarted...
+    expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: id, \.\.\.who, error: /.test(l))).toHaveLength(3)
     expect(lines.filter((l) => /^host-exec-core\.ts: await endLineWritten\(audit\(\{ event: 'end', jobId: job\.id, \.\.\.who, error: NEVER_/.test(l))).toHaveLength(1)
     // ... and the one endJob builds and awaits.
     expect(lines.filter((l) => /^host-exec-core\.ts: event: 'end', jobId: job\.id,/.test(l))).toHaveLength(1)

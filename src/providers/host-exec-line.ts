@@ -32,7 +32,7 @@ const ARG_MAX_CHARS = 8 * 1024
  * `neverStarted`: an `unknown_job` for a run of the asking task's that never started (host-exec-core.ts
  * noJob) names why it did not, in a field of its own: the server reads the fact there, never in the words.
  */
-export type ExecError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'spawn_failed' | 'unknown_job' | 'task_dir_unset' | 'job_exists' | 'may_prompt' | 'busy' | 'daemon_going'; error: string; neverStarted?: string }
+export type ExecError = { ok: false; code: 'bad_request' | 'cwd_missing' | 'spawn_failed' | 'unknown_job' | 'task_dir_unset' | 'job_exists' | 'may_prompt' | 'host_guard' | 'host_guard_silent' | 'stopped_first' | 'busy' | 'daemon_going'; error: string; neverStarted?: string }
 
 /**
  * The whole lines of a window into a job's output: a window that starts inside a line

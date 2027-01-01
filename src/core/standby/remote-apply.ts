@@ -65,7 +65,7 @@ export async function runApplyJob<T>(link: ApplyJobLink, job: ApplyJob): Promise
     const group = link.hasCapability(GROUP_CAPABILITY)
     const detach = group && await link.detach()
     await link.call('exec.run', {
-      jobId: job.jobId, argv: job.argv, background: true, timeoutMs: maxMs, caller: CALLER,
+      jobId: job.jobId, argv: job.argv, background: true, timeoutMs: maxMs, walnutOwn: true, caller: CALLER,
       ...(group ? { endGroup: true } : {}),
       ...(detach ? { detach: true } : {}),
     })
