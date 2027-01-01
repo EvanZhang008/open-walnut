@@ -54,7 +54,7 @@ import { Edit, type Msg } from './thread-requests-edit.js';
 import type { Decides } from './held-over.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
-import type { ThreadWriter } from './thread-message-types.js';
+import type { ThreadMessage, ThreadWriter } from './thread-message-types.js';
 import { fileCarried, fileReplies, fileSummary, wasAsked, type AskedBy } from './thread-requests-replies.js';
 import { fileUnrecorded } from './thread-unrecorded-write.js';
 import { fileAsks, releaseHeld } from './ask-unfiled.js';
@@ -697,12 +697,14 @@ function numberRequests(live: Edit[], marks: NumberMarks, curThreads: ReadonlyMa
       g.e.setOpener({ req: no, round, replies: postReplies(g.e.t as never, [openerReply(g.e.opener!, round, !!xs.opener?.known)]) });
       continue;
     }
+    /** It holds the answer the first message of the group does. */
+    const holds = (h: ThreadMessage): boolean => !!h.answer && heldBefore(g.e, h) && sameAnswer(h.answer, g.e.msgs[g.msgs[0]!]!.answer);
     g.msgs.forEach((i, k) => {
       const m = g.e.msgs[i]!;
-      if (k > 0) { g.e.setMessage(i, { req: no, ...(m.answer && heldBefore(g.e, m) && sameAnswer(m.answer, g.e.msgs[g.msgs[0]!]!.answer) ? { answerFiled: answerMark(m.answer) } : {}) }); return; }
-      // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it. Each message of the group keeps it.
-      const x = xs.byMsg.get(m.id), holders = g.msgs.map((j) => g.e.msgs[j]!).filter((h) => h.answer && heldBefore(g.e, h) && sameAnswer(h.answer, m.answer));
-      const replies = m.answer && heldBefore(g.e, m) ? [{ ...answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt), putOn: holders.map((h) => h.id) }] : [];
+      if (k > 0) { g.e.setMessage(i, { req: no, ...(holds(m) ? { answerFiled: answerMark(m.answer!) } : {}) }); return; }
+      // An answer it already holds (a thread numbered now) is its first reply, read as the rules before read it. Each message of the group that holds it keeps its words.
+      const x = xs.byMsg.get(m.id);
+      const replies = m.answer && heldBefore(g.e, m) ? [{ ...answerReply(m.answer, round, !!x?.known, x?.messages.find((n) => n.readAt)?.readAt), putOn: g.msgs.map((j) => g.e.msgs[j]!).filter(holds).map((h) => h.id) }] : [];
       g.e.setMessage(i, { req: no, round, ...askedIn(g.e, m), ...(replies.length ? { replies, answerFiled: answerMark(m.answer!) } : {}) });
     });
   }

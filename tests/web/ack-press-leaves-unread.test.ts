@@ -11,6 +11,7 @@ import { act, createElement } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { requestSwitches } from '../helpers/request-page.js'
 import { status5Of } from '../../src/core/org/thread-status5.js'
+import { named } from '../../src/core/org/which-message-name.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { answersTakeCard } from '../../web/src/components/org/thread-left'
 import { leftOnPress } from '../../web/src/components/org/thread-pressed'
@@ -30,7 +31,7 @@ const ASKED = 'tm-0a0000000001', WROTE = 'tm-0a0000000002'
 
 /** `state`: where the node says the thread stands; `wrote`: he replied to A3 five seconds before the press. */
 const row = (state: string, wrote: boolean, opts: { alone?: boolean; more?: object } = {}): OrgThread => {
-  const t = {
+  const t = named({
     id: 'th-0a0000000000', title: 'Orchard fence', state, createdAt: iso(-90), updatedAt: iso(-1),
     messages: [
       { id: ASKED, at: iso(-60), text: 'Mend the fence by the pear trees.', via: 'chat', by: 'human', req: 7, n: 1, replies: [
@@ -42,7 +43,7 @@ const row = (state: string, wrote: boolean, opts: { alone?: boolean; more?: obje
       ...(wrote ? [{ id: WROTE, at: iso(-1), text: 'Paint the gate too.', via: 'follow-up', re: ASKED, inBox: true, by: 'human', req: 8, n: 5, replies: [] }] : []),
     ],
     reply: 'The gate is hung as well.', replyAt: iso(-10), ...opts.more,
-  }
+  })
   return { ...t, status5: status5Of(t as never, T0) } as never as OrgThread
 }
 const PRESS = [{ id: '#7 A4', at: iso(-10) }]

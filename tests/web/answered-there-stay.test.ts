@@ -16,19 +16,20 @@ import { eachOf } from '../../web/src/components/org/request-each'
 import { answeredThereBetween, anyUntold, asSeenTill, picksFollowed, stayThere } from '../../web/src/components/org/answered-there-stay'
 import { repickHeld } from '../../src/core/org/thread-repick'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { named } from '../../src/core/org/which-message-name.js'
 
 const T0 = Date.parse('2026-12-27T09:00:00.000Z')
 const iso = (min: number) => new Date(T0 + min * 60_000).toISOString()
 const NEWS = 'The beds were measured this morning.', ASK = 'Which bed takes the bulbs?', BEDS = ['South bed', 'North bed']
 
-/** The other card as it asks him; `news`: with an update of the agent's he has not read over the question. */
+/** The other card as it asks him, as the server sends it; `news`: with an update of the agent's he has not read over the question. */
 function asking(news = false, more: Partial<OrgThread> = {}): OrgThread {
   const ask = { id: 'rp-0000000000b2', name: 'A2', at: iso(-20), filedAt: iso(-20), kind: 'ask', from: 'ask', text: 'Both are free.', ask: ASK, askId: 'ask-b', options: BEDS, placed: true, n: 2 }
   const update = { id: 'rp-0000000000b1', name: 'A1', at: iso(-60), filedAt: iso(-60), kind: 'update', from: 'opener', text: NEWS, n: 1, ...(news ? {} : { acted: { at: iso(-30), how: 'ack' } }) }
-  return {
+  return named({
     id: 'th-0000000000b0', title: 'The bulbs by the gate', titled: true, state: 'needs', ask: ASK, askId: 'ask-b', needsAt: iso(-20), options: BEDS.map((label, i) => ({ id: `bed-${i + 1}`, label })), reply: 'Both are free.', replyAt: iso(-20), createdAt: iso(-60), updatedAt: iso(-20), messages: [],
     opener: { text: NEWS, at: iso(-60), from: 'node', by: 'task:garden', req: 1, round: 'A', replies: [update, ask] }, ...more,
-  } as unknown as OrgThread
+  }) as unknown as OrgThread
 }
 /** The same card as the server serves it once he picked the south bed on another: his pick on its question, and no newer time. */
 function ended(t: OrgThread): OrgThread {
