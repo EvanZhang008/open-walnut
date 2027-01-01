@@ -147,6 +147,25 @@ describe('a round', () => {
     expect(daemon.status(WALNUT_HOME).notes.entries).toBeGreaterThan(0)
   })
 
+  it('hosts that take their copies together share the writes of the kept index, and each is in it', async () => {
+    const hosts = Array.from({ length: 20 }, (_, i) => `box-${i}`)
+    config = { hosts: Object.fromEntries(hosts.map((h) => [h, { hostname: h }])) } as unknown as Config
+    const index = path.join(WALNUT_HOME, 'cache', 'host-replica', 'taken.json')
+    let indexWrites = 0
+    const rename = fs.promises.rename
+    const spy = vi.spyOn(fs.promises, 'rename').mockImplementation(async (from, to) => { if (to === index) indexWrites += 1; return rename(from, to) })
+    try {
+      await Promise.all(hosts.map((hostKey) => syncHostReplica({ ...target, hostKey })))
+      await _hostReplicaSavedForTesting()
+    } finally { spy.mockRestore() }
+    const kept = JSON.parse(fs.readFileSync(index, 'utf8')) as Record<string, unknown>
+    const kinds = Object.keys(kept).filter((k) => k.startsWith('box-0\u0000')).length
+    expect(kinds).toBeGreaterThan(1)
+    for (const h of hosts) expect(Object.keys(kept).filter((k) => k.startsWith(`${h}\u0000`)), h).toHaveLength(kinds)
+    expect(indexWrites).toBeGreaterThan(0)
+    expect(indexWrites).toBeLessThan(hosts.length * kinds / 2)
+  })
+
   it('where the notes are is read from what each machine took, its row gone or not, until it dropped them', async () => {
     config = { hosts: { devbox: { hostname: 'h', keep: { notes: false } } } } as unknown as Config
     await syncHostReplica(target)

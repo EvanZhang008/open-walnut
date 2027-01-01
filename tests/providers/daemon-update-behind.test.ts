@@ -8,7 +8,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { acpUpgradeHoldFlushedForTest, acpUpgradeHolds, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, acpUpgradeHolds, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, DAEMON_UPDATE_BEHIND_STALE_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { execRunsWait } from '../../src/providers/exec-runs-hold.js'
 
@@ -48,7 +48,7 @@ describe('daemonUpdateOverdue', () => {
   it('kept on disk, so a new server (every deploy) continues it; the host on this build clears it', async () => {
     daemonUpdateOverdue('devbox', 'old-build', true, t0)
     daemonUpdateOverdue('devbox', 'old-build', true, t0 + 10 * MIN)
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     setAcpUpgradeHoldFileForTest(file)
     expect(daemonUpdateOverdue('devbox', 'old-build', true, t0 + 20 * MIN)).toEqual({ overdue: false, behindMs: 20 * MIN })
     expect(daemonUpdateOverdue('devbox', 'old-build', false, t0 + 21 * MIN)).toEqual({ overdue: false, behindMs: 0 })

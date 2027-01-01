@@ -17,7 +17,7 @@ import {
   BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, type DaemonUpdateWait, type DaemonUpdateWaitKind,
 } from '../../src/providers/daemon-update-wait.js'
 import type { NetUpdatePhase, NetUpdateSkip } from '../../src/providers/daemon-net-update.js'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { buildHostStatus, type HostDef } from '../../src/core/hosts/host-status.js'
 import { DaemonConnection, type DaemonConnectState } from '../../src/providers/daemon-connection.js'
 
@@ -155,7 +155,7 @@ describe('since when: one clock per host and build, kept on disk', () => {
     expect(noteUpdateWait('devbox', 'postponed', 'busy', 'b1', T).since).toBe(T)
     expect(noteUpdateWait('devbox', 'cooldown', 'cooldown', 'b1', T + 60_000).since).toBe(T)
     // A restart reads the clock from disk.
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
     expect(noteUpdateWait('devbox', 'postponed', 'busy', 'b1', T + 120_000).since).toBe(T)
     expect(noteUpdateWait('devbox', 'postponed', 'busy', 'b2', T + 180_000).since).toBe(T + 180_000)
@@ -189,7 +189,7 @@ describe('since when: one clock per host and build, kept on disk', () => {
     const day = 24 * 3600_000
     expect(noteUpdateWait('quiet', 'held', 'autofix is off', 'b1', T).behindSince).toBe(T)
     for (let m = 1; m <= 3 * 24; m++) keepBehindSeen('quiet', T + m * 3600_000)
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
     expect(noteUpdateWait('quiet', 'held', 'autofix is off', 'b2', T + 3 * day + 60_000).behindSince).toBe(T)
     // No clock: the sweep makes none.
@@ -254,7 +254,7 @@ describe('since when: one clock per host and build, kept on disk', () => {
       noteRunningBuild('heldbox', 'a0', 'b1')
       vi.advanceTimersByTime(RUN_SETTLE_MS)
       expect(noteUpdateWait('heldbox', 'held', 'autofix is off', 'b2', T + 0.5 * day).behindSince).toBe(T)
-      await acpUpgradeHoldFlushedForTest()
+      await flushUpgradeHoldClocks()
       setAcpUpgradeHoldFileForTest(path.join(dir, 'holds.json'))
       _forgetRunningBuildsForTest()
       // Before the new process's first hello, and after it settles: the same clock.

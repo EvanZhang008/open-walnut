@@ -190,9 +190,7 @@ async function writeTextFileNow(
   try {
     await fs.mkdir(dir, { recursive: true });
     // A large file mostly the same as before: its changed blocks alone, where the system can clone it.
-    let changed = await writeChangedBlocks(filePath, tmpFile, text, bytes, options);
-    // Gone again already (a sweep took it): written whole.
-    if (changed && await fileStamp(tmpFile) === null) changed = false;
+    const changed = await writeChangedBlocks(filePath, tmpFile, text, bytes, options);
     if (changed) {
       // Written, and synced for a durable record.
     } else if (options.durable) {

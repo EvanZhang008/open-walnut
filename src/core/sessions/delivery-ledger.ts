@@ -37,6 +37,8 @@ import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
+import { heldAppender } from '../../utils/held-append.js';
+import { noteDiskWrite } from '../observability/disk-writes.js';
 import { bus, EventNames, type BusEvent } from '../event-bus.js';
 import { eventData } from '../event-types.js';
 import { observeDeliveryStep, startUndeliveredTell } from './undelivered-tell.js';
@@ -171,6 +173,9 @@ function inOrder(step: DeliveryStep | 'turn end' | 'seed', write: () => Promise<
   return chain;
 }
 
+/** The day's file stays open between steps (a few a minute, more in a busy hour): one opened and closed for each costs a page of disk a line. */
+const dayFile = heldAppender({ noteWrite: noteDiskWrite });
+
 async function append(row: DeliveryLine, lost?: readonly LostWords[], fromHost = false): Promise<void> {
   if (!row.taskId && row.sessionId && taskOfSession) {
     const taskId = await taskOf(row.sessionId);
@@ -178,7 +183,7 @@ async function append(row: DeliveryLine, lost?: readonly LostWords[], fromHost =
   }
   turns.note(row);
   await fsp.mkdir(DELIVERY_LEDGER_DIR(), { recursive: true });
-  await fsp.appendFile(fileOf(row.at), `${JSON.stringify(row)}\n`, 'utf-8');
+  await dayFile.append(fileOf(row.at), `${JSON.stringify(row)}\n`);
   try { stepObserver?.(row, lost, fromHost); } catch { /* best effort */ }
 }
 

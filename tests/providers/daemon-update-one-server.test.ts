@@ -22,7 +22,7 @@ import { claimDaemonUpdate, daemonUpdateHeldBy, resetDaemonUpdateClaims } from '
 import { behindClockRunning, DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import { BUSY_RETRY_OVERDUE_MAX_MS, busyRetryLeftMs, noteBusyRefusal, resetBusyRetryForTest } from '../../src/providers/daemon-busy-retry.js'
 import { noteUpdateLate, resetUpdateLateForTest, UPDATE_LATE_EVERY_MS, UPDATE_LATE_MS, updateServerName, updateServerNames } from '../../src/providers/daemon-update-server.js'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { __setDaemonTwinsForTest } from '../../src/core/hosts/daemon-twins.js'
 import { log } from '../../src/logging/index.js'
 
@@ -42,7 +42,7 @@ describe('one Walnut server under two host names', () => {
   })
   afterEach(async () => {
     vi.useRealTimers()
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     resetDaemonUpdateClaims()
     resetBusyRetryForTest()
     resetUpdateLateForTest()
@@ -129,7 +129,7 @@ describe('one Walnut server under two host names', () => {
     const fileFrom = Date.UTC(2026, 11, 10, 20, 1)
     const one = await replay(['newdev'], { fileFrom, versionFrom: fileFrom, minutes: 4 * 60 })
     resetDaemonUpdateClaims(); resetBusyRetryForTest()
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     setAcpUpgradeHoldFileForTest(path.join(dir, 'holds-2.json'))
     const both = await replay(['clouddev', 'newdev'], { fileFrom, versionFrom: fileFrom, minutes: 4 * 60 })
     expect(one.landedAt).not.toBeNull()

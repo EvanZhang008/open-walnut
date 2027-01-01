@@ -99,7 +99,7 @@ describe('test data-home isolation', () => {
     hold.setAcpUpgradeHoldFileForTest(null)
     try {
       hold.upgradeHoldClock('busy:isolation-probe', true, 60_000)
-      await hold.acpUpgradeHoldFlushedForTest()
+      await hold.flushUpgradeHoldClocks()
       expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toHaveProperty(['busy:isolation-probe'])
     } finally {
       fs.rmSync(file, { force: true })

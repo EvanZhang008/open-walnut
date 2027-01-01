@@ -100,7 +100,8 @@ export function startDiskWriteTap(): () => void {
       tapHandleClass(h)
     }),
     tap(fs.promises, 'writeFile', (_s, a) => note(target(a[0]), sizeOf(a[1]))),
-    tap(fs.promises, 'appendFile', (_s, a) => note(target(a[0]), appendDiskCost(sizeOf(a[1])))),
+    // Through a handle the file stays open: the bytes alone. By its path it is opened and closed: a page at least.
+    tap(fs.promises, 'appendFile', (_s, a) => note(target(a[0]), handles.has(a[0] as object) ? sizeOf(a[1]) : appendDiskCost(sizeOf(a[1])))),
     tap(fs.promises, 'rename', (_s, a) => moved(target(a[0]), target(a[1]))),
     tap(fs, 'writeFileSync', (_s, a) => note(target(a[0]), sizeOf(a[1]))),
     tap(fs, 'appendFileSync', (_s, a) => note(target(a[0]), appendDiskCost(sizeOf(a[1])))),

@@ -7,7 +7,7 @@ import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { diskRawNote, startDiskWriteTap } from '../../../src/core/observability/disk-write-tap.js'
-import { _resetDiskWritesForTesting } from '../../../src/core/observability/disk-writes.js'
+import { _resetDiskWritesForTesting, VM_PAGE_BYTES } from '../../../src/core/observability/disk-writes.js'
 import { writeTextFile } from '../../../src/utils/fs.js'
 
 const MB = 1024 * 1024
@@ -45,6 +45,14 @@ describe('the write tap', () => {
     await fsp.writeFile(at('.t1.tmp'), big); await fsp.rename(at('.t1.tmp'), at('a.json'))
     fs.writeFileSync(at('.t2.tmp'), big); fs.renameSync(at('.t2.tmp'), at('a.json'))
     expect(diskRawNote()).toBe('fs=2MB stuff/a.json=2MB/2')
+  })
+
+  it('an append by path costs a page, one through a handle kept open its bytes', async () => {
+    for (let i = 0; i < 100; i++) await fsp.appendFile(at('by-path'), 'x')
+    const h = await fsp.open(at('held'), 'a')
+    for (let i = 0; i < 100; i++) await fsp.appendFile(h, 'x')
+    await h.close()
+    expect(diskRawNote()).toBe(`fs=${Math.round(((100 * VM_PAGE_BYTES + 100) / MB) * 10) / 10}MB stuff/by-path=${Math.round((100 * VM_PAGE_BYTES / MB) * 10) / 10}MB/100`)
   })
 
   it('says nothing of a write a helper noted', async () => {

@@ -18,7 +18,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { claimDaemonUpdate, daemonUpdateHeldBy, resetDaemonUpdateClaims, UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_TURN_MS } from '../../src/providers/daemon-update-claim.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import type { NothingChanged } from '../../src/providers/daemon-update-claim.js'
 
 const NAMES = async () => ['box-one', 'box-two']
@@ -34,7 +34,7 @@ describe('a busy daemon with two host names', () => {
   })
   afterEach(async () => {
     vi.useRealTimers()
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     resetDaemonUpdateClaims()
     setAcpUpgradeHoldFileForTest(null)
     fs.rmSync(dir, { recursive: true, force: true })
@@ -75,7 +75,7 @@ describe('a busy daemon with two host names', () => {
 
   /** A leader restart (a deploy): the claims in memory are gone, the hold clocks are read back from disk. */
   const restart = async () => {
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     resetDaemonUpdateClaims({ restart: true })
     setAcpUpgradeHoldFileForTest(holds)
   }

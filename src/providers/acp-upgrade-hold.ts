@@ -14,6 +14,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { WALNUT_HOME } from '../constants.js'
+import { writeTextFile } from '../utils/fs.js'
+import { createSpacedWrites } from '../utils/spaced-writes.js'
 
 export const ACP_UPGRADE_HOLD_MAX_MS = 6 * 60 * 60_000
 
@@ -63,14 +65,19 @@ type Store = Record<string, { since: number; seen: number }>
  */
 export const ACP_UPGRADE_HOLD_STALE_MS = 15 * 60_000
 
+/** A clock last seen this long before the newest one leaves the file at the next start: past every caller's staleMs. */
+export const UNSEEN_KEEP_MS = 48 * 60 * 60_000
+
 let fileOverride: string | null = null
 const file = () => fileOverride ?? path.join(WALNUT_HOME, 'cache', 'acp-upgrade-hold.json')
 
-/** Read once per process (a few bytes), then kept in memory; written only when it changes. */
+/** Read once per process, then kept in memory; the file follows it (persist). */
 let store: Store | null = null
 
 /** Tests: point the store at a temp file (null = back to WALNUT_HOME), and forget what was read. */
 export function setAcpUpgradeHoldFileForTest(f: string | null): void {
+  dropChangeTimer()
+  writes.clear()
   fileOverride = f
   store = null
 }
@@ -80,30 +87,56 @@ function load(): Store {
   try {
     const parsed = JSON.parse(fs.readFileSync(file(), 'utf8')) as unknown
     store = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Store : {}
+    // A clock no check counts any more (the longest staleMs is a day), a host's that is gone among them.
+    const rows = Object.entries(store)
+    // Never counted from a time ahead of the clock: one such row would take every other one with it.
+    const newest = Math.min(Date.now(), rows.reduce((at, [, row]) => Math.max(at, Number(row?.seen) || 0), 0))
+    for (const [key, row] of rows) if (!(Number(row?.seen) >= newest - UNSEEN_KEEP_MS)) delete store[key]
   } catch {
     store = {}
   }
   return store
 }
 
-let chain: Promise<unknown> = Promise.resolve()
-/** Never awaited by a caller: the memory copy is the answer, the file only carries it to the next server. */
-function persist(): Promise<void> {
-  const target = file()
-  const body = JSON.stringify(store ?? {}) + '\n'
-  const next = chain.then(async () => {
-    const tmp = `${target}.${process.pid}.tmp`
-    await fs.promises.mkdir(path.dirname(target), { recursive: true })
-    await fs.promises.writeFile(tmp, body)
-    await fs.promises.rename(tmp, target)
-  })
-  chain = next.catch(() => {})
-  return chain as Promise<void>
+/**
+ * The clocks' file is written at most this often, the last state always (the server's stop flushes it).
+ * Every look at a clock marks it seen, and a start looks at some of each host's: 280 whole writes of a
+ * 160 KB file, 44 MB, in the first 40 seconds of each start (2026-12-31). A server killed within the
+ * minute loses when a clock was last seen, by that minute at most; a clock's start and end go sooner (below).
+ */
+export const HOLD_WRITE_GAP_MS = 60_000
+const CLOCKS = 'clocks'
+const writes = createSpacedWrites<typeof CLOCKS>({
+  gapMs: HOLD_WRITE_GAP_MS,
+  settleMs: 1_000,
+  lastWrittenAt: null,
+  write: async () => { await writeTextFile(file(), `${JSON.stringify(store ?? {})}\n`) },
+})
+
+/**
+ * A clock that began, ended or moved is on disk this soon, its neighbours of the same moment with it: an ended
+ * clock that a killed server left in the file would run on in the next one, and upgrade a host over a turn just begun.
+ */
+export const HOLD_CHANGE_SETTLE_MS = 2_000
+let changeTimer: ReturnType<typeof setTimeout> | null = null
+
+/** Never awaited by a caller: the memory copy is the answer, the file only carries it to the next server. `seen`: only a clock's last look moved. */
+function persist(what: 'change' | 'seen' = 'change'): void {
+  writes.ask(CLOCKS)
+  if (what === 'seen' || changeTimer) return
+  changeTimer = setTimeout(() => { void flushUpgradeHoldClocks() }, HOLD_CHANGE_SETTLE_MS)
+  changeTimer.unref?.()
 }
 
-/** Tests: the writes asked for so far are on disk. */
-export function acpUpgradeHoldFlushedForTest(): Promise<void> {
-  return chain as Promise<void>
+function dropChangeTimer(): void {
+  if (changeTimer) clearTimeout(changeTimer)
+  changeTimer = null
+}
+
+/** What waits is on disk (the server's stop; tests). Never throws. */
+export function flushUpgradeHoldClocks(): Promise<void> {
+  dropChangeTimer()
+  return writes.flush()
 }
 
 /**
@@ -124,7 +157,7 @@ export function upgradeHoldClock(
 ): { holds: boolean; heldMs: number } {
   const s = load()
   if (!busy) {
-    if (key in s) { delete s[key]; void persist() }
+    if (key in s) { delete s[key]; persist() }
     return { holds: false, heldMs: 0 }
   }
   const cur = s[key]
@@ -132,11 +165,11 @@ export function upgradeHoldClock(
     && cur.since <= now && now - cur.seen < staleMs
   if (!valid) {
     s[key] = { since: now, seen: now }
-    void persist()
+    persist()
     return { holds: true, heldMs: 0 }
   }
   cur.seen = now
-  void persist()
+  persist('seen')
   const heldMs = now - cur.since
   return { holds: heldMs < maxMs, heldMs }
 }
@@ -154,7 +187,7 @@ export function dropHoldClocks(prefix: string, keep: string): void {
   const s = load()
   let changed = false
   for (const key of Object.keys(s)) if (key.startsWith(prefix) && key !== keep) { delete s[key]; changed = true }
-  if (changed) void persist()
+  if (changed) persist()
 }
 
 /** The keys of the clocks that start with `prefix`, as they stand (stale ones included). */
@@ -168,7 +201,7 @@ export function moveHoldClock(from: string, to: string): void {
   if (from === to || !(from in s) || to in s) return
   s[to] = s[from]
   delete s[from]
-  void persist()
+  persist()
 }
 
 /**
@@ -189,5 +222,5 @@ export function carryHoldClock(to: string, from: readonly string[], now: number,
   const s = load()
   s[to] = s[best]
   delete s[best]
-  void persist()
+  persist()
 }

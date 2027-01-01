@@ -9812,6 +9812,8 @@ export async function stopServer(opts: { dropConnections?: boolean; reason?: str
     // The newest task and session lists and the conversation views still waiting for their files (core/projection-cache.ts
     // PROJECTION_FILE_GAP_MS, core/history-view-snapshot.ts VIEW_WRITE_GAP_MS): rebuildable, written so the next start reads what this one last had.
     await shutdownStep('projection files', async () => (await import('../core/projection-cache.js')).flushProjectionFiles(), { budgetMs: 800, afterClose: true })
+    // How long each host's update has waited: after the links closed, which end some of those waits.
+    await shutdownStep('update clocks', async () => (await import('../providers/acp-upgrade-hold.js')).flushUpgradeHoldClocks(), { budgetMs: 500, afterClose: true })
     await shutdownStep('history views', async () => (await import('../core/history-view-snapshot.js')).flushHistoryViews(), { budgetMs: 1_500, afterClose: true })
     // Held notes and notices the requests the close drained wrote (core/sessions/held-notices-store.ts).
     await shutdownStep('held notices, last', async () => (await import('../core/sessions/held-notices-sweep.js')).stopHeldNotices(), { budgetMs: 800, afterClose: true })

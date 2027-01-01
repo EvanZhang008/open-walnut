@@ -8,7 +8,7 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import {
   UPDATE_CLAIM_MAX_MS, UPDATE_CLAIM_SETTLE_MS, UPDATE_CLAIM_TURN_MS, claimDaemonUpdate, daemonUpdateHeldBy, daemonUpdateUnderWay, endUpdateRunnerNotes, noteUpdateRunnerAtWork, peerUpdatingWhy, resetDaemonUpdateClaims,
 } from '../../src/providers/daemon-update-claim.js'
@@ -177,12 +177,12 @@ describe('whose side said no: only a refusal by the host holds the other names (
       await refusedTry(t0)
       expect(await daemonUpdateHeldBy('clouddev', both, t0 + 1_000)).toBe('newdev')
       // A restart: the claims are gone, the turn row is read back from disk.
-      await acpUpgradeHoldFlushedForTest()
+      await flushUpgradeHoldClocks()
       resetDaemonUpdateClaims({ restart: true })
       setAcpUpgradeHoldFileForTest(file)
       await refusedTry(t0 + UPDATE_CLAIM_TURN_MS - 60_000)
       expect(await daemonUpdateHeldBy('clouddev', both, t0 + UPDATE_CLAIM_TURN_MS - 30_000)).toBe('newdev')
-      await acpUpgradeHoldFlushedForTest()
+      await flushUpgradeHoldClocks()
       resetDaemonUpdateClaims({ restart: true })
       setAcpUpgradeHoldFileForTest(file)
       await refusedTry(t0 + UPDATE_CLAIM_TURN_MS + 60_000)
@@ -194,7 +194,7 @@ describe('whose side said no: only a refusal by the host holds the other names (
       expect(await daemonUpdateHeldBy('clouddev', both, t0 + UPDATE_CLAIM_TURN_MS + 121_000)).toBe('newdev')
     } finally {
       vi.useRealTimers()
-      await acpUpgradeHoldFlushedForTest()
+      await flushUpgradeHoldClocks()
       setAcpUpgradeHoldFileForTest(null)
       fs.rmSync(dir, { recursive: true, force: true })
     }

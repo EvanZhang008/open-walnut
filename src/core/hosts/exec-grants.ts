@@ -32,7 +32,9 @@ import type { LetterRecord } from '../human-inbox/types.js'
 import type { StillNeededContext } from '../human-inbox/walnut-letters/kind.js'
 import type { HostExecSettleWhy } from '../human-inbox/walnut-letters/host-exec-ask.js'
 import { HostExecError } from './host-exec-target.js'
+import { writeChangedBlocks } from '../../utils/changed-blocks.js'
 import { enterWrite } from '../../utils/write-gate.js'
+import { noteDiskWrite } from '../observability/disk-writes.js'
 import { homeWritesStopped } from '../../lib/leader-clocks.js'
 import { keepAside, mergeStores, parseObject, storeOf, storeText, type Parsed, type Store } from './exec-grants-file.js'
 
@@ -316,13 +318,22 @@ function mutate<T>(fn: (s: Store) => T, opts: { repair?: boolean } = {}): Promis
       const g = s.grants.find((x) => x.id === id)
       if (g) applyRuns(g, p)
     }
-    const tmp = `${target}.${process.pid}.tmp`
+    // The name the data repo's .gitignore leaves out (utils/fs.ts writeTextFile): a commit never meets it half written.
+    const tmp = path.join(path.dirname(target), `.open-walnut-${randomUUID().replace(/-/g, '').slice(0, 16)}.tmp`)
     try {
       await fs.promises.mkdir(path.dirname(target), { recursive: true })
-      await fs.promises.writeFile(tmp, storeText({ ...s }), { mode: 0o600 })
+      // Over 1 MB on a server with many grants, written about once a minute: only its changed blocks go to
+      // disk. Not writeTextFile: it waits at the rename gate, which this write holds already (heldWrite).
+      const text = storeText({ ...s })
+      const bytes = Buffer.byteLength(text)
+      if (!await writeChangedBlocks(target, tmp, text, bytes, { mode: 0o600 })) {
+        await fs.promises.writeFile(tmp, text, { mode: 0o600 })
+        noteDiskWrite(target, bytes)
+      }
       await fs.promises.rename(tmp, target)
     } catch (error) {
       restorePendingRuns(runs)
+      await fs.promises.rm(tmp, { force: true }).catch(() => {})
       throw error
     }
     // What we just wrote is what the file holds: keep it, no parse on the next lookup.

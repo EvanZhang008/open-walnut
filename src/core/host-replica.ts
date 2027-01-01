@@ -37,6 +37,7 @@ import { WALNUT_HOME } from '../constants.js'
 import { notesRoot } from './notes/note-paths.js'
 import { newHostUnsaid } from './hosts/new-host-keep.js'
 import { log } from '../logging/index.js'
+import { writeTextFile } from '../utils/fs.js'
 import type { Config } from './types.js'
 import { _resetAttachmentReplicaForTesting, forgetAttachments, syncAttachments } from './attachment-replica.js'
 import { memoryEntriesForHost, replicaExtras, type Extras } from './host-replica-extras.js'
@@ -492,29 +493,37 @@ async function lastTaken(memoKey: string): Promise<{ id: string; entries: Map<st
   }
 }
 
-async function writeAtomic(file: string, data: string): Promise<void> {
-  const tmp = `${file}.${process.pid}.tmp`
-  await fsp.writeFile(tmp, data)
-  await fsp.rename(tmp, file)
-}
+/** Manifests taken since the last save began, whose files it writes; and whether a save waits for the one under way. */
+const takenNew = new Map<string, TakenManifest>()
+let takenSaveWaits = false
 
-/** Keep the index (and a new manifest's file) on disk; drop the files no host took. */
-function saveTaken(manifest?: { id: string; entries: Map<string, ReplicaEntry> }): void {
-  const ids = new Set(takenOnDisk.values())
-  for (const id of noteReadOf.keys()) if (!ids.has(id)) noteReadOf.delete(id)
-  const index = JSON.stringify({ ...Object.fromEntries(takenOnDisk), [TAKEN_NOTE_READS]: Object.fromEntries(noteReadOf), [TAKEN_NOTE_HOLDERS]: Object.fromEntries(noteHolders) })
-  const keep = new Set([...ids].map((id) => `${id}.json`))
+/**
+ * Keep the index (and a new manifest's file) on disk; drop the files no host took. Written as it all stands
+ * when its turn comes, once for every save asked while another ran: a start asks once a host and kind, 210
+ * whole writes in 40 seconds (2026-12-31).
+ */
+function saveTaken(manifest?: TakenManifest): void {
+  if (manifest) takenNew.set(manifest.id, manifest)
+  if (takenSaveWaits) return
+  takenSaveWaits = true
   takenSaving = takenSaving.then(async () => {
+    takenSaveWaits = false
+    // All of one moment, before any wait: a manifest taken while this save writes is the next save's.
+    const ids = new Set(takenOnDisk.values())
+    for (const id of noteReadOf.keys()) if (!ids.has(id)) noteReadOf.delete(id)
+    const index = JSON.stringify({ ...Object.fromEntries(takenOnDisk), [TAKEN_NOTE_READS]: Object.fromEntries(noteReadOf), [TAKEN_NOTE_HOLDERS]: Object.fromEntries(noteHolders) })
+    const fresh = [...takenNew.values()]
     const dir = takenDir()
     await fsp.mkdir(dir, { recursive: true })
-    if (manifest) {
-      const file = takenFile(manifest.id)
-      const there = await fsp.access(file).then(() => true, () => false)
-      if (!there) await writeAtomic(file, JSON.stringify([...manifest.entries.values()]))
+    for (const m of fresh) {
+      const there = !ids.has(m.id) || await fsp.access(takenFile(m.id)).then(() => true, () => false)
+      if (!there) await writeTextFile(takenFile(m.id), JSON.stringify([...m.entries.values()]))
+      // One that could not be written stays for the next save, or the index would name a file that is not there.
+      if (takenNew.get(m.id) === m) takenNew.delete(m.id)
     }
-    await writeAtomic(path.join(dir, TAKEN_INDEX), index)
+    await writeTextFile(path.join(dir, TAKEN_INDEX), index)
     for (const name of await fsp.readdir(dir)) {
-      if (name.endsWith('.json') && name !== TAKEN_INDEX && !keep.has(name)) await fsp.rm(path.join(dir, name), { force: true })
+      if (name.endsWith('.json') && name !== TAKEN_INDEX && !ids.has(name.slice(0, -'.json'.length))) await fsp.rm(path.join(dir, name), { force: true })
     }
   }).catch((err) => {
     log.session.warn('host replica: the manifests the hosts took could not be kept on disk', { error: err instanceof Error ? err.message : String(err) })

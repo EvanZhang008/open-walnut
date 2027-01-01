@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import {
   BUSY_REFUSAL_READERS, BUSY_RETRY_OVERDUE_MAX_MS, BUSY_RETRY_STALE_MS, DAEMON_BUSY_RETRY_MAX_MS,
   busyRetryLeftMs, busyRetryWaitMs, endBusyRefusals, noteBusyRefusal,
@@ -61,7 +61,7 @@ describe('the busy clock', () => {
     const t0 = 1_800_000_000_000
     for (let i = 0; i < 6; i++) noteBusyRefusal('box', 'v1', {}, t0 + i * 2 * MIN)
     const last = t0 + 10 * MIN
-    await acpUpgradeHoldFlushedForTest()
+    await flushUpgradeHoldClocks()
     // A deploy: a new process reads the file again.
     setAcpUpgradeHoldFileForTest(file)
     expect(busyRetryLeftMs('box', 'v1', {}, last + MIN)).toBe(4 * MIN)

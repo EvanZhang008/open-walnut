@@ -72,6 +72,8 @@ export async function writeChangedBlocks(
       const now = new Date();
       await handle.utimes(now, now);
       if (options.durable) await handle.sync();
+      // A sweep took it between the clone and its new time: the caller writes the whole file.
+      if (!await fs.stat(tmp).catch(() => null)) return false;
       noteDiskWrite(file, wrote);
       noteDiskBytesSkipped(bytes - wrote);
       return true;

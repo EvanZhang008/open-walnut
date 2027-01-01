@@ -22,9 +22,9 @@
  * Local host key: '__local__' (same normalization as session records).
  */
 import fsp from 'node:fs/promises';
-import path from 'node:path';
 import { HOST_MODEL_CATALOG_FILE } from '../constants.js';
 import { log } from '../logging/index.js';
+import { writeTextFile } from '../utils/fs.js';
 import { thisHostKey } from './sessions/session-row-owner.js';
 import type { SessionModelCatalogEntry } from './types.js';
 
@@ -85,11 +85,7 @@ function persist(): void {
   const snapshot = JSON.stringify(cache, null, 2);
   writeChain = writeChain.then(async () => {
     try {
-      await fsp.mkdir(path.dirname(HOST_MODEL_CATALOG_FILE), { recursive: true });
-      // Same-dir temp file + rename = atomic on the same filesystem (EXDEV rule).
-      const tmp = `${HOST_MODEL_CATALOG_FILE}.tmp`;
-      await fsp.writeFile(tmp, snapshot, 'utf-8');
-      await fsp.rename(tmp, HOST_MODEL_CATALOG_FILE);
+      await writeTextFile(HOST_MODEL_CATALOG_FILE, snapshot);
     } catch (err) {
       log.session.warn('host model catalog persist failed', {
         error: err instanceof Error ? err.message : String(err),

@@ -33,7 +33,7 @@ vi.mock('../../src/core/host-server/index.js', async (importOriginal) => ({ ...(
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { acpUpgradeHoldFlushedForTest, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
+import { flushUpgradeHoldClocks, setAcpUpgradeHoldFileForTest } from '../../src/providers/acp-upgrade-hold.js'
 import { DAEMON_UPDATE_BEHIND_MAX_MS, daemonUpdateOverdue } from '../../src/providers/daemon-update-behind.js'
 import {
   DaemonConnection,
@@ -549,7 +549,7 @@ describe('the background update of a service-managed daemon', () => {
 
       // A deploy: a new server (the clock read again from disk) asks nothing before the wait ends.
       vi.setSystemTime(Date.now() - 60_000)
-      await acpUpgradeHoldFlushedForTest()
+      await flushUpgradeHoldClocks()
       setAcpUpgradeHoldFileForTest(holds)
       resetDaemonUpdateClaims({ restart: true })
       c = server()
