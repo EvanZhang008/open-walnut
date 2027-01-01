@@ -494,6 +494,14 @@ export function closedOnHisWord(t: Pick<OrgThread, 'closed'>): boolean {
 }
 
 /**
+ * The close of `t` ended a question asked at `asked` as the user's own act: made by the user, or by a session that gave no reason of its own and quoted words
+ * written on the card after that question. Older words say nothing of it, and with a reason the close is the session's: kept as the user's, the task
+ * would be refused a question the user never ended. Pure.
+ */
+export const endedByClose = (t: Pick<OrgThread, 'closed' | 'messages'>, asked: string): boolean => !!t.closed && (t.closed.by === 'human' || !!t.closed.reacted
+  || (!t.closed.why && t.messages.some((m) => m.id === t.closed!.quoted?.message && m.at > asked)));
+
+/**
  * The user took back the close of `was`, which rested on the user's word: opened it again by itself, or undid that close. A new line on the card, or an agent,
  * opens it too and takes nothing back: the question it was closed on stays over. Pure.
  */

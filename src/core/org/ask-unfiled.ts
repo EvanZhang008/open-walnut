@@ -125,7 +125,7 @@ function numberedAs(was: OrgThread, now: OrgThread): OrgThread {
  */
 function placedAsk(t: OrgThread, now: OrgThread, at: string): Unfiled | null {
   const held = t.reportAsk;
-  if (!held?.ask || !eachMessageRead() || isPointerThread(t) || t.closed || now.by === 'human' || !asksAnother(now, held.id) || !taskAskWaits(t)) return null;
+  if (!held?.ask || !eachMessageRead() || isPointerThread(t) || t.closed || !asksAnother(now, held.id) || !taskAskWaits(t)) return null;
   const e = new Edit(t), key = e.askedBy(held.at), last = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => r.kind === 'ask' && r.askId === held.id)).sort((a, b) => a.at.localeCompare(b.at)).pop();
   if (!key || (last && !decisionSettled(last))) return null;
   return { key, reply: { at: held.at, filedAt: at, kind: 'ask', from: 'ask', placed: true, text: placeWords(held), ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}) } };

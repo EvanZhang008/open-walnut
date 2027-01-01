@@ -34,7 +34,7 @@ import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen, openedForAsk } from './held-marks.js';
 import { sameDecisionId } from './ask-id-words.js';
-import { closedOnHisWord, closeTakenBack } from './thread-report-ask.js';
+import { closeTakenBack, endedByClose } from './thread-report-ask.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
 import { readTo } from './reads-nothing.js';
@@ -785,38 +785,46 @@ function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void 
 }
 
 /**
- * His close of the card Walnut opened for the task's question, or one that rests on his word (closedOnHisWord), ends it as his answer does: the question is filed as the message it was, closed
- * by him, as one of the card's own is. Without that no record said he had ended it. A card of something else may not have shown it as he closed it:
- * sessions/decision-twins.ts judges that and writes the same (questionShut).
+ * His close of a card, or a session's on his words (thread-report-ask.ts endedByClose), ends every question that stands on it as his answer does: each is kept as closed by him,
+ * also one the task left there as it put another. Without that no record said he had ended it, and it went up again. The task's question on the card Walnut
+ * opened for it is filed as the message it was. A card of something else may not have shown that one as he closed it: sessions/decision-twins.ts judges
+ * that and writes the same (questionShut).
  */
 function keepShut(e: Edit, before: OrgThread | undefined, at: string): void {
-  const held = before?.reportAsk, shut = e.t.closed;
-  if (!held?.ask || before!.closed || !shut || !closedOnHisWord(e.t) || e.t.movedTo || e.t.mergedInto || openedForAsk(e.t) !== held.id) return;
-  fileShut(e, held, shut.at, at);
+  const shut = e.t.closed;
+  if (!before || before.closed || !shut || e.t.movedTo || e.t.mergedInto) return;
+  for (const r of questionsOn(before)) if (r.askId && endedByClose(e.t, r.at)) markShut(e, r.askId, shut.at);
+  const held = before.reportAsk;
+  if (held?.ask && openedForAsk(e.t) === held.id && endedByClose(e.t, held.at)) fileShut(e, held, shut.at, at);
 }
 
 function fileShut(e: Edit, held: NonNullable<OrgThread['reportAsk']>, shut: string, at: string): void {
   fileHeldAsk(e, held, { at: shut } as Msg, at);
-  const its = newestAsk(e, held.id), head = its && e.head(its.key);
+  markShut(e, held.id, shut);
+}
+
+/** The question `id` of the card, closed by him at `shut`; an act of his that stands on it stays. */
+function markShut(e: Edit, id: string, shut: string): void {
+  const its = newestAsk(e, id), head = its && e.head(its.key);
   if (head && !its.r.acted) head.set({ replies: head.replies()!.map((r) => (r === its.r ? { ...r, acted: { at: shut, how: 'close' as const } } : r)) });
 }
 
 /** `t`, which he closed at `shut` with the task's question `held` before him: that question filed on it, closed by him. Itself when it is open again. Pure. */
 export function questionShut(t: OrgThread, held: NonNullable<OrgThread['reportAsk']>, shut: string, at: string): OrgThread {
-  if (!held.ask || !closedOnHisWord(t) || t.closed!.at !== shut || t.movedTo || t.mergedInto) return t;
+  if (!held.ask || !endedByClose(t, held.at) || t.closed!.at !== shut || t.movedTo || t.mergedInto) return t;
   const e = new Edit(t);
   fileShut(e, held, shut, at);
   return e.t;
 }
 
 /**
- * He opens the card again himself, with no word said on it: his close of the question it only showed (keepShut) is taken back with it, so the
+ * He opens the card again himself, with no word said on it: his close of each question on it (keepShut) is taken back with it, so the
  * task asks it there again (thread-report-ask.ts closeTakenBack, askAgainIfTakenBack).
  */
 function openShut(e: Edit, before: OrgThread | undefined): void {
   if (!before || !closeTakenBack(before, e.t)) return;
   const at = before.closed!.at;
-  const his = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== e.t.askId && r.acted?.how === 'close' && !r.acted.ended && r.acted.at === at;
+  const his = (r: ThreadReply): boolean => r.kind === 'ask' && r.acted?.how === 'close' && !r.acted.ended && r.acted.at === at;
   for (const k of e.keys()) { const head = e.head(k)!; if (head.replies()?.some(his)) head.set({ replies: head.replies()!.map((r) => { if (!his(r)) return r; const { acted: _shut, ...open } = r; return open; }) }); }
 }
 

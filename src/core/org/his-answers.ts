@@ -20,7 +20,7 @@
 import type { DecisionWords } from '../ask-decision.js';
 import { cardAnswerWordsOn } from '../user-status.js';
 import { decisionsAsked, sameDecisionExactly, threadWords } from './ask-alike.js';
-import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, sameDecisionId, wordsOnlyAskId } from './ask-id-words.js';
+import { certainAskId, holdsDecisionId, holdsDecisionIdCertainly, marksAskId, replyAsksDecision, wordsOnlyAskId } from './ask-id-words.js';
 import { decisionNamedIn, decisionReply, hisOwnMessage } from './thread-answer-facts.js';
 import { choicesOf } from './thread-ask-choices.js';
 import { DECISION_ACK_TEXT, isDecisionAck } from './decision-ack.js';
@@ -111,9 +111,8 @@ const shutAfterWords = (t: OrgThread, r: ThreadReply): boolean => t.closed?.by =
 /** The answer the asking message `r` of `t` keeps, or null; `shut`: his close of it, in place of an answer, which the caller judged. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut = false): AnsweredAsk | null {
   if (!r.acted || !(shut || answeredByHim(r))) return null;
-  // A close is told with the words it was made on alone: those the session quoted, where they were written to this question. What was written to it before is not them.
-  const { at } = r.acted, on = shut ? closingWords(t) : undefined;
-  const said = !shut ? t.messages.find((m) => m.at === at) : on && (on.at === at || sameDecisionId(on.onQuestion?.askId, idOf(r))) ? on : undefined;
+  // A close is told with the words the session made it on, whatever question they were written to: an answer may be in them, which only its reader can tell.
+  const { at } = r.acted, said = shut ? closingWords(t) : t.messages.find((m) => m.at === at);
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
   // In an older format a press on a report's card is filed as a plain reply with no pick, and an asking message may keep its

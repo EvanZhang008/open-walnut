@@ -272,7 +272,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   it('closed in between: the closed card stays as he left it, and the question asked anew brings its words', async () => {
     await card(); await patchThread(id, T, { close: 'dropped' } as Any, 'human')
     const before = JSON.stringify((await stored()).find((t) => t.id === T))
-    await later(); await report(NEW)
+    await later(); await report(NEW, { same_ask_reason: 'The old posts have rotted.' })
     expect(JSON.stringify((await stored()).find((t) => t.id === T))).toBe(before)
     const now = await asking()
     expect(now).toHaveLength(1)

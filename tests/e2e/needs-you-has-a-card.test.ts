@@ -26,6 +26,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { markProcessing, removeProcessed } from '../../src/core/session-message-queue.js'
 import { createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
+import { decisionsAsked } from '../../src/core/org/ask-alike.js'
 import { askThreadsNow } from '../../src/core/org/keeps-threads.js'
 import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { noteClosesTold, readThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
@@ -274,6 +275,7 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await vi.waitFor(asks, SOON); await asks()
   })
 
+  const SECOND: Decision = { ask: 'Which colour is the gate?', picks: ['Green', 'White'] }
   const OTHERS: Record<string, (w: Node, T: string) => Promise<void>> = {
     'he closes': close,
     'its session closes': async (w, T) => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', close_why: 'The garden is done.' }, w.sid)) },
@@ -300,8 +302,20 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await send(w, words); await reads(w); await settled(w)
     went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', why: 'You asked to close it.', user_words: words }, w.sid)); await settled(w)
     await wait(w, NONE, 'closed')
-    for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain('The user closed the card \\"') }
+    for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain(`He wrote: \\"${words}\\"`); expect(no.text).not.toContain('without') }
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
+  it.each(Object.keys(ON))('%s: its session closes it for a reason of its own, quoting words from before the questions: none of them is closed by the user, so each may be asked again', async (on) => {
+    const w = await node('Garden'), words = 'The fence looks good to me.'
+    await ON[on]!(w); await send(w, words); await reads(w); await settled(w)
+    expect((await puts(w)).status).toBe(200); await wait(w, ASKED, 'asked')
+    const T = (await cardsOf(w)).find((t) => stateOf(t) === 'needs')!.id
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { state: 'needs', ask: SECOND.ask, options: SECOND.picks.map((label) => ({ label })), reply: 'A word on each colour.', ...KIND }, w.sid)); await settled(w)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', close_why: 'The gate is not built this year.', user_words: words }, w.sid)); await settled(w)
+    const asks = [(await stored(w, T)).opener, ...(await stored(w, T)).messages].flatMap((m) => m?.replies ?? []).filter((r) => r.kind === 'ask')
+    expect(asks.filter((r) => r.acted?.how === 'close')).toEqual([])
+    expect((await puts(w)).status).toBe(200); await wait(w, ASKED, 'asked anew')
   })
 
   it.each(Object.keys(ON).flatMap((on) => [[on, 'in its box'], [on, 'on the card']]))('%s: his words %s ask to close it, and its session closes it quoting them: the question is refused until the report says what changed', async (on, where) => {
@@ -442,6 +456,43 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     await close(w, T); await wait(w, NONE, 'closed')
     for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, `${i}: ${no.text.slice(0, 200)}`).toBe(409); expect(no.text).toContain('without answering'); await wait(w, NONE, 'refused') }
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
+  it.each(Object.keys(ON).flatMap((on) => ['in time', 'at once', 'while the report asks the older one too', 'snoozed', 'with the newer one answered', 'with the older one answered', 'with words to the newer one'].map((how) => [on, how])))('%s: a second question is put on it and the card is closed, %s: every question on it is over, and none goes up on another card', async (on, how) => {
+    const [w, T] = await asked(on)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { state: 'needs', ask: SECOND.ask, options: SECOND.picks.map((label) => ({ label })), reply: 'A word on each colour.', ...KIND }, w.sid))
+    // At once: no pass has left the older one to the card yet, and the report still asks it.
+    if (how !== 'at once') await settled(w)
+    if (how === 'while the report asks the older one too') { expect((await puts(w)).status).toBe(200); await settled(w) }
+    const older = (await stored(w, T)).opener?.replies?.concat((await stored(w, T)).messages.flatMap((m) => m.replies ?? [])).find((r) => r.kind === 'ask' && r.ask === TREE.ask)
+    expect(older, 'the older one stands on the card').toMatchObject({ undecided: true })
+    if (how === 'with the newer one answered') { await send(w, 'Green', { threadId: T, ...pressWire({ ask: (await stored(w, T)).askId!, pick: 'Green' }) }); await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe('Green'), SOON) }
+    if (how === 'with the older one answered') { await send(w, 'Apple', { threadId: T, ...pressWire({ ask: older!.askId!, pick: 'Apple' }) }); await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe('Apple'), SOON) }
+    if (how === 'with words to the newer one') { await send(w, 'Is there a third one?', { threadId: T, ...pressWire({ ask: (await stored(w, T)).askId! }) }); await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe('Is there a third one?'), SOON) }
+    if (how === 'snoozed') await snooze(w, T)
+    await close(w, T); await wait(w, NONE, 'closed')
+    await reads(w); await turnWithNoReport(w); await wait(w, NONE, 'after a later turn')
+    expect((await readThreads(w.id)).threads.filter((t) => !t.closed).map((t) => t.title), 'no other card went up').toEqual([])
+    expect((await puts(w)).status, 'the older one again with no reason').toBe(409)
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+  it.each(Object.keys(ON))('%s: a second question put on it by a call with no session stands beside the first, and the close ends both', async (on) => {
+    const [w, T] = await asked(on)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { state: 'needs', ask: SECOND.ask, options: SECOND.picks.map((label) => ({ label })), reply: 'A word on each colour.', ...KIND })); await settled(w)
+    expect(decisionsAsked(await stored(w, T)).map((t) => t.ask)).toEqual([SECOND.ask, TREE.ask])
+    await close(w, T); await wait(w, NONE, 'closed')
+    await reads(w); await turnWithNoReport(w); await wait(w, NONE, 'after a later turn')
+    expect((await readThreads(w.id)).threads.filter((t) => !t.closed).map((t) => t.title), 'no other card went up').toEqual([])
+  })
+  it.each(Object.keys(ON))('%s: closed with two questions on it and opened again by the button: both wait there again', async (on) => {
+    const [w, T] = await asked(on)
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { state: 'needs', ask: SECOND.ask, options: SECOND.picks.map((label) => ({ label })), reply: 'A word on each colour.', ...KIND }, w.sid)); await settled(w)
+    const waiting = async () => decisionsAsked(await stored(w, T)).map((t) => t.ask)
+    expect(await waiting()).toEqual([SECOND.ask, TREE.ask])
+    await close(w, T); expect(await waiting()).toEqual([])
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { reopen: true })); await settled(w); await reads(w)
+    expect(await waiting()).toEqual([SECOND.ask, TREE.ask])
+    expect((await readThreads(w.id)).threads.filter((t) => !t.closed).map((t) => t.id)).toEqual([T])
   })
 
   /** What he, the task and Walnut can do while the question stands or is over, in any order. A step that has nothing to act on does nothing. */
