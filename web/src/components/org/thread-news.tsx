@@ -70,16 +70,22 @@ export function useNews(name: string, list: readonly NewsItem[], root: RefObject
     if (!box || !unseen.size) return undefined;
     const quiet = new Set(list.filter((c) => c.quiet).map((c) => c.id));
     const here = new Set(list.map((c) => c.id));
+    // In view at the last look, a frame ago. A card that comes in above is in view for a moment as its words are drawn, till the list's
+    // keeper has put back what he reads: taken for seen then, it had no dot and he was told nothing. Seen is in view at two looks running.
+    let last: ReadonlySet<string> = new Set();
     const read = () => {
       if (!box.clientHeight || !root.current) return;
       const view = viewOf(root.current);
-      const had = new Set<string>();
-      for (const el of root.current.querySelectorAll(item)) { const id = el.getAttribute(key); if (id && unseenNow.current.has(id) && hadIn(el.getBoundingClientRect(), view)) had.add(id); }
+      const now = new Set<string>();
+      for (const el of root.current.querySelectorAll(item)) { const id = el.getAttribute(key); if (id && unseenNow.current.has(id) && hadIn(el.getBoundingClientRect(), view)) now.add(id); }
+      const had = new Set([...now].filter((id) => last.has(id)));
+      last = now;
+      if (had.size < now.size) later();
       setUnseen(new Set([...unseenNow.current].filter((id) => here.has(id) && !quiet.has(id) && !had.has(id))));
     };
-    read();
     // Once a frame, however fast he scrolls.
     const later = frameLater(read);
+    read();
     box.addEventListener('scroll', later, { passive: true });
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(later);
     ro?.observe(box, { box: 'border-box' });

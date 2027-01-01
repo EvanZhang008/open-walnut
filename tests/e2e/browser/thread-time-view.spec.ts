@@ -1049,3 +1049,42 @@ for (const [name, width, way, id] of LONG_WALKS) {
     expect(await wholeOrFromItsTop(page, first), 'the new card is whole in view, or from its top').toBe(true)
   })
 }
+
+// A list just switched to draws its cards a few at a time. One that came in then stood in view for a moment as its words were drawn, and counted as seen.
+test('by thread, a card that comes in above while the list still draws has its dot', async ({ page, request }) => {
+  await preparePage(page, { width: 1440, height: 900, theme: 'light' }, [...FLAGS, 'threads_time_view'])
+  await openLead(page, look!.project, NEAR_TOP)
+  await framesDrawn(page, 8)
+  const soon = at(page, 'org-threads').locator('.is-soon'), text = `Is the seed box dry, ${STAMP}?`
+  await at(page, 'org-threads-view-time').click()
+  await framesDrawn(page, 8)
+  // Slow enough that the cards out of sight are still to come as it does.
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 })
+  await framesDrawn(page, 6)
+  const count = async () => (await at(page, 'thread-sweep-key').first().innerText()).trim(), before = await count()
+  const { thread: box } = await send<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${look!.lead}/threads`, { text })
+  await filed(request, box.id, text)
+  await framesDrawn(page, 10)
+  // Where the new card stands, read as each thing is drawn and in every frame: the page is laid out there and then, so its moment in view is there each time.
+  await page.evaluate((id) => {
+    const moments: string[] = (window as unknown as { __came: string[] }).__came = []
+    const look = () => { const r = document.querySelector(`li[data-thread-id="${id}"]`)?.getBoundingClientRect(), now = r ? `${Math.round(r.top)}..${Math.round(r.bottom)}` : 'not there'; if (moments.at(-1) !== now) moments.push(now) }
+    new MutationObserver(look).observe(document.querySelector('[data-testid="org-threads"]')!, { childList: true, subtree: true })
+    const frame = () => { look(); requestAnimationFrame(frame) }
+    frame()
+  }, box.id)
+  await nodeSays(request, look!.lead, box.id, { reply: 'The seed box is dry.', state: 'answered' })
+  const card = at(page, 'org-thread').and(page.locator(`[data-thread-id="${box.id}"]`)).first()
+  await expect(card).toContainText('The seed box is dry.', { timeout: 30_000 })
+  const left = await soon.count()
+  await cdp.send('Emulation.setCPUThrottlingRate', { rate: 1 })
+  await expect(soon).toHaveCount(0, { timeout: 60_000 })
+  await framesDrawn(page, 10)
+  await shot(page, at(page, 'org-threads').first(), 'came-while-drawing')
+  console.log(`[thread-time-view] came while drawing: ${left} cards still to come, it stood at ${(await page.evaluate(() => (window as unknown as { __came: string[] }).__came)).join(', ')}, the count "${before}" then "${await count()}"`)
+  expect(left, 'the walk is of a list that still draws').toBeGreaterThan(0)
+  const view = (await scroller(page).boundingBox())!, stands = (await card.boundingBox())!
+  expect(stands.y, 'it came in above what he looks at').toBeLessThan(view.y)
+  await expect(at(page, 'thread-feed-top-dot'), 'and the dot says so').toBeVisible()
+})
