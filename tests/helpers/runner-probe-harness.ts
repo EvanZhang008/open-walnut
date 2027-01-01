@@ -136,6 +136,21 @@ export async function probeSetup(): Promise<void> {
   await createSessionRecord(SID, 'gate-task', 'test', WALNUT_HOME, { initialProcessStatus: 'running' })
 }
 
+/** The clock as it was before any test faked it. */
+const realTimeout = globalThis.setTimeout
+/** How long a send's pass of a test may still run as the test ends. One that waits for an answer no fake gives is left: it opens nothing. */
+const PASS_END_MS = 2_000
+
+/**
+ * A retry's or a send's pass the test did not wait for (`processNext`, started by a timer) reads the
+ * session store at each step: it ends before the store goes.
+ */
+async function passesEnd(): Promise<void> {
+  const running = runners.flatMap((r) => [...(r as unknown as { nextRuns: Map<string, Promise<void>> }).nextRuns.values()])
+  if (!running.length) return
+  await Promise.race([Promise.allSettled(running), new Promise<void>((done) => { realTimeout(done, PASS_END_MS) })])
+}
+
 /** afterEach: drop everything the test left. */
 export async function probeTeardown(): Promise<void> {
   // A person's queued line saves its Recent touch in the background (recent-task-touch.ts): it
@@ -150,6 +165,7 @@ export async function probeTeardown(): Promise<void> {
     // The sessions are the test's (their own stall timers end in endStallTimers): the runner lets
     // go of them first, so its destroy ends only its own timers and listeners, never a fake's link.
     try {
+      await passesEnd()
       for (const r of runners.splice(0)) {
         const held = r as unknown as { sessions: Map<string, unknown>; acpSessions: Map<string, unknown>; acpAttachingSessions: Set<unknown> }
         held.sessions.clear()
