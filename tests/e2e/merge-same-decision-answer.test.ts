@@ -23,6 +23,12 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-merge-same-d
 vi.mock('../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
 /** What a slower machine has time for between the two writes of a merge across tasks: the card is moved to the other task, and not merged there yet. */
 const between = vi.hoisted(() => ({ run: undefined as ((holder: string) => Promise<unknown>) | undefined }))
+/** And between the two writes of its Undo: the card is back on its task, and that task's report not changed yet. */
+const undoing = vi.hoisted(() => ({ run: undefined as (() => Promise<unknown>) | undefined }))
+vi.mock('../../src/core/sessions/decision-twins.js', async (real) => {
+  const twins = await real<typeof import('../../src/core/sessions/decision-twins.js')>()
+  return { ...twins, mergeTakenBack: async (...args: Parameters<typeof twins.mergeTakenBack>) => { await undoing.run?.(); return twins.mergeTakenBack(...args) } }
+})
 vi.mock('../../src/core/org/threads-store.js', async (orig) => {
   const real = await orig() as typeof import('../../src/core/org/threads-store.js')
   return { ...real, mergeThread: async (...args: Parameters<typeof real.mergeThread>) => { await between.run?.(args[0]); return real.mergeThread(...args) } }
@@ -431,9 +437,11 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     expect(looked > 0).toBe(made !== 'at once')
     const change = (await cardsOf(shed)).flatMap((t) => ((t as OrgThread & { undoable?: Array<{ kind: string; at: string; thread?: string }> }).undoable ?? []).filter((u) => u.kind === 'merge').map((u) => ({ t, u })))[0]
     expect(change, 'the merge can be taken back').toBeDefined()
-    went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${change!.t.id}/undo`, change!.u))
-    await asksOnItsOwn(bed, NETS)
-    expect((await readThreads(bed.id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.title), 'on the card it had, and no other').toEqual([NETS.ask])
+    // A slower machine looks at the task below as its card is back and its report still leaves the question to the lead's card.
+    if (made !== 'at once') undoing.run = async () => { await syncUserStatuses(new Set([bed.id])); await quiet() }
+    went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${change!.t.id}/undo`, change!.u).finally(() => { undoing.run = undefined }))
+    await asksOnItsOwn(bed, NETS); await quiet()
+    expect((await readThreads(bed.id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => [t.id, t.title]), 'on the card it had, and no other').toEqual([[change!.u.thread, NETS.ask]])
     // The merge is undone, so the two questions are apart: a pick on the lead's card answers only that card.
     await picks(shed, above, CAGE.picks[0]!)
     await vi.waitFor(async () => expect(await asking(shed)).not.toContain(above), SOON)

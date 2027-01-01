@@ -33,6 +33,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/held-ask-view.ts': { lines: 1, how: 'only drawn: a thread as it reads while it holds that question (heldOn), never stored' },
   'core/org/threads-store.ts': { lines: 1, how: 'a card opened for the task\'s own question (askThreadsPlaced): new, it holds no item' },
   'core/org/ask-thread-open.ts': { lines: 1, how: 'the words of that new card' },
+  'core/org/thread-tree-merge.ts': { lines: 1, how: 'the place a card had as it left its task, given back in the write that merges it there (placeKept), so the record of the merge keeps it' },
   'core/org/thread-merge-way.ts': { lines: 2, how: 'mergeThread: the decision a merged card brings' },
   'core/org/thread-message-numbers.ts': { lines: 1, how: 'only read: the task\'s question standing on a kept card by its place, while a merge files the other\'s first post' },
   'core/org/kept-served.ts': { lines: 2, how: 'reads a question left open on a card as the ask it is, to say or compare it (asQuestion) or to serve it (servedAsking); writes nothing' },

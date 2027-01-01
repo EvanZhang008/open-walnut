@@ -552,10 +552,12 @@ function freeClosedPlace(file: ThreadsFile, id: string): ThreadsFile {
 /**
  * The thread opened for this decision, its place given back: opened again if Walnut or a session
  * closed it with no word of his; one closed on his word keeps its close and holds the place there
- * (closedOnHisWord). Null when it has none. Pure.
+ * (closedOnHisWord). Of two opened for it (a look while the first was away on a merge opened the
+ * other, closed since), the open one is its own: the closed one would stand beside it, the question
+ * asked twice. Null when it has none. Pure.
  */
 function ownAskThreadAgain(file: ThreadsFile, ask: TaskAsk, at: string): ThreadsFile | null {
-  const own = file.threads.find((t) => t.askThread?.id === ask.id && !t.movedTo);
+  const all = file.threads.filter((t) => t.askThread?.id === ask.id && !t.movedTo), own = all.find((t) => !t.closed) ?? all[0];
   if (!own) return null;
   const place = { reportAsk: askPlaceOf(ask, at) }, choosing = { ...ask, choices: place.reportAsk.options };
   // What it says under it now, in place of what the card has from before.
