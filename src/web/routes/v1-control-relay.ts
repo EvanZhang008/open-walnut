@@ -145,7 +145,7 @@ const CHEAP_READS = new Set<SessionControlAction>(['detail', 'controls', 'queue'
 /**
  * The actions that only read. Their deadline is not waited out on a Mac that sleeps (leader/mac-heard.ts
  * readUnlessMacSleeps): each caller has another source, or a plain answer, and a read that ended so changed
- * nothing. A new action that reads goes here (tests/web/routes/v1-control-relay-mac-asleep.test.ts).
+ * nothing. A new action that reads goes here (tests/web/routes/own-session-routes-guard.test.ts).
  */
 export const PRIMARY_READS: ReadonlySet<SessionControlAction> = new Set<SessionControlAction>([
   ...CHEAP_READS, 'transcript', 'settings', 'cost', 'side-questions', 'workflow', 'plan', 'subagent-history',

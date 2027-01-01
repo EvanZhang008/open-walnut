@@ -198,7 +198,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
       if (told && now - told.at < OWN_SERVER_SAY_MS && now >= told.at) continue
       const ownServer = await deps.ownServerOf(host).catch(() => false)
       const on = ownServer || boundedWaits === true
-      if (!on && !told?.on) continue
+      // Off is said once to each: a server of this box before this one may have said it was on.
+      if (!on && (told ? !told.on : boundedWaits === undefined)) continue
       try {
         const r = await deps.request(host, 'leader.witness', { walnutId, ownServer, ...(boundedWaits !== undefined ? { boundedWaits } : {}) }, WITNESS_TIMEOUT_MS)
         if (r.ok === true) toldOwnServer.set(host, { on, at: now })

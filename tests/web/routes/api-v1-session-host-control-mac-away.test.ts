@@ -19,13 +19,16 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-hostctl-a
 
 const bridgeRequestMock = vi.fn()
 const hostCaps = new Set<string>()
+const macLink = vi.hoisted(() => ({ up: false }))
 class BridgeOfflineError extends Error {
   constructor(hostAlias: string) { super(`No live bridge for host: ${hostAlias}`) }
 }
 vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
   bridgeRequest: bridgeRequestMock,
   BridgeOfflineError,
-  bridgeForHost: () => ({ connected: true }),
+  bridgeForHost: (host: string) => ({ connected: host !== '__local__' || macLink.up }),
+  bridgeLastInbound: () => (macLink.up ? Date.now() : null),
+  bridgeHeardAt: () => (macLink.up ? Date.now() : 1),
   bridgeHosts: () => [{ hostAlias: '__local__', since: 0 }],
   lastBridgeLossAt: () => null,
   bridgeHasCapability: (_host: string, name: string) => hostCaps.has(name),
@@ -110,6 +113,7 @@ beforeEach(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
   await fs.mkdir(WALNUT_HOME, { recursive: true })
   bridgeRequestMock.mockReset()
+  macLink.up = false
   hostCaps.clear()
   hostCaps.add('leader-control-v2')
   leader.lastSeenAt = Date.now() - 120_000
@@ -353,7 +357,7 @@ describe('a session of another engine, its host\'s process manager saying it con
     const app = createApp()
     for (const act of ['interrupt', 'terminate']) {
       const r = await request(app).post(`/api/v1/sessions/${X}/${act}`).send({})
-      expect(r, act).toMatchObject({ status: 503, body: { notSent: true, error: { code: 'bridge_offline', message: expect.stringMatching(/^Only your Mac can stop this session.*Nothing was sent/) } } })
+      expect(r, act).toMatchObject({ status: 503, body: { notSent: true, error: { code: 'bridge_offline', message: expect.stringMatching(/^This session can't be reached right now, and your Mac isn't connected\. Nothing was sent/) } } })
     }
     // Nobody was asked, and no stop is noted that a later message would be held for.
     expect(bridgeRequestMock).not.toHaveBeenCalled()
@@ -361,6 +365,16 @@ describe('a session of another engine, its host\'s process manager saying it con
     expect((await request(app).post(`/api/v1/sessions/${X}/permission`).send({ requestId: 'perm-1', allow: true })).status).toBe(503)
     expect((await request(app).get(`/api/v1/sessions/${X}`)).body).toMatchObject({ session: { process_status: 'idle' }, pendingPermissions: [] })
     expect(hostCalls('devbox').map((c) => [c[1], (c[2] as { engineDirect?: unknown }).engineDirect])).toEqual([['status', undefined]])
+  })
+
+  it('the switch off and the Mac answering: both reach it, while this box still leads that host', async () => {
+    direct.on = false
+    macLink.up = true
+    bridgeRequestMock.mockImplementation(async (_h: string, _c: string, p: { action: string; sessionId: string }) => ({
+      ok: true, result: p.action === 'terminate' ? { status: 'terminated', sessionId: p.sessionId } : { ok: true },
+    }))
+    for (const act of ['interrupt', 'terminate']) expect((await request(createApp()).post(`/api/v1/sessions/${X}/${act}`).send({})).status, act).toBe(200)
+    expect(macCalls().map((c) => (c[2] as { action: string }).action)).toEqual(['interrupt', 'terminate'])
   })
 
   it('takes a permission answer, a stop, an interrupt and a queue change, each at the lead\'s epoch', async () => {

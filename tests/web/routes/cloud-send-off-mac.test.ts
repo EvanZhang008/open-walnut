@@ -192,7 +192,7 @@ describe('the Mac leaves a ping unanswered', () => {
     await flushOnce()
     expect(k.took).toEqual([])
     k.turn = false
-    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e3']) }, { timeout: 15_000 })
+    await vi.waitFor(async () => { await flushSendQueue(ROW.host); expect(k.took).toEqual(['qm-mobile-e3']) }, { timeout: 15_000 })
     expect(await listBankedSends()).toEqual([])
   }, 30_000)
 
@@ -207,7 +207,7 @@ describe('the Mac leaves a ping unanswered', () => {
     const r = await send('qm-mobile-e5')
     expect([r.status, r.body.queued]).toEqual([202, true])
     k.resume = { pid: 7 }
-    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e5']) }, { timeout: 15_000 })
+    await vi.waitFor(async () => { await flushSendQueue(ROW.host); expect(k.took).toEqual(['qm-mobile-e5']) }, { timeout: 15_000 })
   }, 30_000)
 
   it('a turn runs that takes no words: the phone reads that, not that the machine could not take them', async () => {
@@ -252,7 +252,7 @@ describe('the Mac leaves a ping unanswered', () => {
     expect(k.took).toEqual([])
     // Kept, not lost: it goes in as soon as somebody may give it.
     k.direct = true; k.resume = { pid: 7 }
-    await vi.waitFor(async () => { await flushOnce(); expect(k.took).toEqual(['qm-mobile-e9']) }, { timeout: 15_000 })
+    await vi.waitFor(async () => { await flushSendQueue(ROW.host); expect(k.took).toEqual(['qm-mobile-e9']) }, { timeout: 15_000 })
   }, 30_000)
 
   it('an older process manager there cannot give another engine its words: not sent past the Mac', async () => {

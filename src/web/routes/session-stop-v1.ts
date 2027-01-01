@@ -65,17 +65,18 @@ export async function sendStopNotDone(res: Response, sessionId: string, result: 
 }
 
 /**
- * Says what a stop of a session only the Mac reaches waits for, the Mac away: nobody is asked and nothing is
- * noted. False: the session is not one, or the Mac is there.
+ * Says what a stop of a session only the Mac reaches waits for, with no way for the Mac to take it now: nobody
+ * is asked and nothing is noted. False: the session is not one, or the Mac answers, though this box may lead another
+ * host still (macAway is true as long as it does).
  */
 export async function refuseOnlyMacStops(res: Response, sessionId: string): Promise<boolean> {
   const { onlyPrimaryReaches } = await import('../../core/leader/companion-own-server.js')
   if (!(await onlyPrimaryReaches(sessionId))) return false
-  if (!(await (await import('../../core/session-channel/companion-host-ops.js')).macAway())) return false
+  if (!(await (await import('../../core/leader/mac-heard.js')).macCannotTake())) return false
   sendError(res, 503, 'bridge_offline', ONLY_MAC_STOPS, { notSent: true })
   return true
 }
-const ONLY_MAC_STOPS = "Only your Mac can stop this session, and it isn't connected right now. Nothing was sent: stop it again when your Mac is back."
+const ONLY_MAC_STOPS = "This session can't be reached right now, and your Mac isn't connected. Nothing was sent: stop it again when your Mac is back."
 
 /** CLOUD: relay the stop to the primary and answer the phone. */
 export async function cloudTerminate(res: Response, sessionId: string, force: boolean, person: boolean): Promise<void> {

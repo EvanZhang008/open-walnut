@@ -107,6 +107,10 @@ describe('backup leader: the Mac goes away', () => {
     on = false
     expect((await round()).map((s) => s[2])).toEqual(Array.from({ length: 2 }, () => ({ walnutId: WALNUT, ownServer: false, boundedWaits: false })))
     expect(await round()).toEqual([])
+    // The switch went off while this box restarted: the next server says so once.
+    const next = cluster(['devbox'], { ownServerOf: async () => false, boundsWaits: async () => false })
+    for (let i = 0; i < 3; i++) { next.clock.now += 60_000; next.primaryAlive(); await next.leader.tick() }
+    expect(next.sent.map((s) => [s.host, s.params])).toEqual([['devbox', { walnutId: WALNUT, ownServer: false, boundedWaits: false }]])
   })
 
   it('takes the lead of every host once the primary has been silent for the window everywhere', async () => {
