@@ -9,7 +9,7 @@
  *   - a book that cannot be read for a moment is read again; of a broken one, what is whole is still owed;
  *   - a machine nobody can ask for two hours: the task says what is known, and a new press is not held up by it.
  *
- * And 200 orders of events at random, a fixed few of them in the repo's run (START_WORDS_SEEDS=<n> for more).
+ * And every order of events at random, a fixed few of them in the repo's run (START_WORDS_SEEDS=<n> or <from>-<to> for more).
  *
  * Real: the companion's server in this process (helpers/owing-companion.ts). On real processes, with a real restart and a
  * real primary: tests/e2e/companion-start-words-handover-e2e.test.ts.
@@ -35,10 +35,9 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { oweStart } from '../../src/core/leader/starts-owed.js'
 import { payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { listQueuedOps } from '../../src/core/task-queue.js'
-import { LATE_START_MS } from '../../src/core/leader/start-late.js'
+import { LATE_START_MS, startWordsId } from '../../src/core/leader/start-late.js'
 import { ackCompanionJournal, companionJournalRecords, drainCompanionJournal } from '../../src/core/companion-journal.js'
 import { replicaPut, replicaSync } from '../../src/core/replication/task-replica-store.js'
-import { listBankedSends } from '../../src/core/send-queue.js'
 import { setLeaderPresence } from '../../src/core/server-role.js'
 import { startSessionId } from '../../src/replica/start-core.js'
 import { emptyBook } from '../helpers/own-machine-pm.js'
@@ -64,13 +63,7 @@ async function owes(message = 'Water the row', op?: string): Promise<string> {
   expect((await press(id, message, op)).status).toBe(504)
   return id
 }
-/** What the sessions of a task were given, in order: their first words, then what was sent or still waits to be. */
-async function given(id: string): Promise<string[]> {
-  const sids = new Set(c.runsOf(id).map((r) => String(r.sid)))
-  const first = [...new Map(c.pm.asked.filter((a) => a.taskId === id && sids.has(String(a.sid))).map((a) => [a.sid, String(a.firstMessage)])).values()]
-  const sent = c.pm.commands.filter((x) => x.cmd !== 'leader.start' && typeof x.message === 'string' && sids.has(String(x.sid ?? x.sessionId))).map((x) => String(x.message))
-  return [...first, ...sent, ...(await listBankedSends()).filter((b) => sids.has(b.sessionId)).map((b) => b.message)]
-}
+const given = (id: string): Promise<string[]> => c.given(id)
 const onTask = async (id: string): Promise<string> => { const t = await getTask(id); return `${t.description ?? ''}\n${t.note ?? ''}` }
 
 describe('the primary took a start, made no session of it, and is away again', () => {
@@ -307,17 +300,20 @@ describe('a machine nobody can ask', () => {
 
 /** A small generator of its own, so a seed names its order of events for good. */
 const rng = (seed: number) => () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296 }
-/** The fixed ones of the repo's run; START_WORDS_SEEDS=200 walks 1 to 200. */
-const SEEDS = process.env.START_WORDS_SEEDS ? Array.from({ length: Number(process.env.START_WORDS_SEEDS) }, (_, i) => i + 1) : [3, 17, 42, 58, 91, 133]
+/** The fixed ones of the repo's run; START_WORDS_SEEDS=200 walks 1 to 200, START_WORDS_SEEDS=2001-2100 those. */
+const [from, to] = (process.env.START_WORDS_SEEDS ?? '').split('-').map(Number)
+const SEEDS = process.env.START_WORDS_SEEDS ? Array.from({ length: to ? to - from! + 1 : from! }, (_, i) => i + (to ? from! : 1)) : [3, 17, 42, 58, 91, 133, 1205, 1206, 1296]
 
 describe('every order of a press, a restart, the primary, the link, a stop and a delete', () => {
-  it.each(SEEDS)('seed %i: one session of the task, and every word typed is in it, still owed, or on the task', async (seed) => {
+  it.each(SEEDS)('seed %i: one session of the task, and every word typed is in it once, still owed, or on the task', async (seed) => {
     const next = rng(seed), pick = <T>(from: readonly T[]): T => from[Math.floor(next() * from.length)]!
     const id = await c.bed(`Bed ${seed}`)
     const story: string[] = []
     /** Each word typed and taken: an answer that names the task's session and takes nothing is the person's to follow. */
     const typed = new Map<string, string>()
-    let linked = true, primaryHere = false, deleted = false, last: { words: string; op: string } | null = null
+    // A start whose answer was lost ended the link, here or in the seed before: it is asked, never assumed.
+    if (!(await c.linked())) await c.link()
+    let primaryHere = false, deleted = false, last: { words: string; op: string } | null = null
     /** The primary of this test: what it took, and what it says of it at its next read. */
     const primary = { book: new Map<string, { words: string }>(), told: [] as Array<{ taskId: string; opId: string; in: string }> }
     const primaryReads = async () => {
@@ -346,15 +342,18 @@ describe('every order of a press, a restart, the primary, the link, a stop and a
         if (!primaryHere || deleted) return
         for (const [op, s] of [...primary.book]) {
           const there = c.runsOf(id)[0]
-          if (!there) { const sid = crypto.randomUUID(); c.pm.runs.set(sid, { sid, taskId: id, title: '', cwd: '', mode: 'default', startedAt: Date.now(), state: 'working' }); c.pm.asked.push({ taskId: id, sid, firstMessage: s.words }) }
-          else if (there.sid !== startSessionId(op, id)) c.pm.commands.push({ cmd: 'send', sid: there.sid, message: s.words })
+          // Under the id the start names, as the primary does (asked-starts.ts sidOf); an engine that names its own sessions has one of its own.
+          const sid = there?.sid ?? (seed % 5 === 4 ? crypto.randomUUID() : startSessionId(op, id)), its = startWordsId(op, sid)
+          if (!there) c.pm.runs.set(sid, { sid, taskId: id, title: '', cwd: '', mode: 'default', startedAt: Date.now(), state: 'working' })
+          // And it asks that machine for the id before it sends words there. What a session of an engine began with has none.
+          if (sid !== startSessionId(op, id) || !there) { if (!c.pm.into.some((w) => w.sid === sid && w.id === its)) c.pm.into.push({ sid, id: there || seed % 5 !== 4 ? its : '', text: s.words }) }
           primary.book.delete(op)
           primary.told.push({ taskId: id, opId: op, in: 'session' })
         }
         if (next() < 0.7) await primaryReads()
       },
-      unlink: async () => { if (linked) { linked = false; c.unlink() } },
-      link: async () => { if (!linked) { linked = true; await c.link() } },
+      unlink: async () => { c.unlink() },
+      link: async () => { if (!(await c.linked())) await c.link() },
       stop: async () => { for (const r of c.runsOf(id)) r.state = 'stopped' },
       pays: async () => { await payOwedStarts() },
       delete: async () => { if (deleted || next() < 0.7) return; deleted = true; const { task } = await deleteTask(id); bus.emit(EventNames.TASK_DELETED, { id, task }, ['web-ui'], { source: 'api' }) },
@@ -365,8 +364,9 @@ describe('every order of a press, a restart, the primary, the link, a stop and a
       const runs = c.runsOf(id)
       if (runs.length > 1) wrong.push(`${when}: ${runs.length} sessions`)
       if (deleted) return
-      const debt = await c.debtOf(id)
-      const places = [...await given(id), String(debt?.body.message ?? ''), ...(debt?.then ?? []).map((w) => w.message), await onTask(id)]
+      const debt = await c.debtOf(id), went = await given(id)
+      for (const words of typed.keys()) if (went.filter((w) => w.includes(words)).length > 1) wrong.push(`${when}: ${words} is in the session twice`)
+      const places = [...went, String(debt?.body.message ?? ''), ...(debt?.then ?? []).map((w) => w.message), await onTask(id)]
       for (const words of typed.keys()) if (!places.some((p) => p.includes(words))) wrong.push(`${when}: ${words} is nowhere`)
     }
     for (let i = 0; i < 14; i++) {
