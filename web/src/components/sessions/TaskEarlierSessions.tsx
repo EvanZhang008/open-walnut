@@ -19,10 +19,10 @@ import { engineEntry, type EngineCatalog } from '@/utils/engines';
 import { formatModelName } from '@/hooks/useSessionUsage';
 import { log } from '@/utils/log';
 import { pointInTime } from '@/utils/time';
-import { AgentText } from '@/components/common/AgentText';
 import { LoadEarlierButton } from './ChatEarlierBlock';
 import { groupAcpModels } from './acp-model-id';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
+import { EarlierPartRow, partKey } from './EarlierPartRow';
 import { useKeepPlaceBelow } from './earlier-rows-place';
 import { markOpenedOnPurpose } from './EngineSwitch';
 import { carriedWords, switchHead, turnsText } from './switch-head';
@@ -72,7 +72,7 @@ export function usePlacedStages(at: {
 }
 
 /** One row of GET /api/v1/sessions/:id/transcript. */
-type TranscriptRow = { role: 'user' | 'assistant'; text: string; timestamp?: string; kind?: ChatEarlierMessage['kind']; msgId?: string; id?: string };
+type TranscriptRow = { role: 'user' | 'assistant'; text: string; timestamp?: string; kind?: ChatEarlierMessage['kind']; sentBy?: ChatEarlierMessage['sentBy']; msgId?: string; id?: string };
 /** Messages a page of a part reaches back for, at least. */
 const PAGE_MESSAGES = 40;
 
@@ -92,7 +92,7 @@ async function readStageRows(stage: Stage, held: StageRows | null): Promise<Stag
     return Number.isNaN(t) || ((stage.from === null || t >= stage.from) && (stage.to === null || t < stage.to));
   };
   const rows = page.filter((m) => inStage(m.timestamp)).map((m, i): ChatEarlierMessage => ({
-    id: m.id ?? `${m.timestamp ?? ''}:${m.msgId ?? ''}:${i}`, role: m.role, text: m.text, ...(m.kind ? { kind: m.kind } : {}),
+    id: m.id ?? `${m.timestamp ?? ''}:${m.msgId ?? ''}:${i}`, role: m.role, text: m.text, ...(m.kind ? { kind: m.kind } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}),
   }));
   const oldest = page[0]?.timestamp;
   // Older rows of this part: some are left out, and the page did not begin before the part did.
@@ -162,22 +162,9 @@ function EarlierSessionBlock({ stage, newest, onOpen }: {
             <LoadEarlierButton loading={asked === 'older'} onClick={() => load(read)} />
           )}
           {read?.more === 'elsewhere' && <p className="chat-earlier-steps">Its earlier turns are in the session itself.</p>}
-          {parts.map((part) => part.kind === 'steps' ? (
-            <div key={`steps-${part.key}`} className="chat-earlier-steps">
-              {part.count === 1 ? '1 step' : `${part.count} steps`}
-            </div>
-          ) : part.row.kind === 'notification' ? (
-            <div key={part.row.id} className="chat-earlier-steps">{part.row.text}</div>
-          ) : (
-            <div
-              key={part.row.id}
-              className={`session-msg ${part.row.role === 'user' ? 'session-msg-user' : 'session-msg-assistant'} chat-earlier-row`}
-            >
-              <div className="session-msg-content">
-                {/* That earlier session's words: its own id, machine and folder, never the current one's. */}
-                <AgentText text={part.row.text} sessionId={row.session_id} host={row.host ?? undefined} cwd={row.cwd ?? undefined} />
-              </div>
-            </div>
+          {parts.map((part) => (
+            // That earlier session's words: its own id, machine and folder, never the current one's.
+            <EarlierPartRow key={partKey(part)} part={part} source={{ sessionId: row.session_id, host: row.host ?? undefined, cwd: row.cwd ?? undefined }} />
           ))}
         </div>
       )}

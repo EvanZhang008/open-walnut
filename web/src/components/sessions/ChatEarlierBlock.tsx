@@ -13,8 +13,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiGet } from '@/api/client';
 import { log } from '@/utils/log';
-import { AgentText } from '@/components/common/AgentText';
 import '@/styles/chat-earlier.css';
+import { EarlierPartRow, partKey } from './EarlierPartRow';
 import { earlierParts, type ChatEarlierMessage } from './chat-earlier-parts';
 import { useKeepPlaceBelow } from './earlier-rows-place';
 import { historyTurnWindowLimit, INITIAL_HISTORY_TURNS, EARLIER_HISTORY_TURNS } from '@open-walnut/history-turn-window';
@@ -81,7 +81,7 @@ export function LoadEarlierButton({ loading, onClick }: { loading?: boolean; onC
 
 export function ChatEarlierBlock({ rows }: { rows: readonly ChatEarlierMessage[] }) {
   const parts = useMemo(() => earlierParts(rows), [rows]);
-  const windowRows = useMemo(() => parts.map(part => part.kind === 'steps' || part.row.kind === 'notification'
+  const windowRows = useMemo(() => parts.map(part => part.kind !== 'text' || part.row.kind === 'notification'
     ? { role: 'assistant', text: '' } : part.row), [parts]);
   const [expanded, setExpanded] = useState(0);
   const shown = Math.max(expanded, historyTurnWindowLimit(windowRows, INITIAL_HISTORY_TURNS));
@@ -99,24 +99,8 @@ export function ChatEarlierBlock({ rows }: { rows: readonly ChatEarlierMessage[]
       {hidden > 0 && (
         <LoadEarlierButton onClick={showMore} />
       )}
-      {parts.slice(hidden).map((part) => part.kind === 'steps' ? (
-        <div key={`steps-${part.key}`} className="chat-earlier-steps">
-          {part.count === 1 ? '1 step' : `${part.count} steps`}
-        </div>
-      ) : part.row.kind === 'notification' ? (
-        <div key={part.row.id} className="chat-earlier-steps">{part.row.text}</div>
-      ) : (
-        <div
-          key={part.row.id}
-          className={`session-msg ${part.row.role === 'user' ? 'session-msg-user' : 'session-msg-assistant'} chat-earlier-row`}
-          data-testid="chat-earlier-row"
-        >
-          <div className="session-msg-content">
-            {/* Earlier rows carry no writer (id, role, text): never this session's machine. */}
-            <AgentText text={part.row.text} unknownSource />
-          </div>
-        </div>
-      ))}
+      {/* Earlier rows carry no writer (id, role, text): never this session's machine. */}
+      {parts.slice(hidden).map((part) => <EarlierPartRow key={partKey(part)} part={part} source={{ unknownSource: true }} testId="chat-earlier-row" />)}
       <div className="chat-earlier-divider" role="separator"><span>This session</span></div>
     </section>
   );

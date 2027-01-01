@@ -5,6 +5,7 @@
  * of steps between them into one muted line.
  */
 import { describe, expect, it } from 'vitest'
+import { buildWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import { earlierParts, type ChatEarlierMessage } from '../../web/src/components/sessions/chat-earlier-parts'
 
 const row = (id: string, role: 'user' | 'assistant', text: string, kind?: ChatEarlierMessage['kind']): ChatEarlierMessage =>
@@ -37,6 +38,28 @@ describe('earlierParts', () => {
       row('m2', 'user', 'Again, please'),
     ])
     expect(parts.map((p) => p.kind === 'text' ? p.row.id : p.key)).toEqual(['m1', 'm2'])
+  })
+
+  it('reads a user row as the chat does: only what the person wrote is theirs', () => {
+    const note = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'completed' }, body: 'The seeds arrived.' })
+    const parts = earlierParts([
+      row('m0', 'user', 'Plant the beans'),
+      row('m1', 'user', '[Request interrupted by user]'),
+      row('m2', 'user', note),
+      row('m3', 'user', `${note}\n\nAnd the peas`),
+      { ...row('m4', 'user', 'Base directory for this skill: /tmp/garden'), sentBy: 'cli' },
+      row('m5', 'assistant', '[Request interrupted by user]'),
+    ])
+    expect(parts.map((p) => p.kind === 'text' ? [p.kind, p.row.role, p.row.text] : [p.kind])).toEqual([
+      ['text', 'user', 'Plant the beans'],
+      ['cut'],
+      ['notes'],
+      ['notes'],
+      ['text', 'user', 'And the peas'],
+      ['steps'],
+      ['text', 'assistant', '[Request interrupted by user]'],
+    ])
+    expect(new Set(parts.map((p) => p.kind === 'text' ? p.row.id : p.key)).size).toBe(parts.length)
   })
 
   it('answers nothing for nothing', () => {
