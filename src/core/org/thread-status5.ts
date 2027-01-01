@@ -42,7 +42,7 @@ import { summaryAnswers } from './answered-since.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 import { answerTo, cardSays } from './thread-said.js';
 import { answerMark } from './answer-mark.js';
-import { keepsSummaryAt, messagesAt, messagesByName, namesStored, summaryHead } from './which-message.js';
+import { keepsSummaryAt, messagesAt, messagesByName, namesStored, placesOn, summaryHead } from './which-message.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -473,7 +473,9 @@ export function summaryUnsaid(t: Status5Thread, requests?: readonly RequestView[
   const on = messagesByName(requests ?? requestsOf(t)), its = messagesAt(t, SUMMARY_KEY, on), last = t.last ? on.get(t.last) : undefined;
   // The decision the card names for its words (OrgThread.last), answered by him: they are that one, whatever its message says of them (2026-12-29: it came back as news).
   if (last?.kind === 'ask' && hisOwnAct(last.acted?.how) && !(asAnswer && last.noAnswer)) return false;
-  return !its.length || (asAnswer && its.some((r) => r.noAnswer));
+  if (!its.length) return true;
+  // The same words may be an answer too, kept where they stand on a message of his: that place says which, and that it is the summary.
+  return asAnswer && its.some((r) => r.noAnswer) && !placesOn(t).some((p) => p !== SUMMARY_KEY && !!keepsSummaryAt(t, p) && messagesAt(t, p, on).some((r) => !r.noAnswer));
 }
 /** With the task's question read onto the card (heldAsk), the summary leads with that question: only what the card's own summary says is a summary here. */
 const summaryText = (t: Status5Thread): string => { const held = (t as { heldAsk?: { reply?: string } }).heldAsk; return (held ? held.reply : descriptionOf(t as Parameters<typeof descriptionOf>[0])) ?? ''; };

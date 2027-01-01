@@ -17,12 +17,14 @@ import { setThreadsOn } from '../../../src/core/org/keeps-threads.js'
 import { setChoiceReadsRead, setEachMessageRead, setReadsNothingRead, setStatusReads } from '../../../src/core/org/reads-nothing.js'
 import { setAnswers } from '../../../src/core/org/thread-answer-write.js'
 import { replyKeyOf } from '../../../src/core/org/thread-said.js'
-import { messageStatus, statusItemsOf } from '../../../src/core/org/thread-status5.js'
+import { messageStatus, status5Of, statusItemsOf, summaryUnsaid } from '../../../src/core/org/thread-status5.js'
+import { sweepUnseen } from '../../../src/core/org/thread-sweep.js'
+import { undoThreadChange } from '../../../src/core/org/thread-change-undo.js'
 import { armOldReads, disarmOldReads } from '../../../src/core/org/threads-boot-arm.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
-import { giveOldReadsEverywhere, patchThread, readThreads, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
+import { giveOldReadsEverywhere, mergeThread, patchThread, readThreads, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
 import { whichMessageOf, SUMMARY_PLACE } from '../../../src/core/org/which-message.js'
@@ -119,6 +121,29 @@ describe.each([['by his acts on each message', true], ['by the older marks', fal
     const was = oldRulesAsked()
     await store(kept); await start()
     expect(oldRulesAsked()).toBe(was)
+  })
+})
+
+describe('an Undo leaves his unread answers unread', () => {
+  it('a merge is not taken back where an answer he has not seen would be seen: the check reads the cards as they will be stored', async () => {
+    switches(true)
+    const words = 'Larch lasts longer by the wall. Larch or oak?', own = `${GATE}\n\nLarch or oak?`, needs = { state: 'needs', ask: 'Larch or oak?', askId: 'wood', options: PICKS }
+    const asked = (n: number, min: number, text: string): Raw => his(n, min, { answer: { text, at: at(min + 2) }, replies: [reply(n, min + 2, text, { ...WOOD })] })
+    await store([card(1, [his(1, 1, said(1, 2, FENCE, ACK)), asked(3, 11, own)], { ...summary(own, 13), ...needs, needsAt: at(13) }), card(2, [his(4, 1), asked(6, 11, words)], { ...summary(words, 13), ...needs, needsAt: at(13) })], false)
+    await mergeThread(N, th(2), th(1), 'human')
+    const unseen = async () => (await readThreads(N)).threads.filter((t) => !t.mergedInto).flatMap((t) => sweepUnseen(t, Date.now()).map((u) => u.id)), before = await unseen()
+    expect(before).toEqual([tm(6)])
+    const merged = (await one(2)).mergedInto!
+    await expect(undoThreadChange(N, th(1), { kind: 'merge', at: merged.at, thread: th(2) }, 'human')).rejects.toMatchObject({ code: 'undo_gone' })
+    expect(await unseen()).toEqual(before)
+  })
+
+  it('a message of his is not told handled by a summary that an answer to another one says too', () => {
+    switches(true)
+    const t = readOne(card(1, [his(1, 1, { answer: { text: LONG, at: at(2) }, replies: [reply(1, 2, LONG)] }), his(2, 5, { replies: [reply(2, 2, LONG, { from: 'summary', kind: 'update', noAnswer: true })] })], summary(LONG, 2)))
+    // The summary was filed as the update, beside the answer in the same words.
+    const filed = { ...t, whichMessage: { ...t.whichMessage!, ids: ['rp-000000000002'] } } as OrgThread
+    expect([summaryUnsaid(filed as never, undefined, true), status5Of(filed as never, Date.now()).messages[tm(2)]]).toEqual([false, undefined])
   })
 })
 

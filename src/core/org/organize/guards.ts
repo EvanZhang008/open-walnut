@@ -27,7 +27,8 @@ import { sweepUnseen } from '../thread-sweep.js';
 import { waitsOnHim } from '../thread-settle.js';
 import { holdsForHim, type Status5Thread } from '../thread-status5.js';
 import { summarySaysCarried } from '../thread-requests-replies.js';
-import type { ThreadReply } from '../thread-requests.js';
+import { isPointerThread, type ThreadReply } from '../thread-requests.js';
+import { named, summaryNames } from '../which-message-name.js';
 import { mergeWrote } from '../merge-wrote.js';
 import { asStored, mergeLoss, type MergeLoss } from '../thread-merge-keeps.js';
 import { waitsOnHisDecision } from '../thread-one-matter.js';
@@ -206,6 +207,10 @@ export function guardWrite(before: File, after: File, ctx: GuardContext): void {
       return messages.some((m, i) => m !== t.messages[i]) || opener !== t.opener ? { ...t, messages, ...(opener ? { opener } : {}) } : t;
     }) };
   }
+  // As the store leaves them: a card this write reshapes says which message its words are once it is stored, and every reader below goes by that.
+  const names = summaryNames(before.threads), read = before, cards = new Map(read.threads.map((t) => [t.id, t] as const));
+  const told = (file: File, was?: ReadonlyMap<string, OrgThread>): File => ({ ...file, threads: file.threads.map((t) => (ctx.reshaped?.has(t.id) && !isPointerThread(t) ? named(t, was?.get(t.id), false, names) : t)) });
+  if (ctx.reshaped?.size) { after = told(after, cards); before = told(before); }
   const was = new Map(before.threads.map((t) => [t.id, t] as const));
   /** The cards this write took away as cards on purpose: each merged into another. */
   const gone = new Set<string>();
