@@ -365,15 +365,15 @@ export function heldBackAnswers(file: ThreadsFile, cards: readonly PartLine[], f
  * What the turn said under <walnut-answer> outside every card's words (reply-card-earlier.ts markedWords), under his messages of the turn no line
  * gave words to, when those stand on one thread no line with no words of its own names (such a line says itself whether it takes them): its agent says they are an answer, and they are kept nowhere but the chat else.
  * Whose they are is not said, so they are holding words, which his real answer replaces. Words with no such mark are the chat's alone: a sentence between
- * two tool calls stood under a message of his as its answer (2026-12-31). None where two threads wait, where a card took them (partsFromTurn), or
+ * two tool calls stood under a message of his as its answer (2026-12-31). None where two threads wait, where a card took them, in a block of its own too (partsFromTurn), or
  * for a message that reached the turn after them (`arrived`). `filed`: the messages with words. Pure.
  */
-export function outsideAnswer(file: ThreadsFile, cards: readonly PartLine[], loose: readonly LooseWords[], filed: ReadonlySet<string>, saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string; read?: readonly string[] } | undefined, at: string, arrived: Arrived = () => 0): PartAnswer[] {
+export function outsideAnswer(file: ThreadsFile, cards: ReadonlyArray<PartLine & Pick<CardTag, 'also'>>, loose: readonly LooseWords[], filed: ReadonlySet<string>, saw: (t: OrgThread, m: ThreadMessage) => boolean, turn: { after?: string; upTo: string; read?: readonly string[] } | undefined, at: string, arrived: Arrived = () => 0): PartAnswer[] {
   const left = !loose.length ? [] : file.threads.filter((t) => !t.closed && !t.movedTo && !t.mergedInto && !cards.some((c) => c.thread === t.id && !c.merge && !replyPartText(c.part)))
     .map((t) => ({ t, his: turnMessages(t, turn, (m) => saw(t, m)).filter((m) => !filed.has(m.id) && !m.answer && asksOwnAnswer(m) && waitsForAnswer(t, m)) })).filter((x) => x.his.length);
   if (left.length !== 1) return [];
   const { t, his } = left[0]!, words = replyPartText(loose.filter((w) => his.some((m) => arrived(m) <= w.msg)).map((w) => w.text).join('\n\n'));
-  if (!words || cards.some((c) => { const part = replyPartText(c.part); return !!part && (words.includes(part) || part.includes(words)); })) return [];
+  if (!words || cards.flatMap((c) => [c, ...(c.also ?? [])]).some((c) => { const part = replyPartText(c.part); return !!part && (words.includes(part) || part.includes(words)); })) return [];
   return [{ thread: t.id, messages: his.filter((m) => loose.some((w) => arrived(m) <= w.msg)).map((m) => m.id), answer: partAnswer({}, words.slice(0, cutEnd(words, REPLY_PART_MAX)), words, at, undefined, true) }];
 }
 

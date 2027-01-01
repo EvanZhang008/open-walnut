@@ -122,7 +122,7 @@ describe('an answer under its own mark below a line that owes it', () => {
   it.each([['right above the line', 'I looked at the pump.\n\n'], ['in a message before it', 'I looked at the pump.|']])('it is the owed answer whatever stands %s: words of progress there stay as they are', async (_where, above) => {
     for (const db of [true, false]) {
       closeThreadsDb(); _resetThreadsBackendForTesting(db)
-      const one = await asks('How much does the pump move?')
+      const one = await asks('How much does the pump move?'), two = await asks('Does sample file 1 load?')
       const told = await turn(...`${above}${line(one, 'state="wip" owed="yes"')}\n\n<walnut-answer>\n\n${WORDS}`.split('|'))
       const now = await seen(one)
       expect(now.replies.at(-1)).toContain(WORDS)
@@ -130,6 +130,7 @@ describe('an answer under its own mark below a line that owes it', () => {
       const stored = JSON.stringify((await store.readThreads(writer)).threads.find((t) => t.id === one)!.messages)
       expect(stored.includes('I looked at the pump.')).toBe(!above.includes('|'))
       expect(now.waits).toBe(0)
+      expect(await seen(two)).toMatchObject({ replies: [], waits: 1 })
       expect(told).toEqual([])
     }
   })
