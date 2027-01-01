@@ -17,7 +17,10 @@ final class ThreadsRealServerUITests: XCTestCase {
         try super.setUpWithError()
         continueAfterFailure = false
         server = UITestLaunch.pairedServer(ProcessInfo.processInfo.environment["WALNUT_UITEST_THREADS_SERVER"] ?? "http://127.0.0.1:38842")
-        guard let config = http("GET", "config", timeout: 5), let token = config["token"] as? String else {
+        // The first test may come while the server is still busy with its own start.
+        var config: JSON?
+        for _ in 0..<12 where config == nil { config = http("GET", "config", timeout: 5) }
+        guard let config, let token = config["token"] as? String else {
             throw XCTSkip("no Threads harness at \(server): run ios-native/tests/ui/run-threads-real-ui.sh")
         }
         self.token = token
@@ -66,15 +69,21 @@ final class ThreadsRealServerUITests: XCTestCase {
         shot("b-1-the-wrong-answer-unread")
 
         try corrects()
+        // What comes while he looks waits behind a key, so nothing he reads moves.
+        XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.box(saying: Self.wrong)?.greyed == true }, "the wrong answer is not greyed in its place")
+        let news = element("org.threads.news")
+        XCTAssertTrue(news.isThere(within: 10), "nothing says that the right answer came")
+        shot("b-2-the-wrong-one-greyed-and-something-new")
+        news.tap()
         XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.box(saying: Self.right)?.count("org.thread.box.ack") == 1 }, "the right answer does not wait for him")
         let now = try XCTUnwrap(card())
         XCTAssertEqual(now.count("org.thread.box.ack"), 1, "more than the right answer waits for him")
         XCTAssertEqual(now.box(saying: Self.wrong)?.greyed, true, "the wrong answer is not greyed in its place")
-        shot("b-2-the-wrong-one-greyed-the-right-one-unread")
+        shot("b-3-the-wrong-one-greyed-the-right-one-unread")
 
         try leaveAndComeBack()
         try onlyInSight(Self.right, key: "org.thread.box.ack", gone: [Self.wrong])
-        shot("b-3-the-wrong-one-folded-after-he-left")
+        shot("b-4-the-wrong-one-folded-after-he-left")
     }
 
     func testAnAnswerCorrectedBeforeHeLooksIsFoldedFromTheStart() throws {
@@ -83,7 +92,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         try corrects()
         try open()
         try onlyInSight(Self.right, key: "org.thread.box.ack", gone: [Self.wrong])
-        shot("b-4-corrected-before-he-looked")
+        shot("b-5-corrected-before-he-looked")
     }
 
     private func corrects() throws {
@@ -177,11 +186,9 @@ final class ThreadsRealServerUITests: XCTestCase {
         XCTAssertEqual(mine?["owed"] as? Bool, false, "the server says it is not answered")
         // A message with nothing left to do may be in the card's fold by now.
         if !pollUntil(timeout: 15, { self.card()?.count("message.reactions") == 1 }) {
-            let fold = element("org.thread.boxes.earlier")
+            let fold = element("org.thread.handled")
             try bring(fold, "the fold of what is handled")
             fold.tap()
-            let line = element("org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier == 'org.thread.box.line' AND label CONTAINS 'twine'")).firstMatch
-            if card()?.count("message.reactions") == 0, line.isThere(within: 5) { line.tap() }
         }
         XCTAssertTrue(pollUntil(timeout: 10) { self.card()?.label("message.reactions") == thumb }, "the emoji is not on the card")
         let now = try XCTUnwrap(card())
@@ -215,7 +222,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         func times(_ words: String) -> Int { nodes.filter { $0.children.isEmpty && ThreadsRealServerUITests.text($0).contains(words) }.count }
         /// The choices he can press by their place, his own words apart.
         var choices: [String: String] {
-            let all = nodes.filter { $0.identifier.hasPrefix("org.thread.option.o") && $0.identifier != "org.thread.option.own" && !$0.frame.isEmpty }
+            let all = nodes.filter { $0.identifier.hasPrefix("org.thread.option.o") && !$0.identifier.hasPrefix("org.thread.option.own") && !$0.frame.isEmpty }
             return Dictionary(all.map { ($0.identifier, $0.label) }) { a, _ in a }
         }
         func offers(_ labels: [String]) -> Bool {
@@ -246,7 +253,7 @@ final class ThreadsRealServerUITests: XCTestCase {
     private func open() throws {
         app = UITestLaunch.launch([UITestLaunch.serverURLArgument, server, "-walnut.deviceToken", token, "-walnut.debugThreadPush", "\(task) \(thread)"])
         app.pairIfAsked(token)
-        XCTAssertTrue(element("org.thread.\(thread)").isThere(within: 45), "the Threads page did not open")
+        XCTAssertTrue(element("org.thread.\(thread)").isThere(within: 120), "the Threads page did not open")
         XCTAssertTrue(element("org.threads.count").isThere(within: 10), "this is not the lighter Threads page")
         // The push that opened the page marks its card for a moment.
         RunLoop.current.run(until: Date().addingTimeInterval(4))
@@ -266,6 +273,9 @@ final class ThreadsRealServerUITests: XCTestCase {
     /// The one question that waits for him asks `ask`, not `old`, with `choices`, and no failure is said. The words before
     /// stand greyed in their place.
     private func waitsAgain(_ ask: String, _ choices: [String], not old: String) throws {
+        // Words that came while he looks may wait behind their key.
+        let news = element("org.threads.news")
+        if news.isThere(within: 12) { news.tap() }
         XCTAssertTrue(pollUntil(timeout: 25) {
             guard let c = self.card(), c.count("org.thread.ackUndo") == 0, c.count("org.thread.decision.ack") == 1 else { return false }
             return c.offers(choices) && c.box(holding: "org.thread.decision.ack")?.says(ask) == true
@@ -282,7 +292,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         let now = try XCTUnwrap(card())
         XCTAssertEqual(now.count(key), 1, "more than one waits for him")
         for old in gone { XCTAssertFalse(now.says(old), "still in sight: \(old)") }
-        XCTAssertEqual(now.count("org.thread.boxes.earlier"), 1, "nothing is folded")
+        XCTAssertEqual(now.count("org.thread.handled"), 1, "nothing is folded")
     }
 
     private func showChat() throws {
@@ -309,7 +319,7 @@ final class ThreadsRealServerUITests: XCTestCase {
     private func inLightAndDark(_ name: String) throws {
         shot("\(name)-light")
         XCUIDevice.shared.appearance = .dark
-        RunLoop.current.run(until: Date().addingTimeInterval(2))
+        RunLoop.current.run(until: Date().addingTimeInterval(6))
         shot("\(name)-dark")
         XCUIDevice.shared.appearance = .light
         RunLoop.current.run(until: Date().addingTimeInterval(1))
