@@ -258,8 +258,10 @@ final class OrgDecisionStagesTests: XCTestCase {
         }
         XCTAssertEqual(try over(""), ["tm-aaaa02"], "it is hidden though nothing ties it to the question")
         XCTAssertEqual(try over(#","re":"opener","reReplies":["A3"]"#, #","reReplies":["A2"]"#), ["tm-aaaa02"], "a reply to another message")
-        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-mugfip"}"#), ["tm-aaaa02"], "an answer to another question")
-        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"}"#), ["tm-aaaa01", "tm-aaaa02"])
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-mugfip","named":true}"#), ["tm-aaaa02"], "an answer to another question")
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5","named":true}"#), ["tm-aaaa01", "tm-aaaa02"])
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"},"pressedReply":true"#), ["tm-aaaa01", "tm-aaaa02"])
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"},"took":{"askId":"ask-73w5m5"}"#), ["tm-aaaa02"], "the question the card asked by then is none he named")
         XCTAssertEqual(try over(#","re":"opener","reReplies":["A2"]"#, #","reReplies":["A2"]"#), ["tm-aaaa01", "tm-aaaa02"])
     }
 

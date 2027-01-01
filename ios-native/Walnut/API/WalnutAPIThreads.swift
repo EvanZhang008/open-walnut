@@ -124,14 +124,22 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     /// server thread-repick.ts Repick).
     var onQuestion: OnQuestion? = nil
     var repick: Repick? = nil
-    struct OnQuestion: Codable, Equatable { var askId: String? = nil }
+    /// `named`: his send said which question it was. Without it, it is only the one the card asked by then.
+    struct OnQuestion: Codable, Equatable { var askId: String? = nil; var named: Bool? = nil }
     /// The same by a send that answers the question itself, and the replies it named under `re`.
     var took: OnQuestion? = nil
     var answers: Answers? = nil
     var reReplies: [String]? = nil
     struct Answers: Codable, Equatable { var ask_id: String? = nil }
-    /// The question his words answer, by whichever of them says it (server same-question.ts answeredAsk).
-    var asked: String? { answers?.ask_id ?? repick?.askId ?? onQuestion?.askId ?? took?.askId }
+    /// `replyTo` is the reply he wrote it on, not one the server took it for.
+    var pressedReply: Bool? = nil
+    /// The question his words answer, by whichever of them says it (server same-question.ts answeredAsk). Words typed at the foot
+    /// of a card, naming none, are no question's answer.
+    var asked: String? {
+        if let id = answers?.ask_id ?? repick?.askId { return id }
+        guard let on = onQuestion else { return took?.askId }
+        return on.named == true || pressedReply == true ? on.askId : nil
+    }
     struct Repick: Codable, Equatable { let was: String; let options: [String]; var askId: String? = nil }
     /// The emoji the node put on it in place of a written answer (additive): drawn under his words, never a state.
     var reactions: MessageReactions? = nil

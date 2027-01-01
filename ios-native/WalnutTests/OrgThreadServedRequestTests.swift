@@ -31,7 +31,7 @@ final class OrgThreadServedRequestTests: XCTestCase {
                    "filedAt":"2026-12-28T09:10:01.000Z","in":"rq-1"},
          "shared":true,"hold_replaced":true,"result_since":true,"readAt":"2026-12-28T09:20:00.000Z","readsNothing":true,"re":"rp-0","inBox":true,"replyTo":{"id":"rp-0"},
          "arrivedAt":"2026-12-28T09:00:00.000Z","mergedAt":"2026-12-28T09:00:00.000Z","replies":[\#(reply)],"in":"rq-1","req":1,"reqNode":"n","reactsTo":{},"asks":"words three",
-         "onQuestion":{"askId":"ask-1"},"repick":{"was":"Oak","options":["Oak"],"askId":"ask-1"},"took":{"askId":"ask-1"},"answers":{"ask_id":"ask-1"},"reReplies":["rp-0"],"reactions":[{"emoji":"\#u{1F44D}","at":"2026-12-28T09:01:00.000Z"}],"drawnAs":"row"}
+         "onQuestion":{"askId":"ask-1","named":true},"pressedReply":true,"repick":{"was":"Oak","options":["Oak"],"askId":"ask-1"},"took":{"askId":"ask-1"},"answers":{"ask_id":"ask-1"},"reReplies":["rp-0"],"reactions":[{"emoji":"\#u{1F44D}","at":"2026-12-28T09:01:00.000Z"}],"drawnAs":"row"}
         """#
         func unread(_ value: Any) -> [String] {
             Mirror(reflecting: value).children.compactMap { child in
