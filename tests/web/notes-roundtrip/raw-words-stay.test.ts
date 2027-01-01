@@ -46,6 +46,16 @@ vi.mock('@/api/notes-v2', () => ({
     return { path, updatedAt: '', contentHash: hashOf(wrote.content) };
   },
 }));
+vi.mock('@/api/notes', () => ({
+  GLOBAL_NOTES_DOC_KEY: 'note:global-notes.md',
+  fetchGlobalNotes: async () => { const content = server.files.get('global-notes.md')!; return { content, contentHash: hashOf(content) }; },
+  saveGlobalNotes: async (text: string, expected?: string) => {
+    const now = server.files.get('global-notes.md')!;
+    if (expected && hashOf(now) !== expected) throw new ApiError(409, 'changed', { currentHash: hashOf(now) });
+    server.files.set('global-notes.md', text);
+    return { contentHash: hashOf(text) };
+  },
+}));
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: () => {} }));
 vi.mock('@/api/ws', () => ({ wsClient: { onEvent: () => {} } }));
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }));
@@ -85,6 +95,7 @@ vi.mock('@/components/notes/BacklinksPanel', () => ({ BacklinksPanel: () => null
 vi.mock('@/stores/notes-corpus-store', () => ({ notesListCorpus: { recheck: () => {} }, renewListAfterScan: () => {}, useNotesListCorpus: () => [], useNoteTagsCorpus: () => [] }));
 const { MarkdownEditorPanel } = await import('@/components/notes/MarkdownEditorPanel');
 const { useNoteContent } = await import('@/hooks/useNoteContent');
+const { useGlobalNotes } = await import('@/hooks/useGlobalNotes');
 const { clearNoteContentCache } = await import('@/stores/note-content-cache');
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const { isPathNoteId, noteIdOf, stampNoteId } = frontmatter;
@@ -94,7 +105,14 @@ function Page({ path }: { path: string }) {
   const n = useNoteContent(path);
   return n.content === null ? null : createElement(MarkdownEditorPanel as never, { content: n.content, onEditorUpdate: n.onEditorUpdate, saveStatus: n.saveStatus, docId: path, remountKey: n.remountKey, showRawToggle: true, showFormatToolbar: true, key: 'panel' } as never);
 }
-const show = (path: string) => act(async () => { root!.render(createElement(Page as never, { path } as never)); await vi.advanceTimersByTimeAsync(0); });
+/** The home page's notes: the same file as the note global-notes.md, by another hook. */
+const HOME = 'the home notes';
+function Home() {
+  vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} });
+  const n = useGlobalNotes();
+  return n.loaded ? createElement(MarkdownEditorPanel as never, { content: n.content, onEditorUpdate: n.onEditorUpdate, saveStatus: 'idle', docId: 'notes/global', showRawToggle: true, showFormatToolbar: true } as never) : null;
+}
+const show = (path: string) => act(async () => { root!.render(path === HOME ? createElement(Home) : createElement(Page as never, { path } as never)); await vi.advanceTimersByTimeAsync(0); });
 const pass = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const inRaw = () => host.querySelector('.notes-raw-toggle-btn')?.getAttribute('aria-pressed') === 'true';
 const view = async (which: 'raw' | 'rendered') => { if (inRaw() !== (which === 'raw')) await act(async () => { host.querySelector('.notes-raw-toggle-btn')!.dispatchEvent(new window.Event('click', { bubbles: true })); }); };
@@ -121,7 +139,7 @@ beforeEach(() => {
   host = document.createElement('div'); document.body.replaceChildren(host);
   root = createRoot(host as never);
 });
-afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; vi.useRealTimers(); await breathe(); });
+afterEach(async () => { await act(async () => { root?.unmount(); }); root = null; vi.useRealTimers(); vi.unstubAllGlobals(); await breathe(); });
 
 const LINES = {
   'a comment': '<!-- remember the milk -->',
@@ -273,11 +291,12 @@ describe('frontmatter typed in the raw view of a note that shows none is its fro
     expect(server.files.get('d.md')).toBe(`${ID}${PLAN}Hello there\n`);
   });
 
-  it('a note whose id is made from its path has no id put in it', async () => {
-    server.files.set('skills/a.md', 'Hello\n'); await show('skills/a.md');
+  it.each(['skills/a.md', 'memory/a.md', 'global-notes.md', HOME])('a note whose id is made from its path has no id put in it: %s', async (path) => {
+    const at = path === HOME ? 'global-notes.md' : path;
+    server.files.set(at, 'Hello\n'); await show(path);
     await typeRaw((s) => PLAN + s); await pass(4_000);
     await typeRendered('Hello', ' there'); await pass(4_000);
-    expect(server.files.get('skills/a.md')).toBe(`${PLAN}Hello there\n`);
+    expect(server.files.get(at)).toBe(`${PLAN}Hello there\n`);
   });
 
   it('the page puts the id where the server puts it', () => {
@@ -321,6 +340,22 @@ describe('a block that may be no frontmatter is text, and the note keeps its id'
       for (const k of ['d', 'e']) { await more(k); same(`opened again, after ${k}`); }
     });
   }
+
+  for (const [what, block] of Object.entries(NOT_PLAIN)) it.each(['memory/a.md', 'skills/x/SKILL.md', 'global-notes.md', HOME])(`${what}, in a note with no id of its own: %s`, async (path) => {
+    const at = path === HOME ? 'global-notes.md' : path;
+    server.files.set(at, 'Hello\n'); await show(path);
+    await typeRaw((s) => block + s); await pass(4_000);
+    let text = 'Hello';
+    for (const [k, in_] of [['', 'raw'], ['a', 'raw'], ['b', 'rendered'], ['c', 'raw']]) {
+      if (k) { if (in_ === 'raw') await typeRaw((s) => s.replace(text, () => text + k)); else await typeRendered(text, k); text += k; await pass(4_000); }
+      expect(server.files.get(at), 'a blank line, and what was typed').toBe(`\n${block}${text}\n`);
+    }
+    await show('b.md'); await pass(300); await show(path); await pass(300);
+    await view('raw');
+    expect(raw.value, 'opened again, it is there').toBe(`\n${block}${text}\n`);
+    await typeRendered(text, 'd'); await pass(4_000);
+    expect(server.files.get(at)).toBe(`\n${block}${text}d\n`);
+  });
 
   it('left while the save that gives the note its id is out: the id stays', async () => {
     for (const [first, then] of [['---\ntitle: x\n---\n', '---\ntitle: x: y\n---\n'], ['---\ntitle: x: y\n---\n', '---\ntitle: x\n---\n']]) {

@@ -126,17 +126,21 @@ export function isPlainBlock(block: string): boolean {
  * Only a block that is frontmatter for certain (isPlainBlock), and not when the note as it was read (`read`) had one
  * in its text already. Any other stays text under the note's own id.
  *
- * A note with no id yet (no `frontmatter`): the server puts one into whatever block is at the top, so where that is
- * text it is sent under an id of its own (`mint`).
+ * With no `frontmatter` a block at the top of the file is its frontmatter, whatever is in it, and neither view shows it
+ * once the note is opened again. Where that is text, `asText` puts something above it: the id of a note that gets
+ * one, which the server would put into the block otherwise, or a blank line (belowBlankLine).
  */
-export function joinTyped(frontmatter: string, body: string, read: string | null, mint?: () => string): string {
+export function joinTyped(frontmatter: string, body: string, read: string | null, asText?: (body: string) => string): string {
   const block = splitFrontmatter(body).frontmatter;
   if (!block) return joinFrontmatter(frontmatter, body);
   const plain = isPlainBlock(block);
-  if (!frontmatter) return plain || !mint ? body : stampNoteId('', mint()) + body;
-  const asText = !plain || !isOnlyId(frontmatter) || read === null || splitFrontmatter(splitFrontmatter(read).body).frontmatter !== '';
-  return asText ? frontmatter + body : stampNoteId(body, noteIdOf(frontmatter)!);
+  if (!frontmatter) return plain || !asText ? body : asText(body);
+  const stays = !plain || !isOnlyId(frontmatter) || read === null || splitFrontmatter(splitFrontmatter(read).body).frontmatter !== '';
+  return stays ? frontmatter + body : stampNoteId(body, noteIdOf(frontmatter)!);
 }
+
+/** For a note that goes by its path, and so has no id to be put above its text. */
+export const belowBlankLine = (body: string): string => `${/^---\r/.test(body) ? '\r\n' : '\n'}${body}`;
 
 /** `text` under `id` where it has nothing but an id of its own: the server gave the note that one meanwhile. */
 export function underId(text: string, id: string): string {

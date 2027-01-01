@@ -14,7 +14,7 @@ import { dropCopy, keepCopy, keepCopyIfSlow } from '@/components/notes/unsaved-c
 import { dropHeld, heldDraft, holdDepartedText, setHeld } from '@/hooks/useNoteGone';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
 import { showInEditor } from '@/components/notes/editor-merge';
-import { splitFrontmatter, joinFrontmatter } from '@/components/notes/frontmatter';
+import { belowBlankLine, joinTyped, splitFrontmatter } from '@/components/notes/frontmatter';
 import type { Editor } from '@tiptap/core';
 import { markdownKeepingSource } from '@/components/notes/editor-keep-source';
 
@@ -135,7 +135,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
     showWithBase({ text: held.md, base: held.base, hash: held.hash ?? UNREAD_HASH });
     showPending({ kind: 'deleted', path: DOC_ID, stillThere: held.stillThere });
   }, []);
-  const refreshHeld = (md: string) => { setHeld(NOTE_PATH, { ...heldDraft(NOTE_PATH)!, md: joinFrontmatter(frontmatterRef.current, md) }); };
+  const refreshHeld = (md: string) => { setHeld(NOTE_PATH, { ...heldDraft(NOTE_PATH)!, md: full(md) }); };
 
   // ── Who owns the unsaved words (the rule: components/notes/unsaved-words.ts) ──
   /** Counts the editors opened on this note: an answer for an earlier one changes nothing of this one. */
@@ -148,7 +148,7 @@ export function useGlobalNotes(): UseGlobalNotesReturn {
   const landedRef = useRef(0);
   /** The text shown is one a closed editor left, still on its way: the first edit takes it back. */
   const leftRef = useRef<LeftText | null>(null);
-  const full = (body: string) => joinFrontmatter(frontmatterRef.current, body);
+  const full = (body: string) => joinTyped(frontmatterRef.current, body, null, belowBlankLine);
   const landedText = () => (landedBodyRef.current == null ? null : full(landedBodyRef.current));
   const showLeft = useLeanCallback((t: LeftText) => {
     leftRef.current = t;

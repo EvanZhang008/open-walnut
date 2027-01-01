@@ -11,7 +11,7 @@ import {
 import type { Editor } from '@tiptap/core';
 import { log } from '@/utils/log';
 import { untilComposed } from '@/utils/until-composed';
-import { hasPathId, isOnlyId, isPathNoteId, joinFrontmatter, joinTyped, mintNoteId, noteIdOf, splitFrontmatter, splitTyped, stampNoteId } from '@/components/notes/frontmatter';
+import { belowBlankLine, hasPathId, isOnlyId, isPathNoteId, joinFrontmatter, joinTyped, mintNoteId, noteIdOf, splitFrontmatter, splitTyped, stampNoteId } from '@/components/notes/frontmatter';
 import { noteProtectionOf, type NoteProtection } from '@/components/notes/locked-note';
 import { keepUnsavedEdit } from '@/components/notes/locked-note-saves';
 import { leftText, moveUnsavedText, saveLeftText, takeBack, textsArrived, type LeftText, type OutSave } from '@/components/notes/departed-note-save';
@@ -215,13 +215,17 @@ export function useNoteContent(notePath: string | null, options: NoteContentOpti
    */
   const frontmatterRef = useRef<string>('');
   /** The note's bytes with `body` as its text. */
-  const noteBytes = (body: string): string => joinTyped(frontmatterRef.current, body, asRead(), mayGiveId() ? () => (givenIdRef.current ??= mintNoteId()) : undefined);
+  const noteBytes = (body: string): string => joinTyped(frontmatterRef.current, body, asRead(), asText());
   /** lastWrittenRef while a block typed here is text in it, as it was not frontmatter yet (half of it typed, say): once it is, it can still become it. */
   const typedAsTextRef = useRef<string | null>(null);
   const asRead = (): string | null => (lastWrittenRef.current !== null && lastWrittenRef.current === typedAsTextRef.current ? '' : lastWrittenRef.current);
   /** The id of a note that had none, if the page is the one to give it (joinTyped): the same one until the note has it. */
   const givenIdRef = useRef<string | null>(null);
-  const mayGiveId = (): boolean => currentPathRef.current !== null && !hasPathId(currentPathRef.current) && contentHashRef.current !== null && contentHashRef.current !== UNREAD_HASH;
+  const asText = (): ((body: string) => string) | undefined => {
+    if (currentPathRef.current !== null && hasPathId(currentPathRef.current)) return belowBlankLine;
+    if (contentHashRef.current === null || contentHashRef.current === UNREAD_HASH) return undefined; // it may have an id
+    return (body) => stampNoteId('', givenIdRef.current ??= mintNoteId()) + body;
+  };
   /** `md` landed: what the file says now, with the id the server put in it. */
   const wrote = (md: string, id: string | undefined): void => {
     const hadBlock = splitFrontmatter(splitFrontmatter(asRead() ?? '').body).frontmatter !== '';
