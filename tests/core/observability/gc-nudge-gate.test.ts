@@ -16,8 +16,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { sampleMemory, _resetMemoryLedgerForTesting } from '../../../src/core/observability/memory-ledger.js'
 import { nudgeGcOnRise, nudgeGcUnderPressure, GC_NUDGE_EVERY_MS, GC_NUDGE_RISE_MB, GC_NUDGE_CRITICAL_RSS_MB } from '../../../src/core/observability/gc-nudge.js'
 import {
-  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_HIGH_GAP_MS, GC_NUDGE_HIGH_MB,
-  GC_NUDGE_PERSON_TAIL_MS, GC_NUDGE_WAKE_QUIET_MS, judgeGcAsk, noteEmergencyGcPause, noteGcReading,
+  GC_NUDGE_EMERGENCY_GAP_MS, GC_NUDGE_EMERGENCY_MB, GC_NUDGE_EMERGENCY_RISE_GAP_MS, GC_NUDGE_EMERGENCY_RISE_MB, GC_NUDGE_GAP_PER_PAUSE, GC_NUDGE_HIGH_GAP_MAX_MS, GC_NUDGE_HIGH_GAP_MS, GC_NUDGE_HIGH_MB,
+  GC_NUDGE_PERSON_TAIL_MS, GC_NUDGE_WAKE_QUIET_MS, judgeGcAsk, noteGcPause, noteGcReading,
 } from '../../../src/core/observability/gc-nudge-gate.js'
 import { APP_IN_FLIGHT_STALE_MS, __resetBackgroundTurnsForTest, appRequestQuietMs, noteAppRequest } from '../../../src/core/background-turns.js'
 import { requestLogger } from '../../../src/web/middleware/request-logger.js'
@@ -289,6 +289,33 @@ describe('a high footprint', () => {
     awake(1)
     expect(judgeGcAsk(wall, GC_NUDGE_HIGH_MB)).toEqual({ ask: true, emergency: null })
   })
+
+  // Through the probe that asks (nudgeGcOnRise), so the pause is the one it timed.
+  it.each([
+    ['a short pause keeps the gap', 400, GC_NUDGE_HIGH_GAP_MS],
+    ['a 3 s pause waits 15 minutes', 3_000, 3_000 * GC_NUDGE_GAP_PER_PAUSE],
+    ['a 20 s pause waits no longer than the cap', 20_000, GC_NUDGE_HIGH_GAP_MAX_MS],
+  ])('%s', (_name, pauseMs, gapMs) => {
+    awake(60_000)
+    const gc = gcTaking(pauseMs)
+    nudgeGcOnRise(wall, gc, LINE - GC_NUDGE_RISE_MB, HEAP)
+    const askedAt = wall
+    expect(nudgeGcOnRise(wall, gc, LINE + 100, HEAP)).toBe(true)
+    nudgeGcOnRise(wall, gc, LINE - GC_NUDGE_RISE_MB, HEAP)
+    awake(askedAt + gapMs - 1 - wall)
+    expect(nudgeGcOnRise(wall, gc, LINE + 100, HEAP)).toBe(false)
+    awake(1)
+    expect(nudgeGcOnRise(wall, gc, LINE + 100, HEAP)).toBe(true)
+  })
+
+  it('after a long pause the emergency line still asks after its own 30 s', () => {
+    awake(60_000)
+    expect(judgeGcAsk(wall, GC_NUDGE_HIGH_MB)).toMatchObject({ ask: true })
+    noteGcPause(6_000, null)
+    awake(GC_NUDGE_EMERGENCY_GAP_MS)
+    expect(judgeGcAsk(wall, GC_NUDGE_HIGH_MB)).toEqual({ ask: false, reason: 'gap' })
+    expect(judgeGcAsk(wall, GC_NUDGE_EMERGENCY_MB)).toEqual({ ask: true, emergency: 'footprint' })
+  })
 })
 
 describe('the emergency line', () => {
@@ -367,7 +394,7 @@ describe('a climb inside the emergency gap (2026-12-16 05:32Z on the Mac, after 
   it('the rise gap counts from the end of the last emergency pause: a 2 s pause, then 5 s more', () => {
     wokeWithAPersonWaiting()
     expect(judgeGcAsk(wall, 6452)).toMatchObject({ ask: true, emergency: 'footprint' })
-    noteEmergencyGcPause(2_000)
+    noteGcPause(2_000, 'footprint')
     noteGcReading(5830)
     awake(GC_NUDGE_EMERGENCY_RISE_GAP_MS + 1_000)
     noteAppRequest()

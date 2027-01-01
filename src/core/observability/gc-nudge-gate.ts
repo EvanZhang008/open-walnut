@@ -4,7 +4,7 @@
  * A full collection is synchronous: it holds the event loop for as long as it marks (200 to 1,500 ms
  * on the Mac), and the engine collects by itself, sooner since 2026-12-24 (lib/server-engine-env.ts).
  * So outside an emergency none runs under GC_NUDGE_HIGH_MB. From there up one runs at most once per
- * GC_NUDGE_HIGH_GAP_MS, and never:
+ * GC_NUDGE_HIGH_GAP_MS, longer after one that held the loop long (highGapMs), and never:
  *
  *  - while a request from the app or a page is in flight (background-turns.ts noteAppRequest, the
  *    requests request-logger.ts's isAppRequest counts; never a session's, a host's or an MCP
@@ -59,6 +59,16 @@ export const GC_NUDGE_HIGH_MB = 4608;
  */
 export const GC_NUDGE_HIGH_GAP_MS = 3 * 60_000;
 /**
+ * After a long pause that gap is this many times the pause, GC_NUDGE_HIGH_GAP_MAX_MS at most: 600 ms
+ * keeps the 3 minutes, 3 s waits 15. So up to a 6 s pause these asks hold the loop for a third of a
+ * percent of the time. A pause is long while the machine reads the heap back from swap, and then a
+ * collection also gives the least back: on the Mac (2026-12-31, 100 minutes of it) 20 asks about 4
+ * minutes apart held the loop 54 s, up to 6 s each, and 9 of them left the footprint within 250 MB of
+ * where it was or above it. A climb that cannot wait is the emergency line's.
+ */
+export const GC_NUDGE_GAP_PER_PAUSE = 300;
+export const GC_NUDGE_HIGH_GAP_MAX_MS = 30 * 60_000;
+/**
  * The footprint that asks even while the person is here. The Mac's peaks ran 3 to 5 GB in the
  * week before (5.1 GB the highest on 12-14 and 12-15), so 6 GB is past every ordinary peak: a
  * climb like 2026-11-23's (3.4 to 12.8 GB) that one pause stops is better than one the kernel pages.
@@ -86,7 +96,7 @@ export const GC_NUDGE_EMERGENCY_RISE_GAP_MS = 5_000;
 /** Wanted asks this close together with the same answer are one (2.5 of the probe's 2 s readings). */
 export const GC_WANT_EPISODE_GAP_MS = 5_000;
 
-/** `gap`: an ask ran a moment ago (GC_NUDGE_HIGH_GAP_MS; under GC_NUDGE_HIGH_MB, the critical level's GC_NUDGE_EMERGENCY_GAP_MS). */
+/** `gap`: an ask ran a moment ago (highGapMs; under GC_NUDGE_HIGH_MB, the critical level's GC_NUDGE_EMERGENCY_GAP_MS). */
 export type GcSkipReason = 'person' | 'wake' | 'gap';
 export type GcEmergency = 'footprint' | 'critical';
 export type GcVerdict =
@@ -96,6 +106,8 @@ export type GcVerdict =
 let lastEmergencyAt = -Infinity;
 /** What the last emergency collection took (gc-nudge.ts tells it): the rise gap counts from its end. */
 let lastEmergencyPauseMs = 0;
+/** What the last collection of either kind took. */
+let lastPauseMs = 0;
 /** The lowest footprint read since the last emergency ask (its after-value once one is read). */
 let sinceEmergencyLowMb = Infinity;
 /** The last ask of either kind. */
@@ -105,9 +117,16 @@ let lastSkipReason: GcSkipReason | null = null;
 const asked = { high: 0, emergency: 0 };
 const skipped: Record<GcSkipReason, number> = { person: 0, wake: 0, gap: 0 };
 
-/** What an emergency ask's collection took: the next rise ask waits its gap after that pause ended. */
-export function noteEmergencyGcPause(ms: number): void {
-  if (Number.isFinite(ms) && ms >= 0) lastEmergencyPauseMs = ms;
+/** What an ask's collection took: the next ask waits by it (highGapMs; after an emergency the rise gap too). */
+export function noteGcPause(ms: number, emergency: GcEmergency | null): void {
+  if (!Number.isFinite(ms) || ms < 0) return;
+  lastPauseMs = ms;
+  if (emergency) lastEmergencyPauseMs = ms;
+}
+
+/** How long after the last ask the next ordinary one may run. */
+function highGapMs(): number {
+  return Math.min(GC_NUDGE_HIGH_GAP_MAX_MS, Math.max(GC_NUDGE_HIGH_GAP_MS, lastPauseMs * GC_NUDGE_GAP_PER_PAUSE));
 }
 
 /** Whether this footprint is near a danger line, and which. */
@@ -149,7 +168,7 @@ export function judgeGcAsk(now: number, footprintMb: number): GcVerdict {
   // but at the critical level, so a lower footprint here is inside that level's gap.
   const waits = personWaitsOn(now);
   if (waits) return skip(waits);
-  return footprintMb >= GC_NUDGE_HIGH_MB && now - lastAskAt >= GC_NUDGE_HIGH_GAP_MS ? ask(null) : skip('gap');
+  return footprintMb >= GC_NUDGE_HIGH_MB && now - lastAskAt >= highGapMs() ? ask(null) : skip('gap');
 }
 
 /**
@@ -202,6 +221,7 @@ export function takeGcNudgeCounts(): string {
 export function _resetGcNudgeGateForTesting(): void {
   lastEmergencyAt = -Infinity;
   lastEmergencyPauseMs = 0;
+  lastPauseMs = 0;
   sinceEmergencyLowMb = Infinity;
   lastAskAt = -Infinity;
   lastWantAt = -Infinity;

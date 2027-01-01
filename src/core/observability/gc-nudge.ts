@@ -10,7 +10,7 @@ import { memoryReadingMb } from './footprint.js';
 import { loadJsc, loadedJsc } from './jsc.js';
 import { memoryPressureLevel } from '../memory-pressure.js';
 import { timeRuntimeCall } from '../runtime-calls.js';
-import { GC_NUDGE_HIGH_MB, judgeGcAsk, noteEmergencyGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency } from './gc-nudge-gate.js';
+import { GC_NUDGE_HIGH_MB, judgeGcAsk, noteGcPause, noteGcReading, _resetGcNudgeGateForTesting, type GcEmergency } from './gc-nudge-gate.js';
 
 const MB = 1048576;
 
@@ -178,7 +178,7 @@ function askGc(now: number, gc: GcFn, rssMb: number, heapMb: number, via: 'tick'
   // Timed for the blocking-call ledger too: a stall it made is named (runtime-calls.ts).
   const left = timeRuntimeCall('fullGC', gc);
   lastGcMs = Math.round(sleepLedgerMonoNow() - t0);
-  if (emergency) noteEmergencyGcPause(lastGcMs);
+  noteGcPause(lastGcMs, emergency);
   if (typeof left === 'number' && left > 0) liveAfterFullMb = left / MB;
   // The heap reading after a collection starts over from the next reading.
   heapReadingMb = null;
