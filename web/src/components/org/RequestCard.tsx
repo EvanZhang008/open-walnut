@@ -43,7 +43,7 @@ import { answerDraftKey, boxReplyDraftKey, repliesIn, takeAnswerDraft } from './
 import { unsentFor, unsentIn } from './unsent-in';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, saidInPlace, type SentInPlace } from './sent-in-place';
-import { answersIn, besidePick, saidWith } from './decision-answer';
+import { answersIn, besidePick, isAtQuestion, saidWith } from './decision-answer';
 import { answerOf, asksOf, didOf, isIn, isThrough, leftOf, namesOf, pieceNames, piecesOf, servedIn, type Piece } from './request-pieces';
 import { answeredIn, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, useStandsEnd, waitsInLine, writtenOver, type Thing } from './request-stands';
 import { Pictures } from '@/components/common/PictureStrip';
@@ -248,13 +248,13 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const said = { heads, t, now, alone: waitsAlone };
   // His answer to a decision here, less the option marked under the question: a message of his at its own time, whatever box it was filed in.
   const place = (m: OrgThreadMessage) => run.some(({ b }) => b.messages.some((x) => x.id === m.id));
-  const given = (x: Piece): OrgThreadMessage | null => { const his = answerOf(x), m = his.answered?.[0]; return m && !(heads.get(m.id)?.n && heads.get(m.id)!.id !== h.id) && !saidThere(m) && !(sentAs(m) && place(m)) ? answerGiven(m, his.chose?.pick, t) : null; };
+  const given = (x: Piece): OrgThreadMessage | null => { const his = answerOf(x), m = his.answered?.[0]; return m && isAtQuestion(heads, m, h.id) && !saidThere(m) && !(sentAs(m) && place(m)) ? answerGiven(m, his.chose?.pick, t) : null; };
   const all = parts.flat(), answered = new Map(all.flatMap((x) => { const m = given(x); return m ? [[m.id, { m, x }] as const] : []; }));
   const notYet = reply.sent.filter((s) => !run.some(({ b }) => b.messages.some((m) => filedAs(s, m))) && ![...answered.values()].some(({ m }) => filedAs(s, m)));
   // One in a decision's own field stands there and takes no room of its own.
   const answersOf = answeredIn(t), storedUnder = keptUnder(t);
   // Its question says it only where that question is drawn here: of another Request, or gone from it, his words are his own message all the same.
-  const inQuestion = (b: Box, m: OrgThreadMessage) => !!b.inDecision?.includes(m.id) && (all.some((x) => answerOf(x).answered?.[0]?.id === m.id) || !!inside?.some((d) => d.picture || answersOf(d.names ?? []).includes(m.id)));
+  const inQuestion = (b: Box, m: OrgThreadMessage) => !!b.inDecision?.includes(m.id) && (isAtQuestion(heads, m, h.id) && all.some((x) => answerOf(x).answered?.[0]?.id === m.id) || !!inside?.some((d) => answersOf(d.names ?? []).includes(m.id)));
   const mine = (b: Box): OrgThreadMessage[] => [...b.messages.filter((m) => !!sentAs(m) || answered.has(m.id) || (!saidThere(m) && !inQuestion(b, m))).map((m) => answered.get(m.id)?.m ?? m),
     ...[...answered.values()].flatMap(({ m, x }) => (x.b === b && !place(m) ? [m] : []))];
   // Something he asked here has no answer yet, whatever was said after it, or a task works on it, or one is still being written.

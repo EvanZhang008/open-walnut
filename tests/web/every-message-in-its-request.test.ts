@@ -308,6 +308,58 @@ describe('every message stands in its Request, and nothing else has a frame', ()
   })
 })
 
+/**
+ * A question in his first Request that he answered (`how`), and what came after. `opens`: his answer is the first message of a Request of its own.
+ * `after`: nothing, two answers he has read, or those and a question that waits, all stored under his answer.
+ */
+const HOW = {
+  'an option picked': { text: 'By hose', chose: true, act: { how: 'choice', pick: { label: 'By hose' } } },
+  'an option picked with words': { text: 'By hose\n\nbut not the north side', chose: true, act: { how: 'choice', pick: { label: 'By hose' } } },
+  'typed in its field': { answers: { ask_id: 'ask-way' } },
+  'typed in its field, options beside it': { chose: true },
+  'typed beside it': { beside: true, onQuestion: undefined, took: undefined, act: { how: 'reply', at: at(200) } },
+  'merged in from another card': { mergedFrom: 'th-0a1b2c3d7f02', mergedAt: at(150) },
+} as const satisfies Record<string, Row>
+const AFTER = ['nothing', 'two answers he has read', 'those and a question that waits'] as const
+function answeredBy(how: keyof typeof HOW, opens: boolean, after: (typeof AFTER)[number]): Row {
+  const WAY = 'Which way is the hedge watered?', WAYS = ['By hose', 'By can'], TAP = 'May the main tap be shut for an hour?', YES = ['Yes', 'No'], { act, ...said } = { act: { how: 'reply' }, ...HOW[how] } as Row
+  const replies = after === 'nothing' ? [] : [reply(5, 240, 'The soil is dry on both sides.', { name: 'B1', ...READ }), reply(6, 230, 'So it waits for the rain.', { name: 'B2', ...READ }),
+    ...(after === 'two answers he has read' ? [] : [reply(7, 100, TAP, { name: 'B3', kind: 'ask', from: 'ask', ask: TAP, askId: 'ask-tap', options: YES })])], newest = replies.at(-1)
+  return row([
+    first([reply(1, 290, 'The first bed is dug.', READ), reply(2, 260, WAY, { kind: 'ask', from: 'ask', ask: WAY, askId: 'ask-way', options: WAYS, acted: { at: at(250), ended: true, ...(act as Row) } })]),
+    his(NEXT, 250, 'Is it dry on both sides, or only on the south one?', { via: 'follow-up', notLive: true, req: 3, round: 'B', onQuestion: { under: FIRST, askId: 'ask-way' }, took: { ask: WAY, askId: 'ask-way', options: WAYS }, ...(opens ? { asks: 'Water the hedge' } : {}), ...(newest ? { answer: { text: newest.text, at: newest.at } } : {}), replies, ...said }),
+  ], after === AFTER[2] ? { state: 'needs', ask: TAP, askId: 'ask-tap', needsAt: at(100), options: YES.map((label, i) => ({ id: `o${i}`, label })), reply: TAP, replyAt: at(100), replyIs: 'reply' } : { state: 'answered' })
+}
+describe('no sentence of his is left out of every place of a card, however he answered a question with it', () => {
+  const ALL = (Object.keys(HOW) as Array<keyof typeof HOW>).flatMap((how) => [false, true].flatMap((opens) => AFTER.flatMap((after) => (['today', 'lighter'] as const).flatMap((look) => (['List', 'By conversation'] as const).map((view) => [how, opens ? 'the first of a Request' : 'in the same Request', after, look, view] as const)))))
+  it.each(ALL)('%s, %s, then %s (%s look, %s)', async (how, where, after, look, view) => {
+    if (look === 'lighter') flags.threads_light_card = true
+    const opens = where === 'the first of a Request', t = answeredBy(how, opens, after), host = await draw(t, view)
+    await openAll(host)
+    expect(lostOrTwice(host, t), host.textContent!).toEqual([])
+    // What opens a Request stands in it, whatever older question it answers too.
+    const own = opens ? hisPlaces(host, (t.messages as Row[])[1]!).own.map((x) => x.closest('li[data-request]')?.getAttribute('data-request')) : []
+    if (opens && !/^an option/.test(how)) expect(own, host.textContent!).toEqual([NEXT])
+  })
+  // The question he answers in that Request stays as it was pressed for a while: that is no place of the sentence that opened the Request.
+  it.each((Object.keys(HOW) as Array<keyof typeof HOW>).flatMap((how) => (['today', 'lighter'] as const).flatMap((look) => (['List', 'By conversation'] as const).map((view) => [how, look, view] as const))))('%s, the first of a Request (%s look, %s): it stays while a question comes, as he answers that, and after', async (how, look, view) => {
+    if (look === 'lighter') flags.threads_light_card = true
+    let show: (t: Row) => void = () => {}
+    const t = answeredBy(how, true, AFTER[2]), host = await draw(answeredBy(how, true, AFTER[1]), view, (f) => { show = f }), held = async (when: string) => { await openAll(host); expect(lostOrTwice(host, t), `${when}: ${host.textContent}`).toEqual([]) }
+    await held('before the question')
+    await act(async () => { show(t) })
+    await held('the question is there')
+    await click([...host.querySelectorAll('[data-testid="org-answer-option"]')].find((x) => x.textContent!.endsWith('Yes'))!)
+    await held('he picked an option')
+    const done = structuredClone(t), asked = (done.messages as Row[])[1]!
+    Object.assign((asked.replies as Row[])[2]!, { acted: { how: 'choice', at: at(0), ended: true, pick: { label: 'Yes' } } })
+    for (const k of ['ask', 'askId', 'options', 'needsAt']) delete done[k]
+    const pick = his('tm-0a1b2c3d7f15', 0, 'Yes', { via: 'follow-up', notLive: true, chose: true, picked: true, req: 4, round: 'C', onQuestion: { under: NEXT, askId: 'ask-tap' }, answers: { ask_id: 'ask-tap' } }), now = { ...done, state: 'working', messages: [...(done.messages as Row[]), pick] }
+    await act(async () => { show({ ...now, status5: status5Of(now as never, NOW) }) })
+    await held('his answer is filed')
+  })
+})
+
 // An agent can open a Request with a message of its own, or say which one a reply is in: that is the reply's home before what it is stored under, and before any time.
 it('a reply named by a Request stands there, wherever it is stored', () => {
   const t = row([first([reply(1, 290, 'The first bed is dug.', READ), reply(2, 280, 'A frost is coming: cover the beds?')]), his(LOOSE, 100, FROST, { req: 9, round: 'C' })])

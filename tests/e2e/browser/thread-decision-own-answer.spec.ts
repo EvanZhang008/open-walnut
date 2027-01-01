@@ -77,6 +77,19 @@ const threadOf = (id: string, card: Card, askId: string) => {
     ...(asks ? { ask, askId, needsAt: at(10), reply: words, replyAt: at(10), options: options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay' } : {}),
     messages: [{ id: `tm-${id.slice(3)}1`, at: at(20), text: 'what about the old pots', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: card === 'news' ? [{ name: 'A1', id: `rp-${id.slice(3)}0`, at: at(15), filedAt: at(15), placed: true, kind: 'update', from: 'summary', text: SWEPT }, { ...r, name: 'A2' }] : [r] }] }
 }
+/** His long answer to an older question opens a Request of its own, which then holds two answers he has read and a question that waits. */
+const DRY = 'is it dry on both sides or only on the south one, and who looks at the other beds while the water is off', TAP = 'May the main tap be shut for an hour?'
+const openedBy = (id: string) => {
+  const ways = ['By hose', 'By can'], yes = ['Yes, in the morning', 'Leave it as it is'], tm = (n: number) => `tm-${id.slice(3)}${n}`, TAP_ID = `ask-${id}2`, WAY_ID = `ask-${id}1`
+  const reply = (n: number, min: number, text: string, more: Record<string, unknown> = {}) => ({ name: `A${n}`, id: `rp-${id.slice(3)}${n}`, at: at(min), filedAt: at(min), placed: true, kind: 'answer', from: 'answer', text, ...more })
+  const read = (min: number) => ({ acted: { how: 'ack', at: at(min) } }), ask = (words: string, askId: string, options: string[]) => ({ kind: 'ask', from: 'ask', ask: words, askId, options })
+  return { id, title: `The dry hedge ${STAMP}`, titled: true, createdAt: at(400), updatedAt: at(20), latest: 'The hedge waits for the tap', state: 'needs', ask: TAP, askId: TAP_ID, needsAt: at(20), reply: TAP, replyAt: at(20), options: yes.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows when the tap may be shut',
+    messages: [
+      { id: tm(1), at: at(390), text: 'water the hedge', via: 'chat', req: 1, round: 'A', readsNothing: true, asks: 'Water the hedge', replies: [reply(1, 380, 'The hedge is dry.', read(370)), reply(2, 360, 'Two ways to do it.', { ...ask('Which way is the hedge watered?', WAY_ID, ways), acted: { how: 'reply', at: at(350), ended: true } })] },
+      { id: tm(2), at: at(350), text: DRY, via: 'follow-up', req: 2, round: 'B', readsNothing: true, notLive: true, chose: true, asks: 'Water it once the soil is dry', took: { ask: 'Which way is the hedge watered?', askId: WAY_ID, options: ways.map((label, i) => ({ id: `o${i + 1}`, label })) }, answer: { text: TAP, at: at(20) },
+        replies: [reply(3, 340, 'Both sides are dry.', read(330)), reply(4, 320, 'So it waits for the evening.', read(310)), reply(5, 20, TAP, ask(TAP, TAP_ID, yes))] },
+    ] }
+}
 const leads = new Map<string, string>(), tasks = new Map<string, string>()
 const made: string[] = []
 let release: RestoreServerFlags | undefined
@@ -85,15 +98,19 @@ test.beforeAll(async ({ request }) => {
   if (PORT === 3456) throw new Error('never production')
   const { walnutHome } = await discoverBrowserFixture(PORT)
   release = await holdServerFlags(request, walnutHome, SERVER_ON)
-  for (const [s] of SIZES.entries()) for (const [v] of VIEWS.entries()) {
-    const project = `Pots ${s}${v} ${STAMP}`
+  const lead = async (key: string, threads: unknown[]) => {
+    const project = `Pots ${key} ${STAMP}`
     made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Sort the pots', project, source: 'local' })).task.id)
     const task = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
     made.push(task)
-    writeLeadThreads(walnutHome, task, CARDS.map((c, i) => threadOf(idOf(s, v, i), c, askIdOf(s, v, c))))
-    tasks.set(`${s}${v}`, task)
-    leads.set(`${s}${v}`, await startNode(request, task))
+    writeLeadThreads(walnutHome, task, threads as Parameters<typeof writeLeadThreads>[2])
+    tasks.set(key, task)
+    leads.set(key, await startNode(request, task))
     await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  }
+  for (const [s] of SIZES.entries()) {
+    for (const [v] of VIEWS.entries()) await lead(`${s}${v}`, CARDS.map((c, i) => threadOf(idOf(s, v, i), c, askIdOf(s, v, c))))
+    await lead(`${s}${VIEWS.length}`, [openedBy(idOf(s, VIEWS.length, 0))])
   }
 })
 test.afterAll(async ({ request }) => { await release?.(request); for (const id of [...made].reverse()) await removeTask(request, id) })
@@ -364,5 +381,43 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await all('three').getByTestId('org-request-all').click()
       await expect(all('three').getByTestId('org-thread-decided-options'), 'Expand all opens them too').toHaveCount(3)
     }
+  })
+})
+
+// It stood nowhere on the card: its Request left it to the older question, and that question to its Request.
+for (const [s, [w, h]] of SIZES.entries()) test(`the sentence that opens a Request stands in it, though it answered an older question: ${w}`, async ({ page }) => {
+  test.setTimeout(180_000)
+  const key = `${s}${VIEWS.length}`, id = idOf(s, VIEWS.length, 0)
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, PAGE_ON, [])
+  await seedColumns(page, [leads.get(key)!])
+  await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${leads.get(key)!}"]`).getByTestId('threads-only-view')
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).filter({ visible: true }).first(), two = card.locator('[data-request][data-n="2"]'), words = two.getByText(DRY).filter({ visible: true })
+  /** The Request opened to its first word: his sentence is there, once, over the first answer to it. */
+  const stands = async (when: string) => {
+    await expect(two, when).toBeVisible({ timeout: 60_000 })
+    const line = two.getByTestId('org-request-read')
+    if (await line.count() && await line.first().getAttribute('aria-expanded') !== 'true') await line.first().click()
+    await expect(words, when).toHaveCount(1)
+    await expect(card.getByText(DRY).filter({ visible: true }), `${when}: in no other place`).toHaveCount(1)
+    const [his, answer] = await Promise.all([words.boundingBox(), two.getByText('Both sides are dry.').boundingBox()])
+    expect(his!.y, when).toBeLessThan(answer!.y)
+  }
+  for (const view of ['time', 'list'] as const) await test.step(view === 'list' ? 'List' : 'Time, By thread', async () => {
+    await pane.getByTestId(`org-threads-view-${view}`).click()
+    if (view === 'time') await pane.getByTestId('org-threads-time-thread').click()
+    await stands(view)
+    await two.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await shot(page, `${w}-${view}-opened-by`)
+  })
+  await test.step('he picks an option of the question under it: his sentence stays where it stood', async () => {
+    const yes = two.getByTestId('org-answer-option').first(), over = async () => Math.round((await yes.boundingBox())!.y - (await words.boundingBox())!.y), was = await over()
+    await yes.click()
+    await expect(two.locator('[data-chosen="true"]')).toHaveText(/^Yes/, { timeout: 30_000 })
+    await expect(words).toHaveCount(1)
+    await shot(page, `${w}-list-opened-by-picked`)
+    expect(await over()).toBe(was)
   })
 })

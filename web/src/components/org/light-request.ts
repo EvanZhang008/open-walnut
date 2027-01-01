@@ -12,9 +12,9 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { FIRST_POST, newestRequestAt } from '../../../../src/core/org/request-groups';
 import { askedUnder } from '../../../../src/core/org/kept-served';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
-import { answersIn, saidWith } from './decision-answer';
+import { answersIn, isAtQuestion, saidWith } from './decision-answer';
 import { questionNameOf } from './kept-question';
-import { headOfBox, type RequestHead } from './request-runs';
+import { headOfBox, runOfBox, type RequestHead } from './request-runs';
 import { holdersOf } from './request-words-home';
 import type { CardBox } from './thread-card-boxes-model';
 
@@ -104,7 +104,9 @@ export function saidBefore(b: Box): Box | null {
  * its Request said after it. `asked`: the thread as it asked that decision.
  */
 export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) => OrgThread, t: OrgThread): Line[] {
-  const drawn = new Set(line.flatMap(({ b }) => (b.kind === 'decision' ? [] : [...b.messages, ...saidWith(b)].map((m) => m.id))));
+  // His answer to a question is drawn with it only in the Request of both: one that opened a later Request stood in neither.
+  const drawnWith = (b: Box): string[] => [...b.messages, ...saidWith(b).filter((m) => isAtQuestion(heads, m, runOfBox(heads, b)))].map((m) => m.id);
+  const drawn = new Set(line.flatMap(({ b }) => (b.kind === 'decision' ? [] : drawnWith(b))));
   let out = [...line];
   for (const { b } of line) {
     const home = homeOf(heads, asked(b), b);
@@ -113,7 +115,7 @@ export function withSaid(line: readonly Line[], heads: Heads, asked: (b: Box) =>
       if (!said) return;
       const at = out.findIndex((x) => (x.b.kind === 'decision' ? x.b === b : (x.b.card ?? headOfBox(heads, x.b)?.id) === home && (x.b.messages[0]?.at ?? '') > (said.messages[0]?.at ?? said.at)));
       out = [...out.slice(0, at), { b: said, earlier: false }, ...out.slice(at)];
-      for (const m of [...said.messages, ...saidWith(said)]) drawn.add(m.id);
+      for (const id of drawnWith(said)) drawn.add(id);
     };
     put(without(saidBefore(b), drawn, home));
     // Of its own Request alone: the box names his newest words where nothing says what it was asked under, and those may be of another, which

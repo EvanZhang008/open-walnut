@@ -102,6 +102,12 @@ export function withAnswersInPlace<B extends CardBoxes<OrgThreadMessage>>(boxes:
   return { ...boxes, ...(boxes.decision ? { decision: now(boxes.decision)[0]! } : {}), open: boxes.open.flatMap(now), earlier: boxes.earlier.flatMap(now) };
 }
 
+/**
+ * THE test of whether his answer `m` to a question in Request `id` is drawn there, under that question. One that is of another Request (it may be the first
+ * message of one) is drawn in that one, and its question says only that he replied. Who leaves `m` out of its own place because its question has it asks this first. Pure.
+ */
+export const isAtQuestion = (heads: ReadonlyMap<string, RequestHead> | null, m: { id: string }, id: string): boolean => { const h = heads?.get(m.id); return !h?.n || h.id === id; };
+
 /** Every message of his the card draws with `b`, wherever it was filed: those that stand in it, and his answer to each decision in it. Pure. */
 export const saidWith = (b: Pick<Box, 'messages' | 'inDecision' | 'answered' | 'more'>): readonly OrgThreadMessage[] =>
   [...new Set([...standingIn(b), ...[b, ...(b.more ?? [])].flatMap((x) => x.answered?.slice(0, 1) ?? [])])];
