@@ -21,6 +21,7 @@ const NOT_A_WATCH: Record<string, readonly string[]> = {
     'src/core/stt/voice-retention.ts', 'src/core/subagents/registry.ts', 'src/core/task-dir-sweep.ts', 'src/core/terminal-reaper.ts', 'src/core/test-run-sweep.ts', 'src/core/topics/topic-replies.ts',
     'src/core/transcript-archive-sweep.ts', 'src/core/sqlite-wal-checkpoint.ts', 'src/web/routes/browser-tab-tidy.ts', 'src/web/session-stream-buffer.ts', 'src/web/sse-channels.ts', 'src/web/ws/feature-node-runtime.ts',
   ],
+  'pays a start the companion still owes, each second: a look that is missed is the next one\'s, and what is late is said on its task': ['src/core/leader/starts-owed-pay.ts'],
   'copies data to another machine or a cache; the round after it carries what this one missed, and an outage has an alarm (replica.disk_full, host.down)': [
     'src/core/cloud-chat-outbox.ts', 'src/core/companion-journal.ts', 'src/core/control-queue.ts', 'src/core/devices/revoke-queue.ts', 'src/core/host-replica-sync.ts', 'src/core/human-inbox/replica-state.ts',
     'src/core/notifications/companion-cards.ts', 'src/core/projection-cache.ts', 'src/core/replication/device-replica.ts', 'src/core/replication/kinds/copy-kind.ts', 'src/core/replication/search-replica-store.ts',

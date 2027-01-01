@@ -25,7 +25,7 @@ import { SWITCHED_KINDS_WRITTEN } from '../../../src/core/companion-journal.js'
 import { LED_ASKS_CLOSING } from '../../../src/core/approvals/led-asks.js'
 import { COMPANION_HANDOVER_HOST } from '../../../src/core/companion-journal-drain.js'
 import { COMPANION_FIELDS_KIND } from '../../../src/core/offline-merge/companion-task-fields.js'
-import { START_PRIMARY_KIND } from '../../../src/core/leader/primary-task.js'
+import { START_OWED_WORD, START_PRIMARY_KIND } from '../../../src/core/leader/primary-task.js'
 import { updateConfig } from '../../../src/core/config-manager.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -67,7 +67,7 @@ describe('the Mac names a switched kind only to a companion that said it writes 
         const rounds = await drain(answer)
         expect(names(rounds), `${JSON.stringify(answer)} drain ${i}`).toEqual([false])
         // Every classic kind is named as ever, and the companion's own field word: only the switched one is held back.
-        expect(sorted(rounds[0])).toEqual(sorted([...CLASSIC, COMPANION_FIELDS_KIND, START_PRIMARY_KIND]))
+        expect(sorted(rounds[0])).toEqual(sorted([...CLASSIC, COMPANION_FIELDS_KIND, START_PRIMARY_KIND, START_OWED_WORD]))
       }
     }
   })
@@ -76,7 +76,7 @@ describe('the Mac names a switched kind only to a companion that said it writes 
     expect(names(await drain([KIND]))).toEqual([false, true])
     const later = await drain([KIND])
     expect(names(later)).toEqual([true])
-    expect(sorted(later[0])).toEqual(sorted([...APPLIED_V2_KINDS, COMPANION_FIELDS_KIND, START_PRIMARY_KIND]))
+    expect(sorted(later[0])).toEqual(sorted([...APPLIED_V2_KINDS, COMPANION_FIELDS_KIND, START_PRIMARY_KIND, START_OWED_WORD]))
   })
 
   it('this Mac restarted: it knows nothing, so one round later again, in its first drain', async () => {
