@@ -105,12 +105,15 @@ const shutUnanswered = (r: ThreadReply): boolean => r.acted?.how === 'close' && 
 const closingWords = (t: OrgThread): ThreadMessage | undefined => t.messages.find((m) => m.id === t.closed?.quoted?.message && hisOwnMessage(m));
 /** His words that ended `r` picked no choice and are the very words `t` was closed on: he asked for the close with them, so it ended as his own close ends it. */
 const shutByWords = (t: OrgThread, r: ThreadReply): boolean => r.acted?.how === 'reply' && !!r.acted.ended && closingWords(t)?.at === r.acted.at && pickLabelOf(r, t) === undefined;
+/** The user closed the card after words to `r` that picked none of its choices: that close is the last word on it, whether or not those words were answered. */
+const shutAfterWords = (t: OrgThread, r: ThreadReply): boolean => t.closed?.by === 'human' && r.acted?.how === 'reply' && !!r.acted.ended && pickLabelOf(r, t) === undefined;
 
 /** The answer the asking message `r` of `t` keeps, or null; `shut`: his close of it, in place of an answer, which the caller judged. */
 function kept(t: OrgThread, r: ThreadReply, asks: readonly ThreadReply[], shut = false): AnsweredAsk | null {
   if (!r.acted || !(shut || answeredByHim(r))) return null;
-  // Closed on words written to this very question, which the session quoted: those are what ended it, whichever act the question keeps.
-  const { at } = r.acted, on = shut ? closingWords(t) : undefined, said = on && sameDecisionId(on.onQuestion?.askId, idOf(r)) ? on : t.messages.find((m) => m.at === at);
+  // A close is told with the words it was made on alone: those the session quoted, where they were written to this question. What was written to it before is not them.
+  const { at } = r.acted, on = shut ? closingWords(t) : undefined;
+  const said = !shut ? t.messages.find((m) => m.at === at) : on && (on.at === at || sameDecisionId(on.onQuestion?.askId, idOf(r))) ? on : undefined;
   if (said && !hisOwnMessage(said)) return null;
   const its = words(r);
   // In an older format a press on a report's card is filed as a plain reply with no pick, and an asking message may keep its
@@ -179,7 +182,7 @@ export function answeredAsksOn(t: OrgThread): AnsweredAsk[] {
  */
 export function closedAsksOn(t: OrgThread): AnsweredAsk[] {
   if (t.letter || t.choice || t.askOwner || t.movedTo || t.mergedInto) return [];
-  const asks = asksOf(t), out = asks.filter((r) => shutUnanswered(r) || shutByWords(t, r)).flatMap((r) => kept(t, r, asks, true) ?? []);
+  const asks = asksOf(t), out = asks.filter((r) => shutUnanswered(r) || shutByWords(t, r) || shutAfterWords(t, r)).flatMap((r) => kept(t, r, asks, true) ?? []);
   // Words that named no question ended the card's own: the card holds it, and no message of it says so.
   const said = closingWords(t), id = said?.took && said.onQuestion?.askId;
   if (id && t.ask?.trim() && holdsDecisionId(t, id) && !later(t.needsAt, said.at) && !asks.some((r) => idOf(r).toLowerCase() === id.toLowerCase())) {

@@ -433,6 +433,17 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
   })
 
+  const WROTE = { 'a question back, in its box': [true, 'How tall does it grow?'], 'plain words, in its box': [true, 'Not yet, please.'], 'a question back, on the card': [false, 'How tall does it grow?'], 'plain words, on the card': [false, 'Some other words.'] } as const
+  it.each(Object.keys(ON).flatMap((on) => (Object.keys(WROTE) as Array<keyof typeof WROTE>).flatMap((what) => [[on, what, 'unread'], [on, what, 'read']] as const)))('%s: he writes %s, and closes it with that %s: the question is refused each time, until the report says what changed', async (on, what, read) => {
+    const [w, T] = await asked(on), [inBox, words] = WROTE[what]
+    if (inBox) await says(w, T, words); else await send(w, words, { threadId: T })
+    await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe(words), SOON)
+    if (read === 'read') { await reads(w); await settled(w) }
+    await close(w, T); await wait(w, NONE, 'closed')
+    for (let i = 0; i < 2; i++) { const no = await puts(w); expect(no.status, `${i}: ${no.text.slice(0, 200)}`).toBe(409); expect(no.text).toContain('without answering'); await wait(w, NONE, 'refused') }
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
   /** What he, the task and Walnut can do while the question stands or is over, in any order. A step that has nothing to act on does nothing. */
   const asking = async (w: Node): Promise<string | undefined> => (await cardsOf(w)).find((t) => stateOf(t) === 'needs' && !t.closed && !t.movedTo && !aside(t))?.id
   const newest = async (w: Node): Promise<OrgThread> => (await readThreads(w.id)).threads.filter((t) => !t.movedTo && !t.mergedInto).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))[0]!
