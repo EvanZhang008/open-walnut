@@ -113,13 +113,14 @@ export function partsFromTurn(cards: readonly CardTag[], replies: readonly strin
   if (!loose.length) return turned;
   // One line that says it is done, or puts a decision, speaks for them; words under other lines of the message, only where no line beside it is left with none.
   const one = ended.length === 1 && (marked.length || !below || ids(lines).length === 1) ? ended[0] : undefined;
-  // An answer its agent marks below the one line that owes it is the owed one.
-  const owes = ids(lines.filter((c) => c.owed)), since = owes.length === 1 && !ended.length ? byMessage.map((r) => r.cards.some((c) => c.thread === owes[0] && !!c.owed)).lastIndexOf(true) : -1;
+  // An answer its agent marks below the one line that owes it is the owed one, beside whatever words that line has.
+  const owing = turned.filter((c) => !c.merge && c.owed), owes = ids(owing), since = owes.length === 1 && !ended.length ? byMessage.map((r) => r.cards.some((c) => c.thread === owes[0] && !!c.owed)).lastIndexOf(true) : -1;
   const paid = marked.length && since >= 0 && marked[0]!.msg >= of[since]! ? owes[0] : undefined;
   const joins = !lines.length && merges.length === 1 && (marked.length || !below) ? merges[0] : undefined;
   let taken = false;
   const out = turned.map((whole) => {
-    if (!left.includes(whole) || (whole.merge ? whole.thread !== joins || taken : whole.thread !== (paid ?? one))) return whole;
+    const its = paid && !whole.merge ? whole.thread === paid && owing.includes(whole) : left.includes(whole) && (whole.merge ? whole.thread === joins && !taken : whole.thread === one);
+    if (!its) return whole;
     const c = whole.merge || ends(whole) ? whole : paid ? { ...whole, owed: undefined, emoji: undefined } : over.filter((x) => x.thread === one).at(-1)!;
     const t = threadOf(c), last = loose.at(-1)!, his = t?.messages ?? [];
     const words = loose.filter((w) => !his.some((m) => arrived(m) > w.msg && arrived(m) <= last.msg)).map((w) => w.text).join('\n\n');
@@ -127,10 +128,10 @@ export function partsFromTurn(cards: readonly CardTag[], replies: readonly strin
     const names = withNumbers(t, c).continues;
     if (his.some((m) => arrived(m) > last.msg && (!names || !m.req || names.includes(m.req)))) return whole;
     taken = true; how.stale?.splice(0);
-    return c === whole || paid ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
+    return c === whole || (paid && wordless(whole)) ? { ...c, part: words } : { ...whole, also: [...(whole.also ?? []), { ...c, part: words }] };
   });
   // Said once by id: a line that ends a matter with no words, and one at work whose agent put words where a line's would be read.
-  if (how.bare && !taken && !cards.some((c) => replyPartText(c.part).includes(loose.at(-1)!.text))) how.bare.push(...(ended.length ? ended : marked.length || below ? ids(lines.filter((c) => marked.length || !c.owed)) : []));
+  if (how.bare && !taken && !cards.some((c) => replyPartText(c.part).includes(loose.at(-1)!.text))) how.bare.push(...(ended.length ? ended : marked.length || below ? ids(marked.length ? [...lines, ...owing] : lines.filter((c) => !c.owed)) : []));
   // A line that ends nothing says itself that no answer is there, yet plain words before it may be one: only the agent can say. Not one with an emoji, which says what his message gets.
   if (!marked.length && !below && !ended.length) how.aside?.push(...ids(lines.filter((c) => !c.emoji)).map((thread) => ({ thread, msg: loose.at(-1)!.msg })));
   return out;
@@ -186,7 +187,7 @@ export function withMergeWords<R extends { cards: CardTag[] }>(cards: CardTag[],
 
 /** The turn's cards, each with no words of its own given the words the turn's messages gave its thread (see the header). Pure. */
 export function withEarlierParts(cards: CardTag[], replies: readonly string[], file?: ThreadsFile, how?: GivenHow): CardTag[] {
-  return cards.some(wordless) && replies.length ? partsFromTurn(cards, replies, file, how) : cards;
+  return cards.some((c) => wordless(c) || c.owed) && replies.length ? partsFromTurn(cards, replies, file, how) : cards;
 }
 
 /**
