@@ -69,7 +69,6 @@ const FOLLOWERS: Record<string, string[]> = {
 
 /** Files whose words match and that stop nothing for being quiet. */
 const NOT_STOPS: Record<string, string> = {
-  'src/core/sessions/lifecycle-waits.ts': 'describes the host\'s idle stop in a wait\'s words',
   'src/core/sessions/idle-compaction.ts': 'compacts before an idle stop, on the will-reap event the stop sends',
   'src/core/home-manifest/home-nested-entries.ts': 'a description of a setting',
   'src/core/terminal-reaper.ts': 'reaps a terminal whose session was deleted, never for its quiet',

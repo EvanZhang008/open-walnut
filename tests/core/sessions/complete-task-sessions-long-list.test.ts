@@ -112,7 +112,7 @@ async function completed(padding: number) {
   // The kinds spread among the padding, and an id no row has.
   const kinds = Object.keys(KINDS)
   const ids = [...pad.slice(0, Math.ceil(padding / 2)), ...kinds, 'no-such-session', ...pad.slice(Math.ceil(padding / 2))]
-  const count = await completeTaskSessions(ids, { gentle: true })
+  const count = await completeTaskSessions(ids)
   bus.unsubscribe(SUB)
   const rows: Record<string, unknown> = {}
   for (const sid of kinds) {
@@ -188,7 +188,7 @@ describe('completeTaskSessions over a long list', () => {
     }
     // This process is no server (a CLI command): a whole-store load here runs on its one thread.
     const scansBefore = _sessionStoreStatsForTesting().fullScans
-    expect(await completeTaskSessions(ids, { gentle: true })).toBe(1)
+    expect(await completeTaskSessions(ids)).toBe(1)
     expect(_sessionStoreStatsForTesting().fullScans - scansBefore, 'whole-store loads made by the pass').toBe(0)
     expect(ownerStops).toEqual(['settled-7'])
     expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })
@@ -218,7 +218,7 @@ describe('completeTaskSessions over a long list', () => {
           throw err
         }
       }) as typeof db.exec)
-      expect(await completeTaskSessions([...ids, 'live-1'], { gentle: true })).toBe(2)
+      expect(await completeTaskSessions([...ids, 'live-1'])).toBe(2)
       expect(refused, 'tries of the pass that found the write lock taken').toBeGreaterThan(0)
     } finally {
       other.close()
@@ -284,7 +284,7 @@ describe('completeTaskSessions over a long list, on a host replica', () => {
       // The copy's writer on the apply connection, in no section of the tracker.
       _asCopyWriterForTesting((handle) => { handle.prepare('UPDATE sessions SET process_status = ?, pid = ? WHERE claude_session_id = ?').run('idle', PID + 9, 'settled-7') })
     }
-    expect(await completeTaskSessions([...ids, 'live-1'], { gentle: true })).toBe(2)
+    expect(await completeTaskSessions([...ids, 'live-1'])).toBe(2)
     expect(copyWrites, 'copy writes made while the pass looked up its hosts').toBeGreaterThan(0)
     expect([...ownerStops].sort()).toEqual(['live-1', 'settled-7'])
     expect(await getSessionByClaudeId('settled-7')).toMatchObject({ process_status: 'stopped', status_reason: 'expected_teardown' })

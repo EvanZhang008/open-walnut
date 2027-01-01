@@ -50,8 +50,9 @@ const LIVE_PID = 2 ** 22 + 7
 /** How many sessions of COMPLETE tasks are live when the judged pass runs. */
 const LIVE = 6
 
-/** The sessions the COMPLETE tasks link, as the pass names them. */
+/** The sessions the COMPLETE tasks link, as the pass names them, and the task of each (a live one's row names it, as a real row does). */
 let named: string[] = []
+const taskOf = new Map<string, string>()
 let signals: Array<[number, unknown]> = []
 
 /** A restart: everything in memory is gone, the stores on disk stay. */
@@ -77,9 +78,10 @@ beforeAll(async () => {
   // One session a task, as the one-session-per-task rule leaves a store; the tasks past the last session link none.
   await fillTasks((i) => (i < ids.length ? [ids[i]!] : []))
   const tm = await import('../../src/core/task-manager.js')
-  named = (await tm.listTasks()).filter((t) => t.phase === 'COMPLETE').flatMap((t) => t.session_ids ?? [])
-  // An earlier start's pass: it stops every session of a COMPLETE task the fill left alive or holding a pid.
-  await tm.migrateCompletedTaskSessions()
+  for (const t of await tm.listTasks()) if (t.phase === 'COMPLETE') for (const sid of t.session_ids ?? []) taskOf.set(sid, t.id)
+  named = [...taskOf.keys()]
+  // Their completions: each stopped every session of its task the fill left alive or holding a pid.
+  await (await import('../../src/core/session-tracker.js')).completeTaskSessions(named)
   await restart()
 }, 900_000)
 
@@ -118,12 +120,17 @@ describe.skipIf(process.platform !== 'linux')('a start\'s pass over the sessions
     expect(idle.result).toBe(0)
     expect(ownerStops).toEqual([])
 
-    // A few sessions of COMPLETE tasks are live, spread over the store (and so over its hosts): the pass stops them, and only them.
+    // A few sessions of COMPLETE tasks are live, spread over the store (and so over its hosts): they are stopped, and only them. The pass
+    // itself leaves each stop owed: it is sent once what was done while this server was away is known (sessions/away-work.ts).
     const live = Array.from({ length: LIVE }, (_, k) => named[Math.floor((k + 0.5) * named.length / LIVE)]!)
-    for (const [k, sid] of live.entries()) await st.updateSessionRecord(sid, { process_status: k % 2 ? 'running' : 'idle', pid: LIVE_PID + k })
-    const busy = await longestLoopHold(() => driver.drive('the pass, some live', () => tm.migrateCompletedTaskSessions()), () => 'some live')
+    for (const [k, sid] of live.entries()) await st.updateSessionRecord(sid, { process_status: k % 2 ? 'running' : 'idle', pid: LIVE_PID + k, taskId: taskOf.get(sid)! })
+    const busy = await longestLoopHold(() => driver.drive('the pass, some live', async () => {
+      const stopped = await tm.migrateCompletedTaskSessions()
+      await vi.waitFor(() => expect(ownerStops).toHaveLength(LIVE), { timeout: 60_000, interval: 50 })
+      return stopped
+    }), () => 'some live')
     const judged = _loopSqliteCountedForTesting()
-    expect(busy.result).toBe(LIVE)
+    expect(busy.result).toBe(0)
     expect([...ownerStops].sort()).toEqual([...live].sort())
     for (const sid of live) {
       const row = await st.getSessionByClaudeId(sid)

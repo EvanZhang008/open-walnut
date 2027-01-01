@@ -86,7 +86,11 @@ export async function recheckUndeliveredHosts(hosts: string[]): Promise<void> {
     const { ownerConnection } = await import('./owner-stop.js');
     for (const h of hosts) {
       // Nobody awaits it: the flush keeps its read of the store itself, as each stop waits on the host.
-      if ((await ownerConnection(h).catch(() => null))?.connected) void flushTaskCompleteStops(h).catch(() => {});
+      if (!(await ownerConnection(h).catch(() => null))?.connected) continue;
+      void flushTaskCompleteStops(h).catch((err: unknown) => {
+        log.session.warn('task complete stop: the stops left owed could not be looked at; the next look at their host tries again', { host: h, error: err instanceof Error ? err.message : String(err) });
+        lookAgain(h);
+      });
     }
   } catch { /* the host's next connect flushes them */ }
 }

@@ -14,12 +14,12 @@ const adoptAppliedSettings = vi.hoisted(() => vi.fn())
 const findByClaudeId = vi.hoisted(() => vi.fn())
 const record = vi.hoisted(() => ({ current: null as Record<string, unknown> | null }))
 const persistSessionModeChange = vi.hoisted(() => vi.fn(async () => undefined))
-const flush = vi.hoisted(() => vi.fn(async () => undefined))
+const settleDrained = vi.hoisted(() => vi.fn(async () => undefined))
 vi.mock('../../src/core/session-tracker.js', () => ({ getSessionByClaudeId: async () => record.current, updateSessionRecord }))
 vi.mock('../../src/providers/claude-code-session.js', () => ({ sessionRunner: { findByClaudeId } }))
 vi.mock('../../src/core/sessions/session-send-core.js', () => ({ deliverToSession: vi.fn() }))
 vi.mock('../../src/core/sessions/session-lifecycle.js', () => ({ persistSessionModeChange }))
-vi.mock('../../src/core/sessions/session-stop.js', () => ({ sessionStops: { flush } }))
+vi.mock('../../src/core/sessions/session-stop.js', () => ({ sessionStops: { settleDrained } }))
 
 import { runOfflineHandover } from '../../src/core/offline-handover.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
@@ -50,7 +50,7 @@ describe('offline handover: settings the companion applied', () => {
     adoptAppliedSettings.mockClear()
     findByClaudeId.mockReset()
     persistSessionModeChange.mockClear()
-    flush.mockClear()
+    settleDrained.mockClear()
     record.current = null
   })
 
@@ -94,7 +94,7 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     adoptAppliedSettings.mockClear()
     findByClaudeId.mockReset()
     persistSessionModeChange.mockClear()
-    flush.mockClear()
+    settleDrained.mockClear()
     record.current = { claudeSessionId: SID, host: 'devbox', mode: 'default' }
   })
 
@@ -117,8 +117,8 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     findByClaudeId.mockReturnValue(undefined)
     const { result, acks } = await replay([stop(1)])
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
-    expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', state: 'pending' } })
-    expect(flush.mock.calls.map((c: unknown[]) => c[0])).toEqual(['devbox'])
+    expect(updateSessionRecord).toHaveBeenCalledWith(SID, { stopRequest: { id: STOP, requestedAt: '2026-10-10T10:00:00.000Z', state: 'pending', doneAt: '2026-10-10T10:00:00.000Z' } })
+    expect(settleDrained.mock.calls.map((c: unknown[]) => c.slice(0, 2))).toEqual([[SID, STOP]])
     expect(acks).toEqual([1])
   })
 
@@ -129,12 +129,12 @@ describe('offline handover: a mode and a stop the companion sent', () => {
     record.current = { claudeSessionId: SID, host: 'devbox', stopRequest: { id: 'other', requestedAt: '2026-10-10T11:00:00.000Z', state: 'confirmed' } }
     expect((await replay([stop(1)])).result).toMatchObject({ skipped: 1, replayed: 0 })
     expect(updateSessionRecord).not.toHaveBeenCalled()
-    expect(flush).not.toHaveBeenCalled()
+    expect(settleDrained).not.toHaveBeenCalled()
   })
 
   it('stops that cannot run yet fail nothing: they stay pending on the record', async () => {
     findByClaudeId.mockReturnValue(undefined)
-    flush.mockRejectedValueOnce(new Error('host gone'))
+    settleDrained.mockRejectedValueOnce(new Error('host gone'))
     const { result } = await replay([stop(1)])
     expect(result).toMatchObject({ replayed: 1, failed: 0 })
   })

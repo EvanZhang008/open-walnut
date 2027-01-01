@@ -280,7 +280,9 @@ export class SessionStopCoordinator {
     if (!Number.isFinite(atMs) || (await this.deps.get(sid))?.stopRequest?.state !== 'pending') return
     await this.serial(sid, async () => {
       const request = (await this.deps.get(sid))?.stopRequest
-      if (request?.state !== 'pending' || Date.parse(request.work?.at ?? '') >= atMs) return
+      const known = Date.parse(request?.work?.at ?? '')
+      // The same message told twice: by the way that knows how far the two clocks are apart.
+      if (request?.state !== 'pending' || known > atMs || (known === atMs && (request.work!.slackMs !== undefined || slackMs === undefined))) return
       await this.deps.save(sid, { stopRequest: { ...request, work: { at: new Date(atMs).toISOString(), ...(slackMs !== undefined ? { slackMs } : {}) } } })
     })
   }
@@ -426,9 +428,10 @@ export class SessionStopCoordinator {
   /** Every stop that waits for `host`, sent late: each once what was done while this server was away is known. */
   async flush(host: string, connection?: SessionStopConnection): Promise<void> {
     // Kept (src/lib/kept-work.ts): nobody awaits a host's connect; only the read, as each delivery waits on the host.
-    const waiting = await keepStoreWork(this.deps.pending(host))
-    if (waiting.length === 0 || await (this.deps.awayWork?.(host, connection) ?? 'known') !== 'known') return
-    for (const record of waiting) {
+    let known: AwayWork | undefined
+    for (const record of await keepStoreWork(this.deps.pending(host))) {
+      known ??= await (this.deps.awayWork?.(host, connection) ?? 'known')
+      if (known !== 'known') return
       const sid = record.claudeSessionId
       if (await this.workLeft(record)) continue
       await this.serial(sid, async () => {

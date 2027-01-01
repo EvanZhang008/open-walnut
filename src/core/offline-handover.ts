@@ -1635,9 +1635,9 @@ async function applyRecord(
       return;
     }
     case 'delivery': {
+      await applyDelivery(record, offset);
       // A start of its own is a `resume` beside it; a person's message into a session that lived is new work too.
       if ((await import('./sessions/person-delivery.js')).personRecord(record)) await noteWorkGiven(record.toSessionId, record.at + offset, host);
-      await applyDelivery(record, offset);
       // A send its host delivered by itself hands the caller's thread on now, as the send route does
       // (org/thread-handoff-run.ts HOST_HANDOFF_PATHS), after the delivery's own effects; once per message.
       if (!record.reply && record.handOff) await handOffOfDelivery(host, record, offset);
