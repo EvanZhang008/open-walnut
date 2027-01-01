@@ -426,8 +426,12 @@ describe('ratchet: no iOS audio hardware opens while AudioSilence is on', () => 
     // The permission is asked first (it is TCC only, no audio hardware), so a denied
     // microphone reads the same in a silent run as on a phone.
     const recorder = code(read('ios-native/Walnut/Core/VoiceRecorder.swift'));
-    const start = recorder.slice(recorder.indexOf('func start() async -> Bool'));
-    expect(start).toMatch(/guard await Self\.requestPermission\(\) else \{[^}]*\}\s*if AudioSilence\.isOn \{ return beginSilentTake\(\) \}/);
+    const at = recorder.indexOf('func start(');
+    expect(at).toBeGreaterThan(-1);
+    const start = recorder.slice(at);
+    const steps = ['await Self.requestPermission()', 'guard granted else', 'if AudioSilence.isOn { return beginSilentTake() }', 'try await activateSession()'].map((s) => start.indexOf(s));
+    expect(steps).not.toContain(-1);
+    expect(steps).toEqual([...steps].sort((a, b) => a - b));
   });
 });
 
