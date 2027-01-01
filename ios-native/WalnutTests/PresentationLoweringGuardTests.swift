@@ -105,6 +105,7 @@ final class PresentationLoweringGuardTests: XCTestCase {
         "Walnut/Views/Inbox/LetterReaderView.swift": (.notPresented, "a pushed page; its reply is kept by LetterReplyStore"),
         "Walnut/Views/Notes/NoteEditorView.swift": (.savedOnChange, "the raw Markdown sheet's edits are adopted on any dismiss (adoptRawEdits)"),
         "Walnut/Views/Notes/NotesView.swift": (.notPresented, "the search is the tab's own; New Note asks in a DictatedTextPrompt whose name stays in newNoteName until Create or Cancel"),
+        "Walnut/Views/Org/OrgCardScreen.swift": (.savedOnChange, "the Card view's Request or Thread switch is kept as it changes; the words of its boxes are in ComposerDrafts (OrgCardPage)"),
         "Walnut/Views/Org/OrgNodePage.swift": (.notPresented, "the page's own view switch"),
         "Walnut/Views/Org/OrgNodeTasksView.swift": (.savedOnChange, "its grouping is kept in AppStorage"),
         "Walnut/Views/Passwords/PasswordsHomeView.swift": (.notPresented, "its search, on a pushed page"),
