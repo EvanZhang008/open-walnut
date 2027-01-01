@@ -88,7 +88,7 @@ private struct ArtifactKey: View {
 }
 
 /// The tag on an open card that draws no Description line: a line of its own, there from the first draw.
-struct ArtifactLine: View {
+struct ArtifactOwnRow: View {
     let thread: OrgThread
     @Environment(\.artifactOpener) private var opener
 

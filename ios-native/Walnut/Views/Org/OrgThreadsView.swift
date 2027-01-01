@@ -1946,7 +1946,7 @@ struct OrgThreadCard: View {
                                         draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), thread: t, onSave: onDescribe)
                     .padding(.horizontal, 4)
             } else {
-                ArtifactLine(thread: t).padding(.horizontal, keysBelow ? 4 : 0)
+                ArtifactOwnRow(thread: t).padding(.horizontal, keysBelow ? 4 : 0)
             }
             if snoozed, let s = t.snoozed {
                 Label(OrgStatusWords.snoozedUntil(s.until, now: now), systemImage: "moon.zzz")
