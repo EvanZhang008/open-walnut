@@ -874,6 +874,15 @@ struct ComposerBar: View {
         .onChange(of: longDraftFocused) { _, isFocused in
             FreezeContext.shared.note(isFocused ? "focus" : "blur")
         }
+        .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
+            guard let view = note.object as? UITextView, !view.text.isEmpty, view.text == draft.wrappedValue else { return }
+            // A box opened on a kept draft starts with its caret in front of the first letter, so the next
+            // words came out before the ones already there. A tap at a word has placed it by now.
+            DispatchQueue.main.async {
+                guard view.isFirstResponder, view.selectedRange == NSRange(location: 0, length: 0) else { return }
+                view.selectedRange = NSRange(location: (view.text as NSString).length, length: 0)
+            }
+        }
         // Crossing the long-draft threshold swaps the field, which drops focus
         // with it. Hand focus over so a paste or a dictation that trips the swap
         // doesn't dismiss the keyboard mid-compose.

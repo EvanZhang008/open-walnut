@@ -9,6 +9,7 @@ struct TaskTransferStrip: View {
     @Environment(TasksStore.self) private var tasksStore: TasksStore?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.sessionUnder) private var sessionUnder
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var cancelling = false
 
     private var run: TaskTransfers.Run? { session.taskId.flatMap { TaskTransfers.shared.runs[$0] } }
@@ -22,6 +23,7 @@ struct TaskTransferStrip: View {
                     ProgressView().controlSize(.small)
                 }
                 words(run.words, "transfer.progress")
+            } keys: {
                 if case .landed(let id) = run.stage {
                     // The page opens the new chat itself within a moment: no button to reach for before it does.
                     if run.offersOpen {
@@ -29,13 +31,13 @@ struct TaskTransferStrip: View {
                         NoticeCloseButton("transfer.strip.close") { TaskTransfers.shared.clear(taskId: taskId) }
                     }
                 } else if run.canCancel {
-                    Button("Cancel") {
+                    Button {
                         cancelling = true
                         Task {
                             await TaskTransfers.shared.cancel(taskId: taskId)
                             cancelling = false
                         }
-                    }
+                    } label: { Text("Cancel").font(.subheadline) }
                     .disabled(cancelling)
                     .walnutTouchTarget()
                     .accessibilityIdentifier("transfer.cancel")
@@ -45,6 +47,7 @@ struct TaskTransferStrip: View {
             // An earlier chat looks the same: it says where the task goes on.
             card {
                 words("This task goes on in its new session", "transfer.wentOn")
+            } keys: {
                 open(next, "Open", "transfer.open") {}
                 NoticeCloseButton("transfer.wentOn.close") { TaskTransfers.shared.closeLine(of: session.id) }
             }
@@ -52,6 +55,7 @@ struct TaskTransferStrip: View {
             card {
                 Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.tint)
                 words(move.place.map { "Moved to \($0)" } ?? "A new session", "transfer.arrived")
+            } keys: {
                 open(move.from, "Earlier Chat", "transfer.earlier") {}
                 NoticeCloseButton("transfer.arrived.close") { TaskTransfers.shared.seen(session.id) }
             }
@@ -66,7 +70,7 @@ struct TaskTransferStrip: View {
     }
 
     private func open(_ id: String, _ title: String, _ identifier: String, first: @escaping () -> Void) -> some View {
-        Button(title) {
+        Button {
             // The page under this one is that chat.
             if sessionUnder == id { return dismiss() }
             Task {
@@ -74,17 +78,24 @@ struct TaskTransferStrip: View {
                 first()
                 openSession(next)
             }
-        }
+        } label: { Text(title).font(.subheadline) }
         .walnutTouchTarget()
         .accessibilityIdentifier(identifier)
     }
 
-    private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
-        HStack(spacing: 10, content: content)
+    /// The words, then the keys: beside them, or under them at the largest text, which leaves them no room.
+    private func card<W: View, K: View>(@ViewBuilder _ said: () -> W, @ViewBuilder keys: () -> K) -> some View {
+        let stacked = typeSize.isAccessibilitySize
+        let layout = stacked ? AnyLayout(VStackLayout(alignment: .trailing, spacing: 0)) : AnyLayout(HStackLayout(spacing: 10))
+        return layout {
+            HStack(spacing: 10, content: said)
+            HStack(spacing: 10, content: keys)
+        }
             .padding(.horizontal, 14)
-            .padding(.vertical, 6)
+            .padding(.vertical, 8)
             .frame(minHeight: 44)
-            .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
+            // Two lines of words and a row of keys at most: the chat above it keeps its room.
+            .dynamicTypeSize(...DynamicTypeSize.accessibility2)
             .background(MessageBox.shape.fill(ComposerCard.fill))
             .overlay(MessageBox.shape.strokeBorder(Color(uiColor: .separator).opacity(0.6), lineWidth: 0.5))
             .padding(.horizontal, ComposerCard.sideInset)

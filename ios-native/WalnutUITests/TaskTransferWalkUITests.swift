@@ -330,6 +330,10 @@ final class TaskTransferWalkUITests: XCTestCase {
             _ = app.navigationBars["Transfer"].waitForNonExistence(timeout: 20); hideKeyboard(); waitLanded(40)
             if app.buttons["transfer.open"].exists { say("Open was offered"); app.buttons["transfer.open"].tap(); rest(2) }
             say("move \(i + 1): box \(words); \(whereAmI())"); shot("move-\(i + 1)")
+            // What was typed goes on after the words the box already held.
+            if i > 0, let now = words.range(of: "Draft number \(i + 1)"), let before = words.range(of: "Draft number \(i)") {
+                XCTAssertLessThan(before.lowerBound, now.lowerBound, "the new words went in front of the kept ones")
+            }
         }
         // Every chat leads to the one before it, and Back to where the task is.
         for i in 1...3 where app.buttons["transfer.earlier"].exists { app.buttons["transfer.earlier"].tap(); rest(3); say("earlier \(i): box \(words); \(whereAmI())"); if i == 1 { shot("earlier") } }
