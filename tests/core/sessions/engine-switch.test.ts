@@ -151,7 +151,7 @@ import { getStore, mutateStore, readQueueFileFresh } from '../../../src/core/ses
 import { takeQueuedRows, _setNewRowWaitForTesting } from '../../../src/core/sessions/engine-switch-io.js';
 import { armHeldMarks, heldMarksOf, _resetHeldMarksForTesting } from '../../../src/core/sessions/held-session-marks.js';
 import { imageContextBlock } from '../../../src/lib/attachment-headers.js';
-import { SWITCH_HELD_REASON } from '../../../src/core/relay-fates.js';
+import { MOVE_HELD_REASON, SWITCH_HELD_REASON } from '../../../src/core/relay-fates.js';
 import { resetTransitState, settleStrandedTransits } from '../../../src/core/session-queue-transit.js';
 import { bus, EventNames } from '../../../src/core/event-bus.js';
 import { __setOwnerViewForTesting, type OwnerView } from '../../../src/core/sessions/replaced-session.js';
@@ -542,7 +542,6 @@ describe('engine switch inside a task', () => {
   });
 
   it('a switch that resumes the earlier session delivers what a move cut before it had held there', async () => {
-    const { MOVE_HELD_REASON } = await import('../../../src/core/relay-fates.js');
     const { taskId, sid } = await taskOn('claude');
     const first = await requestEngineSwitch({ taskId, engine: 'codex', message: 'Continue on Codex.', source: 'ui' });
     edges.history[first.sessionId!] = [
@@ -692,6 +691,54 @@ describe('engine switch inside a task', () => {
       expect(await second).toMatchObject({ state: 'done', engine: 'codex', sessionId: made });
       expect(edges.starts).toHaveLength(1);
       expect((await getStore()).queues[made]?.map((r) => r.message)).toEqual(['The second words.']);
+    });
+
+    /** The first switch, to codex, held while its summary is written. */
+    const writingFirst = async (message = '') => {
+      const { taskId, sid } = await taskOn('claude');
+      let go!: () => void;
+      const gate = new Promise<void>((r) => { go = r; });
+      let writing!: () => void;
+      const started = new Promise<void>((r) => { writing = r; });
+      await writers({ ask: async () => { writing(); await gate; return SUMMARY; } });
+      const first = pick(taskId, 'codex', message).then((r) => ({ r }), (e: unknown) => ({ e }));
+      await started;
+      return { taskId, sid, first, go };
+    };
+
+    it('a newer pick while the first is written takes its place when nothing was sent to it: the task goes straight there', async () => {
+      const { taskId, sid, first, go } = await writingFirst();
+      const second = pick(taskId, 'opencode', '');
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'switching', to: { engine: 'opencode' } }));
+      go();
+      expect(await first).toMatchObject({ e: { code: 'switch_cancelled' } });
+      expect(await second).toMatchObject({ state: 'done', engine: 'opencode' });
+      expect(edges.starts.map((s) => s.engine)).toEqual(['opencode']);
+      expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done', from_session_id: sid, to: { engine: 'opencode' } });
+      expect((await getTask(taskId)).engine_picks ?? []).toEqual([]);
+    });
+
+    it('a newer pick waits its turn when a message was sent to the first', async () => {
+      const { taskId, first, go } = await writingFirst('For Codex.');
+      const second = pick(taskId, 'opencode', '');
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_picks).toMatchObject([{ to: { engine: 'opencode' } }]));
+      go();
+      expect(await first).toMatchObject({ r: { state: 'done', engine: 'codex' } });
+      expect(await second).toMatchObject({ state: 'done', engine: 'opencode' });
+      expect(edges.starts.map((s) => s.engine)).toEqual(['codex', 'opencode']);
+    });
+
+    it('a newer pick waits its turn when a message was sent since, and is held for the first', async () => {
+      const { taskId, sid, first, go } = await writingFirst();
+      await mutateStore((st) => {
+        st.queues[sid] = [{ id: 'held-1', sessionId: sid, taskId, message: 'Held words.', status: 'parked', parkedReason: MOVE_HELD_REASON, enqueuedAt: Date.now(), sentBy: 'person' } as never];
+      }, false, true);
+      const second = pick(taskId, 'opencode', '');
+      await vi.waitFor(async () => expect((await getTask(taskId)).engine_picks).toMatchObject([{ to: { engine: 'opencode' } }]));
+      go();
+      expect(await first).toMatchObject({ r: { state: 'done', engine: 'codex' } });
+      await second;
+      expect(edges.starts.map((s) => s.engine)).toEqual(['codex', 'opencode']);
     });
 
     it('one out of usage is not asked: Walnut writes it, and with no summary at all the conversation goes along', async () => {

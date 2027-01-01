@@ -49,6 +49,7 @@ import { log } from '../../logging/index.js';
 import type { EngineSwitchState, WaitingEnginePick, SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { engineHostBlocker, LOCAL_HOST, normalizeHost, unknownHostWords } from '../transfer/planner.js';
+import { heldForNextSession } from '../relay-fates.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, ownTurns, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
 import { claimForSession, dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, picksWaiting, stillWanted, unsentWords, withoutTaken, type AskedWords } from './engine-switch-picks.js';
@@ -372,6 +373,11 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
     },
     ...(req.when ? { when: req.when } : {}), ...(req.brief ? { brief: true as const } : req.carry ? { carry: req.carry } : {}), ...wordsOf(req),
   }) : Promise.resolve();
+  if (keeps && !left) {
+    void kept.then(() => passOver(task.id, pickId)).catch((err: unknown) => {
+      log.session.warn('engine switch: the switch a newer pick takes the place of runs on', { taskId: task.id, error: errClause(err) });
+    });
+  }
   let asked = req;
   const turn = chain.tail.then(async () => {
     await kept;
@@ -409,6 +415,22 @@ export async function requestEngineSwitch(req: EngineSwitchRequest, left?: strin
     return { state: 'pending', taskId: task.id, switchId: pickId, engine: resolveEngine(req.engine), host: normalizeHost(req.host) };
   }
   return answer;
+}
+
+/**
+ * A newer pick takes the place of the person's switch that runs, as long as nothing was sent to its engine: the task goes
+ * straight to the one wanted now. With a message waiting, sent to the first or since, each keeps its turn (callOff with
+ * `only`, as the first one's own Cancel). A switch to another host or folder is no engine passed over.
+ */
+async function passOver(taskId: string, pickId: string): Promise<void> {
+  const task = await (await import('../task-manager.js')).getTask(taskId);
+  const sw = task.engine_switch;
+  if (!sw?.step || sw.by !== 'human' || sw.move || sw.to.cwd || sw.message || !cancellable.has(sw.id)) return;
+  if (picksWaiting(task).some((p) => p.message && p.id !== pickId)) return;
+  const { getQueue } = await import('../session-message-queue.js');
+  if ((await getQueue(sw.from_session_id)).some((r) => r.status === 'pending' || (r.status === 'parked' && heldForNextSession(r.parkedReason)))) return;
+  const { cancelled } = await cancelPendingSwitch(taskId, { only: sw.id });
+  if (cancelled) log.session.info('engine switch: a newer pick took the place of one nothing was sent to', { taskId, switchId: sw.id, passed: sw.to.engine, pick: pickId });
 }
 
 /** How a person's pick ended, for one that waited: its words are with a switch or a session, or on the task as not sent. */
