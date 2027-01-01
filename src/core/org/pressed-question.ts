@@ -44,8 +44,9 @@ function questionsOf(t: OrgThread): Question[] {
  */
 export function offersNoSuchPick(t: OrgThread, press: PressRef | undefined): boolean {
   if (press?.pick === undefined || (t.reportAsk && sameId(t.reportAsk.id, press.ask))) return false;
-  const named = questionsOf(t).filter((x) => sameId(x.id, press.ask)), labels = named.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]);
-  return labels.length > 0 && optionNamedBy(press.pick, labels.map((label) => ({ value: label, label }))) === undefined;
+  const named = questionsOf(t).filter((x) => sameId(x.id, press.ask)), labels = [...new Set(named.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]))];
+  // Ticked together they are one pick of several: good while each is an option of that question.
+  return labels.length > 0 && pickWithin(press.pick, labels) === undefined;
 }
 
 /** How he gave an option, as his send says it: a page that names the question names what he pressed too, so with none named he typed it. A send that names neither does not say. Pure. */

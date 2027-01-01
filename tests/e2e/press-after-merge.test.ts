@@ -171,6 +171,16 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     expect(await waits(w)).toEqual(said({ ...MONTH, picks: ['In March', 'In June'] }, DOOR))
   })
 
+  it('options ticked together on the card\'s second question: one that is another question\'s refuses the send, and its own are one pick of each', async () => {
+    const w = await garden(), id = await card(w, 'The carrots', false, MONTH, DOOR), at = async () => (await stored(w)).find((t) => t.id === id)
+    const doorId = waitingOnCard(await at()).find((k) => k.ask === DOOR.ask)!.id!, before = await at()
+    await sends(w, id, 'Red door, In April', pressWire({ ask: doorId, pick: 'Red door, In April' }), QUESTION_REWORDED)
+    expect(await at()).toEqual(before)
+    await sends(w, id, 'Red door, Blue door', pressWire({ ask: doorId, pick: 'Red door, Blue door' }))
+    expect(await picked(w, id)).toEqual({ [DOOR.ask]: 'Red door, Blue door' })
+    expect(await waits(w)).toEqual(said(MONTH))
+  })
+
   it('a door that cannot refuse it files his words beside what waits: no pick is replaced, no question ends', async () => {
     const w = await garden(), id = await card(w, 'The carrots', false, MONTH, DOOR)
     const t = (await stored(w)).find((x) => x.id === id), doorId = waitingOnCard(t).find((k) => k.ask === DOOR.ask)!.id!
