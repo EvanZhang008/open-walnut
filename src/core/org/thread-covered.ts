@@ -21,6 +21,7 @@ import { keptDecisions } from './undecided.js';
 import { requestAt } from './thread-requests-said.js';
 import { keepAsWaited, namedAlone, noteLeft, unnamedAnswer, type WaitingSaid } from './unnamed-answer.js';
 import { Edit } from './thread-requests-edit.js';
+import type { SaidLine } from './reply-said.js';
 import { FIRST_ROUND, isTold, numberedHolds, requestKey, standingAsk, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { carriedNote, descriptionOf, notesIn, reportSaidOn, splitEarlier, withoutCarriedNote } from './thread-reply-view.js';
 import { wordsOf } from './thread-keep-one.js';
@@ -30,7 +31,7 @@ import { says } from './thread-text-stands.js';
 import { nodeShared } from './thread-view.js';
 
 /** The one reply a call with `covers` puts in the place of the unread ones. */
-export interface Summary { at: string; text: string; by: ThreadWriter; source?: ThreadTextSource }
+export interface Summary { at: string; text: string; by: ThreadWriter; source?: ThreadTextSource; /** Its writer says it answers none of his messages (reply-said.ts SaidLine `owed`): what waits goes on waiting, and is told of no more. */ owed?: true }
 
 /** One write's `covers` as sent (covers-scope.ts coversSaid), its thread, and the reply that holds them where the call brought one. */
 export interface Covers { thread: string; covers: string; summary?: Summary }
@@ -45,13 +46,13 @@ export interface Covers { thread: string; covers: string; summary?: Summary }
  * A reply with neither `covers` nor a state on a card whose decision waits is one more message in the same way (else it would become the
  * decision's words, and what the user should decide by would be stored as read): new words for the decision come with needs, or decision="same".
  */
-export function takeSummary(t: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource): { summary: Summary; rest: ThreadPatch } | null {
+export function takeSummary(t: OrgThread, patch: ThreadPatch, by: ThreadWriter, at: string, source?: ThreadTextSource, said?: readonly SaidLine[]): { summary: Summary; rest: ThreadPatch } | null {
   const { reply, reply_is: _is, news: _news, since_you_wrote: _since, state, ...others } = patch;
   if (by === 'human' || typeof reply !== 'string' || !reply.trim() || t.closed || t.movedTo || t.mergedInto) return null;
   const beside = t.state === 'needs' && state === undefined && patch.decision === undefined && !!(t.opener || t.messages.length) && reply.trim() !== descriptionOf(t)?.trim();
   if (patch.covers === undefined && !beside) return null;
   if (patch.ask !== undefined || patch.options !== undefined || patch.decision !== undefined || patch.close || patch.reopen || patch.outdated !== undefined || (patch.since_you_wrote !== undefined && state !== undefined) || (state === 'needs' && t.state !== 'needs')) return null;
-  return { summary: { at, text: clipTo(reply.trim(), THREAD_ANSWER_MAX), by, ...(source ? { source } : {}) }, rest: { ...others, ...(state !== undefined && state !== t.state ? { state } : {}) } };
+  return { summary: { at, text: clipTo(reply.trim(), THREAD_ANSWER_MAX), by, ...(source ? { source } : {}), ...(said?.some((l) => l.thread === t.id && l.owed) ? { owed: true as const } : {}) }, rest: { ...others, ...(state !== undefined && state !== t.state ? { state } : {}) } };
 }
 
 /** The messages that say `s` on `t` word for word: the same call sent again files nothing, read by him since or not. */
@@ -94,17 +95,17 @@ export function putSummary(e: Edit, s: Summary, covers: string, names?: readonly
   if (saidAlready(e.t, s).length) return null;
   const { ref, time } = coversSaid(covers), named = ref === undefined ? undefined : requestNamed(e.t, ref);
   const before = noteLeft(e, e.t as unknown as RequestThread, readTo, s.at), its = names?.length ? requestAt(e, names[0]!)?.key : undefined;
-  const waits = named || its ? undefined : unnamedAnswer(before, false, !!covers || !!names), none = !!waits?.which.length;
+  const waits = named || its || s.owed ? undefined : unnamedAnswer(before, false, !!covers || !!names), none = !!s.owed || !!waits?.which.length;
   const on = its ?? (waits && !none ? e.msgs.flatMap((m) => (waits.to.includes(m.id) && m.req !== undefined ? [requestKey(m.req, m.reqNode)] : [])).at(-1) : undefined), key = its ?? (named?.key || on || e.latestRead());
   if (!key) throw new ThreadError('bad_input', 409, `Not written: thread ${e.t.id} has no message for a summary to stand under. Send the reply without covers.`);
   const holds = (named ? [key] : e.keys()).flatMap((k) => e.head(k)!.replies()).filter((r) => !r.acted && Date.parse(r.at) <= Date.parse(time || s.at));
   // It says what those say: an answer where one of them is, or where he waits for one. Under a decision that waits it is no answer to it.
-  const answers = !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
+  const answers = !s.owed && !standingAsk(e.head(key)!.replies(), e.t as never) && (!!on || holds.some((r) => r.kind === 'answer'));
   const { name } = fileCarried(e.head(key)!, e.round(key, FIRST_ROUND), { at: s.at, filedAt: s.at, kind: answers ? 'answer' : 'update', text: s.text, from: 'summary', placed: true, ...(none ? { noAnswer: true as const } : {}), by: s.by, ...(s.source ? { sid: s.source.sid, host: s.source.host } : {}) });
-  const byLine = !!(its || named), filed = [{ key, name, keys: [key], named: byLine, byLine }];
+  const byLine = !!(its || named), filed = [{ key, name, keys: s.owed ? [] : [key], named: byLine, byLine }];
   namedAlone(e, before, filed, s.at);
   if (byLine) keepAsWaited(e, before, s.at, readTo, true);
-  return { waits: tellWaiting(e, before, filed, { none, again: false, apart: byLine }, s.at, undefined) };
+  return { waits: s.owed ? undefined : tellWaiting(e, before, filed, { none, again: false, apart: byLine }, s.at, undefined) };
 }
 
 /**

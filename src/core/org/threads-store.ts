@@ -915,7 +915,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const at = new Date().toISOString();
   // A summary (a reply with `covers`), or a plain reply beside a decision that waits, is one new message and no write of the card's own words: out of the patch before any reader of it.
   const coveredMod = given.covers !== undefined || (by !== 'human' && given.reply?.trim() && given.state === undefined) ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
-  const summed = coveredCard ? coveredMod!.takeSummary(coveredCard, given, by, at, source) : null, summary = summed?.summary, rest = summed?.rest ?? given;
+  const summed = coveredCard ? coveredMod!.takeSummary(coveredCard, given, by, at, source, door.said) : null, summary = summed?.summary, rest = summed?.rest ?? given;
   // A Request's Acknowledge names each reply it draws and its boxes too: what a box reads by its replies joins those.
   const byBox = await repliesOfPress(taskId, id, rest, by, { replies: !!namedReplies?.length, more: !!door.items || patchCarriesMore({ ...patch, ack_replies: undefined }) });
   const ackReplies = [...(namedReplies ?? []), ...(byBox?.replies ?? []).filter((x) => !namedReplies?.some((y) => replyBox(y) === replyBox(x)))];

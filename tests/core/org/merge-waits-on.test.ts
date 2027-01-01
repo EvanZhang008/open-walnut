@@ -104,17 +104,36 @@ describe.each([['the files', false], ['the database', true]])('on %s', (_name, d
     expect((await now(waits)).waits).toBe(0)
   })
 
-  it.each([['the card he waits on into the done one', 'waits', false], ['the done one into the card he waits on', 'done', false], ['the card he waits on into one that waits on his decision', 'waits', true]] as const)('a line on what is left open answers none of his messages: %s', async (_what, from, decides) => {
-    const c = await two(), into = from === 'done' ? c.waits : c.done
-    if (decides) await turn(`<walnut-card thread="${into}" needs="you" ask="Cut the ash again?" options="Yes; No" kind="decision" why="it is his tree" latest="Looked at"/>`)
-    const was = [await now(c.waits), await now(c.done)], moving = (await file()).threads.find((x) => x.id === c[from])!
-    await store.mergeThread(writer, c[from], into, `task:${writer}` as never, {} as never)
-    const { unsaid } = await noteLeft({ node: writer, into, from: moving, left: 'How old the birch is waits on an answer.', by: `task:${writer}` })
-    expect(unsaid).toBeUndefined()
+  /** The merge with its line on what is left open, and that line as it is stored. */
+  const says = async (from: string, into: string): Promise<{ notes: Array<{ kind: string; noAnswer?: true }> }> => {
+    const moving = (await file()).threads.find((x) => x.id === from)!
+    await store.mergeThread(writer, from, into, `task:${writer}` as never, { sameDecision: true } as never)
+    expect((await noteLeft({ node: writer, into, from: moving, left: 'How old the birch is waits on an answer.', by: `task:${writer}` })).unsaid).toBeUndefined()
     const held = (await file()).threads.find((x) => x.id === into)!
-    expect(JSON.stringify(held)).toContain('How old the birch is waits on an answer.')
+    return { notes: [held.opener, ...held.messages].flatMap((m) => ((m as { replies?: Array<{ text: string; kind: string; noAnswer?: true }> })?.replies ?? []).filter((r) => r.text.startsWith('How old the birch is waits')).map(({ kind, noAnswer }) => ({ kind, ...(noAnswer ? { noAnswer } : {}) }))) }
+  }
+
+  it.each([['the card he waits on into the done one', 'waits'], ['the done one into the card he waits on', 'done']] as const)('a line on what is left open answers none of his messages: %s', async (_what, from) => {
+    const c = await two(), into = from === 'done' ? c.waits : c.done, was = [await now(c.waits), await now(c.done)]
+    expect((await says(c[from], into)).notes).toEqual([{ kind: 'update', noAnswer: true }])
     expect((await now(into)).waits).toBe(1)
     await undo(into)
     expect([await now(c.waits), await now(c.done)]).toEqual(was)
+  })
+
+  it.each([['the decision on the other card', false], ['the decision on the card of his question', true]] as const)('nor does it beside a decision that waits, %s: his question waits on once he has picked', async (_what, together) => {
+    const c = await two(), into = together ? c.waits : c.done, from = together ? c.done : c.waits
+    const ask = `<walnut-card thread="${into}" needs="you" ask="Cut it again?" options="Yes; No" kind="user_own" why="it is his tree" latest="Looked at"/>`
+    await turn(ask)
+    if (together) await asks('And how tall is the birch?', into)
+    const was = [await now(from), await now(into)]
+    expect(was).toEqual(together ? [{ stored: 'answered', waits: 0 }, { stored: 'needs', waits: 1 }] : [{ stored: 'working', waits: 1 }, { stored: 'needs', waits: 0 }])
+    expect((await says(from, into)).notes).toEqual([{ kind: 'update', noAnswer: true }])
+    expect(await now(into)).toEqual({ stored: 'needs', waits: 1 })
+    const held = (await file()).threads.find((x) => x.id === into)!
+    const his = held.messages.find((m) => m.text === (together ? 'And how tall is the birch?' : 'How old is the birch?'))!.id
+    await store.fileThreadMessage(writer, { text: 'Yes', via: 'follow-up', at: new Date().toISOString(), threadId: into, press: { ask: held.askId, pick: 'Yes', drewTo: new Date().toISOString() } } as never)
+    const after = (await file()).threads.find((x) => x.id === into)!
+    expect([after.state, status5Of(after as never, Date.now()).unanswered]).toEqual(['working', expect.arrayContaining([his])])
   })
 })
