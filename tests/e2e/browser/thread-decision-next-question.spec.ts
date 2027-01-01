@@ -308,8 +308,8 @@ async function answeredAndReplied(page: Page, request: APIRequestContext, n: str
   await page.keyboard.type(WORDS)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await kept(request, task, n))[0], { timeout: 30_000 }).toEqual(['reply'])
-  // His words are on the thread too: a reply before them answers none of them.
-  await expect.poll(async () => JSON.stringify(((await stored(request, task, idOf(n))) as unknown as { messages: Array<{ text?: string }> }).messages.map((m) => m.text)), { timeout: 30_000 }).toContain(WORDS)
+  // The agent has his words: what it writes while they wait in its session's queue answers none of them, and its next question is then refused (`returned_ask`).
+  await expect(panel.locator('.session-history')).toContainText(`processed your message: ${WORDS}`, { timeout: 30_000 })
   await nodeSays(request, task, idOf(n), { state: 'answered', reply: REPLIED })
   await expect(card).toContainText(REPLIED, { timeout: 30_000 })
   const foot = card.getByPlaceholder('Anything else for this thread?')
