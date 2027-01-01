@@ -11,6 +11,7 @@
  * While an end line streams in, its part is its card once the line names its thread (chat-cards-held.ts).
  */
 import { useEffect, useMemo } from 'react';
+import { writtenForCards } from '../../../../src/lib/card-chat-pieces';
 import { chatCardsWhileWritten, type SharedChatCards } from './chat-cards-held';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import type { ReplyThread } from '@open-walnut/reply-thread';
@@ -33,8 +34,9 @@ import { recordedPieces } from './chat-cards-recorded';
  * row is a plain reply. A row whose words are not the written reply less Walnut's lines (one part of a
  * reply cut per question, a path rewritten for a remote host) is drawn as today (writtenIsShown).
  */
-export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText' | 'thread' | 'wrote'>, written: string | undefined, shown: string | undefined, eligible: boolean): SharedChatCards | null {
+export function useChatCardPieces(message: Pick<SessionHistoryMessage, 'msgId' | 'rawText' | 'laterLinesAt' | 'laterOpened' | 'thread' | 'wrote'>, asWritten: string | undefined, shown: string | undefined, eligible: boolean): SharedChatCards | null {
   const on = useChatCardsOn();
+  const written = useMemo(() => asWritten && writtenForCards(asWritten, message), [asWritten, message]);
   // A card's state and foot come from the chat's threads: no card before they are read.
   const settled = useChatThreadsSettled();
   const { remember } = useWrittenReply(message.msgId);

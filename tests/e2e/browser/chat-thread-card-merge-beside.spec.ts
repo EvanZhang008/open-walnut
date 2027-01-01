@@ -244,3 +244,35 @@ test('a later plain line of the same thread: its words are on the thread\'s one 
   await expect(row).not.toContainText(`<${CARD_TAG_NAME}`)
   expect(errors).toEqual([])
 })
+
+test('a card line written alone in a later message: the words above are its card only where it is done', async ({ page }) => {
+  await pinPageFlags(page, FLAGS, ['top_thread', 'chat_hidden_parts'])
+  const errors: string[] = []
+  page.on('pageerror', (e) => errors.push(e.message))
+  // The server keeps such a line with the reply before it and says where it begins (history-parse.ts laterLinesAt).
+  const wrote = { 'late-1': ['LATE_WIP The pump moves 40 litres a minute.', tag(`thread="${NETS}" state="wip" latest="Looked at"`)], 'late-2': ['LATE_DONE The tap is open.', tag(`thread="${COMPOST}" state="done" latest="Looked at"`)] }
+  const rows = Object.entries(wrote).flatMap(([msgId, [words, line]], i) => [
+    { role: 'user', text: `LATE_ASK ${i} how does it look? ${STAMP}`, timestamp: at(3 - i), msgId: `late-u${i}` },
+    { role: 'assistant', text: words!, hidden: line!, laterLinesAt: words!.length, timestamp: at(3 - i), msgId },
+  ])
+  await mockSession(page, rows, 'idle', undefined, { taskId: lead.task, project: PROJECT })
+  await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
+    if (new URL(route.request().url()).searchParams.get('raw') !== '1') return route.fallback()
+    const messages = rows.map((r) => (r.role === 'assistant' ? { ...r, rawText: wrote[r.msgId as keyof typeof wrote].join('\n\n') } : r))
+    await route.fulfill({ json: { messages, cursor: rows.length, delta: false } })
+  })
+  const hist = await open(page)
+  await waitForWs(page)
+  await expect(hist).toContainText('LATE_DONE', { timeout: 60_000 })
+  await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+
+  const done = reply(hist, 'LATE_DONE').getByTestId('chat-thread-card')
+  await expect(done).toHaveCount(1, { timeout: 30_000 })
+  await expect(done.getByTestId('chat-thread-card-words')).toContainText('The tap is open.')
+  const wip = reply(hist, 'LATE_WIP')
+  expect(await sequence(wip)).toEqual(['words:LATE_WI'])
+  await expect(wip.getByRole('button', { name: 'Acknowledge' })).toHaveCount(0)
+  await expect(hist).not.toContainText(`<${CARD_TAG_NAME}`)
+  await hist.screenshot({ path: test.info().outputPath('later-line.png') })
+  expect(errors).toEqual([])
+})

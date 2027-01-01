@@ -143,7 +143,7 @@ import { cardTimesKept, chatSaidKept, chatSaidOf, type ChatSaid } from './chat-c
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
 import { rowTimes, useCardRows } from './card-rows';
-import { cardRowsOf, liveCardKeys } from './kept-cards';
+import { cardRowsOf, liveCardKeys, writtenReply } from './kept-cards';
 import { windowFromId } from './written-replies-model';
 import { HiddenOnlyReply } from './hidden-card-lines';
 import { HiddenAsides } from './hidden-asides';
@@ -5020,7 +5020,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     const drawn = new Set(historyParts.flatMap((part) => (part.kind === 'msg' ? [part.globalIndex] : [])));
     return cardRowsOf(turnShapes.map(turnRows), drawn, (g) => {
       const m = messages[g];
-      return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, written: m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined, ...rowTimes(m) } : null;
+      return m?.role === 'assistant' && m.hidden ? { words: m.text ?? '', lines: m.hidden, ...writtenReply(m.msgId ? writtenReplies?.byId.get(m.msgId) ?? writtenReplies?.remembered(m.msgId) : undefined, m), ...rowTimes(m) } : null;
     });
   }, [chatCardsOn, historyParts, turnShapes, messages, writtenReplies]);
   const cardRows = useCardRows(replyHost?.chat, cardsDrawn, messages, cardsStay.current, containerRef, runningKey);

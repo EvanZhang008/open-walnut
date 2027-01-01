@@ -46,7 +46,7 @@ const END_SLACK_MS = 1_000;
 export interface TurnFromTranscript { texts: string[]; ids: string[]; whole: boolean }
 
 /** A transcript row as the turn rule reads it (history-parse.ts SessionHistoryMessage). */
-export type TurnRow = Pick<SessionHistoryMessage, 'role' | 'text' | 'timestamp' | 'msgId' | 'cliError' | 'rawText' | 'rawTail' | 'injected' | 'queued' | 'opensTurn' | 'tools' | 'systemVariant' | 'wholeAgain'>;
+export type TurnRow = Pick<SessionHistoryMessage, 'role' | 'text' | 'timestamp' | 'msgId' | 'cliError' | 'rawText' | 'rawTail' | 'laterLinesAt' | 'injected' | 'queued' | 'opensTurn' | 'tools' | 'systemVariant' | 'wholeAgain'>;
 
 /** What this end is known by: its chat messages the leader streamed, and its last words (the result's text). */
 export interface TurnEndKnown { ids?: readonly string[]; words?: string; sinceMs?: number; untilMs: number }
@@ -147,7 +147,8 @@ function turnSpan(rows: readonly TurnRow[], end: TurnEndKnown, e = endRow(rows, 
     }
     const text = textOf(r);
     if (!text.trim()) continue;
-    texts.push(text); ats.push((!e.byTime && Date.parse(r.timestamp)) || undefined); // found by time alone, it may be another turn's: when it was says nothing of this one
+    // Card lines a later message of the turn wrote alone are read as that message, never as if right below these words.
+    for (const said of r.laterLinesAt === undefined ? [text] : [text.slice(0, r.laterLinesAt), text.slice(r.laterLinesAt).trimStart()].filter((s) => s.trim())) { texts.push(said); ats.push((!e.byTime && Date.parse(r.timestamp)) || undefined); } // found by time alone, it may be another turn's: when it was says nothing of this one
     if (r.msgId) { ids.push(r.msgId); read.add(r.msgId); }
   }
   const streamedRead = (end.ids ?? []).every((id) => read.has(id));

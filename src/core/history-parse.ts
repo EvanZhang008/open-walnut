@@ -34,6 +34,7 @@ import { isCacheWarmupText } from './sessions/side-thread-warmup.js';
 import { IDLE_COMPACT_HISTORY_TEXT, IDLE_COMPACT_UUID_PREFIX } from './sessions/prompt-cache.js';
 import { commandTagLine, isWalnutCommandNotice, settingChangeNotice, walnutCommandNotice } from './sessions/walnut-commands.js';
 import { messageAbout, readAboutTag } from './org/message-about.js';
+import { cardsLeftOpen } from '../lib/card-tag.js';
 import { splitInternalLines } from '../lib/internal-lines.js';
 import { isCardOnlyReply } from '../lib/card-only-reply.js';
 import { keepLateReaction, lateReactionOf, putReaction, reactionIn, type LateReaction } from './history-reactions.js';
@@ -47,7 +48,7 @@ import { SIDE_THREAD_DIGEST_TAG, stripSideThreadDigestRequest } from './sessions
  * view, a daemon's ready view) written under another number is dropped, never served. The bump
  * log lives beside HISTORY_CACHE_SCHEMA's re-export in history-disk-cache.ts.
  */
-export const HISTORY_CACHE_SCHEMA = 25;
+export const HISTORY_CACHE_SCHEMA = 26;
 
 /** One block of a transcript line's content array. */
 type ContentBlock = Extract<NonNullable<NonNullable<RawJsonlLine['message']>['content']>, unknown[]>[number];
@@ -220,6 +221,11 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the lines Walnut left out of `text` (its status lines, internal-lines.ts
    *  splitInternalLines), shown folded under the reply only where `ui.show_hidden_lines` is on. */
   hidden?: string;
+  /** For role='assistant': where in the reply as written (rawText) the card lines begin that later messages of its turn wrote alone
+   *  (withCardOnlyMessage): what stands before it is this reply's own message. Absent when it is all its own. */
+  laterLinesAt?: number;
+  /** Beside it, where an earlier reply of the turn opened a card: those left open, so their line here ends words of theirs. */
+  laterOpened?: string[];
   /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
    *  check sent back (core/sessions/reply-language-stop.ts); this row is its rewrite. They are also
    *  first in `hidden`; no chat shows them as a reply. */
@@ -555,6 +561,9 @@ export interface ParseSessionMessagesOptions {
   toolResultMaxAll?: number;
 }
 
+/** His message that starts a turn: none Claude Code wrote, nor one still in its queue. */
+const startsTurn = (row: SessionHistoryMessage, child: boolean): boolean => !child && row.role === 'user' && !row.injected && !row.queued && !row.unsettled;
+
 /**
  * The row a later message of the turn that is only card lines hands its lines to: the turn's latest
  * top-level assistant row (injected rows, a Stop hook's feedback among them, belong to the turn; his
@@ -566,7 +575,7 @@ function turnReplyOf(rows: readonly SessionHistoryMessage[], isChild: (i: number
   for (let i = rows.length - 1; i >= 0; i--) {
     if (isChild(i)) continue;
     const row = rows[i]!;
-    if (row.role === 'user' && !row.injected && !row.queued && !row.unsettled) return { at: -1, open: false };
+    if (startsTurn(row, false)) return { at: -1, open: false };
     if (row.role === 'assistant') return { at: i, open: false };
   }
   return { at: -1, open: true };
@@ -592,7 +601,17 @@ function withCardOnlyMessage(row: SessionHistoryMessage, gift: CardOnlyGift): Se
   const had = row.hidden;
   const raw = rawTextOf(row);
   if ((had === gift.hidden || had?.endsWith(`\n\n${gift.hidden}`)) && raw?.endsWith(`\n\n${gift.raw}`)) return row;
-  return keepRaw({ ...withoutRawFields(row), hidden: joinLines(had, gift.hidden) }, joinLines(raw ?? row.text, gift.raw));
+  // As the raw read serves it, an AI-only envelope's body taken out.
+  const laterLinesAt = row.laterLinesAt ?? redactAiOnly(raw ?? row.text).length;
+  return keepRaw({ ...withoutRawFields(row), hidden: joinLines(had, gift.hidden), laterLinesAt }, joinLines(raw ?? row.text, gift.raw));
+}
+
+/** The row at `at`, card lines of later messages in it, with what its turn's earlier replies opened (laterOpened). */
+function withOpened(rows: readonly SessionHistoryMessage[], at: number, isChild: (i: number) => boolean): SessionHistoryMessage {
+  const row = rows[at]!, before: string[] = [];
+  for (let i = at - 1; i >= 0 && !startsTurn(rows[i]!, isChild(i)); i--) if (rows[i]!.role === 'assistant' && !isChild(i)) before.unshift(rawTextOf(rows[i]!) ?? rows[i]!.text);
+  const open = before.some((t) => t.includes(' open="')) ? cardsLeftOpen(before) : undefined;
+  return !open || (row.laterOpened && String(open) === String(row.laterOpened)) ? row : { ...row, laterOpened: open };
 }
 
 /**
@@ -656,10 +675,12 @@ export function joinParsedRows(earlier: readonly SessionHistoryMessage[], later:
   const laterHead = headHiddenParses.get(later);
   if (laterHead) {
     const turn = turnReplyOf(earlier, isChild);
-    if (turn.at >= 0) rows[turn.at] = withCardOnlyMessage(rows[turn.at]!, laterHead);
+    if (turn.at >= 0) { rows[turn.at] = withCardOnlyMessage(rows[turn.at]!, laterHead); rows[turn.at] = withOpened(rows, turn.at, isChild); }
     else if (turn.open) head = joinGift(head, laterHead);
     // A turn of `earlier` with no reply: nothing carries them, as in one parse.
   }
+  // A reply of the turn the seam cuts: a card may have been opened in `earlier`.
+  for (let i = earlier.length; i < rows.length && !startsTurn(rows[i]!, isChild(i)); i++) if (rows[i]!.laterLinesAt !== undefined) rows[i] = withOpened(rows, i, isChild);
   if (head) headHiddenParses.set(rows, head);
   // An emoji of `later` whose message of his is in `earlier`: on a copy of that row, or kept for a part before both.
   const reaction = lateReactionOf(later);
@@ -2143,8 +2164,10 @@ function messagesFromLines(parsedLines: RawJsonlLine[], opts?: ParseSessionMessa
         const turn = turnReplyOf(result, (i) => !!resultParentIds[i]);
         // The gift carries the message as written beside its lines (the raw view shows both).
         const gift = { hidden: reply.hidden, raw: redactAiOnly(text) };
-        if (turn.at >= 0) result[turn.at] = withCardOnlyMessage(result[turn.at]!, gift);
-        else if (turn.open) headHidden = joinGift(headHidden, gift);
+        if (turn.at >= 0) {
+          result[turn.at] = withCardOnlyMessage(result[turn.at]!, gift);
+          result[turn.at] = withOpened(result, turn.at, (i) => !!resultParentIds[i]);
+        } else if (turn.open) headHidden = joinGift(headHidden, gift);
       }
       continue;
     }

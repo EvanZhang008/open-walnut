@@ -90,7 +90,7 @@
  */
 import { memoByText } from './bounded-cache.js';
 import { outsideFence } from '../core/org/message-about.js';
-import { openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenings } from './card-pairs.js';
+import { emptyCarry, openingOf, cardPairs, carryActive, tagText, withHad, withoutEmptyOpenings } from './card-pairs.js';
 import { openingStartsAt, openingsAlone } from './card-open-inline.js';
 import { fewWords, LINE_STATES, olderState, settledKind, strayKind, type LeftPart, type LineFacts, type PartKind } from './card-line-words.js';
 import { choicesRead } from './card-question.js';
@@ -609,3 +609,14 @@ export function startsAsCardLine(line: string): boolean {
 
 /** The attribute and thread-naming patterns themselves, for a reader of a line still written (card-held-line.ts): one rule, not a copy. */
 export { ATTRIBUTE as CARD_ATTRIBUTE, NAMED_THREAD as CARD_NAMED_THREAD };
+
+/**
+ * The cards whose words are still open where `messages` of one turn (oldest first) end: opened, and no line of theirs came yet. One opened
+ * again after its line is open too, where that opening is the last card line written. Undefined: none was opened. Pure.
+ */
+export function cardsLeftOpen(messages: readonly string[]): string[] | undefined {
+  const carry = messages.reduce((c, m) => readCardTags(m, { reply: true, ...CARD_SHOW_READ, carry: c }).carry ?? c, emptyCarry());
+  const lines = openingsAlone(messages.filter((m) => m.includes(HEAD)).at(-1) ?? '').text.split('\n'), last = cardSpans(lines).at(-1), again = last?.closed ? openingOf(tagText(lines, last)) : null;
+  const open = carry.segs.filter((x) => !x.taken).map((x) => x.thread);
+  return carry.segs.length ? [...new Set([...open, ...(again && 'thread' in again ? [again.thread] : [])])] : undefined;
+}

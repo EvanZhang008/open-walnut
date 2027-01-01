@@ -355,6 +355,10 @@ export interface SessionHistoryMessage {
   /** For role='assistant': the lines Walnut left out of `text` (its status lines), shown folded
    *  under the reply only where `ui.show_hidden_lines` is on (useShowHiddenLines). */
   hidden?: string;
+  /** Where in the reply as written the card lines begin that later messages of its turn wrote alone (src/lib/card-chat-pieces.ts writtenForCards). */
+  laterLinesAt?: number;
+  /** Beside it, where an earlier reply of the turn opened a card: those left open. */
+  laterOpened?: string[];
   /** For role='assistant': the words of the reply before this one, which the turn-end reply-language
    *  check sent back; this row is its rewrite. Only the raw view draws them (src/core/history-parse.ts). */
   sentBack?: string;

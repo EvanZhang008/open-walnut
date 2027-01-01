@@ -1073,7 +1073,7 @@ async function buildSessionTranscriptNow(
     } else if (text) {
       const sent = opts?.full ? text : clipTranscriptText(text, opts?.live || wantRich ? 'live' : 'tail')
       // The threads' parts of the very text sent (the slim tail too: a few numbers, on a reply with card lines only).
-      const places = m.role === 'assistant' && !lean ? replyCardPlaces(rawTextOf(m), sent) : undefined
+      const places = m.role === 'assistant' && !lean ? replyCardPlaces(rawTextOf(m), sent, m) : undefined
       // A reply cut here is read out whole in voice mode: its handle on the rest.
       const wholeRef = m.role === 'assistant' && wantRich && sent !== text
         ? activityRef(sessionId, m.msgId, { kind: 'message' })

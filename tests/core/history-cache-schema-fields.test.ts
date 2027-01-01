@@ -17,12 +17,12 @@ import path from 'node:path'
 import { HISTORY_CACHE_SCHEMA } from '../../src/core/history-parse.js'
 
 const RECORDED = {
-  schema: 25,
+  schema: 26,
   senderRules: 'b00467bce0618cec',
   fields: [
     'role', 'text', 'timestamp', 'systemVariant', 'systemDetail', 'cliError', 'tools', 'thinking', 'hidden',
     'model', 'effort', 'usage', 'msgId', 'walnutMessageId', 'sourceUuid', 'mergedUuids', 'lineUuid', 'unsettled',
-    'queued', 'injected', 'agentOrigin', 'hints', 'rawText', 'about', 'aboutTagged', 'opensTurn', 'afterStop', 'wholeAgain', 'sentBack', 'sentBackFor', 'rawTail', 'asides', 'reactions',
+    'queued', 'injected', 'agentOrigin', 'hints', 'rawText', 'about', 'aboutTagged', 'opensTurn', 'afterStop', 'wholeAgain', 'sentBack', 'sentBackFor', 'rawTail', 'asides', 'reactions', 'laterLinesAt', 'laterOpened',
   ],
 }
 

@@ -34,8 +34,8 @@
  * they were while written. A reply that says more on a thread after its line is read block by block, as the turn's
  * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */
-import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
-import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
+import { CARD_TAG_NAME, cardSpans, cardsLeftOpen, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
+import { closesNow, endsOnWords, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
 import { blockStarts, messageBlocks } from './card-turn-blocks.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
@@ -79,6 +79,29 @@ function replyLines(raw: string, streaming: boolean): { lines: string[]; spans: 
   const open = streaming ? spans.find((s) => s.open) : undefined;
   if (open) { lines = lines.slice(0, open.start); spans = withoutEmptyOpenings(lines, cardSpans(lines)); }
   return { lines, spans };
+}
+
+/** What a history row says of the card lines later messages of its turn wrote alone (history-parse.ts). */
+export interface LaterLines { laterLinesAt?: number | undefined; laterOpened?: readonly string[] | undefined }
+
+/**
+ * The reply as written, for its cards. A card line written later in the turn, in a message of its own, rides the reply before it
+ * (`row`, history-parse.ts: laterLinesAt, where those lines begin), so it reads as if it stood right below those words. As at the turn's
+ * end (core/org/reply-card-earlier.ts) it takes them only where the reply ends in words of no card and the line ends its matter: one at
+ * work, aside, owed, with an emoji or closing on his words leaves them the chat's. A line that takes none is left out here, never one that
+ * ends words its card was opened for, in this reply or an earlier one of the turn (laterOpened), nor a merge line. Pure.
+ */
+export function writtenForCards(written: string, row: LaterLines): string {
+  const from = row.laterLinesAt;
+  if (from === undefined || from >= written.length) return written;
+  const own = written.slice(0, from), lines = own.split('\n'), later = written.slice(from).split('\n'), here = cardsLeftOpen([own]);
+  // A turn that opens a card says by its openings whose its words are: the others are the chat's.
+  const open = new Set([...(row.laterOpened ?? []), ...(here ?? [])]), loose = !row.laterOpened && !here && !!shownWords(lines.slice((cardSpans(lines).at(-1)?.end ?? -1) + 1).join('\n'));
+  const none = cardSpans(later).filter((s) => {
+    const c = s.closed ? readCardTags(tagText(later, s), CARD_STREAM_READ).cards[0] : undefined;
+    return !!c && !c.merge && !open.has(c.thread) && (!loose || !endsOnWords(c) || closesNow(c) || !!c.emoji);
+  });
+  return none.length ? own + later.filter((_l, i) => !none.some((s) => i >= s.start && i <= s.end)).join('\n') : written;
 }
 
 /** One part drawn as a card: its thread, whether its end line came, and that line as read alone when it reads. */

@@ -9,6 +9,7 @@
  * Otherwise unread older answers of one stretch would go into "Worked for" while the newest still says Needs you, with
  * nothing to show why. Whatever is not known to be handled stays (card-rows.ts).
  */
+import { writtenForCards, type LaterLines } from '../../../../src/lib/card-chat-pieces';
 import { memoByText } from '../../../../src/lib/bounded-cache';
 import { CARD_STREAM_READ } from '../../../../src/lib/card-stream';
 import { hasCardLine, readCardTags } from '../../../../src/lib/card-tag';
@@ -22,6 +23,9 @@ import { lightPartOf } from './chat-thread-card-model';
  * on the turn's last reply alone.
  */
 export interface CardReply { words: string; lines: string; written?: string | undefined; turn?: number | undefined; at?: string | undefined; turnAt?: string | undefined }
+
+/** The reply as its cards read it (card-chat-pieces.ts writtenForCards). Pure. */
+export const writtenReply = (written: string | undefined, row: LaterLines): Pick<CardReply, 'written'> => ({ written: written && writtenForCards(written, row) });
 
 /** A card's words, and from when to when (ms) its reply can be kept at: its own time to its turn's end. */
 export interface CardSaid<K> { key: K; words: string; span: { from: number; to: number } }

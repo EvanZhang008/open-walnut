@@ -13,7 +13,7 @@
  * `text` the row carries, after its trim and its clip. When a line of `text` is no line of the written
  * reply, nothing is said: a client then draws the reply plain, never a card with wrong words. Pure.
  */
-import { chatCardPieces, foldCardPieces, replyMerges } from './card-chat-pieces.js';
+import { chatCardPieces, foldCardPieces, replyMerges, writtenForCards, type LaterLines } from './card-chat-pieces.js';
 import { CARD_FILED_READ } from './card-stream.js';
 
 /** A run of the row's `text`: UTF-16 offsets, `to` past the last unit. */
@@ -33,10 +33,11 @@ function standsAs(raw: string, shown: string, first: boolean, last: boolean): bo
 
 /**
  * The cards of `text`, a reply's words as its row sends them, from the reply as `written` (absent: the
- * two are the same, so it holds no card line). Undefined when it has none.
+ * two are the same, so it holds no card line). `row`: what its row says of lines later messages wrote (writtenForCards). Undefined when it has none.
  */
-export function replyCardPlaces(written: string | undefined, text: string): ReplyCardPlace[] | undefined {
-  if (!written || !text) return undefined;
+export function replyCardPlaces(asWritten: string | undefined, text: string, row: LaterLines = {}): ReplyCardPlace[] | undefined {
+  if (!asWritten || !text) return undefined;
+  const written = writtenForCards(asWritten, row);
   // Each line read as the server filed it: a line with a wrong part is its card's without that part, never words plain beside it.
   const pieces = chatCardPieces(written, false, CARD_FILED_READ);
   if (!pieces) return undefined;
