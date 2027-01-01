@@ -71,6 +71,7 @@ function compare(found: readonly string[], listed: readonly string[]): { added: 
  */
 const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/apps/mail/mail-reader.css :: .mail-attachment-slot', 'one value'],
+  ['web/src/components/actions/action-needed.css :: .ask-card-keys', 'one value'],
   ['web/src/components/actions/ask-card.css :: .ask-card-answer :is(.org-answer-inline, .action-needed-approval, .org-answer-options, .org-answer-multi)', 'none or contents'],
   ['web/src/components/actions/ask-card.css :: .ask-card-answer :is(.org-thread-follow, .org-thread-letter, .org-thread-choice)', 'one value'],
   ['web/src/components/drawing/drawing-workspace.css :: .drawing-workspace-overlay', 'one value'],

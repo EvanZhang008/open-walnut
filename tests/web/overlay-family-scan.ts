@@ -35,6 +35,7 @@ export function offFamilyRoots(roots: readonly string[]): boolean {
  * a reviewer accepts: it is never the way to skip the family.
  */
 export const NOT_OVERLAY: Record<string, string> = {
+  'components/actions/ActionNeeded.tsx': 'hangs the strip\'s own last line ("1 more waits on you") on the edge of the strip above a chat, outside the part that scrolls: a line of that strip, never a surface over the page',
   'components/chat/AskWalnutSlot.tsx': 'the Ask Walnut session slot, a page region moved into place',
   'components/common/KeptBox.tsx': 'fills a chat panel\'s kept page element in place (stable_chat_scrollers), never a floating surface',
   'components/common/corner-stack.tsx': 'the corner stack of notices (NoticeCard is their family)',
