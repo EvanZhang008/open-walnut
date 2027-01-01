@@ -92,7 +92,7 @@ const WRITE_TRANSACTIONS: Record<string, string[]> = {
 /**
  * Transactions on the connection that only read, each asking `.deferred` so it takes no write
  * lock: none today. What reads without one stays as it was: a node loaded in place and every other
- * SELECT run by itself, and the read of every node on its worker thread, which has a read-only
+ * SELECT run by itself, and the two reads on a worker thread (every node, and which nodes' bodies name an id), which has a read-only
  * connection of its own (src/lib/sqlite-read-worker.ts) that could not take the write lock.
  */
 const READ_ONLY_TRANSACTIONS: Record<string, string[]> = {}
@@ -136,9 +136,9 @@ describe('the Threads database\'s transactions, read as source', () => {
     expect(sources.filesWith(/threads-db\.js['"]/).filter((f) => f !== DB_FILE)).toEqual(USERS)
     expect(sources.filesWith(/\bthreadsDbPath\b/)).toEqual(['src/core/org/threads-backend.ts', DB_FILE])
     for (const rel of USERS) expect(sources.code(rel), rel).not.toMatch(/new Database\(/)
-    // The one reader off the loop thread, and its connection read only: it cannot take the write lock.
+    // The two readers off the loop thread (readEveryNodeOffThread, nodesNamingOffThread), and their connection read only: it cannot take the write lock.
     expect(sources.code(DB_FILE)).toMatch(/import \{ readOffThread \} from '\.\.\/\.\.\/lib\/sqlite-read-worker\.js'/)
-    expect(sources.code(DB_FILE).match(/\breadOffThread\(/g)?.length).toBe(1)
+    expect(sources.code(DB_FILE).match(/\breadOffThread\(/g)?.length).toBe(2)
     const workerOpens = sources.code('src/lib/sqlite-read-worker.ts').match(/new Database\([^)]*\)/g) ?? []
     expect(workerOpens.length).toBeGreaterThan(0)
     for (const open of workerOpens) expect(open).toContain('readonly: true')

@@ -289,6 +289,20 @@ export async function readEveryNodeOffThread(deadlineMs: number): Promise<Map<st
   return nodes
 }
 
+/** A lookup by the words of a body gives up then, and its caller reads node by node (thread-holder-find.ts). */
+const NAMING_DEADLINE_MS = 10_000
+
+/**
+ * For each id, the nodes with a thread whose body names it (OrgThread.was: a thread merged across
+ * nodes is named only there). No index covers a body, so every row is read: on a worker thread, as
+ * on the loop one lookup held a busy server's every route for 230 to 460 ms.
+ */
+export async function nodesNamingOffThread(ids: readonly string[]): Promise<Map<string, string[]>> {
+  const read = await readOffThread(threadsDb(), ids.map((id) => (
+    { sql: 'SELECT DISTINCT node FROM threads WHERE instr(body, ?) > 0', args: [id] })), { deadlineMs: NAMING_DEADLINE_MS })
+  return new Map(ids.map((id, i) => [id, (read[i] as Array<{ node: string }>).map((r) => r.node)]))
+}
+
 /**
  * A node's threads in their order, as the JSON file held them. `all`: the closed ones past their
  * week too (the import's check reads everything it wrote). `rows`: the node's rows read already

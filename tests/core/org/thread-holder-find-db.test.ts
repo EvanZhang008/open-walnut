@@ -10,6 +10,7 @@
  *    first and passes (it keeps only a pointer), and the answer is where the thread lives now;
  *  - a closed thread and a merged one answer as the full walk (the old thread-popup.ts locateThread,
  *    kept below as `walk`; locateThread now calls the lookup) does;
+ *  - an id merged away to another node names the thread it is under, read by body off the loop;
  *  - a filing pending on the holder's node: the lookup waits for it, and a filing that moved the
  *    thread away is never answered with the node it left.
  */
@@ -23,6 +24,17 @@ const probe = vi.hoisted(() => ({ parses: [] as string[] }))
 vi.mock('../../../src/core/org/threads-store.js', async (orig) => {
   const m = await orig<typeof import('../../../src/core/org/threads-store.js')>()
   return { ...m, readThreads: async (id: string) => { probe.parses.push(id); return m.readThreads(id) } }
+})
+
+/** One read off the thread that fails, as one past its deadline does. */
+const failReads = vi.hoisted(() => ({ next: false }))
+vi.mock('../../../src/lib/sqlite-read-worker.js', async (orig) => {
+  const m = await orig<typeof import('../../../src/lib/sqlite-read-worker.js')>()
+  return { ...m, readOffThread: (...a: Parameters<typeof m.readOffThread>) => {
+    if (!failReads.next) return m.readOffThread(...a)
+    failReads.next = false
+    return Promise.reject(new Error('the read took too long'))
+  } }
 })
 
 const { WALNUT_HOME } = await import('../../../src/constants.js')
@@ -47,6 +59,29 @@ const NODES = 40
 const bed = (n: number) => `task-bed-${String(n).padStart(3, '0')}`
 const AT = '2026-12-01T08:00:00.000Z'
 const ask = (node: string, text: string) => store.fileThreadMessage(node, { text, via: 'chat', at: AT })
+
+/** A thread of one lead merged into a thread of another (real tasks that keep Threads, as
+ *  the merge asks for), its closed record there gone as after its keep time: only the kept thread's body names it now. */
+async function mergedAway(was: string, now: string): Promise<{ id: string; node: string; into: string }> {
+  const { addTask, updateTaskRaw } = await import('../../../src/core/task-manager.js')
+  const { mergeAcrossNodes } = await import('../../../src/core/org/thread-tree-merge.js')
+  const lead = async (project: string): Promise<string> => {
+    const { id } = (await addTask({ title: `${project} lead`, project })).task
+    await updateTaskRaw(id, { org_role: 'lead' }, { source: 'test' })
+    return id
+  }
+  const [a, b] = [await lead(`From ${was}`), await lead(`To ${was}`)]
+  const from = await ask(a, was)
+  const into = await ask(b, now)
+  expect(await mergeAcrossNodes({ from: a, threadId: from.thread.id, intoId: into.thread.id, by: 'human' })).not.toBeNull()
+  const { threadsDb } = await import('../../../src/core/org/threads-db.js')
+  expect(threadsDb().prepare('DELETE FROM threads WHERE node = ? AND id = ?').run(b, from.thread.id).changes).toBe(1)
+  closeThreadsDb()
+  _resetThreadsBackendForTesting(true)
+  expect(await useThreadsDb()).toBe(true)
+  _forgetThreadHoldersForTesting()
+  return { id: from.thread.id, node: b, into: into.thread.id }
+}
 
 beforeAll(async () => {
   closeThreadsDb()
@@ -128,6 +163,33 @@ describe('the holder of a thread in the Threads database', () => {
       expect(found?.node ?? null, id).toBe(walked?.node ?? null)
       expect(found?.thread.id ?? null, id).toBe(walked?.thread.id ?? null)
     }
+  })
+
+  it('an id merged away to another node names the thread it is under, and no statement on the loop reads every body for it', async () => {
+    const { threadsDb } = await import('../../../src/core/org/threads-db.js')
+    const gone = await mergedAway('Which hose fits the front tap?', 'Which hose fits the back tap?')
+    const own = await ask(bed(22), 'Is the hose reel full?')
+    _forgetThreadHoldersForTesting()
+    // Every statement the loop's own connection is asked to prepare while the lookups run.
+    const asked: string[] = []
+    const spy = vi.spyOn(threadsDb(), 'prepare')
+    const real = spy.getMockImplementation() ?? Object.getPrototypeOf(threadsDb()).prepare
+    spy.mockImplementation(function (this: unknown, sql: string) { asked.push(sql); return real.call(threadsDb(), sql) })
+    try {
+      const hit = await findThreadHolder(gone.id)
+      expect([hit?.node, hit?.thread.id]).toEqual([gone.node, gone.into])
+      // A thread only the skipped node holds is looked for by body too, and is a miss.
+      expect(await findThreadHolder(own.thread.id, bed(22))).toBeNull()
+    } finally { spy.mockRestore() }
+    expect(asked.some((sql) => /FROM threads WHERE id = /.test(sql))).toBe(true)
+    expect(asked.filter((sql) => /\bbody\b/.test(sql.split(/\bWHERE\b/)[1] ?? ''))).toEqual([])
+  })
+
+  it('a read by body that failed rules nothing out: every node is read instead, and the thread is found', async () => {
+    const gone = await mergedAway('Does the cold frame need new glass?', 'Does the greenhouse need new glass?')
+    failReads.next = true
+    expect((await findThreadHolder(gone.id))?.node).toBe(gone.node)
+    expect(failReads.next, 'the lookup read by body').toBe(false)
   })
 
   it('a filing pending on the holder is waited for, and a filing that moves the thread away never answers the node it left', async () => {

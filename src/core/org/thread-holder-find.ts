@@ -20,6 +20,7 @@
  */
 import fs from 'node:fs/promises'
 import { movedAway, type OrgThread } from './threads-model.js'
+import { log } from '../../logging/index.js'
 import { pendingFilings } from './thread-filings.js'
 
 export interface ThreadHolder { node: string; thread: OrgThread }
@@ -86,19 +87,20 @@ export async function findThreadHolders(ids: readonly string[], skip?: string): 
   // Asked first: the node each id was found on last, and in the database the nodes whose rows name it.
   const indexed = new Map<string, string[]>()
   for (const id of [...left]) {
-    const named = db ? await dbNodesNaming(id) : []
+    const named = db ? await dbNodesHolding(id) : []
     indexed.set(id, named)
     const first = [...new Set([remembered.get(id), ...named])].filter((n): n is string => !!n && nodes.includes(n))
     for (const node of first) if (left.has(id)) await take(node, [id])
   }
   if (db) {
     // An id with a row somewhere and a thread nowhere was merged away: the thread it is under names it in its body.
-    for (const id of [...left]) {
-      if (!(indexed.get(id) ?? []).length) continue
-      for (const node of await dbNodesNaming(id, 'body')) if (left.has(id) && nodes.includes(node)) await take(node, [id])
-    }
+    const merged = [...left].filter((id) => (indexed.get(id) ?? []).length)
+    const naming = merged.length ? await dbNodesNaming(merged) : new Map<string, string[]>()
+    for (const [id, found] of naming ?? []) for (const node of found) if (left.has(id) && nodes.includes(node)) await take(node, [id])
+    // Bodies that could not be read rule nothing out: those ids stay for the walk over every node below.
+    const unread = new Set(naming ? [] : merged)
     // The index names every node a row is on: an id it names on no other node is a miss, unless a filing may still write it.
-    for (const id of [...left]) if (!pending && !(indexed.get(id) ?? []).some((n) => n !== skip && !read.has(n))) left.delete(id)
+    for (const id of [...left]) if (!pending && !unread.has(id) && !(indexed.get(id) ?? []).some((n) => n !== skip && !read.has(n))) left.delete(id)
   } else {
     // What the database holds and the files lack goes out to them first (once), as readThreads does.
     await writeThreadsLeftovers()
@@ -125,14 +127,23 @@ export async function findThreadHolders(ids: readonly string[], skip?: string): 
   return out
 }
 
-/** The nodes whose stored rows hold a thread of this id (indexed: threads-db.ts threads_id), or, by `body`, name it (every row is read). */
-async function dbNodesNaming(id: string, by: 'id' | 'body' = 'id'): Promise<string[]> {
+/** The nodes whose stored rows hold a thread of this id (indexed: threads-db.ts threads_id). */
+async function dbNodesHolding(id: string): Promise<string[]> {
   const { threadsDb } = await import('./threads-db.js')
   try {
-    return threadsDb().prepare(`SELECT DISTINCT node FROM threads WHERE ${by === 'id' ? 'id = ?' : 'instr(body, ?) > 0'}`).pluck().all(id) as string[]
+    return threadsDb().prepare('SELECT DISTINCT node FROM threads WHERE id = ?').pluck().all(id) as string[]
   } catch {
     return []
   }
+}
+
+/** For each id, the nodes whose stored rows name it in a thread's body (every row is read, on a worker thread), or null when that read failed. */
+async function dbNodesNaming(ids: readonly string[]): Promise<Map<string, string[]> | null> {
+  const { nodesNamingOffThread } = await import('./threads-db.js')
+  return nodesNamingOffThread(ids).catch((error: unknown) => {
+    log.task.warn('thread holder lookup: the read by body failed, every node is read instead', { ids: ids.length, error: error instanceof Error ? error.message : String(error) })
+    return null
+  })
 }
 
 /** The ids of `ids` a node's stored file names at all (an unreadable file: all of them, read the usual way). */
