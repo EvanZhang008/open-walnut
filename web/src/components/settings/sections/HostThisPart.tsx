@@ -258,7 +258,7 @@ export function UnknownSharedMarks() {
       help="Marked as used by other people, but no machine here has this name."
       error={shared.error?.host === name ? shared.error.text : undefined}
       data-testid={`rh-shared-unknown-${name}`}
-      control={<SettingsButton data-testid={`rh-shared-unknown-remove-${name}`} busy={shared.busy === name} onClick={() => void shared.set(name, false)}>Remove the mark</SettingsButton>}
+      control={<SettingsButton variant="danger" data-testid={`rh-shared-unknown-remove-${name}`} busy={shared.busy === name} onClick={() => void shared.set(name, false)}>Remove the mark</SettingsButton>}
     />
   ));
 }
