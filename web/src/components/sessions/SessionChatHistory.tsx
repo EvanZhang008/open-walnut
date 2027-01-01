@@ -39,7 +39,7 @@ import { latestTurnStartTop, READER_SCROLL_EVENT, readerAsked } from './phone-se
 import { passageBy, rowBy, startJump, tellJump, type JumpLanding } from './jump-landing';
 import { wheelAsks } from './reader-scroll-judge';
 import { watchDownByHand } from './down-by-hand';
-import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, leaveAt, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
+import { downInputResumesAtEnd, followResumes, giveCardHold, heldNearEnd, leaveAt, leaveKept, noCardHold, READER_DOWN_MS, takeCardHold, type FollowLeave } from './follow-resume';
 import { watchOpenedRows } from './opened-row-reveal';
 import { liveOutputSize, phoneTurnStartStep, PHONE_TURN_START_WINDOW_MS, landingTop, promptTakesLanding, type TimelineContent } from './phone-turn-start';
 import { isPhoneLayout } from '@/hooks/usePhoneLayout';
@@ -2097,7 +2097,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // The top line stays the top line when the box changes size (fullscreen, the
   // window, the panel's width, the split's divider and its turn): line-anchor.ts.
   const readerHolds = useRef<() => boolean>(() => false);
-  const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized, readerHolds: () => readerHolds.current() });
+  /** A hold kept the reader's line: where he turned following off went with it (the scroll handler's `leave`). */
+  const leaveGoesAlong = useRef<(by: number) => void>(() => {});
+  const lineAnchor = useLineAnchor({ containerRef, isAtBottom, shown: shownSignal, selectionActive, onResized: readingPlace.resized, readerHolds: () => readerHolds.current(), onKept: (by) => leaveGoesAlong.current(by) });
   // WebKit keeps old layer surfaces for rows off the view: drop them after each reply settles, after
   // rows are drawn, and after the column's width changes (release-offscreen-layers.ts). What its
   // hold scrolls the box by is no move of the reader: the line anchor hears it.
@@ -2934,6 +2936,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // else). Following comes back only when the reader brings the view back down
     // (follow-resume.ts), never on a scroll that did not.
     let leave: FollowLeave | null = null;
+    leaveGoesAlong.current = (by) => { leave = leaveKept(leave, by); };
     atCard.current = false;
     const readerLeaves = () => {
       leave = leaveAt(el.scrollTop, leave, isAtBottom.current, atCard.current);

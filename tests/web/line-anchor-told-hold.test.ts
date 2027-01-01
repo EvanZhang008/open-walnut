@@ -16,6 +16,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js';
 import { toldAsHeld, useLineAnchor, type LineAnchorDoor } from '../../web/src/components/sessions/useLineAnchor';
 import { useReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
 import { lineAnchorDrift, readLineAnchor, type LineAnchor } from '../../web/src/components/sessions/line-anchor';
+import { followResumes, leaveKept, type FollowLeave } from '../../web/src/components/sessions/follow-resume';
 import { chat, page, six, type Chat } from './reader-anchor-model';
 import { installLineAnchorPage } from './line-anchor-model';
 
@@ -47,15 +48,15 @@ describe('an older hold\'s write while the line anchor puts the reader\'s line b
   });
 
   /** The chat with both anchors wired as SessionChatHistory wires them. */
-  async function open(): Promise<{ c: Chat; door: LineAnchorDoor; read: LineAnchor }> {
-    const c = chat(Array.from({ length: ROWS }, (_r, i) => six(i)), READER_AT);
+  async function open(at = READER_AT, onKept?: (by: number) => void): Promise<{ c: Chat; door: LineAnchorDoor; read: LineAnchor }> {
+    const c = chat(Array.from({ length: ROWS }, (_r, i) => six(i)), at);
     for (let i = 0; i < ROWS; i++) c.above[i] = 100;
     const containerRef = { current: c.box as HTMLDivElement };
     const atBottom = { current: false };
     const selectionActive = () => false;
     let door: LineAnchorDoor | null = null;
     function Chat() {
-      const line = useLineAnchor({ containerRef, isAtBottom: atBottom, shown: null, selectionActive });
+      const line = useLineAnchor({ containerRef, isAtBottom: atBottom, shown: null, selectionActive, onKept });
       door = line;
       const reader = useReaderAnchor({ boxRef: containerRef, chat: 'c', reading: () => !atBottom.current, onPut: (by) => line.held(by), onClamped: (top) => line.clampedTo(top) }, true);
       useLayoutEffect(() => { reader.settle(); });
@@ -67,6 +68,25 @@ describe('an older hold\'s write while the line anchor puts the reader\'s line b
     page.clock += 1000;
     return { c, door: door!, read: readLineAnchor(c.box)! };
   }
+  // The chat's handler hears the scroll a hold made later than the hold (a busy page: past any quiet time), and nothing
+  // about it says whose it was: below the point he left at, it read as his coming back down.
+  it('a hold that keeps his line a little over the end takes the point he left at along: the late word of its scroll is not his return', async () => {
+    const END = 12 * 700 - 800;
+    // He left at the end, and stopped 50 px over it.
+    let leave: FollowLeave | null = { leftAt: END, highestSinceLeft: END - 50 };
+    const { c, door } = await open(END - 50, (by) => { leave = leaveKept(leave, by); });
+    // Earlier rows are drawn above, and the reader anchor puts his line back.
+    c.above[1] = 222;
+    page.resized(c.rows[1]!);
+    expect(c.state.scrollTop).toBe(END - 50 + 122);
+    expect(followResumes(leave, c.state.scrollTop, 50)).toBe(false);
+    // An older hold that tells of itself the same way (a window step, a fold).
+    toldAsHeld(door, c.box, () => { c.above[2] = 200; c.box.scrollTop += 100; });
+    expect(followResumes(leave, c.state.scrollTop, 50)).toBe(false);
+    // His own way down from there still is.
+    expect(followResumes(leave, c.state.scrollTop + 50, 0)).toBe(true);
+  });
+
   function frames() { for (let f = 0; f <= CHASE_FRAMES; f++) page.frame(); }
   /** Full screen and back: the box wider, its rows shorter, then the column's width again. Between the
    *  exit's resize and the chase's next frame, the window's restore: what lies between the reader's

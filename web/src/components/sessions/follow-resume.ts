@@ -33,6 +33,15 @@ export function leaveAt(scrollTop: number, leave: FollowLeave | null, following:
 }
 
 /**
+ * A hold scrolled the box by `by` to keep the reader's line where it stood: what grew is above him, he went nowhere. The
+ * point he left at and the highest he went moved down the chat with his line. Without it, a chat read a little over its
+ * end whose earlier rows are drawn stands under the point he left at, and was taken to its end as if he had come back.
+ */
+export function leaveKept(leave: FollowLeave | null, by: number): FollowLeave | null {
+  return leave && { leftAt: leave.leftAt + by, highestSinceLeft: leave.highestSinceLeft + by };
+}
+
+/**
  * How far up the view must have gone before coming back to the end counts as the
  * reader's return: a flick's first momentum frames (and a half-pixel step on a
  * high-density screen) move 1 or 2px up from an end-aligned leave, and that is
