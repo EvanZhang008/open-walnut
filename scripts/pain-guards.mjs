@@ -229,11 +229,14 @@ function runScript(abs, cwd) {
  * The files' tests, by file, a few files a vitest run, each run with its own time limit. A run that ends with no report
  * (cut at its limit, or stopped) costs only its own files: each of them is run once more alone, and one that gives no
  * report then either is named with why (2026-12-24: one run held all 89 files, this script's own 20 minute limit cut it
- * on a busy host, and 84 guards read not_run as if something outside had stopped it).
+ * on a busy host, and 84 guards read not_run as if something outside had stopped it). A file whose setup failed runs none
+ * of its tests, and the report calls each of them skipped: it is run once more alone too, and one that fails again is
+ * named with its setup's own error.
  */
 function runFiles(files) {
   const byFile = new Map();
   const missing = new Map();
+  const noSetup = new Map();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-'));
   let n = 0;
   const started = Date.now();
@@ -247,7 +250,13 @@ function runFiles(files) {
     const took = Date.now() - from;
     let json = null;
     try { json = JSON.parse(fs.readFileSync(report, 'utf-8')); } catch { /* no report */ }
-    for (const f of json?.testResults ?? []) byFile.set(path.relative(root, f.name), f.assertionResults ?? []);
+    for (const f of json?.testResults ?? []) {
+      const rel = path.relative(root, f.name);
+      byFile.set(rel, f.assertionResults ?? []);
+      const ranNone = (f.assertionResults ?? []).every((a) => a.status === 'skipped' || a.status === 'pending');
+      if (f.status === 'failed' && ranNone) noSetup.set(rel, `the file's setup failed: ${String(f.message ?? '').slice(0, 300)}`);
+      else noSetup.delete(rel);
+    }
     process.stderr.write(`${batch.length} file(s), ${Math.round(took / 1000)} s, ${json ? 'report read' : 'no report'}\n`);
     if (json) return '';
     return took >= limitMs ? `cut off at this runner's own limit of ${Math.round(limitMs / 1000)} s`
@@ -255,14 +264,14 @@ function runFiles(files) {
   };
   for (let i = 0; i < files.length; i += BATCH_FILES) {
     const batch = files.slice(i, i + BATCH_FILES);
-    if (!run(batch, batchLimitMs)) continue;
-    for (const f of batch) {
+    const again = run(batch, batchLimitMs) ? batch : batch.filter((f) => noSetup.has(f));
+    for (const f of again) {
       const why = run([f], aloneLimitMs);
       if (why) missing.set(f, why);
     }
   }
   fs.rmSync(dir, { recursive: true, force: true });
-  return { byFile, missing };
+  return { byFile, missing, noSetup };
 }
 
 const results = {};
@@ -283,7 +292,7 @@ for (const e of entries) {
 
 if (toRun.size && !noRun) {
   const files = [...new Set([...toRun.values()].map((t) => t.rel))];
-  const { byFile, missing } = runFiles(files);
+  const { byFile, missing, noSetup } = runFiles(files);
   for (const [id, t] of toRun) {
     // The test's own title, exactly (a title built at run time is matched the same way, as it ran),
     // or a describe block's: every test in that block counts.
@@ -298,7 +307,7 @@ if (toRun.size && !noRun) {
     const failed = tests.filter((a) => a.status !== 'passed' && a.status !== 'skipped' && a.status !== 'pending' && a.status !== 'todo');
     const ran = tests.filter((a) => a.status === 'passed' || failed.includes(a));
     results[id] = failed.length ? { result: 'failed', detail: (failed[0].failureMessages ?? []).join(' ').slice(0, 400) }
-      : ran.length ? { result: 'passed' } : { result: 'not_run', detail: 'skipped in the run' };
+      : ran.length ? { result: 'passed' } : { result: 'not_run', detail: noSetup.get(t.rel) ?? 'skipped in the run' };
   }
 } else {
   for (const [id] of toRun) results[id] = { result: 'not_run', detail: dry ? 'dry run' : 'not run (--no-run)' };

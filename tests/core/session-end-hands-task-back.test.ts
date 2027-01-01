@@ -242,9 +242,13 @@ describe('handBackTaskOnSessionEnd', () => {
     try {
       // Its process was mid-turn when the restart killed it.
       if (mode === 'pending') expect(recovery.instance.noteLoss(rec, 'server_restart', { ...rec, process_status: 'running' })).toBe(true)
-      const shouldHandBack = mode === 'disabled' || mode === 'exhausted'
+      const shouldHandBack = mode === 'disabled'
       expect(await handBackTaskOnSessionEnd(taskId, 'sid-recovery', 'test')).toBe(shouldHandBack)
       expect((await getTask(taskId)).phase).toBe(shouldHandBack ? HANDBACK_PHASE : 'IN_PROGRESS')
+      // A spent budget is judged with the loss, which then hands the task back with the reason; until then it is held.
+      if (mode !== 'exhausted') return
+      expect(recovery.instance.noteLoss(rec, 'server_restart', { ...rec, process_status: 'running' })).toBe(true)
+      await vi.waitFor(async () => expect((await getTask(taskId)).phase).toBe(HANDBACK_PHASE), { timeout: 5_000 })
     } finally {
       recovery.stop()
     }

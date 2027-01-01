@@ -144,15 +144,18 @@ describe('pain-guards', () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pain-guards-batch-'))
     const bin = path.join(dir, 'bin')
     fs.mkdirSync(bin)
-    // Stands in for vitest: a run holding stuck.test.ts never ends, one holding gone.test.ts is stopped, any other reports a pass per file.
+    // Stands in for vitest: a run holding stuck.test.ts never ends, one holding gone.test.ts is stopped, one whose setup fails (nosetup.test.ts always, crowded.test.ts beside others) skips its tests, any other reports a pass per file.
     fs.writeFileSync(path.join(bin, 'bun'), `#!${process.execPath}
 const fs = require('node:fs')
 const files = process.argv.filter((a) => a.endsWith('.test.ts'))
 if (files.some((f) => f.endsWith('stuck.test.ts'))) setTimeout(() => {}, 60_000)
 else if (files.some((f) => f.endsWith('gone.test.ts'))) process.exit(143)
-else fs.writeFileSync(process.argv.find((a) => a.startsWith('--outputFile=')).slice(13), JSON.stringify({ testResults: files.map((f) => ({ name: require('node:path').resolve(f), assertionResults: [{ title: 'works', ancestorTitles: [], fullName: 'works', status: 'passed', location: { line: 1, column: 1 } }] })) }))
+else fs.writeFileSync(process.argv.find((a) => a.startsWith('--outputFile=')).slice(13), JSON.stringify({ testResults: files.map((f) => {
+  const noSetup = f.endsWith('nosetup.test.ts') || (f.endsWith('crowded.test.ts') && files.length > 1)
+  return { name: require('node:path').resolve(f), status: noSetup ? 'failed' : 'passed', message: noSetup ? 'Hook timed out' : '', assertionResults: [{ title: 'works', ancestorTitles: [], fullName: 'works', status: noSetup ? 'skipped' : 'passed', location: { line: 1, column: 1 } }] }
+}) }))
 `, { mode: 0o755 })
-    const names = [...Array.from({ length: 10 }, (_, i) => `ok${i}`), 'stuck', 'gone']
+    const names = ['crowded', 'nosetup', ...Array.from({ length: 10 }, (_, i) => `ok${i}`), 'stuck', 'gone']
     for (const n of names) fs.writeFileSync(path.join(dir, `${n}.test.ts`), "it('works', () => {})\n")
     const registry = path.join(dir, 'pains.json')
     const out = path.join(dir, 'out.json')
@@ -163,6 +166,8 @@ else fs.writeFileSync(process.argv.find((a) => a.startsWith('--outputFile=')).sl
     expect(run.status, run.stderr).toBe(0)
     const r = JSON.parse(fs.readFileSync(out, 'utf-8')).results
     for (let i = 0; i < 10; i++) expect(r[`pn-ok${i}`]).toEqual({ result: 'passed' })
+    expect(r['pn-crowded']).toEqual({ result: 'passed' })
+    expect(r['pn-nosetup']).toEqual({ result: 'not_run', detail: "the file's setup failed: Hook timed out" })
     expect(r['pn-stuck']).toEqual({ result: 'not_run', detail: "cut off at this runner's own limit of 3 s" })
     expect(r['pn-gone'].result).toBe('not_run')
     expect(r['pn-gone'].detail).toContain('vitest gave no report (exit 143')

@@ -120,8 +120,10 @@ describe('answering alone', () => {
 
   it('the server tells the two apart by its own credential, and never while the Mac answers', () => {
     const server = fs.readFileSync(path.resolve(__dirname, '../../src/web/server.ts'), 'utf8')
-    const mount = server.slice(server.indexOf("app.use('/api', awaySessionReads({"))
-    expect(mount.slice(0, 300)).toContain("kind === 'alone' || (kind === 'companion' && isSelfCall(req))")
+    expect(server).toContain("app.use('/api', awaySessionReads({\n      alone: answersHere,\n")
+    const rule = server.split('\n').filter((l) => l.includes('const answersHere ='))
+    expect(rule).toHaveLength(1)
+    expect(rule[0]).toContain("return kind === 'alone' || (kind === 'companion' && isSelfCall(req))")
   })
 
   it('no spelling slips past to the route: a Mac session read in any case or with a trailing slash is refused', async () => {

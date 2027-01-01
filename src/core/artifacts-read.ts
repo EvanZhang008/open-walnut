@@ -9,6 +9,7 @@ import { linkPatterns, threadsDoneBy } from './link-tags-apply.js'
 import { linkKindGroup, linkTagKey, linkTargetOfTag, type LinkFound, type LinkPattern } from './link-tags.js'
 import type { OrgThread } from './org/threads-model.js'
 import type { ThreadArtifact } from './org/thread-message-fields.js'
+import { tasksByIdOf } from './tasks-by-id.js'
 import type { Task } from './types.js'
 
 /** Who made each link, over the whole board: the earliest record of it, by lowercase address. */
@@ -25,7 +26,7 @@ export function makersOf(tasks: readonly Pick<Task, 'id' | 'title' | 'link_recor
   return out
 }
 
-interface Board { tasks: Map<string, Task>; makers: Map<string, ArtifactBy & { at?: string }> }
+interface Board { tasks: ReadonlyMap<string, Task>; makers: Map<string, ArtifactBy & { at?: string }> }
 /** By the snapshot it was read from: the store hands out the same one until a task changes. */
 const boards = new WeakMap<object, Board>()
 
@@ -33,7 +34,7 @@ async function board(): Promise<{ tasks: Board['tasks']; makerOf: (target: strin
   const { taskStoreSnapshot } = await import('./task-manager.js')
   const [all, patterns] = await Promise.all([taskStoreSnapshot(), linkPatterns()])
   let b = boards.get(all)
-  if (!b) { b = { tasks: new Map((all as readonly Task[]).map((t) => [t.id, t])), makers: makersOf(all as readonly Task[]) }; boards.set(all, b) }
+  if (!b) { b = { tasks: tasksByIdOf(all as readonly Task[]), makers: makersOf(all as readonly Task[]) }; boards.set(all, b) }
   const { tasks, makers } = b
   return { tasks, makerOf: (target) => makers.get(target.toLowerCase()), patterns }
 }

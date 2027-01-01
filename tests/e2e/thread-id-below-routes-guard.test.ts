@@ -496,6 +496,7 @@ const NO_CARD_WRITE: Record<string, string> = {
  * are no case above, each with why. A new file that takes one fails until it has a case or a reason.
  */
 const NOT_A_CARD_WRITE: Record<string, string> = {
+  'artifacts-v1.ts': 'finds where the id lives (thread-id-place.ts livesOn) and reads or writes its artifacts there, a task below included; no reply, state or question of a card',
   'board-v1.ts': 'its `:thread` is a Board item\'s discussion (core/boards/board-store.ts), not a Threads thread',
   'org-organize-v1.ts': 'the Organize pass names threads of the node\'s own file (its own suggestions), never a card drawn from a task below',
   'thread-holder-v1.ts': 'finds where an id lives on any node (read only), for no node\'s list',
