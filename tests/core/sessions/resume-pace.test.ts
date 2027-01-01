@@ -178,7 +178,7 @@ describe('60 stopped sessions woken at once on a full host', () => {
     }
     expect(order).toEqual(sids);
     // The bound the drip promises: 60 sessions in about 3 hours.
-    expect(Date.now() - started).toBeLessThanOrEqual(61 * DRIP_MS);
+    expect(Date.now() - started).toBeLessThanOrEqual(61 * DRIP_MS); // wall-clock-ok: the clock is fake, only the test moves it
     for (let i = 1; i <= 60; i++) expect(marksOf(sids[i - 1])).toEqual(expected(i, 3));
     expect(_paceStateForTesting()).toEqual({ waiting: [], flying: expect.any(Array) });
   }, 240_000);
