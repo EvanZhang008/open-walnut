@@ -88,7 +88,8 @@ struct TaskTransferSheet: View {
             // With many hosts how the conversation goes is further down than the button that starts it.
             .safeAreaInset(edge: .bottom, spacing: 0) {
                 if let options, let pick, !blocked {
-                    Text(pick.says(options))
+                    // The answer to the tap takes some seconds: a spinner in the corner said nothing of it.
+                    Text(sending || started ? "Starting the move…" : pick.says(options))
                         .font(.subheadline)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: .infinity)
@@ -117,7 +118,8 @@ struct TaskTransferSheet: View {
                 slow = true
             }
             .onChange(of: moving) { was, now in
-                if now == nil, let was, !sending, !started { Task { await readAgain(after: was) } }
+                // At once, not in the task: in between, the old choices could be sent again.
+                if now == nil, let was, !sending, !started { rereading = true; ended = was; Task { await readAgain() } }
             }
             .onDisappear {
                 open = false
@@ -163,14 +165,14 @@ struct TaskTransferSheet: View {
             // Outside the button: a disabled one fades what it holds, and the reason has to be read.
             if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
         }
+        // Two lines fill the row to its edges; the rows around it have air.
+        .padding(.vertical, blocked == nil ? 0 : 6)
     }
 
     private var nowMark: some View { Text("Now").font(.caption).foregroundStyle(.secondary) }
 
     /// The task runs somewhere else now, or stays after all: the rows say which, and nothing old is sent.
-    private func readAgain(after move: TaskTransfers.Run) async {
-        rereading = true
-        ended = move
+    private func readAgain() async {
         defer { rereading = false; ended = nil }
         // Right after a move the new session has no conversation on record for a moment.
         for _ in 0..<10 where open {

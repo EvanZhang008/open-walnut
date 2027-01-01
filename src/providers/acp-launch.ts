@@ -7,6 +7,7 @@ import fsModule from 'node:fs'
 import type { SessionEngine } from '../core/types.js'
 import { engineCaps } from '../core/agents/engine-registry.js'
 import { hostAdapterSpec } from '../core/agents/host-adapter-spec.js'
+import { thisMachine } from '../core/own-machine.js'
 import type { AcpHostAdapterSpec } from './acp-host-artifacts.js'
 import { engineEnvOverlayFromConfig, resolveAcpArtifacts } from './acp-session.js'
 
@@ -49,7 +50,7 @@ export async function configuredEngineEnv(engine: SessionEngine): Promise<Record
 export async function acpLaunchArtifacts(engine: SessionEngine, remote: boolean): Promise<AcpLaunchArtifacts> {
   if (remote) {
     const spec = hostAdapterSpec(engine)
-    if (!spec) throw new Error(`${engineCaps(engine).displayName} runs on this machine only: its adapter command is this machine's config`)
+    if (!spec) throw new Error(`${engineCaps(engine).displayName} runs on ${thisMachine()} only`)
     return { hostAdapter: spec }
   }
   const artifacts = resolveAcpArtifacts(engine, { configuredAdapterCmd: await configuredAdapterCmd(engine) })
