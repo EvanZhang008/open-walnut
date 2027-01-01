@@ -3,7 +3,7 @@ import { WALNUT_HOME } from '../../constants.js';
 import { sleptBetween } from '../../lib/sleep-ledger.js';
 import type { CronJob } from '../cron/types.js';
 import type { Task } from '../types.js';
-import { checkLinkUp, primaryMainTaskId } from '../routines/check-stalls.js';
+import { checkLinkUp, offPods, primaryMainTaskId } from '../routines/check-stalls.js';
 import { hostAwayClock, hostsSettled } from '../routines/host-away.js';
 import { blindMetricsNow } from './blind-metrics.js';
 import { loopFaults } from './loops.js';
@@ -23,6 +23,7 @@ export function liveWatchReads(): WatchReads {
     tasks: listed,
     mainTaskId: () => (main ??= primaryMainTaskId()),
     linkUp: checkLinkUp,
+    offPods,
     awayClock: hostAwayClock,
     settled: hostsSettled,
     slept: sleptBetween,

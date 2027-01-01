@@ -25,7 +25,9 @@ import {
   DROP_CHECKS, FOLDER_MAX_KB, freshPodCheck, PACK_CHECKS, placePodCheck, podMayCheckOn, refreshPodChecks, setPodChecksIoForTest, UNPACK_CHECKS,
 } from '../../../src/core/pods/checks.js'
 import { assertCheckHostAllowed } from '../../../src/core/routines/check-host-policy.js'
-import { jobsOffPods } from '../../../src/core/routines/check-stalls.js'
+import { offPods } from '../../../src/core/routines/check-stalls.js'
+import { liveWatchReads } from '../../../src/core/watch-guard/live-reads.js'
+import { watchSources } from '../../../src/core/watch-guard/sources.js'
 import { defaultPlacementDeps } from '../../../src/core/routines/clock-placement.js'
 import { hostKindsNow, withHostAway } from '../../../src/core/routines/host-away.js'
 
@@ -182,7 +184,24 @@ describe('nothing that waits on its host\'s clock sits on a pod', () => {
 
   it('a check on a pod is never told as a stall: that notice would wake the pod after each sleep', async () => {
     jobs = [POD, CHECKS, 'box-two', 'pod-gone-1'].map((host) => ({ id: host, enabled: true, check: { run: 'x', host } }))
-    expect((await jobsOffPods()).map((j) => j.id)).toEqual([CHECKS, 'box-two'])
+    expect((await offPods(jobs as never)).map((j) => j.id)).toEqual([CHECKS, 'box-two'])
+  })
+
+  // 2026-12-31: the watch guard judged stalls by itself, and its notice woke a sleeping pod.
+  it('the watch guard does not tell one either', async () => {
+    const stalled = [POD, CHECKS, 'box-two', 'pod-gone-1'].map((host) => ({
+      id: host, name: host, enabled: true, createdAtMs: 1, schedule: { kind: 'every', everyMs: 60_000 }, check: { run: 'x', host }, state: { lastCheck: { atMs: Date.now() - 3_600_000 } },
+    }))
+    const reads = { ...liveWatchReads(), jobs: async () => stalled as never, tasks: async () => [], mainTaskId: async () => undefined, linkUp: () => true }
+    const faults = await watchSources(reads)['trigger-stalled'].faults(Date.now())
+    expect(faults!.map((f) => f.host)).toEqual([CHECKS, 'box-two'])
+  })
+
+  it('every judge of a stall leaves the pods out', () => {
+    const root = path.resolve(import.meta.dirname, '../../../src')
+    const judges = (fs.readdirSync(root, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && /\bcheckStallOf\(/.test(fs.readFileSync(path.join(root, f), 'utf8')))
+    expect(judges.length).toBeGreaterThan(1)
+    expect(judges.filter((f) => !/\boffPods\(await /.test(fs.readFileSync(path.join(root, f), 'utf8')))).toEqual([])
   })
 
   it('a check left on a pod that sleeps shows as not checking, and one on a pod that is up does not', async () => {

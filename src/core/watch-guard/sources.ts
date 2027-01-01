@@ -60,6 +60,8 @@ export interface WatchReads {
   tasks(): Promise<Task[]>;
   mainTaskId(): Promise<string | undefined>;
   linkUp(host: string, from: number, to: number): boolean;
+  /** Those whose check runs on no task's pod: one asleep checks nothing, reads as linked, and this notice would wake it. */
+  offPods(jobs: CronJob[]): Promise<CronJob[]>;
   awayClock: HostAwayClock;
   /** False for `forMs` (default: until a silent host counts as away) after this machine woke or the server started. */
   settled(now: number, forMs?: number): boolean;
@@ -161,7 +163,7 @@ export function watchSources(r: WatchReads): Record<WatchKind, WatchSource> {
       upAfterMs: 2 * HOUR,
       async faults(now) {
         const out: WatchFault[] = [];
-        for (const job of await triggers(true)) {
+        for (const job of await r.offPods(await triggers(true))) {
           // Its link over its last periods is enough: the time before may be out of this process's memory.
           const recent = 2 * (job.schedule.kind === 'every' ? job.schedule.everyMs : 0) + CHECK_STALL_GRACE_MS;
           const stall = checkStallOf(job, now, (host, from, to) => r.linkUp(host, Math.max(from, to - recent), to));

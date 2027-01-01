@@ -46,7 +46,7 @@ export function world(start: number, over: Partial<Pick<World, 'jobs' | 'tasks' 
     async pass() {
       const reads: WatchReads = {
         jobs: async () => w.jobs, tasks: async () => w.tasks, mainTaskId: async () => (w.tasks.some((t) => t.id === 'main') ? 'main' : undefined),
-        linkUp: () => true,
+        linkUp: () => true, offPods: async (jobs) => jobs,
         awayClock: { downSince: () => undefined, downIntervals: () => [], awakeBetween: (from, to) => to - from },
         settled: () => true, slept: () => 0, letters: async () => [], sameHost: async () => (a, b) => a === b,
         lateWaits: async () => [], lateReminders: async () => [], loops: () => [], blindMetrics: () => [], mail: async () => [],

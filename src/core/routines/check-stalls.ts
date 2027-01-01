@@ -6,7 +6,7 @@
  * only a window in which the link was up the whole time and this machine never woke counts.
  * Told once per stall (until a newer check comes), the way a missed run is (missed-runs.ts).
  * A check in a task's pod is no member: the pod sleeps with no outage of its link on record, and this notice
- * would wake it after every sleep. host-away.ts tells of that one, without waking it.
+ * would wake it after every sleep. host-away.ts tells of that one, without waking it. A stall on a pod that is up is told by nobody: only an explicit `host` puts a check there.
  */
 import { noteWatchTold } from '../watch-guard/told.js';
 import { log } from '../../logging/index.js';
@@ -92,7 +92,7 @@ export function checkLinkUp(host: string, from: number, to: number): boolean {
 
 function defaultDeps(): CheckStallDeps {
   return {
-    jobs: jobsOffPods,
+    jobs: async () => offPods(await primaryRoutineJobs()),
     linkUp: checkLinkUp,
     async tellTeam({ taskId, job, stall }) {
       const { tellTriggerTeam } = await import('./trigger-health.js');
@@ -105,9 +105,8 @@ function defaultDeps(): CheckStallDeps {
   };
 }
 
-/** Those whose check runs on no task's pod. */
-export async function jobsOffPods(): Promise<CronJob[]> {
-  const jobs = await primaryRoutineJobs();
+/** Those of `jobs` whose check runs on no task's pod. Whoever asks checkStallOf asks it of these only. */
+export async function offPods(jobs: CronJob[]): Promise<CronJob[]> {
   const { getConfig } = await import('../config-manager.js');
   const { taskOfPodRow } = await import('../pods/checks.js');
   const { POD_NAME_RE } = await import('../../pods/protocol.js');
