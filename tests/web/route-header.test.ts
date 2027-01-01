@@ -77,6 +77,7 @@ const KNOWN = [
   'web/server.ts /api/plugins/:pluginId',
   'web/server.ts /api/v1/tasks/:id/board',
   'web/routes/engine-switch-v1.ts /tasks/:id/switch-engine',
+  'web/routes/host-started-tasks-v1.ts /tasks/:id',
   'web/routes/task-move-v1.ts /tasks/:id/carry-plan',
   'web/routes/task-move-v1.ts /tasks/:id/move',
   'web/routes/task-move-v1.ts /tasks/:id/move-check',
