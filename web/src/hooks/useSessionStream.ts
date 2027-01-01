@@ -143,12 +143,34 @@ function seedOnAdopt(
  */
 const processStatusOf = (status: StoredSessionStatus | null) => status?.process_status;
 
+/**
+ * What the subscribe effect would take from the page's own copy of the stream, for the first draw.
+ * None where that effect takes none: no connection yet, or a resting page. The session's status says
+ * whether a turn runs, as the status effect has it: a copy heard no end of a turn that was stopped.
+ */
+function streamAtMount(sessionId: string | null, processStatus: string | undefined) {
+  const held = sessionId && wsClient.state === 'connected' && !pageRests() ? getStreamState(sessionId) : undefined;
+  if (!held) return undefined;
+  const over = !!processStatus && processStatus !== 'running';
+  const text = lastMainLaneText(held.blocks, held.completedLen);
+  return {
+    blocks: held.blocks, isStreaming: held.isStreaming && !over, completedLen: over ? held.blocks.length : held.completedLen,
+    textBuffer: text ? held.textBuffer : '', textMsgId: text?.msgId,
+  };
+}
+
 export function useSessionStream(sessionId: string | null): UseSessionStreamReturn {
-  const [blocks, setBlocks] = useState<StreamingBlock[]>([]);
-  const [isStreaming, setIsStreaming] = useState(false);
   // Only its process status: a status write that changes something else draws no chat.
   const processStatusNow = useSessionStatusOf(sessionId, processStatusOf);
-  const streamBuffer = useRef('');
+  // The live reply the page holds is in the chat's FIRST draw, as its rows are (useSessionHistory.ts).
+  // Taken by the subscribe effect alone it came one commit after them, and what a chat decides once, on
+  // the draw that first shows its rows, read a running reply as none yet and then as one that had just
+  // arrived: a phone opened such a chat at its end. The effect still adopts the copy (events may have
+  // come since): the same blocks change nothing. tests/web/stream-first-draw.test.ts.
+  const [first] = useState(() => ({ held: streamAtMount(sessionId, processStatusNow) }));
+  const [blocks, setBlocks] = useState<StreamingBlock[]>(() => first.held?.blocks ?? []);
+  const [isStreaming, setIsStreaming] = useState(() => !!first.held?.isStreaming);
+  const streamBuffer = useRef(first.held?.textBuffer ?? '');
   /** Counts every cut, clear and message boundary of the accumulator (seedOnAdopt). */
   const textCut = useRef(0);
   // pendingThinking holds only deltas not yet flushed to setBlocks; it is the
@@ -195,14 +217,14 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     if (!taken) return;
     setBlocks((prev) => appendMainThinking(prev, taken.text, taken.msgId, completedLen.current));
   }, [takePendingThinking]);
-  const activeSessionId = useRef<string | null>(null);
+  const activeSessionId = useRef<string | null>(sessionId);
   const resubscribePending = useRef(false);
   const safetyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // Turn boundary: blocks[0..completedLen) belong to turns that already emitted
   // session:result/session:error. This is a MERGE boundary only — the next
   // turn's deltas must never rewrite a finished turn's final block (see
   // stream-reducer liveness rule). It no longer drives any deletion.
-  const completedLen = useRef(0);
+  const completedLen = useRef(first.held?.completedLen ?? 0);
   // Server buffer seq recorded at the last adopted snapshot (Phase 1 seq-based
   // adoption). null = never adopted for this session / pre-seq server.
   const lastAdoptedSeq = useRef<number | null>(null);
@@ -210,9 +232,9 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // synchronously. useLayoutEffect (not useEffect): callers invoke it from
   // their own useLayoutEffect, and this hook's effects flush first within
   // the same commit — useEffect would be one paint stale.
-  const isStreamingRef = useRef(false);
+  const isStreamingRef = useRef(isStreaming);
   useLayoutEffect(() => { isStreamingRef.current = isStreaming; }, [isStreaming]);
-  const blocksLenRef = useRef(0);
+  const blocksLenRef = useRef(blocks.length);
   useLayoutEffect(() => { blocksLenRef.current = blocks.length; restoring.current = false; }, [blocks]);
 
   // A resting page draws no stream (experiment hidden_page_rests; 2026-12-12: a hidden Mac app page
@@ -319,6 +341,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
     if (switched) { dropPendingThinking(); letGoRecordRead(); }
     else flushPendingThinking();
     activeSessionId.current = sessionId;
+    first.held = undefined;
 
     // A dropped socket loses events the cache never saw: the next subscribe asks the server.
     if (!wsConnected || !sessionId) subscribedTo.current = null;
@@ -566,7 +589,7 @@ export function useSessionStream(sessionId: string | null): UseSessionStreamRetu
   // boundary rule: when an incoming delta carries a DIFFERENT msgId, the
   // previous message is complete — flush it and start a fresh block. Stamped
   // onto the block so promotion can match it against history by id.
-  const currentTextMsgId = useRef<string | undefined>(undefined);
+  const currentTextMsgId = useRef<string | undefined>(first.held?.textMsgId);
 
   /** Flush any pending rAF text update synchronously, then cancel the frame.
    *  Called before streamBuffer is cleared (tool-use, result, error, session switch)

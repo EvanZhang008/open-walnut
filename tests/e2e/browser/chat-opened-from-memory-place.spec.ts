@@ -6,6 +6,8 @@
  * the answer, never on the held rows as if they were all there is:
  *  - a reading place above the rows held: the older rows are read, and the chat comes back to it;
  *  - on a phone, a long turn that came while the chat was closed opens at its start;
+ *  - on a phone, a running turn whose reply so far is long opens at its start too: that reply is there
+ *    from the first draw on, as the rows are, and is none that just arrived (web/src/hooks/useSessionStream.ts);
  *  - a reader who scrolled away while the answer was on its way stays where he went.
  *
  * One chat, its record and its history answered here, so each answer can be held back. By counts, with
@@ -39,13 +41,22 @@ function gate() {
   return { shut, release: open }
 }
 
+/** `value` without what it keeps under `key`, at any depth. */
+function without(value: unknown, key: string): unknown {
+  if (Array.isArray(value)) return value.map((v) => without(v, key))
+  if (!value || typeof value !== 'object') return value
+  return Object.fromEntries(Object.entries(value).filter(([k]) => k !== key).map(([k, v]) => [k, without(v, key)]))
+}
+
 /** The chat's server: `rows` is its transcript now; `held` keeps back the answers of the open's own reads, `wholeHeld` those of the whole history. */
-async function serveChat(page: Page, rows: Row[]) {
+async function serveChat(page: Page, rows: Row[], status: 'idle' | 'running' = 'idle') {
   const chat = { rows, held: null as Promise<void> | null, wholeHeld: null as Promise<void> | null, whole: 0 }
   await page.route(`**/api/sessions/${SID}`, (r) => r.fulfill({ json: {
-    session: { claudeSessionId: SID, taskId: TASK, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: iso(1e7), lastActiveAt: iso(5_000), messageCount: rows.length, title: TITLE },
+    session: { claudeSessionId: SID, taskId: TASK, project: 'Walnut', process_status: status, mode: 'bypass', startedAt: iso(1e7), lastActiveAt: iso(5_000), messageCount: rows.length, title: TITLE },
     pendingPermissions: [],
   } }))
+  // The server's own list of what runs does not know this record.
+  if (status === 'running') await page.route('**/api/sessions/status**', async (r) => r.fulfill({ json: without(await (await r.fetch()).json(), SID) }))
   await page.route(`**/api/sessions/${SID}/history**`, async (r) => {
     const asked = new URL(r.request().url()).searchParams
     const all = [...chat.rows]
@@ -137,13 +148,22 @@ test.describe('at a desk', () => {
 test.describe('on a phone', () => {
   test.use({ viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent })
 
+  const panelOf = (page: Page) => page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${SID}"]`)
+  const openFromSearch = async (page: Page) => {
+    await page.locator('.todo-search-input').tap()
+    await page.keyboard.type('Question recovery')
+    const found = page.locator('.phone-search-row', { hasText: TITLE }).first()
+    await expect(found).toBeVisible({ timeout: 30_000 })
+    await found.tap()
+  }
+
   test('a long turn that came while the chat was closed opens at its start', async ({ page }) => {
     test.setTimeout(120_000)
     await isolateUiPrefs(page)
     await page.addInitScript(() => { try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ } })
     const chat = await serveChat(page, [1, 2, 3, 4, 5].flatMap((i) => turn(i, 900_000 - i * 10_000, i < 5 ? undefined : long(24, 'answer 5'))))
     await page.goto(`/?s1=${SID}`)
-    const panel = page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${SID}"]`)
+    const panel = panelOf(page)
     const box = panel.locator('.session-history')
     await expect(box.locator('[data-message-id="a-5"]')).toBeAttached({ timeout: 30_000 })
     await expect.poll(async () => Math.abs(((await standsAt(box, 'u-5')).top ?? 1e6) - 8), { message: 'the first open stands at the start of its last turn' }).toBeLessThanOrEqual(12)
@@ -153,11 +173,7 @@ test.describe('on a phone', () => {
     const answer = gate()
     chat.held = answer.shut
     chat.rows = [...chat.rows, ...turn(6, 60_000, long(24, 'answer 6'))]
-    await page.locator('.todo-search-input').tap()
-    await page.keyboard.type('Question recovery')
-    const found = page.locator('.phone-search-row', { hasText: TITLE }).first()
-    await expect(found).toBeVisible({ timeout: 30_000 })
-    await found.tap()
+    await openFromSearch(page)
     await expect(box.locator('[data-message-id="a-5"]')).toBeAttached({ timeout: 30_000 })
     answer.release()
     await expect(box.locator('[data-message-id="a-6"]')).toBeAttached({ timeout: 30_000 })
@@ -165,5 +181,45 @@ test.describe('on a phone', () => {
     await page.waitForTimeout(3_000)
     const at = await standsAt(box, 'u-6')
     expect(Math.abs((at.top ?? 1e6) - 8), `the newest question at the top of the screen (${JSON.stringify(at)})`).toBeLessThanOrEqual(12)
+  })
+
+  test('a running turn with a long reply so far, quiet when the chat is opened again, opens at its start', async ({ page }) => {
+    test.setTimeout(120_000)
+    await isolateUiPrefs(page)
+    await page.addInitScript(() => {
+      try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ }
+      const Real = window.WebSocket
+      const w = window as unknown as { __chatSocket?: WebSocket }
+      window.WebSocket = class extends Real {
+        constructor(url: string | URL, protocols?: string | string[]) { super(url, protocols); if (new URL(String(url), location.href).pathname === '/ws') w.__chatSocket ??= this }
+      } as typeof WebSocket
+    })
+    const asked = turn(5, 60_000).slice(0, 1)
+    const chat = await serveChat(page, [...[1, 2, 3, 4].flatMap((i) => turn(i, 900_000 - i * 10_000)), ...asked], 'running')
+    await page.goto(`/?s1=${SID}`)
+    const panel = panelOf(page)
+    const box = panel.locator('.session-history')
+    await expect(box.locator('[data-message-id="u-5"]')).toBeAttached({ timeout: 30_000 })
+    // The reply so far, heard while the chat is open. Nothing more comes: a long command runs.
+    await expect(async () => {
+      await page.evaluate(([sid, text]) => {
+        const socket = (window as unknown as { __chatSocket: WebSocket }).__chatSocket
+        socket.dispatchEvent(new MessageEvent('message', { data: JSON.stringify({ type: 'event', name: 'session:text-delta', data: { sessionId: sid, delta: text, msgId: 'live-5' }, seq: Date.now() }) }))
+      }, [SID, long(20, 'the reply so far')] as const)
+      await expect(box).toContainText('Paragraph 20 of the reply so far', { timeout: 3_000 })
+    }).toPass({ timeout: 20_000 })
+    await page.goBack()
+    await expect(panel).toHaveCount(0)
+
+    const answer = gate()
+    chat.held = answer.shut
+    await openFromSearch(page)
+    await expect(box).toContainText('Paragraph 20 of the reply so far', { timeout: 30_000 })
+    answer.release()
+    // Past the landing's own window (phone-turn-start.ts), so what it reads is where the chat stays.
+    await page.waitForTimeout(3_000)
+    await expect(box).toContainText('Paragraph 20 of the reply so far')
+    const at = await standsAt(box, 'u-5')
+    expect(Math.abs((at.top ?? 1e6) - 8), `his question at the top of the screen (${JSON.stringify(at)})`).toBeLessThanOrEqual(12)
   })
 })
