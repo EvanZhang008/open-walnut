@@ -1,5 +1,5 @@
 /**
- * The question a task asks in its report (the card above its chat, and under its row) is replaced by another one while he types his
+ * The question a task asks in its report (the card above its chat, and under its row) is over, and another one asked, while he types his
  * answer (web/src/components/actions/ask-words.tsx). His words, his caret and what he types on with stand in a field of their own under
  * the new question, which says what they were written for; the new question's field gets none of them. They are there after a reload,
  * and go by his press alone, to the question they name, while the new one waits on. Letters an input method still composes, and a
@@ -42,6 +42,11 @@ const report = async (request: APIRequestContext, { task, sid }: { task: string;
   const res = await request.put(`/api/v1/tasks/${task}/report`, { headers: { 'x-walnut-caller-sid': sid }, data: { state: 'needs', ask_kind: 'single', user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...q } })
   expect(res.ok(), await res.text()).toBe(true)
 }
+/** It asks the second question, and says the first is over: two questions of a task wait side by side else. */
+const askNext = async (request: APIRequestContext, at: { task: string; sid: string }) => {
+  const { task } = await (await request.get(`/api/tasks/${at.task}`)).json() as { task: { status_report: { ask_id: string } } }
+  await report(request, at, { ...SECOND, close_why: `${task.status_report.ask_id}: The next question takes its place.` })
+}
 const says = async (request: APIRequestContext, sid: string): Promise<string> =>
   ((await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? ''
 
@@ -81,7 +86,7 @@ for (const [w, h] of SIZES) for (const on of [true, false]) test(`the report ask
   const at = WORDS.indexOf(' please')
   for (let i = WORDS.length; i > at; i--) await page.keyboard.press('ArrowLeft')
   const typing = page.keyboard.type(MORE, { delay: 90 })
-  await report(request, { task, sid }, SECOND)
+  await askNext(request, { task, sid })
   await typing
   await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
   const whole = WORDS.slice(0, at) + MORE + WORDS.slice(at)
@@ -117,7 +122,7 @@ for (const [w, h] of SIZES) for (const on of [true, false]) test(`the report ask
 for (const [w, h] of [SIZES[0], SIZES[2]]) test(`his caret in the empty field as the question changes: what he types lands in that field, never on a choice, ${w}`, async ({ page, request }) => {
   const { task, sid, card, field, own } = await asked(page, request, [w, h], false)
   await field.click()
-  await report(request, { task, sid }, SECOND)
+  await askNext(request, { task, sid })
   await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
   await page.keyboard.type(WORDS, { delay: 20 })
   await expect(own).toHaveValue(WORDS)
@@ -131,7 +136,7 @@ for (const [w, h] of [SIZES[0], SIZES[2]]) for (const on of [true, false]) test(
   await page.keyboard.type('Pine, ')
   const cdp = await page.context().newCDPSession(page)
   for (const text of ['n', 'ni']) await cdp.send('Input.imeSetComposition', { text, selectionStart: text.length, selectionEnd: text.length })
-  await report(request, { task, sid }, SECOND)
+  await askNext(request, { task, sid })
   await expect.poll(async () => (await asks(request, task)).map((i) => i.summary), { timeout: 60_000 }).toEqual([SECOND.ask])
   await page.keyboard.press('Shift', { delay: 2_000 })
   await expect(card, 'the card he composes in').toContainText(FIRST.ask)
@@ -151,7 +156,7 @@ for (const [w, h] of [SIZES[0], SIZES[2]]) for (const on of [true, false]) test(
   const mic = card.locator('.org-answer-words .mic-btn')
   await mic.click()
   await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 })
-  await report(request, { task, sid }, SECOND)
+  await askNext(request, { task, sid })
   await expect.poll(async () => (await asks(request, task)).map((i) => i.summary), { timeout: 60_000 }).toEqual([SECOND.ask])
   await page.keyboard.press('Shift', { delay: 2_000 })
   await expect(card).toContainText(FIRST.ask)
@@ -186,6 +191,23 @@ test('the same question under another id, as its report is older than the task\'
   await expect(again.left).toHaveCount(0)
 })
 
+for (const on of [true, false]) test(`another question beside his leaves the card where he writes, Threads ${on ? 'on' : 'off'}`, async ({ page, request }) => {
+  const { task, sid, card, field, left } = await asked(page, request, SIZES[0], on)
+  await field.click()
+  await page.keyboard.type(WORDS)
+  await report(request, { task, sid }, SECOND)
+  await expect.poll(async () => (await asks(request, task)).map((i) => i.summary).sort(), { timeout: 60_000 }).toEqual([SECOND.ask, FIRST.ask].sort())
+  await page.keyboard.type(MORE, { delay: 90 })
+  await expect(card).toContainText(FIRST.ask)
+  await expect(field).toHaveValue(WORDS + MORE)
+  await expect(field).toBeFocused()
+  await expect(left).toHaveCount(0)
+  await still(page, `beside-${on ? 'on' : 'off'}`)
+  await page.keyboard.press('Enter')
+  await expect.poll(() => says(request, sid), { timeout: 60_000 }).toContain(`Answer to "${FIRST.ask}": ${WORDS}${MORE}`)
+  await expect.poll(async () => (await asks(request, task)).map((i) => i.summary), { timeout: 60_000, message: 'the other one waits' }).toEqual([SECOND.ask])
+})
+
 test.describe('with an approval of its own', () => {
   holdApprovalsLock('test')
   test('an approval that comes beside the question he answers leaves the card where he writes', async ({ page, request }) => {
@@ -216,7 +238,7 @@ test('under the task\'s row his words stand the same way', async ({ page, reques
   const row = asksOf(await showSectionCard(page, 'needs', task))
   await row.locator('.org-answer-words textarea').click()
   await page.keyboard.type(WORDS)
-  await report(request, { task, sid }, SECOND)
+  await askNext(request, { task, sid })
   await expect(row.getByTestId('action-item')).toContainText(SECOND.ask, { timeout: 30_000 })
   await page.keyboard.type(MORE, { delay: 20 })
   await expect(row.getByTestId('ask-words-left').locator('textarea')).toHaveValue(WORDS + MORE)
