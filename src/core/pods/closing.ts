@@ -166,6 +166,8 @@ export interface ClosingDeps {
   sessionsOn(name: string): Promise<Array<{ id: string; taskId?: string; ran: boolean }>>
   run: ScriptRunner
   relay(host: string, from: string, to: string): Promise<{ sha256: string }>
+  /** What these conversations changed, for the Changes page once its checkout is gone (saved-changes.ts). */
+  saveChanges(name: string, sessions: string[]): Promise<void>
   notify(n: { title: string; body: string; taskId: string; dedupKey: string }): Promise<void>
 }
 
@@ -204,6 +206,7 @@ const real: ClosingDeps = {
       ran: !['awaiting_spawn', 'spawn_outcome_unknown'].includes(s.status_reason ?? ''),
     }))
   },
+  saveChanges: async (name, sessions) => (await import('./saved-changes.js')).saveChanges(name, sessions),
   run: async (host, script, args, timeoutMs) => {
     const { runScriptOnHost } = await import('../hosts/host-script.js')
     const r = await runScriptOnHost(host, { script, args, timeoutMs, maxOutputBytes: 8 * 1024 * 1024 })
@@ -469,6 +472,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     } catch (err) { return await keep(`it could not be checked (${errText(err)})`, err) }
     if (!verdict.ok) return await keep(verdict.reasons.slice(0, 4).join('; '))
     const { saved } = verdict
+    await deps.saveChanges(name, (await deps.sessionsOn(name)).filter((s) => s.ran).map((s) => s.id))
 
     why = await deps.busy(name)
     if (why) return await keep(why, undefined, true)

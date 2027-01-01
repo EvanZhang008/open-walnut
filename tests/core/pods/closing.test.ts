@@ -121,6 +121,7 @@ beforeEach(() => {
     removeHost: async () => { events.push('host removed') },
     busy: async () => busy,
     left: async () => [],
+    saveChanges: async (_n, ids) => { events.push(`changes of ${ids.length}`) },
     pause: async () => {},
     sessionsOn: async () => sessions,
     run,
@@ -221,6 +222,7 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(task.pod.state).toBe('closed')
     expect(task.pod.delete_at).toBeUndefined()
     expect(events).toContain('host removed')
+    expect(events.indexOf('changes of 1')).toBeGreaterThanOrEqual(0); expect(events.indexOf('changes of 1')).toBeLessThan(events.indexOf('closing'))
     const files = (await readManifest(POD))!.files.map((f) => f.path)
     expect(files).toEqual(expect.arrayContaining(['out/report.html', 'out/clip.mp4', '.local/state/open-walnut/tasks/demo-1/notes.md']))
     expect(files).not.toContain('out/other.txt')

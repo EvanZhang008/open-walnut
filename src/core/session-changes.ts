@@ -614,6 +614,8 @@ export async function computeSessionChangesSwr(
   host?: string,
   outputFile?: string,
 ): Promise<SessionChangesResult> {
+  const kept = await keptWithItsPod(sessionId, host);
+  if (kept) return kept;
   const key = cacheKey(sessionId, host);
   const kickRefresh = (): void => {
     if (inflightByKey.has(key)) return; // a compute is already running/queued
@@ -684,6 +686,11 @@ export function peekSessionFileChange(
 
 // ── Main entry ──
 
+/** The checkout of a pod that is gone is gone too: computed again, every file a command edited would lose its diff. */
+async function keptWithItsPod(sessionId: string, host?: string): Promise<SessionChangesResult | null> {
+  return host?.startsWith('pod-') ? (await import('./pods/saved-changes.js')).savedChanges(host, sessionId) : null;
+}
+
 /** `noRecord`: no transcript of the session was found, so the empty list says nothing about what it changed. */
 export type ComputedChanges = SessionChangesResult & { noRecord?: boolean };
 
@@ -702,6 +709,8 @@ export async function computeSessionChanges(
   outputFile?: string,
   opts?: { noCache?: boolean; noRetain?: boolean },
 ): Promise<ComputedChanges> {
+  const kept = await keptWithItsPod(sessionId, host);
+  if (kept) return kept;
   // Serialize per session key. The Changed tab and the Files panel's
   // quick-access fetch fire CONCURRENTLY for the same session; two overlapping
   // computes would both consume the same incremental state and double-merge

@@ -313,8 +313,8 @@ One that does not hold keeps the pod, says why on the task and in Settings, and 
 every 6 hours; one whose cluster or link was away, or in which something runs at that moment, is looked at again after 10 minutes,
 with no word to you until that lasted 6 hours. A pod woken for the look gets up to 5 minutes to fall quiet first, since a wake starts
 updates of Walnut's own programs there.
-Reopening the task cancels the deletion. Once a pod is gone, its conversation and
-files are read from the leader's copy (never while its row is in `hosts`, awake or asleep: the pod may
+Reopening the task cancels the deletion. Once a pod is gone, its conversation,
+files and what the Changes page shows of it (`saved-changes.ts`) are read from the leader's copy (never while its row is in `hosts`, awake or asleep: the pod may
 have gone on since), and a new message to the task opens a pod again: the kept
 files are put back and the conversation goes on, in a new checkout of the newest main. Deleting a task never deletes its pod's disk:
 the pod only goes to sleep.
