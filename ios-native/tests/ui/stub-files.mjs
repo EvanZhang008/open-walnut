@@ -29,8 +29,53 @@ function pdf() {
   return Buffer.from(out, 'latin1')
 }
 
-const DOCX = Buffer.from('UEsDBBQAAAAIAAAAIVzMVIwQ4AAAAJwBAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbH2Qy07DMBBFf8XyFsUTukAIJekCyhJYlA+w7Eli4Zc8bil/z6QtXaDC0r6PM7rd+hC82GMhl2Ivb1UrBUaTrItTL9+3z829XA/d9isjCbZG6uVca34AIDNj0KRSxsjKmErQlZ9lgqzNh54QVm17BybFirE2demQQ/eEo975KjYH/j5hC3qS4vFkXFi91Dl7Z3RlHfbR/qI0Z4Li5NFDs8t0wwYJVwmL8jfgnHvlHYqzKN50qS86sAs+U7Fgk9kFTqr/a67cmcbRGbzkl7ZckkEiHjh4dVGCdvHnfjjOPXwDUEsDBBQAAAAIAAAAIVypDM87oQAAABYBAAALAAAAX3JlbHMvLnJlbHONzzsOwjAMBuCrRN6pWwaEUNMuCIkVlQNEiZtGNA8l4XV7MjBQxMBo+/dnue0fdmY3isl4x6GpamDkpFfGaQ7n4bDaQt+1J5pFLok0mZBYWXGJw5Rz2CEmOZEVqfKBXJmMPlqRSxk1BiEvQhOu63qD8dOApcmOikNsgA3PQP/IfhyNpL2XV0su/zjwlSiyiJoyh7uPCtW7XRUWsGtx8WD3AlBLAwQUAAAACAAAACFc362B1aoAAADsAAAAEQAAAHdvcmQvZG9jdW1lbnQueG1sRY5BDsIgEEWvQthbqomNIaXd6daFHoDCWJuUgQAt6ultaaKb9zN5Pz9Tty8zkhl8GCwKui9KSgCV1QP2gt5v592Jtk2duLZqMoCRLH0MPAn6jNFxxoJ6gpGhsA5wcQ/rjYzL6XuWrNfOWwUhLHNmZIeyrJiRA9J1srP6vaZb4TOuOcKHJD7LUdBjRVlTs5+JzUV6DUjUOHXEDDhFCKuPWyvTZW7r7P958wVQSwECFAMUAAAACAAAACFczFSMEOAAAACcAQAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIAAAAIVypDM87oQAAABYBAAALAAAAAAAAAAAAAACAAREBAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIAAAAIVzfrYHVqgAAAOwAAAARAAAAAAAAAAAAAACAAdsBAAB3b3JkL2RvY3VtZW50LnhtbFBLBQYAAAAAAwADALkAAAC0AgAAAAA=', 'base64')
-const XLSX = Buffer.from('UEsDBBQAAAAIAAAAIVy9XP2Q8gAAABwCAAATAAAAW0NvbnRlbnRfVHlwZXNdLnhtbK2RvU7DMBDHX8XyWsVOOyCEknQodASG8gCHc0ms+Es+t4S3x0kLAyqwMJ3s/8fvZFfbyRp2wkjau5qvRckZOuVb7fqavxz2xS3fNtXhPSCxbHVU8yGlcCclqQEtkPABXVY6Hy2kfIy9DKBG6FFuyvJGKu8SulSkuYM31T12cDSJPUz5+oyNaIiz3dk4s2oOIRitIGVdnlz7jVJcCCInFw8NOtAqG7i8SpiVnwGX3FN+h6hbZM8Q0yPY7JKTkW8+jq/ej+L3kitb+q7TCluvjjZHBIWI0NKAmKwRyxQWtFv9zV/MJJex/udFvvo/95DLdzcfUEsDBBQAAAAIAAAAIVzwFMF0ogAAABQBAAALAAAAX3JlbHMvLnJlbHONz8EOwiAMBuBXIb07Ng/GmLFdjIlXMx8AWcfIBiWAOt9ejs548Nj0/7+mdbvYmT0wRENOQFWUwNAp6o3TAq7dabOHtqkvOMuUE3E0PrJccVHAmJI/cB7ViFbGgjy6vBkoWJnyGDT3Uk1SI9+W5Y6HTwPWJjv3AkIFrHt5/EemYTAKj6TuFl36ceArkWUZNCYBy8yfFKYb0VRkFHhT89V7zRtQSwMEFAAAAAgAAAAhXNt4+l6tAAAABwEAAA8AAAB4bC93b3JrYm9vay54bWyNj8sOgkAMRX9l0r0MuDCG8NgYE9fqB4xQYAIzJe34+HwnIHtXbW/b096i/rhJvZDFki8hS1JQ6Btqre9LuN/OuyPUVfEmHh9Eo4rTXkoYQphzraUZ0BlJaEYfOx2xMyGW3GuZGU0rA2Jwk96n6UE7Yz2shJz/YVDX2QZP1Dwd+rBCGCcT4q8y2FmgKpYL8ovKG4clXBFbAbVIlza6AsW5jQlnoKtCbzt6s1V9AVBLAwQUAAAACAAAACFc/j4UKKQAAAAVAQAAGgAAAHhsL19yZWxzL3dvcmtib29rLnhtbC5yZWxzjc9LCsIwEADQq4TZ22ldiEhTNyK4lXqAkE6T0OZDEn+3N7gQCy5cDfN7w7T7h53ZjWIy3nFoqhoYOekH4xSHS39cbWHftWeaRS4TSZuQWFlxiYPOOewQk9RkRap8IFc6o49W5JJGhUHISSjCdV1vMH4bsDTZaeAQG2D9M9A/sh9HI+ng5dWSyz8O4N3HKWmiXFARFWUOn1LCd2iqogJ2LS7+615QSwMEFAAAAAgAAAAhXMIinTGxAAAA9gAAABgAAAB4bC93b3Jrc2hlZXRzL3NoZWV0MS54bWxNj9EKwjAMRX+l9F2z7UFEuooi/oDzA8oWXXFtRxOmn282RXwJyUnuvcTsX2FQE2byKda6XBdaYWxT5+O91tfmvNrqvTXPlB/UI7KS80i17pnHHQC1PQZH6zRilM0t5eBYxnwHGjO6bhGFAaqi2EBwPmprFnZy7KzJ6amyxApt5+ZQasW19nHwES+chXuyhm2TxDgpQuzIAFsDM4f2qzvODpMtKwPTB4NYS/3Lgt8T9g1QSwECFAMUAAAACAAAACFcvVz9kPIAAAAcAgAAEwAAAAAAAAAAAAAAgAEAAAAAW0NvbnRlbnRfVHlwZXNdLnhtbFBLAQIUAxQAAAAIAAAAIVzwFMF0ogAAABQBAAALAAAAAAAAAAAAAACAASMBAABfcmVscy8ucmVsc1BLAQIUAxQAAAAIAAAAIVzbePperQAAAAcBAAAPAAAAAAAAAAAAAACAAe4BAAB4bC93b3JrYm9vay54bWxQSwECFAMUAAAACAAAACFc/j4UKKQAAAAVAQAAGgAAAAAAAAAAAAAAgAHIAgAAeGwvX3JlbHMvd29ya2Jvb2sueG1sLnJlbHNQSwECFAMUAAAACAAAACFcwiKdMbEAAAD2AAAAGAAAAAAAAAAAAAAAgAGkAwAAeGwvd29ya3NoZWV0cy9zaGVldDEueG1sUEsFBgAAAAAFAAUARQEAAIsEAAAAAA==', 'base64')
+/** A zip with its parts stored as they are, so what these files say can be read here. */
+function zip(parts) {
+  const u16 = (n) => [n & 255, (n >>> 8) & 255]
+  const u32 = (n) => [...u16(n & 0xffff), ...u16(n >>> 16)]
+  const crc = (bytes) => {
+    let c = ~0
+    for (const byte of bytes) {
+      c ^= byte
+      for (let i = 0; i < 8; i++) c = (c >>> 1) ^ (c & 1 ? 0xedb88320 : 0)
+    }
+    return ~c >>> 0
+  }
+  const files = []
+  const central = []
+  let at = 0
+  for (const [path, text] of Object.entries(parts)) {
+    const name = Buffer.from(path)
+    const body = Buffer.from(text)
+    // Version, flags, method (stored), time, date (2026-01-01), checksum, sizes, name length, no extra field.
+    const about = [...u16(20), ...u16(0), ...u16(0), ...u16(0), ...u16(0x5c21), ...u32(crc(body)),
+      ...u32(body.length), ...u32(body.length), ...u16(name.length), ...u16(0)]
+    files.push(Buffer.from([...u32(0x04034b50), ...about]), name, body)
+    central.push(Buffer.from([...u32(0x02014b50), ...u16(20), ...about, ...u16(0), ...u16(0), ...u16(0), ...u32(0), ...u32(at)]), name)
+    at += 30 + name.length + body.length
+  }
+  const list = Buffer.concat(central)
+  const count = u16(central.length / 2)
+  const end = Buffer.from([...u32(0x06054b50), ...u16(0), ...u16(0), ...count, ...count, ...u32(list.length), ...u32(at), ...u16(0)])
+  return Buffer.concat([...files, list, end])
+}
+
+const DOCX = zip({
+  '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>',
+  'word/document.xml': '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:rPr><w:sz w:val="56"/></w:rPr><w:t>Garden club minutes</w:t></w:r></w:p></w:body></w:document>',
+})
+/** 40 rows, so the sheet fills the screen. */
+const SEEDS = ['Tomato seeds', 'Bean seeds', 'Carrot seeds', 'Pea seeds', 'Squash seeds']
+const ROWS = Array.from({ length: 40 }, (_, i) =>
+  `<row r="${i + 1}"><c r="A${i + 1}" t="inlineStr"><is><t>${SEEDS[i % 5]}</t></is></c><c r="B${i + 1}"><v>${i + 12}</v></c></row>`)
+const XLSX = zip({
+  '[Content_Types].xml': '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+  '_rels/.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+  'xl/workbook.xml': '<?xml version="1.0" encoding="UTF-8"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="Seeds" sheetId="1" r:id="r1"/></sheets></workbook>',
+  'xl/_rels/workbook.xml.rels': '<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+  'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${ROWS.join('')}</sheetData></worksheet>`,
+})
 const HTML = '<!doctype html><meta name="viewport" content="width=device-width"><h1>Garden club page</h1>'
 const FILES = {
   'plan.pdf': { type: 'application/pdf', bytes: pdf() },
