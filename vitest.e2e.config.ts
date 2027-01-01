@@ -1,7 +1,6 @@
 import { defineConfig } from 'vitest/config';
 import { E2E_MAX_WORKERS, maxWorkers, workerExecArgv } from './tests/setup/worker-budget';
 import { runtimeAliases, runtimeDeps } from './tests/setup/runtime-deps';
-import { TimedE2eSequencer } from './tests/setup/timed-shards';
 import baseConfig from './vitest.config';
 
 export default defineConfig({
@@ -27,8 +26,6 @@ export default defineConfig({
     setupFiles: ['tests/setup/exec-guard.ts', 'tests/setup/bun-compat.ts', 'tests/setup/runtime-dir-isolation.ts', 'tests/setup/dir-order.ts', 'tests/setup/git-env-isolation.ts', 'tests/setup/tmp-reaper.ts', 'tests/setup/temp-tree-rm.ts', 'tests/setup/worker-watchdog.ts', 'tests/setup/byte-equality.ts', 'tests/setup/outage-repeat-reset.ts', 'tests/setup/quiet-retry-off.ts', 'tests/setup/sleep-ledger-date-clock.ts', 'tests/setup/threads-freeze-reads.ts', 'tests/setup/host-slots-pin.ts', 'tests/setup/load-timeout-scale.ts', 'tests/setup/witness-serves-end.ts', 'tests/setup/store-open-late.ts', 'tests/setup/kept-work-end.ts'],
     include: ['tests/e2e/**/*.test.ts'],
     exclude: ['**/*.live.test.ts'],
-    // CI's `--shard=N/12` deals the files by the time each took (tests/setup/timed-shards.ts).
-    sequence: { sequencer: TimedE2eSequencer },
     testTimeout: 60_000,
     hookTimeout: 60_000,
     // Module interop on bun: see tests/setup/runtime-deps.ts.
