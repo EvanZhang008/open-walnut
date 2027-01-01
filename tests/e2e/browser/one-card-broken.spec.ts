@@ -3,7 +3,7 @@
  * invented garden threads.
  *
  *  1. Every shape a record of his threads can have is drawn, in both ways: an answer kept on his message itself, as an older
- *     Walnut wrote it, was news at every draw once, and the view was drawn without end.
+ *     Walnut wrote it, and a question put in other words later were news at every draw once, and the view was drawn without end.
  *  2. A card that throws is left out: the next one is there, a line names it, the keys go on, and the words he had begun on it
  *     are in its field when he tries it again.
  *
@@ -60,6 +60,9 @@ test.beforeAll(async ({ request }) => {
       thread(5, 'The pond', [said(5, 1, 90, { req: 1, round: 'A', asks: 'How is the pond?', replies: [reply(5, 1, 60, { text: 'The pond is full.' })] }), said(5, 2, 30, answer(25, 'The fish are fine.'))]),
       thread(6, 'The hedge', [said(6, 1, 90, answer(85, 'The hedge is tall.')), said(6, 2, 60, { req: 2, round: 'A', asks: 'Is the hedge cut?', replies: [reply(6, 1, 30, { text: 'The hedge is cut.' }), reply(6, 2, 28, { text: 'The clippings are gone.' })] })]),
       thread(7, 'The shed', [said(7, 1, 90, { readsNothing: true, req: 1, round: 'A', asks: 'How is the shed?', replies: [reply(7, 1, 30, { text: 'The shed is dry.' })] })]),
+      // A question put in other words after it was asked.
+      thread(8, 'The well', [said(8, 1, 90, { readsNothing: true, req: 1, round: 'A', asks: 'How is the well?', replies: [reply(8, 1, 60, { kind: 'ask', from: 'ask', text: 'The rope is worn.', wordedAt: ago(40), ask: 'A new rope?', askId: `ak-0de0000${k}8`, options: ['Buy one', 'Splice it'], userKind: 'user_own' })] })],
+        { state: 'needs', ask: 'A new rope?', askId: `ak-0de0000${k}8`, needsAt: ago(60), reply: 'The rope is worn.', replyAt: ago(40), options: ['Buy one', 'Splice it'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes.' }),
     ] }))
     await startNode(request, lead)
   }

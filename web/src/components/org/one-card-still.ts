@@ -43,6 +43,9 @@ export const writesIn = (body: Element | null): boolean => { const on = document
 
 /** Told as words he sent stand on the card `at`, and on that one alone: a function per card, which keeps no draw alive. */
 export const stoodFor = (at: string | null, landed: { readonly current: { id: string; sent?: boolean } | null }, sent: () => void) => (_thread: string, _s: unknown, on: boolean): void => { const l = landed.current; if (on && l?.id === at) { l.sent = true; sent(); } };
-/** When an agent last said something on it: a reply, or the answer an older record keeps on his message itself. */
-export const newestOn = (t: OrgThread): string => [t.opener, ...t.messages].flatMap((m) => { const x = m as { replies?: Array<{ at: string; filedAt?: string }>; answer?: { at?: string } } | undefined; return [...(x?.replies ?? []), { at: x?.answer?.at ?? '' } as { at: string; filedAt?: string }]; }).flatMap((x) => [x.at, x.filedAt ?? '']).sort().pop() ?? '';
+type Times = { at?: string; filedAt?: string; wordedAt?: string };
+/** When an agent last said something on it: a reply, one put in other words since, or the answer an older record keeps on his message itself. */
+export const newestOn = (t: OrgThread): string => [t.opener, ...t.messages].flatMap((m) => { const x = m as { replies?: Times[]; answer?: Times } | undefined; return [...(x?.replies ?? []), x?.answer ?? {}]; }).flatMap((x) => [x.at ?? '', x.filedAt ?? '', x.wordedAt ?? '']).sort().pop() ?? '';
+/** The newest of all a thing on show says, by every reading that calls it news: what has passed is set by this alone, for a reading it lacks would be news at every draw. */
+export const newestAll = (t: OrgThread, c: Conversation | null | undefined, said: readonly string[] = []): string => [newestOn(t), c ? newestSaid(c) : '', ...said.map(newestIn)].sort().pop()!;
 export const newestIn = (said: string): string => said.split(' ').map((x) => x.slice(x.lastIndexOf('@') + 1)).sort().pop() ?? '';

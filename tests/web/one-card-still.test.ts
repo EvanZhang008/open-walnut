@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { questionKey } from '../../web/src/components/org/one-card-still'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { newestAll, questionKey } from '../../web/src/components/org/one-card-still'
 import { keepNames, type Shown } from '../../web/src/components/org/one-card-things'
 import { draftHolds, moveDraft, shownDraft, writeDraft } from '../../web/src/utils/drafts'
 import { KEPT_ATTACHMENTS_PREFIX, sendingKept } from '../../web/src/utils/kept-attachments-key'
@@ -68,4 +69,11 @@ describe('a draft moved to another field (moveDraft)', () => {
 
 it('a question goes by one line, whatever its words: the foot keeps a row of each by such names', () => {
   expect(questionKey({ ask: 'One line\nand another', needsAt: '2026-12-30T10:00:00Z' })).toBe('One line and another 2026-12-30T10:00:00Z')
+})
+
+it('what has passed is no news again, whichever time of a record says it is', () => {
+  const on = (o: object) => newestAll({ messages: [o] } as unknown as OrgThread, null)
+  expect(on({ answer: { at: '2026-12-30T10:00:00Z' } }), 'an answer on the message itself').toBe('2026-12-30T10:00:00Z')
+  expect(on({ replies: [{ at: '2026-12-30T10:00:00Z', filedAt: '2026-12-30T10:00:01Z', wordedAt: '2026-12-30T11:00:00Z' }] }), 'a question in other words since').toBe('2026-12-30T11:00:00Z')
+  expect(newestAll({ messages: [] } as unknown as OrgThread, null, ['a@2026-12-30T10:00:00Z b@2026-12-30T12:00:00Z'])).toBe('2026-12-30T12:00:00Z')
 })

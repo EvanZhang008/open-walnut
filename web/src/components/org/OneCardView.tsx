@@ -55,7 +55,7 @@ import { OWN_KEYS } from '@/utils/focus-unless-typing';
 import { besideBox, type AskedRow } from './kept-question';
 import { CrashProbe } from '@/components/common/RegionErrorBoundary';
 import { SkippedCards, type CardGuard } from './OneCardGuard';
-import { newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
+import { newestAll, newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, unsentInto, unsentOn } from './thread-box-draft';
 import { MicSeatsContext } from '@/voice/mic-seats';
@@ -245,7 +245,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (!q.at) landed.current = null;
     if (q.at) {
       const x = byId.get(q.at), t = x?.t ?? cur?.t, stays = staysNow(), stay = t && stays.stays.get(t.id), word = (t && choseWordOf(stays, t.id)) ?? '';
-      if (landed.current?.id !== q.at) landed.current = { id: q.at, stay, newest: t ? newestOn(t) : '', needed: false, word, sent: false, boxes: stay?.boxes ?? NO_BOXES, words: wordsOn(t?.id), wrote: 0, asked: NO_BOXES, skip: 0 };
+      if (landed.current?.id !== q.at) landed.current = { id: q.at, stay, newest: t ? newestAll(t, x?.c) : '', needed: false, word, sent: false, boxes: stay?.boxes ?? NO_BOXES, words: wordsOn(t?.id), wrote: 0, asked: NO_BOXES, skip: 0 };
       const l = landed.current;
       if (x?.needs) l.needed = true;
       // None now, or the one his Undo put back: no new choice of his.
@@ -374,7 +374,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const leaveField = () => { const on = document.activeElement; if (on && bodyRef.current?.contains(on) && (isResting(on) || (leaves.current && isEmptyField(on)))) bodyRef.current.focus({ preventScroll: true }); };
   const [, seen] = useReducer((n: number) => n + 1, 0);
   // By each of the readings that make it news: with one of them left out it would be news at every draw, and the view drawn without end.
-  const passNews = (l: { newest: string }) => { l.newest = [l.newest, newestOn(cur!.t), now1 ? newestSaid(now1.c) : '', ...news1.map((y) => newestIn(y.said))].sort().pop()!; };
+  const passNews = (l: { newest: string }) => { l.newest = [l.newest, newestAll(cur!.t, now1?.c, news1.map((y) => y.said))].sort().pop()!; };
   const showFresh = () => {
     const x = news1[0]!, body = bodyRef.current, l = landed.current, from = l?.newest ?? '';
     // Another thing of the line: it comes next to this one. Else it is on this card, further down.
