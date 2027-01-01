@@ -15,7 +15,8 @@ import { standsIn as saidWhole } from '../../../../src/core/org/thread-text-stan
 import { unrecordedOf } from '../../../../src/core/org/thread-unrecorded';
 import { replyOfSummary } from '../../../../src/core/org/thread-one-wording';
 import { ackedWithoutPick } from '../../../../src/core/org/thread-picked';
-import { saysSummary, STATUS5_WORDS, type MessageStatus5, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
+import { STATUS5_WORDS, type MessageStatus5, type Status5 } from '../../../../src/core/org/thread-status5';
+import { summaryHead } from '../../../../src/core/org/which-message';
 import { replyStatusOf } from './conversation-status';
 import { asksNow, endedOf, endedWord, type Ended } from './decision-ended';
 import { askedAs, gaveTo, questionNameOf } from './kept-question';
@@ -99,6 +100,8 @@ export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'te
   return x ? askedAs(t, x.r, x.under) : undefined;
 }
 
+/** The piece drawn here says the card's summary, or holds it: a box is given words, not which message they are. */
+const saysSummary = (t: OrgThread, text: string): boolean => { const own = flat(summaryHead(t)); return !!own && (flat(ownPart(text)) === own || saidWhole(own, text)); };
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
 export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
@@ -129,13 +132,13 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded): never
   // that of a reply of its moment (one written with the first post would say "Acknowledged" with no key, over a card that says "Needs you").
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
-  const summed = !said.length && boxes?.[SUMMARY] === 'read' && saysSummary(t as unknown as Status5Thread, p.text);
+  const summed = !said.length && boxes?.[SUMMARY] === 'read' && saysSummary(t, p.text);
   // Words the thread's own list has with no reply that says them (thread-unrecorded.ts) are a message by themselves, never the one of their moment: it counts both.
   const bare = said.length || summed ? undefined : unrecordedOf(t as unknown as RequestThread).find((u) => (mine.size ? mine.has(u.under) : u.under === POST) && flat(ownPart(u.text)) === flat(words));
   const timed = said.length || summed || bare ? [] : under.filter(({ r }) => r.at === p.at);
   const cut = timed.filter(({ r }) => within(r.text, words) || within(p.text!, ownPart(r.text)));
   // The card's own last word, which no reply says, is not the reply of its moment either where the server says it is read.
-  const here = said.length ? said : cut.length || saysSummary(t as unknown as Status5Thread, p.text) ? cut : timed;
+  const here = said.length ? said : cut.length || saysSummary(t, p.text) ? cut : timed;
   const same = here.length || bare ? here : of.filter(({ r }) => says(r) && (sameEnd(r.at, p.at) || (!mine.size && r === replyOfSummary(t))));
   // Words kept as text alone (thread-unrecorded.ts) that a later reply there says whole are that reply's: its status, and one press for both.
   const base = same.length || bare ? same : under.filter(({ r }) => r.at >= p.at && saidWhole(p.text!, r.text)).slice(0, 1);

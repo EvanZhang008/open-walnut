@@ -13,6 +13,7 @@
 import { answerMark } from './answer-mark.js';
 import { answerSays } from './thread-requests.js';
 import { joinedNote, notesIn, redescribed, splitEarlier, type Described } from './thread-reply-view.js';
+import { putOtherwise, summaryPutOtherwise, type NamingCard } from './which-message.js';
 
 type Reply = { id?: string; name?: string; at?: string; text?: string; kind?: string; from?: string; msgId?: string };
 type Slot = { text: string; at: string; msgId?: string; interim?: boolean };
@@ -50,7 +51,7 @@ type Texts = Map<Reply, string>;
 function postNow(post: Holder, messages: readonly Holder[], texts: Texts): Holder {
   const own = replyOfPost(post);
   if (!own?.text?.trim()) return post;
-  if (own.from === 'opener' || own.kind === 'ask') { const text = oneText(post.text ?? '', own.text); if (text !== own.text) texts.set(own, text); return text === post.text ? post : { ...post, text }; }
+  if (own.from === 'opener' || own.kind === 'ask') { const text = oneText(post.text ?? '', own.text); if (text !== own.text) texts.set(own, text); return text === post.text ? post : putOtherwise(post as Holder & { text: string }, text); }
   // Said again after a message from the user, the same words are another message.
   if (heWroteBetween(messages, post.at, own.at)) return post;
   return { ...post, replies: post.replies!.map((r) => (r === own ? { ...r, from: 'opener' } : r)) };
@@ -85,7 +86,7 @@ function answersNow(post: Holder | undefined, messages: Holder[], texts: Texts):
   return newest.size === 0 ? messages : messages.map((m) => {
     const text = m.answer && newest.get(answerMark(m.answer));
     if (!text || text === m.answer!.text || said.has(m.answer!.text)) return m;
-    const answer = { ...m.answer!, text };
+    const answer = putOtherwise(m.answer!, text);
     return { ...m, answer, ...(m.answerFiled ? { answerFiled: answerMark(answer) } : {}) };
   });
 }
@@ -114,8 +115,9 @@ export function newestWords<T extends object>(t: T): T {
   if (post === opener && !moved && !at && !texts.size) return t;
   // The words of a question the user is asked are the question's, never that reply's. An older copy's words under it are that reply's to say, once.
   const summary = state === 'needs' ? undefined : texts.get(replyOfSummary(known) as Reply), own = summary && splitEarlier(summary).head;
-  const worded = !own || own === splitEarlier((t as Described).reply ?? '').head ? t : redescribed(t as T & Described, own, own);
-  return { ...worded, ...(post ? { opener: saying(post, texts) } : {}), ...(moved || texts.size ? { messages: said.map((m) => saying(m, texts)) } : {}), ...(at ? { replyAt: at } : {}) };
+  const made = { ...t, ...(post ? { opener: saying(post, texts) } : {}), ...(moved || texts.size ? { messages: said.map((m) => saying(m, texts)) } : {}) };
+  const worded = !own || own === splitEarlier((t as Described).reply ?? '').head ? made : summaryPutOtherwise(t as unknown as NamingCard, redescribed(made as T & Described, own, own) as unknown as NamingCard) as unknown as T;
+  return { ...worded, ...(at ? { replyAt: at } : {}) };
 }
 
 /**

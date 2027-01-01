@@ -11,9 +11,12 @@ import type { ThreadExchange, ViewMessage, ViewThread } from './thread-view.js';
 import { experimentalEnabled, type ExperimentalFlags } from '../experimental.js';
 import { summaryAt } from './thread-reply-standing.js';
 import type { ReportSaid } from './thread-reply-fields.js';
+import { earlierHeadFor, splitEarlier } from './earlier-note.js';
 import { besideReply, cardSays, descriptionOf, replyKeyOf, type Described } from './thread-said.js';
+import { keepsSummary, type NamingCard } from './which-message.js';
 
 export { descriptionOf, replyKeyOf, type Described } from './thread-said.js';
+export { EARLIER_HEADS, EARLIER_LABEL, EARLIER_NOTE, earlierHeadFor, notesIn, splitEarlier } from './earlier-note.js';
 
 /** The reply is the card wherever Threads are on: what the web asks of its own flags. Pure. */
 export function replyIsCardWith(on: (id: 'threads') => boolean): boolean {
@@ -48,31 +51,6 @@ export interface ReplyDescription<M extends ViewMessage = ViewMessage> {
 /** Words with every run of white space as one space: how a description and an answer are compared (the one copy). */
 export const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 
-/** The label of the earlier note a card keeps under newer words (thread-one-matter.ts withEarlier, the reply's own: cardView). */
-export const EARLIER_LABEL = { en: '**Earlier on this card:**', zh: '**\u8fd9\u5f20\u5361\u4e4b\u524d\uff1a**' } as const;
-/** The label in the card's own language. Pure. */
-export const earlierHeadFor = (main: string, before: string): string => (/[\u4e00-\u9fff]/.test(`${main}${before}`) ? EARLIER_LABEL.zh : EARLIER_LABEL.en);
-const escaped = (s: string): string => s.replace(/[.*+?^$()|[\]\\{}]/g, '\\$&');
-/** An earlier note's head (EARLIER_LABEL) with the blank line above it and the white space after it, a space as Walnut writes it or a line break as a node may: built from the label, so the readers cannot drift from the writer. */
-const EARLIER_HEAD = `\\n\\n(?:${Object.values(EARLIER_LABEL).map(escaped).join('|')})(?:\\s+|$)`;
-/** The note an earlier write left at a summary's end, either language, to the end (the one pattern: thread-one-matter.ts reads it too). */
-export const EARLIER_NOTE = new RegExp(`${EARLIER_HEAD}[\\s\\S]*$`);
-/** Every earlier note's head in a summary (a note may hold an older one). */
-export const EARLIER_HEADS = new RegExp(EARLIER_HEAD, 'g');
-/** The earlier notes at a summary's end, each whole and without its head, the newest first: a note is one message, its paragraphs together. Pure. */
-export const notesIn = (summary: string): string[] => (EARLIER_NOTE.exec(summary)?.[0].split(EARLIER_HEADS) ?? []).map((x) => x.trim()).filter(Boolean);
-/**
- * A summary as its own words and the earlier note written into its end (a card written by the
- * older writers keeps the note inside `reply`): `note` its words, the heads taken off; none when it
- * holds no note. Pure.
- */
-export function splitEarlier(summary: string): { head: string; note?: string } {
-  const m = EARLIER_NOTE.exec(summary);
-  if (!m) return { head: summary.trim() };
-  const note = m[0].replace(EARLIER_HEADS, '\n\n').trim();
-  return { head: summary.slice(0, m.index).trim(), ...(note ? { note } : {}) };
-}
-
 /**
  * Some words of the node there (an answer, or its first post) were written with the summary (within
  * HOST_MS of its time): only then can it have a host (summaryHost), so a reader asks this before it
@@ -88,6 +66,8 @@ export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray
 
 /** The summary's own times, for whether an answer was written with it (summaryHost). */
 interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
+/** How these words, an exchange's answer or a first post, are the card's description, as stored. With the task's question read onto the card its description is that question: what stood there before is asked about by heldReplyHost. */
+const isDescription = (t: Described & NamingCard, said: { text: string } | undefined): 'same' | 'part' | undefined => (!said || (t.heldAsk && descriptionOf(t) !== t.heldAsk.reply) ? undefined : keepsSummary(t, said));
 /** How far apart a summary and the answer it is may be written (one reply filed twice: 0 s on his data). */
 export const HOST_MS = 60_000;
 
@@ -196,7 +176,7 @@ export const joinedNote = (head: string, note: string): string => `${head}\n\n${
 
 /**
  * The exchange whose words the stored description is, the newest such: an answer under ANY message of
- * his (answerIsDescription: the same words, or the part of a reply the answer holds whole; answers are
+ * his (keepsSummary: the same words, or the part of a reply the answer holds whole; answers are
  * not filed in the order of his messages: 2026-12-05, a summary that was the answer of the second of
  * three exchanges was drawn and counted as an update of its own), or the node's first post (the
  * opener, the same words: 2026-12-06, a decision card drew its first post and its question, one text,
@@ -205,13 +185,12 @@ export const joinedNote = (head: string, note: string): string => `${head}\n\n${
  * `shared`: answers of one reply shared with another thread are left out (a part the description is
  * still counts: `sharedToo`). Pure.
  */
-export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
-  const { head: stored } = splitEarlier(descriptionOf(t)?.trim() ?? '');
+export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
   // Written at the same time as the words it is (one reply filed twice, or a first post and its
   // summary: on his data within 0 s, every one); older words that say the same are another reply
   // (review round 1 of 2026-12-06, M5: a "Done." he read before never reads a newer "Done.").
   const at = summaryAt(t);
-  if (!stored || !at) return undefined;
+  if (!at) return undefined;
   const when = Date.parse(at);
   const isReply = t.replyIs === 'reply';
   for (let i = exchanges.length - 1; i >= 0; i--) {
@@ -220,8 +199,9 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
     const said = x.answer ?? x.opener;
     if (!said?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
     if (!(Math.abs(Date.parse(said.at) - when) <= HOST_MS)) continue;
-    // A first post is no reply's part: only its very words are the description.
-    if (answerIsDescription(said.text, stored, isReply && !x.opener)) return x;
+    // Which of the two is the other's was said as they were stored (which-message.ts). A first post is no reply's part: only its very words are the description.
+    const as = isDescription(t, said);
+    if (as === 'same' || (isReply && !x.opener && as === 'part')) return x;
   }
   return undefined;
 }
@@ -232,7 +212,7 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
  * then that answer is drawn in its box alone, never again as the held ask's words (2026-12-07: it was
  * drawn flat under the decision, and never left). None: the node's own words for the decision. Pure.
  */
-export function heldReplyHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & { heldAsk?: { reply?: string } }, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set()): ThreadExchange<M> | undefined {
+export function heldReplyHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set()): ThreadExchange<M> | undefined {
   const reply = t.heldAsk?.reply;
   return reply?.trim() ? summaryHost({ ...t, reply }, exchanges, shared, true) : undefined;
 }
@@ -246,17 +226,26 @@ export function heldReplyHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'rep
  * of a reply in two parts where only one thread holds his message, that thread shows its own part,
  * not both. `storedAt`: when the stored one was written (thread-reply-standing.ts summaryAt). Pure.
  */
-export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'> & Described, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
+export function replyDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply' | 'replyIs'> & Described & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string>, storedAt: string | undefined): ReplyDescription<M> | undefined {
   const stored = descriptionOf(t)?.trim() ?? '';
   const said = exchanges.filter((x) => !!x.answer?.text.trim() && !x.messages.some((m) => shared.has(m.id)));
   const newest = said[said.length - 1];
-  const partOfIt = !!newest && !!stored && t.replyIs === 'reply' && answerIsDescription(newest.answer!.text, stored, true);
-  if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt && newest.answer!.text !== splitEarlier(stored).head))) {
+  // The answer is the description, or holds it, by the record of the two (which-message.ts).
+  const as = stored ? isDescription(t, newest?.answer) : undefined, itsWords = as === 'same', partOfIt = t.replyIs === 'reply' && !!as;
+  if (newest && !partOfIt && (!stored || (!!storedAt && newest.answer!.at > storedAt && !itsWords))) {
     return { text: newest.answer!.text.trim(), exchange: newest, at: newest.answer!.at };
   }
   if (!stored) return undefined;
   const host = summaryHost(t, exchanges, shared);
   return { text: stored, stored: true, ...(host ? { exchange: host } : {}), ...(storedAt ? { at: storedAt } : host ? { at: (host.answer ?? host.opener)!.at } : {}) };
+}
+
+/** The answer of `x` is the description `d` too: the stored one by the record of the two (which-message.ts). Where the newest answer is the description these are two answers, told by their words: no record says which of two messages repeats the other. Pure. */
+export function saysDescription<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & NamingCard, x: ThreadExchange<M>, d: ReplyDescription<M>): boolean {
+  if (!x.answer) return false;
+  if (!d.stored) return answerIsDescription(x.answer.text, d.text, t.replyIs === 'reply');
+  const as = isDescription(t, x.answer);
+  return as === 'same' || (t.replyIs === 'reply' && as === 'part');
 }
 
 /**

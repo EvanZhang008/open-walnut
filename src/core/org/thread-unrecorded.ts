@@ -9,19 +9,14 @@
  * statusItemsOf, web request-each.ts). Pure.
  */
 import { FIRST_ROUND, hisOwnAct, isTold, oldAnswerSays, postAsk, requestsOf, validReplies, type RequestThread, type ThreadReply } from './thread-requests.js';
-import { CUT_MIN, norm, says, standsIn } from './thread-text-stands.js';
 import { isOpenerCopy } from './thread-message-fields.js';
-import { holdsLines, newestWords } from './thread-one-wording.js';
+import { newestWords } from './thread-one-wording.js';
 import { exchangesOf, hisOpener, keptReading } from './thread-view.js';
+import { idsStored, messagesAt, messagesByName, namesStored } from './which-message.js';
 
 /** `under`: his message's id, or 'opener': what a press on it names, with its own time. `newer`: read, for the agent said a later reply of its Request takes the place of what came before it. */
 export interface Unrecorded { under: string; at: string; text: string; read: boolean; newer?: true }
-type Slot = { text: string; at: string; interim?: boolean; clipped?: boolean };
-/** What is left of an answer a read cut short (`answer_max`), enough of it to know the reply it is the beginning of. */
-const headOf = (s: Slot): string | undefined => { const head = s.clipped ? norm(s.text).replace(/\u2026$/, '').trimEnd() : ''; return head.length >= CUT_MIN ? head : undefined; };
-
-/** The reply `r` says the words `slot` whole, or the one text of the two is drawn there (thread-one-wording.ts): it is their record. Never one that only says a sentence of it ("Done." before a bill to pay). */
-export const saidBy = (slot: { text: string; at: string }, r: Pick<ThreadReply, 'text' | 'at'>): boolean => standsIn(slot.text, r.text) || says(slot.text, r.text) || (r.at === slot.at && (standsIn(r.text, slot.text) || holdsLines(slot.text, r.text)));
+type Slot = { text: string; at: string; interim?: boolean };
 
 const READING = {
   of: (stored: RequestThread): readonly Unrecorded[] => {
@@ -33,15 +28,15 @@ const READING = {
     if (post?.req !== undefined && !hisOpener(post as Parameters<typeof hisOpener>[0]) && post.text?.trim() && !post.replies?.some(isOpenerCopy)
       // The words of a question it was opened with are that question's (postAsk).
       && !postAsk(post.round ?? FIRST_ROUND, validReplies(post.replies), post.from)) slots.push({ under: 'opener', slot: post });
+    const stands = idsStored(t);
     for (const m of t.messages as ReadonlyArray<RequestThread['messages'][number] & { answer?: Slot; via?: string; replies?: ThreadReply[] }>) {
-      if (m.req !== undefined && m.via !== 'letter' && m.answer?.text.trim() && !m.replies?.some((r) => r.text === m.answer!.text)) slots.push({ under: m.id, slot: m.answer });
+      if (m.req !== undefined && m.via !== 'letter' && m.answer?.text.trim() && !namesStored(t, m.id, stands)) slots.push({ under: m.id, slot: m.answer });
     }
     if (!slots.length) return [];
-    const requests = requestsOf(t), said = requests.flatMap((v) => v.replies), exchanges = exchangesOf(t as Parameters<typeof exchangesOf>[0]);
+    const requests = requestsOf(t), on = messagesByName(requests), exchanges = exchangesOf(t as Parameters<typeof exchangesOf>[0]);
     return slots.flatMap(({ under, slot }): Unrecorded[] => {
-      if (said.some((r) => saidBy(slot, r))) return [];
-      const head = headOf(slot);
-      if (head && said.some((r) => norm(r.text).includes(head))) return [];
+      // The message they are says whether he read them (which-message.ts).
+      if (messagesAt(t, under, on).length) return [];
       const x = exchanges.find((e) => (under === 'opener' ? !!e.opener : e.messages.some((m) => m.id === under)));
       const since = (requests.find((v) => (under === 'opener' ? !v.messageIds.length : v.messageIds.includes(under)))?.replies ?? []).filter((r) => r.at >= slot.at);
       const read = !!x?.known || (under !== 'opener' && isTold(oldAnswerSays(slot))) || since.some((r) => hisOwnAct(r.acted?.how) && !r.acted!.there);

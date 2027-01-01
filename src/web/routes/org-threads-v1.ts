@@ -158,6 +158,7 @@ import { fromCopyOr } from './threads-copy-read.js'
 import { threadOpened } from './opened-by-caller.js'
 import { answerPageWhenAsked, pageAsked } from './threads-page-answer.js'
 import { threadsPage } from '../../ops/threads-page.js'
+import { putOtherwise } from '../../core/org/which-message.js'
 
 export const orgThreadsV1Router = Router()
 
@@ -653,7 +654,7 @@ function clipAnswers(t: OrgThread, shared: ReadonlySet<string>, max: number): Or
   return {
     ...withoutWhole(t),
     messages: t.messages.map((m) => (m.answer && !onCard.has(m.id) && Array.from(answerTo(m)!.text).length > max
-      ? { ...m, answer: { ...m.answer, text: clipAnswerText(answerTo(m)!.text, max), clipped: true as const } }
+      ? { ...m, answer: { ...putOtherwise(m.answer, clipAnswerText(answerTo(m)!.text, max)), clipped: true as const } }
       : m)),
   }
 }

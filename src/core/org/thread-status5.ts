@@ -30,12 +30,10 @@ import { isOpenerCopy, snoozeOf, type ReplySnooze } from './thread-message-field
 import { atWork, nodeWorks, withTasks, workingByTaskOn, type WorkingTasks } from './thread-at-work.js';
 import { isKnown, placedSinceAck, resultOver } from './thread-known.js';
 import { eachMessageRead, statusReads } from './reads-nothing.js';
-import { fillsRoom } from './thread-answer-max.js';
 import { answerStands } from './request-groups.js';
 import { standsAlone } from './undecided.js';
 import { unrecordedOf } from './thread-unrecorded.js';
-import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
-import { standsIn } from './thread-text-stands.js';
+import { descriptionOf } from './thread-reply-view.js';
 import { cardHost, hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { asksAnswer, handOffOf, hasOwnAnswer, holdReplaced, personsReply } from './thread-answer-facts.js';
@@ -44,6 +42,7 @@ import { summaryAnswers } from './answered-since.js';
 import { isGroupThread, layerTree, standsHere, type LayerTree, type ThreadBranchOf } from './thread-layers-view.js';
 import { answerTo, cardSays } from './thread-said.js';
 import { answerMark } from './answer-mark.js';
+import { keepsSummaryAt, messagesAt, messagesByName, namesStored, summaryHead } from './which-message.js';
 
 /** A message's status, most urgent first. */
 export const MESSAGE_STATUSES5 = ['decide', 'read', 'wait', 'acknowledged'] as const;
@@ -240,7 +239,7 @@ function inSlotOf(t: Status5Thread, { m, unnumbered, answers }: His, replies: re
   if (!slot || (m as { answerFiled?: string }).answerFiled !== answerMark(slot)) return [];
   const said = replies.filter((r) => r.kind !== 'ask' && !isTold(r) && answers(r)), before = said.filter((r) => r.at <= slot.at);
   const own = before.at(-1) ?? said[0];
-  return said.filter((r) => r === own || (r.at <= slot.at && (r.from === 'answer' || (r.from === 'summary' && saysSummary(t, slot.text)))));
+  return said.filter((r) => r === own || (r.at <= slot.at && (r.from === 'answer' || (r.from === 'summary' && !!keepsSummaryAt(t, m.id)))));
 }
 
 /** What the node's messages answer of his besides the request each is stored under (`also`: his messages by the reply), those he is through with (`heard`), and those with a task that has not answered yet (`others`). */
@@ -430,12 +429,10 @@ export function statusItemsOf(t: Status5Thread, { boxes: withBoxes = true }: { b
   const summary = unreadUnrecorded(t, requests);
   if (summary) out.push({ item: { author: 'node', kind: 'update' }, boxes: [SUMMARY_KEY], words: summaryText(t) });
   // So has a first post or an answer kept as words alone; one the summary says is that message.
-  for (const u of unrecordedOf(t)) if (!u.read && !(summary && saysSummary(t, u.text))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under], words: u.text });
+  for (const u of unrecordedOf(t)) if (!u.read && !(summary && keepsSummaryAt(t, u.under))) out.push({ item: { author: 'node', kind: 'update' }, boxes: [u.under], words: u.text });
   return out;
 }
 
-/** `text` is a message of the list to the letter: so is nearly every summary, and this tells it without reading the thread's Requests. */
-const isMessage = (t: Status5Thread, text: string | undefined): boolean => !text?.trim() || [t.opener, ...t.messages].some((m) => { const said: unknown = (m as { replies?: unknown } | undefined)?.replies; return Array.isArray(said) && said.some((r: { text?: unknown }) => r?.text === text); });
 /**
  * Status5.unrecorded: a first post or an answer kept as words alone (thread-unrecorded.ts) and a summary no message says, read or
  * not, by the rule statusItemsOf counts the unread ones by, each under the id a press on it is taken by (thread-answer-ack.ts): a
@@ -449,7 +446,7 @@ function unrecordedWords(t: Status5Thread, unread: boolean, now: number): Record
   const out: Record<string, MessageStatus5> = {};
   for (const u of unrecordedOf(t)) out[u.under] = u.read ? 'acknowledged' : 'read';
   // His own words, as how he answered a letter, are none of the node's.
-  if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !isMessage(t, cardSays(t)?.text) && summaryUnsaid(t))) {
+  if (unread || (t.reply_by !== 'human' && t.state !== 'needs' && !!cardSays(t)?.text.trim() && summaryUnsaid(t))) {
     const host = cardHost(t as never, now);
     if (!host) out[SUMMARY_KEY] = unread ? 'read' : 'acknowledged';
     else if (unread) for (const id of host.opener ? [OPENER_KEY] : host.messages.map((m) => m.id)) if (id in out) out[id] = 'read';
@@ -471,31 +468,15 @@ function unreadUnrecorded(t: Status5Thread, requests: ReturnType<typeof requests
  * `asAnswer`: a message filed for it after the fact (ThreadReply.noAnswer) does not count, so the step that files one changes
  * nothing of what the summary answered. Pure.
  */
-export function summaryUnsaid(t: Status5Thread, requests: readonly RequestView[] = requestsOf(t), asAnswer = false): boolean {
-  const its = requests.flatMap((v) => v.replies.filter((r) => !asAnswer || !r.noAnswer)), said = its.map((r) => r.text);
+export function summaryUnsaid(t: Status5Thread, requests?: readonly RequestView[], asAnswer = false): boolean {
+  if (!summaryHead(t) || (!asAnswer && namesStored(t, SUMMARY_KEY))) return false;
+  const on = messagesByName(requests ?? requestsOf(t)), its = messagesAt(t, SUMMARY_KEY, on), last = t.last ? on.get(t.last) : undefined;
   // The decision the card names for its words (OrgThread.last), answered by him: they are that one, whatever its message says of them (2026-12-29: it came back as news).
-  if (t.last && its.some((r) => r.id === t.last && r.kind === 'ask' && hisOwnAct(r.acted?.how))) return false;
-  // The newest first: the summary is most often the last answer word for word, and an older one is far dearer to tell from it. Every
-  // list, group and card asks this of every thread (2026-12-26: 40 of the 170 ms a click took to open 40 cards of long answers).
-  const words = summaryWords(t);
-  if (!words || said.reverse().some((text) => saysWords(words, text))) return false;
-  // What fills the card's room can have lost the end of one part (the store's cut, or a joined turn's oldest words): the
-  // message one of whose parts begins with it says it. A short beginning says too little to tell: "No" begins "Not before Monday".
-  const left = partsOf(summaryText(t)).filter((p) => !said.some((text) => standsIn(p, text)));
-  if (left.length !== 1 || !fillsRoom(summaryText(t))) return left.length > 0;
-  const kept = flat(left[0]!).replace(/\u2026$/, '').trimEnd();
-  return kept.length < CUT_PART_MIN || !said.flatMap(partsOf).some((p) => flat(p).startsWith(kept));
+  if (last?.kind === 'ask' && hisOwnAct(last.acted?.how) && !(asAnswer && last.noAnswer)) return false;
+  return !its.length || (asAnswer && its.some((r) => r.noAnswer));
 }
-/** The fewest characters of a cut part that tell which message it is the beginning of. */
-const CUT_PART_MIN = 60;
-const own = (text: string): string => flat(splitEarlier(text).head || text);
 /** With the task's question read onto the card (heldAsk), the summary leads with that question: only what the card's own summary says is a summary here. */
 const summaryText = (t: Status5Thread): string => { const held = (t as { heldAsk?: { reply?: string } }).heldAsk; return (held ? held.reply : descriptionOf(t as Parameters<typeof descriptionOf>[0])) ?? ''; };
-const summaryWords = (t: Status5Thread): string => own(summaryText(t));
-const partsOf = (text: string): string[] => (splitEarlier(text).head || text).split(/\n{2,}/).map((p) => p.trim()).filter(Boolean);
-/** `text` says the thread's summary: the same words, or they stand in it, for a decision says the words it came with too. */
-export const saysSummary = (t: Status5Thread, text: string): boolean => saysWords(summaryWords(t), text);
-const saysWords = (words: string, text: string): boolean => !!words && (own(text) === words || standsIn(words, text));
 
 /**
  * The soonest time after `now` (ms) a message of `t` comes back from its snooze, or null: when its

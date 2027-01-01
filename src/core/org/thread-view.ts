@@ -19,7 +19,7 @@
  * Pure, shared by the web view (@open-walnut/thread-view) and the node's cleanup reminder.
  */
 import { reachedAt, replyStanding, summaryAt, summaryBehindHim } from './thread-reply-standing.js';
-import { answerIsDescription, carriedNote, descriptionOf, earlierNoteOf, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, summaryHost } from './thread-reply-view.js';
+import { carriedNote, descriptionOf, earlierNoteOf, noteSeen, mayHaveHost, replyDescription, replyKeyOf, replyWithNote, saysDescription, summaryHost } from './thread-reply-view.js';
 import { cardEntriesOf, type CardEntry } from './thread-card-entries.js';
 import { handedWorkNow, type HandedWorkOf } from './handed-work-read.js';
 import { answeredSince } from './answered-since.js';
@@ -638,7 +638,7 @@ export function cardView<M extends ViewMessage>(whole: ViewThread<M>, shared: Re
   // The newer of the stored description and the newest answer, whole; the answer it is never shows twice.
   const described = opts.reply ? replyDescription(t, exchanges, shared, summaryAt(t)) : undefined;
   // With the reply option a holding part is never an unread answer, open or not (isInterim).
-  const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !answerIsDescription(x.answer?.text, described.text, t.replyIs === 'reply')) : unreadOf(t, exchanges, shared)).filter((x) => !(opts.reply && isInterim(x)));
+  const unread = (described ? unreadOf(t, exchanges, shared, true).filter((x) => x !== described.exchange && !saysDescription(t, x, described)) : unreadOf(t, exchanges, shared)).filter((x) => !(opts.reply && isInterim(x)));
   // His words after the node's newest reply, a filed answer or its summary (thread-reply-standing.ts),
   // and with the reply option every message of his whose answer is only a holding part. With the
   // reply option filed answers answer his messages up to his newest answered one, by his messages'
