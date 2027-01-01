@@ -106,6 +106,7 @@ const EXACT: Record<string, Exact> = {
   'components/agents/AgentForm.tsx|input id="agent-id"': MACHINE,
   'components/topics/MemberPicker.tsx|input data-testid="topic-person-email"': MACHINE,
   'components/apps-page/PluginAddFlows.tsx|input id="plugin-source-url"': MACHINE,
+  'components/artifacts/ArtifactList.tsx|input data-testid="artifact-add-input"': MACHINE,
   'components/commands/CommandForm.tsx|input id="cmd-name"': MACHINE,
   'components/common/DatePicker.tsx|input placeholder="3:30 PM"': MACHINE,
   'components/common/MicButton.tsx|input placeholder="Add word…"': MACHINE,

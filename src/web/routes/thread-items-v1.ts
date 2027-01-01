@@ -54,7 +54,8 @@ function stampsOf(b: Record<string, unknown>, thread: string, by: ItemStamps['by
     if (b.artifacts !== null && (!list || !Array.isArray(b.artifacts) || b.artifacts.length > THREAD_ARTIFACTS_MAX || list.length !== b.artifacts.length)) {
       throw new RouteError(400, 'bad_request', `artifacts must be at most ${THREAD_ARTIFACTS_MAX} items, each { "kind": "link" | "file" | "cr", "ref": "<the URL, path or review>", "title"?: "<a few words>" }, or null.`)
     }
-    out.artifacts = list
+    // Only his own Add marks a link as his (artifacts-v1.ts).
+    out.artifacts = list?.map(({ by: _by, ...a }) => a) ?? null
   }
   const replies = listOf(b.replies, field)
   if (replies) out.replies = replies.map((r, i) => {

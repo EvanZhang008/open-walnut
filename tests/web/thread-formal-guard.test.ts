@@ -200,7 +200,7 @@ describe('every surface draws the formal thread', () => {
   it('the Description: folded by default, above the conversations, on the node\'s cards, a thread of a task below and the chat card', () => {
     const row = read('web/src/components/org/thread-description-row.tsx')
     expect(row).toMatch(/const \[open, setOpen\] = useRowDisclosure\(`thread-description\\n\$\{t\.id\}[^\n]*, false\);/)
-    expect(row).toMatch(/\{\(open \|\| whole \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
+    expect(row).toMatch(/\{!none && \(open \|\| whole \|\| edit\.editing\) && \(\s*<div id=\{id\} className="org-thread-description"/)
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')
     expect(boxes).toContain('const formal = useCardNames() && !compact;')
     expect(boxes).toContain('const description = formal ? described : null;')
@@ -222,7 +222,7 @@ describe('every surface draws the formal thread', () => {
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(chat).toContain('const description = useChatCardDescription(here);')
     expect(chat).toContain('drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] })')
-    expect(chat).toContain('<ChatCardDescription t={here} state={state} row={seenCard.row} description={description} />')
+    expect(chat).toContain('<ChatCardDescription t={here} state={state} node={holder} row={seenCard.row} description={description} />')
   })
   it('the conversations: Load earlier at their top, the earlier ones above the open ones, the open ones held in place, folded again by the same control', () => {
     const boxes = read('web/src/components/org/thread-card-boxes.tsx')

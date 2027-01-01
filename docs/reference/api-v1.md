@@ -2532,6 +2532,14 @@ a newer node never changes an older one's. A chosen one is stored on the task as
   alone when no thread has it, `{ id, gone: true }` when its task was deleted. `400 bad_request` for no
   id, a bad one or more than 40, `503 busy` past its 3 s deadline, `503 primary_only` on the companion.
   The phone does not call it.
+- What threads and tasks hold (reviews, tickets, documents, links) and who made each (`src/web/routes/artifacts-v1.ts`,
+  experiment `artifacts_shown`): `GET /api/v1/artifacts?node=<task id>` answers `{ threads: { "th-...": Row[] } }` for its open
+  threads, `&thread=th-...` one thread's `{ artifacts: Row[] }`, `?task=<id>` a task's `{ artifacts: Row[], threads: [{ id, title,
+  node }] }`. A row has `target` (URL or path), `group` (`review`, `ticket`, `doc`, `thread`, `link`), `name`, `title?`, `status?
+  { tone, text }`, `how` (`made`: `by` is the task on record as its maker; `linked`: `by` a task, or `who` is `user` or `unknown`),
+  `at?`, `off?` (it can be taken off here); most urgent first. `POST /api/v1/artifacts { node, thread | task, add: "<URL or absolute path>" | remove: "<target>" }`
+  answers the rows after it with `changed`. 400 when `add` is neither, or `too_long` (180 characters); 409 `made_here` for a link
+  the task made, `full` for a thread that keeps as many of its own as it can; 503 `primary_only` on a replica.
 
 ### Focus spaces (additive, 2026-11-21, experiment `focus_workspace`): `/focus-spaces`
 

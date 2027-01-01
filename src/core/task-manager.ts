@@ -80,7 +80,7 @@ import { isAwaitingTurnEnd } from './sessions/self-complete-stop.js';
 import { getExtIndexSpec } from './ext-index-registry.js';
 import { isDerivedTag, namesDerivedTag, normalizeTags } from './tag-model.js';
 import { linkTargetOfTag, newLinkTags, relabelLinkTags, mergeLinkNames, MAX_AUTO_LINKS } from './link-tags.js';
-import { forgetLinks, recordLinks, type LinkRecord } from './link-record.js';
+import { forgetLinks, keepEnds, recordLinks, type LinkRecord } from './link-record.js';
 import { recordRemoteLink, findLiveClaimants, getRemoteLink, isRemoteIdBlocked } from './task-remote-links.js';
 import { decideBirth } from './private-tasks/birth.js';
 import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PARENT_KEPT_LOCAL_REASON, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
@@ -6308,6 +6308,9 @@ export interface UpdateTaskInput {
   made_link_tags?: string[];
   /** When they were created (ISO), when the session said; now otherwise. */
   made_links_at?: string;
+  /** Links (URL or path) someone takes off for good: off the tags and, unless this task made them, off
+   *  Task.link_record. A tag removed by a session's own list stays on record (remove_link_tags). */
+  forget_links?: string[];
   add_depends_on?: string[];      // Add dependency IDs (idempotent)
   remove_depends_on?: string[];   // Remove specific dependency IDs
   set_depends_on?: string[];      // Replace all dependencies (overwrite)
@@ -7085,9 +7088,13 @@ export async function updateTask(
     }
     // A link that was here before the record began goes on it as a session's list drops it.
     if (updates.remove_link_tags?.length) record = recordLinks(record, updates.remove_link_tags, 'linked', undefined, 'agent');
+    if (updates.forget_links?.length) record = forgetLinks(record, new Set(updates.forget_links));
     if (updates.made_link_tags?.length) record = recordLinks(record, updates.made_link_tags, 'made', updates.made_links_at ?? at);
     const put = (task.tags ?? []).filter((tag) => { const target = linkTargetOfTag(tag); return !!target && !linkedBefore.has(target); });
     if (put.length) record = recordLinks(record, put, 'linked', at, person ? 'user' : 'agent');
+    // The change watcher reads tags alone: a change that is over keeps its last status as its tag goes.
+    const left = new Set([...linkedBefore].filter((target) => !linkedNow.has(target)));
+    if (left.size) record = keepEnds(record, left, task.change_status);
     if (record.length) { if (record !== task.link_record) task.link_record = [...record]; } else if (task.link_record) delete task.link_record;
   }
 
@@ -7189,7 +7196,7 @@ export async function updateTask(
     .filter((k) => (updates as Record<string, unknown>)[k] !== undefined)
     .map((k) => (k === 'set_tags' || k === 'add_tags' || k === 'remove_tags' || k === 'add_link_tags' || k === 'remove_link_tags') ? 'tags'
       : k === 'add_link_names' ? 'link_names'
-      : (k === 'made_link_tags' || k === 'made_links_at') ? 'link_record'
+      : (k === 'made_link_tags' || k === 'made_links_at' || k === 'forget_links') ? 'link_record'
       : (k === 'set_depends_on' || k === 'add_depends_on' || k === 'remove_depends_on') ? 'depends_on'
       : k)
     .flatMap((k) => (k === 'status' ? ['status', 'phase'] : [k]));

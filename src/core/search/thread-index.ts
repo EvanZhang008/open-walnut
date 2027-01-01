@@ -24,7 +24,7 @@ import { onThreadsWritten } from '../org/threads-written.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { createIncrementalQueue } from './incremental-queue.js';
-import { THREAD_DOC_KIND, threadNodePrefix, threadToDocs } from './thread-docs.js';
+import { THREAD_DOC_KIND, threadNodePrefix, threadToDocs, threadWorkToken } from './thread-docs.js';
 import { threadsSearchOn } from './threads-search-switch.js';
 import { noteThreadIndexWritten } from './thread-index-written.js';
 import { getThreadSearchIndex, onThreadIndexEmptied, removeThreadSearchIndex, threadSearchIndexOpen } from './thread-search-index.js';
@@ -44,6 +44,26 @@ function nodeRefs(index: SearchIndex, node: string): string[] {
 function indexedNodes(index: SearchIndex): Set<string> {
   const rows = index.db.prepare('SELECT ref FROM doc WHERE kind = ?').all(THREAD_DOC_KIND) as Array<{ ref: string }>;
   return new Set(rows.map((r) => r.ref.slice(0, r.ref.indexOf('/'))).filter(Boolean));
+}
+
+interface ThreadPlace { node: string; thread: string }
+const placesOf = (rows: ReadonlyArray<{ ref: string }>): ThreadPlace[] => {
+  const at = new Map(rows.map((r) => r.ref.split('/')).map(([node, thread]) => [`${node}/${thread}`, { node: node!, thread: thread! }]));
+  return [...at.values()];
+};
+const IDENT_OF = 'SELECT d.ref AS ref FROM ident i JOIN doc d ON d.id = i.doc_id WHERE';
+
+/** The threads that hold a link of their own naming `needle` (lowercase): where to look, never the
+ *  answer, as the store may have moved on. The links are few, a range of the identifier table. */
+export function threadsHoldingLink(needle: string): ThreadPlace[] {
+  if (!threadsSearchOn()) return [];
+  return placesOf(getThreadSearchIndex().db.prepare(`${IDENT_OF} i.token >= 'http' AND i.token < 'httq' AND instr(i.token, ?) > 0 LIMIT 500`).all(needle) as Array<{ ref: string }>);
+}
+
+/** The threads whose work the task does, on any task's list: where to look, as above. */
+export function threadsWorkedBy(taskId: string): ThreadPlace[] {
+  if (!threadsSearchOn()) return [];
+  return placesOf(getThreadSearchIndex().db.prepare(`${IDENT_OF} i.token = ? LIMIT 50`).all(threadWorkToken(taskId).toLowerCase()) as Array<{ ref: string }>);
 }
 
 async function nodeTitles(nodes: readonly string[]): Promise<Map<string, string>> {

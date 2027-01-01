@@ -430,6 +430,29 @@ function siteWord(url: string): string | undefined {
   return labels.at(-2)
 }
 
+/** One entry of a task's link record (link-record.ts: what it means and who writes it). */
+export interface LinkRecord {
+  /** The URL or file path, as the tag holds it. */
+  target: string
+  /** The link's kind, the tag's key (`cr`, `pr`, `ticket`, `plan`). */
+  key: string
+  how: 'made' | 'linked'
+  /** ISO time: for `made`, when the command that created it ended; absent for a link that was on
+   *  the task before Walnut kept a record. */
+  at?: string
+  /** `linked`: put there by a person or by an agent (Walnut's own reading of a session included). */
+  by?: 'user' | 'agent'
+  /** A change that was over (merged, deployed, closed) when the link left the task's tags: its last
+   *  status and its title, for the watcher reads only the tags. */
+  end?: { tone: import('./changes/model.js').ChangeTone; text: string }
+  title?: string
+}
+
+/** One task's part in a link. */
+export interface LinkHolder { id: string; title: string; phase?: string; at?: string }
+/** One link the search named, with who made it (null: nothing on record says) and who only holds it. */
+export interface LinkFound { target: string; kind: string; made_by: LinkHolder | null; /** The open threads whose work the maker does, where it keeps them or its lead does. */ threads?: Array<{ id: string; title: string; node: string }>; also_changed_by?: LinkHolder[]; linked_on?: LinkHolder[] }
+
 /** The kind of thing a link is, for its pill's icon. */
 export type LinkKindGroup = 'doc' | 'review' | 'ticket' | 'thread' | 'link'
 

@@ -155,8 +155,8 @@ searchMemoryV1Router.get('/search', async (req: Request, res: Response, next: Ne
       return
     }
     // Agents' `search` reads this route: one link asked for names the task that made it.
-    const { linksForSearch } = await import('../../core/link-tags-apply.js')
-    res.json({ ...(await linksForSearch(q)), ...(await withTasks(await search(q, { types, limit, semanticDeadlineMs }))) })
+    const [{ linksForSearch }, { readerOf }] = await Promise.all([import('../../core/link-tags-apply.js'), import('./thread-kept-gate.js')])
+    res.json({ ...(await linksForSearch(q, await readerOf(req))), ...(await withTasks(await search(q, { types, limit, semanticDeadlineMs }))) })
   } catch (err) {
     next(err)
   }

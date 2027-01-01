@@ -9,9 +9,13 @@ import { useState, useRef, useCallback, useEffect } from 'react';
 import { apiGet } from '@/api/client';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { taskIdsFromSearchResults } from '@/components/tasks/search-results';
+import type { LinkFound } from '../../../src/core/link-tags';
 import { queryTerms, serverRowShowsQuery } from '@/components/tasks/search-relevance';
 import type { ThreadHitRow } from '@/components/tasks/thread-search-hits';
 import { searchThreadRows, type ThreadSearchAnswer } from '@/api/thread-search';
+
+/** What a search that is one link or its number says first: who made it, and the tasks that only name it. */
+export interface LinkSearchAnswer { links: LinkFound[]; mentions: Array<{ taskId: string; title: string; words?: string }> }
 
 export interface TaskSearchResult {
   taskId: string;
@@ -28,10 +32,23 @@ interface ServerSearchItem {
   coveredTermHits?: number;
 }
 
+/** The tasks whose words name the link, beside those the record holds; one line each. */
+export function mentionsOf(links: readonly LinkFound[], hits: readonly { taskId?: string; title?: string; snippet?: string; matchField?: string; coveredTermHits?: number }[], terms: ReturnType<typeof queryTerms>): LinkSearchAnswer['mentions'] {
+  const named = new Set(links.flatMap((l) => [l.made_by, ...(l.also_changed_by ?? []), ...(l.linked_on ?? [])]).flatMap((h) => (h ? [h.id] : [])));
+  const out = new Map<string, LinkSearchAnswer['mentions'][number]>();
+  for (const hit of hits) {
+    if (!hit.taskId || named.has(hit.taskId) || out.has(hit.taskId) || !serverRowShowsQuery(hit, terms)) continue;
+    out.set(hit.taskId, { taskId: hit.taskId, title: hit.title ?? '', ...(hit.snippet ? { words: hit.snippet } : {}) });
+  }
+  return [...out.values()].slice(0, 10);
+}
+
 export interface UseTaskSearchReturn {
   query: string;
   setQuery: (q: string) => void;
   results: TaskSearchResult[] | null; // null = no active search
+  /** Set when the search is one link (a review's URL or number); null for any other. */
+  linkAnswer: LinkSearchAnswer | null;
   /** One row per thread found (only when asked with `threads`); null until the answer lands. */
   threadResults: ThreadHitRow[] | null;
   /** More threads match than `threadResults` holds (the screen says "20+"). */
@@ -60,6 +77,7 @@ export const SEARCH_DEBOUNCE_MS = 500;
 export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchReturn {
   const [query, setQueryState] = useState('');
   const [results, setResults] = useState<TaskSearchResult[] | null>(null);
+  const [linkAnswer, setLinkAnswer] = useState<LinkSearchAnswer | null>(null);
   const [threadAnswer, setThreadAnswer] = useState<ThreadSearchAnswer | null>(null);
   const [threadsFailed, setThreadsFailed] = useState(false);
   const threadAbortRef = useRef<AbortController | null>(null);
@@ -106,6 +124,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     queryRef.current = '';
     setQueryState('');
     setResults(null);
+    setLinkAnswer(null);
     setThreadAnswer(null);
     stopThreads();
     setIsSearching(false);
@@ -143,6 +162,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     stopThreads();
     if (!q.trim()) {
       setResults(null);
+      setLinkAnswer(null);
       setIsSearching(false);
       return;
     }
@@ -151,6 +171,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     // substring/reference matches in TodoPanel while the debounced request is in
     // flight. Without this, the old query's results linger and the list looks stale.
     setResults(null);
+    setLinkAnswer(null);
 
     // Debounced server-side search runs in the background and merges in when ready.
     setIsSearching(true);
@@ -169,7 +190,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
           // the session lane. The final UI still caps the rendered task list.
           limit: '80',
         };
-        const res = await apiGet<{ results: ServerSearchItem[] }>(
+        const res = await apiGet<{ results: ServerSearchItem[]; links?: LinkFound[] }>(
           '/api/search',
           params,
           { signal: controller.signal, timeoutMs: 30_000 },
@@ -190,6 +211,7 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
         const taskResults = taskIdsFromSearchResults(res.results)
           .map((taskId) => ({ taskId, showsQuery: showsQuery.has(taskId) }));
 
+        setLinkAnswer(res.links ? { links: res.links, mentions: mentionsOf(res.links, res.results, terms) } : null);
         setResults(taskResults);
       } catch (err) {
         if (
@@ -220,5 +242,5 @@ export function useTaskSearch(opts: { threads?: boolean } = {}): UseTaskSearchRe
     };
   }, []);
 
-  return { query, setQuery, results, threadResults: threadAnswer?.rows ?? null, threadsMore: threadAnswer?.more ?? false, threadsFailed, retryThreads, isSearching, clearSearch };
+  return { query, setQuery, results, linkAnswer, threadResults: threadAnswer?.rows ?? null, threadsMore: threadAnswer?.more ?? false, threadsFailed, retryThreads, isSearching, clearSearch };
 }

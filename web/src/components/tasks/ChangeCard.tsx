@@ -5,10 +5,11 @@
  *             holds it, and who moves it next (a person, or time), with the other stages that ask
  *             for a look under it
  *   deploy    the pipeline, its track and its stages (ChangeDeployView.tsx)
+ *   made      who made it and the thread it belongs to, where the pill's owner knows (artifacts/)
  *   foot      when it was read, Refresh, and the ways out (the review, the pipeline)
  * Drawn from the generic shape alone (src/core/changes/model.ts): the card knows no service.
  */
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { ChangeSnapshot } from '../../../../src/core/changes/model';
 import { timeAgo } from '@/utils/time';
@@ -28,8 +29,8 @@ const ERROR_WORDS: Record<NonNullable<ChangeSnapshot['error']>['code'], string> 
  *  half an hour means it missed two reads. */
 const STALE_MS = 30 * 60_000;
 
-export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh }: {
-  snap: ChangeSnapshot; taskId: string; refreshing: boolean; refreshError: string | null; onRefresh(): void;
+export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh, made }: {
+  snap: ChangeSnapshot; taskId: string; refreshing: boolean; refreshError: string | null; onRefresh(): void; made?: ReactNode;
 }) {
   const { review, deploy } = snap;
   const now = changeHeadline(snap);
@@ -91,6 +92,8 @@ export function ChangeCard({ snap, taskId, refreshing, refreshError, onRefresh }
       ) : !snap.error && <div className="change-card-now change-card-muted">Not read yet</div>}
 
       {deploy && <ChangeDeployView deploy={deploy} taskId={taskId} url={snap.url} stale={!!snap.error || !!snap.deployIssue} focus={focus} now={now.stage} />}
+
+      {made}
 
       <footer className="change-card-foot">
         <span className="change-card-read" data-stale={stale ? 'true' : undefined} data-testid="change-card-read">

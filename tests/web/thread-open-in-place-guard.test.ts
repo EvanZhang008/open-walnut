@@ -20,6 +20,8 @@ const CALLERS: Record<string, string> = {
   'components/org/TopThread.tsx': 'Show all, on a thread of the task it stands above',
   'components/org/ThreadAskCard.tsx': 'the list of the task whose ask it is',
   'components/org/ThreadIdMark.tsx': 'the id of a card, on the node whose list draws it; on a card read elsewhere it copies (SeenElsewhere)',
+  'components/artifacts/ArtifactMade.tsx': HERE_FIRST,
+  'components/artifacts/LinkAnswer.tsx': 'Home search: what it says of a link, above its rows',
   'components/tasks/ThreadSearchRows.tsx': 'Home search',
   'components/tasks/PhoneSearchLayer.tsx': 'Home search on a phone',
 }

@@ -87,6 +87,9 @@ const ms = (iso: string | undefined): number => {
   return Number.isFinite(v) ? v : 0;
 };
 
+/** What a thread's document is found by for a task that does its work; no id a person types. */
+export const threadWorkToken = (taskId: string): string => `work:${taskId}`;
+
 export function threadDocRef(node: string, threadId: string, head: string): string {
   return `${node}/${threadId}/${head}`;
 }
@@ -144,10 +147,10 @@ export function threadToDocs(t: OrgThread, node: ThreadNode): Doc[] {
     if (v === summaryOwner) replies.push(summary!);
     const at = [v.at, ...v.replies.map((r) => r.at), v === summaryOwner ? says?.at : undefined]
       .reduce<string>((a, b) => (b && ms(b) > ms(a) ? b : a), v.at);
-    docs.push(requestDoc(t, node, v, head, words, replies, at));
+    docs.push(requestDoc(t, node, v, head, words, replies, at, v === requests[requests.length - 1]));
   }
   if (!requests.length && summary) {
-    docs.push(requestDoc(t, node, null, 'thread', [], [summary], t.replyAt ?? t.updatedAt));
+    docs.push(requestDoc(t, node, null, 'thread', [], [summary], t.replyAt ?? t.updatedAt, true));
   }
   for (const [id, was] of Object.entries(t.wasBy ?? {})) if (was.title?.trim() && was.title.trim() !== t.title?.trim()) docs.push(mergedTitleDoc(t, node, id, was.title, was.at));
   return docs;
@@ -167,7 +170,7 @@ function mergedTitleDoc(t: OrgThread, node: ThreadNode, id: string, title: strin
   };
 }
 
-function requestDoc(t: OrgThread, node: ThreadNode, v: ThreadRequestView | null, head: string, words: string[], replies: string[], at: string): Doc {
+function requestDoc(t: OrgThread, node: ThreadNode, v: ThreadRequestView | null, head: string, words: string[], replies: string[], at: string, last: boolean): Doc {
   const status = v?.status;
   return {
     kind: THREAD_DOC_KIND,
@@ -184,7 +187,8 @@ function requestDoc(t: OrgThread, node: ThreadNode, v: ThreadRequestView | null,
       machineRecord(status ?? 'none', !!t.closed, v?.no, at),
     ]),
     updatedAt: ms(at) || ms(t.updatedAt),
-    identifiers: [t.id, ...(v?.messageIds ?? [])],
+    // On its newest request: the links it holds itself and the tasks that do its work, for who made a link (link-tags-apply.ts).
+    identifiers: [t.id, ...(v?.messageIds ?? []), ...(last ? [...(t.artifacts ?? []).map((a) => a.ref), ...(t.tasks ?? []).map(threadWorkToken)] : [])],
   };
 }
 

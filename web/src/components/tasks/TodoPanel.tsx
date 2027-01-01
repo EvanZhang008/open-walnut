@@ -166,6 +166,7 @@ import { isProjectJump, projectJumpHolds, projectJumpSection, startProjectJump, 
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useExperimental } from '@/hooks/useExperimental';
 import { ThreadSearchRows } from './ThreadSearchRows';
+import { LinkAnswer, tasksInAnswer } from '@/components/artifacts/LinkAnswer';
 import { TodoProjectsMiniBar } from './TodoProjectsMiniBar';
 import { TodoFilterEmpty, TodoListEmpty, FilterOverrideReasons, OffViewNote, isJustCreated, type ShownPastFilters } from './TodoFilterEmpty';
 import { staleDonePinIds } from './pin-search-fold';
@@ -2423,7 +2424,12 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
   const bannerInList = usePhoneLayout();
   // threads_search: the same search finds threads too, shown under the Threads filter (ThreadSearchRows).
   const threadSearchOn = useExperimental('threads_search');
-  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, threadResults, threadsMore, threadsFailed, retryThreads, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
+  const { query: searchQuery, setQuery: setSearchQuery, results: searchResults, linkAnswer: foundLinks, threadResults, threadsMore, threadsFailed, retryThreads, isSearching, clearSearch } = useTaskSearch({ threads: threadSearchOn });
+  // artifacts_shown: a search that is one link says first who made it; the tasks it names are not listed again.
+  const artifactsShown = useExperimental('artifacts_shown');
+  const linkAnswer = artifactsShown ? foundLinks : null;
+  const linkAnswered = !!linkAnswer?.links.length;
+  const inLinkAnswer = useMemo(() => tasksInAnswer(linkAnswer), [linkAnswer]);
   const [searchReset, setSearchReset] = useState(0);
   // The empty answer's Clear search empties the field too (the bar keeps its own draft of the text).
   const clearSearchField = useLeanCallback(() => { clearSearch(); setSearchReset((version) => version + 1); }, [clearSearch]);
@@ -5244,8 +5250,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
     return [
       ...metadataMatches,
       ...serverMatches.filter((task) => !metadataTaskIds.has(task.id)),
-    ];
-  }, [tasks, filterResult.list, isSearchMode, deferredSearchQuery, searchResults, filterEvalCtx]);
+    ].filter((task) => !inLinkAnswer.has(task.id));
+  }, [tasks, filterResult.list, isSearchMode, deferredSearchQuery, searchResults, filterEvalCtx, inLinkAnswer]);
 
   // Completed results (search only): a finished task must be findable by its own
   // title (hiding an exact title match with nothing on screen saying so reads as
@@ -5295,8 +5301,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
         return at < 0 ? Infinity : at;
       },
       completedAt: (task) => task.completed_at,
-    }, showDoneResults || !statusIsDefault);
-  }, [searchOpenMatches, searchMatches, showDoneResults, statusIsDefault, isSearchMode, searchResults, searchEvidenced, deferredSearchQuery]);
+    }, showDoneResults || !statusIsDefault, linkAnswered);
+  }, [linkAnswered, searchOpenMatches, searchMatches, showDoneResults, statusIsDefault, isSearchMode, searchResults, searchEvidenced, deferredSearchQuery]);
   // Include Complete (C56) counts every completed hit of the search, inline,
   // folded or loose: it is the one switch that brings them all in rank order.
   const searchDoneCount = isSearchMode ? searchMatches.length - searchOpenMatches.length : 0;
@@ -8736,7 +8742,8 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
           <LoadingState testId="todo-loading" title="Loading tasks…" />
         )}
         {!loading && threadsShown && <ThreadSearchRows rows={threadResults} more={threadsMore} query={deferredSearchQuery} failed={threadsFailed} onRetry={retryThreads} />}
-        {!loading && isSearchMode && !threadsShown && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
+        {!loading && isSearchMode && !threadsShown && linkAnswer && <LinkAnswer answer={linkAnswer} query={deferredSearchQuery} />}
+        {!loading && isSearchMode && !threadsShown && !linkAnswer?.links.length && searchFiltered.length === 0 && !(loadError && tasks.length === 0) && (
           /* While the server pass is still in flight, "no matches yet" is a
              pending state, not an answer: declaring "No tasks match" early
              reads as a (wrong) final verdict for queries with no literal title hit. */
@@ -8774,7 +8781,7 @@ export const TodoPanel = memo(function TodoPanel({ tasks: rawTasks, loading, loa
             hit tucked under a folded parent would read as "not found", and nesting
             would move a literal hit after it was shown). Literal hits lead, server
             hits append, the loose tail folds behind the Related row. */}
-        {!loading && isSearchMode && !threadsShown && searchFiltered.length > 0 && (
+        {!loading && isSearchMode && !threadsShown && searchFiltered.length + searchSplit.completed.length + searchSplit.related.length > 0 && (
           <div className="todo-search-results">
             {(() => {
               const renderSearchRows = (rows: Task[]) => {

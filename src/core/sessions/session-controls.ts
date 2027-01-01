@@ -1740,8 +1740,9 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
         const semanticDeadlineMs = extras.clampSemanticWaitMs(p.semanticWaitMs);
         const results = await search(q, { types, limit, semanticDeadlineMs });
         const tasks = extras.wantsHitTasks(p.tasks) ? await extras.searchHitTasks(results) : undefined;
+        // The relay does not say which task asks: a private thread is named to none.
         const { linksForSearch } = await import('../link-tags-apply.js');
-        result = { ...(await linksForSearch(q)), results, ...(tasks ? { tasks } : {}) };
+        result = { ...(await linksForSearch(q, '')), results, ...(tasks ? { tasks } : {}) };
         break;
       }
       case 'server.asks': {

@@ -25,7 +25,7 @@ import { CronPill } from './CronPill';
 import { TriggerPill } from '@/components/routines/TriggerPill';
 import { WatchButton } from '@/components/tasks/WatchToggle';
 import { SubtaskPill } from '@/components/tasks/SubtaskPill';
-import { TaskTagPills } from '@/components/tasks/TaskTagPills';
+import { SessionTags } from './SessionTags';
 import { LeaderPill } from '@/components/tasks/LeaderPill';
 import { PrPill } from '@/components/tasks/PrPill';
 import { CronJobsCard } from './CronJobsCard';
@@ -3304,7 +3304,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // The session's link tags (threads, docs, CRs), folded behind one control
   // (SessionHeaderLabels.tsx) and counted there.
   const headerTags = sessionTask
-    ? <TaskTagPills task={sessionTask} className="session-panel-tag-pills" linksFirst max={Number.MAX_SAFE_INTEGER} onOpenPath={handleFileOpen} pathHost={session?.host ?? undefined} />
+    ? <SessionTags task={sessionTask} onOpenPath={handleFileOpen} pathHost={session?.host ?? undefined} />
     : null;
   // Every other label stays on the row, seen at a glance; only the link tags
   // fold: the wait,

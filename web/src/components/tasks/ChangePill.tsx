@@ -12,7 +12,7 @@
  * press or Escape). Inside the session header's tags flyout the card is that flyout's child
  * portal: it is the top layer, so it closes first on Escape.
  */
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { ChangeSnapshot } from '../../../../src/core/changes/model';
 import { changePillState } from '../../../../src/core/changes/model';
@@ -32,8 +32,15 @@ interface ChangesAnswer { enabled: boolean; changes: ChangeSnapshot[] }
 /** Reading every change of the task can take a provider's whole deadline. */
 const REFRESH_MS = 30_000;
 
-export function ChangePill({ tag, snap, taskId, inline, linkName }: {
+/** What opens the card where the change is no pill (a row of the artifacts list). */
+export interface ChangeKey { ref: RefObject<HTMLElement | null>; open: boolean; toggle: () => void; status: { tone: string; text: string } }
+
+export function ChangePill({ tag, snap, taskId, inline, linkName, made, children }: {
   tag: string; snap: ChangeSnapshot; taskId: string; inline?: boolean; linkName?: string;
+  /** Who made it, for its card (artifacts/ArtifactMade.tsx). */
+  made?: ReactNode;
+  /** Draws the card's key instead of the pill. */
+  children?: (key: ChangeKey) => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const phone = usePhoneLayout();
@@ -101,7 +108,7 @@ export function ChangePill({ tag, snap, taskId, inline, linkName }: {
 
   return (
     <>
-      <TagChip
+      {children ? children({ ref: pillRef, open, toggle: () => setOpen((v) => !v), status: { tone, text } }) : <TagChip
         tag={tag}
         inline={inline}
         whole
@@ -110,7 +117,7 @@ export function ChangePill({ tag, snap, taskId, inline, linkName }: {
         onActivate={() => setOpen((v) => !v)}
         expanded={open}
         anchorRef={pillRef}
-      />
+      />}
       {open && createPortal(
         <div
           ref={cardRef}
@@ -124,7 +131,7 @@ export function ChangePill({ tag, snap, taskId, inline, linkName }: {
           onClick={(e) => e.stopPropagation()}
           onContextMenu={(e) => e.stopPropagation()}
         >
-          <ChangeCard snap={shown} taskId={taskId} refreshing={refreshing} refreshError={refreshError} onRefresh={refresh} />
+          <ChangeCard snap={shown} taskId={taskId} refreshing={refreshing} refreshError={refreshError} onRefresh={refresh} made={made} />
         </div>,
         document.body,
       )}

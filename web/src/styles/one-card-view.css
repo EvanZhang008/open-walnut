@@ -55,7 +55,7 @@
 .one-card[data-way='request'] .org-conversation-status:is([data-status='needs'], [data-status='fyi'], [data-status='decide'], [data-status='read']) { display: none; }
 .one-card[data-way='request'] .org-request-state[data-needs] { display: none; }
 /* One whole thread: what he decides by, not what it is filed under. */
-.one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row:has(> .org-thread-description-add) { display: none; }
+.one-card .org-thread > .org-thread-id, .one-card .org-thread > .org-thread-description-row.is-offer { display: none; }
 /* What stays at the foot of a whole card stands on its box's ground. */
 .one-card[data-way='thread'] .org-thread:not([data-ack-stay]) .org-thread-box:not([data-grey], [data-ack-stay-box]) { --item-ground: var(--card-bg); }
 /* What he is through with is greyed: his choices fade into that ground. */

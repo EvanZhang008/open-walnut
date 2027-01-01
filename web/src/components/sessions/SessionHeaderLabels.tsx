@@ -19,6 +19,7 @@
  */
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type MutableRefObject, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { ArtifactListOpen } from '@/components/artifacts/ArtifactList';
 import { menuPlacementStyle, useMenuPlacement } from '@/hooks/useMenuPlacement';
 import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import '@/styles/session-header-labels.css';
@@ -27,7 +28,12 @@ import '@/styles/session-header-labels.css';
 export function countLabels(list: Element): { count: number; text: string } {
   const names: string[] = [];
   for (const child of Array.from(list.children)) {
-    if (child.classList.contains('task-tag-pills')) {
+    // A list of its own (artifacts/ArtifactList.tsx) says how many it holds and their names.
+    const own = child.getAttribute('data-label-count');
+    if (own) {
+      const words = (child.getAttribute('data-label-text') ?? '').split(' \u00b7 ');
+      for (let i = 0; i < Number(own); i += 1) names.push(words[i] ?? '');
+    } else if (child.classList.contains('task-tag-pills')) {
       for (const tag of Array.from(child.children)) names.push(textOf(tag));
     } else if (child.childElementCount > 0 || textOf(child)) {
       names.push(textOf(child));
@@ -80,7 +86,7 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
     read();
     if (typeof MutationObserver === 'undefined') return;
     const mo = new MutationObserver(read);
-    mo.observe(list, { childList: true, subtree: true, characterData: true });
+    mo.observe(list, { childList: true, subtree: true, characterData: true, attributes: true, attributeFilter: ['data-label-count', 'data-label-text'] });
     return () => mo.disconnect();
   }, []);
 
@@ -183,7 +189,7 @@ export function SessionHeaderLabels({ children, inMenu }: { children: ReactNode;
           onContextMenu={(e) => e.stopPropagation()}
           data-testid="session-header-labels-flyout"
         >
-          <div className="session-header-labels-list" ref={listRef} onClickCapture={closeAfterLeave}>{children}</div>
+          <div className="session-header-labels-list" ref={listRef} onClickCapture={closeAfterLeave}><ArtifactListOpen.Provider value={open}>{children}</ArtifactListOpen.Provider></div>
         </div>,
         document.body,
       )}

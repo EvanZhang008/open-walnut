@@ -29,6 +29,7 @@ const INNER_SCROLL: Record<string, { inner: string; why: string }> = {
   'components/sessions/LatestUpdatePopover.tsx': { inner: 'latest-update-body', why: 'a flex column: its header stays, the update below it scrolls' },
   'components/sessions/EngineSettingsPopover.tsx': { inner: 'engine-settings-popover-rows', why: 'a flex column: header and footer stay, the rows area is the one scroller' },
   'components/sessions/SessionPathSelector.tsx': { inner: 'sps-path-list', why: 'a flex column of a fixed height: the host tabs, the path field and the footer stay, the list scrolls' },
+  'components/artifacts/ArtifactHead.tsx': { inner: 'artifact-rows', why: 'a flex column: the head and the Add field stay, the artifacts scroll' },
   'components/tasks/FilterMenu.tsx': { inner: 'fb-menu-body', why: 'a flex column: its search stays on top, the body scrolls' },
   'components/tasks/FilterChipMenu.tsx': { inner: 'fb-list-rows', why: 'a flex column: its search stays on top, the values scroll' },
 }

@@ -99,7 +99,7 @@ import { carryAnswer, normalizedAnswerOff } from './thread-answer-off.js';
 import { sharedAnswerStays, takeAnswerOff } from './answer-comes-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
-import { asideNow } from './thread-message-fields.js';
+import { artifactsJoined, asideNow } from './thread-message-fields.js';
 import { leftBefore, unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
 import { actMarked, deliveryOpen, heldForHisAct, heldOpen, hisOwnMessage, mayFillHeld, personsReply, resultOfHandOff, rowsOf, waitsForAnswer } from './thread-answer-facts.js';
@@ -2184,6 +2184,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     ...(needsAt ? { needsAt } : {}),
     ...(quoteKept ? { quoteKept } : {}),
     ...(from.tasks?.length || into.tasks?.length ? { tasks: taskList([...(into.tasks ?? []), ...(from.tasks ?? [])]) } : {}),
+    ...(from.artifacts?.length ? { artifacts: artifactsJoined(into.artifacts, from.artifacts) } : {}),
     ...(turnWrites ? { turnWrites } : {}),
     // His words joined it: the node's turn again, unless the merging reply answers them. A node's own post alone (no message of his) changes no turn.
     ...turn,

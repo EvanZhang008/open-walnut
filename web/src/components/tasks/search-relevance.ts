@@ -133,12 +133,14 @@ export const INLINE_COMPLETED_HITS = 3;
  *   looseDone: completed hits that don't show it; only the Done chip brings them.
  * With `includeAllDone` (the Done chip) everything that shows the query stays in
  * pure rank order and every loose hit goes to related. When primary is empty the
- * first non-empty fold is the answer, so it shows directly.
+ * first non-empty fold is the answer, so it shows directly; not when `answered`: what was asked stands
+ * above the rows (artifacts/LinkAnswer.tsx), and each fold stays a fold.
  */
 export function arrangeSearchResults<T>(
   matches: readonly T[],
   facts: SearchMatchFacts<T>,
   includeAllDone: boolean,
+  answered = false,
 ): { primary: T[]; completed: T[]; related: T[]; looseDone: number } {
   let looseDone = 0;
   const strong: T[] = [];
@@ -166,7 +168,7 @@ export function arrangeSearchResults<T>(
     primary = [...literalOpen, ...literalDone.slice(0, INLINE_COMPLETED_HITS), ...serverOpen];
     completed = [...literalDone.slice(INLINE_COMPLETED_HITS), ...serverDone];
   }
-  if (primary.length === 0) {
+  if (primary.length === 0 && !answered) {
     if (completed.length > 0) return { primary: completed, completed: [], related, looseDone };
     return { primary: related, completed: [], related: [], looseDone };
   }

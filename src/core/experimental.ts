@@ -1019,6 +1019,14 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'artifacts_shown',
+    name: 'Artifacts on threads and tasks',
+    description: 'A thread\'s card lists the reviews, tickets and documents of its work in its head: up to three with how far each got, the rest behind "+N". Press one to see where it stands and which task made it; press the last key for the whole list, where you can also add a link or a file. The tags key of a task\'s session lists everything that task made or was given, no longer only three, with who put it there. A search for a review\'s link or number says first which task made it. A link only a thread holds is found by that search while "Search finds threads" is on. Who made a link is known only for links made since Walnut began to record it; for others the list says there is no record.',
+    summary: 'Threads and tasks list their reviews, tickets and documents, with how far each got and which task made it.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'threads_light_card',
     name: 'Lighter thread cards',
     description: 'A thread\'s card drawn lighter, with the same words and the same keys: a white card whose title and latest line share a row, each question of yours with a pale blue line of your own words, and under every answer one row with its time, its status, Reply and Acknowledge. The description, the tasks and who wrote last open from the latest line; Snooze, Watching, Rename and Copy link are in the card\'s menu. Nothing else changes: a press greys in place and nothing moves while you look. Needs "Requests and responses in a thread" (threads_request_response). "Every experiment on" does not turn this on: it changes how a card looks, so it keeps its own switch. Off: the cards look as before.',

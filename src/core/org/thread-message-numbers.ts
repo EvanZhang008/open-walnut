@@ -41,7 +41,7 @@ import { postQuestions } from './undecided-write.js';
 import { oneMessage } from './thread-one-body.js';
 import { THREAD_ANSWER_MAX } from './thread-answer-max.js';
 import type { Edit, Msg } from './thread-requests-edit.js';
-import { cleanedItem, copyNamed, isOpenerCopy, REPLY_ID_RE, validItemRef, validN, validTldr, validWriter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
+import { cleanedItem, copyNamed, isOpenerCopy, REPLY_ID_RE, validItemRef, validN, validTldr, validWriter, artifactsAfter, artifactsOf, type ItemRec, type ItemStamps, type ItemWas, type ItemRef, type ReplyItemFields } from './thread-message-fields.js';
 
 type Opener = NonNullable<OrgThread['opener']> & ReplyItemFields & { replies?: ThreadReply[] };
 type Rec = ItemRec & { id?: string; at?: string; from?: ThreadReply['from']; filedAt?: string; kind?: ThreadReply['kind'] };
@@ -491,9 +491,9 @@ function boxTarget(w: Work, m: Msg): ItemRef | null {
 
 /** What a door named by id on this thread (`stamps`): set, or taken off with null. A malformed value never takes one off (the door refused it already). */
 function stamp(w: Work, s: ItemStamps, at: string): void {
-  if (s.artifacts !== undefined) {
-    const list = s.artifacts === null ? null : artifactsOf(s.artifacts);
-    if (s.artifacts === null || list) w.e.setThread({ artifacts: list?.length ? list : undefined });
+  if (s.artifact || s.artifacts === null || (s.artifacts !== undefined && artifactsOf(s.artifacts))) {
+    const list = artifactsAfter(w.e.t.artifacts, s);
+    w.e.setThread({ artifacts: list.length ? list : undefined });
   }
   const byId = new Map<string, Item>();
   for (const it of w.items) { const id = it.kind === 'msg' ? it.get().id : idOf(it); if (id) byId.set(id, it); }

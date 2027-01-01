@@ -422,6 +422,7 @@ export function useTasksContextWhile(shown: boolean): TasksContextValue | null {
 }
 
 const NO_SUBSCRIPTION = () => () => {};
+const NO_ROWS: readonly Task[] = [];
 
 /**
  * The store's row for `taskId`, or null when there is no store or no row. Re-renders only
@@ -431,6 +432,21 @@ const NO_SUBSCRIPTION = () => () => {};
 export function useStoreTask(taskId: string | null | undefined): Task | null {
   const rows = useContext(TaskRowsContext);
   const read = () => (rows && taskId ? rowOf(rows, taskId) : null);
+  return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
+}
+
+/** The store's rows of `ids`, those it has, in that order: read by id, never by a walk of the list
+ *  (a list of cards asks for each card's tasks). The same array while its rows are the same. */
+export function useStoreTasks(ids: readonly string[]): readonly Task[] {
+  const rows = useContext(TaskRowsContext);
+  const kept = useRef<readonly Task[]>(NO_ROWS);
+  const read = () => {
+    const next = rows ? ids.flatMap((id) => rowOf(rows, id) ?? []) : NO_ROWS;
+    const prev = kept.current;
+    if (prev.length === next.length && prev.every((x, i) => x === next[i])) return prev;
+    kept.current = next;
+    return next;
+  };
   return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
 }
 
@@ -454,8 +470,6 @@ export function useTaskListSelect<T>(
   const read = () => (rows ? readKept(kept, rows, select, deps) : null);
   return useSyncExternalStore(rows ? rows.subscribe : NO_SUBSCRIPTION, read, read);
 }
-
-const NO_ROWS: readonly Task[] = [];
 
 /**
  * Some rows of the list (a leader's open workers), drawing again only when one of them changes: the

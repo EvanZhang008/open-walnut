@@ -577,7 +577,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
       {/* Its thread's TLDR under the head, on every card whose thread is read, here or in the task that holds it (threads_conversation_status, amendment 1). */}
       {t && !askedBelow && <CardIdWordsOf id={t.id}>{lineOver ? <LineRoom of={over ? headLine : null} /> : <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}</CardIdWordsOf>}
       {/* Its thread's Description under the TLDR, folded (thread-description-row.tsx), on a full card only. */}
-      {here && !folded && !light && <ChatCardDescription t={here} state={state} row={seenCard.row} description={description} />}
+      {here && !folded && !light && <ChatCardDescription t={here} state={state} node={holder} row={seenCard.row} description={description} />}
       {folded ? opened && <>
         {/* Its old words, read only, greyed with the card; his words sent from it under them. */}
         <div className="chat-thread-card-words" data-testid="chat-thread-card-fold-words">

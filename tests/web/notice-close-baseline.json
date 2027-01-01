@@ -30,6 +30,7 @@
   "web/src/components/approvals/approval-context.tsx": 3,
   "web/src/components/apps-page/MakeAppCard.tsx": 1,
   "web/src/components/apps-page/PluginDetail.tsx": 1,
+  "web/src/components/artifacts/ArtifactList.tsx": 1,
   "web/src/components/board/BoardReplyDock.tsx": 1,
   "web/src/components/board/BoardStatusView.tsx": 1,
   "web/src/components/board/TaskBoardPane.tsx": 1,

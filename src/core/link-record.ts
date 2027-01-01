@@ -14,20 +14,10 @@
  * and pure: the writes are task-manager.ts updateTask's.
  */
 
-import { canonicalLinkUrl, linkTagKey, linkTargetOfTag, linkTagsInText, type LinkPattern } from './link-tags.js'
+import { changePillState, changeSettled, type ChangeSnapshot } from './changes/model.js'
+import { canonicalLinkUrl, linkTagKey, linkTargetOfTag, linkTagsInText, type LinkFound, type LinkHolder, type LinkPattern, type LinkRecord } from './link-tags.js'
 
-export interface LinkRecord {
-  /** The URL or file path, as the tag holds it. */
-  target: string
-  /** The link's kind, the tag's key (`cr`, `pr`, `ticket`, `plan`). */
-  key: string
-  how: 'made' | 'linked'
-  /** ISO time: for `made`, when the command that created it ended; absent for a link that was on
-   *  the task before Walnut kept a record. */
-  at?: string
-  /** `linked`: put there by a person or by an agent (Walnut's own reading of a session included). */
-  by?: 'user' | 'agent'
-}
+export type { LinkFound, LinkHolder, LinkRecord } from './link-tags.js'
 
 export const LINK_RECORD_MAX = 100
 
@@ -59,6 +49,18 @@ export function recordLinks(record: readonly LinkRecord[] | undefined, tags: rea
 /** `record` without the `linked` entries of the targets a person took off. */
 export function forgetLinks(record: readonly LinkRecord[] | undefined, targets: ReadonlySet<string>): readonly LinkRecord[] {
   return (record ?? []).filter((r) => r.how === 'made' || !targets.has(r.target))
+}
+
+/** `record` with the last status of the changes that were over as `targets` left the task's tags. The
+ *  same array when there was none. */
+export function keepEnds(record: readonly LinkRecord[], targets: ReadonlySet<string>, status: Readonly<Record<string, ChangeSnapshot>> | undefined): readonly LinkRecord[] {
+  if (!status || !record.some((r) => targets.has(r.target) && status[r.target])) return record
+  return record.map((r) => {
+    const snap = targets.has(r.target) ? status[r.target] : undefined
+    if (!snap) return r
+    if (!(changeSettled(snap) || (snap.review?.state === 'merged' && !snap.deploy))) { const { end: _end, ...moving } = r; return moving }
+    return { ...r, end: changePillState(snap), ...(snap.title ? { title: snap.title } : {}) }
+  })
 }
 
 /** What a search names when the whole of it is one link: its URL, or an id a person would give it.
@@ -121,11 +123,6 @@ export function isLinkAsked(target: string, query: LinkQuery): boolean {
   }
   return /^https?:/.test(t) && t.split(/[/?]/).includes(query.id)
 }
-
-/** One task's part in a link. */
-export interface LinkHolder { id: string; title: string; phase?: string; at?: string }
-/** One link the search named, with who made it (null: nothing on record says) and who only holds it. */
-export interface LinkFound { target: string; kind: string; made_by: LinkHolder | null; /** The open threads whose work the maker does, where it keeps them or its lead does. */ threads?: Array<{ id: string; title: string; node: string }>; also_changed_by?: LinkHolder[]; linked_on?: LinkHolder[] }
 
 interface HolderTask { id: string; title: string; phase?: string; tags?: readonly string[]; link_record?: readonly LinkRecord[] }
 const LINKS_FOUND_MAX = 5

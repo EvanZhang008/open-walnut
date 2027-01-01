@@ -109,12 +109,14 @@ describe('session header title row', () => {
 
   it('folds only the link tags; every state pill stays on the row', () => {
     const tags = tagsFragment();
-    expect(tags).toContain('<TaskTagPills');
-    expect([...tags.matchAll(PILL_LIKE)].map((m) => m[1]), 'headerTags holds the tags alone').toEqual(['TaskTagPills']);
+    expect(tags).toContain('<SessionTags');
+    expect([...tags.matchAll(PILL_LIKE)].map((m) => m[1]), 'headerTags holds the tags alone').toEqual([]);
+    const list = fs.readFileSync(path.join(path.dirname(PANEL), 'SessionTags.tsx'), 'utf8');
+    expect([...list.matchAll(PILL_LIKE)].map((m) => m[1]), 'the list holds the tags alone').toEqual(['TaskTagPills']);
     const pills = pillsFragment();
     for (const name of ['WaitingChip', 'CronPill', 'TriggerPill', 'SubtaskPill', 'LeaderPill']) {
       expect(pills, `${name} stays on the row (headerPills)`).toContain(`<${name}`);
     }
-    expect(pills, 'a tag among the pills').not.toContain('<TaskTagPills');
+    expect(pills, 'a tag among the pills').not.toMatch(/<(?:TaskTagPills|SessionTags)\b/);
   });
 });

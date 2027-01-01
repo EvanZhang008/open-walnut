@@ -3798,6 +3798,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/thread-holder-v1.js')).threadHolderV1Router)
   // Where several threads live at once, for a reply's reference cards (experiment threads_ref_cards).
   app.use('/api/v1', (await import('./routes/thread-refs-v1.js')).threadRefsV1Router)
+  // What threads and tasks hold (reviews, tickets, documents) and who made each (core/artifacts-read.ts, experiment artifacts_shown).
+  app.use('/api/v1', (await import('./routes/artifacts-v1.js')).artifactsV1Router)
   // Seen marks of a node's thread cards (core/org/card-seen.ts): a mark never changes the thread.
   app.use('/api/v1', (await import('./routes/card-seen-v1.js')).cardSeenV1Router)
   // Topics: group chats of tasks, org nodes and people (core/topics/; experiment topics, 404 while off).

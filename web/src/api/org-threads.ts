@@ -144,6 +144,8 @@ export interface OrgThread {
   replyEarlier?: string;
   replyKey?: string;
   tasks?: string[];
+  /** Links kept on the thread itself (src/core/org/thread-message-fields.ts ThreadArtifact). */
+  artifacts?: Array<{ kind: 'link' | 'file' | 'cr'; ref: string; title?: string }>;
   messages: OrgThreadMessage[];
   /** The ids of the threads merged into this one, newest first (core/org/threads-model.ts): a line that still names one means this thread. */
   was?: string[];

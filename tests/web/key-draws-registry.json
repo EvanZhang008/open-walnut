@@ -54,6 +54,7 @@
   "components/agents/AgentForm.tsx": [5, "unread"],
   "components/apps-page/MakeAppCard.tsx": [1, "unread"],
   "components/apps-page/PluginAddFlows.tsx": [1, "unread"],
+  "components/artifacts/ArtifactList.tsx": [1, "own"],
   "components/board/BoardReplyDock.tsx": [1, "unread"],
   "components/board/kanban/KanbanAddLane.tsx": [1, "unread"],
   "components/board/kanban/KanbanAddTask.tsx": [1, "unread"],

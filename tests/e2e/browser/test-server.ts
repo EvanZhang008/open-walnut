@@ -662,6 +662,13 @@ await fs.writeFile(
         source: 'local',
         tags: ['cr:https://review.acme.dev/CR-1001', 'pr:https://github.com/acme/app/pull/41'],
         change_status: changeStatusFixture(),
+        // What it made and was given (artifacts-shown.spec.ts): the review under way, one merged since
+        // whose tag is gone, and a document.
+        link_record: [
+          { target: 'https://review.acme.dev/CR-1001', key: 'cr', how: 'made', at: '2026-01-05T18:00:00.000Z' },
+          { target: 'https://review.acme.dev/CR-0990', key: 'cr', how: 'made', at: '2026-01-04T18:00:00.000Z', end: { tone: 'done', text: 'Deployed' }, title: 'Log every print click' },
+          { target: '/work/garden/retry-design.html', key: 'design-doc', how: 'linked', by: 'agent', at: '2026-01-03T18:00:00.000Z' },
+        ],
         session_ids: ['pw-changes-session'],
         active_session_ids: [],
         session_id: 'pw-changes-session',

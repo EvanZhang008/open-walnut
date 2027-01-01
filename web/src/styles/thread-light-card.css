@@ -60,7 +60,7 @@
 .thread-light-line { margin: 0; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .thread-light:is(.org-thread.is-keys-below, .thread-time-item) .thread-light-details > :is(.org-thread-parent-line, .org-thread-tasks, .org-thread-id) { margin-inline: 0; padding-inline: 0; }
 .thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-row { flex-direction: row; align-items: flex-start; gap: 4px; padding: 0; }
-.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-line { margin-block: 2px -4px; }
+.thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-line:not(.is-offer) { margin-block: 2px -4px; }
 .thread-light:is(.org-thread.is-keys-below, .thread-time-item) .org-thread-description-row > .org-thread-description { flex: 0 1 auto; order: -1; min-width: 0; margin: 0; padding: 0; line-height: 20px; }
 .thread-light:is(.org-thread, .thread-time-item) .org-thread-description-line:empty + .org-thread-description { flex: 1 1 auto; }
 /* Every line of the card's own between its head and its Requests stands on the title's edge, and so does the question in the head of a card of a task below. */

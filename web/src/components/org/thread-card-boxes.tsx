@@ -751,7 +751,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const earlierRow = hidden.length > 0 && !compact && !inPlace && (!atTop || topRowAtPress);
   // Compact: no Earlier row; one line that opens the card whole counts the other boxes and carries the dot.
   const line = compact ? compactLineOf(counts.others, counts.earlier, fresh, newestOnly && open[0] !== boxed[boxed.length - 1]) : null;
-  const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} description={description} source={threadSummarySource(t)} /> : null;
+  const descriptionRow = !describedAbove && (description || ((formal || below) && !compact && !ownDescriptionOf(t))) ? <ThreadDescriptionRow t={t} state={state} node={node} description={description} source={threadSummarySource(t)} /> : null;
   if (!drawn.length && !before.length && !foot) return descriptionRow;
   // Its room is there from the start: the key comes with the first he is done with, under his own press. A decision is in a Request from the start
   // too: with room only for the other boxes, a reply under it, and then his own sentence, moved it by the row (2026-12-29).

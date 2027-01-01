@@ -17,6 +17,7 @@ import type { Task } from '../types.js'
 export const PRIMARY_ONLY_UPDATE_FIELDS = {
   director: 'Directors', pure_leader: 'Pure leader', threads_on: 'Threads', threads_only: 'Threads',
   pr_auto_complete: 'Pull request settings', pr_wake: 'Pull request settings', walnut_agent: 'Walnut agent',
+  forget_links: 'Artifacts',
   cwd: 'Folders', cwd_place: 'Folders', cwd_missing: 'Folders',
 } as const
 

@@ -19,7 +19,8 @@ export interface ReplySnooze { until: string; at: string; by: ThreadWriter }
 export const ARTIFACT_KINDS = ['link', 'file', 'cr'] as const;
 export type ArtifactKind = typeof ARTIFACT_KINDS[number];
 /** Something the thread produced or points at: a link, a file path, a code review. */
-export interface ThreadArtifact { kind: ArtifactKind; ref: string; title?: string }
+/** `by: 'user'`: he put it there himself, so an agent's list never takes it off. */
+export interface ThreadArtifact { kind: ArtifactKind; ref: string; title?: string; by?: 'user' }
 export const THREAD_ARTIFACTS_MAX = 20;
 export const ARTIFACT_REF_MAX = 1000;
 export const ARTIFACT_TITLE_MAX = 200;
@@ -38,6 +39,8 @@ export interface ItemStamps {
   thread: string;
   by: ThreadWriter;
   artifacts?: ThreadArtifact[] | null;
+  /** One link put on the thread or taken off (by its `ref`), beside what stands there when it is written. */
+  artifact?: { add: ThreadArtifact } | { remove: string };
   replies?: ReadonlyArray<{ id: string; tldr?: string | null; replyTo?: ItemRef | null; snooze?: { until: string } | null; /** The message's words as his card drew them: other words now, and nothing is set (thread_changed). */ words?: string }>;
   messages?: ReadonlyArray<{ id: string; replyTo?: ItemRef | null }>;
 }
@@ -66,10 +69,36 @@ export function artifactsOf(v: unknown): ThreadArtifact[] | null {
   for (const a of v) {
     if (!isObj(a) || !(ARTIFACT_KINDS as readonly unknown[]).includes(a.kind) || !isStr(a.ref) || !a.ref.trim()) continue;
     const title = isStr(a.title) && a.title.trim() ? a.title.trim().slice(0, ARTIFACT_TITLE_MAX) : undefined;
-    out.push({ kind: a.kind as ArtifactKind, ref: a.ref.trim().slice(0, ARTIFACT_REF_MAX), ...(title ? { title } : {}) });
+    out.push({ kind: a.kind as ArtifactKind, ref: a.ref.trim().slice(0, ARTIFACT_REF_MAX), ...(title ? { title } : {}), ...(a.by === 'user' ? { by: 'user' as const } : {}) });
     if (out.length >= THREAD_ARTIFACTS_MAX) break;
   }
   return out;
+}
+
+/** The thread's list after `s`: one link more or less, or a whole list. An agent's whole list takes the
+ *  place of the agents' links alone: one the user put there leaves only when it is taken off by name. */
+export function artifactsAfter(kept: readonly ThreadArtifact[] | undefined, s: Pick<ItemStamps, 'artifacts' | 'artifact' | 'by'>): ThreadArtifact[] {
+  let list = [...(kept ?? [])];
+  const is = (ref: string) => (a: ThreadArtifact) => a.ref.toLowerCase() === ref.toLowerCase();
+  if (s.artifacts !== undefined) {
+    const given = artifactsOf(s.artifacts) ?? [];
+    const his = s.by === 'human' ? [] : list.filter((a) => a.by === 'user');
+    list = [...his, ...given.filter((a) => !his.some(is(a.ref)))];
+  }
+  if (s.artifact && 'remove' in s.artifact) { const off = is(s.artifact.remove); list = list.filter((a) => !off(a)); }
+  if (s.artifact && 'add' in s.artifact && !list.some(is(s.artifact.add.ref))) list.push(s.artifact.add);
+  return list.slice(0, THREAD_ARTIFACTS_MAX);
+}
+
+/** The links of two threads that became one: the kept one's, then the other's. Past the cap the user's own stay. */
+export function artifactsJoined(kept: readonly ThreadArtifact[] | undefined, gone: readonly ThreadArtifact[] | undefined): ThreadArtifact[] {
+  const all = new Map<string, ThreadArtifact>();
+  for (const a of [...(kept ?? []), ...(gone ?? [])]) {
+    const had = all.get(a.ref.toLowerCase());
+    all.set(a.ref.toLowerCase(), had ? { ...a, ...had, ...(a.by === 'user' ? { by: 'user' as const } : {}) } : a);
+  }
+  const list = [...all.values()];
+  return list.length <= THREAD_ARTIFACTS_MAX ? list : [...list.filter((a) => a.by === 'user'), ...list.filter((a) => a.by !== 'user')].slice(0, THREAD_ARTIFACTS_MAX);
 }
 
 /** A message's fields of this module as a record holds them. */
@@ -174,7 +203,8 @@ const same = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === 
 /** Whether the stored thread `t` holds what `s` set (the snooze by its time): a door answers 200 only then. Pure. */
 export function stampsHeld(t: OrgThread | undefined, s: ItemStamps): boolean {
   if (!t) return false;
-  if (s.artifacts !== undefined && !same(t.artifacts?.length ? t.artifacts : null, s.artifacts?.length ? s.artifacts : null)) return false;
+  if ((s.artifacts !== undefined || s.artifact) && !same(t.artifacts ?? [], artifactsAfter(t.artifacts, s))) return false;
+  if (s.artifact && 'add' in s.artifact && !t.artifacts?.some((a) => a.ref.toLowerCase() === (s.artifact as { add: ThreadArtifact }).add.ref.toLowerCase())) return false;
   const { node } = idsOf(t);
   for (const r of s.replies ?? []) {
     const x = node.get(r.id);
