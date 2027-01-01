@@ -76,11 +76,11 @@ describe('remote-run.sh --runner and the perf gates', () => {
 
   it('+small-phone makes the smallest phone the runtime has, and any other run the newest plain one', () => {
     const from = src.indexOf("python3 -c '", src.indexOf('read -r RUNTIME DEVTYPE')) + "python3 -c '".length
-    const code = src.slice(from, src.indexOf(`' "$SMALL")`, from))
+    const code = src.slice(from, src.indexOf("')", from))
     const type = (name: string) => ({ name, productFamily: 'iPhone', identifier: name.replaceAll(' ', '-') })
     const pick = (small: string, names: string[]) => {
       const list = { runtimes: [{ platform: 'iOS', isAvailable: true, version: '27.2', identifier: 'iOS-27-2', supportedDeviceTypes: names.map(type) }] }
-      return spawnSync('python3', ['-c', code, small], { input: JSON.stringify(list), encoding: 'utf8' }).stdout.trim().split(' ')[1]
+      return spawnSync('python3', ['-c', code], { env: { ...process.env, SMALL: small }, input: JSON.stringify(list), encoding: 'utf8' }).stdout.trim().split(' ')[1]
     }
     const all = ['iPhone 17', 'iPhone 18 Pro', 'iPhone 13 mini', 'iPhone SE (3rd generation)', 'iPhone 17e']
     expect(pick('0', all)).toBe('iPhone-18-Pro')

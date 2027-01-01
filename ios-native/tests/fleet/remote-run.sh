@@ -77,7 +77,7 @@ while [ $# -gt 0 ]; do
   shift
 done
 # First in a GitHub run's arguments: the smallest phone there is, for how a page looks on one. A Mac keeps its own simulator.
-SMALL=0; if [ "${1:-}" = +small-phone ]; then shift; [ "$RUNNER" = 0 ] || SMALL=1; fi
+SMALL=0; if [ "${1:-}" = +small-phone ]; then shift; [ "$RUNNER" = 0 ] || SMALL=1; fi; export SMALL
 case $MIN_IDLE in ''|*[!0-9]*) echo "remote-run: --min-idle takes a whole percent" >&2; exit 64 ;; esac
 
 # The login shell host_exec runs this from reads the Mac owner's profile, which may name
@@ -285,7 +285,7 @@ sys.exit(0 if any(d["udid"] == sys.argv[1] for ds in json.load(sys.stdin)["devic
   fi
   if [ -z "$UDID" ]; then
     read -r RUNTIME DEVTYPE < <(/usr/bin/xcrun simctl list -j runtimes available | /usr/bin/python3 -c '
-import json, re, sys
+import json, os, re, sys
 rts = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform") == "iOS" and r.get("isAvailable")]
 if not rts: sys.exit(1)
 # The device TYPE for simctl create: the newest plain iPhone ("iPhone 17" before "iPhone 17 Pro").
@@ -304,8 +304,8 @@ rt = max(rts, key=order)
 def small(t):
     n = t["name"]
     return 3 if n.split()[1:2] == ["SE"] else 2 if n.endswith(" mini") else 1 if re.match(r"\S+ \d+e$", n) else 0
-at = max((t for t in types(rt) if small(t)), key=small, default=None) if sys.argv[1:] == ["1"] else None
-print(rt["identifier"], (at or (types(rt) or rt["supportedDeviceTypes"])[-1])["identifier"])' "$SMALL") \
+at = max((t for t in types(rt) if small(t)), key=small, default=None) if os.environ.get("SMALL") == "1" else None
+print(rt["identifier"], (at or (types(rt) or rt["supportedDeviceTypes"])[-1])["identifier"])') \
       || refuse 69 "no iOS simulator runtime on this Mac (Xcode > Settings > Components)" missing
     UDID=$(/usr/bin/xcrun simctl create "$SIM_NAME" "$DEVTYPE" "$RUNTIME") || refuse 69 "could not create the test simulator" missing
     printf '%s\n' "$UDID" > "$SIM_FILE"
