@@ -102,7 +102,7 @@ struct TaskThreadsSheet: View {
         .background { OrgReadsAgain(store: store) }
         .panel(item: $cover) { cover in
             coverView(cover)
-                .presentationDetents([.large])
+                .presentationDetents(cover.detents)
                 .presentationDragIndicator(.visible)
         }
         .accessibilityElement(children: .contain)
@@ -114,6 +114,8 @@ struct TaskThreadsSheet: View {
         switch cover {
         case .task(let target):
             TaskSessionSheet(target: target)
+        case .artifacts(let target):
+            ArtifactListView(target: target)
         }
     }
 }

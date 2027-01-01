@@ -68,6 +68,7 @@ function fields(source: string, file: string): Field[] {
 
 /** Exact fields, not whole files: adding another input alongside one still fails. */
 const EXCLUSIONS: Record<string, string> = {
+  'Views/Artifacts/ArtifactListView.swift|TextField("Add a link or a file path", text: Binding(get: { typed }, set: { ComposerDrafts.shared.setDraft($0, key: draftKey); refused = nil }))': 'An exact URL or file path is pasted, not dictated prose.',
   'Views/SetupView.swift|TextField(text: $serverURL, prompt: Text(verbatim: "https://wn.example.com"))': 'The server origin is an exact URL, not dictated prose.',
   'Views/SetupView.swift|TextField("e.g. iPhone", text: $deviceName)': 'A device identifier is entered during pairing, not a request to Walnut.',
   'Views/Passwords/PasswordsSetupView.swift|TextField("Secret Key (W1-…)", text: $secretKey)': 'Credential material must never be sent to speech transcription.',

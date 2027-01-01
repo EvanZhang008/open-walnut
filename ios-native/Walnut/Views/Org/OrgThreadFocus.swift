@@ -69,10 +69,21 @@ enum OrgNodePageFocusModel {
 /// (`OrgNodePageFocusModel.cover`); a sheet each view kept to itself stayed up over the page.
 enum OrgNodePageCover: Identifiable, Equatable {
     case task(TaskOpenTarget)
+    /// What a thread holds, from its card's tag or its three dots.
+    case artifacts(ArtifactListTarget)
 
     var id: String {
         switch self {
         case .task(let target): return "task|\(target.id)"
+        case .artifacts(let target): return "artifacts|\(target.id)"
+        }
+    }
+
+    /// How tall it stands over the page.
+    var detents: Set<PresentationDetent> {
+        switch self {
+        case .task: return [.large]
+        case .artifacts: return [.medium, .large]
         }
     }
 }

@@ -95,7 +95,11 @@ struct ThreadsOnlyView: View {
                 switch cover {
                 case .task(let target):
                     TaskSessionSheet(target: target)
-                        .presentationDetents([.large])
+                        .presentationDetents(cover.detents)
+                        .presentationDragIndicator(.visible)
+                case .artifacts(let target):
+                    ArtifactListView(target: target)
+                        .presentationDetents(cover.detents)
                         .presentationDragIndicator(.visible)
                 }
             }

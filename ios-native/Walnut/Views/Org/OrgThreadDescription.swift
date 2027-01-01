@@ -17,6 +17,8 @@ struct OrgThreadDescriptionRow: View {
     /// The lighter card (`OrgLight`): the card's one grey line stands for this row. A tap on it shows the Description under
     /// it, with the pencil in it, and the card shows its tasks; the outer nil is the card as it was.
     var light: String?? = nil
+    /// The card's thread: its tag of artifacts stands at the end of this line (`ArtifactBeside`).
+    var thread: OrgThread? = nil
     /// Answers whether the server took them.
     let onSave: (String) async -> Bool
 
@@ -55,7 +57,7 @@ struct OrgThreadDescriptionRow: View {
             } else if let words {
                 shown(words)
             } else if canEdit {
-                add.modifier(OrgAckStayInert())
+                ArtifactBeside(thread: thread) { add.modifier(OrgAckStayInert()) }
             }
         }
         .background { OrgDraftWatch(keys: [draftKey]) { if $0 { writing = true } } }
@@ -76,21 +78,23 @@ struct OrgThreadDescriptionRow: View {
         let said = line ?? words.map { $0.components(separatedBy: "\n")[0] }
         VStack(alignment: .leading, spacing: 4) {
             if let said {
-                Button { list?.hold(card: row); open.toggle() } label: {
-                    HStack(alignment: .firstTextBaseline, spacing: 5) {
-                        Text(MarkdownParser.inline(said)).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
-                        Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
-                        Spacer(minLength: 0)
+                ArtifactBeside(thread: thread, waits: open) {
+                    Button { list?.hold(card: row); open.toggle() } label: {
+                        HStack(alignment: .firstTextBaseline, spacing: 5) {
+                            Text(MarkdownParser.inline(said)).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                            Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0)).accessibilityHidden(true)
+                            Spacer(minLength: 0)
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(Theme.secondaryOnCard)
+                        .frame(minHeight: 28)
+                        .walnutTouchTarget(.open)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(Theme.secondaryOnCard)
-                    .frame(minHeight: 28)
-                    .walnutTouchTarget(.open)
+                    .buttonStyle(.plain)
+                    .accessibilityHint(open ? "Hides the description" : "Shows the whole line and the description")
+                    .accessibilityValue(open ? "Open" : "Folded")
+                    .accessibilityIdentifier("org.thread.description")
                 }
-                .buttonStyle(.plain)
-                .accessibilityHint(open ? "Hides the description" : "Shows the whole line and the description")
-                .accessibilityValue(open ? "Open" : "Folded")
-                .accessibilityIdentifier("org.thread.description")
                 .modifier(OrgLightUnderHeading(card: row))
                 // The words under it can be selected, and take the touches around them too.
                 .zIndex(1)
@@ -104,7 +108,9 @@ struct OrgThreadDescriptionRow: View {
                             .accessibilityIdentifier("org.thread.description.text")
                         if canEdit { pencil(words) }
                     }
-                } else if canEdit { add }
+                } else if canEdit {
+                    if said == nil { ArtifactBeside(thread: thread) { add } } else { add }
+                }
             }
         }
     }
@@ -128,14 +134,16 @@ struct OrgThreadDescriptionRow: View {
 
     private func shown(_ words: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 4) {
-                Button { list?.hold(card: row); withAnimation(.snappy) { open.toggle() } } label: {
-                    OrgFoldLabel(words: "Description", open: open).walnutTouchTarget()
+            ArtifactBeside(thread: thread) {
+                HStack(spacing: 4) {
+                    Button { list?.hold(card: row); withAnimation(.snappy) { open.toggle() } } label: {
+                        OrgFoldLabel(words: "Description", open: open).walnutTouchTarget()
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityValue(open ? "Open" : "Folded")
+                    .accessibilityIdentifier("org.thread.description")
+                    if canEdit { pencil(words).modifier(OrgAckStayInert()) }
                 }
-                .buttonStyle(.plain)
-                .accessibilityValue(open ? "Open" : "Folded")
-                .accessibilityIdentifier("org.thread.description")
-                if canEdit { pencil(words).modifier(OrgAckStayInert()) }
             }
             if open {
                 LetterMarkdownBody(markdown: words)

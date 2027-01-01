@@ -244,6 +244,7 @@ struct OrgThreadsView: View {
                 .onDisappear { rest.shown(false) }
             }
         }
+        .modifier(OrgThreadArtifacts(store: store, cover: cover))
         .onChange(beside: { CardWords(list: !cardOn && store.threads != nil, back: cardPage.flow.why) }, initial: true) { _, now in if now.list { cardGivesToList() } }
         .task {
             // Back on screen after a while: the times move on at once (a fresh one draws nothing again).
@@ -1942,7 +1943,7 @@ struct OrgThreadCard: View {
             header
             if keysBelow, ServerClientSettings.shared.isOn(OrgThreadDescriptionRow.experimentID) {
                 OrgThreadDescriptionRow(text: t.description, canEdit: !closed,
-                                        draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), onSave: onDescribe)
+                                        draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), thread: t, onSave: onDescribe)
                     .padding(.horizontal, 4)
             }
             if snoozed, let s = t.snoozed {
@@ -2607,6 +2608,7 @@ struct OrgThreadCard: View {
                 Spacer(minLength: 0)
                 snoozeMenu
                 watchButton
+                ArtifactCardMenu(thread: t)
             }
             .disabled(busy)
         }

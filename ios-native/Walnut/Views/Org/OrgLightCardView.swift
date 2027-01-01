@@ -13,7 +13,7 @@ extension OrgThreadCard {
                 VStack(alignment: .leading, spacing: 2) {
                     OrgLightHeading(title: t.title, done: !c.waits, menu: lightMenu(c), focus: $titleFocus).modifier(OrgLightUnderHeading(card: t.id)).walnutTouchRoom(.open).zIndex(1)
                     OrgThreadDescriptionRow(text: t.description, canEdit: !closed, draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey),
-                                            light: .some(latestLine), onSave: onDescribe)
+                                            light: .some(latestLine), thread: t, onSave: onDescribe)
                     // With no line to open them under, the tasks stand.
                     if his[.description] || (latestLine == nil && (t.description ?? "").isEmpty) { lightTasks }
                     lightLines
@@ -191,10 +191,12 @@ struct OrgLightMenu: View {
     let onEdit: (OrgThreadEdit) -> Void
     /// Opens the box for a new Request; nil: it stands at the card's foot already.
     let onNew: (() -> Void)?
+    @Environment(\.artifactOpener) private var artifacts
 
     var body: some View {
         Menu {
             if let onNew { Button("New request", systemImage: "square.and.pencil", action: onNew).accessibilityIdentifier("org.thread.reply") }
+            if let artifacts { ArtifactMenuRow(thread: thread, opener: artifacts) }
             if thread.closed == nil {
                 Section("Snooze this thread") {
                     ForEach(OrgLight.snoozes(now: Date()), id: \.label) { s in

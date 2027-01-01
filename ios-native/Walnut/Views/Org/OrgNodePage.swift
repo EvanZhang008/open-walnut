@@ -338,7 +338,7 @@ struct OrgNodePage: View {
         .onChange(of: link.pending) { takeLinkRequest() }
         .panel(item: $cover) { cover in
             coverView(cover)
-                .presentationDetents([.large])
+                .presentationDetents(cover.detents)
                 .presentationDragIndicator(.visible)
         }
         // A container, so the page's identifier stays its own: on the bare stack it replaced every
@@ -377,6 +377,8 @@ struct OrgNodePage: View {
         switch cover {
         case .task(let target):
             TaskSessionSheet(target: target)
+        case .artifacts(let target):
+            ArtifactListView(target: target)
         }
     }
 
