@@ -15,6 +15,7 @@ import { ASK_KINDS, ASK_MORE_MAX, ASK_OPTIONS_MAX, ASK_OPTIONS_MIN, choiceCountH
 import { AskOptionsError, readAskOptions } from '../ask-options.js';
 import { askSinceStamp, askedKnowing, decisionSinceOf, needsSinceOf, settleCheck, type UserSaid } from './user-spoke.js';
 import { answerContextOf, readDeclared, stampSaidDecision } from '../ask-decision.js';
+import { reportWords } from '../org/card-decision.js';
 import { openOwed } from '../peers/structured-reply.js';
 import { ANSWERED_THERE, endHeld, heldAfterReport, heldAgain, heldItems, idBesideHeld, keptQuestion, saidOfAnother, type HoldChange, type SaidOver } from './hold-items.js';
 import { asksItAgain, askStamped, heardCarried, keepOpenQuestion, openQuestion } from '../open-ask-kept.js';
@@ -292,6 +293,16 @@ async function saveTaskReport(
     const { refuseSameAsk } = await import('../same-ask-tree.js');
     return refuseSameAsk(task.id, report.ask, 'report', raw as Record<string, unknown>, [], { ...answerContextOf(report, task.due_date), ...(names ? { names } : {}) }, known?.taskId).catch(asReportError);
   };
+  /**
+   * `r` as asked knowing his words, where no door found an answer in them: words to a question the report asked till now leave it there until the
+   * task reads them, so the reason the task gives says it knows them; words that ask back answer nothing, reason or not. Null: none such.
+   */
+  const knowingHis = async (r: StatusReport): Promise<StatusReport | null> => {
+    const was = task.status_report;
+    if (by === 'human' || r.state !== 'needs' || !r.ask?.trim() || r.decision_owner) return null;
+    const his = await (await import('../org/thread-report-ask.js')).hisWordsTo(task.id, reportWords(r, r.ask_id), openQuestion(was) && was.ask_id === r.ask_id ? decisionSinceOf(was) : null);
+    return his && (r.ask_distinct || his.back) ? askedKnowing(r, his.at) : null;
+  };
   const given = reportOfChange(raw, by, known && by !== 'self' ? known.title : undefined, nowMs);
   let parsed = given;
   // Its ask is one it handed a node above it (handed-asks.ts): a wait on that node.
@@ -318,6 +329,7 @@ async function saveTaskReport(
     const heard = !asks.same_as && asks.ask && !parsed.ask ? await refuseAsked(stampSaidDecision(asks, task.status_report), asks.ask_id) : false;
     // Asked all the same, knowing his words: the card that waits to answer them asks nothing, so the question stays the report's.
     if (heard) parsed = askedKnowing(asks);
+    else if (asks.ask && !parsed.ask && !asks.same_as) parsed = await knowingHis(stampSaidDecision(asks, task.status_report)) ?? parsed;
   }
   if (parsed.same_as) {
     const { listTasks } = await import('../task-manager.js');
@@ -371,10 +383,7 @@ async function saveTaskReport(
     const heard = await refuseAsked(report, rest.ask_id ?? (asksItAgain(given, prev) ? report.ask_id : undefined));
     if (heard) report = askedKnowing(report);
   }
-  // His words to the question the report asked till now leave it there until the task reads them, so no door counts them as an answer: with its
-  // reason said, the task asks it again knowing them.
-  if (by !== 'human' && report.ask_distinct && openQuestion(prev) && prev.ask_id && report.ask_id === prev.ask_id
-    && await (await import('../org/thread-report-ask.js')).wroteToQuestion(task.id, prev.ask_id, decisionSinceOf(prev))) report = askedKnowing(report);
+  report = await knowingHis(report) ?? report;
   // The ask a card took off the stored report goes on with this one while it asks nothing itself,
   // his own too; `task.status_report` is what this one was made from (org/ask-taken-report.ts withTakenCarried).
   const { withTakenCarried } = await import('../org/ask-taken-report.js');

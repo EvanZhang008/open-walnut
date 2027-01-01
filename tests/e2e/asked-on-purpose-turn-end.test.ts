@@ -120,21 +120,43 @@ beforeEach(async () => {
   for (const t of (await readThreads(flow.taskId)).threads.filter((x) => !x.closed)) await patchThread(flow.taskId, t.id, { close: 'dropped' }, 'human')
 })
 
-const WORDS = 'Not from that yard please.'
-/** His question, on a card the task opened itself or on the one Walnut opened for its report. */
-async function asked(kind: 'its own' | 'Walnut\'s', ask: string): Promise<string> {
-  const card = await subject(`Stones for ${ask.toLowerCase().replace('?', '')}`)
-  if (kind === 'its own') await turnWith(card, [line(card, ask, 'The yard closes at six.')])
-  else { await say('How far are you?', card); const rows = await cliTakes(); cliStarts(rows); await reportAsks(ask); flow.statusAnswer = WORKING; await questionAfter(await turnEnds(rows, 'Both are measured.')) }
+/** What he writes: to the question, in its own box or field; asking back; or to the card alone, naming no question of it. */
+const SAID = { 'a plain sentence': 'Not from that yard please.', 'a question back': 'Could it also come in June?', 'words to the card alone': 'Mind the new seedlings by the gate.' } as const
+type Said = keyof typeof SAID
+async function says(card: string, said: Said): Promise<void> {
+  if (said !== 'words to the card alone') return writesOn(card, SAID[said])
+  await send(SAID[said], { threadId: card })
+  await vi.waitFor(async () => expect((await stored(card)).messages.map((m) => m.text)).toContain(SAID[said]), SOON)
+}
+/** The task asks it again in its report: with its reason at once; without one a refusal tells it his words first, and the same again goes through. */
+async function asksAgain(ask: string, reason: boolean): Promise<void> {
+  if (reason) { await reportAsks(ask, NEW); return }
+  const put = () => fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/report`, { method: 'PUT', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': flow.sid }, body: JSON.stringify({ state: 'needs', ask, ask_kind: 'single', ask_options: PICKS, user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }) })
+  const first = await put(); if (first.status === 200) return
+  expect(first.status).toBe(409); const again = await put(); expect(again.status, await again.text()).toBe(200)
+}
+
+/** Who asks it: a card line of the task; its report, in the turn that answers a message of his; or its report in a turn of its own, where no card is open. */
+const KINDS = ['a card line asks it', 'the report asks it as he writes on a card', 'the report asks it with no card open'] as const
+async function asked(kind: (typeof KINDS)[number], ask: string): Promise<string> {
+  if (kind === KINDS[2]) {
+    flow.statusAnswer = WORKING
+    await reportAsks(ask)
+    await questionAfter(await noticeTurnEnds('The tool task wrote: both are measured.', 'Both are measured.'))
+  } else {
+    const card = await subject(`Stones for ${ask.toLowerCase().replace('?', '')}`)
+    if (kind === KINDS[0]) await turnWith(card, [line(card, ask, 'The yard closes at six.')])
+    else { await say('How far are you?', card); const rows = await cliTakes(); cliStarts(rows); await reportAsks(ask); flow.statusAnswer = WORKING; await questionAfter(await turnEnds(rows, 'Both are measured.')) }
+  }
   return waitsOnce(ask, 'asked')
 }
 
-describe.each(['its own', 'Walnut\'s'] as const)('on a card: %s', (kind) => {
-  it.each([['at work', WORKING], ['done', DONE]])('asked again on purpose in the turn that read his words, whose status answer says %s: it waits once, then after the next turn too, until he picks', async (how, said) => {
-    const ask = `Order the gravel ${kind} ${how}?`, card = await asked(kind, ask)
-    await writesOn(card, WORDS)
+describe.each(KINDS)('%s', (kind) => {
+  it.each((Object.keys(SAID) as Said[]).flatMap((what) => [true, false].map((reason, i) => [what, reason ? 'with its reason' : 'with no reason', i ? DONE : WORKING, reason] as const)))('he writes %s and the turn that read it asks the same again %s: it waits once, after that turn and the next, until he picks', async (what, _r, said, reason) => {
+    const ask = `Order the gravel ${KINDS.indexOf(kind)} ${what} ${reason}?`, card = await asked(kind, ask)
+    await says(card, what)
     const rows = await cliTakes(); cliStarts(rows)
-    await reportAsks(ask, NEW)
+    await asksAgain(ask, reason)
     flow.statusAnswer = said
     await questionAfter(await turnEnds(rows, 'I asked the yard for the new price.'))
     await waitsOnce(ask, 'after the turn that asked it again')
@@ -144,9 +166,22 @@ describe.each(['its own', 'Walnut\'s'] as const)('on a card: %s', (kind) => {
     await picks(on, 'Yes')
     await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
   }, 120_000)
-  it('the status answer of the turn that read his words asks the same again: it waits once, until he picks', async () => {
-    const ask = `Order the edging ${kind}?`, card = await asked(kind, ask)
-    await writesOn(card, WORDS)
+  // The report stops asking a moment after his words, before the task asks again; and the status answer names no state.
+  it.each((['a plain sentence', 'a question back'] as const).flatMap((what) => [true, false].map((reason) => [what, reason ? 'with its reason' : 'with no reason', reason] as const)))('he writes %s, the report asks nothing by then, and the same is asked again %s in a turn that ends with no state: it waits once, until he picks', async (what, _r, reason) => {
+    const ask = `Order the fleece ${KINDS.indexOf(kind)} ${what} ${reason}?`, card = await asked(kind, ask)
+    await says(card, what)
+    const rows = await cliTakes(); cliStarts(rows)
+    await vi.waitFor(async () => expect((await report())?.ask).toBeUndefined(), SOON)
+    await asksAgain(ask, reason)
+    flow.statusAnswer = 'FOR_USER_NOW: The price is asked for.'
+    await questionAfter(await turnEnds(rows, 'I asked the yard for the new price.'))
+    const on = await waitsOnce(ask, 'after the turn that asked it again')
+    await picks(on, 'Yes')
+    await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
+  }, 120_000)
+  it.each(Object.keys(SAID) as Said[])('he writes %s and the status answer of the turn that read it asks the same again: it waits once, until he picks', async (what) => {
+    const ask = `Order the edging ${KINDS.indexOf(kind)} ${what}?`, card = await asked(kind, ask)
+    await says(card, what)
     flow.statusAnswer = asksAtTheEnd(ask)
     await questionAfter(await turnEnds(await cliTakes(), 'I asked the yard for the new price.'))
     const on = await waitsOnce(ask, 'after the turn that asked it again')
@@ -154,7 +189,7 @@ describe.each(['its own', 'Walnut\'s'] as const)('on a card: %s', (kind) => {
     await vi.waitFor(async () => expect(await waiting()).toEqual([]), SOON)
   }, 120_000)
   it('asked and not answered: a later turn whose own report says done leaves the row at Needs you', async () => {
-    const ask = `Order the slabs ${kind}?`
+    const ask = `Order the slabs ${KINDS.indexOf(kind)}?`
     await asked(kind, ask)
     flow.statusAnswer = DONE
     await questionAfter(await noticeTurnEnds('The tool task wrote: the ladder is free.', 'The ladder is free.'))

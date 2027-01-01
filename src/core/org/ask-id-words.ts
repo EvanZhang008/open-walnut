@@ -223,6 +223,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/undecided.ts#keptById': { how: 'own', why: 'the question left open on this very card that a write names by its id' },
   'src/core/org/thread-requests-replies.ts#olderRecord': { how: 'own', why: 'whether an older message of this very card has no id at all' },
   'src/core/org/undecided.ts#leftOutFrom': { how: 'own', why: 'another question that waits on this very card, not the one the write names' },
+  'src/core/org/thread-report-ask.ts#hisWordsTo': { how: 'own', why: 'the questions of this card asked in the very words and choices of the one asked again, by their own ids: his words to them are looked up on it' },
   'src/core/org/thread-report-ask.ts#wroteTo': { how: 'own', why: 'the question he had before him as he wrote on this very card, against the one the task\'s own report asks there' },
   'src/core/org/threads-model.ts#fileMessage': { how: 'own', why: 'his message keeps the id of the question in the box he answered on this very card' },
   'src/core/org/threads-model.ts#askedById': { how: 'own', why: 'a write that names this very card\'s own question by its id says decision="same"' },

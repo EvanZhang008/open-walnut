@@ -436,7 +436,8 @@ export async function askStatus(taskId: string, sessionId: string, turnEndedMs: 
       // where he answered and what he chose (ask-repeat.ts, experiment asks_once_across_org).
       const again = await (await import('../ask-repeat.js')).askAgainIfRepeat({ sessionId, taskId, report: read, answer, prompt, prev: task.status_report, holdsAsk: placesAskOnThread(task),
         ask: (p) => sessionRunner.requestTurnCompleteSelfReport(sessionId, p, STATUS_TIMEOUT_MS), read: readStatusReport,
-        midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly });
+        midTurn: askedMidTurn, turnRunning: () => sessionRunner.isTurnRunning(sessionId), inConversation: !sideOnly,
+        readHis: async () => (await import('./report-phase.js')).turnAnsweredPerson((await getSessionByClaudeId(sessionId).catch(() => null))?.humanInputAt, turnEndedMs, task.status_report) });
       // Given while a turn runs: not stored, that turn's own end is asked and checked.
       if (!again) return false;
       read = again.report;

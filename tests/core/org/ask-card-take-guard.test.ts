@@ -178,6 +178,7 @@ describe('every way a card that asks is written reaches the take', () => {
 /** Every comparison of a decision with the cards under src/, per file, with the words it compares by. */
 const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
   'src/core/org/thread-report-ask.ts': [
+    { what: 'hisWordsTo: a card that asks the question now has read his words, by the words the caller asks it in', re: /since === null && decisionOn\(threads, \{ \.\.\.q, heard: true \}\)/ },
     { what: 'placeAsk: no place beside a card that carries the task ask', re: /if \(ask && needsThreadOf\(file\.threads, taskAskWords\(ask\)\)\) ask = null;/ },
     { what: 'placeOnThreads: the same, on the threads the ask may hold', re: /needsThreadOf\(pool\.threads, taskAskWords\(ask\)\)/ },
     { what: 'withHeldAsk: no card reads as holding what a card keeps open itself, by the task ask holding the report\'s words', re: /decisionOn\(threads, taskAskWords\(\{ \.\.\.ask, id: placedId, \.\.\.asked \}\)\)/ },

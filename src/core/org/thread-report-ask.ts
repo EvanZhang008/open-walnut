@@ -41,6 +41,7 @@ import { choiceShapes } from './ask-card.js';
 import { declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
 import { endedUnanswered, repliesOn } from './thread-return.js';
+import { asksBack } from './his-answers.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
 import { answerFor, answersOf } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
@@ -247,10 +248,19 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
 /** His message `m` on `t` is to the question `id`: its answer, or words he wrote with that question before him. Pure. */
 const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || answersDecision(t, m, id));
 
-/** He wrote to the question `id` on a card of the task after `since`. */
-export async function wroteToQuestion(taskId: string, id: string, since: string | null): Promise<boolean> {
+/**
+ * The newest words he wrote after `since` to the question `q` on a card of the task, by its id or asked there in these very words. `back`: they ask
+ * back, so they answer nothing, and no reader of his answers finds them (his-answers.ts): asked again after them, the question stays before him.
+ * `since` null: no report asks it now, so a card that asks it holds them as read already, and there are none.
+ */
+export async function hisWordsTo(taskId: string, q: DecisionWords, since: string | null): Promise<{ at: string; back: boolean } | undefined> {
   const { threads } = await (await import('./threads-store.js')).readThreads(taskId);
-  return threads.some((t) => t.messages.some((m) => m.at > (since ?? '') && wroteTo(t, m, id)));
+  if (since === null && decisionOn(threads, { ...q, heard: true })) return undefined;
+  const to = threads.flatMap((t) => {
+    const ids = [q.id, ...repliesOn(t).flatMap((r) => (r.kind === 'ask' && r.askId && sameDecisionExactly({ ask: r.ask, options: r.options }, { ask: q.ask, options: q.options }) ? [r.askId] : []))].filter((id): id is string => !!id);
+    return t.messages.filter((m) => m.at > (since ?? '') && ids.some((id) => wroteTo(t, m, id)));
+  }).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  return to && { at: to.at, back: asksBack(to.text) };
 }
 
 /**

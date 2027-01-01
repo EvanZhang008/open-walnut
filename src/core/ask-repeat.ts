@@ -64,7 +64,8 @@ import { withoutOwnAsk } from './org/ask-taken-report.js';
 import { hisOwnMessage } from './org/thread-answer-facts.js';
 import { threadAskText } from './org/thread-task-ask.js';
 import { asksItAgain, openQuestion } from './open-ask-kept.js';
-import { askedKnowing } from './sessions/user-spoke.js';
+import { askedKnowing, decisionSinceOf } from './sessions/user-spoke.js';
+import { reportWords } from './org/card-decision.js';
 import { answeredAsksOn, asksAnew, askingNow, closedAsksOn, hisChoice, picksNone, type AnsweredAsk, type Asking } from './org/his-answers.js';
 import { endedUnanswered } from './org/thread-return.js';
 import { ASK_ANSWER_HOLD_MS, SameAskError, askKey, askedInWords, outletVerb, askByIds, readsPlace, taskNamed, type AnswerDecision, type AskOutlet, type TreeAsk } from './same-ask.js';
@@ -468,6 +469,8 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
   ask: (prompt: string) => Promise<string>; read: (answer: string) => R | null;
   /** The answer was asked for while a turn runs (a watch). */
   midTurn?: boolean;
+  /** The turn that ended answered a message a person sent. */
+  readHis?: () => Promise<boolean>;
   /** A new turn started meanwhile. */
   turnRunning?: () => boolean;
   /** The status question is asked in the session's own conversation (an ACP engine): it heard the line there. */
@@ -482,7 +485,12 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const named = opts.holdsAsk ? await answeredOnNamed(opts.taskId, r, opts.prev) : null;
     const saidId = r.ask_id ?? (asksItAgain(r, opts.prev) ? memoryOf(opts.prev)?.id : undefined);
     const found = named ?? await answeredAlready(opts.taskId, saidId ? { id: saidId, said: true } : { words: r.ask });
-    if (!found) return keep;
+    if (!found) {
+      // Words of his that ask back are no answer, and words to a question the report still asks are none yet: asked again after the one, or by the turn that read the other, it is asked knowing them.
+      const was = opts.prev, same = openQuestion(was) && (saidId ? was.ask_id?.toLowerCase() === saidId.toLowerCase() : false);
+      const his = await (await import('./org/thread-report-ask.js')).hisWordsTo(opts.taskId, reportWords(r, saidId), same ? decisionSinceOf(was) : null);
+      return his && (his.back || await opts.readHis?.()) ? { report: askedKnowing(r, his.at) } : keep;
+    }
     const stands = answerStands(found.answer);
     /** The question kept though he wrote to it: asked knowing those words. */
     const knowing = <T extends StatusReport>(x: T): T => askedKnowing(x, found.answer.at);
