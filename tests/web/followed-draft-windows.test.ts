@@ -1,0 +1,187 @@
+/**
+ * Words typed while a switch runs go along whole, whoever else follows the switch (web/src/utils/followed-draft.ts).
+ *
+ * 2027-01-01: a task open in two windows lost up to 500 characters of a switch. The window nobody typed in followed at
+ * once and moved the draft as it was last stored; the one being typed in follows when the typing lets the page change,
+ * up to half a minute later, found a draft under the new session's key, took it for that session's own, and left all
+ * that had been typed since under the old one. At the next switch back those words came up in front of others.
+ *
+ * Real ChatInput under React. The other window is what this one sees of it: the store changed, then the storage
+ * events, in their order. Invented garden data.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createElement as h, act, useLayoutEffect } from '../../web/node_modules/react/index.js'
+import { keyPage } from './helpers/key-page'
+
+vi.hoisted(() => {
+  class Store {
+    #m = new Map<string, string>()
+    getItem(k: string) { return this.#m.get(k) ?? null }
+    setItem(k: string, v: string) { this.#m.set(k, String(v)) }
+    removeItem(k: string) { this.#m.delete(k) }
+    clear() { this.#m.clear() }
+    key(i: number) { return [...this.#m.keys()][i] ?? null }
+    get length() { return this.#m.size }
+  }
+  Object.defineProperty(globalThis, 'Storage', { value: Store, configurable: true, writable: true })
+  Object.defineProperty(globalThis, 'localStorage', { value: new Store(), configurable: true, writable: true })
+})
+vi.mock('../../web/src/components/common/MicButton', () => ({ MicButton: () => null }))
+for (const part of ['MentionPalette', 'FileMentionPopup', 'CommandPalette']) vi.doMock(`../../web/src/components/chat/${part}`, () => ({ [part]: () => null }))
+vi.mock('@/hooks/useSlashCommands', () => ({ useSlashCommands: () => ({ items: [], search: () => [], refresh: () => {}, status: 'ready', onPaletteOpen: () => {} }) }))
+
+const store = localStorage
+const page = keyPage()
+Object.assign(globalThis, { localStorage: store })
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
+const { initDraftSync, saveOwedWords } = await import('../../web/src/utils/drafts')
+const { rawLocalStorage, wrapLocalStorageWrites } = await import('../../web/src/utils/ui-prefs-sync')
+const { followDraft } = await import('../../web/src/utils/followed-draft')
+const { ChatInput } = await import('../../web/src/components/chat/ChatInput')
+globalThis.fetch = (async () => new Response(JSON.stringify({ drafts: {} }), { status: 200, headers: { 'content-type': 'application/json' } })) as never
+;(window as unknown as Record<string, unknown>).localStorage = localStorage
+wrapLocalStorageWrites(); await initDraftSync()
+
+let root: { render: (n: unknown) => void; unmount: () => void } | null = null
+let caretIn: Element | null = null
+Object.defineProperty(page.doc, 'activeElement', { configurable: true, get: () => (caretIn?.isConnected ? caretIn : page.doc.body) })
+Object.defineProperty((page.doc.defaultView as unknown as { HTMLElement: { prototype: object } }).HTMLElement.prototype, 'focus', { configurable: true, value(this: Element) { caretIn = this } })
+/** The browser's own typing at the caret: what execCommand does, its input event told. */
+;(page.doc as unknown as { execCommand: unknown }).execCommand = (what: string, _ui: boolean, text?: string) => {
+  const el = page.doc.activeElement as HTMLTextAreaElement
+  if (el.tagName !== 'TEXTAREA') return false
+  const at = el.selectionEnd, before = el.value.slice(0, at), after = el.value.slice(at)
+  const next = what === 'delete' ? before.slice(0, -1) : before + text
+  page.type(el, next + after)
+  el.setSelectionRange(next.length, next.length)
+  const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
+  el.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+}
+
+let n = 0, OLD = '', NEW = ''
+const sends: string[] = []
+beforeEach(async () => {
+  n++; OLD = `draft:session:old-${n}`; NEW = `draft:session:new-${n}`; sends.length = 0
+  const host = page.doc.createElement('div'); page.doc.body.appendChild(host)
+  root = createRoot(host as never) as never
+})
+afterEach(async () => { await act(async () => { root!.unmount() }); page.doc.body.innerHTML = ''; caretIn = null })
+
+const box = () => page.doc.querySelector('textarea') as unknown as HTMLTextAreaElement
+/** The panel's box on a session; `panel`: another panel takes the place of the one before, its box too. */
+const show = (draftKey: string, panel = 'one') => act(async () => { root!.render(h(ChatInput, { key: panel, draftKey, onSend: async (t: string) => { sends.push(t); return true } } as never)) })
+async function say(el: EventTarget, type: string, more: object = {}): Promise<void> {
+  const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
+  await act(async () => { el.dispatchEvent(Object.assign(new Event(type, { bubbles: true, cancelable: true }), more)) })
+}
+const write = async (text: string) => { caretIn = box(); page.type(box(), text); box().setSelectionRange(text.length, text.length); await say(box(), 'input') }
+/** He pauses long enough for the box to store what it holds. */
+const pause = () => act(async () => { saveOwedWords() })
+/** The other window, which nobody types in, follows the switch: the draft as stored goes to the new session. */
+const otherWindowMoves = (told = true) => act(async () => {
+  const words = rawLocalStorage.get(OLD)!
+  rawLocalStorage.set(NEW, words)
+  rawLocalStorage.remove(OLD)
+  if (!told) return
+  const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: NEW, oldValue: null, newValue: words }))
+  window.dispatchEvent(Object.assign(new Event('storage'), { key: OLD, oldValue: words, newValue: null }))
+})
+const kept = () => [localStorage.getItem(OLD), localStorage.getItem(NEW)]
+
+describe('the task is open in another window, which follows the switch first', () => {
+  for (const panel of ['one', 'two']) for (const told of [true, false]) {
+    it(`what was typed since goes along, once (${panel === 'one' ? 'the same box turns' : 'a new box comes'}, the other window ${told ? 'heard of' : 'not heard of yet'})`, async () => {
+      await show(OLD)
+      await write('Water the'); await pause()
+      await otherWindowMoves(told)
+      await write('Water the tall plants by the north wall')
+      followDraft(OLD, NEW)
+      await show(NEW, panel)
+      expect(box().value).toBe('Water the tall plants by the north wall')
+      await pause()
+      expect(kept()).toEqual([null, 'Water the tall plants by the north wall'])
+    })
+  }
+
+  it('the box he stopped in for a moment keeps its words, and goes on with them', async () => {
+    await show(OLD)
+    await write('Water the '); await pause()
+    await otherWindowMoves()
+    expect(box().value).toBe('Water the ')
+    await write(`${box().value}n`)
+    followDraft(OLD, NEW)
+    await show(NEW)
+    await write(`${box().value}orth wall`); await pause()
+    expect(kept()).toEqual([null, 'Water the north wall'])
+  })
+
+  it('the words sent from the old box meanwhile do not come back in the new one', async () => {
+    await show(OLD)
+    await write('Water the beds'); await pause()
+    await otherWindowMoves()
+    await say(box(), 'keydown', { key: 'Enter', keyCode: 13 })
+    expect(sends).toEqual(['Water the beds'])
+    followDraft(OLD, NEW)
+    await show(NEW)
+    expect(box().value).toBe('')
+    expect(kept()).toEqual([null, null])
+  })
+
+  it('a send of the other window still empties the box here', async () => {
+    await show(OLD)
+    await write('Water the beds'); await pause()
+    await act(async () => {
+      rawLocalStorage.remove(OLD)
+      const { Event } = page.doc.defaultView as unknown as { Event: typeof globalThis.Event }
+      window.dispatchEvent(Object.assign(new Event('storage'), { key: OLD, oldValue: 'Water the beds', newValue: null }))
+    })
+    expect(box().value).toBe('')
+  })
+})
+
+it('a draft of the new session\'s own stays, in front of the words that come, and the caret is where he typed', async () => {
+  localStorage.setItem(NEW, 'Ask about the tiles')
+  await show(OLD)
+  await write('Water the beds')
+  box().setSelectionRange(5, 5)
+  followDraft(OLD, NEW)
+  await show(NEW, 'two')
+  expect(box().value).toBe('Ask about the tiles\nWater the beds')
+  expect(box().selectionEnd).toBe('Ask about the tiles\nWater'.length)
+  expect(kept()).toEqual([null, 'Ask about the tiles\nWater the beds'])
+})
+
+it('the box holds the new session\'s words in the very commit that gives it the key: no key is typed onto the old ones', async () => {
+  const seen: Array<[string | null, string]> = []
+  const Panel = ({ draftKey }: { draftKey: string }) => {
+    useLayoutEffect(() => { seen.push([box().getAttribute('data-draft-key'), box().value]) })
+    return h(ChatInput, { draftKey, onSend: () => {} } as never)
+  }
+  localStorage.setItem(NEW, 'Ask about the tiles')
+  await act(async () => { root!.render(h(Panel, { draftKey: OLD })) })
+  await write('Water the beds')
+  seen.length = 0
+  await act(async () => { root!.render(h(Panel, { draftKey: NEW })) })
+  expect(seen[0]).toEqual([NEW, 'Ask about the tiles'])
+  expect(kept()).toEqual(['Water the beds', 'Ask about the tiles'])
+})
+
+it('the new session comes long after the old one is replaced: he sees what he types meanwhile, and all of it goes along', async () => {
+  const clock = vi.spyOn(performance, 'now')
+  const t0 = performance.now()
+  await show(OLD)
+  await write('Water')
+  followDraft(OLD, NEW)
+  let at = 0
+  for (const key of ' the beds') {
+    clock.mockReturnValue(t0 + (at += 2_000))
+    await say(window, 'keydown', { key })
+    expect(box().value.endsWith(key)).toBe(true)
+  }
+  await show(NEW)
+  clock.mockRestore()
+  await pause()
+  expect(kept()).toEqual([null, 'Water the beds'])
+})

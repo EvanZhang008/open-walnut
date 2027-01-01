@@ -2,6 +2,7 @@ import { memo, useContext, useState, useRef, useCallback, useEffect, useMemo, ty
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useHeldState } from '@/hooks/held-state';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { useCommittedRef } from '@/hooks/useCommittedRef';
 import { countRender } from '@/utils/render-count';
 import { RegionErrorBoundary } from '@/components/common/RegionErrorBoundary';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -40,7 +41,7 @@ import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
 import { sendingKept } from '@/utils/kept-attachments-key';
 import { takeFollowedDraft } from '@/utils/followed-draft';
-import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, holdsWords, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { claimFailedDraft, discardedSince, draftKeysChanged, draftSaveMark, draftSentBack, draftTaking, holdsWords, isSentDraftCopy, markDraftSent, onDraftSendNews, onPageGoing, readDraft, refusedInFront, refusedRowHolds, saveBoxWords, settleSentDraft, shownDraft, subscribeDraft, unmarkDraftSent, withoutWords, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { ComposerDirectControl } from './ComposerDirectControl';
 import { ComposerMoreMenu } from './ComposerMoreMenu';
 import { PlusMenuActionRows } from './PlusMenuActionRows';
@@ -732,8 +733,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
 
   // Draft persistence: debounce save to localStorage
   const draftTimerRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const draftKeyRef = useRef(draftKey);
-  draftKeyRef.current = draftKey;
+  // As committed: a key typed between a dropped draw of another session and its commit is the old session's.
+  const draftKeyRef = useCommittedRef(draftKey);
   // The save the debounce still owes, under the key it was typed for: written at
   // once when the composer unmounts or moves to another key, so the last
   // keystrokes before either are never dropped.
@@ -741,6 +742,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   // The mark of the words last typed here: a reload flush tells words typed
   // after a send from a copy of the sent ones.
   const typedMarkRef = useRef(0);
+  /** The words this box last knew stored under its key ('' once it is emptied): gone from there, another window took them (drafts.ts saveBoxWords). */
+  const keptWordsRef = useRef(loadedRef.current);
   const flushDraft = useCallback(() => {
     clearTimeout(draftTimerRef.current);
     const pending = pendingDraftRef.current;
@@ -751,7 +754,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     try {
       // Words typed here: their revision was taken as they were typed (own). The same words already
       // stored are no write (it would restamp the draft).
-      writeDraft(pending.key, pending.text, { own: true });
+      saveBoxWords(pending.key, pending.text, keptWordsRef.current);
+      keptWordsRef.current = pending.text;
       noteDraftWrite();
     } catch { /* quota exceeded or unavailable */ }
   }, []);
@@ -773,7 +777,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       try {
         const text = composeDraft(el.value, tableRef.current);
         if (!text.trim() || isSentDraftCopy(key, text, typedMarkRef.current)) return;
-        if (readDraft(key) !== text) { writeDraft(key, text, { own: true }); noteDraftWrite(); }
+        if (readDraft(key) !== text) { saveBoxWords(key, text, keptWordsRef.current); keptWordsRef.current = text; noteDraftWrite(); }
         // A write storage refused (quota) is no claim: the text still counts as unsaved.
         if (readDraft(key) !== text) return;
         detail.claims.push({ element: el, key, text });
@@ -783,28 +787,58 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     return () => window.removeEventListener(DRAFT_FLUSH_EVENT, onFlush);
   }, [flushDraft]);
 
-  // Track whether the component has mounted so the effect below can skip the
-  // initial run (the useState initializer above already handles first render).
-  const mountedRef = useRef(false);
-
-  // Restore draft when switching sessions (draftKey change).
-  // Initial mount is handled by useState initializer above — skip here to avoid double-read.
-  useEffect(() => {
+  // The box turns to another draft in the commit that gives it the key: a key pressed next is typed into the new
+  // draft's own words. Done after the paint, it was typed onto the old words and saved over the new session's.
+  // The mount is handled by the useState initializer above, unless a draft comes along (followed-draft.ts).
+  const turnedToRef = useRef(draftKey);
+  /** The key whose pictures come along, for the effect below. */
+  const picturesFromRef = useRef<string | undefined>(undefined);
+  useLayoutEffect(() => {
     // Write the previous key's pending save now, under that key, before the new
     // key's draft is restored (a timer left to fire later used to write the old
     // text under the new key, and cancelling it lost the last keystrokes).
     flushDraft();
-    const { pictures: followed, typing, keys } = takeFollowedDraft(draftKey);
-    // The caret too, so what he types next lands in this box; never taken from where he put it since.
-    if (typing) requestAnimationFrame(() => {
-      const el = textareaRef.current, at = document.activeElement;
-      if (el && (!at || at === document.body)) {
-        el.focus({ preventScroll: true });
-        el.setSelectionRange(el.value.length, el.value.length);
-      }
-      keys?.land(el);
-    });
+    const { followed, pictures, keys } = takeFollowedDraft(draftKey);
+    picturesFromRef.current = pictures;
+    const beforeEnd = keys?.beforeEnd ?? 0;
+    const turned = turnedToRef.current !== draftKey;
+    turnedToRef.current = draftKey;
+    if (draftKey && (turned || followed)) {
+      try {
+        const saved = shownDraft(draftKey);
+        loadedRef.current = saved;
+        keptWordsRef.current = saved;
+        // The new session's draft owns its own chips, so drop the previous one's.
+        if (turned || saved !== composeDraft(valueRef.current, tableRef.current)) applyText(saved, { keepRefs: false });
+        // Resize textarea to fit restored content
+        requestAnimationFrame(() => {
+          const el = textareaRef.current;
+          if (el && saved) {
+            fitTextarea(el);
+          }
+        });
+      } catch { /* localStorage unavailable */ }
+    }
+    if (!keys) return;
+    // The caret too, where it was in the words, so what he types next lands in this box; never taken from where he put it since.
+    const caret = () => {
+      const el = textareaRef.current;
+      if (!el || !keys.free()) return true;
+      el.focus({ preventScroll: true });
+      if (document.activeElement !== el) return false;
+      const at = Math.max(0, el.value.length - beforeEnd);
+      if (el.selectionEnd !== at) el.setSelectionRange(at, at);
+      return true;
+    };
+    // A box not on the page yet (its host draws it in this same commit) takes it a frame later.
+    if (caret()) keys.end();
+    else requestAnimationFrame(() => { caret(); keys.end(); });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [draftKey]);
 
+  useEffect(() => {
+    const followed = picturesFromRef.current;
+    picturesFromRef.current = undefined;
     // The attachments go with the draft they were attached under: the previous
     // key keeps its own, and this key's come back (a reload, another session).
     if (acceptsFiles) {
@@ -816,7 +850,13 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       }
       attachmentsKeyRef.current = draftKey ?? null;
       const along = followed ? notSending(followed, readKeptAttachments(followed)) : [];
-      if (along.length > 0 && readKeptAttachments(draftKey).length === 0) { writeKeptAttachments(draftKey, along); writeKeptAttachments(followed, []); }
+      if (along.length > 0) {
+        const there = readKeptAttachments(draftKey);
+        const both = [...there, ...along.filter((a) => !there.some((t) => t.id === a.id))];
+        writeKeptAttachments(draftKey, both);
+        // No room for them there: they stay where they are.
+        if (readKeptAttachments(draftKey).length === both.length) writeKeptAttachments(followed, []);
+      }
       const bringBack = () => {
         const back = notSending(draftKey, readKeptAttachments(draftKey));
         if (back.length === 0) return;
@@ -846,26 +886,6 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (keepsKeyRef.current) bringBack();
       else takeFiles(false);
     }
-
-    if (!mountedRef.current) {
-      mountedRef.current = true;
-      return;
-    }
-
-    if (!draftKey) return;
-    try {
-      const saved = shownDraft(draftKey);
-      loadedRef.current = saved;
-      // The new session's draft owns its own chips, so drop the previous one's.
-      applyText(saved, { keepRefs: false });
-      // Resize textarea to fit restored content
-      requestAnimationFrame(() => {
-        const el = textareaRef.current;
-        if (el && saved) {
-          fitTextarea(el);
-        }
-      });
-    } catch { /* localStorage unavailable */ }
   }, [draftKey]);
 
   // Every change of the box's attachments is kept under its draft (the first run
@@ -896,12 +916,13 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     // box mounted in place of the one that sent it): an untouched box shows what it holds now.
     const now = shownDraft(draftKey);
     const shown = composeDraft(valueRef.current, tableRef.current);
-    if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; applyText(now, { keepRefs: false, elsewhere: true }); }
+    if (!pendingDraftRef.current && shown === loadedRef.current && now !== shown) { loadedRef.current = now; keptWordsRef.current = now; applyText(now, { keepRefs: false, elsewhere: true }); }
     let stored = shownDraft(draftKey);
     return subscribeDraft(draftKey, (remote) => {
       const before = stored, holds = composeDraft(valueRef.current, tableRef.current);
       stored = remote;
       if (pendingDraftRef.current || document.activeElement === textareaRef.current) return;
+      keptWordsRef.current = remote;
       // Another window took words out of the draft (takeFromDraft) while this box holds other ones he typed here: they stay in it.
       if (remote === holds || (remote && remote.length < before.length && holds !== before)) return;
       applyText(remote, { keepRefs: false, elsewhere: true });
@@ -965,7 +986,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   useLayoutEffect(() => { const box = textareaRef.current; caretBackOnMount(box); return () => caretGoesWith(box); }, []);
 
   // Unmount, or the page going right after a key: the pending save is written now, not dropped with its timer.
-  useEffect(() => {
+  // In the commit that takes the box away, before a box that comes in its place reads the draft.
+  useLayoutEffect(() => {
     const off = onPageGoing(flushDraft);
     return () => { off(); flushDraft(); };
   }, [flushDraft]);
@@ -996,7 +1018,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     clearTimeout(draftTimerRef.current);
     pendingDraftRef.current = null;
     // Not typed: a new revision of the draft (drafts.ts writeDraft), shown even if it equals a send's words.
-    if (draftKeyRef.current) writeDraft(draftKeyRef.current, composed);
+    if (draftKeyRef.current) { writeDraft(draftKeyRef.current, composed); keptWordsRef.current = composed; }
     // Focus + caret-to-end, RETRIED until the box is actually focusable. A
     // hidden textarea (`display:none` — e.g. the session's chat column is
     // collapsed) silently swallows focus(), so the caret stayed on <body> and
@@ -1369,6 +1391,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
     if (textareaRef.current) textareaRef.current.value = '';
     tableRef.current = new Map();
     pickedFilesRef.current = new Set();
+    keptWordsRef.current = '';
     attachments.clear();
     setAttachNotice(null);
     closePalette();
@@ -1458,7 +1481,7 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       // Marked first: the write below tells every other box of the key, which shows no sent words.
       sentMark = markDraftSent(sentKey, text);
       // The send's own write of the words it takes: no new revision (drafts.ts writeDraft).
-      if (text.trim() && readDraft(sentKey) !== text) { writeDraft(sentKey, text, { own: true }); noteDraftWrite(); }
+      if (text.trim() && readDraft(sentKey) !== text) { saveBoxWords(sentKey, text, keptWordsRef.current); noteDraftWrite(); }
       // Every other box of the key still showing these words, untouched, empties now (its save may
       // have stored them already, so the write above told nobody).
       draftTaking(sentKey, text, sentMark, keeperRef.current);

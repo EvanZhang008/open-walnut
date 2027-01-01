@@ -294,13 +294,18 @@ describe('the draft survives the composer going away', () => {
         for (const fn of listeners) fn(e)
         return e
       }
-      // The old box still has the caret, and may go in the middle of this very key press: kept too.
+      // The old box still has the caret, and may go in the middle of this very key press: the key is typed into it at once, whole.
+      const typedInto: unknown[] = []
+      ;(doc as unknown as { execCommand: unknown }).execCommand = (what: string, _ui: boolean, text?: string) => { typedInto.push([what, text]); return true }
       expect(press('Backspace').preventDefault).toHaveBeenCalled()
-      press('e')
-      expect(press('d').preventDefault).toHaveBeenCalled()
+      expect(press('e').preventDefault).toHaveBeenCalled()
+      expect(typedInto).toEqual([['delete', undefined], ['insertText', 'e']])
+      await h.type('Water the seed')
       // Another field he went to keeps its keys.
       at = doc.createElement('input')
       expect(press('x').preventDefault).not.toHaveBeenCalled()
+      // The old box is gone: onto its draft, to go along with it.
+      await h.unmount()
       at = doc.body
       expect(press('l').stopImmediatePropagation).toHaveBeenCalled()
       press('?'); press('Backspace')
@@ -309,17 +314,18 @@ describe('the draft survives the composer going away', () => {
       ;(h.textarea() as unknown as { setSelectionRange: () => void }).setSelectionRange = () => {}
       for (const fn of frames.splice(0)) fn(0)
       expect(storage.getItem('draft:session:gap-new')).toBe('Water the seedl')
-      expect(removed).toEqual(listeners)
+      expect(h.last()).toBe('Water the seedl')
+      expect(removed).toContain(listeners[0])
     } finally {
       delete (doc as unknown as Record<string, unknown>).activeElement
       await h.unmount()
     }
   })
 
-  it('a new box that comes late still gets the whole draft, what was typed meanwhile at its end', async () => {
-    vi.useFakeTimers()
+  it('a new box that comes late still gets the whole draft, and with no box for a while the page has its keys back', async () => {
     const listeners: Array<(e: unknown) => void> = []
     vi.stubGlobal('window', new Proxy(window, { get: (t, k) => k === 'addEventListener' ? (_: string, fn: (e: unknown) => void) => { listeners.push(fn) } : Reflect.get(t, k) }))
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000)
     const box = doc.createElement('textarea')
     box.setAttribute('data-draft-key', 'draft:session:late-old')
     let at: unknown = box
@@ -329,12 +335,15 @@ describe('the draft survives the composer going away', () => {
       followDraft('draft:session:late-old', 'draft:session:late-new')
       at = doc.body
       listeners[0]!({ key: 's', preventDefault() {}, stopImmediatePropagation() {} })
-      vi.advanceTimersByTime(6_000)
+      clock.mockReturnValue(7_000)
+      const later = vi.fn()
+      listeners[0]!({ key: '?', preventDefault: later, stopImmediatePropagation: later })
+      expect(later).not.toHaveBeenCalled()
       expect(takeFollowedDraft('draft:session:late-new')).toMatchObject({ pictures: 'draft:session:late-old' })
       expect(storage.getItem('draft:session:late-new')).toBe('Water the seeds')
     } finally {
+      clock.mockRestore()
       delete (doc as unknown as Record<string, unknown>).activeElement
-      vi.useRealTimers()
     }
   })
 
@@ -350,15 +359,15 @@ describe('the draft survives the composer going away', () => {
     await h.unmount()
   })
 
-  it('a draft the new session already holds is never written over', async () => {
+  it('a draft the new session already holds is never written over: the words that come stand after it', async () => {
     storage.setItem('draft:session:kept', 'already here')
     const h = harness()
     await h.render({ draftKey: 'draft:session:before' })
     await h.type('typed there')
     followDraft('draft:session:before', 'draft:session:kept')
     await h.render({ draftKey: 'draft:session:kept' })
-    expect(h.last()).toBe('already here')
-    expect(storage.getItem('draft:session:before')).toBe('typed there')
+    expect(h.last()).toBe('already here\ntyped there')
+    expect(storage.getItem('draft:session:before')).toBeNull()
     await h.unmount()
   })
 

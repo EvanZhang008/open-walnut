@@ -89,6 +89,30 @@ export function writeDraft(key: string, text: string, opts?: { own?: boolean }):
   } catch { /* quota or storage off: the box still shows the text */ }
 }
 
+/**
+ * Key -> the words another window (or another box) took out of the store while a box here went on with
+ * them: it moved them to the session that took over (utils/followed-draft.ts). What the box holds
+ * after that is the same draft, longer, or sent, or emptied: a copy of these words found where they
+ * went is no draft of its own. Kept until this window follows too (takeOvertaken).
+ */
+const overtaken = new Map<string, string>();
+/** A box saves its words under `key`; `had`: the words it last knew stored there. */
+export function saveBoxWords(key: string, text: string, had: string): void {
+  const gone = !!had.trim() && !readDraft(key);
+  writeDraft(key, text, { own: true });
+  if (gone) overtaken.set(key, had);
+}
+export function takeOvertaken(key: string): string {
+  const words = overtaken.get(key) ?? '';
+  overtaken.delete(key);
+  return words;
+}
+/** The last words another window wrote into a draft key. */
+let arrived: { key: string; text: string } | null = null;
+/** The words another window took out of `key` are in the draft it wrote just before: moved there, not sent nor cleared (a move writes, then removes). */
+const movedAway = (key: string, words: string): boolean =>
+  !!arrived && arrived.key !== key && (arrived.text === words || arrived.text.endsWith(`\n${words}`));
+
 /** The key writeDraft is writing now: its change event is no raw write (onWrite). */
 let doorWrite: string | null = null;
 /** Words written into the key other than typed (a prefill, a restore, a seed): its newest revision. A removal hides no words: none. */
@@ -164,12 +188,13 @@ export function clearDraft(key: string | null | undefined): void {
  * on every other device (2026-10-30). A box typed in again after the discard
  * saves as usual.
  */
-export function discardDraft(key: string): void {
+export function discardDraft(key: string, opts?: { keepPictures?: boolean }): void {
   discardedAt.set(key, ++saveSeq);
   // Its dictations are gone with its words.
   forgetDictatedTakes(key);
   writeDraft(key, '');
   // The attachments kept beside the words go with them (ChatInput keeps them on this device).
+  if (opts?.keepPictures) return;
   try { localStorage.removeItem(KEPT_ATTACHMENTS_PREFIX + key); } catch { /* storage off */ }
 }
 
@@ -518,6 +543,8 @@ const owing = new Set<() => void>();
  * written yet, nothing else: a box with nothing owed may show older words than another window stored.
  */
 export function onPageGoing(save: () => void): () => void { owing.add(save); return () => { owing.delete(save); }; }
+/** Every box of this window writes what it still owes now. */
+export function saveOwedWords(): void { for (const save of [...owing]) { try { save(); } catch { /* one box never stops another */ } } }
 
 let started = false;
 
@@ -535,7 +562,7 @@ export async function initDraftSync(opts: { firstRead?: 'before-render' | 'backg
     isSentCopy: (key, text, stampedAt) => isSentDraftCopy(key, text, undefined, stampedAt),
     adopted: (key) => { revisions.set(key, { mark: ++saveSeq }); },
     show: emit,
-    saveOwed: () => { for (const save of [...owing]) { try { save(); } catch { /* one box never stops another */ } } },
+    saveOwed: saveOwedWords,
   }, opts);
   started = true;
   // Another tab of this browser wrote a draft: open boxes here follow it.
@@ -546,7 +573,11 @@ export async function initDraftSync(opts: { firstRead?: 'before-render' | 'backg
     emit(e.key);
     // Removed there (its send was accepted, or the box was cleared): a box here still showing exactly
     // those words, untouched, empties too, focused or not, so it agrees with the draft (a focused box
-    // ignores the change above, and a send's words stayed in a focused popout box).
-    if (e.newValue === null && e.oldValue?.trim()) tell({ kind: 'taken', key: e.key, text: e.oldValue, since: before });
+    // ignores the change above, and a send's words stayed in a focused popout box). Words that window
+    // moved to the session that took over are not done with: a box he writes them in goes on with them.
+    if (e.newValue) { arrived = { key: e.key, text: e.newValue }; return; }
+    const moved = !!e.oldValue && movedAway(e.key, e.oldValue);
+    arrived = null;
+    if (e.newValue === null && e.oldValue?.trim() && !moved) tell({ kind: 'taken', key: e.key, text: e.oldValue, since: before });
   });
 }
