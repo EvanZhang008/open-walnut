@@ -203,7 +203,7 @@ async function takerOf(taskId: string, report: StatusReport): Promise<{ card?: s
  * `report`, as withOpenQuestion left it (`open`), with the decision it asks: a kept question is the one it was, never one the
  * session names now (its id told as said would be another item of his list); any other is stamped (ask-decision.ts), and
  * remembers how the decision `prev` asked ended. `answered`: the task's answers (stampAskDecision). `held`: the id of the question
- * a refused close keeps, where it asks that one again (sessions/hold-items.ts idBesideHeld). Pure.
+ * a refused close keeps, or a card that asks it no more, where it asks that one again (sessions/hold-items.ts idBesideHeld, org/thread-report-ask.ts idOnItsCard). Pure.
  */
 export function askStamped(said: StatusReport, prev: StatusReport | null | undefined, { kept, over, answered }: { kept?: true; over?: AskOver; answered?: readonly AskAnswer[] }, held?: string): StatusReport {
   if (kept && said.ask_id) return said;

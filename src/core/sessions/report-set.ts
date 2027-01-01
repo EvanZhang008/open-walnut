@@ -377,8 +377,8 @@ async function saveTaskReport(
   const open = await keepOpenQuestion(task, given, close.last ? rest : { ...rest, close_why: undefined }, prev, closer);
   const changed: StatusReport = sid ? { ...open.report, session_id: sid } : open.report;
   const needsSince = needsSinceOf(changed, task.status_report);
-  // The decision it asks: the one it names by its id or puts in its very words, one a refused close keeps too (hold-items.ts), else a new one (ask-decision.ts).
-  const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, { ...open, answered: answersOf(task) }, open.kept ? undefined : idBesideHeld(task, changed));
+  // The decision it asks: the one it names by its id or puts in its very words, one a refused close keeps too (hold-items.ts) or a card that asks it no more, else a new one (ask-decision.ts).
+  const decided: StatusReport = askStamped(needsSince ? { ...changed, needs_since: needsSince } : changed, prev, { ...open, answered: answersOf(task) }, open.kept ? undefined : idBesideHeld(task, changed) ?? await (await import('../org/thread-report-ask.js')).idOnItsCard(task.id, changed));
   // When that decision began to be asked: the user's words for it must follow (user-spoke.ts).
   const askSince = askSinceStamp(decided, task.status_report);
   let report: StatusReport = askSince ? { ...decided, ask_since: askSince } : decided;

@@ -182,8 +182,8 @@ async function turnEndReport(
   // The decision id its answer said, read before the stamp: one that is not its own last question's gets a new id there.
   const { readDeclared } = await import('../ask-decision.js');
   const saidId = readDeclared(report.ask_id, undefined).id;
-  // The decision it asks: the one it names by its id or puts in its very words, one a refused close keeps too (hold-items.ts), else a new one (ask-decision.ts).
-  report = askStamped(report, prev, { ...open, answered: answersOf(current) }, open.kept ? undefined : (await import('./hold-items.js')).idBesideHeld(current, report));
+  // The decision it asks: the one it names by its id or puts in its very words, one a refused close keeps too (hold-items.ts) or a card that asks it no more, else a new one (ask-decision.ts).
+  report = askStamped(report, prev, { ...open, answered: answersOf(current) }, open.kept ? undefined : (await import('./hold-items.js')).idBesideHeld(current, report) ?? await (await import('../org/thread-report-ask.js')).idOnItsCard(taskId, report));
   // ...and when that decision began to be asked: his words for it must follow (user-spoke.ts).
   const { askSinceStamp } = await import('./user-spoke.js');
   const askSince = askSinceStamp(report, prev);

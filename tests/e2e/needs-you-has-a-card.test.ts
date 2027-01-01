@@ -276,6 +276,23 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
   })
 
   const SECOND: Decision = { ask: 'Which colour is the gate?', picks: ['Green', 'White'] }
+  it.each(['Anything that lasts.', 'Which of them fruits sooner?'].flatMap((words) => [['the same words', TREE.ask], ['other words', 'By the gate, which tree shall it be?']].map(([how, ask]) => [words, how!, ask!] as const)))('his words "%s" are on a card of the task that asks for itself, and its report asks that question by its id in %s: told once, and then it stands on that card at once', async (words, _how, ask) => {
+    const w = await node('Garden'), T = await openCard(w, 'The garden')
+    went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { state: 'needs', ask: TREE.ask, options: TREE.picks.map((label) => ({ label })), reply: MORE, ...KIND }, w.sid)); await settled(w)
+    await wait(w, ASKED, 'asked by the card')
+    const id = (await stored(w, T)).askId!
+    await says(w, T, words); await reads(w); await settled(w)
+    const again = () => puts(w, { ask, ask_id: id }), no = await again()
+    expect(no.status, no.text.slice(0, 200)).toBe(409); expect(no.text).toContain(words)
+    for (let i = 0; i < 2; i++) {
+      expect((await again()).status).toBe(200); await settled(w)
+      const on = (await cardsOf(w)).filter((t) => stateOf(t) === 'needs' && !t.closed)
+      expect(on.map((t) => [t.id, t.ask]), `${i}: it stands on that card`).toEqual([[T, ask]])
+      expect((await statusOf(w))?.state).toBe('needs')
+    }
+    await says(w, T, 'Apple'); await wait(w, NONE, 'answered')
+  })
+
   const OTHERS: Record<string, (w: Node, T: string) => Promise<void>> = {
     'he closes': close,
     'its session closes': async (w, T) => { went(await call('PATCH', `/api/v1/tasks/${w.id}/threads/${T}`, { close: 'dropped', close_why: 'The garden is done.' }, w.sid)) },

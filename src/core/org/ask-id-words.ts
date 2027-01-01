@@ -5,11 +5,12 @@
  * 2. Another id is another question: both wait, and neither ends, hides or renames the other.
  * 3. Over: he picked; he wrote in its own box, or below on the card (all that wait there; of two or more, his words are the answer of none);
  *    its card closed; he set the task's state himself; a lead answered it for him; its agent replaced it or took it back.
- * 4. Nothing else ends it: not his words in another box, a merge, a move, a snooze or a state an agent wrote. Known gap: a line of his in
- *    the chat that names no question ends the report's once the next report does not ask it (open-ask-kept.ts inChat).
- * 5. Asked again under its id while it waits, it is the same question: its new words stand on the card at once. Known gap: not yet on a card
- *    its agent opened where a line of his still waits for an answer.
- * 6. Over and asked again, its agent is told once what he said; then it may ask. What took a question's place always asks him.
+ * 4. Nothing else ends it: not his words in another box, a merge, a move, a snooze or a state an agent wrote, nor his words in the chat by
+ *    themselves (the agent's next report that asks it no more lets it go: open-ask-kept.ts inChat).
+ * 5. Asked again under its id while it waits, it is the same question: its new words stand on the card at once, also where a line
+ *    of his there still waits for an answer, once its agent was told that line (rule 6).
+ * 6. Over and asked again, its agent is told once what he said; then it may ask. After a choice he pressed, or his close, it must say what changed
+ *    (same_ask_reason). What took a question's place always asks him.
  * 7. A look at a task may be old: read it again before a write, and take back nothing a newer write put.
  * Before a land: tests/e2e/press-stored-on-its-question, task-ask-card-leaves-needs and answered-question-refused.
  */

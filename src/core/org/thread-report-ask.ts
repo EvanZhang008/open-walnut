@@ -228,6 +228,17 @@ const answersFirst = (t: OrgThread, ask?: DecisionWords): boolean => endedUnansw
 /** The task's question `ask` may be put on `t`: it asks nothing now, and the words on it do not wait for their answer first (answersFirst). */
 const takesAsk = (t: OrgThread, ask?: DecisionWords): boolean => openNotWaiting(t) && !answersFirst(t, ask);
 
+/**
+ * The id the report `report` names, where an open card of the task keeps that question and asks it no more, for what the user wrote there came after it: the report asks
+ * that one, in any words. A new id would put it on another card, or leave it off every one while the card waits to answer the user.
+ */
+export async function idOnItsCard(taskId: string, report: StatusReport): Promise<string | undefined> {
+  const { id } = readDeclared(report.ask_id, undefined);
+  if (!id || report.state !== 'needs' || !report.ask?.trim()) return undefined;
+  const { threads } = await (await import('./threads-store.js')).readThreads(taskId);
+  return threads.some((t) => openNotWaiting(t) && holdsDecisionIdCertainly(t, id)) ? id : undefined;
+}
+
 /** The card is another decision's: Walnut opened it for that one, or its letter or Board choice still waits on the user. */
 const notForIt = (t: OrgThread, words: DecisionWords): boolean => askThreadOfAnother(t, words) || notItsItem(t, words);
 
