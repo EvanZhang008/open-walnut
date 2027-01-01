@@ -4,7 +4,7 @@
  *  1. It comes: every card, answer and key stands where it stood, and is as tall; the head says "1 new", the bar counts it.
  *  2. "Acknowledge 2" reads the two he has in front of him and not that one, on the server too; the key shows it, unread.
  *  3. "Reply to thread..." stands while he acknowledges one of two answers.
- *  4. A decision that takes the place of the one he is about to answer: that one stands and answers nothing, the head says "1 new, to decide".
+ *  4. A decision that takes the place of the one he is about to answer: that one stands and answers nothing, the head says "1 new, to decide". One beside it: that one is answered where it stands, and the key shows both.
  *  5. Out of his sight nothing waits: scrolled away and back, or the page drawn anew, all of it is there, and the head says so till he has been at it. The bar's key shows it, then goes to it.
  *  6. By conversation the same, for the one item it came to.
  */
@@ -25,7 +25,7 @@ const OUT = process.env.LIGHT_NEW_OUT ?? 'test-results/thread-light-new'
 const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_light_card'])]
 const WIDTHS = [1510, 390] as const
 type Width = (typeof WIDTHS)[number]
-const WALKS = { answer: 1, two: 2, decide: 3, away: 4, time: 5 } as const
+const WALKS = { answer: 1, two: 2, decide: 3, away: 4, time: 5, beside: 6 } as const
 type Walk = keyof typeof WALKS
 const code = (walk: Walk, w: Width) => `${WALKS[walk]}${w === 390 ? 2 : 1}`
 const ID = (walk: Walk, w: Width) => `th-0fc${code(walk, w)}0000000`
@@ -38,7 +38,7 @@ test.beforeAll(async ({ request }) => {
   fs.mkdirSync(OUT, { recursive: true })
   const now = Date.now(), ago = (min: number) => new Date(now - min * 60_000).toISOString()
   look = await seedLook(request, 'Light new', STAMP, ({ thread }) => WIDTHS.flatMap((w) => (Object.keys(WALKS) as Walk[]).map((k) => {
-    const c = code(k, w), asks = k === 'decide', ask = 'Oak or larch for the gate?', choices = [{ id: '1', label: 'Oak', detail: 'It lasts longer' }, { id: '2', label: 'Larch', detail: 'It is cheaper' }]
+    const c = code(k, w), asks = k === 'decide' || k === 'beside', ask = 'Oak or larch for the gate?', choices = [{ id: '1', label: 'Oak', detail: 'It lasts longer' }, { id: '2', label: 'Larch', detail: 'It is cheaper' }]
     const replies = asks
       ? [{ id: `rp-0fc${c}000001`, name: 'A1', at: ago(20), filedAt: ago(20), kind: 'ask', text: 'Both are in the yard today.', from: 'ask', ask, askId: `ask-${c}`, options: choices.map((x) => x.label), choices, placed: true }]
       : SAID.map((text, i) => ({ id: `rp-0fc${c}00000${i + 1}`, name: `A${i + 1}`, at: ago(20 - i), filedAt: ago(20 - i), kind: 'answer', text, from: 'answer', placed: true }))
@@ -52,6 +52,8 @@ test.beforeAll(async ({ request }) => {
 test.afterAll(async ({ request }) => { for (const f of undo.reverse()) await f(request); await cleanLook(request, look) })
 
 const says = (page: Page, walk: Walk, w: Width, patch: Record<string, unknown>) => nodeSays(page.request, look!.lead, ID(walk, w), patch)
+/** The node asks again, with one more wood. */
+const PINE = { state: 'needs', ask: 'Oak, larch or pine for the gate?', reply: 'Pine came in as well.', options: [{ label: 'Oak' }, { label: 'Larch' }, { label: 'Pine' }], user_kind: 'user_own', user_kind_why: 'Only the user knows which wood he likes' }
 const shot = (page: Page, w: Width, name: string) => page.screenshot({ path: `${OUT}/${w}-${name}.png` })
 const news = (el: Locator) => el.getByTestId('thread-light-news')
 const cardOf = (page: Page, walk: Walk, w: Width) => at(page, 'org-thread').and(page.locator(`[data-thread-id="${ID(walk, w)}"]`)).first()
@@ -121,7 +123,8 @@ for (const w of WIDTHS) {
 
   test(`${w}: a decision in the place of the one before him`, async ({ page }) => {
     const card = await open(page, w, 'decide'), still = await all(page, card), options = card.getByTestId('org-thread-decision-answer')
-    expect(await moved(page, still, async () => { await says(page, 'decide', w, { state: 'needs', ask: 'Oak, larch or pine for the gate?', reply: 'Pine came in as well.', options: [{ label: 'Oak' }, { label: 'Larch' }, { label: 'Pine' }], user_kind: 'user_own', user_kind_why: 'Only the user knows which wood he likes' }); await expect(news(card)).toHaveText('1 new, to decide') })).toEqual(still.map(() => 0))
+    const url = `/api/v1/tasks/${look!.lead}/threads/${ID('decide', w)}`, covers = (await (await page.request.get(url)).json()).thread.replyAt as string
+    expect(await moved(page, still, async () => { await says(page, 'decide', w, { ...PINE, covers }); await expect(news(card)).toHaveText('1 new, to decide') })).toEqual(still.map(() => 0))
     await expect(options).toHaveAttribute('inert', '')
     await expect(options).not.toContainText('Pine')
     expect(await crowded(card)).toEqual([])
@@ -133,6 +136,20 @@ for (const w of WIDTHS) {
     await expect(news(card)).toHaveCount(0)
     await framesDrawn(page, 8)
     await shot(page, w, '7-decision-shown')
+  })
+
+  test(`${w}: a decision beside the one before him`, async ({ page }) => {
+    const card = await open(page, w, 'beside'), options = card.getByTestId('org-thread-decision-answer')
+    await says(page, 'beside', w, PINE)
+    await expect(news(card)).toHaveText('1 new, to decide')
+    await expect(options).toHaveCount(1)
+    await expect(options, 'the one before him asks on, and is answered where it stands').not.toHaveAttribute('inert', '')
+    await expect(options).not.toContainText('Pine')
+    await news(card).click()
+    await expect(card.getByRole('button', { name: 'Pine' })).toBeVisible()
+    await expect(card.getByRole('button', { name: 'Oak' }), 'one of each question').toHaveCount(2)
+    await expect(card.locator('[inert] button', { hasText: /Oak|Pine/ })).toHaveCount(0)
+    await shot(page, w, '7-beside-shown')
   })
 
   test(`${w}: out of his sight nothing waits, and the bar's key shows what does`, async ({ page }) => {
