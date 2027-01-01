@@ -55,10 +55,10 @@ async function openColumn(page: Page, h: Held): Promise<void> {
   await expect(columnOf(page, h)).toBeVisible({ timeout: 20_000 })
 }
 async function toDock(page: Page, h: Held): Promise<void> {
+  const order = async () => (await (await page.request.get('/api/focus/tasks')).json() as { pinned_tasks: string[] }).pinned_tasks
   await (await item(page, h)).getByRole('button', { name: 'More actions' }).click()
   await page.locator('.task-kebab-tier-btn[title="Focus"]').click()
   // The dock draws the first three Focus tasks (FocusDock.tsx), and the shared fixture may hold as many already: this one goes first.
-  const order = async () => (await (await page.request.get('/api/focus/tasks')).json() as { pinned_tasks: string[] }).pinned_tasks
   await expect.poll(order).toContain(h.task)
   const others = (await order()).filter((id) => id !== h.task)
   expect((await page.request.put('/api/focus/reorder', { data: { task_ids: [h.task, ...others] } })).ok()).toBe(true)

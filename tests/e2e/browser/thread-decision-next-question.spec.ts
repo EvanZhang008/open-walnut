@@ -19,6 +19,7 @@ import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './threa
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { mainComposer } from './threads-helpers'
 import { answerTaskList } from './task-list-stub'
+import { beforeAnySend } from './sent-row-time'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
 import { cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
@@ -80,7 +81,7 @@ async function drawView(page: Page, view: View, task: string, sid: string, n: st
     return pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
   }
   const written = [cardOpenLine(idOf(n)), 'The rose bed needs a word from you.', `<walnut-card thread="${idOf(n)}" state="needs" latest="The rose bed"/>`].join('\n')
-  const rows = [{ role: 'user', text: `NQ_ASK what about the rose bed? ${STAMP}`, timestamp: at(51), msgId: 'nq-u' }, { role: 'assistant', text: stripCardTags(written), timestamp: at(12), msgId: 'nq-a' }]
+  const rows = [{ role: 'user', text: `NQ_ASK what about the rose bed? ${STAMP}`, timestamp: beforeAnySend(at(51)), msgId: 'nq-u' }, { role: 'assistant', text: stripCardTags(written), timestamp: at(12), msgId: 'nq-a' }]
   await pinPageFlags(page, CHAT_ON, [])
   await mockSession(page, rows, 'idle', undefined, { taskId: task, project: `Roses ${n} ${STAMP}` })
   await page.route(`**/api/sessions/${MOCK_SESSION_ID}/history**`, async (route) => {
