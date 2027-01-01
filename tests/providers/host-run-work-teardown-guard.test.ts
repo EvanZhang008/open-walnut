@@ -565,7 +565,12 @@ describe('a host-run session\'s work ends before the store goes', () => {
       .filter((m) => !/(?:await |return |keepRunning\(runnerWork, )$/.test(src.slice(Math.max(0, m.index! - 40), m.index!)))
       .map((m) => `line ${src.slice(0, m.index!).split('\n').length}`)
     expect(loose, 'await it, return it, or keepRunning(runnerWork, ...) it behind a destroyed check').toEqual([])
-    expect((src.match(/armKept\(runnerWork, /g) ?? []).length).toBe(2)
+    // Every armed drain is one destroy cancels: kept in armedDrains, out of it once it runs or is cancelled.
+    const armed = (src.match(/const cancel = armKept\(runnerWork, /g) ?? []).length
+    expect(armed).toBeGreaterThanOrEqual(3)
+    expect((src.match(/armKept\(runnerWork, /g) ?? []).length).toBe(armed)
+    expect((src.match(/this\.armedDrains\.add\(cancel\)/g) ?? []).length).toBe(armed)
+    expect((src.match(/\}, \(\) => this\.armedDrains\.delete\(cancel\)\)/g) ?? []).length).toBe(armed)
     expect(src.match(/for \(const cancel of this\.armedDrains\) cancel\(\)/g)?.length).toBe(2)
   })
 

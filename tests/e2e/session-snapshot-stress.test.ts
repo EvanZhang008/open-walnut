@@ -85,7 +85,10 @@ const isolatedDaemon = vi.hoisted(() => {
   const previous = process.env.WALNUT_DAEMON_DIR
   const dir = `/tmp/walnut-snapstress-daemon-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`
   process.env.WALNUT_DAEMON_DIR = dir
-  return { dir, previous }
+  // The binary this test starts holds the directory: the server must not run one of its own there.
+  const previousInProcess = process.env.WALNUT_IN_PROCESS_DAEMON
+  process.env.WALNUT_IN_PROCESS_DAEMON = '0'
+  return { dir, previous, previousInProcess }
 })
 
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-e2e-snapshot-stress'))
@@ -280,6 +283,8 @@ afterAll(async () => {
   await removeDirs([WALNUT_HOME, isolatedDaemon.dir, STREAMS_DIR, fakeHome])
   if (isolatedDaemon.previous === undefined) delete process.env.WALNUT_DAEMON_DIR
   else process.env.WALNUT_DAEMON_DIR = isolatedDaemon.previous
+  if (isolatedDaemon.previousInProcess === undefined) delete process.env.WALNUT_IN_PROCESS_DAEMON
+  else process.env.WALNUT_IN_PROCESS_DAEMON = isolatedDaemon.previousInProcess
 }, 120_000)
 
 describe.runIf(GATE_OPEN)('snapshot source-of-truth — bounded stress (6 concurrent CLIs + whale burst on ONE daemon)', () => {

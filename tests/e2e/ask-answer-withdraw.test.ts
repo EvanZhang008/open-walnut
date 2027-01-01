@@ -389,15 +389,15 @@ describe('a teammate whose same ask read answered there', () => {
     expect(await queued(other.sid)).toContain(NOTE)
   })
 
-  /** Two tasks beside each other that ask one thing, the holder's answered, and the one behind it then of another project; `hidden`: the holder is private. */
-  async function apartPair(title: string, ask: string, hidden: boolean) {
+  /** Two tasks beside each other that ask one thing, the holder's answered, and the one behind it then of another project; `apart`: the holder is of an area of its own, whose words leave it for no task outside. */
+  async function apartPair(title: string, ask: string, apart: boolean) {
     const [a, b] = [await asking(title, ask), await idleTask(`Jam jars for ${ask.length}`)]
     const [holder, other] = [a, b]
     await asksAgain(other.id, other.sid, ask, holder.id)
     expect((await answer({ to: holder.id, text: 'Only from the east slope.' })).status).toBe(202)
     await asksAgain(holder.id, holder.sid, ask)
     await updateTaskRaw(other.id, { project: 'Quince' } as never, { source: 'test' })
-    if (hidden) await updateTaskRaw(holder.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    if (apart) await updateTaskRaw(holder.id, { router_area_id: 'orchard' } as never, { source: 'test' })
     await settle()
     expect((await getTask(other.id)).user_status?.sameAsk).toMatchObject({ id: holder.id, answered: true })
     return { holder, other, title: (await getTask(holder.id)).title }
