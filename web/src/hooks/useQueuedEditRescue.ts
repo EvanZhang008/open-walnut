@@ -43,14 +43,18 @@ function goOnInBox(key: string, words: string, keys: CaughtKeys): void {
   // The box may come later than the message went out (the panel is still on its way to the new session): the keys go onto its draft until then.
   keys.moved(key);
   const held = shownDraft(key);
-  whenBoxOpens(key, () => { caretBehind(key, shownDraft(key) === held ? words : shownDraft(key), keys); });
-}
-function caretBehind(key: string, words: string, keys: CaughtKeys): void {
-  const box = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft-key]')].find((b) => b.getAttribute('data-draft-key') === key);
-  if (!box || !keys.free()) { keys.end(); return; }
-  box.focus({ preventScroll: true });
-  if (document.activeElement === box && box.value.startsWith(words)) box.setSelectionRange(words.length, words.length);
-  keys.end();
+  const caret = (frames: number): void => {
+    const box = [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft-key]')].find((b) => b.getAttribute('data-draft-key') === key);
+    if (!box || !keys.free()) { keys.end(); return; }
+    const now = shownDraft(key);
+    // The box shows a change of its draft in its next draw: a letter typed into it before that would be drawn over.
+    if (box.value !== now && frames > 0) { requestAnimationFrame(() => caret(frames - 1)); return; }
+    box.focus({ preventScroll: true });
+    const at = now === held && box.value.startsWith(words) ? words.length : box.value.length;
+    if (document.activeElement === box) box.setSelectionRange(at, at);
+    keys.end();
+  };
+  whenBoxOpens(key, () => caret(120));
 }
 
 /** Move the unsaved edits of the rows `messageIds`, now delivered to `sessionId`, into its message box's draft. */

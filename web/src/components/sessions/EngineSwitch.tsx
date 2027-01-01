@@ -93,7 +93,7 @@ export function useEngineSwitchPick(opts: {
   const wentOnTo = useRef<string | null>(null);
   useResetOnChange(sessionId, () => {
     const now = task?.engine_switch?.session_id === sessionId ? task.engine_switch.to.engine : session?.engine;
-    setPick((p) => (p && wentOnTo.current === sessionId && p.engine !== resolveEngine(now) ? p : null));
+    if (wentOnTo.current !== sessionId || pickRef.current?.engine === resolveEngine(now)) setPick(null);
     setRefused(null); setSending(null);
   });
   // An on-purpose open belongs to the panel that showed the session next (review round 3: a shared

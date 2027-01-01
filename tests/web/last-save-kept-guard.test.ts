@@ -24,6 +24,7 @@ const KNOWN: Record<string, 'kept' | 'local' | 'settings'> = {
   'components/notes/MarkdownEditorPanel.tsx': 'kept',
   'components/chat/ChatInput.tsx': 'local',
   'hooks/useDraft.ts': 'local',
+  'hooks/useQueuedEditRescue.ts': 'local',
   'components/chat/RichBlocks.tsx': 'local',
   'components/common/FileContentView.tsx': 'local',
   'components/common/preview-frame.ts': 'local',
