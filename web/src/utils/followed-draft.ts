@@ -98,7 +98,8 @@ export function takeFollowedDraft(key: string | null | undefined): { followed: b
   // A box holds its last letters a moment before it writes them, while he types without a pause for as long as he does.
   saveOwedWords();
   const words = shownDraft(from), there = shownDraft(key);
-  const text = joined(less(there, takeOvertaken(from)), words);
+  // An earlier stage of the very words that come is that copy too, where the store told this window too late that they were moved.
+  const text = joined(less(less(there, takeOvertaken(from)), words), words);
   if (text !== there) writeDraft(key, text);
   if (shownDraft(key) !== text) return { followed: true, keys };
   // The pictures are the box's to move (ChatInput).
