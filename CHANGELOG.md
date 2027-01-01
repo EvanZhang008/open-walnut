@@ -10,8 +10,13 @@ breaking changes).
 
 - After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
   Their words are kept
-- A Threads card closed more than seven days ago is no longer deleted: it leaves the page and stays stored with
-  its messages. It was deleted for good before, and going back to an older version deletes such cards again
+- Earlier versions deleted a closed thread, with its messages, seven days after it was closed, or sooner when one task
+  had more than 200 closed threads. This version keeps them in its data; after seven days the page still does not
+  show or open them. If git is installed, the data folder keeps its own history, and a deleted thread can usually
+  still be read there: run
+  `git -C ~/.open-walnut log --oneline --stat -S"a word from the thread" -- org/threads`, then
+  `git -C ~/.open-walnut show <newest commit listed>~1:org/threads/<task id>.json`. Do not copy the old file back:
+  it replaces the threads written since. Going back to an older version starts deleting closed threads again
 - A task kept local is now copied to each of your own machines, like any other task; it still goes to no outside service.
   For a machine other people use too, turn on Settings > Remote Hosts > This host > "Other people use this machine": it gets no copy, except of a task that runs there
 - A subagent on another host (`subagent_run` with `host`) brings back only the files it puts in its
