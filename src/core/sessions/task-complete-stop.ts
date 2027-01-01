@@ -25,7 +25,7 @@
  */
 import { log } from '../../logging/index.js';
 import { keepStoreWork } from '../../lib/kept-work.js';
-import { awayWorkLeft, lookAgain, readAwayWork } from './away-work.js';
+import { awayWorkLeft, lookAgain, neverAwaySince, readAwayWork } from './away-work.js';
 import type { SessionRecord } from '../types.js';
 import { cliHostOf } from './session-row-owner.js';
 
@@ -116,9 +116,11 @@ export async function noteStopUndelivered(sid: string, why: string): Promise<voi
 /**
  * The turn of a session that completed its own task ended, and what was done while this server was away is
  * not known here yet (away-work.ts looks again): its stop is owed like any other until then. False: known.
+ * `since`: when it completed the task.
  */
-export async function oweUntilAwayWorkKnown(rec: SessionRecord): Promise<boolean> {
+export async function oweUntilAwayWorkKnown(rec: SessionRecord, since: number): Promise<boolean> {
   const host = cliHostOf(rec);
+  if (await neverAwaySince(host, since)) return false;
   const known = await readAwayWork(host);
   if (known === 'no_link' || (known === 'known' && !(rec.taskId && await awayWorkLeft(host, rec.taskId)))) return false;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');

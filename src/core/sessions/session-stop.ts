@@ -70,6 +70,8 @@ export interface SessionStopDeps {
   connection(host: string, sid?: string): Promise<SessionStopConnection | null>
   /** Whether what was done while this server was away is known here (away-work.ts), asked before a stop is sent late. Absent: it is. */
   awayWork?(host: string, connection?: SessionStopConnection): Promise<AwayWork>
+  /** Whether this server was never away from `host` since `since`, so there is nothing to read. */
+  neverAway?(host: string, since: number): Promise<boolean>
   /** Whether a record of the time away that may be of `taskId` still waits unread. */
   awayWorkLeft?(host: string, taskId: string): Promise<boolean>
   /**
@@ -360,8 +362,7 @@ export class SessionStopCoordinator {
   /** The next try of `id`. What was done while this server was away is read first, and not in the session's line: a press meanwhile is sent at once. */
   private async again(sid: string, id: string, entry: { attempt: number; armed: boolean; cancel: () => void }): Promise<void> {
     const before = await this.deps.get(sid)
-    const read = before ? await (this.deps.awayWork?.(cliHostOf(before)) ?? 'known') : 'known'
-    const known = before && read === 'known' && await this.workLeft(before) ? 'unread' : read
+    const known = before ? await this.knownForRetry(before) : 'known'
     await this.serial(sid, async () => {
       if (this.retries.get(sid) !== entry) return
       const current = await this.deps.get(sid)
@@ -371,6 +372,15 @@ export class SessionStopCoordinator {
       entry.armed = false
       this.settle(sid, await this.deliverLate(current, undefined, { noLink: known === 'no_link' }))
     })
+  }
+
+  /** A try that failed on a link that stayed up is the common case: the next one waits for no journal. */
+  private async knownForRetry(record: SessionRecord): Promise<AwayWork> {
+    const host = cliHostOf(record)
+    const request = record.stopRequest
+    if (request && await this.deps.neverAway?.(host, Date.parse(request.again?.at ?? request.requestedAt))) return 'known'
+    const read = await (this.deps.awayWork?.(host) ?? 'known')
+    return read === 'known' && await this.workLeft(record) ? 'unread' : read
   }
 
   /** Whether a journal of the time away still keeps a record that may be of `record`'s task. */
@@ -776,6 +786,7 @@ export const sessionStops = new SessionStopCoordinator({
   },
   connection: stopConnectionOf,
   awayWork: async (host, connection) => (await import('./away-work.js')).readAwayWork(host, connection),
+  neverAway: async (host, since) => (await import('./away-work.js')).neverAwaySince(host, since),
   awayWorkLeft: async (host, taskId) => (await import('./away-work.js')).awayWorkLeft(host, taskId),
   // A first message its CLI never read is in no queue row for `park` to set aside.
   ended: async (sid) => {

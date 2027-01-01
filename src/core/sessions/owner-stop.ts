@@ -89,6 +89,8 @@ export interface OwnerConnection {
   send(command: string, args: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>>
   /** Whether what the host journaled while this server was away is taken (daemon-connection.ts). */
   journalTaken?(boundMs: number): Promise<boolean>
+  /** When this link came up (ms epoch; 0: never). */
+  readonly linkUpSince?: number
 }
 
 export interface OwnerStopDeps {

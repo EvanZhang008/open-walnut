@@ -10,7 +10,7 @@
  * than COMPANION_SILENT_MAX_MS of this server's awake time: then the host's journal alone decides.
  */
 import { log } from '../../logging/index.js'
-import { awakeBetween } from '../../lib/sleep-ledger.js'
+import { awakeBetween, sleptBetween } from '../../lib/sleep-ledger.js'
 
 /** How long one read of a journal is waited for. Nobody waits for a late stop. */
 const AWAY_READ_MS = 60_000
@@ -21,7 +21,7 @@ export const COMPANION_SILENT_MAX_MS = 10 * 60_000
 
 /** 'no_link': no live link to the host, so nothing can be sent to it either; its next connect asks again. */
 export type AwayWork = 'known' | 'unread' | 'no_link'
-interface HostLink { connected: boolean; journalTaken?(boundMs: number): Promise<boolean> }
+interface HostLink { connected: boolean; linkUpSince?: number; journalTaken?(boundMs: number): Promise<boolean> }
 
 const reading = new Map<string, Promise<AwayWork>>()
 /** The next look at each host with a stop that waits. */
@@ -37,6 +37,15 @@ function companionTooLong(key: string): boolean {
   const since = companionOpenSince.get(key)
   if (since === undefined) { companionOpenSince.set(key, now); return false }
   return awakeBetween(since, now) >= COMPANION_SILENT_MAX_MS
+}
+
+/**
+ * Whether this server was here for `host` all the time since `since`: its link never went, and this machine
+ * never slept. Nobody led in its place then, so no journal holds work of that time.
+ */
+export async function neverAwaySince(host: string, since: number): Promise<boolean> {
+  const conn: HostLink | null = await (await import('./owner-stop.js')).ownerConnection(host).catch(() => null)
+  return !!conn?.connected && !!conn.linkUpSince && conn.linkUpSince < since && sleptBetween(since, Date.now()) === 0
 }
 
 /** Read both journals of the time away. `connection`: the link that just came up, before the pool names it. Never throws. */

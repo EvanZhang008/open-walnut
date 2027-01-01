@@ -6,17 +6,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 const m = vi.hoisted(() => ({
-  connected: true, taken: true, companion: true as boolean | null, leftOn: new Set<string>(), slept: 0,
+  connected: true, taken: true, up: 0, companion: true as boolean | null, leftOn: new Set<string>(), slept: 0,
   flushed: [] as string[], reads: 0,
 }))
-vi.mock('../../../src/core/sessions/owner-stop.js', () => ({ ownerConnection: async () => ({ connected: m.connected, journalTaken: async () => m.taken }) }))
+vi.mock('../../../src/core/sessions/owner-stop.js', () => ({ ownerConnection: async () => ({ connected: m.connected, linkUpSince: m.up, journalTaken: async () => m.taken }) }))
 vi.mock('../../../src/core/offline-merge/companion-read.js', () => ({ companionConfigured: async () => m.companion !== null, readCompanionNow: async () => { m.reads++; return m.companion === true } }))
 vi.mock('../../../src/core/offline-merge/asked-starts.js', () => ({ journalLeft: async (host: string) => m.leftOn.has(host) }))
 vi.mock('../../../src/core/sessions/session-stop.js', () => ({ sessionStops: { flush: async (host: string) => { m.flushed.push(`stops:${host}`) } } }))
 vi.mock('../../../src/core/sessions/task-complete-stop.js', () => ({ flushTaskCompleteStops: async (host: string) => { m.flushed.push(`tasks:${host}`) } }))
-vi.mock('../../../src/lib/sleep-ledger.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/lib/sleep-ledger.js')>()), awakeBetween: (from: number, to: number) => to - from - m.slept }))
+vi.mock('../../../src/lib/sleep-ledger.js', async (importOriginal) => ({ ...(await importOriginal<typeof import('../../../src/lib/sleep-ledger.js')>()), awakeBetween: (from: number, to: number) => to - from - m.slept, sleptBetween: () => m.slept }))
 
-import { _resetAwayWorkForTesting, awayWorkLeft, COMPANION_SILENT_MAX_MS, journalDrained, readAwayWork } from '../../../src/core/sessions/away-work.js'
+import { _resetAwayWorkForTesting, awayWorkLeft, COMPANION_SILENT_MAX_MS, journalDrained, neverAwaySince, readAwayWork } from '../../../src/core/sessions/away-work.js'
 
 const both = ['stops:devbox', 'tasks:devbox']
 beforeEach(() => {
@@ -33,6 +33,12 @@ describe('what was done while this server was away', () => {
     expect(m.reads).toBe(1)
     m.companion = null
     expect(await readAwayWork('devbox')).toBe('known')
+  })
+
+  it('is asked about only for a time this server was away: the link that went, or this machine asleep', async () => {
+    const now = Date.now()
+    const ask = (over: object) => { Object.assign(m, { connected: true, up: now - 60_000, slept: 0, ...over }); return neverAwaySince('devbox', now - 30_000) }
+    expect([await ask({}), await ask({ up: now - 10_000 }), await ask({ up: 0 }), await ask({ slept: 5_000 }), await ask({ connected: false })]).toEqual([true, false, false, false, false])
   })
 
   it('a host with no link asks for no later look: its connect does', async () => {

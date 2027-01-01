@@ -144,7 +144,7 @@ async function stopIfStillComplete(sessionId: string, wait: Wait): Promise<void>
     }
     // A person may have reopened the task from the phone while this server was away: read first, as every late stop.
     const own = await getSessionByClaudeId(sessionId);
-    if (own && await (await taskCompleteStop()).oweUntilAwayWorkKnown(own)) return;
+    if (own && await (await taskCompleteStop()).oweUntilAwayWorkKnown(own, wait.since)) return;
     const { awaitFinalSummary } = await import('../session-hooks/builtins.js');
     const summary = await awaitFinalSummary(sessionId, wait.since);
     const taskId = await stillComplete(sessionId);
