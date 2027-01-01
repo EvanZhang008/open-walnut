@@ -19,7 +19,7 @@
  */
 
 import { noteProtection, readableNoteText } from '../../core/notes/locked-note.js'
-import { savedFile } from '../../core/pods/saved.js'
+import { isGonePod, savedFile } from '../../core/pods/saved.js'
 import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
@@ -59,6 +59,7 @@ import { refusedSecretPath } from './secret-paths.js'
 /** Why a remote read failed, as the viewer says it: in the host's own name, never its alias. */
 async function remoteReadSentence(host: string, err: unknown): Promise<string> {
   if (err instanceof HostReconnectingError) return err.message
+  if (await isGonePod(host)) return 'This file was not kept: its task is done and the pod it was on was deleted.'
   const name = await hostDisplayNameFor(host)
   return `Cannot reach ${name}: ${inHostTerms(err instanceof Error ? err.message : String(err), host, name)}`
 }

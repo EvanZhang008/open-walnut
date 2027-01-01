@@ -32,6 +32,7 @@ import { forgetPolled } from './status.js'
 import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
 import type { PodView } from '../../pods/protocol.js'
+import { BUSY_UNSAID, BUSY_UPDATING } from './scripts.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
 
 export const CHECK_EVERY_MS = 6 * 60 * 60_000
@@ -39,7 +40,7 @@ const SWEEP_MS = 15 * 60_000
 const SWEEP_BUDGET_MS = 30 * 60_000
 const FIRST_SWEEP_MS = 4 * 60_000
 const WAKE_MS = 8 * 60_000
-/** The cluster or the pod could not be reached: looked at again after this. */
+/** The cluster or the pod could not be reached, or its own Walnut server is being updated: looked at again after this. */
 const AWAY_AGAIN_MS = 10 * 60_000
 /** Away this long, with this machine awake and online: the user is told it is still there. */
 const AWAY_TOLD_MS = 6 * 60 * 60_000
@@ -376,13 +377,14 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
 
   const keep = async (why: string, err?: unknown): Promise<CloseOutcome> => {
     const reason = why.slice(0, 600)
-    const away = err instanceof ControllerAwayError || linkIsDown(err)
+    // The wake for this look starts an update of its Walnut server when that is old.
+    const away = why === BUSY_UPDATING || why === BUSY_UNSAID || err instanceof ControllerAwayError || linkIsDown(err)
     const since = away ? (await deps.task(taskId))?.pod?.away_since ?? iso(deps.now()) : undefined
     // A connection that went says nothing of the pod: no word to the user, and it is looked at again soon.
     // One that stays away is told like any other reason: its disk goes on costing money.
     if (since && !patience(AWAY_TOLD_MS, Date.parse(since)).over()) {
       await deps.edit(taskId, (pod, t) => (t.phase === 'COMPLETE' && pod.state !== 'closed' ? { ...pod, away_since: since, next_check: iso(deps.now() + AWAY_AGAIN_MS) } : undefined))
-      log.session.info('pods: a done task\'s pod could not be reached; it is looked at again soon', { taskId, pod: name, why: reason })
+      log.session.info('pods: a done task\'s pod could not be looked at now; it is looked at again soon', { taskId, pod: name, why: reason })
       return 'kept'
     }
     const was = (await deps.task(taskId))?.pod

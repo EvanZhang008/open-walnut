@@ -308,7 +308,7 @@ completed, and only when all of these hold:
   (`pods-saved/` in its data folder) and match by SHA-256.
 
 One that does not hold keeps the pod, says why on the task and in Settings, and is looked at again
-every 6 hours; one whose cluster or link was away is looked at again after 10 minutes, with no word to you until that lasted 6 hours.
+every 6 hours; one whose cluster or link was away, or whose own Walnut server is being updated, is looked at again after 10 minutes, with no word to you until that lasted 6 hours.
 Reopening the task cancels the deletion. Once a pod is gone, its conversation and
 files are read from the leader's copy (never while its row is in `hosts`, awake or asleep: the pod may
 have gone on since), and a new message to the task opens a pod again: the kept

@@ -21,6 +21,9 @@ vi.mock('../../../src/lib/leader-clocks.js', async (orig) => ({ ...await orig<ob
 vi.mock('../../../src/constants.js', async (orig) => ({ ...await orig<object>(), IS_EPHEMERAL: false }))
 
 const { closePodIfSafe, closeTestRunPod, closeVerdict, dropTriedPod, dropUnusedPod, onPodTaskCompleted, onPodTaskReopened, parseScan, setAsideOlderPod, setClosingDepsForTest, sweepPodClosing, CHECK_EVERY_MS } = await import('../../../src/core/pods/closing.js')
+const { BUSY_UNSAID, BUSY_UPDATING } = await import('../../../src/core/pods/scripts.js')
+const { listSessionGitRefs } = await import('../../../src/core/session-git-diff.js')
+const { busyWith } = await import('../../../src/core/pods/manager.js')
 const { REMOTE_SCRIPT } = await import('../../../src/core/pods/closing-scripts.js')
 const { namedPathsIn, readManifest, savedRoot } = await import('../../../src/core/pods/saved.js')
 const { savedLink } = await import('../../../src/core/pods/saved-link.js')
@@ -147,6 +150,9 @@ describe('its cluster or its link is away when its time comes', () => {
   it.each<[string, () => void]>([
     ['the list', () => { world.client = () => ({ status: async () => away() }) as never }],
     ['the look at its disk', () => { world.run = async () => { throw markLinkFailure(new Error('lost'), 'lost') } }],
+    ['a wake that started an update of its own server', () => { busy = BUSY_UPDATING }],
+    ['a server being replaced, which answers nothing', () => { busy = BUSY_UNSAID }],
+    ['an update that starts during the look', () => { let n = 0; world.busy = async () => (n++ ? BUSY_UPDATING : null) }],
     ['the delete', () => { const c = world.client; world.client = (b) => ({ ...c(b), close: async () => away() }) as never }],
   ])('at %s: it is looked at again within minutes, and the user is told nothing', async (_n, arrange) => {
     arrange(); setClosingDepsForTest(world)
@@ -154,6 +160,19 @@ describe('its cluster or its link is away when its time comes', () => {
     expect(closed).toEqual([]); expect(notices).toEqual([]); expect(task.pod.kept_reason).toBeUndefined()
     expect(task.pod.state).not.toBe('closing')
     expect(Date.parse(task.pod.next_check!)).toBeLessThanOrEqual(NOW + 15 * 60_000)
+  })
+  it('and once the update is over, the next look goes through everything and deletes it', async () => {
+    busy = BUSY_UPDATING; await closePodIfSafe('demo-1')
+    busy = null; delete task.pod.next_check
+    expect(await closePodIfSafe('demo-1')).toBe('closed')
+    expect(closed).toEqual([POD]); expect(task.pod).not.toHaveProperty('away_since')
+  })
+  it('and only an update of its own is called that: a program of the task\'s beside it is named', () => {
+    const update = '/bin/sh /tmp/open-walnut-update.OgZ2F4GgXX/update.sh'
+    expect(busyWith([update], false)).toBe(BUSY_UPDATING)
+    expect(busyWith([update, 'make all'], false)).toBe('still running: make all')
+    expect(busyWith(null, false)).toBe(BUSY_UNSAID)
+    expect(busyWith([], false)).toBeNull()
   })
   it('and one that stays away is told once, since its disk goes on costing money', async () => {
     world.client = () => ({ status: async () => away() }) as never; setClosingDepsForTest(world)
@@ -187,6 +206,7 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect((await link.send('fs.read', { path: talk, encoding: 'utf-8' })).data).toContain('The report is at')
     expect((await link.send('fs.ls', { path: talk.replace('.jsonl', '/subagents') })).entries).toMatchObject([{ name: 'agent-abc.jsonl' }])
     expect(await savedLink('devbox')).toBeNull()
+    await expect(listSessionGitRefs(SID, copy(), POD)).rejects.toThrow(/pod was deleted[^]*cannot be compared/)
   })
 
   it('a conversation archived on it is kept as it is, with the files only it names, and read back', async () => {

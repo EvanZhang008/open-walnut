@@ -46,6 +46,7 @@ import { promisify } from 'node:util';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { link } from './hosts/link.js';
+import { isGonePod } from './pods/saved.js';
 import {
   computeGitDiff,
   listGitRefs,
@@ -109,6 +110,7 @@ export interface GitCompareOpts { ref?: string; commit?: string; namesOnly?: boo
 
 /** A daemon link that speaks the compare protocol, or a GitDiffError saying it needs an update. */
 async function compareLink(host: string, needsCompare: boolean) {
+  if (await isGonePod(host)) throw new GitDiffError('This task is done and its pod was deleted. Its conversation and files were kept, its repository was not, so its branches and commits cannot be compared here.');
   // The link resolves the host (an unknown one throws `Unknown host: <alias>`).
   const conn = await link(host);
   if (needsCompare && conn.capabilitiesKnown && !needCapability(conn, GIT_COMPARE_CAPABILITY)) {

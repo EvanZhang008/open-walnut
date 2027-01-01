@@ -134,6 +134,9 @@ $(command -v setsid || true) sh -c '
 export const SETUP_WAIT = `for i in $(seq ${SETUP_MAX_S}); do [ -d ${SETUP_DIR} ] && [ ! -e ${SETUP_DIR}/ended ] || break; sleep 1; done`
 
 export { WHAT_RUNS } from '../../providers/pod-what-runs.js'
+/** Why a pod is busy (manager.ts busyReason) when the answer is over by itself: its Walnut server is being updated, or is just replaced. */
+export const BUSY_UPDATING = 'its own Walnut server is being updated'
+export const BUSY_UNSAID = 'it did not say what runs in it'
 
 /** The `key=value` lines of a script's output. */
 export function linesOf(stdout: string): Record<string, string> {
