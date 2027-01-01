@@ -4,7 +4,7 @@
  * 2026-12-28: an agent said a fix was live, and the person's one window had run an older build all day.
  *
  * Told on each connect (the server keeps it with the socket, so a restarted server knows nothing), when
- * the page is shown or hidden, when a newer build is found or gone, and when the move turns itself off. Nothing about what the window
+ * the page is shown or hidden, when a newer build is found or gone, and when the switch it hears or a failed check turns its move off or on. Nothing about what the window
  * shows is in it. A server older than the method refuses it: nothing is lost, it is told again later.
  */
 import { getBehindSince, subscribeBehind } from './stale-assets';
@@ -16,7 +16,7 @@ export interface WindowState { hidden: boolean; behindMs: number | null; selfMov
 export interface WindowReportDeps {
   hidden: () => boolean;
   behindSince: () => number | null;
-  /** Its move to a newer build while hidden is turned off in this browser (self-move.ts). */
+  /** It does not move itself to a newer build: the server's switch as it heard it last, or a failed check here (self-move.ts). */
   selfMoveOff: () => boolean;
   now: () => number;
   /** The socket is open: told only then, so a report never opens one or waits in its queue. */
@@ -32,7 +32,7 @@ function browserDeps(): WindowReportDeps {
   return {
     hidden: () => document.visibilityState === 'hidden',
     behindSince: getBehindSince,
-    selfMoveOff: () => selfMoveOff(() => window.localStorage, runningBundleId()) !== null,
+    selfMoveOff: () => selfMoveOff(() => window.localStorage, () => window.sessionStorage, runningBundleId()) !== null,
     now: Date.now,
     connected: () => client?.state === 'connected',
     send: async (state) => (await socket).sendRpc('window-state', state),

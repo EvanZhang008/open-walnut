@@ -58,21 +58,37 @@ the report), and `selfMoveOff` (below). Read it before telling the person a web 
 **A hidden window moves itself to the build served** (`web/src/utils/self-move.ts`, 2026-12-28): after
 ten minutes hidden without a break, with nothing unsent, spoken, recorded or open on it and no page
 inside it (a plugin's, a Web view, an HTML file), and the server answering with another build right
-then. The page it loads counts its own ten minutes, so a window hidden all day follows each deploy that
+then. A few minutes more, by chance, lie between hearing of a build and the move, so that windows hidden for
+long do not all load at once from a server that just started. Time the machine slept counts for nothing: both
+waits begin again as it wakes. He is back while the reload is under way: it is ended and the page stays. The page it loads counts its own ten minutes, so a window hidden all day follows each deploy that
 far behind; a build whose reload brought the old one again is not tried twice. A window in view moves only
 after an hour with no input in it while it had the keyboard the whole time; one without it stays. Two seconds after it is looked at again it checks that
 the same session panels stand in the same order, and each chat's row, each Threads list's card, the one card of
 its Card view and the row of Home's and the Org list stand where the reader last saw them, however many
-moves ago. Anything elsewhere or missing turns this off in that window and in that browser for that build,
+moves ago. A panel whose session is no more, or a card that needs him no more, is said as not known. Anything else elsewhere or missing turns this off in that window and in that browser for that build,
 with one error line that names it, and the next build, which the reader's own reload brings, tries again. To
 turn it on by hand: remove `walnut.selfMove.off` from localStorage and sessionStorage. What every window of the
 browser shares (columns, views) comes back as this window showed it (`web/src/utils/window-own.ts`).
-**One switch for every window**: the entry `open-walnut-self-move` of the server's prefs, `on` or `off`. Each
-window asks the server for it right before it moves, so `off` stops every open window at once, with no
-reload; an answer that does not come counts as off, and where it was never set `SELF_MOVE_DEFAULT` in
-`web/src/utils/self-move.ts` decides (off since 2026-12-30). To turn it off:
-`curl -X PUT <server>/api/ui-prefs -H 'Content-Type: application/json' -d "{\"prefs\":{\"open-walnut-self-move\":{\"v\":\"off\",\"ts\":$(date +%s)000}}}"`.
-While it is off a window reports `selfMoveOff: true` and keeps the notice and the reader's own reload.
+**One switch for every window**: the file `self-move` in the server's home (`src/web/self-move-switch.ts`), a word
+written by hand. Nothing in Walnut writes it and no browser can, so a prefs sync, a crash recovery or a window on an
+older build cannot turn it. On the machine the server runs on:
+
+```bash
+echo off > ~/.open-walnut/self-move        # no window moves itself
+echo on  > ~/.open-walnut/self-move        # windows move themselves
+rm ~/.open-walnut/self-move                # nobody set it: SELF_MOVE_DEFAULT in web/src/utils/self-move.ts decides
+curl -s <server>/api/config | jq .selfMove # what windows are told now: "on", "off" or "unset"
+```
+
+No restart: `GET /api/config` reads the file for each answer, and a window asks for that answer right before it
+moves, so `off` stops every open window at once, with no reload. Any other word, a file that cannot be read, a server
+older than the switch and a server that does not answer all count as off. Only `unset` leaves it to the default (off
+since 2026-12-30). A companion or a host server passes on its leader's answer; while it answers for itself it says
+`off` unless its own home has the file. Two reloads are not under this switch, since both repair a page that no longer works:
+the Mac app on WebKit loads the console again when it finds its server again (`desktop/main.swift` `loadWebUI`), and a
+hidden page whose own files are gone from the server loads again (`initStaleAssetRecovery` in `stale-assets.ts`).
+`selfMoveOff` is what a window heard last, so it can be behind the switch until that window asks again; it is `true` also after
+a failed check. While it is off a window keeps the notice and the reader's own reload.
 
 **Which commit is live: `build.webCommit`, not `build.commit` alone.** `build.commit` is the
 running server's own build. A deploy that changes only the web app swaps the bundle under that

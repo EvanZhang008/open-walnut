@@ -70,6 +70,7 @@ import type { BackupConfig } from '../../core/backup/types.js'
 import { getSelfRepairStatus } from '../../core/self-repair/walnut-source.js'
 import { getBuildInfo } from '../../lib/build-info.js'
 import { buildWithWebCommit } from '../web-swap-marker.js'
+import { selfMoveSwitch } from '../self-move-switch.js'
 import { permissionsApplicable } from '../../core/permissions/applicable.js'
 import { ownPlatform } from '../../core/own-machine.js'
 import { withoutCloudBoxHost } from '../../core/hosts/cloud-box-host.js'
@@ -169,7 +170,7 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // FORCE, every registered switch resolved the way /api/v1/config reads it (2026-12-08: an audit
     // read the stored map, saw no sign of a switch that was on, and told the user it was off).
     const view = experimentalConfigView(shown)
-    res.json({ config: configForClients(view), experimentalEffective: effectiveExperimentalFlags(view.experimental), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', sendCapabilities: WEB_SEND_CAPABILITIES, webAssets, selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
+    res.json({ config: configForClients(view), experimentalEffective: effectiveExperimentalFlags(view.experimental), ...(configCopied === undefined ? {} : { configCopied }), envTokenHint, installDir: isFollower() ? null : WALNUT_INSTALL_DIR, notesDir: isFollower() ? null : notesRoot(), processNice, memory, loginSession: (await import('../../core/login-session.js')).loginSessionState(), canRevealLocalFiles, macAccess, platform: ownPlatform(), remoteIdUniquenessGaps, cloud: isCompanion(), ...serverFacts(), ...(await serverMachineFact(_req, config as never)), configWrites: 'merge', sendCapabilities: WEB_SEND_CAPABILITIES, webAssets, selfMove: await selfMoveSwitch(), selfRepair, build, ...(replicaHostKey ? { replica: { hostKey: replicaHostKey } } : {}) })
   } catch (err) {
     next(err)
   }

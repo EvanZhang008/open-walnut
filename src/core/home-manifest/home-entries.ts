@@ -81,6 +81,7 @@ export const TOP_LEVEL_ENTRIES: readonly HomeEntry[] = [
   lead('config-yaml', 'config.yaml', 'file', 'Settings, including provider keys and host settings', { sensitive: true }),
   lead('config-history', 'config.yaml.history', 'dir', 'Older copies of config.yaml', { sensitive: true }),
   lead('config-dir', 'config', 'dir', 'Settings shared across devices (config/share)'),
+  lead('self-move', 'self-move', 'file', 'The switch for windows that load a newer build by themselves: `on` or `off`, written by hand only'),
   lead('stt-vocab-legacy', 'stt-vocab.txt', 'file', 'Voice input vocabulary at its pre-config/share place', { legacy: true }),
   lead('ui-prefs-legacy', 'ui-prefs.json', 'file', 'Layout state at its pre-2026-08 place, moved by its migration', { legacy: true }),
   lead('auth', 'auth.json', 'file', 'Paired device token hashes, and this Walnut\'s instance id: it moves with the leader on purpose, and a standby keeps the copy but never serves from it before it is promoted', { sensitive: true }),

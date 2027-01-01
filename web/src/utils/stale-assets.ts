@@ -54,7 +54,7 @@ import { bootGuard } from './boot-guard';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
-import { SELF_MOVE_SWITCH_KEY, checkSelfMove, createSelfMove, type CheckDeps, type SelfMove, type SelfMoveDeps } from './self-move';
+import { checkSelfMove, createSelfMove, hearSwitch, type CheckDeps, type SelfMove, type SelfMoveDeps, type ServedNow } from './self-move';
 import { selfMovePage } from './self-move-page';
 
 const RELOAD_LOG_KEY = 'open-walnut-stale-asset-reloads';
@@ -423,7 +423,7 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
     onActivity: (cb) => {
       const types = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove', 'focus', 'blur'] as const;
       // `focus` and `blur` of the window alone: a box that takes the cursor by itself is no input of his.
-      const heard = (e: Event) => { if ((e.type !== 'focus' && e.type !== 'blur') || e.target === window) cb(); };
+      const heard = (e: Event) => { const hand = e.type !== 'focus' && e.type !== 'blur'; if (hand || e.target === window) cb(hand); };
       for (const type of types) window.addEventListener(type, heard, { capture: true, passive: true });
       return () => { for (const type of types) window.removeEventListener(type, heard, { capture: true }); };
     },
@@ -437,12 +437,13 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
     clearTimeout: (id) => window.clearTimeout(id as number),
     session: () => window.sessionStorage,
     local: () => window.localStorage,
-    served: fetchServedBundle,
-    switched: fetchSelfMoveSwitch,
+    served: fetchServed,
     page: selfMovePage as SelfMoveDeps['page'],
     running: () => runningBundleId(),
     count: () => recordStaleReload(),
     reload: reloadWithLogs,
+    stopReload: () => window.stop(),
+    random: Math.random,
     say: (level, line, data) => log[level]('assets', line, data),
   };
 }
@@ -450,20 +451,16 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
 /** On a page that moved itself: does it stand as it stood (self-move.ts)? */
 export const initSelfMoveCheck = (): (() => void) => checkSelfMove(pageMoveDeps());
 
-async function fetchServedBundle(): Promise<string | null> {
+/** The build served and the switch for a move by itself, of the one answer that carries both (src/web/routes/config.ts). */
+async function fetchServed(): Promise<ServedNow> {
   // Lazy import: this module is loaded before React mounts, and the API client
   // pulls in the WS client and its logging; keep boot lean.
   const { apiGet } = await import('@/api/client');
-  const res = await apiGet<{ webAssets?: { bundle?: string | null } | null }>('/api/config', undefined, { timeoutMs: 8_000 });
-  return res?.webAssets?.bundle ?? null;
+  const res = await apiGet<{ webAssets?: { bundle?: string | null } | null; selfMove?: unknown }>('/api/config', undefined, { timeoutMs: 8_000 });
+  hearSwitch(res?.selfMove);
+  return { bundle: res?.webAssets?.bundle ?? null, selfMove: res?.selfMove };
 }
-
-/** The switch as the server keeps it now, asked for alone. An answer without prefs is no answer. */
-async function fetchSelfMoveSwitch(): Promise<string | null> {
-  const { apiGet } = await import('@/api/client');
-  const res = await apiGet<{ prefs: Record<string, { v: string | null }> }>('/api/ui-prefs', { key: SELF_MOVE_SWITCH_KEY }, { timeoutMs: 8_000 });
-  return res.prefs[SELF_MOVE_SWITCH_KEY]?.v ?? null;
-}
+const fetchServedBundle = (): Promise<string | null> => fetchServed().then((now) => now.bundle);
 
 // A reconnect (a restart, a dropped link) and the server's `web:bundle` push (a deploy that
 // swapped only the web app under it, scripts/web-swap.mjs: no reconnect follows) both ask for a

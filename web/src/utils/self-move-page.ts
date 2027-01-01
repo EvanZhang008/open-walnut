@@ -23,7 +23,7 @@ import { scrollBoxOf } from './scroll-box';
 import { ROW_LISTS, emptyComposer, rowBox, rowOff, rowPlace, type RowList, type RowPlace } from './self-move-back';
 import { hasUnsentWords, isTypingBox, listUnsavedWork } from './unsaved-work';
 import { shownViews } from './view-memory';
-import { leaveWindowOwn } from './window-own';
+import { cameAsItWas, leaveWindowOwn } from './window-own';
 import type { Moved, SelfMovePage } from './self-move';
 
 const PANEL = '.session-panel[data-session-id]';
@@ -230,4 +230,4 @@ export function losesAt(doc: Document = document): string | null {
 export const holdsAt = (doc: Document = document): string | null => losesAt(doc)
   ?? (isTypingBox(doc.activeElement) && !(emptyComposer(doc.activeElement) !== null && onScreen(doc.activeElement!)) ? 'the cursor is in a box' : null);
 
-export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), look: () => lookAt(), moved: (was) => movedFrom(was) };
+export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), came: cameAsItWas, look: () => lookAt(), moved: (was) => movedFrom(was) };

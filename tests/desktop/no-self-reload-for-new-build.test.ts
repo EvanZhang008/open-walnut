@@ -69,7 +69,15 @@ describe('a newer build never loads a page again under its reader', () => {
     expect(rule).toMatch(/hiddenSince !== null \? AWAY_MS - \(d\.now\(\) - hiddenSince\) : IDLE_MS - \(d\.now\(\) - quietSince\)/)
     // The input heard is a time and nothing more, passive, and only while a newer build is served.
     expect(count(stale, /passive: true/g)).toBe(2)
-    expect(rule).toMatch(/d\.onActivity\(\(\) => \{ quietSince = d\.now\(\); \}\)/)
+    expect(rule).toMatch(/d\.onActivity\(\(hand\) => \{ quietSince = d\.now\(\); if \(hand && leaving !== null\) stayAfterAll\(\); \}\)/)
+    // The keyboard is the browser's own word for it, and a sleep of the machine is no time away: both waits begin again.
+    expect(stale).toMatch(/focused: \(\) => document\.hasFocus\(\),/)
+    expect(rule).toMatch(/> WOKE_MS\) \{\s*quietSince = d\.now\(\);\s*if \(hiddenSince !== null\) hiddenSince = quietSince;\s*plan\(\);/)
+    // The switch is the server's, in the answer that names the build, and off for everyone until a person changes this line.
+    expect(rule).toMatch(/SELF_MOVE_DEFAULT = false;/)
+    expect(stale).toMatch(/selfMove: res\?\.selfMove/)
+    // No code of the web app keeps it, copies it or writes it: a browser could turn it on again for everyone.
+    expect(webCode().filter(([, source]) => /open-walnut-self-move|SELF_MOVE_SWITCH/.test(source)).map(([f]) => f)).toEqual([])
     // What stops a loop is the pair of builds, not a time: what the last move was from and to, against what runs and what is served.
     expect(whyNot).toMatch(/from === running && tried === to\)/)
     expect(whyNot.replace('quietSince = d.now();', ''), 'the one time asked about is how long he has been away').not.toMatch(/d\.now\(\)/)
@@ -77,6 +85,8 @@ describe('a newer build never loads a page again under its reader', () => {
     // move is are kept before the page goes.
     const attempt = rule.slice(rule.indexOf('const attempt'), rule.indexOf('const offVisibility'))
     expect(count(attempt, /whyNot\(/g)).toBe(2)
+    expect(count(attempt, /d\.served\(\)/g), 'one answer for the build and the switch').toBe(1)
+    expect(attempt).toMatch(/if \(!switchSays\(answer\.selfMove\)\) \{ why = 'switched off'; return; \}/)
     expect(attempt.indexOf('d.served()')).toBeLessThan(attempt.indexOf('whyNot(served)'))
     for (const kept of ['keep(d.session, SELF_MOVE_NOTE_KEY', 'keep(d.session, SELF_MOVE_LAST_KEY']) {
       expect(attempt.indexOf(kept), kept).toBeGreaterThan(attempt.indexOf('whyNot(served)'))

@@ -104,6 +104,7 @@ so data an upgrade left there is still copied or skipped right, but they have no
 | `~/.open-walnut/config.yaml` | leader-data | yes | Settings, including provider keys and host settings |
 | `~/.open-walnut/config.yaml.history/` | leader-data | yes | Older copies of config.yaml |
 | `~/.open-walnut/config/` | leader-data | no | Settings shared across devices (config/share) |
+| `~/.open-walnut/self-move` | leader-data | no | The switch for windows that load a newer build by themselves: `on` or `off`, written by hand only |
 | `~/.open-walnut/auth.json` | leader-data | yes | Paired device token hashes, and this Walnut's instance id: it moves with the leader on purpose, and a standby keeps the copy but never serves from it before it is promoted |
 | `~/.open-walnut/secrets/` | leader-data | yes | Credentials: plugin secrets, provider keys, sign-in tokens |
 | `~/.open-walnut/vault/` | leader-data | yes | Password vault of a throwaway or fake-HOME server (the real one is outside the home) |

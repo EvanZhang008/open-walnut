@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, IDLE_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SELF_MOVE_SWITCH_KEY, SETTLE_MS, WOKE_MS,
-  checkSelfMove, createSelfMove, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
+  AWAY_MS, CHECK_MS, IDLE_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SETTLE_MS, SPREAD_MS, WOKE_MS,
+  checkSelfMove, createSelfMove, hearSwitch, onSelfMoveOff, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
 /** What the page's side writes down of this window (window-own.ts). */
@@ -28,13 +28,13 @@ function page(before?: Page): Page {
   const at = {
     t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
-    asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as string | null | Error, askedSwitch: 0,
-    focused: true, keepsNothing: false,
+    asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as unknown,
+    focused: true, keepsNothing: false, came: true, chance: 0, stopped: 0,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
   const timers = new Map<number, { fn: () => void; due: number }>()
-  const visibility = new Set<() => void>(), inputs = new Set<() => void>(), activity = new Set<() => void>()
+  const visibility = new Set<() => void>(), inputs = new Set<() => void>(), activity = new Set<(hand: boolean) => void>()
   let next = 1
   const settle = async () => { for (let i = 0; i < 12; i++) await Promise.resolve() }
   const deps = {
@@ -42,17 +42,18 @@ function page(before?: Page): Page {
     onVisibility: (cb: () => void) => { visibility.add(cb); return () => { visibility.delete(cb) } },
     onInput: (cb: () => void) => { inputs.add(cb); return () => { inputs.delete(cb) } },
     focused: () => at.focused,
-    onActivity: (cb: () => void) => { activity.add(cb); return () => { activity.delete(cb) } },
+    onActivity: (cb: (hand: boolean) => void) => { activity.add(cb); return () => { activity.delete(cb) } },
     now: () => at.t,
     setTimeout: (fn: () => void, ms: number) => { timers.set(next, { fn, due: at.t + ms }); return next++ },
     clearTimeout: (id: unknown) => { timers.delete(id as number) },
     session: () => session, local: () => local,
-    served: async () => { at.asked++; at.whileAsked(); if (at.served instanceof Error) throw at.served; return at.served },
-    switched: async () => { at.askedSwitch++; if (at.switched instanceof Error) throw at.switched; return at.switched },
-    page: { leave: () => { if (at.keepsNothing) throw new Error('quota'); session.held.set(OWN, 'columns'); return () => { session.held.delete(OWN) } }, holds: () => at.holds, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
+    served: async () => { at.asked++; at.whileAsked(); if (at.served instanceof Error) throw at.served; return { bundle: at.served, selfMove: at.switched } },
+    page: { leave: () => { if (at.keepsNothing) throw new Error('quota'); session.held.set(OWN, 'columns'); return () => { session.held.delete(OWN) } }, holds: () => at.holds, came: () => at.came, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
     running: () => at.running,
     count: () => at.budget,
     reload: () => { at.reloads++ },
+    stopReload: () => { at.stopped++ },
+    random: () => at.chance,
     say: (level: string, line: string, data?: Record<string, unknown>) => { lines.push({ level, line, data }) },
   }
   return {
@@ -71,18 +72,18 @@ function page(before?: Page): Page {
       await settle()
     },
     show: (hidden: boolean) => { at.hidden = hidden; for (const cb of [...visibility]) cb() },
-    input: () => { for (const cb of [...inputs, ...activity]) cb() },
+    input: () => { for (const cb of [...inputs]) cb(); for (const cb of [...activity]) cb(true) },
   }
 }
 interface Page {
   at: {
     t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
-    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number; focused: boolean; keepsNothing: boolean
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: unknown; focused: boolean; keepsNothing: boolean; came: boolean; chance: number; stopped: number
   }
   session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
   lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
   timers: Map<number, { fn: () => void; due: number }>
-  visibility: Set<() => void>; inputs: Set<() => void>; activity: Set<() => void>
+  visibility: Set<() => void>; inputs: Set<() => void>; activity: Set<(hand: boolean) => void>
   deps: SelfMoveDeps & CheckDeps
   settle: () => Promise<void>; pass: (ms: number) => Promise<void>; show: (hidden: boolean) => void; input: () => void
 }
@@ -143,7 +144,7 @@ describe('a hidden page moves itself to the build served', () => {
     const move = createSelfMove(p.deps)
     for (let i = 0; i < 46; i++) { move.behind('OLD'); await p.pass(30 * 60_000) }
     expect(p.at.reloads).toBe(0)
-    expect(p.at.asked + p.at.askedSwitch, 'it does not even ask').toBe(0)
+    expect(p.at.asked, 'it does not even ask').toBe(0)
     // The keyboard back is his hand on it: the hour begins then.
     p.at.focused = true
     p.input()
@@ -165,7 +166,7 @@ describe('a hidden page moves itself to the build served', () => {
     createSelfMove(p.deps).behind('OLD')
     for (let i = 0; i < 48; i++) { await p.pass(30 * 60_000); p.input() }
     expect(p.at.reloads).toBe(0)
-    expect(p.at.askedSwitch).toBe(0)
+    expect(p.at.asked).toBe(0)
     p.at.whileAsked = () => p.input()
     await p.pass(IDLE_MS + RETRY_MS)
     expect(p.at.asked).toBe(1)
@@ -325,13 +326,12 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.at.reloads).toBe(1)
   })
 
-  // The one switch, asked of the server right before the move: 'off', a word nobody knows, and no answer.
-  it.each<[string, string | Error]>([['turned off', 'off'], ['a word that says neither', 'yes'], ['a switch that cannot be read', new Error('offline')]])('%s: no window moves, and the server is asked nothing more', async (_name, switched) => {
+  // The one switch, in the server's answer right before the move: 'off', a word nobody knows, and no word (a server older than the switch).
+  it.each<[string, unknown]>([['turned off', 'off'], ['a word that says neither', 'yes'], ['a word that is no text', { on: true }], ['a server that does not know the switch', undefined], ['an empty one', null]])('%s: no window moves, and the server is asked nothing more', async (_name, switched) => {
     const p = leaving((x) => { x.at.switched = switched })
     await p.pass(AWAY_MS + 3 * 60 * 60_000)
     expect(p.at.reloads).toBe(0)
-    expect(p.at.askedSwitch, 'once each time it is hidden').toBe(1)
-    expect(p.at.asked).toBe(0)
+    expect(p.at.asked, 'once each time it is hidden').toBe(1)
     expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
     expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual(['switched off'])
     // On again, with no reload: the next time he is away.
@@ -348,21 +348,62 @@ describe('a hidden page moves itself to the build served', () => {
     expect(open.map((p) => p.at.reloads)).toEqual([0, 0, 0])
   })
 
-  it('never set, the one line of the default decides', async () => {
-    const p = leaving((x) => { x.at.switched = null })
+  // Turning it on for everyone is a decision: it is made here too, in plain sight.
+  it('nobody set it: the default holds, and the default is off', async () => {
+    expect(SELF_MOVE_DEFAULT).toBe(false)
+    const p = leaving((x) => { x.at.switched = 'unset' })
     await p.pass(AWAY_MS)
-    expect(p.at.reloads).toBe(SELF_MOVE_DEFAULT ? 1 : 0)
-    expect([switchSays(null, true), switchSays(null, false), switchSays('off', true), switchSays('on', false), switchSays('', true)]).toEqual([true, false, false, true, false])
+    expect(p.at.reloads).toBe(0)
+    expect(switchSays('unset', true), 'the one word that leaves it to the default').toBe(true)
+    for (const word of ['off', '', 'yes', null, undefined, {}]) expect(switchSays(word, true), String(word)).toBe(false)
+    expect(switchSays('on', false)).toBe(true)
   })
 
-  it('the report says off where the switch is off as this browser last heard it, or where a check failed', () => {
+  it('the report says what the server said last, and reads both marks of a failed check', () => {
+    const p = page(), off = () => selfMoveOff(p.deps.local, p.deps.session, 'NEW')
+    let told = 0
+    const stop = onSelfMoveOff(() => { told++ })
+    expect(off(), 'not asked yet').toBe('switched off')
+    hearSwitch('on')
+    expect(off()).toBeNull()
+    hearSwitch('on')
+    expect(told, 'told at a change alone').toBe(1)
+    hearSwitch('off')
+    expect(off()).toBe('switched off')
+    expect(told).toBe(2)
+    hearSwitch('on')
+    // The browser's mark is another window's by now, of another build; this tab's own still holds it.
+    p.local.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ why: 'chat', build: 'OTHER' }))
+    p.session.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ why: 'thread card', build: 'NEW' }))
+    expect(off()).toBe('thread card')
+    stop()
+    hearSwitch(undefined)
+  })
+
+  it('windows hidden for long do not all load at once: each waits its own part of a few minutes after it hears of the build', async () => {
+    const at = async (chance: number) => {
+      const p = page()
+      p.at.chance = chance
+      const move = createSelfMove(p.deps)
+      p.show(true)
+      await p.pass(AWAY_MS * 3)
+      move.behind('OLD')
+      const from = p.at.t
+      await untilItMoves(p)
+      return p.at.t - from
+    }
+    const [first, half, last] = [await at(0), await at(0.5), await at(0.999)]
+    expect(first).toBeLessThanOrEqual(60_000)
+    expect(half).toBeGreaterThanOrEqual(SPREAD_MS / 2)
+    expect(last).toBeGreaterThan(half)
+    expect(last).toBeLessThanOrEqual(SPREAD_MS)
+    // Hidden after it heard, its ten minutes are longer than that wait: nothing is added to them.
     const p = page()
-    p.local.held.set(SELF_MOVE_SWITCH_KEY, 'off')
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('switched off')
-    p.local.held.set(SELF_MOVE_SWITCH_KEY, 'on')
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBeNull()
-    p.local.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ why: 'thread card', build: 'NEW' }))
-    expect(selfMoveOff(p.deps.local, 'NEW')).toBe('thread card')
+    p.at.chance = 0.999
+    createSelfMove(p.deps).behind('OLD')
+    p.show(true)
+    await p.pass(AWAY_MS)
+    expect(p.at.reloads).toBe(1)
   })
 
   it('turned off in this browser it never moves; the key removed, it does', async () => {
@@ -386,16 +427,70 @@ describe('a hidden page moves itself to the build served', () => {
     expect(speaking.at.reloads).toBe(0)
   })
 
-  it('a timer that slept with the machine waits once more: the lid is just opening', async () => {
-    const p = leaving()
-    const [id, timer] = [...p.timers][0]!
-    p.timers.delete(id)
-    p.at.t += AWAY_MS + WOKE_MS + 1
-    timer.fn()
+  /** The machine sleeps for `ms`: no timer runs, and the one that was due runs as it wakes. */
+  const sleeps = async (p: Page, ms: number) => {
+    p.at.t += ms
+    for (const [id, timer] of [...p.timers]) if (timer.due <= p.at.t) { p.timers.delete(id); timer.fn() }
     await p.settle()
-    expect(p.at.reloads).toBe(0)
-    await p.pass(RETRY_MS)
+  }
+
+  it.each([['in view', false, IDLE_MS], ['hidden', true, AWAY_MS]] as const)('%s, used until the machine slept for a night: what was counted begins again as it wakes', async (_name, hidden, away) => {
+    const p = page()
+    createSelfMove(p.deps).behind('OLD')
+    if (hidden) p.show(true)
+    await p.pass(away / 2)
+    await sleeps(p, 8 * 60 * 60_000)
+    expect(p.at.reloads, 'the lid is just opening').toBe(0)
+    await p.pass(away - 1)
+    expect(p.at.reloads, 'he reads, and touches nothing').toBe(0)
+    expect(p.at.asked).toBe(0)
+    await p.pass(1)
     expect(p.at.reloads).toBe(1)
+  })
+
+  it('a sleep that ends before the hour does is no time away either', async () => {
+    const p = page()
+    createSelfMove(p.deps).behind('OLD')
+    await p.pass(10 * 60_000)
+    await sleeps(p, 45 * 60_000)
+    await p.pass(IDLE_MS - 1)
+    expect(p.at.reloads).toBe(0)
+  })
+
+  it('a timer a little late is no sleep', async () => {
+    const p = leaving()
+    await p.pass(AWAY_MS - 60_000)
+    await sleeps(p, 60_000 + WOKE_MS)
+    expect(p.at.reloads).toBe(1)
+  })
+
+  describe('he is back after the reload began, before the newer build has loaded', () => {
+    it.each<[string, boolean, (p: Page) => void]>([['shown', true, (p) => p.show(false)], ['a key or the pointer, in view', false, (p) => p.input()]])('%s: it ends there, and nothing of it is left', async (_name, hidden, back) => {
+      const p = page()
+      createSelfMove(p.deps).behind('OLD')
+      if (hidden) p.show(true)
+      await p.pass(hidden ? AWAY_MS : IDLE_MS)
+      expect(p.at.reloads).toBe(1)
+      back(p)
+      expect(p.at.stopped).toBe(1)
+      expect([...p.session.held.keys()]).toEqual([])
+      p.input()
+      await p.pass(NEVER_LEFT_MS)
+      expect(p.at.stopped, 'once').toBe(1)
+      // It was no try of that build: away again, he gets it.
+      p.show(true)
+      await p.pass(AWAY_MS)
+      expect(p.at.reloads).toBe(2)
+    })
+
+    it('the window losing the keyboard as the page goes is no sign of him', async () => {
+      const p = page()
+      createSelfMove(p.deps).behind('OLD')
+      await p.pass(IDLE_MS)
+      for (const cb of p.activity) cb(false)
+      expect(p.at.stopped).toBe(0)
+      expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(true)
+    })
   })
 
   it('storage that keeps nothing, or no reload left in the tab\'s budget: no move, and no note of one', async () => {
@@ -589,6 +684,20 @@ describe('once it is looked at again, it checks that everything stands where it 
     await p.pass(SETTLE_MS)
     p.input()
     expect(turnedOffHere(p.deps.local, 'NEW')).toBe('thread card')
+  })
+
+  it('a copy of its tab, or his own reload, did not get what the window showed: the note is let go, and nothing is judged', async () => {
+    const p = page()
+    p.at.hidden = true
+    p.at.came = false
+    p.at.look = 'the top'
+    p.session.held.set(SELF_MOVE_NOTE_KEY, JSON.stringify({ at: p.at.t, from: 'OLD', to: 'NEW', look: 'card 7' }))
+    checkSelfMove(p.deps)
+    expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+    p.show(false)
+    await p.pass(CHECK_MS)
+    expect(p.lines).toEqual([])
+    expect(p.local.held.has(SELF_MOVE_OFF_KEY)).toBe(false)
   })
 
   it('a page no self-move loaded checks nothing', async () => {
