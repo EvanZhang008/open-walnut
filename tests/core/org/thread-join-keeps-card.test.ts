@@ -5,8 +5,8 @@
  *
  * The class: every way fileMessage files his message into an open thread. No message joins a thread
  * for its timing any more (the agent alone files his messages); his own word on that thread (a
- * Follow up on it, his reply on a closed card) makes it the node's turn, and a bare reaction is filed
- * as his read of the answer.
+ * Follow up on it, a reply on a closed card) makes it the node's turn. A one-word message is filed as
+ * any other is, for the agent to place; no list of words makes it a reaction (threads-model.ts).
  */
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
@@ -57,7 +57,6 @@ describe('his word on a card moves it; timing alone files nothing into it', () =
     const src = readFileSync(path.resolve(__dirname, '../../../src/core/org/threads-model.ts'), 'utf8')
     const kinds = (/joined\?: ([^;]+);/.exec(src.slice(src.indexOf('export interface FileMessageResult')))![1]).split('|').map((k) => k.trim().replace(/'/g, '')).sort()
     const MOVES: Record<string, string> = {
-      reaction: 'his read of the newest answer (a bare ok), never a turn for the node',
       reopened: 'his reply on a closed thread, whoever closed it and however long ago: open again, the node\'s turn',
     }
     expect(kinds).toEqual(Object.keys(MOVES).sort())

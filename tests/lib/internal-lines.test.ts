@@ -249,6 +249,7 @@ describe('no text Walnut gives a session tells it to write the report in a reply
     'src/core/sessions/session-context.ts': 'TASK_THREADS_OFF_LINE: tells a task whose Threads he turned off to write no card line',
     'src/core/org/thread-capture.ts': 'the threads hint: its card sentence only with the switch on (ThreadHintState.card)',
     'src/core/org/reply-card-stop.ts': 'what is sent back when a turn ends: only with the switch on',
+    'src/core/org/unnamed-answer.ts': 'reactIt: a telling of his messages still waiting gives the line to copy that marks them as asking nothing, by their ids',
     'src/core/org/thread-for-now-propose.ts': 'proposalWords: Walnut\'s read that his message\'s thread is an open one\'s subject (the status answer\'s merge line, proposeRead), told to the session with the call that joins them and its apart line',
     'src/core/org/thread-explicit-open.ts': 'chatOpenedWords: the answer to a session\'s thread_create for his chat names the new thread\'s opening line; only for a session (the route refuses from "chat" for him)',
   }
