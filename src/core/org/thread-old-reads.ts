@@ -23,7 +23,7 @@ import { DECISION_KEY, messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, ty
 import { overNodes, type StepStore } from './thread-node-steps.js';
 import { opened } from './thread-step-check.js';
 import { summaryKept } from './which-message.js';
-import { isNamed, named } from './which-message-name.js';
+import { named, naming } from './which-message-name.js';
 import { saysHead, saysKept, standsIn } from './which-message-words.js';
 import { carriedNoteText, exchangesOf, joinedNoteUnread, onSummarySince, readsAsReaction, seenFrom, summaryAt, summaryUnread, type ThreadExchange } from './thread-view.js';
 import { knownAsReceipts, type OrgThread, type ThreadMessage } from './threads-model.js';
@@ -114,7 +114,7 @@ export function oldReadsOf(t: OrgThread, since: string, now: number): OldReads |
 /** Each card of before with its marks, on the card as it is stored then. */
 const OLD_READS = overNodes({ keptIn: 'org/threads-old-reads.json', what: 'marked read by what he had read', changeOf: (t, since, now) => { const m = oldReadsOf(t, since, now); return m ? (is) => withReads(is, m) : null; } });
 /** Each card of before, and each an older version wrote since, naming the messages its words are (which-message-name.ts): what every reader goes by. */
-const NAMES = overNodes({ what: 'named the messages their words are', changeOf: (t) => (isNamed(t) || named(t) === t ? null : (is) => named(is)) });
+const NAMES = overNodes({ what: 'named the messages their words are', changeOf: (t) => naming(t) });
 
 /** The steps of `node`, each on what the one before left, made or waited for; undefined (nothing to wait for) once every node has them, or where no start asked for them. It never throws. */
 export function oldReadsGiven(node: string, store: StepStore): Promise<void> | undefined {

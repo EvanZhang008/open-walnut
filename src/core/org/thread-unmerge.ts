@@ -42,7 +42,8 @@ import { mergedAway, type MergeKept } from './thread-merged-record.js';
 import { branchesAfterUnmerge } from './thread-layers.js';
 import { answeredEmpty } from './thread-answered-readable.js';
 import { filedOf, isFiled, postInAsk, postInReply, type FiledReply as Reply, type FirstPost } from './thread-first-post-filed.js';
-import { named as namedIn, saysSummary } from './which-message-name.js';
+import { named as namedIn, saysHead } from './which-message-name.js';
+import { descriptionOf } from './thread-said.js';
 import { fallbackTitle, moveStands, ThreadError, threadIdNow, withoutMessages, type OrgThread, type ThreadMessage, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 import { actedOn, FIRST_ROUND, hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
@@ -169,7 +170,7 @@ function keptWordsStay(file: ThreadsFile, intoId: string, fromId: string, kept: 
   const said = new Set(paragraphs(kept?.from.reply));
   const filedSince = (r: Reply & { filedAt?: string }): boolean => !!r.text && r.from === 'summary' && !!mergedAt && (r.filedAt ?? '') >= mergedAt && !others.has(r.id ?? '') && !itsLast(r) && paragraphs(r.text).every((p) => said.has(p));
   // The kept thread's summary as it reads now, written into a message the merge had filed, and none of what the merged one said: it stays with that summary.
-  const says = (of: unknown, r: Reply): boolean => !!of && saysSummary(of, r.text!);
+  const says = (of: unknown, r: Reply): boolean => !!of && saysHead(descriptionOf(of as OrgThread) ?? '', { text: r.text! });
   const itsNow = (r: Reply): boolean => r.from === 'summary' && !!r.text && says(t, r) && !says(kept?.from, r);
   const stays = (r: Reply & { filedAt?: string }): boolean => !!r.id && !filedSince(r) && !itsLast(r) && !mine.some((f) => isFiled(r, f)) && (others.has(r.id) || ((r.from === 'summary' || r.from === 'ask') && !!mergedAt && (r.filedAt ?? '') >= mergedAt) || itsNow(r));
   const repliesAt = (m: ThreadMessage): Reply[] => (m as unknown as WithReplies).replies ?? [];

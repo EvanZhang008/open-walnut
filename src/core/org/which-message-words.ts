@@ -1,6 +1,6 @@
 /**
  * How a card of before was read: whether the words it keeps outside a message are a message of the node, told by comparing the two
- * texts. Kept here as those rules were on 2026-12-31, for words no write said it of yet (which-message-name.ts): a card stored before `whichMessage`, and one an
+ * texts. Kept here as those rules were before `whichMessage`, for words no write said it of yet (which-message-name.ts): a card stored before `whichMessage`, and one an
  * older version wrote since. No reader of a card asks this file, no rule is added to it, and it goes once no such card is left. Pure.
  */
 import { notesIn, splitEarlier } from './earlier-note.js';

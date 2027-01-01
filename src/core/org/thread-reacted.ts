@@ -7,7 +7,7 @@ import { drewNot, drewTime } from './box-ref.js';
 import { readsNothing, stoodThen } from './reads-nothing.js';
 import { broughtAt, type HisAct } from './request-replied.js';
 import { asideNow } from './thread-message-fields.js';
-import { validReplies, type ThreadReply } from './thread-requests.js';
+import { replyBox, validReplies, type ThreadReply } from './thread-requests.js';
 import { readsWhatCameBefore, seenFrom } from './thread-view.js';
 import { isOfMessage, type WhichMessage } from './which-message.js';
 
@@ -26,10 +26,10 @@ interface Word { id?: string; at: string; text: string; filedAt?: string; whichM
  * recordReaction) and of what an agent may mark known for him (reactedSince). Pure.
  */
 export function hadOn(t: Pick<OrgThread, 'opener' | 'messages'>, by: HisAct): (word: Word, joined?: string) => boolean {
-  let later: ThreadReply[] | undefined;
+  let later: Array<{ r: ThreadReply; box?: string }> | undefined;
   const not = drewNot(by.drewTo);
-  const aside = (): ThreadReply[] => (later ??= [t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies)).filter((r) => (!!r.id && not.has(r.id)) || asideNow(r, t.opener, Date.parse(by.at))));
-  return (word, joined = broughtAt(t, word)) => stoodThen(seenFrom(word), by) && stoodThen(joined, by) && !aside().some((r) => (word.id ? word.id === r.id : isOfMessage(word, r)));
+  const aside = (): NonNullable<typeof later> => (later ??= [t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies).map((r) => ({ r, ...(h?.req !== undefined ? { box: replyBox({ req: h.req, ...(h.reqNode ? { node: h.reqNode } : {}), name: r.name }) } : {}) }))).filter(({ r }) => (!!r.id && not.has(r.id)) || asideNow(r, t.opener, Date.parse(by.at))));
+  return (word, joined = broughtAt(t, word)) => stoodThen(seenFrom(word), by) && stoodThen(joined, by) && !aside().some(({ r, box }) => (word.id ? word.id === r.id : isOfMessage(word, r, box)));
 }
 
 /**

@@ -7,6 +7,7 @@
  *    a part: they are not that message. Several messages may say them together (the answers to several questions, joined for the card).
  *  - The ids are of the words they were written with (`of`). Other words in that place, written by a version that does not know the field, have
  *    none, and so has a place that version left without it: which message they are is written again by the next write of the card (which-message-name.ts).
+ *    Words that were no message may have become one meanwhile, filed by such a version: a record of none counts only while the card holds what it held (`among`).
  *  - A message that left the card says nothing on it: with one of them gone the words stand alone again, and are that message once it is back.
  * Cards of before have their ids from the step at a start (thread-old-reads.ts), by the old rules (which-message-words.ts). Pure.
  */
@@ -20,6 +21,8 @@ export interface WhichMessage {
   of: string;
   /** The messages that are these words, together; none: they are no message. A message from before ids goes by its name (replyBox), one read from a place with no number by that place. */
   ids: readonly string[];
+  /** With no ids: the node's words on the card these were held against (wordsOnCard). With others there, one of them may be these words: they are looked at again. */
+  among?: string;
   /** On the other two places: the card's summary is these words (`of`: what the summary says), or with `part` a part of them. Written together, the two are one message to him (thread-reply-view.ts summaryHost), with a stored one or without. */
   sums?: { of: string; part?: true };
 }
@@ -61,8 +64,16 @@ export const placesOn = (t: NamingCard): string[] =>
 const isStr = (v: unknown): v is string => typeof v === 'string';
 const wellFormed = (x: unknown): x is WhichMessage => {
   const s = x as WhichMessage | undefined;
-  return !!s && typeof s === 'object' && isStr(s.of) && Array.isArray(s.ids) && s.ids.every(isStr) && (s.sums === undefined || isStr(s.sums?.of));
+  return !!s && typeof s === 'object' && isStr(s.of) && Array.isArray(s.ids) && s.ids.every(isStr) && (s.among === undefined || isStr(s.among)) && (s.sums === undefined || isStr(s.sums?.of));
 };
+/** Tells what the node says on `t`, its messages by their ids, from any other: as long as it is the same, words that are none of it are none of it still. Pure. */
+export function wordsOnCard(t: NamingCard): string {
+  type Head = { id?: string; text?: string; answer?: { text?: string }; replies?: ReadonlyArray<{ id?: string; name?: string; text?: string }> };
+  const said = (h: Head | undefined, own: string | undefined): string[] =>
+    [...(own ? [h!.id ?? '', own] : []), ...(Array.isArray(h?.replies) ? h.replies.flatMap((r) => [r?.id ?? r?.name ?? '', r?.text ?? '']) : [])];
+  const post = t.opener as Head | undefined;
+  return replyKeyOf([...said(post, post?.text), ...(t.messages as readonly Head[]).flatMap((m) => said(m, m?.answer?.text))].join('\n'));
+}
 /** What is stored of the words at `place` as they stand now; undefined: nobody said yet which message they are. Pure. */
 export function whichMessageOf(t: NamingCard, place: string): WhichMessage | undefined {
   const s = fieldAt(t, place);
@@ -73,7 +84,7 @@ export function whichMessageOf(t: NamingCard, place: string): WhichMessage | und
 export interface OnCard { id?: string; name: string; noAnswer?: true; from: string; kind: string; tookIds?: readonly string[]; putOn?: readonly string[] }
 export interface OnCardRequest<R extends OnCard> { no?: number; node?: string; messageIds: readonly string[]; derived?: true; replies: readonly R[] }
 /** What a message without an id goes by: its Request and its name there (thread-requests.ts replyBox). */
-const byName = (v: { no?: number; node?: string }, r: { name: string }): string => `${v.node ?? ''}#${v.no} ${r.name}`;
+const byName = (v: { no?: number; node?: string }, r: { name: string }): string => `${v.node ?? ''}#${v.no} ${r?.name}`;
 /**
  * The messages of a card by what names them. One read from a card with no numbers yet is made of the words of a place, and goes by that place; so
  * does one the write in hand puts there, until it is done (ThreadReply.putOn). Pure.
@@ -94,17 +105,20 @@ export function messagesAt<R extends OnCard>(t: NamingCard, place: string, on: R
   const made = on.get(place), its = made ? [made] : whichMessageOf(t, place)?.ids.map((id) => on.get(id)) ?? [];
   return its.every((r) => !!r) ? (its as R[]) : [];
 }
-/** The words `w` (an answer, a first post, or a summary's own with its record) are the message `r`, alone or with others. Pure. */
-export const isOfMessage = (w: { text: string } & Named, r: { id?: string; tookIds?: readonly string[] }): boolean =>
-  wellFormed(w.whichMessage) && storedOf(w.whichMessage, w.text) && w.whichMessage.ids.some((id) => id === r.id || !!r.tookIds?.includes(id));
+/** The words `w` (an answer, a first post, or a summary's own with its record) are the message `r`, alone or with others. `box`: what it goes by while it has no id (thread-requests.ts replyBox). Pure. */
+export const isOfMessage = (w: { text: string } & Named, r: { id?: string; tookIds?: readonly string[] }, box?: string): boolean =>
+  wellFormed(w.whichMessage) && storedOf(w.whichMessage, w.text) && w.whichMessage.ids.some((id) => id === (r.id ?? box) || !!r.tookIds?.includes(id));
 /** The words at `place` are messages that stand on the card, read off the card itself: the quick answer of a list, before its Requests are read. Pure. */
 export function namesStored(t: NamingCard, place: string, on: ReadonlySet<unknown> = idsStored(t)): boolean {
   const ids = whichMessageOf(t, place)?.ids;
   return !!ids?.length && ids.every((id) => on.has(id));
 }
-/** The ids of the messages of the node stored on `t`. Pure. */
+/** What names the messages of the node stored on `t`: the id of each, and what one goes by that has none yet (byName). Pure. */
 export const idsStored = (t: NamingCard): ReadonlySet<unknown> =>
-  new Set([t.opener, ...t.messages].flatMap((h) => { const its = (h as { replies?: unknown } | undefined)?.replies; return Array.isArray(its) ? its.map((r: { id?: unknown }) => r?.id) : []; }));
+  new Set([t.opener, ...t.messages].flatMap((h) => {
+    const { replies, req, reqNode } = (h ?? {}) as { replies?: unknown; req?: number; reqNode?: string };
+    return Array.isArray(replies) ? replies.map((r: { id?: unknown; name: string }) => r?.id ?? byName({ no: req, node: reqNode }, r)) : [];
+  }));
 /** How the words `w` (an answer, a first post) are the summary of their card `t`: `same`, `part` (they say more), or not at all. Pure. */
 export function keepsSummary(t: NamingCard, w: { text: string } & Named): 'same' | 'part' | undefined {
   const s = w.whichMessage, k = wellFormed(s) && storedOf(s, w.text) ? s.sums : undefined;

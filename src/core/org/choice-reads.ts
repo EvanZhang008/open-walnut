@@ -20,7 +20,7 @@ import { eachMessageRead } from './reads-nothing.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type ViewMessage, type ViewThread } from './thread-view.js';
 import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
-import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
+import { decisionSettled, replyBox, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { bare, says as saysIt, standsIn } from './thread-text-stands.js';
 import { isOfMessage } from './which-message.js';
 import { leftBeside } from './undecided.js';
@@ -64,7 +64,7 @@ export function decisionApart(t: DecisionShape): boolean {
 }
 
 /** A decision's message and all its words (`text`), with the messages of his in its Request (`under`: none for one written under the first post), and the other messages of the node there (`beside`). */
-export interface DecisionSaid { reply: ThreadReply; text: string; under: readonly string[]; beside: ReadonlyArray<Pick<ThreadReply, 'at' | 'text'>> }
+export interface DecisionSaid { reply: ThreadReply; /** What it goes by while it has no id (replyBox). */ box?: string; text: string; under: readonly string[]; beside: ReadonlyArray<Pick<ThreadReply, 'at' | 'text'>> }
 /**
  * Each message of `t` that put a decision to him, one the node took back too. The words it came with and its choices are
  * one; the first post of a thread that holds a letter or a Board choice is that decision's words as well. Pure.
@@ -76,7 +76,7 @@ export function decisionsSaid(t: DecisionShape & { title?: string; messages?: re
     const others = own.flatMap((x) => x.replies ?? []).filter((r) => r !== reply);
     const post = m === t.opener && holdsItem(t) ? others.find(isOpenerCopy) : undefined;
     // The title and the question are stored in the words' place where the letter or the choice came with none: no words of it.
-    return { reply, text: post ? oneText([post.text, reply.text].filter((x) => x !== t.title && x !== reply.ask)) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post) };
+    return { reply, ...(m.req !== undefined ? { box: replyBox({ req: m.req, ...(m.reqNode ? { node: m.reqNode } : {}), name: reply.name }) } : {}), text: post ? oneText([post.text, reply.text].filter((x) => x !== t.title && x !== reply.ask)) ?? reply.text : reply.text, under: own.flatMap((x) => (x === t.opener ? [] : [x.id])), beside: others.filter((r) => r !== post) };
   }));
 }
 /** The texts of one message (at most two), each word once: the longer when it says the other. */
@@ -200,7 +200,7 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  */
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { ask?: string }, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
   const one = decisionMessage(t);
-  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.answer && e.exchange.messages.some((m) => one.under.includes(m.id)) && isOfMessage(e.exchange.answer, one.reply) && nearestTo(e.at, one));
+  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.answer && e.exchange.messages.some((m) => one.under.includes(m.id)) && isOfMessage(e.exchange.answer, one.reply, one.box) && nearestTo(e.at, one));
   if (its) return { entry: its, words: one.text.trim() };
   if (decisionApart(t)) return null;
   const from = decisionWordsOf(t, card), words = from?.text.trim();

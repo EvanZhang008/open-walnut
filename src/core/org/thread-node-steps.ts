@@ -8,7 +8,9 @@
  *  - With `keptIn` it is made once per home: that file is kept before the first card is changed, with the time and the nodes to do, and again at the
  *    end with those that failed. Cut short, the next start goes on, and finds nothing to do on a node that was done. A node made later is in no list.
  *    Where the nodes cannot be listed, the time alone is kept, and the next start lists them.
- *  - Without, it is made at every start, for what an older version wrote in between: a card that needs nothing is told at once.
+ *  - Without, it is made at every start, for what an older version wrote in between. Every card is looked at then: one the change left nothing to do on is
+ *    told from what it stores, without comparing its words. One from before Requests had numbers stores no message to name, so it is gone through each time,
+ *    in work that grows with its length alone, till its next write numbers it.
  *
  * Ids and counts in the log, never a word.
  */

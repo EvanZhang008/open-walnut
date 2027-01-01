@@ -14,7 +14,7 @@ import { descriptionOf, markedAnswer } from './thread-said.js';
 import { summaryUnsaid, type Status5Thread } from './thread-status5.js';
 import { decisionMessage, inDecision } from './choice-reads.js';
 import { splitEarlier } from './earlier-note.js';
-import { idsStored, keepsSummaryAt, messageAt, messagesAt, messagesByName, namesStored, placesOn, POST_PLACE, whichMessageFor, whichMessageOf, storedOf, SUMMARY_PLACE, wordsKept, type NamingCard, type WhichMessage } from './which-message.js';
+import { idsStored, keepsSummaryAt, messageAt, messagesAt, messagesByName, namesStored, placesOn, POST_PLACE, whichMessageFor, whichMessageOf, storedOf, SUMMARY_PLACE, wordsKept, wordsOnCard, type NamingCard, type WhichMessage } from './which-message.js';
 import { holdsSummary, keepersOf, saysHead, sayParts } from './which-message-words.js';
 
 type Card = RequestThread & NamingCard & { last?: string; replyAt?: string };
@@ -35,16 +35,25 @@ const byChoice = (on: readonly On[], at: string, asks: ThreadReply | undefined, 
 
 /** The messages the words at a place of `t` are, by the rules of before. What they read of the card is read once, when they are first asked. */
 function oldRulesOf(t: Card): (place: string) => string[] {
-  let read: { one: ReturnType<typeof decisionMessage>; now: Card; keepers: (kept: Kept) => On[] } | undefined;
+  let read: OldRules | undefined;
   return (place) => {
-    if (!read) { const now = newestWords(t) as Card; read = { one: decisionMessage(t as never), now, keepers: keepersOf(messagesOn(now), (x) => x.r) }; }
+    if (!read) { const now = newestWords(t) as Card, its = messagesOn(now); read = { one: decisionMessage(t as never), now, keepers: keepersOf(its, (x) => x.r), copies: copiesOf(its) }; }
     return byOldRules(t, place, read);
   };
 }
-function byOldRules(t: Card, place: string, { one, now, keepers }: { one: ReturnType<typeof decisionMessage>; now: Card; keepers: (kept: Kept) => On[] }): string[] {
+interface OldRules { one: ReturnType<typeof decisionMessage>; now: Card; keepers: (kept: Kept) => On[]; copies: ReadonlyMap<string, On> }
+const copyKey = (place: string, r: Kept): string => `${place} ${r.at} ${r.text}`;
+/** The answers of a card by the place they stand under, their time and their words: the first byChoice names for such words, unless he is asked with them. No card of many messages is gone through for each. */
+function copiesOf(on: readonly On[]): ReadonlyMap<string, On> {
+  const out = new Map<string, On>();
+  for (const x of on) if (!x.r.noAnswer) for (const u of x.under) { const k = copyKey(u, x.r); if (!out.has(k)) out.set(k, x); }
+  return out;
+}
+function byOldRules(t: Card, place: string, { one, now, keepers, copies }: OldRules): string[] {
   if (place !== SUMMARY_PLACE) {
-    const kept = answerAt(now, place)!, its = keepers(kept);
-    const asks = its.length && one && inDecision(kept.text, kept.at, [{ id: place }], one) ? one.reply : undefined;
+    const kept = answerAt(now, place)!, asked = !!one && inDecision(kept.text, kept.at, [{ id: place }], one), copy = asked ? undefined : copies.get(copyKey(place, kept));
+    if (copy) return [copy.name];
+    const its = keepers(kept), asks = asked ? one!.reply : undefined;
     const it = byChoice(its, kept.at, asks, (x) => x.under.includes(place))[0];
     return it ? [it.name] : [];
   }
@@ -63,7 +72,7 @@ let asked = 0;
 export const oldRulesAsked = (): number => asked;
 
 /** What one look at a card tells: the messages each of its places is, which of them stand as they were said before (`kept`), and which the old rules told (`old`). */
-interface Told { ids: Map<string, string[]>; on: ReadonlyMap<string, ThreadReply>; kept: ReadonlySet<string>; old: ReadonlySet<string>; summary: WhichMessage }
+interface Told { among: () => string; ids: Map<string, string[]>; on: ReadonlyMap<string, ThreadReply>; kept: ReadonlySet<string>; old: ReadonlySet<string>; summary: WhichMessage }
 /**
  * The messages the words at each of `places` are. `was`: the card before this write; a message whose words it changed is looked at again. `again`:
  * every place is, for a step over the cards of before, which puts a message back and says nothing of the words that are it. `others`: what the cards
@@ -71,14 +80,17 @@ interface Told { ids: Map<string, string[]>; on: ReadonlyMap<string, ThreadReply
  */
 function idsOf(t: Card, was: Card | undefined, again: boolean, places: readonly string[], others?: () => readonly WhichMessage[]): Told {
   const all = messagesOn(t), on = messagesByName(requestsOf(t)), before = was && was !== t ? messagesByName(requestsOf(was)) : undefined;
-  const put = all.filter((x) => x.r.putOn?.length), kept = new Set<string>(), old = new Set<string>();
+  const put = new Map<string, On[]>(), kept = new Set<string>(), old = new Set<string>();
   const asWas = (id: string): boolean => !before || before.get(id)?.text === on.get(id)!.text, there = (id: string): boolean => on.has(id) && (!before?.has(id) || asWas(id));
   const its = new Set(placesOn(t)), byRules = oldRulesOf(t);
+  for (const x of all) for (const p of new Set(x.r.putOn)) (put.get(p) ?? put.set(p, []).get(p)!).push(x);
   let stood: boolean | undefined;
   const allAsWas = (): boolean => (stood ??= [...on.keys()].every(asWas));
+  let here: string | undefined;
+  const among = (): string => (here ??= wordsOnCard(t));
   const idsAt = (place: string): string[] => {
     if (!wordsKept(t, place).trim()) return [];
-    const now = put.filter((x) => x.r.putOn!.includes(place)), had = again ? undefined : whichMessageOf(t, place);
+    const now = put.get(place) ?? [], had = again ? undefined : whichMessageOf(t, place);
     // A message read from a place with no number goes by that place, until a write gives it one.
     const said = [...new Set(had?.ids.flatMap((id) => (on.has(id) || id === place || !its.has(id) ? [id] : idsAt(id))) ?? [])];
     /** What was said of these very words elsewhere, its messages on the card. */
@@ -92,7 +104,8 @@ function idsOf(t: Card, was: Card | undefined, again: boolean, places: readonly 
     if (same(then)) { kept.add(place); return [...then.ids]; }
     // Words of their own stand so until a write brings the card a message, or words to one there: that one may be them (an older note filed, a card's words a merge keeps).
     // An Undo puts back what was said of them before a message came that says them: the card it was done on named one.
-    if (had && !had.ids.length && !(before && whichMessageOf(was!, place)?.ids.length) && allAsWas()) { kept.add(place); return []; }
+    // Read from the store, with no card before it: an older version may have filed them since, so they stand while the card says what it said then.
+    if (had && !had.ids.length && (before ? !whichMessageOf(was!, place)?.ids.length && allAsWas() : had.among === among())) { kept.add(place); return []; }
     // The first post and its copy among the replies are one message, by one id.
     const post = place === POST_PLACE ? (t.opener as { id?: string } | undefined)?.id : undefined;
     if (post && on.has(post)) return [post];
@@ -104,19 +117,20 @@ function idsOf(t: Card, was: Card | undefined, again: boolean, places: readonly 
     return byRules(place);
   };
   const ids = new Map(places.map((p) => [p, [...new Set(idsAt(p))]]));
-  return { ids, on, kept, old, summary: whichMessageFor(t, SUMMARY_PLACE, ids.get(SUMMARY_PLACE) ?? []) };
+  return { among, ids, on, kept, old, summary: whichMessageFor(t, SUMMARY_PLACE, ids.get(SUMMARY_PLACE) ?? []) };
 }
 /** What is to be stored of each place of `t` (idsOf). */
 export function namesOf(t: Card, was?: Card, again = false, others?: () => readonly WhichMessage[]): Map<string, WhichMessage> {
-  const { ids, on, kept, old, summary } = idsOf(t, was, again, placesOn(t), others), out = new Map<string, WhichMessage>();
+  const { among, ids, on, kept, old, summary } = idsOf(t, was, again, placesOn(t), others), out = new Map<string, WhichMessage>();
+  const put = (p: string, s: WhichMessage): unknown => out.set(p, s.ids.length ? s : { ...s, among: among() });
   for (const [p, its] of ids) {
-    if (p === SUMMARY_PLACE) { out.set(p, summary); continue; }
+    if (p === SUMMARY_PLACE) { put(p, summary); continue; }
     const alone = whichMessageFor(t, p, its), says = wordsKept(t, p), whole = its.length === 1 && storedOf(alone, on.get(its[0]!)?.text ?? '');
     // What was said of the two texts stands while both do, whatever message has them now. Of new words the ids tell it: one text put in both places, or the whole of a message there and a part of it here.
     const sums = keepsSummaryAt(t, p)
       || (old.has(p) || old.has(SUMMARY_PLACE) ? holdsSummary(wordsKept(t, SUMMARY_PLACE), says)
         : storedOf(summary, splitEarlier(says).head || says) ? 'same' as const : whole && summary.ids.length === 1 && summary.ids[0] === its[0] ? 'part' as const : undefined);
-    out.set(p, sums ? whichMessageFor(t, p, its, sums) : alone);
+    put(p, sums ? whichMessageFor(t, p, its, sums) : alone);
   }
   return out;
 }
@@ -137,11 +151,19 @@ export function summaryNames(cards: readonly object[]): () => readonly WhichMess
   let names: readonly WhichMessage[] | undefined;
   return () => (names ??= cards.flatMap((t) => whichMessageOf(t as NamingCard, SUMMARY_PLACE) ?? []));
 }
-/** Every place of `t` says which message it is, for the words it keeps now: nothing for a step to do. Pure. */
+/** Every place of `t` says which message it is, for the words it keeps now, or that they are none of what stands on it now: nothing for a step to do. Pure. */
 export function isNamed(t: object): boolean {
   if (isPointerThread(t as never)) return true;
   const card = t as NamingCard, on = idsStored(card);
-  return placesOn(card).every((place) => whichMessageOf(card, place)?.ids.length === 0 || namesStored(card, place, on));
+  let among: string | undefined;
+  return placesOn(card).every((place) => { const s = whichMessageOf(card, place); return !!s && (s.ids.length ? namesStored(card, place, on) : s.among === (among ??= wordsOnCard(card))); });
+}
+/** What makes `t`, as it is stored, name its messages; null: it does. Told once: the card it is put on is looked at again only where it says something else by then (thread-old-reads.ts). Pure. */
+export function naming<T extends object>(t: T): ((is: T) => T) | null {
+  if (isNamed(t)) return null;
+  const card = t as unknown as Card, names = namesOf(card), said = wordsOnCard(card), head = wordsKept(card, SUMMARY_PLACE);
+  const asRead = (is: NamingCard): boolean => wordsOnCard(is) === said && wordsKept(is, SUMMARY_PLACE) === head;
+  return withNames(t, names) === t ? null : (is) => (asRead(is as unknown as NamingCard) ? withNames(is, names) : named(is));
 }
 /** `kept`, a stored card, with what `read` says of the same card named on it. Pure. */
 export const keptNamed = <T extends object>(kept: T, read: object): T => withNames(kept, namesOf(read as Card, undefined, true));
@@ -199,5 +221,5 @@ export function oneStoredSaysSummary(t: object): boolean {
 }
 /** `kept`, a stored card a step has put `reply` on for its summary, with the summary naming it. Pure. */
 export const summaryNaming = <T extends object>(made: T, reply: string): T => ({ ...made, whichMessage: whichMessageFor(made as unknown as NamingCard, SUMMARY_PLACE, [reply]) });
-/** `text` says the summary of `t` whole, or holds it: for an Undo, which has the words of two cards and no message of the one that left (thread-unmerge.ts). Pure. */
-export const saysSummary = (t: object, text: string): boolean => saysHead(descriptionOf(t as Card) ?? '', { text });
+/** For an Undo, which has the words of two cards and no message of the one that left: whether one of its messages says the summary of a card (thread-unmerge.ts). */
+export { saysHead };

@@ -211,6 +211,8 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
   // What each slot of the card says it is; one nobody named yet is named now.
   let slots: ReadonlyMap<string, { text: string; whichMessage?: WhichMessage }> | undefined;
   const slotNamed = (id: string) => (slots ??= new Map((named(t) as OrgThread).messages.flatMap((x) => { const a = markedAnswer(x); return a ? [[x.id, a] as const] : []; }))).get(id);
+  /** The Request a message stands under, which may be another than one it answers too (`for`): its name is its own there alone. */
+  const homeOf = (r: ThreadReply, near: string): string | undefined => { const has = (k: string): boolean => !!e.head(k)?.replies().some((x) => x === r || (!!r.id && x.id === r.id)); return has(near) ? near : e.keys().find(has); };
   // His messages and presses as they stand, read once, when a question is put.
   let times: readonly string[] | undefined;
   const hisNow = () => (times ??= hisTimes(e.msgs, e.keys().flatMap((k) => e.head(k)?.replies() ?? [])));
@@ -238,12 +240,14 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
     // Told before, and now the answer: a told word never holds one back (fileOne makes it the result).
     // Held by no line's word: the line said wip or snoozed (`interim`), but for a hand-off's row, whose turn said nothing (`handedTo`).
     const itSays = kindSaid(wroteSlot(m) ? said : null, !wroteSlot(m) ? oldAnswerSays(a) : !said && a.interim && a.handedTo === undefined ? TOLD : answerSays(a), at, !!a.interim);
-    // Which message an older slot is, the slot says by id (which-message.ts); words this write put there are told by the text, once.
+    // Which message an older slot is, the slot says by id (which-message.ts), or by the name of one that has none yet; words this write put there are told by the text, once.
+    const isIt = (w: NonNullable<typeof its>, r: ThreadReply): boolean => isOfMessage(w, r, r.id ? undefined : `${homeOf(r, key)} ${r.name}`);
     const its = old ? slotNamed(m.id) : undefined;
-    const held = have.find((r) => (its ? isOfMessage(its, r) : says(r.text, a.text)) && forThis(r) && !(wroteSlot(m) && isTold(r) && !isTold(itSays)));
-    if (held || (its && have.some((r) => isOfMessage(its, r)))) {
+    const held = have.find((r) => (its ? isIt(its, r) : says(r.text, a.text)) && forThis(r) && !(wroteSlot(m) && isTold(r) && !isTold(itSays)));
+    if (held || (its && have.some((r) => isIt(its, r)))) {
       e.setMessage(i, { answerFiled: mark });
-      if (held) slotsOf.push([{ key, name: held.name }, m.id]);
+      const home = held && homeOf(held, key);
+      if (held && home) slotsOf.push([{ key: home, name: held.name }, m.id]);
       if (held && wroteSlot(m)) e.says.push({ key, name: held.name });
       if (held?.placed && key === own && head!.replies().includes(held) && i > head!.home(held)) head!.set({ replies: head!.replies() }, new Map([[held.name, i]]));
       // A hand-off's words, filed first by the same turn's write that said nothing of them: the line's word counts whichever

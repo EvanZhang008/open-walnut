@@ -11,6 +11,7 @@ import { holdsItsAsk } from './held-marks.js';
 import { standsIn } from './thread-text-stands.js';
 import { cardSays, lastMessageOf } from './thread-said.js';
 import type { ThreadReply } from './thread-requests.js';
+import { putOtherwise, summaryPutOtherwise } from './which-message.js';
 
 /** `copy` is `whole` on one line, cut short or not. */
 const isCopyOf = (copy: string, whole: string): boolean => {
@@ -44,8 +45,10 @@ export function heldOn<T extends OrgThread>(t: T, ask: TaskAsk, at: string | und
   // The agent's own last words may be the very ones its report says under the question: said once, there. The message they are stays as he left it, read or not.
   const own = saidBefore(t, ask.id, at) ? undefined : cardSays(t)?.text, reply = own?.trim() && !(more && standsIn(own, more)) ? own : undefined;
   // The other way round, the detail has said more since: the post reads as it, so no card says one text twice.
-  const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: { ...post, text: more } } : {};
+  const grown = post && more && more !== post.text && isCopyOf(post.text, more) ? { opener: putOtherwise(post, more) } : {};
   const heldAsk: ThreadHeldAsk = { id: ask.id, ask: ask.ask, ...(more ? { more } : {}), ...(reply ? { reply } : {}), was: t.state, ...(at ? { at } : {}) };
   // Never his to read apart from the question.
-  return { ...t, state: 'needs' as const, askId: decision, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}), ...(post ? { entriesRead: { ...t.entriesRead, opener: post.at } } : {}), ...grown };
+  const held = { ...t, state: 'needs' as const, askId: decision, ask: ask.ask, reply: [ask.ask, more, reply].filter(Boolean).join('\n\n'), heldAsk, ...(ask.options ? { options: ask.options } : {}), ...(post ? { entriesRead: { ...t.entriesRead, opener: post.at } } : {}), ...grown };
+  // The words that stood there may be cut by then (THREAD_REPLY_MAX): they name the message they did.
+  return reply ? summaryPutOtherwise(t, held) : held;
 }
