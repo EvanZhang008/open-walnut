@@ -174,12 +174,14 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
   return not;
 }
 
-/** A box he scrolled whose place a reload would not bring back. */
+/** A box he scrolled whose place a reload would not bring back. Sideways none comes back: a board's lanes, the strip of panels beside the Org page. */
 function strayScroll(doc: Document): boolean {
   const comeBack = ROW_LISTS.map((name) => rowBox(name, doc));
   for (const el of Array.from(doc.querySelectorAll<HTMLElement>('body *'))) {
-    if (el.scrollTop <= 1 || !onScreen(el)) continue;
-    if (el.matches(CHAT) || comeBack.includes(el) || el.closest(INSIDE)) continue;
+    const sideways = Math.abs(el.scrollLeft) > 1;
+    if ((el.scrollTop <= 1 && !sideways) || !onScreen(el) || el.closest(INSIDE)) continue;
+    if (sideways) return true;
+    if (el.matches(CHAT) || comeBack.includes(el)) continue;
     if (all(el, LIST).some((list) => scrollBoxOf(list) === el)) continue;
     return true;
   }

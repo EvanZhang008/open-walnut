@@ -12,7 +12,7 @@ import { holdPage } from '../../web/src/utils/page-hold'
 import { backToRow, cursorBack, rowBox } from '../../web/src/utils/self-move-back'
 import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
 
-/** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
+/** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-left that far sideways, data-y stands there. */
 function pageOf(html: string): Document {
   const { window, document } = parseHTML(`<!DOCTYPE html><html><body>${html}</body></html>`)
   const proto = window.HTMLElement.prototype
@@ -21,6 +21,7 @@ function pageOf(html: string): Document {
     getClientRects: { configurable: true, value(this: Element) { return this.closest('[data-gone]') ? [] : [{}] } },
     getBoundingClientRect: { configurable: true, value(this: Element) { const top = num(this, 'data-y'), h = Number(this.getAttribute('data-h') ?? 100); return { top, bottom: top + h, height: h, left: 0, right: 100, width: 100 } } },
     scrollTop: { configurable: true, get(this: Element) { return num(this, 'data-top') } },
+    scrollLeft: { configurable: true, get(this: Element) { return num(this, 'data-left') } },
     scrollHeight: { configurable: true, get(this: Element) { return Number(this.getAttribute('data-full') ?? 5000) } },
     clientHeight: { configurable: true, get() { return 500 } },
     clientWidth: { configurable: true, get() { return 100 } },
@@ -74,6 +75,9 @@ describe('what keeps a hidden page from moving itself', () => {
     ['the rail scrolled', '<div class="sidebar" data-top="40"></div>', 'a scrolled place that does not come back'],
     ['a list inside Home\'s, which no row is kept of', '<div id="home-task-navigation"><div class="home-navigation-scroll is-stacked"><div class="todo-search-results" data-top="90"></div></div></div>'.replace('id="home-task-navigation"', ''), 'a scrolled place that does not come back'],
     ['a column with a new session nobody wrote in', '<div class="main-page-session-column"><div class="session-panel draft-session-panel"></div></div>', 'a new session nobody started yet'],
+    ['a board\'s lanes scrolled sideways', '<div class="board-lanes" data-left="320"></div>', 'a scrolled place that does not come back'],
+    ['a strip written from the right, scrolled sideways', '<div class="org-page-side" data-left="-320"></div>', 'a scrolled place that does not come back'],
+    ['a chat slid sideways', '<div class="session-history" data-left="60"></div>', 'a scrolled place that does not come back'],
     ['a file read half way', '<div class="file-content" data-top="400"></div>', 'a scrolled place that does not come back'],
   ])('%s', (_name, html, why) => {
     expect(holdsAt(pageOf(QUIET + html))).toBe(why)
@@ -83,6 +87,10 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(`${QUIET}<input type="search" value=""><div contenteditable="true"> </div><div class="ProseMirror" contenteditable="true">a saved note</div><div contenteditable="false">words</div>
       <input data-walnut-saved="" value="Garden"><input readonly value="copied"><input disabled value="off"><input type="checkbox" value="on">
       <div class="chat-image-previews picture-strip"><div class="chat-image-preview"></div></div>`))).toBeNull()
+  })
+
+  it('code slid sideways in a message or a card is no place of his', () => {
+    expect(holdsAt(pageOf(`${QUIET}<div data-message-id="m9"><pre data-left="200"></pre></div><li data-thread-id="t9"><div data-left="200"></div></li>`))).toBeNull()
   })
 
   // The page-wide lookups of holdsAt reach a model's markup too (tests/web/markdown/model-names.test.ts lists each with this reason).
