@@ -94,7 +94,9 @@
  * the last, with five queues of a composer's row and one of a chat's history. Chromium held up to
  * 28 in two runs of three (2027-01-01: one or two queues of the question map's width and two of the
  * stream's flag, in chats of Home, each handed the value it held:
- * web/src/hooks/useThreadMapLayout.ts, useSessionStream.ts); with those gone, 24 at most.
+ * web/src/hooks/useThreadMapLayout.ts, useSessionStream.ts); with those gone, and the fade of the
+ * Org rail's list (web/src/hooks/useMoreBelow.ts) no longer one in sixty, 24 at most, and 25 when a
+ * streamed word lands as it is read.
  *
  * How often it is red on the front end as it was. Chromium: in all three runs made, three switches
  * in four clicked this way being rendered again (twelve all drawn once: about 1 in 17 million). The
@@ -125,12 +127,13 @@ const MOUNT_TASK = {
   commits: 4,
   /** Components that were there before the switch and render again, in the commits after the mount (2026-12-24: 411, 305 and 3
    *  before; the line at the end of a chat is drawn for what it says, not for each draw of the chat, SessionWorkingIndicator.tsx.
-   *  2027-01-01: 409, 302 and 3 before; the chats are mounted with their rows. Three runs of twelve switches read 364 or 436
-   *  (a word of the streaming chat lands in the task), 120 and 0. */
-  rendered: 436 + 120,
+   *  2027-01-01: 409, 302 and 3 before; the chats are mounted with their rows. Six runs of twelve switches read 364 or 436
+   *  (a word of the streaming chat lands in the task), 120 and 0, and once 442: the 20 over the
+   *  most usual sum are for such small parts, and one chat's 13 rows drawn again are 26 parts at least. */
+  rendered: 436 + 120 + 20,
   /** Draws after the mount: Org's three chats' bodies, their histories and the streaming chat's on Home, the message rows of every
    *  chat (a name ending in @ counts every instance under it), the home page. The rows: none of a chat's own. The streaming
-   *  reply's may draw for its words, once in each of the three commits after the mount at most; 0 or 1 in the 36 switches
+   *  reply's may draw for its words, once in each of the three commits after the mount at most; 0 or 1 in the 72 switches
    *  read (2027-01-01). One chat's rows drawn again are 13. */
   draws: { SessionPanelBody: 6, SessionChatHistory: 4, [ROWS_KEY]: 3, MainPage: 0 } as Record<string, number>,
 }
@@ -139,7 +142,7 @@ const MOUNT_TASK = {
  * hook queues with an update React has not rendered, and the updates in them, by engine.
  */
 const HELD_AT_REST: Record<string, { queues: number; updates: number }> = {
-  chromium: { queues: 24, updates: 24 },
+  chromium: { queues: 25, updates: 25 },
   webkit: { queues: 33, updates: 35 },
 }
 /** The chats Org's page shows on this page, and the runs of their bodies from the click to the mount: once each. */
