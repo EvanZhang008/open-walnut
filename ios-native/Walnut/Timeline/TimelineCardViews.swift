@@ -49,7 +49,10 @@ struct TimelineCardRowView: View {
         case .name(let request, let waits): TimelineCardName(row: row, request: request, waits: waits, act: act)
         case .said(let said): TimelineCardBubble(row: said, thread: row.threadId, onOpen: onFold)
         case .end(let foot): TimelineCardFootView(foot: foot, act: act)
-        case .acks(let open): TimelineCardAcks(open: open, onToggle: onFold)
+        case .acks(let open):
+            OrgLightHandled(open: open, id: "chat.acks", action: onFold)
+                .padding(.horizontal, TimelineMetrics.hMargin)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         case .foot(let foot): TimelineCardFootView(foot: foot, act: act)
         case .options(let row):
             OrgOptionButtons(choices: row.choice.options, answered: row.choice.word, picked: row.choice.picked,
@@ -179,8 +182,9 @@ struct TimelineCardFootWords: View {
 /// The key beside the box: Acknowledge (of a reply, or of the question it asks), its Undo, or the way to the thread.
 struct TimelineCardKey: View {
     let foot: TimelineCardFoot
-    /// On the line over the field while he writes: small words, the same press.
-    var small = false
+    /// `small`: on the line over the field while he writes, small words, the same press. `light`: as on the lighter Threads page.
+    enum Look { case row, small, light }
+    var look = Look.row
     let act: (TimelineCardAct) -> Void
 
     var body: some View {
@@ -200,14 +204,20 @@ struct TimelineCardKey: View {
 
     @ViewBuilder
     private func key(_ words: String, _ id: String, press: @escaping () -> Void) -> some View {
-        if small {
+        switch look {
+        case .small:
             Button(action: press) {
                 Text(words).font(.footnote.weight(.semibold)).foregroundStyle(Theme.secondaryOnCard).walnutTouchTarget()
             }
             .buttonStyle(.plain)
             .accessibilityLabel("\(words): \(foot.title)")
             .accessibilityIdentifier("\(id).\(foot.threadId)")
-        } else {
+        case .light:
+            Button(words, action: press)
+                .buttonStyle(.orgLight(words == OrgAckStay.undoWord ? .tinted : .key))
+                .accessibilityLabel("\(words): \(foot.title)")
+                .accessibilityIdentifier("\(id).\(foot.threadId)")
+        case .row:
             Button(action: press) { Text(words).lineLimit(1) }
                 .buttonStyle(.walnut(.secondary, size: .small))
                 .frame(minHeight: TimelineCardLook.keyHeight)

@@ -179,21 +179,11 @@ struct OrgLightBox: View {
     // MARK: - The row under it
 
     private var foot: some View {
-        // The largest letters leave no room for the keys beside the time.
-        let stacks = OrgThreadCardLayout.actionsStack(typeSize)
-        let layout = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 6))
-        return layout {
-            HStack(spacing: 6) {
-                if !box.at.isEmpty { Text(orgBoxClock(box.at, now: now)).font(.footnote).foregroundStyle(OrgLightLook.quiet).accessibilityIdentifier("org.thread.box.time") }
-                if his.isOpen([actsKey]) || reader { menu }
-            }
-            .frame(minHeight: 28)
-            .contentShape(Rectangle())
-            .onTapGesture { his.set([actsKey], open: !his.isOpen([actsKey])) }
-            if !stacks { Spacer(minLength: 0) }
-            HStack(spacing: 6) { keys }.fixedSize()
-        }
-        .modifier(OrgLightKeyRoom())
+        OrgLightAnswerRow(stacks: OrgThreadCardLayout.actionsStack(typeSize), onTime: { his.set([actsKey], open: !his.isOpen([actsKey])) }) {
+            if !box.at.isEmpty { Text(orgBoxClock(box.at, now: now)).accessibilityIdentifier("org.thread.box.time") }
+        } dots: {
+            if his.isOpen([actsKey]) || reader { menu }
+        } keys: { keys }
     }
 
     @ViewBuilder
@@ -215,7 +205,9 @@ struct OrgLightBox: View {
             }
         case .ended(let e):
             if let undo = e.undo { undoKey(undo) }
-            if e.snoozed { word(e.word) } else if !row.folded { done }
+            if e.snoozed { word(e.word) } else if !row.folded {
+                OrgLightDone(from: page?.doneAt(box.key, on: thread.id), id: "org.thread.acked", onFold: request.map { q in { acts.hide(q.id) } })
+            }
         case .over(let why): word(why)
         case .words, .plain: EmptyView()
         }
@@ -223,22 +215,6 @@ struct OrgLightBox: View {
 
     private func word(_ words: String) -> some View {
         Text(words).font(.subheadline).foregroundStyle(OrgLightLook.quiet).lineLimit(1).accessibilityIdentifier("org.thread.box.status")
-    }
-
-    /// "Acknowledged", with what is left of its minute: a press folds it now.
-    private var done: some View {
-        Button { if let request { acts.hide(request.id) } } label: {
-            HStack(spacing: 5) {
-                Text(OrgStatusWords.acknowledged).font(.subheadline).foregroundStyle(OrgLightLook.quiet)
-                if let from = page?.doneAt(box.key, on: thread.id) { OrgLightRing(from: from) }
-            }
-            .modifier(OrgLightKeyRoom())
-            .walnutTouchTarget()
-        }
-        .buttonStyle(.plain)
-        .disabled(request == nil)
-        .accessibilityHint("Folds it now")
-        .accessibilityIdentifier("org.thread.acked")
     }
 
     private func undoKey(_ undo: OrgLightCard.Undo) -> some View {

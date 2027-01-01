@@ -111,23 +111,9 @@ extension TimelineCardLook {
     static let dotOut: CGFloat = 13
     static let bubblePad = (top: CGFloat(9), side: CGFloat(15), bottom: CGFloat(8))
     static let bubbleMargin = (top: CGFloat(4), bottom: CGFloat(4) + MessageReactionLook.hangs)
-    static let optionPad = (vertical: CGFloat(11), side: CGFloat(13))
-    static let numberGap: CGFloat = 10
     static let keysGap: CGFloat = 4
 
     static func lightWidth(_ page: CGFloat) -> CGFloat { max(80, page - lightInset * 2 - lightLead) }
-
-    static var optionName: UIFont { .systemFont(ofSize: TimelineTextStyler.bodyFont.pointSize, weight: .semibold) }
-
-    /// The words of an option as one run: its name, then what it comes with.
-    static func optionWords(_ o: OrgThread.Option) -> (name: String, detail: String) {
-        let shown = WalnutOptionLabel.shown(o.label)
-        let detail = [o.detail ?? "", o.recommended == true || shown.marked ? WalnutOptionLabel.recommendedWord : ""].filter { !$0.isEmpty }
-        return (shown.label, detail.joined(separator: " \u{00B7} "))
-    }
-
-    /// The column of the numbers grows with the text.
-    static func numberWidth() -> CGFloat { max(14, ceil(TimelineTextStyler.bodyFont.pointSize * 0.9)) }
 
     static func keyLine() -> CGFloat { max(keyHeight, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.subheadlineFont)) + 8) }
     static func keysHeight(stacked: Bool) -> CGFloat { stacked ? keyLine() * 2 : keyLine() }

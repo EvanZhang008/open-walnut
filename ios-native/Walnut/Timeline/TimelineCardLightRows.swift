@@ -62,7 +62,7 @@ extension TimelineRowBuilder {
     /// The Request's title, over the thread's; the thread's alone where there is none.
     func lightHead(_ place: TimelineCardPlace, fact: ChatCardFact, answer: ChatCardFact.Answer?, width: CGFloat) -> TimelineRow {
         let row = TimelineCardRow(part: .name(request: answer?.request, waits: answer?.waits == true), threadId: fact.threadId, title: fact.title, word: "")
-        let bold = TimelineCardLook.optionName, small = TimelineTextStyler.footnoteFont
+        let bold = OrgOptionLook.name, small = TimelineTextStyler.footnoteFont
         let room = TimelineCardLook.lightWidth(width) - TimelineMetrics.hMargin * 2
         func tall(_ words: String, _ font: UIFont) -> CGFloat {
             ceil(TimelineMetrics.hostedTextHeight(lines: max(1, wrappedLineCount(words, font: font, width: room)), font: font))
@@ -87,19 +87,19 @@ extension TimelineRowBuilder {
 
     /// An option as its words make it: one run of two inks beside its number.
     private func optionHeight(_ o: OrgThread.Option, width: CGFloat) -> CGFloat {
-        let look = TimelineCardLook.self, (name, detail) = look.optionWords(o), font = TimelineTextStyler.bodyFont
-        let words = NSMutableAttributedString(string: name, attributes: [.font: look.optionName])
+        let look = OrgOptionLook.self, (name, detail) = look.words(o), font = TimelineTextStyler.bodyFont
+        let words = NSMutableAttributedString(string: name, attributes: [.font: look.name])
         if !detail.isEmpty { words.append(NSAttributedString(string: "  \(detail)", attributes: [.font: font])) }
-        let room = width - TimelineMetrics.hMargin * 2 - look.optionPad.side * 2 - look.numberWidth() - look.numberGap
+        let room = width - TimelineMetrics.hMargin * 2 - look.pad.side * 2 - look.number() - look.numberGap
         let lines = wrappedLineCount(words, width: room)
-        return max(look.keyHeight, ceil(TimelineMetrics.hostedTextHeight(lines: lines, font: look.optionName)) + look.optionPad.vertical * 2)
+        return max(look.least, ceil(TimelineMetrics.hostedTextHeight(lines: lines, font: look.name)) + look.pad.vertical * 2)
     }
 
     /// The one line of what he is through with.
     func acksRow(id: String, open: Bool) -> TimelineRow {
         TimelineRow(id: id, revision: open ? 1 : 0,
                     content: .threadCard(TimelineCardRow(part: .acks(open: open), threadId: "", title: "", word: OrgStatusWords.acknowledged)),
-                    height: ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.footnoteFont)) + 12)
+                    height: max(32, ceil(TimelineMetrics.hostedLineHeight(TimelineTextStyler.subheadlineFont)) + 12))
     }
 
     /// Markdown for one bold line; words that hold marks of their own stay as they are.

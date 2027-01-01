@@ -164,8 +164,8 @@ enum OrgDecisionAck {
 /// takes its place at any time (`undo`, by the same key). Walnut left meanwhile, it goes at once. The question reads as
 /// acknowledged while its first try is out, wherever it is drawn. One that cannot get there leaves the question as it stands and
 /// says that it waits (`waiting`); it goes again by itself, also after Walnut ended, once the decision was read and still asks the same.
-/// The options and the words he sends in the Card view of Threads wait here the same way (`OrgCardPage.holds`), under keys of
-/// their own, which no question reads.
+/// An option he presses on any card, and the words he sends in the Card view of Threads, wait here the same way (`OrgHeldSend`),
+/// under keys of their own.
 @Observable
 @MainActor
 final class OrgDecisionAcks: LifecycleSuspendable {
@@ -197,6 +197,8 @@ final class OrgDecisionAcks: LifecycleSuspendable {
         var dropped: (@MainActor () -> Void)? = nil
         /// What he did, for a screen reader.
         var says = OrgStatusWords.acknowledged
+        /// The option he pressed, where it is a choice (`OrgHeldSend`).
+        var option: OrgThread.Option? = nil
     }
     /// A send, the id its pictures are kept under, and whether they are (`KeptWrites.keep`).
     struct Made { let words: KeptWrites.Words; var id = KeptWrites.newId(); var whole = true }
@@ -274,6 +276,11 @@ final class OrgDecisionAcks: LifecycleSuspendable {
         its?.press.undone?()
         return true
     }
+
+    /// The choice the press under `key` makes, while that is on its way.
+    func option(_ key: String) -> OrgThread.Option? { stages[key] == nil ? nil : presses[key]?.press.option }
+    /// The words and pictures of the press under `key` are on disk, or there are none to wait for.
+    func made(_ key: String) async { await making[key]?.value }
 
     /// The question `t` asks now was acknowledged, from any screen, and that press waits here.
     func waits(on t: OrgThread) -> Bool { !waiting.isEmpty && waiting[OrgDecisionAck.key(.init(id: t.askId), on: t)] != nil }

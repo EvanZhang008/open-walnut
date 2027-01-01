@@ -31,13 +31,14 @@ struct OrgLightKeyStyle: ButtonStyle { // ui-standard-ok: the page's approved ke
     enum Look { case key, tinted }
     let look: Look
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.walnutPalette) private var palette
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
 
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.subheadline.weight(look == .key ? .semibold : .regular))
             .lineLimit(1)
-            .foregroundStyle(look == .key ? AnyShapeStyle(.primary) : AnyShapeStyle(Theme.tint))
+            .foregroundStyle(look == .key ? AnyShapeStyle(.primary) : AnyShapeStyle(palette.tint))
             .padding(.horizontal, look == .key ? 13 : 6)
             .frame(minHeight: height)
             .background { if look == .key { Theme.Radius.shape(12).fill(OrgLightLook.press) } }
@@ -88,8 +89,10 @@ struct OrgLightFold: View {
 
 /// A row that can get a key keeps the room of one: a press changes no height.
 struct OrgLightKeyRoom: ViewModifier {
+    /// Its height is given: nothing is added.
+    var line: CGFloat? = nil
     @ScaledMetric(relativeTo: .subheadline) private var height: CGFloat = OrgLightLook.key
-    func body(content: Content) -> some View { content.frame(minHeight: height) }
+    func body(content: Content) -> some View { content.frame(minHeight: line == nil ? height : nil) }
 }
 
 /// What is left of the minute an answer he handled stands: a ring that empties. Gone once the minute is over.

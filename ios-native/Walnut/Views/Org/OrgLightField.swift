@@ -39,14 +39,12 @@ struct OrgLightField: View {
                     return outcome.went
                 }
             } else {
-                let typed = drafts.draft(draft).split(whereSeparator: \.isWhitespace).joined(separator: " "), holds = OrgLight.hasWords(draft)
-                OrgBoxFieldStand(words: holds ? (typed.isEmpty ? "A picture" : typed) : words, label: label, id: id, edge: edge, typed: holds) {
+                OrgLightStand(draft: draft, words: words, label: label, id: id, edge: edge) {
                     opens { ask.focus += 1 }
                 } speak: {
                     begin()
                     opens { ask.mic += 1 }
                 }
-                .accessibilityValue(holds ? "Holds words you have not sent" : "")
             }
         }
         .frame(maxWidth: .infinity)

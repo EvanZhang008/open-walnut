@@ -59,7 +59,7 @@ struct ChatCardField: View {
                 } ack: {
                     TimelineCardKey(foot: drawn, act: model.act)
                 } smallAck: {
-                    TimelineCardKey(foot: drawn, small: true, act: model.act)
+                    TimelineCardKey(foot: drawn, look: .small, act: model.act)
                 }
             }
         }

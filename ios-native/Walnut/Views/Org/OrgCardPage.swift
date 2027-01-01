@@ -109,49 +109,12 @@ final class OrgCardPage {
                makes: @escaping @MainActor (_ words: String, _ typed: String, [ImagePayload]) -> KeptWrites.Words,
                send: @escaping @MainActor (KeptWrites.Write, _ later: @escaping @MainActor (OrgThreadsStore.FollowUpOutcome) -> Void) async -> OrgThreadsStore.FollowUpOutcome,
                heldId: @escaping @MainActor () -> String?) {
-        let drafts = ComposerDrafts.shared, speech = speech
+        let speech = speech
         self.speech = nil
-        var typed = draft.map(drafts.draft) ?? "", away = false, undone = false
-        let leaves = { @MainActor in
-            guard let draft, !away else { return }
-            away = true
-            drafts.leaves(draft, typed, images)
-        }
-        let returns = { @MainActor in
-            guard let draft, away else { return }
-            away = false
-            drafts.returns(draft, typed, images)
-        }
-        var press = OrgDecisionAcks.Press(on: nil, lock: lock, node: node, thread: p.thread.id, words: { _ in speech == nil && images.isEmpty ? makes(words, typed, []) : nil }) { [self] w in
-            let outcome = await send(w) { [self] in became(p, $0, noteAt: noteAt, heldId) }
-            // Not one try was made: it is all his again here.
-            if !outcome.went, KeptWrites.isKept(w.id) {
-                KeptWrites.drop(w.id)
-                returns()
-            } else if outcome.went { leaves() }
-            became(p, outcome, noteAt: noteAt, heldId)
-        }
-        press.says = said
-        press.kept = { _ in leaves() }
-        press.undone = { undone = true; returns() }
-        press.made = { [self] in
-            var words = words
-            if let heard = await speech?() {
-                if !heard.words.isEmpty, let draft { drafts.adds(heard.words, to: draft) }
-                guard !undone else { return nil }
-                guard heard.how == .sentAfterWords, !heard.words.isEmpty else {
-                    fails(p, heard.how == .heldForReview ? Self.notRead : Self.notHeard)
-                    return nil
-                }
-                words = VoiceDictationText.appending(heard.words, to: words) ?? words
-                typed = draft.map(drafts.draft) ?? ""
-            }
-            let payloads = await SelectedImage.buildPayloads(images.map(\.jpegData)), id = KeptWrites.newId(), whole = await KeptWrites.keepPictures(payloads, of: id)
-            return .init(words: makes(words, typed, payloads), id: id, whole: whole)
-        }
-        guard acks.press(key, press) else {
+        guard acks.hold(.init(key: key, says: said, node: node, thread: p.thread.id, lock: lock, draft: draft, words: words, images: images, speech: speech, makes: makes, send: send,
+                              became: { [self] in became(p, $0, noteAt: noteAt, heldId) }, unheard: { [self] in fails(p, $0 ? Self.notRead : Self.notHeard) })) else {
             // What he said is still for this box.
-            if let speech, let draft { Task { @MainActor in drafts.adds(await speech().words, to: draft) } }
+            if let speech, let draft { Task { @MainActor in ComposerDrafts.shared.adds(await speech().words, to: draft) } }
             return waitsForFirst(p)
         }
         moves(pressed: true) { $0.finish(p, said, .held(key)) }
@@ -377,7 +340,7 @@ extension OrgThreadsView {
     }
 
     /// The kept `w` goes, if what he pressed on is there still.
-    private func cardSend(_ to: OrgCardTarget, _ option: OrgThread.Option?, _ w: KeptWrites.Write, _ images: [SelectedImage], draft: String?,
+    func cardSend(_ to: OrgCardTarget, _ option: OrgThread.Option?, _ w: KeptWrites.Write, _ images: [SelectedImage], draft: String?,
                           later: @escaping @MainActor (OrgThreadsStore.FollowUpOutcome) -> Void) async -> OrgThreadsStore.FollowUpOutcome {
         let t = to.thread
         guard let words = w.words, let on = words.card?.on else { return .notSent(nil) }

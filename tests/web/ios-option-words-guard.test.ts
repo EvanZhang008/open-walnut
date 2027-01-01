@@ -29,6 +29,8 @@ const ways: Record<string, string[]> = {
   'Views/Sessions/PermissionRequestCard.swift': ['otherText: otherText', 'note: note'],
   // The same rows in the chat (OrgOptionButtons): the model of the chat's cards sends them, with the words of that card's box.
   'Timeline/TimelineCardViews.swift': [],
+  // The lighter look's rows there: the same press, the same model.
+  'Timeline/TimelineCardLightViews.swift': [],
   // The last choice opens the field for the user's own words: it answers with nothing itself.
   'Views/Org/OrgThreadBoxViews.swift': ['Button { pressReply(k) } label: { WalnutOptionLabel(label: Self.ownAnswerLabel) }'],
   // Picks a task to file under: no words beside it.
