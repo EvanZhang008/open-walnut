@@ -114,6 +114,7 @@ struct OrgLightOver<Head: View>: View {
     let onWatched: (OrgThread) -> Void
     let onMoveWatched: (Int, Int) -> Void
     @ViewBuilder let head: (String) -> Head
+    @State private var writes = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -126,8 +127,11 @@ struct OrgLightOver<Head: View>: View {
                     // Hidden, not faint: a faint one is still there for a screen reader and for his finger.
                     heading(first).hidden()
                 }
-                if shown, !listed, let id = look.news { OrgLightNewsKey { page.go(to: id) }.padding(.top, 8) }
-                Spacer(minLength: 0)
+                // At the page's end, as over the message box of a chat: under the heading it lay on the very lines the reader is taken to.
+                // While the keyboard is up the end is where the box written in stands.
+                if !writes { Spacer(minLength: 0) }
+                if shown, !listed, let id = look.news { OrgLightNewsKey { page.go(to: id) }.padding(.vertical, 8) }
+                if writes { Spacer(minLength: 0) }
             }
             if listed {
                 Button { look.watchOpen = false } label: { Color.black.opacity(0.17).contentShape(Rectangle()) }
@@ -142,6 +146,8 @@ struct OrgLightOver<Head: View>: View {
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: listed)
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in writes = true }
+        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in writes = false }
         // The last one taken off elsewhere: no empty list stays open.
         .onChange(of: watched.isEmpty) { _, none in if none { look.watchOpen = false } }
     }
