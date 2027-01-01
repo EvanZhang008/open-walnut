@@ -83,7 +83,8 @@ async function settled(s: OwedStart, look: Look): Promise<'yes' | 'wait' | 'no'>
   const own = startSessionId(s.opId, s.taskId)
   const row = rows.find((r) => r.claudeSessionId === own) ?? rows.at(-1)
   if (row) {
-    return await settleInSession(s, row.claudeSessionId, row.host || '__local__') ? 'yes' : 'wait'
+    const { cliHostOf } = await import('../sessions/session-row-owner.js')
+    return await settleInSession(s, row.claudeSessionId, cliHostOf(row)) ? 'yes' : 'wait'
   }
   if (task.phase === 'COMPLETE' || task.status === 'done') {
     await settleClosed(s)
