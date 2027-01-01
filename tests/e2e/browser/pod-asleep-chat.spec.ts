@@ -46,10 +46,16 @@ const calls = async () => await (await fetch(`${fixture.bucketUrl}/calls`)).json
 const shot = (page: Page, name: string) => (process.env.PW_SHOTS ? page.screenshot({ path: `${process.env.PW_SHOTS}/${name}.png` }) : undefined)
 
 test('its last message shows at once, with nothing loading or stale, and its pod sleeps on', async ({ page }) => {
+  // What the page was told of the conversation by the read that asks past the stored tail: a stale answer is asked again.
+  const stale: boolean[] = []
+  page.on('response', async (r) => {
+    const u = new URL(r.url())
+    if (u.pathname.endsWith(`/${fixture.sessions[0]}/history`) && u.searchParams.get('source') !== 'streams') stale.push(!!((await r.json().catch(() => ({}))) as { stale?: boolean }).stale)
+  })
   const panel = await open(page, fixture.sessions[0])
   await expect(panel.getByText('The last word before the sleep.')).toBeVisible({ timeout: 90_000 })
-  // Long enough for the page's own retries of a read that failed.
-  await page.waitForTimeout(6_000)
+  await expect.poll(() => stale.length).toBeGreaterThan(0)
+  expect(stale).not.toContain(true)
   await expect(panel.locator('.session-history-stale-banner')).toHaveCount(0)
   await expect(panel.getByTestId('session-history-loading-line')).toHaveCount(0)
   await expect(panel.getByText('And the beds?')).toHaveCount(1)
