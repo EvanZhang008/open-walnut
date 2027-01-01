@@ -252,6 +252,31 @@ describe('createServerPluginApi', () => {
     await context.dispose()
   })
 
+  it('a plugin that syncs gets other tasks by id alone and a folder with no name; any other plugin gets the event whole', async () => {
+    const { api, context } = setup()
+    const got: unknown[] = []
+    api.events.on('task:', (event) => { got.push(event.data) })
+    const sent = [
+      ['task:groups-changed', { group_id: 'g_1', label: 'Hidden bed' }],
+      ['task:unblocked', { task: { id: 't-1', title: 'Rake' }, unblockedBy: { id: 't-2', title: 'Hidden bed', note: 'x' } }],
+      ['task:deleted', { id: 't-1', task: { id: 't-1', title: 'Rake' }, mergedInto: { id: 't-2', title: 'Hidden bed' } }],
+    ] as const
+    const emit = async (): Promise<unknown[]> => {
+      got.length = 0
+      for (const [name, data] of sent) bus.emit(name, data as never, ['web-ui'], { source: 'test' })
+      await new Promise((resolve) => setImmediate(resolve))
+      return [...got]
+    }
+    expect(await emit()).toEqual(sent.map(([, data]) => data))
+    api.registry.sync({} as never)
+    expect(await emit()).toEqual([
+      { group_id: 'g_1' },
+      { task: { id: 't-1', title: 'Rake' }, unblockedBy: { id: 't-2' } },
+      { id: 't-1', task: { id: 't-1', title: 'Rake' }, mergedInto: { id: 't-2' } },
+    ])
+    await context.dispose()
+  })
+
   it('namespaces config, custom events, and persistent storage', async () => {
     const { api } = setup()
     const custom = vi.fn()

@@ -123,7 +123,8 @@ export interface TaskService {
   appendLog(id: string, entry: string): Promise<void>
   complete(id: string): Promise<WalnutTask>
   delete(id: string): Promise<void>
-  /** Every folder, empty ones included. */
+  /** Every folder, empty ones included. A plugin that syncs gets `label: ''` for a folder that holds a
+   *  task kept local, or no task: its name can be that task's title. */
   folders(): Promise<TaskFolder[]>
   /** Creates the project too (a local one) when the board has none by that name, and
    *  refuses a project the user deleted. Not available on a replica. */

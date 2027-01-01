@@ -11,13 +11,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js';
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-test-private-local'));
 
 import {
-  addTask, ensureProject, getStoreProjects, getTask, makeTaskLocal, releaseSyncHold, updateTask, _resetForTesting, settleBackgroundPushes,
+  addTask, createFolder, ensureProject, getStoreProjects, listGroups, placeInFolderBeside, getTask, makeTaskLocal, releaseSyncHold, updateTask, _resetForTesting, settleBackgroundPushes,
 } from '../../../src/core/task-manager.js';
 import { applyTaskOp } from '../../../src/core/task-outbox.js';
 import { createForkSiblingTask } from '../../../src/core/sessions/session-controls.js';
 import { newOnSharedHost } from '../../../src/core/transfer/private-consent.js';
 import { keptFromHosts } from '../../../src/core/replication/host-private.js';
-import { keptFromProviders } from '../../../src/core/private-tasks/visibility.js';
+import { keptFromProviders, providerFolderNames } from '../../../src/core/private-tasks/visibility.js';
 import { keptFromAgents } from '../../../src/core/private-tasks/agents-kept.js';
 import { listTasks } from '../../../src/core/task-manager.js';
 import { updateConfig } from '../../../src/core/config-manager.js';
@@ -129,5 +129,21 @@ describe('a private task carries its mark in every project', () => {
     // A Sync asked for where nothing syncs sends nothing and lifts nothing.
     expect(await releaseSyncHold(task.id, undefined, 'user')).toMatchObject({ released: false, reason: 'project_local' });
     expect((await getTask(task.id)).sync_hold).toBeDefined();
+  });
+
+  it('a sync plugin reads the name of a folder only when it may read every task in it', async () => {
+    const plain = async (title: string) => (await addTask({ title, project: 'Errands' } as never)).task.id;
+    const [a, b, c, d] = [await plain('Buy nails'), await plain('Buy paint'), await plain('Buy rope'), (await ask('Errands', { title: 'Hidden bed' })).id];
+    const open = await placeInFolderBeside(a, b, 'Buy nails');
+    const named = await placeInFolderBeside(d, c, 'Hidden bed', { nest: true });
+    const empty = await createFolder('Left empty', 'Errands');
+    const seen = async () => (await listGroups()).filter(await providerFolderNames()).map((g) => g.group_id);
+    expect(await seen()).toContain(open.group_id);
+    expect(await seen()).not.toContain(named.group_id);
+    expect(await seen()).not.toContain(empty.group_id);
+    // The kept task leaves for another project: the folder still bears its title.
+    await updateTask(d, { project: 'Home' } as never);
+    expect((await listGroups()).find((g) => g.group_id === named.group_id)?.member_ids ?? []).not.toContain(d);
+    expect(await seen()).not.toContain(named.group_id);
   });
 });

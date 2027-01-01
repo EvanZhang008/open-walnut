@@ -9,6 +9,7 @@
  * Inbox, is ordinary and stays visible.
  */
 import { isInboxProject } from '../inbox-project.js';
+import { tasksByIdOf } from '../tasks-by-id.js';
 import type { ProjectRecord, Task } from '../types.js';
 
 type ProjectSources = Record<string, Pick<ProjectRecord, 'source'>>;
@@ -38,6 +39,23 @@ export async function providerTaskFilter(): Promise<(task: Pick<Task, 'source' |
   const { getStoreProjects } = await import('../task-manager.js');
   const projects = await getStoreProjects();
   return (task) => !keptFromProviders(task, projects);
+}
+
+/**
+ * Whether a sync plugin may read a folder's name. A folder made for a task's first subtask is named
+ * after that task, and a later name is made from its tasks' titles: so the name is read only when
+ * every task in the folder may be, and no kept task's family has it as its own. With no task in it
+ * nothing says whose title it bears, and it is not read either.
+ */
+export async function providerFolderNames(): Promise<(folder: { group_id: string; member_ids: readonly string[] }) => boolean> {
+  const [{ taskStoreSnapshot }, visible] = await Promise.all([import('../task-manager.js'), providerTaskFilter()]);
+  const tasks = await taskStoreSnapshot();
+  const byId = tasksByIdOf(tasks);
+  const keptFamilies = new Set(tasks.flatMap((t) => (t.family_group_id && !visible(t) ? [t.family_group_id] : [])));
+  return ({ group_id, member_ids }) => member_ids.length > 0 && !keptFamilies.has(group_id) && member_ids.every((id) => {
+    const task = byId.get(id);
+    return !!task && visible(task);
+  });
 }
 
 /** True for a plugin that syncs (the reads above are filtered for it). */

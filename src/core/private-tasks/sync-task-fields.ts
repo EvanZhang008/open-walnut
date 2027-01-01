@@ -55,3 +55,20 @@ export function syncTaskView<T extends object>(task: T): T {
   }
   return out as T;
 }
+
+/**
+ * What a task event carries, as a plugin that syncs gets it: its task without what stays in Walnut,
+ * every other task it names (what unblocked it, what it was merged into) as its id alone, and a
+ * folder without its name, for either can be a task kept local. What it may read of them it reads
+ * through its task API, which leaves those out (visibility.ts).
+ */
+export function syncEventData(data: unknown): unknown {
+  if (!data || typeof data !== 'object' || Array.isArray(data)) return data;
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(data)) {
+    if (key === 'label') continue;
+    const id = value !== null && typeof value === 'object' ? (value as { id?: unknown }).id : undefined;
+    out[key] = typeof id !== 'string' ? value : key === 'task' ? syncTaskView(value as object) : { id };
+  }
+  return out;
+}

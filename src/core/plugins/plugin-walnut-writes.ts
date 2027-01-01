@@ -277,7 +277,7 @@ export const PLUGIN_WRITES = {
     const folder = groups.find((one) => one.group_id === folderId)
     if (!folder) throw new Error(`Folder "${folderId}" not found.`)
     if (folder.member_ids.length > 0 || groups.some((one) => one.parent_id === folderId)) {
-      throw new Error(`Folder "${folder.label}" is not empty; a plugin only deletes an empty folder.`)
+      throw new Error(`Folder "${folderId}" is not empty; a plugin only deletes an empty folder.`)
     }
     await deleteFolder(folderId)
     bus.emit(EventNames.TASK_GROUPS_CHANGED, { group_id: folderId, label: folder.label }, ['web-ui'], { source: `plugin/${scope.pluginId}` })
