@@ -440,6 +440,35 @@ test('a long chat whose questions are all in rows not loaded is drawn without a 
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
+test('a chat left with a card over it, which comes after its rows, is loaded anew with the line being read where it stood on the screen', async ({ baseURL, storageState }) => {
+  const tab = await openHome(baseURL!, visitorOf(storageState))
+  await allRows(tab)
+  for (const [i, px] of [50, 1_000, 2_700, 2_700].entries()) await readOverEnd(tab, i, px)
+  // What a card over a chat does to its box: lower by the card's height. The page loaded anew has none yet.
+  await tab.run(`${JSON.stringify(SIDS)}.forEach((s) => { const box = document.querySelector('.session-panel[data-session-id="' + s + '"] .session-history'), card = document.createElement('div'); card.style.cssText = 'flex: none; height: 126px'; box.before(card) })`)
+  await later(1_500)
+  /** Each line being read, and how high it stands on the screen. */
+  const lines = await tab.run<Array<{ row: string; tag: string; words: string; nth: number; y: number; boxTop: number }>>(`(() => { ${ACROSS} return ${JSON.stringify(SIDS)}.map((s) => {
+    const box = boxOf(s), line = across(box), row = line.closest('[data-message-id]')
+    return { row: row.dataset.messageId, tag: line.tagName, words: line.textContent, nth: [...row.querySelectorAll(line.tagName)].filter((e) => e.textContent === line.textContent).indexOf(line), y: line.getBoundingClientRect().top, boxTop: box.getBoundingClientRect().top }
+  }) })()`)
+  await leaves(tab)
+  await tab.reload()
+  await rowsDrawn(tab)
+  await mapsDrawn(tab)
+  const now = await tab.run<Array<{ y: number; boxTop: number } | null>>(`(() => { ${ACROSS} return ${JSON.stringify(lines)}.map(({ row, tag, words, nth }, i) => {
+    const box = boxOf(${JSON.stringify(SIDS)}[i])
+    const line = [...(box.querySelector('[data-message-id="' + row + '"]')?.querySelectorAll(tag) ?? [])].filter((e) => e.textContent === words)[nth]
+    return line ? { y: line.getBoundingClientRect().top, boxTop: box.getBoundingClientRect().top } : null
+  }) })()`)
+  console.log(`a card less over the chats: the boxes ${now.map((n, i) => Math.round((n?.boxTop ?? NaN) - lines[i]!.boxTop)).join(', ')} px, the line being read ${now.map((n, i) => Math.round((n?.y ?? NaN) - lines[i]!.y)).join(', ')} px off`)
+  for (const [i, line] of lines.entries()) {
+    expect(now[i]!.boxTop - line.boxTop, `chat ${i + 1}: its box stands the card's height up`).toBeCloseTo(-126, 0)
+    expect.soft(Math.abs(now[i]!.y - line.y), `chat ${i + 1}: the line being read stands on the screen`).toBeLessThanOrEqual(STILL_PX)
+  }
+  await send('Target.closeTarget', { targetId: tab.target })
+})
+
 test('the map kept open beside the chats leaves the line being read in each where it was', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
   // Each chat wide enough to hold the map beside its text.
