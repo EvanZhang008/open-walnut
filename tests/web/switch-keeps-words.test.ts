@@ -4,7 +4,7 @@
  * and the Transfer window's first instruction when the window is closed by a stray click. And a second
  * pick is never locked out while the first one is under way.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -24,32 +24,22 @@ const storage = {
   get length() { return store.size },
 }
 
-let M: typeof import('../../web/src/components/sessions/EngineSwitch')
-let R: typeof import('../../web/src/hooks/useQueuedEditRescue')
-let D: typeof import('../../web/src/utils/drafts')
-let T: typeof import('../../web/src/components/transfer/TransferDialog')
-let sessionDraftKey: typeof import('../../web/src/utils/composer-insert').sessionDraftKey
-let MemoryRouter: typeof import('../../web/node_modules/react-router-dom').MemoryRouter
-let doc: Document
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let el: HTMLElement
 
-beforeAll(async () => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  const g = globalThis as unknown as Record<string, unknown>
-  Object.defineProperty(dom.window, 'location', { value: { pathname: '/', href: 'http://localhost/', search: '' }, configurable: true })
-  g.window = dom.window
-  g.document = dom.document
-  g.localStorage = storage
-  g.IS_REACT_ACT_ENVIRONMENT = true
-  doc = dom.document as unknown as Document
-  M = await import('../../web/src/components/sessions/EngineSwitch')
-  R = await import('../../web/src/hooks/useQueuedEditRescue')
-  D = await import('../../web/src/utils/drafts')
-  T = await import('../../web/src/components/transfer/TransferDialog')
-  ;({ sessionDraftKey } = await import('../../web/src/utils/composer-insert'))
-  ;({ MemoryRouter } = await import('../../web/node_modules/react-router-dom'))
-})
+const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+const g = globalThis as unknown as Record<string, unknown>
+Object.defineProperty(dom.window, 'location', { value: { pathname: '/', href: 'http://localhost/', search: '' }, configurable: true })
+Object.assign(g, { window: dom.window, document: dom.document, localStorage: storage, IS_REACT_ACT_ENVIRONMENT: true })
+const doc = dom.document as unknown as Document
+// Loaded while the file is collected, after the document they need: a hook's time limit never cuts them.
+const M = await import('../../web/src/components/sessions/EngineSwitch')
+const R = await import('../../web/src/hooks/useQueuedEditRescue')
+const D = await import('../../web/src/utils/drafts')
+const T = await import('../../web/src/components/transfer/TransferDialog')
+const { sessionDraftKey } = await import('../../web/src/utils/composer-insert')
+const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
+
 beforeEach(() => { store.clear(); calls.length = 0; el = doc.createElement('div'); doc.body.appendChild(el); root = createRoot(el) })
 afterEach(async () => { await act(async () => { root!.unmount() }); doc.body.innerHTML = '' })
 

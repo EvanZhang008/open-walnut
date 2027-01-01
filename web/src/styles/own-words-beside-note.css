@@ -7,7 +7,7 @@
   width: fit-content;
   max-width: max(85%, min(100%, 280px));
   padding: 10px 14px;
-  border-radius: 18px; /* shape: a chat message bubble, as globals.css .session-msg */
+  border-radius: var(--chat-bubble-radius);
   background: var(--chat-user-bubble);
   color: var(--fg);
 }

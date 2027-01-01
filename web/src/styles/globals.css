@@ -92,6 +92,7 @@
   /* The cards of one list (the ask card, the thread and review cards, approvals, side questions)
      share one corner and one padding (standard.md, "Cards"). */
   --ask-card-radius: var(--radius-lg);
+  --chat-bubble-radius: 18px;
   --ask-card-pad: 12px 12px 8px;
   /* Type scale (standard.md, Tokens). Nothing in the UI sits between these. */
   --font-size-xs: 11px;  /* labels, badges, counts */
@@ -2185,7 +2186,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 
 .session-msg {
   padding: 10px 14px;
-  border-radius: 18px; /* shape: a chat message bubble, also where a thread card box shows his words as the key to that message (thread-card-boxes.tsx) */
+  border-radius: var(--chat-bubble-radius); /* shape: a chat message bubble, also where a thread card box shows his words as the key to that message (thread-card-boxes.tsx) */
   font-size: 14px;
   line-height: 1.6;
   /* NO content-visibility here (removed 2026-08-13, inc-1786603990062).
