@@ -90,7 +90,10 @@ enum CardLineCheck {
         }
         guard placesRead(said: said, continues: got["continues"], replaces: got["replaces"]) else { return nil }
         func says(_ name: String) -> Bool { !InternalLines.trimmed(got[name] ?? "").isEmpty }
-        return CardPairs.Line(thread: thread, state: state, saysNone: says("owed") || says("react") || (state == "done" && says("words")), asks: says("ask"))
+        // The question is the first of these that says something (`ask` alone on a line that is no decision).
+        let asked = (needs ? ["ask", "latest", "title"] : ["ask"]).lazy.compactMap { got[$0] }.first { !$0.isEmpty }
+        return CardPairs.Line(thread: thread, state: state, saysNone: says("owed") || says("react") || (state == "done" && says("words")),
+                              asks: !InternalLines.trimmed(asked ?? "").isEmpty)
     }
 
     /// The older word a line's two facts are read as, where the thread stands (wip, snoozed, done) and whether it
