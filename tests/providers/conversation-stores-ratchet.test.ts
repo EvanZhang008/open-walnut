@@ -25,7 +25,7 @@ const MAY_HOLD = /transcript|stream|conversation|chat|thread|history|session|jou
 const HOLDS_CONVERSATIONS = [
   'sessions-db', 'sessions-dir', 'user-asks', 'side-questions', 'org.threads-db', 'org.threads-backup', 'org.threads-before-wip', 'cache.threads-before-wip-here', 'voice-archive',
   'conversations', 'local.pod-messages', 'chat-history', 'conversation-bodies', 'search-index', 'cache.search-replica-db', 'cache.thread-search-db',
-  'cache.history', 'cache.host-answers', 'cache.history-tail-windows', 'cache.projections', 'cache.transcripts', 'cache.replica',
+  'cache.history', 'cache.host-answers', 'cache.history-tail-windows', 'cache.history-pods', 'cache.projections', 'cache.transcripts', 'cache.replica',
   'local.ai', 'tmp.stt-recordings', 'tmp.stt-takes', 'tmp.recordings', 'recordings-legacy', 'stt-debug-legacy', 'tmp.streams', 'tmp.offline-host', 'tmp.host-replica',
   'claude.projects', 'log-dir.streams', 'pods-saved',
 ]
