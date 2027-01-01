@@ -187,17 +187,12 @@ test('picking the engine the task is on, while it leaves it, calls the switch of
 })
 
 test('a transfer: the window goes once it runs, a cancel brings none back, and the task beside it stays', async ({ page }) => {
-  const words = async () => (await page.locator('.main-page-session-column .session-panel-title').allInnerTexts()).join(' | ')
   await answeredTask(page, 'Sort the seeds.')
   const panel = await answeredTask(page, 'Mend the gate.')
   await expect(page.locator('.main-page-session-column')).toHaveCount(2)
-  const order = await words()
+  const order = await columnTitles(page)
   const transfer = async () => {
-    await page.locator(REAL_PANEL).first().locator('.session-panel-title-meta .task-kebab-btn').click()
-    await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'kebab-group-move')
-    await page.locator('.task-kebab-menu:visible [data-testid="task-kebab-transfer"]').click()
-    const dialog = page.getByTestId('transfer-dialog')
-    await dialog.getByTestId('xfer-engine-codex').click()
+    const dialog = await openTransfer(page, page.locator(REAL_PANEL).first(), 'codex')
     await dialog.getByTestId('xfer-submit').click()
     return dialog
   }
@@ -217,7 +212,7 @@ test('a transfer: the window goes once it runs, a cancel brings none back, and t
   await expect(page.locator(REAL_PANEL).first().locator('.session-history')).toContainText('Claude session', { timeout: 60_000 })
   await expect(dialog).toHaveCount(0)
   await expect(page.locator('.main-page-session-column')).toHaveCount(2)
-  expect(await words()).toBe(order)
+  expect(await columnTitles(page)).toEqual(order)
   await shot(page, 'transfer-2-done')
 })
 
@@ -398,12 +393,12 @@ test('Walnut goes away after it took a transfer: no window comes back over the e
   await editor.press('End')
   let typed = 'Name a boat.'
   // Typed through the whole of it.
-  while (asked < 3) { await page.keyboard.type(' and'); typed += ' and' }
+  while (asked < 3) { await page.keyboard.type(' and', { delay: 60 }); typed += ' and' }
   await page.keyboard.type(' paint it green, with a white rail along the side and a name that reads well from the quay.')
   typed += ' paint it green, with a white rail along the side and a name that reads well from the quay.'
   await expect(editor).toHaveValue(typed)
   await expect(dialog).toHaveCount(0)
-  // As tall as its words.
+  // As tall as its words (here under its limit of a dozen lines).
   expect(await editor.evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(1)
   await expect(line(panel)).toContainText('Writing a summary')
   await shot(page, 'away-2-typing')
@@ -437,6 +432,6 @@ test('the Transfer window says it stops the running answer, and an earlier sessi
   await part.getByRole('button', { name: 'Open', exact: true }).click()
   await expect(page.locator('.main-page-session-column')).toHaveCount(2)
   const earlier = page.locator('[data-testid="engine-switch-line"][data-state="earlier"]')
-  await expect(earlier).toHaveText('This is an earlier session. What you send goes to the task\u2019s current one, on Codex.'.replace('\u2019', "'"))
+  await expect(earlier).toHaveText('Earlier session. What you send goes to the current one, Codex.')
   await shot(page, 'earlier-1-open')
 })

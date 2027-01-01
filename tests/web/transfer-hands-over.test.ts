@@ -141,7 +141,7 @@ describe('the line over the message box', () => {
 
   it('says of an earlier session where its words go', async () => {
     await draw({ earlierOf: { engine: 'codex' } })
-    expect(line()?.textContent).toBe('This is an earlier session. What you send goes to the task\'s current one, on Codex.')
+    expect(line()?.textContent).toBe('Earlier session. What you send goes to the current one, Codex.')
   })
 
   it('tells how a transfer whose window was gone ended, a move as a move', async () => {

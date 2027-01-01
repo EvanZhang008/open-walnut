@@ -468,3 +468,26 @@ test('Settings > Remote Hosts: "What Walnut knows" shows the profile and edits k
   await expect.poll(() => patches.length).toBe(4)
   expect(patches[3]).toEqual({ user_note: 'Use the build cache in /data' })
 })
+
+test('a host that is being asked says so, and Transfer waits for its answer, a few seconds at most', async ({ page }) => {
+  let answered = false
+  const asking = { ...LIMITS, asking: true, hosts: LIMITS.hosts.map((h) => (h.alias === 'box-7' ? { ...h, asking: true } : h)) }
+  await page.route(`**/api/v1/tasks/${TASK_ID}/transfer-options`, (route) => route.fulfill({ json: answered ? LIMITS : asking }))
+  await openSourcePanel(page)
+  let dialog = await openTransferRow(page)
+  await dialog.getByTestId('xfer-host-box-7').click()
+  await expect(choiceRow(dialog, 'xfer-host-box-7')).toContainText('Checking')
+  await expect(dialog.getByTestId('xfer-submit')).toBeDisabled()
+  await expect(dialog.getByTestId('xfer-hint')).toContainText('Checking Build box')
+  await page.screenshot({ path: `${process.env.PW_SHOTS_DIR ?? SHOTS}/host-asked.png` })
+  // No answer at all: it can be picked as before, and the transfer asks by itself.
+  await expect(dialog.getByTestId('xfer-submit')).toBeEnabled({ timeout: 10_000 })
+  await dialog.getByRole('button', { name: 'Cancel' }).click()
+  await expect(dialog).toHaveCount(0)
+  // Answered: its next read lets it go at once.
+  dialog = await openTransferRow(page)
+  await expect(dialog.getByTestId('xfer-submit')).toBeDisabled()
+  answered = true
+  await expect(dialog.getByTestId('xfer-submit')).toBeEnabled({ timeout: 4_500 })
+  await expect(choiceRow(dialog, 'xfer-host-box-7')).not.toContainText('Checking')
+})

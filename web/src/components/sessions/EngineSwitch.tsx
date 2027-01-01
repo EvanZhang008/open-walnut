@@ -587,7 +587,7 @@ export function EngineSwitchLine({ pick, server: shownServer, waiting: shownWait
   if (!pick && earlierOf) {
     return (
       <div className="engine-switch-line is-quiet" data-testid="engine-switch-line" data-state="earlier">
-        <span className="engine-switch-text">This is an earlier session. What you send goes to the task&apos;s current one{earlierOf.engine ? `, on ${engineName(catalog, earlierOf.engine)}` : ''}.</span>
+        <span className="engine-switch-text">Earlier session. What you send goes to the current one{earlierOf.engine ? `, ${engineName(catalog, earlierOf.engine)}` : ''}.</span>
       </div>
     );
   }
