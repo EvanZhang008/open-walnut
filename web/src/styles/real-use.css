@@ -72,6 +72,9 @@
 }
 .ru-table .health-row td { padding: 6px; vertical-align: middle; }
 .ru-table .ru-num { text-align: right; }
+/* A count is never split across two lines: its column is a fixed width, and the page breaks a
+   word that is too long for its box (globals.css, body). */
+.ru-table td.ru-num { overflow-wrap: normal; }
 /* A table with no rows says so from the first column's edge, like a row's words: the state inside brings 12 px
    of its own, so its cell gives up that much of the card's side padding. */
 .real-use .settings-data-row > table td.ru-state-cell { padding-left: calc(var(--settings-row-pad-x) - 12px); padding-right: calc(var(--settings-row-pad-x) - 12px); }

@@ -56,7 +56,7 @@
 .hii-task-description { white-space: pre-wrap; }
 .hii-task-preview small { display: block; color: var(--fg-muted); }
 .hii-hidden { display: none !important; }
-.hii-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); }
+.hii-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; }
 @media (pointer: coarse) {
   .hii-item button, .hii-selector button:where(:not(.btn-icon)) { min-height: 44px; }
   .hii-item summary, .hii-selector summary { min-height: 44px; line-height: 44px; }

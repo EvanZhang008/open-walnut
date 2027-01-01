@@ -37,7 +37,8 @@
 .usage-bd-table tr:last-child td { border-bottom: 0; }
 .usage-bd-table :is(th, td):first-child { padding-left: 0; }
 .usage-bd-table :is(th, td):last-child { padding-right: 0; }
-.usage-bd-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+/* A number is never split across two lines (the page breaks a word too long for its box). */
+.usage-bd-table .num { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: normal; }
 .usage-bd-table .muted { color: var(--fg-muted); }
 .usage-bd-name { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .usage-bd-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

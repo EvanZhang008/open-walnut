@@ -824,6 +824,12 @@ One rule for every list row, tree row, card and header (`web/src/styles/text-fit
   chip, which is as tall as its event lasts): there a name may cut, the full text
   shown on hover, and the cut says why on its own line, `text-overflow: ellipsis; /* meta: <why> */`
   (the ratchet skips only marked cuts). A list row, tree row, card or header is never chrome.
+- **A word of any length breaks inside its box.** The page says it once, `body { overflow-wrap:
+  break-word }` (`tests/web/long-word-default-guard.test.ts`), so a path, an address or an id wraps
+  in the box it stands in. A flex or grid child, or a table cell, that must also shrink below its
+  longest word says `overflow-wrap: anywhere`; a count in a fixed-width column says
+  `overflow-wrap: normal`, so it is never split; a row that keeps one line still cuts as the lines
+  above say; a framed document says it for itself.
 
 Why: a cut title in the task panel or search results loses the part that tells tasks apart while
 the small icons and time beside it keep their room; an Org name cut at a tree level loses its

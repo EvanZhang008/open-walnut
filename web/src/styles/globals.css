@@ -297,6 +297,11 @@ body {
   background: var(--bg);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  /* A word of any length breaks inside its box: a path, an address or an id that a server or a
+     tool wrote never runs past it. Where the words fit, no box changes (this value leaves the
+     least width of a box alone), and a row that keeps one line (nowrap) still cuts there.
+     Guard: tests/web/long-word-default-guard.test.ts */
+  overflow-wrap: break-word;
 }
 
 /* ===== Thin Scrollbars (desktop browsers) =====

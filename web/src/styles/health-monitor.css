@@ -61,7 +61,8 @@
   overflow-wrap: anywhere;
 }
 .health-since { color: var(--fg-muted); font-size: var(--font-size-xs); }
-.health-value { color: var(--fg); }
+/* A reading is never split inside its number (the page breaks a word too long for its box). */
+.health-value { color: var(--fg); overflow-wrap: normal; }
 .health-did { overflow-wrap: anywhere; }
 .health-spark path { stroke: var(--fg-muted); }
 .health-spark circle { fill: var(--fg-muted); }
