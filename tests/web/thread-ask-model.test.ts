@@ -56,12 +56,16 @@ describe('the thread holding a task\'s ask item', () => {
     expect(askCardThreadOf(status())?.id).toBe('th-roses')
   })
 
-  it('no thread named, a snoozed item, another kind, or a status not needs: none, the item draws as before', () => {
+  it('no thread named, a snoozed item, another kind, or a status that waits or is done: none, the item draws as before', () => {
     expect(heldAskThreadOf(status({ actions: [{ ...ask, threadId: undefined }] }))).toBeNull()
     expect(heldAskThreadOf(status({ actions: [{ ...ask, snoozedUntil: new Date(NOW + 3_600_000).toISOString() }] }))).toBeNull()
     expect(heldAskThreadOf(status({ actions: [{ ...ask, kind: 'letter' }] }))).toBeNull()
-    expect(heldAskThreadOf(status({ state: 'working' }))).toBeNull()
+    for (const state of ['waiting', 'read', 'done'] as const) expect(heldAskThreadOf(status({ state })), state).toBeNull()
     expect(heldAskThreadOf(null)).toBeNull()
+  })
+
+  it('a turn runs that is no answer of his: the item names its thread still', () => {
+    expect(heldAskThreadOf(status({ state: 'working' }))?.id).toBe('th-roses')
   })
 
   it('its own thread\'s Needs you comes first', () => {

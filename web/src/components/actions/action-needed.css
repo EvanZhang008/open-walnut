@@ -11,6 +11,13 @@
 /* Sideways strokes page (AskPager.tsx usePageGestures); the list still scrolls up and down. */
 .action-needed.is-paged .ask-pages { touch-action: pan-y; }
 
+/* Words he wrote for a question asked no more, under the card of what is asked now (ask-words.tsx): each field with the line that says what it was for. */
+.ask-words-left { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; padding: 0 var(--ask-card-pad); --input-edge: var(--input-edge-shown); }
+/* Above a chat with little room the card scrolls: what is asked now stays in sight over the words he writes on. */
+.ask-pages:has(> .ask-words-left) > .ask-card > .ask-card-question { position: sticky; top: 0; z-index: 1; background: var(--bg-elevated); }
+.ask-words-left .chat-input-container { padding: 0; }
+.ask-words-left .org-answer-note { display: block; margin-top: 2px; }
+
 .ask-pager { display: inline-flex; align-items: center; gap: 0; color: var(--fg-muted); font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .ask-pager-at { min-width: 26px; text-align: center; }
 .ask-pager-unsent { margin: 0 4px 0 2px; color: var(--error); white-space: nowrap; }

@@ -5,6 +5,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { answersAnother, newsSince, pressedAt } from '../../../src/core/org/held-press.js'
+import { chosenInBox, offersNoSuchPick, pickBy } from '../../../src/core/org/pressed-question.js'
 import type { OrgThread } from '../../../src/core/org/thread-types.js'
 
 const at = (min: number) => new Date(Date.parse('2026-12-28T22:00:00.000Z') + min * 60_000).toISOString()
@@ -52,4 +53,18 @@ describe('news since his press', () => {
 it('how long ago the page says it was, by the server\'s own clock; anything else is a press sent live', () => {
   expect(pressedAt(60_000, Date.parse('2026-12-28T22:46:00.000Z'))).toBe('2026-12-28T22:45:00.000Z')
   for (const v of [undefined, '', 'soon', -5, Number.NaN, {}]) expect(pressedAt(v)).toBeUndefined()
+})
+
+describe('a send that says only what was not seen names no question', () => {
+  // A decision may stand with no id: its answer says `drewTo` alone, and is read as one that names nothing.
+  const unnamed = { drewTo: at(31) }
+  it('how the option was given is not said, and no option is refused for it', () => {
+    expect([pickBy(unnamed), pickBy({ ask: 'ask-aaaa', drewTo: at(31) }), pickBy({ ask: 'ask-aaaa', pick: 'Oak' })]).toEqual([undefined, 'typed', 'press'])
+    expect(offersNoSuchPick(asks('ask-aaaa', 'Which wood?', 30, ['Larch', 'Oak']), { ...unnamed, pick: 'Slate' })).toBe(false)
+  })
+  it('in the field of an older question it is that one\'s answer', () => {
+    const t = { messages: [{ id: 'tm-1', text: 'Which wood?', at: at(1), replies: [{ name: 'A1', kind: 'ask', askId: 'ask-aaaa', ask: 'Which wood?', text: 'Which wood?', at: at(2), filedAt: at(2), from: 'ask', options: ['Larch', 'Oak'] }] }] } as unknown as OrgThread
+    expect(chosenInBox(t, 'tm-1', ['A1'], 'Oak', unnamed)?.askId).toBe('ask-aaaa')
+    expect(chosenInBox(t, 'tm-1', ['A1'], 'Oak', { ask: 'ask-bbbb' })).toBeUndefined()
+  })
 })

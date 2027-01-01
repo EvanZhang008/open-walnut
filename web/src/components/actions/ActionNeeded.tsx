@@ -48,6 +48,8 @@ import { AskPager, usePageGestures } from './AskPager';
 import { AckedWord } from '@/components/org/decision-ack-key';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { anyOpen, openPageFrom, useAskPages, type AnsweredAsk } from './ask-pages';
+import { WordsLeft, questionOf, useAskedOf, useHeldAsk, useWordsLeft } from './ask-words';
+import { AskedContext } from '@/components/org/card-field-slot';
 import './action-needed.css';
 import { MenuCaret } from '@/components/controls';
 import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
@@ -159,8 +161,8 @@ export interface AskCardProps {
   closeTestId?: string;
   /** Its own card is in the chat below (a session's strip, its own live prompt): point at it. */
   below?: boolean;
-  /** Drawn on the thread that holds this ask (core/org/thread-report-ask.ts): the answer is filed under it. */
-  threadId?: string;
+  /** Drawn on the card of the thread that holds this ask (core/org/thread-report-ask.ts): the answer is filed under it, and says how far that card went for him (words-begun.ts hadTo). */
+  thread?: Parameters<typeof OrgInlineAnswer>[0]['thread'];
   /** The card around it greys at his answer and has the Undo of his Acknowledge (CardLeave.greys). */
   greys?: boolean;
   /** The card around it says the question already (its thread's title): only its detail here. */
@@ -207,7 +209,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const itemId = props?.item.id;
   useEffect(() => { if (live && itemId) setSeen((s) => (s?.a === live ? s : { id: itemId, a: live })); }, [live, itemId]);
   if (!props) return null;
-  const { task, item, onAnswer = () => settled, failure, below, threadId, greys, questionAbove, background, answered, pager, tools } = props;
+  const { task, item, onAnswer = () => settled, failure, below, thread, greys, questionAbove, background, answered, pager, tools } = props;
   const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
@@ -242,7 +244,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     );
   } else if (!until) {
     answer = ANSWERS[item.kind] === 'approval' ? <ApprovalAnswer item={item} task={task} onDone={(said) => { onAnswer(item.id, said); }} /> : (
-      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said, drewTo, pressed) => onAnswer(item.id, said, drewTo, pressed)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(threadId ? { threadId } : {})} {...(greys ? { greys } : {})} />
+      <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said, drewTo, pressed) => onAnswer(item.id, said, drewTo, pressed)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(thread ? { thread } : {})} {...(greys ? { greys } : {})} />
     );
   }
   // A live prompt's own card says its question: the card would say it twice.
@@ -321,6 +323,9 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   }, []);
   const { pages, index } = book;
   const count = pages.length;
+  // The one he writes in stays (ask-words.tsx), and the words for one the task asks no more stand under the card.
+  const shown = useHeldAsk(holder, pages, pages[index], { answered: (id) => !!book.answered[id], stepped: book.at === pages[index]?.id, stay: book.show });
+  const words = useWordsLeft(holder, task.id, task.user_status?.actions ?? [], shown), asked = useAskedOf(task.id, shown);
   const go = (delta: number, from?: 'prev' | 'next') => { if (book.go(delta) && from) refocus.current = from; };
   const gestures = usePageGestures(count, (delta) => go(delta, delta < 0 ? 'prev' : 'next'));
   useLayoutEffect(() => {
@@ -344,7 +349,7 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   const fold = useAskFold('action-asks', strip ? '' : task.id, foldIds(pages.filter((p) => !book.answered[p.id]).map((p) => p.id)), asksNothingNew);
   if (!count || !anyOpen(pages, book.answered) || task.phase === 'COMPLETE') return null;
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
-  const item = pages[index]!;
+  const item = shown!;
   // A send that failed on a page he left: the place says so until he goes back to it.
   const unsent = pages.filter((p) => p.id !== item.id && failures[p.id] && !book.answered[p.id]).length;
   // On a page answered here the others that wait on him are said in words, one press away.
@@ -374,13 +379,14 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
             {...(book.answered[item.id] ? { lead: 'Answered', mark: <i className="top-thread-dot" aria-hidden="true" /> } : { lead: 'Waits on you' })}
             words={<AgentText compact inline {...taskTextSource(task, 'needs')} className={FOLD_WORDS} text={item.summary} shortLinks testId="action-fold-title" />} />
         ) : (
-          <AskCard key={item.id} task={task} item={item} onAnswer={onAnswer} failure={failures[item.id]} pager={pager}
+          <AskedContext.Provider value={asked}><AskCard key={questionOf(item)} task={task} item={item} onAnswer={onAnswer} failure={failures[item.id]} pager={pager}
             {...(strip
               ? onHide ? { onClose: onHide, closeLabel: 'Fold it to one line above the chat', closeTestId: 'action-strip-hide' } : {}
               : { onClose: fold.fold, closeLabel: 'Fold it to one line: it still waits on you', closeTestId: 'action-item-close' })}
             {...(book.answered[item.id] ? { answered: book.answered[item.id] } : {})}
-            below={strip && !!sessionId && item.sessionId === sessionId && ANSWERS[item.kind] === 'prompt'} />
+            below={strip && !!sessionId && item.sessionId === sessionId && ANSWERS[item.kind] === 'prompt'} /></AskedContext.Provider>
         )}
+        {!fold.folded && <WordsLeft task={task} sessionId={sessionId} {...words} />}
       </div>
     </div>
   );

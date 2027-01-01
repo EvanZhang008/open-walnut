@@ -164,8 +164,8 @@ function Card({ state, t }: { state: OrgThreadsState; t: OrgThread }) {
     for (const f of FILES) {
       const code = codeOf(f)
       for (const m of code.matchAll(/<(ThreadLetterAnswer|ThreadChoiceAnswer)\b[^>]*>/g)) if (!/\bleave=\{/.test(m[0])) bad.push(`${f}:${lineAt(code, m.index!)} <${m[1]}>`)
-      // A held ask drawn on its thread's card (threadId={t.id}): its answer takes the card away too.
-      for (const m of code.matchAll(/<AskCard\b[^>]*threadId=\{t\.id\}[^\n]*/g)) if (!/leave\.answer\(/.test(m[0])) bad.push(`${f}:${lineAt(code, m.index!)} <AskCard threadId>`)
+      // A held ask drawn on its thread's card (thread={t}): its answer takes the card away too.
+      for (const m of code.matchAll(/<AskCard\b[^>]*thread=\{t\}[^\n]*/g)) if (!/leave\.answer\(/.test(m[0])) bad.push(`${f}:${lineAt(code, m.index!)} <AskCard thread>`)
     }
     expect(bad, 'pass the card\'s leave (useLeaveCard) to the answer it holds').toEqual([])
   })

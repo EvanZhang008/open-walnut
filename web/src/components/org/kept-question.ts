@@ -22,11 +22,12 @@ import { ownQuestionOf } from './thread-decision-words';
 import type { ThreadBox } from './thread-follow-up-send';
 import { questionSaysTitle } from './thread-tldr';
 
-/** Such a question: its words, when it was put, and the box his answer to it names (the server knows it by nothing else while the thread waits on nothing). */
+/** Such a question: its words, when it was put, its id, by which his answer names it, and the place it stands in, by which it is named when it has none. */
 export interface KeptQuestion {
   ask: string; words: string; at: string; box: ThreadBox;
   /** It was put in its words alone, with no question beside them: `ask` is those words, for what answers it. */
   unasked?: true;
+  id?: string;
   /** The decision the thread itself names meanwhile, never this question's id: every other question it keeps open is read by it (askStands). */
   of?: string;
 }
@@ -166,8 +167,9 @@ export function askedAs(t: OrgThread, r: ThreadReply, under: string): OrgThread 
   const item = itemAsked(t as never, r);
   const of = (t as Asks).kept ? (t as Asks).kept!.of : t.askId;
   return {
-    ...t, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}), leavesHere: r.leavesHere,
-    kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, box: { re: under, replies: [r.name] }, ...(of ? { of } : {}) },
+    // A card held as it asked at his press (heldAsAsked) asks its own question; this one is another, in the place it stands in.
+    ...t, asked: undefined, letter: item === 'letter' ? t.letter : undefined, choice: item === 'choice' ? t.choice : undefined, state: 'needs', ask, needsAt: r.at, options: choicesOf(r).map((c, i) => ({ ...c, id: c.id ?? String(i + 1) })), ...(r.askId ? { askId: r.askId } : {}), leavesHere: r.leavesHere,
+    kept: { ask, words, ...(r.ask?.trim() ? {} : { unasked: true as const }), at: r.at, box: { re: under, replies: [r.name] }, ...(r.askId ? { id: r.askId } : {}), ...(of ? { of } : {}) },
   } as Asks;
 }
 

@@ -55,7 +55,7 @@ export interface Thing {
   sent?: boolean | undefined;
   /** He put it off until a time. Never in the line, which says that he is through with it: it is drawn while its Request is, and a Request with nothing else is a line that says until when. */
   aside?: boolean | undefined;
-  /** Words he did not send are in it. */
+  /** Words he did not send are in a field of it, or in the Request's own, right under it: it stands while they are there (unsent-in.ts), and its minute starts as they go. */
   holds?: boolean | undefined;
   /** The names a press of his reads it by. */
   acks?: readonly { id: string; at: string }[];
@@ -133,6 +133,18 @@ function overIt(held: Held, things: readonly Thing[], x: Thing): Thing[] {
   return [...new Set([...said, ...(last?.his && !(said.length && has(last)) ? [last] : [])])];
 }
 
+/**
+ * The one of `things` that words in their Request's own field are written on: the last that stands, an answer before his own words, for that is right
+ * over the field and nothing opens as he types. On a card drawn anew, where nothing has stood yet, the last answer: he sees what he was writing on. Pure.
+ */
+export function overField(held: Held, things: readonly Thing[]): string | undefined {
+  const wroteOn = (x: Thing): boolean => namesOf(x).some((n) => held.wrote.has(n));
+  const stood = (x: Thing): boolean => x.wants || !!x.aside || standsHere(held, namesOf(x)) || wroteOn(x);
+  const last = things.at(-1), all = things.some((x) => recordOf(held, namesOf(x)) || wroteOn(x)) ? things.filter(stood) : [];
+  if (last && stood(last)) return last.id;
+  return (all.filter((x) => !x.his).at(-1) ?? all.at(-1) ?? things.filter((x) => !x.his).at(-1) ?? last)?.id;
+}
+
 /** Which of `things` stand open now, by their ids; what the rule lets go of is kept for its minute. Edits `held.stood` itself. */
 export function standing(held: Held, things: readonly Thing[], now = Date.now()): ReadonlySet<string> {
   const open = new Set<string>();
@@ -142,6 +154,9 @@ export function standing(held: Held, things: readonly Thing[], now = Date.now())
     if (x.wants) s = was && was.since === null ? was : { since: null };
     else if (was?.since === null) s = { ...was, since: now };
     else if (x.sent && !was) s = { since: now };
+    // Words he was writing on it are sent or gone: nothing moves for that, so it has a minute from then.
+    if (x.holds) for (const n of names) held.wrote.add(n);
+    else if (names.filter((n) => held.wrote.delete(n)).length && !x.wants) s = { ...was, since: now, due: false, freed: false, field: true };
     if (s && x.wants && x.under?.length) s.over = [...new Set([...(s.over ?? []), ...x.under])];
     if (s) for (const n of names) held.stood.set(n, s);
     if (still(s) || x.holds || x.aside) open.add(x.id);
@@ -177,7 +192,9 @@ function elementsOf(li: HTMLElement, x: Thing): HTMLElement[] {
 /** What goes from under his eyes with `x`: itself, and what stands over it (overIt), which stands by it alone. */
 function goesWith(li: HTMLElement, held: Held, things: readonly Thing[], x: Thing): HTMLElement[] {
   const own = elementsOf(li, x);
-  return [...(own.length ? own : [li]), ...overIt(held, things, x).flatMap((y) => elementsOf(li, y))];
+  // His caret may be in the Request's field still, right under it.
+  const field = recordOf(held, namesOf(x))?.field ? [...li.querySelectorAll<HTMLElement>(':scope > .org-thread-box-reply')] : [];
+  return [...(own.length ? own : [li]), ...field, ...overIt(held, things, x).flatMap((y) => elementsOf(li, y))];
 }
 
 /**
@@ -188,11 +205,11 @@ export function useStandsEnd(threadId: string, held: Held, things: readonly Thin
   const list = useAckStaysList(), [, again] = useReducer((n: number) => n + 1, 0);
   const at = useRef({ held, things, freed });
   at.current = { held, things, freed };
-  const waiting = things.flatMap((x) => { const s = recordOf(held, namesOf(x)); return s && s.since !== null && !s.freed ? [`${x.id} ${s.since}`] : []; }).join('\n');
+  const waiting = things.flatMap((x) => { const s = recordOf(held, namesOf(x)); return s && s.since !== null && !s.freed && !x.holds ? [`${x.id} ${s.since}`] : []; }).join('\n');
   useEffect(() => {
     if (!waiting) return undefined;
     let timer: ReturnType<typeof setTimeout> | undefined, hears = false;
-    const kept = () => at.current.things.flatMap((x) => { const s = recordOf(at.current.held, namesOf(x)); return s && s.since !== null && !s.freed ? [{ x, s }] : []; });
+    const kept = () => at.current.things.flatMap((x) => { const s = recordOf(at.current.held, namesOf(x)); return s && s.since !== null && !s.freed && !x.holds ? [{ x, s }] : []; });
     const pressed = (x: Thing): boolean => { const m = list.get(); return cardGreyed(m, threadId) || [...namesOf(x), ...(x.picture ? [DECISION_BOX] : []), ...(x.acks ?? []).map((a) => a.id)].some((n) => boxGreyed(m, threadId, n)); };
     const listen = (on: boolean): void => {
       if (hears === on) return;

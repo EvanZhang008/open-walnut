@@ -18,6 +18,7 @@ const FILES: Record<string, { focuses: number; why: string }> = {
   'sessions/chat-card-reply.tsx': { focuses: 0, why: 'moves no focus itself' },
   'org/open-reply.tsx': { focuses: 2, why: 'onto the plain box after Escape in an empty field, and into the field as he drops something on it; never after a send' },
   'inbox/LetterView.tsx': { focuses: 1, why: 'into the letters as he presses New reply below' },
+  'actions/ask-words.tsx': { focuses: 1, why: 'the field of a question asked no more takes the caret he had in that question\'s field, when it is nowhere else' },
   'org/OrgInlineAnswer.tsx': { focuses: 0, why: 'moves no focus itself' },
   'org/KeptAnswer.tsx': { focuses: 0, why: 'moves no focus itself' },
   'org/PoppedThreadCard.tsx': { focuses: 0, why: 'moves no focus itself' },

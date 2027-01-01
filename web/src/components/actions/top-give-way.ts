@@ -332,7 +332,7 @@ export function markAsked(root: HTMLElement): boolean {
  * A boxed card's stack goes by where its newest answer stands: a row above it that a level hides or shows moves the
  * same scroll to other words (2026-12-28, 800 x 600: the answer stood 32 px low, one line and a half of it in sight).
  * `opened`: he opened what the decision said before, just now: its start comes into sight (earlierInSight). `other`: the card asks another
- * question now, read from its start: where he had scrolled the card for the one before says nothing of it.
+ * question now, read from its start: where he had scrolled the card, its words or its options for the one before says nothing of it.
  */
 export function keepScrolls(top: HTMLElement): (opened?: boolean, other?: boolean) => void {
   const at = [...top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${SAID_BLOCK}, ${OPTIONS_BLOCK}, ${ASKED_BLOCK}, textarea), ${CARD}`)].map((b) => [b, b.scrollTop] as const).filter(([, y]) => y > 0);
@@ -345,7 +345,7 @@ export function keepScrolls(top: HTMLElement): (opened?: boolean, other?: boolea
   const place = (box: HTMLElement) => answer!.getBoundingClientRect().top - box.getBoundingClientRect().top;
   const stood = answer ? place(was!) : 0;
   return (opened = false, other = false) => {
-    for (const [b, y] of at) { const to = other && b === card ? 0 : y; if (b.scrollTop !== to) b.scrollTop = to; }
+    for (const [b, y] of at) { const to = other && b.tagName !== 'TEXTAREA' ? 0 : y; if (b.scrollTop !== to) b.scrollTop = to; }
     const now = answer ? reader() : null;
     if (now && now.clientHeight > 0 && Math.abs(place(now) - stood) >= 1) now.scrollTop += place(now) - stood;
     if (opened) earlierInSight(top, () => Math.min(...heldRows(top).map((k) => k.getBoundingClientRect().top)));

@@ -17,7 +17,7 @@ import { askedDrafts } from './thread-box-draft';
 import type { OrgThreadsState } from './org-threads-state';
 
 /** How often a held row is asked whether he still answers it. */
-const LOOK_MS = 500;
+export const LOOK_MS = 500;
 
 /** `now` asks another question first, and the one `was` asks still waits beside it. Pure. */
 export function asksOther(was: OrgThread, now: OrgThread): boolean {
@@ -38,12 +38,14 @@ export function answerRows(rows: OrgThread[] | null, drawn: readonly OrgThread[]
   return held ? out : rows;
 }
 
+/** Words of his stand in the field `f`, or his caret or a dictation is in it. */
+export const writesIn = (f: HTMLTextAreaElement): boolean => !!f.value.trim() || f === document.activeElement || !!f.closest('.wn-input, .chat-input-box')?.querySelector('[data-at-work]');
+
 /** He answers what `t` asks: words he has not sent wait in its field, or his caret or a dictation is in it. */
 function answersNow(t: OrgThread): boolean {
   const keys = askedDrafts(t.id, [decisionOf(asAsked(t))]);
   if ([...keys].some(draftHolds)) return true;
-  return [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft-key]')].some((f) => keys.has(f.dataset.draftKey!)
-    && (!!f.value.trim() || f === document.activeElement || !!f.closest('.wn-input, .chat-input-box')?.querySelector('[data-at-work]')));
+  return [...document.querySelectorAll<HTMLTextAreaElement>('textarea[data-draft-key]')].some((f) => keys.has(f.dataset.draftKey!) && writesIn(f));
 }
 
 /** `state` with the row he answers held (above). `live`: such a row as the server has it now, by its thread. `stepOn`: he goes on to what waits. */

@@ -69,6 +69,7 @@ import { heldLetterIds, holdsLettersNow, isLetterThread, lettersAsThreadsNow } f
 import { briefOffNow, setBriefOff } from './org/brief-off.js';
 import { threadsPopUpNow as popUpNow } from './org/thread-popup-rules.js';
 import { isChoiceThread } from './boards/choice-threads.js';
+import { mayHideAsks, withAsksThroughTurn } from './asks-through-turn.js';
 import { applyActions, detailOf, ownItemOf, withLeftToo, wordsItemId, type ActionItem, type ActionSnooze } from './action-needed.js';
 import { leftQuestion } from './sessions/hold-box.js';
 import { askedBeside, cut, heldPlain, heldWords, isHeldItem } from './sessions/hold-items.js';
@@ -1382,7 +1383,8 @@ const boardOf = (facts: StatusFacts): readonly Task[] => facts.board ?? tasksLis
 export function statusOf(
   task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs = Date.now(),
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
-  const out = shownStatusOf(task, facts, childrenOf, nowMs);
+  const now = shownStatusOf(task, facts, childrenOf, nowMs), before = task.user_status;
+  const out = mayHideAsks(before, now.status, now.input) ? { ...now, status: withAsksThroughTurn(now.status, before, shownStatusOf(task, facts, childrenOf, nowMs, true).status, snoozesOf(task, facts, now.status), nowMs) } : now;
   const work = workBesideAsk(task, out, facts, childrenOf, nowMs);
   return work ? { ...out, status: { ...out.status, work } } : out;
 }
@@ -1434,11 +1436,12 @@ const sameAreaChildren = (task: Task, childrenOf: ChildrenOf) => (childrenOf.get
  * report's own question is taken off this task the hold speaks (here), it neither folds nor is folded under (same-ask.ts
  * foldSameAsk), only an answer to itself answers it (answeredAbove), and no pointer finds its decision in it
  * (decision-owner.ts holds; ownerAsksOther).
+ * `atRest`: as if no turn ran, for what the task asks him through one (asks-through-turn.ts).
  */
 function shownStatusOf(
-  task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number,
+  task: Task, facts: StatusFacts, childrenOf: ChildrenOf, nowMs: number, atRest = false,
 ): { input: UserStatusInput; status: UserStatus; own?: UserStatus } {
-  const input = statusInputOf(task, facts, nowMs);
+  const facted = statusInputOf(task, facts, nowMs), input: UserStatusInput = atRest ? { ...facted, processStatus: 'idle', pendingPermissionTool: null } : facted;
   if (!input.owedHold || task.org_role) return shownOf(input, task, facts, childrenOf, nowMs);
   // Where the report's own question stands is read as if nothing else were left: that alone says whether it speaks here.
   // A question it asked before is a question still, with its own choices and box: it is asked beside that one.

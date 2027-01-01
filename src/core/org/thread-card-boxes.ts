@@ -68,6 +68,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   ack: { id: string; at: string; /** Of one that names one reply: its words as drawn. */ words?: string } | null;
   /** Holding words for him he has not read, with no Acknowledge on this box: what an act of his on the card, or the Acknowledge of its chat card, reads. */
   seen?: { id: string; at: string; text: string };
+  /** On the decision: words he has not read that only say it again and are drawn in no box (withoutRepeats), as their Acknowledge would name them. */
+  saysToo?: Array<{ id: string; at: string }>;
   /** The tasks a reply handed his request to (its chips under the answer). */
   handedTo?: string[];
   /** The node's earlier update: a summary a newer one replaced (BoxesInput.history). */
@@ -411,7 +413,9 @@ function withoutRepeats<M extends ViewMessage>(b: CardBoxes<M>, said: Said): Car
   // The replaced update reads the unread note behind Earlier (readsWithOf).
   const noted = b.earlier.some((x) => x.key === NOTE_KEY && !!x.unread);
   const says = (x: CardBox<M>) => !!x.messages.length || (x.kind !== 'opener' && x.kind !== 'update') || !!x.entry?.earlier || (!!x.history && noted) || !saysAgain(x.kind, x.text, said);
-  return b.open.every(says) && b.earlier.every(says) ? b : { ...b, open: b.open.filter(says), earlier: b.earlier.filter(says) };
+  if (b.open.every(says) && b.earlier.every(says)) return b;
+  const too = b.open.filter((x) => !says(x)).flatMap((x) => (x.ack ? [{ id: x.ack.id, at: x.ack.at }] : []));
+  return { ...b, open: b.open.filter(says), earlier: b.earlier.filter(says), ...(b.decision && too.length ? { decision: { ...b.decision, saysToo: [...(b.decision.saysToo ?? []), ...too] } } : {}) };
 }
 
 /**

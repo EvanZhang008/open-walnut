@@ -93,7 +93,7 @@ import { unreadHere } from '../../core/org/unread-here.js'
 import { beforeMerge, leftSaid, noteLeft, otherWayWords } from '../../core/org/thread-merge-left.js'
 import type { MergeOf } from '../../core/org/merge-message.js'
 import { movedAway, ThreadError, THREAD_ID_RE, THREAD_MESSAGE_ID_RE, sortedThreads, type OpenThreadInput, type OrgThread, type ThreadPatch, type ThreadSource, type ThreadState, type ThreadWriter } from '../../core/org/threads-model.js'
-import { boxRefOf, drewToOf, pressRefOf, QUESTION_CHANGED, QUESTION_REWORDED } from '../../core/org/box-ref.js'
+import { boxRefOf, drewToOf, pressRefOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { mergedAway, mergedEnd, mergedWords } from '../../core/org/thread-merged-record.js'
 import { CHANGE_KINDS, type UndoableChange } from '../../core/org/thread-undoable.js'
 import { isLineThreadId, lineThreads } from '../../core/org/line-threads.js'
@@ -815,8 +815,9 @@ orgThreadsV1Router.post('/tasks/:id/threads', leaderOnly, route(async (req, res)
     const now = (await readThreads(there?.node ?? task.id)).threads.find((t) => t.id === thread), key = str(b, 'key'), ask = str(b, 'ask_id'), pick = str(b, 'threadPick')
     if (now && !(key && now.messages.some((m) => m.key === key)) && answersAnother(now, late, text, ask ? { ask, ...(pick !== undefined ? { pick } : {}) } : undefined)) throw new ThreadError('thread_changed', 409, QUESTION_CHANGED)
   }
-  // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`) closes nothing, and an option that question never offered picks nothing.
-  if (thread && (b.threadSaw ?? b.threadPick) !== undefined && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: there?.node ?? task.id, threadId: thread, text, press: pressRefOf(b.ask_id, b.threadPick, undefined, b.threadSaw), key: str(b, 'key') })) throw new ThreadError('thread_changed', 409, QUESTION_REWORDED)
+  // His Acknowledge of a question he has answered, or one asked in other words since his card drew it (`threadSaw`), closes nothing, and an option that question never offered picks nothing.
+  const unasked = thread ? await (await import('../../core/org/held-send.js')).sendRefused({ taskId: there?.node ?? task.id, threadId: thread, text, press: pressRefOf(b.ask_id, b.threadPick, undefined, b.threadSaw), box: boxRefOf(b.threadRe, b.threadReAt, b.threadReplies, b.threadReply), key: str(b, 'key') }) : undefined
+  if (unasked) throw new ThreadError('thread_changed', 409, unasked)
   if (there) {
     const { replyOnThread } = await import('../../core/org/thread-reply.js')
     const by = await writerOf(req)

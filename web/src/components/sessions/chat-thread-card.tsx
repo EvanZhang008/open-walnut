@@ -370,7 +370,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const lost = useLostChoice(lostNow, chose !== undefined);
   // Its answer, for what his pick or his reply reads (had-on-screen.ts): the chat draws each unread answer on a card of its own.
   const toRead = standing?.foot === 'ack' ? standing.answer : null;
-  useHadOnScreen(cardRef, t && byReply && toRead ? { thread: t.id, ids: toRead.replies?.length ? toRead.replies.map((r) => r.id) : [toRead.ack?.id], ...(toRead.also ? { also: toRead.also.map((a) => a.id) } : {}), at: [toRead.ack, ...(toRead.also ?? []), ...(toRead.replies ?? [])].flatMap((x) => (x ? [x.at] : [])).sort().at(-1), each: true } : null);
+  useHadOnScreen(cardRef, t && toRead ? { thread: t.id, ids: toRead.replies?.length ? toRead.replies.map((r) => r.id) : [toRead.ack?.id], ...(toRead.also ? { also: toRead.also.map((a) => a.id) } : {}), at: [toRead.ack, ...(toRead.also ?? []), ...(toRead.replies ?? [])].flatMap((x) => (x ? [x.at] : [])).sort().at(-1) } : null);
   const reply = useCardReply({ card: cardRef, t: here, threads: chatThreads, chat: host?.chat, field: host?.replyField, target, rowAt, rowId, turnAt: filed.turnAt, box: answer?.box ?? null, replyRefs: replies ?? (byReply ? NO_REPLIES : undefined), cardKey: key, partThread: piece.thread, above: !!rowCards && rowCards.split(' ').pop() !== piece.thread, chose: chose !== undefined });
   // Folded under a newer card of its thread drawn below that says the same again (chat-card-fold.ts):
   // never while his Reply row is open on it, nor while his Acknowledge on it can still be undone, nor while his Reply's stay on it runs.

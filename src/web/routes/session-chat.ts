@@ -50,7 +50,7 @@ import type { StepClock } from '../../lib/step-clock.js'
 // 130 ms, and no line said where those went.
 import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf, pressOfWire, QUESTION_CHANGED, QUESTION_REWORDED } from '../../core/org/box-ref.js'
+import { boxRefOf, pressOfWire, threadPressOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { pressedAt } from '../../core/org/held-press.js'
 import { refusal } from '../../lib/coded-refusal.js'
 
@@ -293,7 +293,7 @@ export function registerSessionChatRpc(): void {
     // Before the retry branch: a Retry or a resend after a lost receipt finds the same answer.
     const namedThread = followUpThreadOf(data.threadId)
     const namedBox = namedThread ? boxRefOf(data.threadRe, data.threadReAt, data.threadReplies, data.threadReply, data.threadDrewTo) : undefined
-    const namedPress = namedThread ? pressOfWire(data) : undefined
+    const namedPress = namedThread ? threadPressOf(data) : undefined
     // One id for a thread send, made of its line's uuid, the same every time it is asked: a host that took it while this server
     // was away files his words, and answers the question, under it too (org/delivered-send-filing.ts), so they stand once.
     const ownId = namedThread && person && userUuid ? `qm-u-${userUuid}` : undefined
@@ -312,7 +312,9 @@ export function registerSessionChatRpc(): void {
         taskId: record.taskId, threadId: namedThread!, text: data.message as string, person, clientId: ownId!, at: late, press: namedPress,
       })) throw new Error(QUESTION_CHANGED)
     }
-    if (namedPress && (namedPress.saw ?? namedPress.pick) !== undefined && person && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: record?.taskId, threadId: namedThread, text: data.message as string, press: namedPress, key: ownId })) throw refusal('question_changed', QUESTION_REWORDED, 409)
+    // His Acknowledge of a question he has answered, or one asked in other words since his card drew it, closes nothing, and an option that question never offered picks nothing (core/org/held-send.ts).
+    const unasked = namedThread && person ? await (await import('../../core/org/held-send.js')).sendRefused({ taskId: record?.taskId, threadId: namedThread, text: data.message as string, press: namedPress, box: namedBox, key: ownId }) : undefined
+    if (unasked) throw refusal('question_changed', unasked, 409)
     // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
     const holdBox = !namedThread && person ? pressOfWire(data) : undefined
     const answer = record?.taskId

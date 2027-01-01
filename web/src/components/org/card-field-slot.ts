@@ -3,14 +3,14 @@
  * options, in its own box, on every surface (since 2026-12-26); the card's one field at its end
  * (thread-card-field.tsx) is for a card that asks him nothing (card-foot-field.ts).
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { SentInPlace } from './sent-in-place';
 import type { StaySent } from './stay-sent';
 import type { CardBox } from './thread-card-boxes-model';
 import type { OpenDecision } from './card-field-target';
 import { onDraftKeys } from '@/utils/drafts';
-import { keepAsked, wordsBackFrom } from './thread-box-draft';
+import { draftOfAsked, keepAsked, wordsBackFrom } from './thread-box-draft';
 
 export interface CardFieldSlot {
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
@@ -41,8 +41,19 @@ export const StandReadyContext = createContext<((from: HTMLTextAreaElement | nul
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation). */
 export const DecisionAloneContext = createContext(false);
 
-/** The question a decision box asks, around its controls: the thread, the question, and the key of its box. */
-export const AskedContext = createContext<{ id: string; asked: OpenDecision; box?: string | undefined } | null>(null);
+/**
+ * The question a decision box asks, around its controls: the thread, the question, and the key of its box. `named`: the ask of a task
+ * (actions/ask-words.tsx), whose field may be given another key while it asks the same question, and keeps the question beside his words.
+ */
+export const AskedContext = createContext<{ id: string; asked: OpenDecision; box?: string | undefined; named?: true } | null>(null);
+
+/** The key of that question's field: the one his words for it are under, for as long as it is drawn; else `own`. */
+export function useKeptKey(own: string): string {
+  const of = useContext(AskedContext), question = of?.named ? `${of.id}\n${of.asked.id}` : null;
+  const kept = useRef<{ question: string | null; key: string } | null>(null);
+  if (kept.current?.question !== question) kept.current = { question, key: (question && draftOfAsked(of!.id, of!.asked)) || own };
+  return question === null ? own : kept.current!.key;
+}
 
 /**
  * A decision's own field, by its draft key (null: he answered it, or it takes no words). Words he began for this question elsewhere
@@ -54,7 +65,7 @@ export function useDecisionField(draft: string | null): void {
   useEffect(() => {
     if (!of || !draft || past) return undefined;
     wordsBackFrom(of.id, of.asked, draft, of.box);
-    const keep = () => keepAsked(of.id, of.asked, draft);
+    const keep = () => keepAsked(of.id, of.asked, draft, of.named);
     keep();
     const off = onDraftKeys(keep);
     // Once its composer has put down his last letters.

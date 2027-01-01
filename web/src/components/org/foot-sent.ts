@@ -111,14 +111,17 @@ export function keepField(at: FieldStays | null): void {
 }
 /**
  * How much of `el` is behind and under its last row, pinned at the list's end: his next sentence comes in there. 0 with the row at its own place,
- * and with more of it than he has in sight: the words before him would all go for it.
+ * and with more of it than he has in sight: the words before him would all go for it. 0 too while only the room under the last words is there, less
+ * the shade over the row: no word of his is covered, so nothing has to move for it.
  */
 export function underRow(list: HTMLElement, el: Element): number {
   const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
   if (!row || !pinnedHeight(row)) return 0;
   const at = row.getBoundingClientRect(), box = getComputedStyle(el), px = (v: string) => Number.parseFloat(v) || 0;
   const under = el.getBoundingClientRect().bottom - px(box.paddingBottom) - px(box.borderBottomWidth) - px(getComputedStyle(row).marginBottom) - at.bottom;
-  return under > 1 && under < at.top - wordsTop(list, el) ? under : 0;
+  const words = el.querySelector(':scope > .org-thread-box-last')?.previousElementSibling;
+  const room = words ? px(getComputedStyle(words).paddingBottom) - px(getComputedStyle(row, '::before').height) : 0;
+  return under > Math.max(1, room) && under < at.top - wordsTop(list, el) ? under : 0;
 }
 /**
  * The same for the field of a Reply in `el`, a Request or a decision: the end of `el` stays, and the field, its last row,

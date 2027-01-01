@@ -71,7 +71,7 @@ export interface BoxReplyTo {
   /** Another option of a decision he made, sent to that decision's own box (decided-parts.tsx): the card stays as it is. */
   pick: (at: ThreadBox, label: string, stands: string | undefined) => Promise<boolean>;
   /** His answer to a question the thread keeps open, named by itself (KeptAnswer.tsx). */
-  answer: (box: ThreadBox, text: string, images?: ImageAttachment[], press?: PressRef) => Promise<boolean>;
+  answer: (box: ThreadBox, text: string, images?: ImageAttachment[], /** That question by its id, and the option he pressed: what the server goes by. `box` is where it stands, for one with no id. */ press?: PressRef) => Promise<boolean>;
   /** The words sent from a Reply that a box of the card says now (sent-in-place.ts). Left out: boxes drawn apart, each message its own item, so filed words are said there. */
   said?: ReadonlySet<SentInPlace>;
   /** The words stay where he wrote them for as long as the box is drawn, also once an item of their own says them (the Time view: "see below" left a blank the field's height). */
@@ -103,7 +103,7 @@ export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, i
   answer: (box, text, images, press) => {
     // The page draws what the send names: the question by its name, and how far the card went for him.
     const drewTo = box.drewTo ?? hadTo(t);
-    return leave.boxWords({ re: box.re, ...(box.replies ? { replies: box.replies } : {}), ...(drewTo ? { drewTo } : {}), answers: true, seen: null }, text, () => post(text, images, { ...box, drewTo }, press));
+    return leave.boxWords({ re: box.re, ...(box.replies ? { replies: box.replies } : {}), ...(drewTo ? { drewTo } : {}), answers: true, seen: null }, text, () => (press ? post(text, images, undefined, { ...press, ...(drewTo ? { drewTo } : {}) }) : post(text, images, { ...box, drewTo })));
   },
 });
 
@@ -139,16 +139,16 @@ export function SentStands({ s, there, height, taller, lead }: { lead?: ReactNod
   return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
 }
 
-/** `to`, with each send the answer to the question of `box`. */
-function answering(to: BoxReplyTo, box: ThreadBox): BoxReplyTo {
-  return { ...to, send: (at: Box & AsBegun, text, images) => to.answer({ ...box, ...(at.drewTo ? { drewTo: at.drewTo } : {}) }, text, images) };
+/** `to`, with each send the answer to the question of `box`, whose id is `ask`. */
+function answering(to: BoxReplyTo, box: ThreadBox, ask: string | undefined): BoxReplyTo {
+  return { ...to, send: (at: Box & AsBegun, text, images) => to.answer({ ...box, ...(at.drewTo ? { drewTo: at.drewTo } : {}) }, text, images, ask ? { ask } : undefined) };
 }
 
 /** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went; `waits`: for one that waits still and this card does not draw, which they answer. */
 export function MoreReply({ t, b, to, run, draft, gone, waits }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean; waits?: OrgThread | undefined }) {
-  const box = waits && keptQuestionOf(waits)?.box;
+  const kept = waits && keptQuestionOf(waits), box = kept?.box, ask = kept?.id;
   // By that question's own name, as from its own field (KeptAnswer.tsx): the one the card draws waits on.
-  const door = useMemo(() => (box ? answering(to, box) : to), [to, box]);
+  const door = useMemo(() => (box ? answering(to, box, ask) : to), [to, box, ask]);
   return <>{useBoxReply(t, b, door, run, undefined, draft).field}{gone && <FieldNote note={{ text: waits ? answersLine(waits.ask ?? '') : GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
 }
 

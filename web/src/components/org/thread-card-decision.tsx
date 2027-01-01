@@ -114,8 +114,8 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // field, his focus and his words in it (2026-12-17: the held kind drew them inside AskCard, the
   // others beside it, and each flip mounted every box field anew).
   const ask = useAskCardParts(kind === 'held' && heldItem && owner && held ? {
-    task: owner, item: heldItem, threadId: t.id, background: null, greys: leave.greys,
-    onAnswer: (id, said, _drewTo, pressed) => { const gone = leave.answer(said, undefined, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; },
+    task: owner, item: heldItem, thread: t, background: null, greys: leave.greys,
+    onAnswer: (id, said, drewTo, pressed) => { const gone = leave.answer(said, drewTo, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; },
     ...(heldAbove ? { questionAbove: true } : {}), ...(askSlot?.tools ? { tools: askSlot.tools } : {}),
   } : null);
   // The one door to the boxes, for every kind: the decision's parts when it asks one, the foot after them.

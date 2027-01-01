@@ -85,6 +85,8 @@ let mouse = true;
 let pressedIn: WeakRef<Element> | null = null;
 /** Letters an input method still composes, in any box. */
 let composing = false;
+/** An input method still composes letters in `box`. */
+export const composesIn = (box: HTMLTextAreaElement): boolean => composing && box.ownerDocument.activeElement === box;
 /** The focus left his box and may be on its way into a frame, which the page is told of only after the event (onFocusOut). */
 let leaving = false;
 

@@ -55,7 +55,7 @@ import { fullTime } from '@/utils/time';
 import { HandedTo } from './thread-handed-to';
 import type { CardLeave } from './useLeaveCard';
 import { PreviousSummary } from './thread-previous-summary';
-import { Words, bubblesOf, clock } from './thread-card-text';
+import { Words, WordsSayContext, bubblesOf, clock } from './thread-card-text';
 import { threadAnswerSource, threadOpenerSource, threadSummarySource } from './thread-text-source';
 import { isLive, type LiveMark } from './card-live-thread';
 import { LiveRoom, LiveWhen, RowWords } from './card-live-words';
@@ -176,7 +176,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, leave,
             <BoxStayRow key={h.messages[0]?.id ?? `n${h.n}`} threadId={t.id} ackId={ackId} className="org-thread-entry is-holding" data-testid="org-thread-entry-holding" data-entry={h.messages[0]?.id} data-ack-id={ackId} {...(handed ? { 'data-handed': '' } : {})}>
               {messageRows(h.messages, h.n, t, !!h.answer!.text.trim())}
               {/* Holding words replace no result he read: no previous summary goes with them (the card's goes with an entry). */}
-              <RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} live={writing} />
+              <WordsSayContext.Provider value={writing ? null : { thread: t.id, ids: [ackId], at: h.answer!.at }}><RowWords t={t} text={h.answer!.text.trim()} source={threadAnswerSource(h.answer!)} live={writing} /></WordsSayContext.Provider>
               <div className="org-thread-entry-meta">
                 {/* One footer line for every held row: who has it (handed on) or that it still waits (toldWaits),
                     "working on it" only on a card at work (a waiting card's word says who has it: U1), then the
@@ -202,7 +202,7 @@ export function ThreadReplyEntries({ t, entries, holding = [], name, now, leave,
             {e.kind === 'exchange'
               ? messageRows(e.exchange!.messages, e.exchange!.n, t, !!e.text?.trim())
               : (() => { const head = headOf(e, t, decision, from, cardTask); return head ? <div className="org-thread-entry-head" data-testid="org-thread-entry-head">{head}</div> : null; })()}
-            <RowWords t={t} text={e.text} source={sourceOf(e, t)} live={writing} />
+            <WordsSayContext.Provider value={writing ? null : { thread: t.id, ids: [ackSeenOfEntry(e).id], at: e.at }}><RowWords t={t} text={e.text} source={sourceOf(e, t)} live={writing} /></WordsSayContext.Provider>
             <div className="org-thread-entry-meta">
               {e.at && <span className="org-thread-entry-by" title={fullTime(e.at)}><LiveWhen t={t} live={writing}>{when(e.at, now)}</LiveWhen></span>}
               {/* An unread answer reads on its own whatever the card's state (U1): its Acknowledge reads it and changes nothing else. */}

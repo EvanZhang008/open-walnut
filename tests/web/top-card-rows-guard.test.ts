@@ -55,6 +55,7 @@ const CARD: Record<string, Kind> = {
   CardDecisionBoxes: as('plain'),
   ThreadReplyBody: never('the card without boxes: the boxed card draws ThreadCardBoxes instead'),
   'org-thread-reply': never('the card without boxes: its summary or Walnut\'s own line'),
+  'WordsSayContext.Provider': never('the card without boxes: no row of its own, it says whose words its summary is'),
   'org-thread-summary-stale': never('the card without boxes: under its summary'),
   'org-thread-stand-in': never('the card without boxes: under Walnut\'s own line'),
   // The reply being written on a card none of whose boxes holds it (held or acknowledged, thread-reply-entries.tsx): a row of words, measured as one.

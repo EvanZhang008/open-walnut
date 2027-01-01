@@ -34,8 +34,10 @@ const { useListClear } = await import('../../web/src/components/org/stay-clear-a
 const { foldAll, noteCleared, noteReleased } = await import('../../web/src/components/org/ack-stay-release')
 const { asksOf } = await import('../../web/src/components/org/request-pieces')
 const { sayNotSent } = await import('../../web/src/components/org/not-sent')
-const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
-const { writeDraft } = await import('../../web/src/utils/drafts')
+const { answerDraftKey, boxReplyDraftKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { decisionOf } = await import('../../web/src/components/org/card-field-target')
+const { asAsked, askedAs } = await import('../../web/src/components/org/kept-question')
+const { readDraft, writeDraft } = await import('../../web/src/utils/drafts')
 const { openLetterThread } = await import('../../src/core/org/letter-thread-model')
 const { openChoiceThread } = await import('../../src/core/org/choice-thread-model')
 const { requestSwitches } = await import('../helpers/request-page')
@@ -449,13 +451,65 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect(bad).toEqual([])
   })
 
-  it('words of his that did not go keep their Request open, in the field he wrote them in, with nothing of it out of the line', async () => {
+  it('words of his that did not go keep their Request open, in the field he wrote them in, with the answer he was writing on over it', async () => {
     const all = (['his', 'read', 'his', 'read'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), draft = boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12')
     sayNotSent(draft, ID, 'Not sent. Your words are still here.')
     writeDraft(draft, 'And the far bed?')
     await draw(thread(all), 'the List')
-    expect(drawn(all), text(host)).toEqual(['Acknowledged'])
+    expect(drawn(all), text(host)).toEqual(['Acknowledged', 'his 2', 'read 3'])
     expect(request()!.querySelectorAll('textarea, [data-testid$="-input"]').length, text(host)).toBeGreaterThan(0)
+  })
+
+  // Words he has not sent, in each field of a Request: what they are on is never in the line, and the field never leaves (unsent-in.ts).
+  const kinds = (of: string): Said[] => of.split(' ').map((kind, n) => ({ kind: kind as Kind, n, min: 400 - n * 10 }))
+  const question = (row: Row, n?: number) => { const t = row as never, m = row.messages.find((x: Row) => x.replies.some((r: Row) => r.askId === `ask-${n}`)); return decisionDraftKey(ID, decisionOf(n === undefined ? asAsked(t) : askedAs(t, m.replies.find((r: Row) => r.askId === `ask-${n}`), m.id))) }
+  /** The Reply of the first answer under message `i` of `row`. */
+  const ownReply = (row: Row, i: number) => { const m = row.messages[i]; return answerDraftKey(ID, { key: m.id, at: '' }, m.replies[0]) }
+  const FIELDS: Array<{ field: string; said: Said[]; key: (row: Row, all: Said[]) => string; keeps: string[]; only?: 'lighter' }> = [
+    { field: 'the Request\'s own', said: kinds('his read his read'), key: () => boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12'), keeps: ['his 2', 'read 3'] },
+    { field: 'the Request\'s own, begun on an earlier message', said: kinds('his read his read'), key: () => boxReplyDraftKey(ID, 'tm-0a1b2c3d7f10'), keeps: ['his 2', 'read 3'] },
+    { field: 'an answer\'s own', said: kinds('his read his read'), key: (row) => ownReply(row, 0), keeps: ['his 0', 'read 1'], only: 'lighter' },
+    { field: 'a decision\'s, put off', said: kinds('his read askLater'), key: (row) => question(row), keeps: ['askLater 2'] },
+    { field: 'a decision\'s, kept open and put off', said: kinds('his askLater his read'), key: (row) => question(row, 1), keeps: ['askLater 1'] },
+    { field: 'a decision\'s that waits', said: kinds('his read asks'), key: (row) => question(row), keeps: ['asks 2'] },
+  ]
+  const ENDS: Array<[string, () => void]> = [['his Hide all', () => { hideAll() }], ['a minute that ends', () => noteReleased([ID])], ['a press that folds every line', () => { noteCleared([ID], [ID], []); foldAll() }]]
+  const fieldsOf = (draft: string) => host.querySelectorAll(`textarea[data-draft-key="${draft}"]`).length
+  it.each(FIELDS.filter((x) => light || !x.only).flatMap((x) => (['the List', 'By conversation'] as const).map((view) => [x.field, view, x] as const)))('words not sent in %s field stay with what they are on, %s', async (_field, view, { said, key, keeps }) => {
+    const row = thread(said), draft = key(row, said)
+    for (const [what, end] of [['the page just loaded', () => {}] as (typeof ENDS)[number], ...ENDS]) {
+      writeDraft(draft, 'And the far bed?')
+      await draw(row, view)
+      await act(async () => { end() })
+      const got = drawn(said)
+      expect(keeps.filter((x) => !got.includes(x)), `${what}: ${got}\n${text(host)}`).toEqual([])
+      expect([fieldsOf(draft), readDraft(draft)], `${what}: his words, once`).toEqual([1, 'And the far bed?'])
+      await shut()
+      localStorage.clear()
+    }
+  })
+
+  it('an answer he is writing on as it is handled stays past its minute, and goes a minute after his words are gone', async () => {
+    const said = kinds('his unread his unread'), done = (n: number) => thread(said, (x) => x.n >= n), draft = light ? ownReply(thread(said), 1) : boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12')
+    await draw(done(9), 'the List')
+    await act(async () => { writeDraft(draft, 'And the far bed?') })
+    await draw(done(3), 'the List')
+    await act(async () => { noteReleased([ID]) })
+    expect(drawn(said), 'his words are there').toEqual(['his 0', 'unread 1', 'his 2', 'unread 3'])
+    await act(async () => { writeDraft(draft, '') })
+    await draw({ ...done(3) }, 'the List')
+    expect(drawn(said), 'nothing moves as they go').toEqual(['his 0', 'unread 1', 'his 2', 'unread 3'])
+    await act(async () => { noteReleased([ID]) })
+    expect(drawn(said)).toEqual(['his 0', 'unread 1', 'Acknowledged'])
+  })
+
+  it('what is in the line stays there as he begins words in the Request\'s field', async () => {
+    const said = kinds('his unread his read')
+    await draw(thread(said), 'the List')
+    const was = drawn(said)
+    await act(async () => { writeDraft(boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12'), 'And the far bed?') })
+    await draw({ ...thread(said) }, 'the List')
+    expect(drawn(said)).toEqual(was)
   })
 
   it('a Request whose result is still to come is one line that says WIP', async () => {

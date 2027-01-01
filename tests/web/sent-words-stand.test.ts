@@ -69,7 +69,9 @@ let inTime = false, visit: unknown = null
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null
 let host: HTMLElement
 const BASE = { error: null, update: async () => true, split: async () => true, heard: () => {}, leave: () => () => {} }
-const onFollowUp = async (_id: string, text: string, images?: unknown[], box?: Went['box']) => { const w = { text, ...(images ? { images } : {}), box }; went.push(w); await answer(w); return true }
+/** The question the last send named, and the option of it. */
+let pressed: { ask?: string; pick?: string } | undefined
+const onFollowUp = async (_id: string, text: string, images?: unknown[], box?: Went['box'], _onAnswer?: unknown, _seen?: unknown, press?: typeof pressed) => { pressed = press; const w = { text, ...(images ? { images } : {}), box }; went.push(w); await answer(w); return true }
 /** The card has its close key. */
 let foldable = false
 function List({ t }: { t: Thread }) {
@@ -761,14 +763,16 @@ describe.each([['List', false], ['Time', true]] as const)('a question kept open 
     await draw(kept())
     await click(decision().querySelector('[data-testid="org-answer-option"]')!)
     await onItsWay()
-    expect(went).toEqual([{ text: 'The new one', box: { re: PRUNED, replies: ['A2'] } }])
+    expect(went).toEqual([{ text: 'The new one', box: undefined }])
+    expect(pressed).toMatchObject({ ask: 'ask-0c1', pick: 'The new one' })
     expect(times(ASK), 'the question stands').toBe(1)
   })
   it('his own words are its answer too', async () => {
     await draw(kept())
     await sayIn(ownAnswer())('Neither, buy one')
     await onItsWay()
-    expect(went).toEqual([{ text: 'Neither, buy one', box: { re: PRUNED, replies: ['A2'] } }])
+    expect(went).toEqual([{ text: 'Neither, buy one', box: undefined }])
+    expect([pressed?.ask, pressed?.pick]).toEqual(['ask-0c1', undefined])
     expect([times(ASK), times('Neither, buy one')]).toEqual([1, 1])
   })
   it('one he answered, or whose thread the agent took on without it, asks nothing', async () => {

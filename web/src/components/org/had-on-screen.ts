@@ -79,19 +79,22 @@ export function newsUnseen(body: Element, from: string): boolean {
   return !all.length || all.some((el) => el.hasAttribute(UNSEEN) && !onScreen(el));
 }
 
-/** One answer as it is drawn, or a card of the chat, which may hold several (`ids`). `also`: older ones its words say whole, drawn nowhere else. `at`: when it was said. */
-export interface Drawn { thread: string; ids: ReadonlyArray<string | undefined>; also?: readonly string[]; at: string | undefined; decides?: boolean; /** Each unread answer of its thread that is drawn anywhere names itself so: one that does not is on no screen (notHad). */ each?: true }
+/** One answer as it is drawn, or a card of the chat, which may hold several (`ids`). `also`: what else its words say, drawn nowhere else, each by its own time where it has one. `at`: when it was said. */
+export interface Drawn { thread: string; ids: ReadonlyArray<string | undefined>; also?: ReadonlyArray<string | { id: string; at: string }>; at: string | undefined; decides?: boolean }
 interface Watch extends Drawn { seen: () => void; /** It is drawn, and out of his sight. */ missed: () => void }
 /**
  * The answers he has had in sight, on this page, by `thread\nanswer`: drawn again in another view, one is still one he has had. A
  * box takes later words in the same name, and an answer that says more keeps its id and is of the time it grew: up to when he has had it.
  */
-const had = new Map<string, string>();
-const isHad = (thread: string, id: string, at = ''): boolean => { const to = had.get(`${thread}\n${id}`); return to !== undefined && at <= to; };
+const had = new Map<string, readonly string[]>();
+const hadAt = (thread: string, id: string): readonly string[] => had.get(`${thread}\n${id}`) ?? [];
+/** A name that stands for whichever answer its box draws (his message, the first post, the summary), not for one answer: it is had at the time that one was said, and says nothing of the others kept there. */
+const isPlace = (id: string): boolean => id === 'opener' || id === 'description' || id.startsWith('tm-');
+const isHad = (thread: string, id: string, at = ''): boolean => hadAt(thread, id).some((to) => (isPlace(id) ? at === to : at <= to));
 const hasAll = (x: Drawn): boolean => x.ids.every((id) => !id || isHad(x.thread, id, x.at));
-function nowHad(x: Drawn): void { for (const id of [...x.ids, ...(x.also ?? [])]) if (id && !isHad(x.thread, id, x.at)) had.set(`${x.thread}\n${id}`, x.at ?? ''); }
-/** The threads some view of this page names each answer of. */
-const named = new Set<string>();
+/** Each answer `x` draws, by its name and its time. */
+const namesOf = (x: Drawn): Array<{ id: string; at: string }> => [...x.ids, ...(x.also ?? [])].flatMap((n) => (!n ? [] : typeof n === 'string' ? [{ id: n, at: x.at ?? '' }] : [n]));
+function nowHad(x: Drawn): void { for (const { id, at } of namesOf(x)) if (!isHad(x.thread, id, at)) had.set(`${x.thread}\n${id}`, [...hadAt(x.thread, id), at]); }
 const watched = new Map<HTMLElement, Watch>();
 /** Those in the view that no clear line was seen of yet. */
 const near = new Set<HTMLElement>();
@@ -172,9 +175,10 @@ let keepEnds: ReturnType<typeof setTimeout> | undefined;
 let keeps: string | null = null;
 
 /**
- * The unread answers of `t`, and the questions it asks, that he has not had on his screen, by id: those in sight nowhere yet, and, where
- * each answer of `t` drawn on this page names itself, those drawn nowhere. An answer drawn in a box counts as had with that box. A page
- * that cannot tell names none.
+ * The unread answers of `t`, and the questions it asks, that he has not had on his screen, by id: those in sight nowhere yet, and those
+ * drawn nowhere, whatever drew the card he presses on: one that counts them in a line, or shows the newest alone, says nothing of the
+ * rest, and that is no sight of them. So what draws an answer says it is drawn (`useHadOnScreen`), else his pick leaves it unread. A
+ * box named by its place draws one answer there, the one said at its time. A page that cannot tell names none.
  */
 export function notHad(t: Pick<OrgThread, 'id' | 'opener' | 'messages' | 'askId' | 'state'>): string[] {
   if (!canTell()) return [];
@@ -185,25 +189,25 @@ export function notHad(t: Pick<OrgThread, 'id' | 'opener' | 'messages' | 'askId'
     if (!id || r.acted) return [];
     if (keeps === t.id && r.kind !== 'ask') return [id];
     // A question never goes by its message's box: another stands there beside it.
-    const box = r.kind === 'ask' ? [] : m === post ? ['opener', ...(r.from === 'summary' ? ['description'] : [])] : m!.id ? [m!.id] : [];
-    const names = [id, ...box, ...(m!.req !== undefined ? [replyBox({ req: m!.req, node: m!.reqNode, name: r.name })] : [])];
-    const its = waits.filter(({ w }) => names.some((n) => w.ids.includes(n) || w.also?.includes(n)));
-    if (its.some((x) => x.here) || names.some((n) => isHad(t.id, n, r.at))) return [];
+    const places = r.kind === 'ask' ? [] : [...(m === post ? ['opener'] : m!.id ? [m!.id] : []), ...(r.from === 'summary' ? ['description'] : [])];
+    const own = [id, ...(m!.req !== undefined ? [replyBox({ req: m!.req, node: m!.reqNode, name: r.name })] : [])];
+    const its = waits.filter(({ w }) => namesOf(w).some((n) => own.includes(n.id) || (n.at === r.at && places.includes(n.id))));
+    if (its.some((x) => x.here) || [...own, ...places].some((n) => isHad(t.id, n, r.at))) return [];
     // A question a later asking took the place of is drawn nowhere: it goes with that one.
-    return its.length || (named.has(t.id) && (r.kind !== 'ask' || asksNow(r as ThreadReply, m!.replies as ThreadReply[], t))) ? [id] : [];
+    return its.length || r.kind !== 'ask' || asksNow(r as ThreadReply, m!.replies as ThreadReply[], t) ? [id] : [];
   }));
 }
-type Host = { id?: string; req?: number; reqNode?: string; replies?: ReadonlyArray<{ id?: string; name: string; at: string; from?: string; kind?: string; askId?: string | null; acted?: unknown }> };
+type Reply = { id?: string; name: string; at: string; from?: string; kind?: string; askId?: string | null; acted?: unknown };
+type Host = { id?: string; req?: number; reqNode?: string; replies?: readonly Reply[] };
 
 const PRESSES = ['pointerdown', 'click', 'keydown'] as const;
 /** `ref` draws `x` (see the header); null: nothing for him to read or decide. Known before the card is painted, so no key says a number it takes back. */
 export function useHadOnScreen(ref: RefObject<HTMLElement | null>, x: Drawn | null): void {
-  const of = useContext(LongAnswersOf), last = useRef(x), key = x && x.ids.some(Boolean) ? [x.thread, x.at ?? '', !!x.decides, !!x.each, ...x.ids.filter(Boolean), ...(x.also ?? [])].join('\n') : null;
+  const of = useContext(LongAnswersOf), last = useRef(x), key = x && x.ids.some(Boolean) ? [x.thread, x.at ?? '', !!x.decides, ...x.ids.filter(Boolean), ...(x.also ?? []).map((n) => (typeof n === 'string' ? n : `${n.id} ${n.at}`))].join('\n') : null;
   last.current = x;
   useLayoutEffect(() => {
     const el = ref.current, now = last.current;
     if (!key || !now || !el || !canTell()) return undefined;
-    if (now.each) named.add(now.thread);
     if (hasAll(now)) { nowHad(now); return undefined; }
     // This look says only whether its keys leave it out as the card is first painted: the list may still put him back where he was. That he has
     // had it is said by what was painted.

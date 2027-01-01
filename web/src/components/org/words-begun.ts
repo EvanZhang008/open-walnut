@@ -11,7 +11,8 @@
  */
 import type { OrgThread } from '@/api/org-threads';
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
-import { drewLess } from '../../../../src/core/org/box-ref';
+import { drewLess, drewNot } from '../../../../src/core/org/box-ref';
+import { askedUnder } from '../../../../src/core/org/kept-served';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { notHad } from './had-on-screen';
 import type { ViewMessage } from '@open-walnut/thread-view';
@@ -57,6 +58,12 @@ export const begunOn = (draft: string): string | undefined => begunWith(draft)?.
  * what has not been on his screen by now (had-on-screen.ts) and the replies in `also`. `to`: that time, where the caller holds it.
  */
 export const hadTo = (t: OrgThread, draft?: string, to?: string, also: readonly string[] = []): string | undefined => { const at = to ?? (draft ? begunWith(draft)?.drewTo : undefined) ?? t.drawn_to; return at && drewLess(at, [...notHad(t), ...also]); };
+
+/** The same for his answer to what the card asks him: that question is before him as he answers it, whether or not what draws it says so. */
+export const hadToAnswer = (t: OrgThread, draft?: string): string | undefined => {
+  const at = hadTo(t, draft), its = askedUnder(t as Parameters<typeof askedUnder>[0])?.r.id;
+  return at && its ? drewLess(at, [...drewNot(at)].filter((id) => id !== its)) : at;
+};
 
 /** `was` (begunWith) is what the words of `draft` were begun with; null: nothing is known of it. */
 export function putBegun(draft: string, was: ReturnType<typeof begunWith>): void {

@@ -149,7 +149,7 @@ export function asRequest(run: Line[], home: string): Line[] {
 }
 
 /** One decision drawn inside a Request. `waits`: it waits for him. */
-export interface Inside { key: string; at: string; waits: boolean; /** He put it off: it waits, and asks nothing of him till then. */ aside?: boolean; /** What its question is known by in the Request once he answered it (request-pieces.ts askName). */ names?: readonly string[]; /** The press whose picture it is (thread-decided.ts). */ picture?: object | undefined; node: ReactNode }
+export interface Inside { key: string; at: string; waits: boolean; /** He put it off: it waits, and asks nothing of him till then. */ aside?: boolean; /** What its question is known by in the Request once he answered it (request-pieces.ts askName). */ names?: readonly string[]; /** The press whose picture it is (thread-decided.ts). */ picture?: object | undefined; /** The thread as it asks it, or asked it (unsent-in.ts). */ of?: OrgThread; node: ReactNode }
 interface Part<I> { key: string; last: boolean; items: I[] }
 
 /**

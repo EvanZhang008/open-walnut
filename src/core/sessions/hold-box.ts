@@ -97,7 +97,9 @@ export async function saidInHoldBox(taskId: string | undefined, sent: SentWords,
   try {
     const { getTask, updateTaskRaw } = await import('../task-manager.js');
     const task = await getTask(taskId), press = named?.ask ?? questionFramed(task, sent.text);
-    if (!press || !namesOne(task, press)) return false;
+    if (!press) return false;
+    // A question asked no more: his words are to it alone, and the one asked since waits on.
+    if (!namesOne(task, press)) { if (named) await inputSpeaksTo(sent.sessionId, sent.id, press, sent.at ?? new Date().toISOString()); return false; }
     const at = new Date().toISOString(), [boxed] = itemsOfBox(task, press), letter = await letterOfItem(openOwed(task.result_report), boxed).catch((err: unknown) => { failed('the letter of a thing a close left him was not read', { taskId })(err); return undefined; });
     let there: { item: string; asked: HeldDecision } | undefined;
     const { changed } = letter && !letter.byWords ? { changed: false } : await updateTaskRaw(taskId, (cur) => {

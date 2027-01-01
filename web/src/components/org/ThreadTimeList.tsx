@@ -299,7 +299,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   // Of a thread he put aside: none of it is for him till it is back, and it is under a line of its own (the lighter list alone has them, inTime).
   const aside = (c: Conversation) => snoozedNow(c.t, now);
   const atWork = useAtWork(), groupOf = useMemo(() => groupReader(now, atWork, backingNode(owner), shared), [now, atWork, owner, shared]);
-  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || (joined && wroteIn(c, firsts.get(c.t.id) === c)) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : handedAway(c, item.tasks) ? 'done' : restOf(c, groupOf(c.t))) : undefined);
+  const { top, rests, setOpen: openRest } = useForHim(name, turn, list, itemId, (c) => (!aside(c) && needsHimIn(c, greyed.has(c.id))) || (firsts.get(c.t.id) === c && leftWords(c.t)) || wroteIn(c, firsts.get(c.t.id) === c) || sentHere.some((x) => x.thread === c.t.id && boxesIn(c).some((b) => b.messages.some((m) => filedAs(x.s, m)))), joined ? LIGHT_RESTS : undefined, joined ? (c) => (aside(c) ? 'wait' : handedAway(c, item.tasks) ? 'done' : restOf(c, groupOf(c.t))) : undefined);
   const place = placed(was.current, top);
   const whole = useRef(new Set<string>());
   // Those he is through with, folded as the List folds them; not on the card of before.
@@ -331,7 +331,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   useLayoutEffect(() => {
     was.current = place;
     restWas.current = new Map(ends.flatMap((r) => (r.place ? [[r.key, r.place] as const] : [])));
-    for (const c of [...drawn, ...under]) if ((!c.read && !greyedIn(staysNow(), c)) || (joined && wroteIn(c, firsts.get(c.t.id) === c))) whole.current.add(c.id);
+    for (const c of [...drawn, ...under]) if ((!c.read && !greyedIn(staysNow(), c)) || wroteIn(c, firsts.get(c.t.id) === c)) whole.current.add(c.id);
   });
   // Each time he comes back to the page (Home stays mounted behind the others) the read ones are lines again.
   const shown = useContext(RouteShownSignalContext);

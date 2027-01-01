@@ -155,7 +155,9 @@ export function askHereOf(task: AskingTask | null | undefined): TaskAsk | null {
 function placedAskId(task: AskingTask, now: TaskAsk | null, reported: TaskAsk | null): string | undefined {
   if (!now || !reported) return undefined;
   if (now.id === reported.id) return reported.id;
-  return askThreadsNow() && standingAskId(task.user_status, task.status_report) === reported.id ? reported.id : undefined;
+  // While a turn runs its item alone names the decision (asks-through-turn.ts): the status is no ask then.
+  const named = task.user_status?.state === 'needs' ? undefined : task.user_status?.actions?.find((i) => i.id === now.id)?.decision;
+  return askThreadsNow() && (named ?? standingAskId(task.user_status, task.status_report)) === reported.id ? reported.id : undefined;
 }
 
 /**

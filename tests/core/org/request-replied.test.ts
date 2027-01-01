@@ -25,7 +25,7 @@ import { closeThreadsDb, threadsDbPath } from '../../../src/core/org/threads-db.
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { fileThreadMessage, patchThread, readThreads, rewriteThreads } from '../../../src/core/org/threads-store.js'
 import { drawnTo } from '../../../src/core/org/request-replied.js'
-import { boxOfWire, boxWire, drewLess, drewNot, drewTime, drewToOf, pressOfWire, pressWire } from '../../../src/core/org/box-ref.js'
+import { boxOfWire, boxWire, drewLess, drewNot, drewTime, drewToOf, followUpWire, holdWire, pressOfWire, pressWire, threadPressOf } from '../../../src/core/org/box-ref.js'
 import { endedHow } from '../../../src/core/sessions/standing-asks.js'
 import { refreshPromptInputs } from '../../../src/core/sessions/prompt-inputs.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
@@ -291,6 +291,10 @@ describe.each([['files', false], ['the database', true]] as const)('his words in
     expect([boxOfWire(boxWire(box))?.drewTo, pressOfWire(pressWire(press))?.drewTo, drewTime(less), [...drewNot(less)]]).toEqual([less, less, DREW, [rp(11), rp(12)]])
     expect([drewLess(less, []), drewLess(undefined, [rp(11)]), [...drewNot(DREW)]]).toEqual([DREW, undefined, []])
     expect([drewToOf(`soon -${rp(11)}`), drewToOf(`${DREW} -tm-1`), drewToOf(DREW)]).toEqual([{}, {}, { drewTo: DREW }])
+    // Of a decision no id names, it goes alone, and only with a thread: in a box it is the box's, and a send to no thread names a question or nothing.
+    const alone = { drewTo: less }, wire = pressWire(alone)
+    expect([wire, threadPressOf(wire), followUpWire(wire), holdWire(wire)]).toEqual([{ threadDrewTo: less }, alone, wire, {}])
+    expect([threadPressOf(boxWire(box)), threadPressOf(pressWire(press)), threadPressOf({ threadAsk: 'two words', threadDrewTo: less }), threadPressOf({})]).toEqual([undefined, press, undefined, undefined])
     // A release from before reads the whole string as the time it begins with.
     expect([at(33) <= less, DREW <= less, at(35) <= less]).toEqual([true, true, false])
   })

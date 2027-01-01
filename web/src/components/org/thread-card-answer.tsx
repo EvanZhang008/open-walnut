@@ -15,12 +15,13 @@ import { DecidedPick, useDecisionField } from './card-field-slot';
 import { useHeldWords } from './held-press';
 import { keptQuestionOf } from './kept-question';
 import { decisionOf } from './card-field-target';
-import { forgetBegun, hadTo, noteBegun } from './words-begun';
+import { forgetBegun, hadTo, hadToAnswer, noteBegun } from './words-begun';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
 import { DecisionAckKey } from './decision-ack-key';
 import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
-import { questionSaid } from '../../../../src/core/org/box-ref';
+import { QUESTION_ANSWERED, questionSaid } from '../../../../src/core/org/box-ref';
+import { acksAnswered } from '../../../../src/core/org/ack-of-answered';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { useOpenTask } from '@/hooks/useOpenTask';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -312,8 +313,9 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
   const held = useChoiceHeld(t.id);
   // What his card showed at his press: the server reads it with his choice or reply (stay-seen.ts).
   const seenNow = useSeenAtPress(t.id);
-  // One kept open while the agent is at work again is answered by its own name (kept-question.ts); what else the card shows stays his to read.
-  const kept = keptQuestionOf(t);
+  // One kept open while the agent is at work again is answered by its own id, one without an id by where it stands (kept-question.ts); what else the card shows stays his to read.
+  const kept = keptQuestionOf(t), askId = kept ? kept.id : t.askId, rows = useRef(state.threads);
+  rows.current = state.threads;
   const give = async (how: 'choice' | 'reply', text: string, images?: ImageAttachment[], draft?: string, pick?: string, late?: true): Promise<true | { why?: string | undefined }> => {
     if (!onAnswer) return {};
     // Another answer of his takes the place of an Acknowledge that has not gone yet.
@@ -321,12 +323,17 @@ export function useThreadChoice(t: OrgThread, onAnswer: OnAnswer, state: OrgThre
     setFailed(false);
     // What he had before him as he began is what his words read (words-begun.ts): what came as he typed stays his to read.
     const seen = seenNow(draft);
-    const drewTo = hadTo(t, draft), had = drewTo ? { drewTo } : {};
+    const drewTo = hadToAnswer(t, draft), had = drewTo ? { drewTo } : {};
     // The question as he had it before him: asked in other words while his Acknowledge waits, it is not the one he closed.
     const saw = isDecisionAck(text) && t.ask ? { saw: questionSaid(t.ask, (t.options ?? []).map((o) => o.label)) } : {};
     let why: string | undefined;
     const ok = await leave.words(how, text, async () => {
-      const go = () => onAnswer(t.id, text, images, kept && { ...kept.box, ...had }, undefined, kept ? undefined : seen, !t.askId ? undefined : { ask: t.askId, ...(pick === undefined ? {} : { pick }), ...(kept ? {} : { ...had, ...saw }) }).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      const go = (): Promise<WordsSent> => {
+        // An Acknowledge waited for its Undo: answered meanwhile, as in another window, his answer stands and nothing goes.
+        const now = late && rows.current?.find((x) => x.id === t.id);
+        if (now && acksAnswered(now, { press: { ask: t.askId }, box: kept?.box })) return Promise.resolve({ ok: false, why: QUESTION_ANSWERED });
+        return onAnswer(t.id, text, images, kept && !kept.id ? { ...kept.box, ...had } : undefined, undefined, kept ? undefined : seen, askId ? { ask: askId, ...(pick === undefined ? {} : { pick }), ...had, ...(kept ? {} : saw) } : !kept && drewTo ? had : undefined).catch((e: unknown): WordsSent => ({ ok: false, ...(e instanceof FollowUpRefused ? { why: e.message } : {}) }));
+      };
       const out = late ? afterGrace(t.id, go) : go();
       if (late && !leave.greys) offer(t.id);
       const sent = await out, r: WordsSent = sent === UNDONE ? { ok: false, why: UNDONE } : sent;
@@ -376,9 +383,9 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
       className="org-thread-ask"
       status={status.failed || status.sent ? <ChoiceStatus c={status} /> : undefined}
       answer={onFollowUp ? (<>
-        {/* A card that is one decision alone: what he chose, where its choices were, while it stays greyed. */}
-        {options && <DecisionStayLabel threadId={t.id} />}
         {options && <ThreadOptions thread={t} onAnswer={choice.answer} />}
+        {/* What he chose, while it stays greyed: after its choices, so the one he pressed stays under his pointer. */}
+        {options && <DecisionStayLabel threadId={t.id} />}
         {/* The thread's one box, the same on every open card (none where the decision box has its own). */}
         {field && <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} answers={ALWAYS} onSend={withOption(fields, choice.reply)} />}
         {options && <DecisionAckKey waits={held ? '' : t.id} onAck={choice.sent ? null : choice.ack} />}

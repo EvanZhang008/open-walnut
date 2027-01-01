@@ -74,12 +74,25 @@ export const wroteAnswer = (threadId: string): boolean => decisionDrafts(threadI
 export const goneWords = (threadId: string, asked: readonly OpenDecision[]): string[] => { const open = askedDrafts(threadId, asked); return [...new Set(decisionDrafts(threadId).map((d) => d.draft))].filter((d) => !open.has(d) && draftHolds(d)); };
 /** The drafts his words for the questions `asked` are in. */
 export const askedDrafts = (threadId: string, asked: readonly OpenDecision[]): ReadonlySet<string> => { const keys = new Set(asked.map((a) => decisionDraftKey(threadId, a))); return new Set([...keys, ...decisionDrafts(threadId).filter((d) => keys.has(d.key)).map((d) => d.draft)]); };
-/** The field `draft` of the question `asked`, of a kind with a key of its own: said beside the question while it holds words, so they are found once the thread asks it no more. */
-export function keepAsked(threadId: string, asked: OpenDecision, draft: string): void {
+/** The field `draft` of the question `asked`, of a kind with a key of its own: said beside the question while it holds words, so they are found once the thread asks it no more. `named`: with the question itself, for a place that says it then (begunFor). */
+export function keepAsked(threadId: string, asked: OpenDecision, draft: string, named = false): void {
   const key = decisionDraftKey(threadId, asked), at = `${key}${AT}`, had = readDraftJson<unknown>(at);
   if (draft === key) return;
-  if (!draftHolds(draft)) { if (had === draft) clearDraft(at); } else if (had !== draft) writeDraftJson(at, draft);
+  const holds = draftHolds(draft);
+  if (named) {
+    // Two places may keep one draft, each with its own wording of the question, or two fields of one question: what stands first stays, or
+    // each would write over the other, told of it every time, without end.
+    const on = begunKey(draft), was = parsedLock(readDraftJson<unknown>(on));
+    if (holds && !was) writeDraftJson(on, lockOf(asked)); else if (!holds && was) clearDraft(on);
+    if (holds && typeof had === 'string' && draftHolds(had)) return;
+  }
+  if (!holds) { if (had === draft) clearDraft(at); } else if (had !== draft) writeDraftJson(at, draft);
 }
+
+/** The question the words of `draft` were begun for, where that is kept beside them. */
+export function begunFor(draft: string): OpenDecision | undefined { const lock = parsedLock(readDraftJson<unknown>(begunKey(draft))); return lock?.to === 'decision' ? { id: lock.id, ask: lock.ask, question: lock.question } : undefined; }
+/** The field his words for the question `asked` are in now, when they are. */
+export const draftOfAsked = (threadId: string, asked: OpenDecision): string | undefined => { const key = decisionDraftKey(threadId, asked); return decisionDrafts(threadId).find((d) => d.key === key && draftHolds(d.draft))?.draft; };
 
 /** A chat thread card's Reply field (sessions/chat-card-reply.tsx): the thread, and the reply row the card is of. */
 export const chatCardDraftKey = (threadId: string, rowAt: string): string => draftKey('thread-follow', threadId, 'chat', rowAt);
@@ -104,7 +117,7 @@ export function gatherCardDraft(threadId: string, boxKeys: readonly string[]): v
   }
 }
 
-/** Beside a decision's Reply of an earlier version: what its words were begun for. */
+/** Beside a decision's Reply of an earlier version, and beside the field of a task's ask (keepAsked `named`): what its words were begun for. */
 const begunKey = (draft: string): string => `${draft}:for`;
 
 /**

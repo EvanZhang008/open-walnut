@@ -1551,7 +1551,8 @@ export interface HeldAskThread extends AskThread { item: string }
  * draws as before. Pure.
  */
 export function heldAskThreadOf(s: Pick<UserStatus, 'state' | 'actions'> | null | undefined): HeldAskThread | null {
-  const it = s?.state === 'needs' ? s.actions?.find((i) => i.kind === 'ask' && !!i.threadId && !i.snoozedUntil) : undefined;
+  // Working too: a question stays asked while a turn that is no answer of his runs (asks-through-turn.ts).
+  const it = s?.state === 'needs' || s?.state === 'working' ? s.actions?.find((i) => i.kind === 'ask' && !!i.threadId && !i.snoozedUntil) : undefined;
   if (!it?.threadId) return null;
   return { id: it.threadId, title: it.summary, ask: it.summary, more: 0, item: it.id };
 }
@@ -1616,7 +1617,7 @@ function openAskOf(input: UserStatusInput, anyReport: StatusReport | null, w: Re
 /** Whether an ask of the user in a report from before the phase's last move still stands: no person
  *  wrote to the task since (their message answers it, and its turn speaks next). Their answer to another question of the
  *  task, on its card, is no such message (personSpokeAt; 2026-12-28: it took this one out of their sight). */
-function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusReport {
+export function askStands(input: UserStatusInput, r: StatusReport | null): r is StatusReport {
   if (!r || !(reportAsksUser(r) || reportWaitsOnUser(r))) return false;
   const spoke = Date.parse(input.personSpokeAt ?? '');
   return !(Number.isFinite(spoke) && spoke >= Date.parse(r.at));

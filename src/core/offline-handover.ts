@@ -1909,7 +1909,7 @@ async function fileHostDelivery(sessionId: string, record: { messageId: string; 
     const { followUpThreadOf } = await import('./org/thread-follow-up-intent.js');
     const thread = followUpThreadOf(record.threadId);
     // The box of its card it was typed in (org/box-ref.ts): it never reads more than that box.
-    const refs = await import('./org/box-ref.js'), box = thread ? refs.boxOfWire(record) : undefined, press = refs.pressOfWire(record);
+    const refs = await import('./org/box-ref.js'), box = thread ? refs.boxOfWire(record) : undefined, press = thread ? refs.threadPressOf(record) : refs.pressOfWire(record);
     const { fileDeliveredSend } = await import('./org/delivered-send-filing.js');
     // The host keeps the words as it delivered them, their hint tags escaped (upstream-blocks.ts sentWordsOut): filed as typed.
     const { hasHintBlock, unescapeHintTags } = await import('./hints/hint-format.js');

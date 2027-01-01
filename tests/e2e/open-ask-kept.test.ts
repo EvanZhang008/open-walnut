@@ -274,7 +274,7 @@ it.each([
 
 it.each([
   ['no card shows questions', 'kept-shut-4', { one: false, runs: false, stays: true }],
-  ['a turn runs, so the card shows only its own matter', 'kept-shut-5', { one: true, runs: true, stays: true }],
+  ['a turn runs that is no answer of his, so the card shows the question still', 'kept-shut-5', { one: true, runs: true, stays: false }],
   ['the card shows the question', 'kept-shut-6', { one: true, runs: false, stays: false }],
 ])('he closes a card of something else that keeps the place of the question while %s: only what that card showed him is over', async (_when, sid, { one, runs, stays }) => {
   await setFlag(false)

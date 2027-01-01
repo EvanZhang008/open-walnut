@@ -15,6 +15,8 @@
  * says Working. When every action that made it Needs you is snoozed, it reads Waiting / snoozed
  * until the earliest one comes back, the same shape a task's own snooze has (snooze.ts), so every
  * reminder path that honours `snoozed` honours this too.
+ * The one exception: the task's own question and Board choice while a turn runs that is no answer of his ride along and leave the
+ * state Working (asks-through-turn.ts), so they stay where he reads them and the task counts as at work.
  *
  * ACTION_KIND_OF_SOURCE maps every place a Needs you can come from (UserStatus.source) to its kind,
  * or null with why it is no answerable item; tests/core/action-needed-ratchet.test.ts fails when a

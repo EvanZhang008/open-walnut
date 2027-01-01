@@ -72,7 +72,7 @@ export function threadFollowUp(send: Send, sessionId: string): NonNullable<OnFol
  */
 export async function replyBelow(to: { viewer: string; owner: string; threadId: string; askId?: string }, keys: Map<string, string>, text: string, images: ImageAttachment[] | undefined, from: { seen?: readonly AckSeen[]; box?: ThreadBox; press?: PressRef }): ReturnType<typeof replyOnOrgThread> {
   if (from.box && serverSaid(THREAD_BOX_BELOW_CAP) === false) throw new FollowUpRefused(SERVER_UPDATING);
-  const what = `${from.box?.re ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
+  const what = `${from.box?.re ?? from.press?.ask ?? ''}\u0000${text}\u0000${(images ?? []).map((i) => uploadedImageName(i) ?? `${i.mediaType}:${i.data.length}:${i.data.slice(-32)}`).join('|')}`;
   const key = keys.get(what) ?? `pr-${randomId().replace(/-/g, '').slice(0, 24)}`;
   keys.set(what, key);
   try {

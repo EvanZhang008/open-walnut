@@ -191,6 +191,8 @@
   /* Room at its sides for a key's focus ring, which its scroll would cut. */
   margin-inline: -4px; padding-inline: 4px;
 }
+/* What he chose stands after his options, never over them: the one he pressed stays under his pointer. */
+.session-top .top-thread-list .ask-card.org-thread-ask > .ask-card-answer > .thread-ack-stay-label { order: 1; }
 /* They scroll in a box of their own, with no row pinned over its end: the room a list keeps under what the keyboard reaches
    (thread-card-boxes.css, 136 px) scrolled a low block past the option the Tab key had just reached. */
 .session-top .top-thread-list .org-answer-options.org-answer-options :is(.btn, a[href], [tabindex], input) { scroll-margin-block: 4px; }

@@ -13,6 +13,7 @@ import { ThreadReplyEntries } from './thread-reply-entries';
 import { PreviousSummary } from './thread-previous-summary';
 import { RowWords } from './card-live-words';
 import type { LiveMark } from './card-live-thread';
+import { summarySays, WordsSayContext } from './thread-card-text';
 import { splitEarlier } from '../../../../src/core/org/thread-reply-view';
 import { threadAnswerSource, threadSummarySource } from './thread-text-source';
 
@@ -43,7 +44,7 @@ export function ThreadReplyBody({ t, entries, holding, desc, name, now, leave, a
   const source = desc.exchange?.answer ? threadAnswerSource(desc.exchange.answer) : threadSummarySource(t);
   return (<>
     {/* The reply is the card: the newer of the node's reply and its newest answer, whole, in a box of about 12 lines. */}
-    <RowWords t={t} text={head} source={source} live={!!desc.live} />
+    <WordsSayContext.Provider value={desc.live ? null : summarySays(t, desc)}><RowWords t={t} text={head} source={source} live={!!desc.live} /></WordsSayContext.Provider>
     {desc.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
     <PreviousSummary main={head} earlier={desc.earlier ?? note} source={source} now={now} />
   </>);

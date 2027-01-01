@@ -27,7 +27,7 @@ import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 import { dictationOf } from '../../core/stt/dictation-ids.js'
-import { boxRefOf, pressOfWire, QUESTION_REWORDED } from '../../core/org/box-ref.js'
+import { boxRefOf, pressOfWire, threadPressOf } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -71,7 +71,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const namedThread = followUpThreadOf(req.body?.threadId)
     // `threadReplies` (additive): a Reply from one card names its replies, as the web send does (session-chat.ts); `threadReply`: the id of the one reply he pressed Reply on.
     const namedBox = namedThread ? boxRefOf(req.body?.threadRe, req.body?.threadReAt, req.body?.threadReplies, req.body?.threadReply, req.body?.threadDrewTo) : undefined
-    const namedPress = namedThread ? pressOfWire(req.body) : undefined
+    const namedPress = namedThread ? threadPressOf(req.body) : undefined
     // Named with no thread: the box of a thing a close left him, which no card holds (core/sessions/hold-box.ts).
     const holdBox = !namedThread && asker.person ? pressOfWire(req.body) : undefined
     // A saved message (Save for later) sent under its claim (`savedClaim` {id, token}, additive):
@@ -247,9 +247,10 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     const rawMid = req.body?.messageId
     const clientMessageId = typeof rawMid === 'string' && /^qm-[A-Za-z0-9-]{1,64}$/.test(rawMid)
       ? rawMid : undefined
-    // His Acknowledge of a question asked in other words since his card drew it (`threadSaw`, additive) closes nothing, and an option that question never offered picks nothing: refused, as the console's.
-    if (namedPress && (namedPress.saw ?? namedPress.pick) !== undefined && asker.person && await (await import('../../core/org/held-send.js')).notForThatQuestion({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, key: clientMessageId })) {
-      sendError(res, 409, 'question_changed', QUESTION_REWORDED)
+    // His Acknowledge of a question he has answered, or one asked in other words since his card drew it (`threadSaw`, additive), closes nothing, and an option that question never offered picks nothing: refused, as the console's.
+    const unasked = namedThread && asker.person ? await (await import('../../core/org/held-send.js')).sendRefused({ taskId: record.taskId, threadId: namedThread, text, press: namedPress, box: namedBox, key: clientMessageId }) : undefined
+    if (unasked) {
+      sendError(res, 409, 'question_changed', unasked)
       return
     }
     // The phone's sends carry the same message hints as the console's

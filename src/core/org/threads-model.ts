@@ -1103,7 +1103,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const taskAsks = !!named && named.state !== 'needs' && taskAskWaits(named);
   // The question he answers, when the send says it: by its id, or by quoting it. `other`: not the one that waits on him now, which
   // he may never have seen, so nothing of that one is answered, read or taken off by these words (pressed-question.ts).
-  // An option that question never offered is no answer to it (a door that could not refuse it: held-send.ts notForThatQuestion): his words, beside what waits.
+  // An option that question never offered is no answer to it (a door that could not refuse it: held-send.ts sendRefused): his words, beside what waits.
   const stray = !!target && !inBox && !notHis && offersNoSuchPick(target, input.press);
   const said = target && !inBox && !stray ? pressedQuestion(target, text, input.press) : undefined, other = !!said && !said.waits;
   if (other) { message.notLive = true; message.readsNothing = true; }

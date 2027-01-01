@@ -106,7 +106,7 @@ const { ReplyThreadContext } = await import('../../web/src/components/sessions/r
 const { DrawnCardsContext, drawnCardsStore } = await import('../../web/src/components/sessions/chat-card-fold')
 const { boxFields } = await import('../../src/core/org/thread-capture.js')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { drewTime, drewNot } = await import('../../src/core/org/box-ref.js')
+const { drewTime, drewNot, pressWire, threadPressOf } = await import('../../src/core/org/box-ref.js')
 const { drawnTo } = await import('../../src/core/org/request-replied.js')
 const { setChoiceReadsRead, setReadsNothingRead } = await import('../../src/core/org/thread-view')
 const { WALNUT_HOME } = await import('../../src/constants.js')
@@ -169,7 +169,7 @@ const update = (_id: string, patch: object, _card?: string, opts?: { saved?: (t:
 let went: Array<{ text: string; box?: { drewTo?: string }; press?: { pick?: string; drewTo?: string } }> = []
 const onFollowUp = (_id: string, text: string, _images?: unknown, box?: { drewTo?: string }, _on?: unknown, _seen?: unknown, press?: { pick?: string; drewTo?: string }) => {
   went.push({ text, ...(box ? { box } : {}), ...(press ? { press } : {}) })
-  const w = (async () => { await gate; await store.fileThreadMessage(NODE, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: 'sess-garden-1', ...(press ? { press } : {}), ...(box ? await boxFields({ threadId: ID, box } as never) : {}) } as never); return true })()
+  const w = (async () => { await gate; await store.fileThreadMessage(NODE, { text, at: new Date().toISOString(), via: 'follow-up', threadId: ID, sid: 'sess-garden-1', ...(press && threadPressOf(pressWire(press)) ? { press: threadPressOf(pressWire(press)) } : {}), ...(box ? await boxFields({ threadId: ID, box } as never) : {}) } as never); return true })()
   writes.push(w)
   return w
 }
@@ -479,12 +479,14 @@ const pick = async (label?: string): Promise<() => Promise<void>> => {
 }
 const reach = () => went[0]!.press?.drewTo ?? went[0]!.box?.drewTo ?? ''
 
-for (const [look, set] of Object.entries(LOOKS)) for (const where of ['list', 'by conversation'] as const) {
-  it(`${look}, ${where}: his pick reads what he had on his screen of its Request, an answer under it he did not have stays unread with its key`, async () => {
+/** `x` as a decision that no id names: one put up by another than its own session, with threads_pop_up off. */
+const unnamed = <T extends object>(x: T): T => { const { askId: _, ...rest } = x as T & { askId?: string }; return rest as T };
+for (const [look, set] of Object.entries(LOOKS)) for (const where of ['list', 'by conversation'] as const) for (const as of [(x: object) => x, unnamed]) {
+  it(`${look}, ${where}${as === unnamed ? ', a decision with no id' : ''}: his pick reads what he had on his screen of its Request, an answer under it he did not have stays unread with its key`, async () => {
     Object.assign(flags, set)
     view = where
     inView.add(PEAR).add(QUINCE).add(ASK)
-    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19), reply(3, QUINCE, 18), asks(4, 10)])], DECIDES(10))
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19), reply(3, QUINCE, 18), as(asks(4, 10)) as never])], as(DECIDES(10)))
     await draw()
     const answered = await pick()
     expect([...drewNot(reach())], 'what the send names').toEqual([`rp-${round}000000000a2`])
@@ -494,6 +496,8 @@ for (const [look, set] of Object.entries(LOOKS)) for (const where of ['list', 'b
     await answered()
     expect(await unread(), 'the question he answered is over, though one before it was not on his screen').toEqual([PLUM])
     expect(own1(PLUM), 'and after').toBeTruthy()
+    // With no id there is no telling where another pick would go (pick-change.ts): his first one stands.
+    if (as === unnamed) return
     // Another option as his pick reads no more than the first did, on the page and on the server.
     const changed = await pick('Oak')
     expect([went.length, [...drewNot(went[1]!.box?.drewTo)]]).toEqual([2, [`rp-${round}000000000a2`]])

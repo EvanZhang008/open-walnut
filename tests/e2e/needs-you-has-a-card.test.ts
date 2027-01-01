@@ -237,16 +237,13 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     })
   })
 
-  it.each(Object.keys(ON))('%s: he closes it while a turn runs: the question ends with it, or stands on one open card, before and after the turn', async (on) => {
-    const [w, T] = await asked(on), held = !!(await stored(w, T)).reportAsk && on === 'a card of the task'
+  it.each(Object.keys(ON))('%s: he closes it while a turn runs: it showed him the question, so the question ends with it, before and after the turn', async (on) => {
+    const [w, T] = await asked(on)
     await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never); await settled(w)
     await close(w, T)
     await updateSessionRecord(w.sid, { process_status: 'stopped' } as never); await settled(w)
-    // The card that takes the question over is opened behind the derive that asks it.
-    if (held) await wait(w, ASKED, 'the turn is over')
-    const left = await vi.waitFor(async () => { await settled(w); return waits(w) }, SOON)
-    expect([NONE, ASKED]).toContainEqual(left)
-    await turnWithNoReport(w); await wait(w, left, 'after a turn that reports nothing')
+    await wait(w, NONE, 'the turn is over')
+    await turnWithNoReport(w); await wait(w, NONE, 'after a turn that reports nothing')
   })
 
   it.each(['Apple', 'A plum, if one is left'])('he answers "%s" on the card Walnut opened, the task reports on and Walnut closes the card, and he takes his answer back: it asks him again', async (words) => {

@@ -71,7 +71,7 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   'components/tasks/TasksPageTable.tsx': { sentKey: { calls: 1, why: 'seed' } },
   // gatherCardDraft: words an earlier version left under a box's or the decision's key, into the card's only while it holds none.
   // wordsBackFrom: what the card's words were begun for, a JSON record, before they go back to the decision's own field.
-  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, to: { calls: 1, why: 'form' }, k: { calls: 1, why: 'record' }, at: { calls: 1, why: 'record' } },
+  'components/org/thread-box-draft.ts': { into: { calls: 1, why: 'seed' }, to: { calls: 1, why: 'form' }, k: { calls: 1, why: 'record' }, at: { calls: 1, why: 'record' }, on: { calls: 1, why: 'record' }, 'begunKey(draft)': { calls: 1, why: 'record' } },
   // That the words of a draft did not go, and why, beside it: a JSON record, never his words.
   // What a page that ended left on its way: the draft its words are, hidden from its box till the server answers.
   'components/org/kept-press.ts': { key: { calls: 2, why: 'claim' } },

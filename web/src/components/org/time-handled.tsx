@@ -9,13 +9,14 @@ import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { draftHolds } from '@/utils/drafts';
 import { cardHeads } from './request-runs';
-import { cardDraftKey, repliesIn, wroteAnswer } from './thread-box-draft';
+import { cardDraftKey, wroteAnswer } from './thread-box-draft';
+import { unsentIn } from './unsent-in';
 import { handledWords } from './thread-light-foot';
 import { boxesIn, requestOf, type Conversation } from './thread-time-model';
 
 /** A draft the user began, or a picture alone, stands in `c`, so it is never a line: in a Reply of it, for its question, or, in its thread's `first`, in "Reply to thread". */
 export const wroteIn = (c: Conversation, first: boolean): boolean =>
-  !!c.b && (repliesIn(c.t, boxesIn(c)).length > 0 || (boxesIn(c).some((b) => b.kind === 'decision') && wroteAnswer(c.t.id)) || (first && draftHolds(cardDraftKey(c.t.id))));
+  !!c.b && (unsentIn(c.t, boxesIn(c)).length > 0 || (boxesIn(c).some((b) => b.kind === 'decision') && wroteAnswer(c.t.id)) || (first && draftHolds(cardDraftKey(c.t.id))));
 
 /** Handled neighbours of one thread. */
 export interface Handled { key: string; list: Conversation[] }

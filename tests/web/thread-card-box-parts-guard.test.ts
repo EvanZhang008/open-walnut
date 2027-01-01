@@ -66,7 +66,9 @@ const PARTS: Record<string, 'his messages' | 'one answer' | 'its keys' | 'its ti
 }
 
 /** Every field of a box, and what it draws or carries. */
-const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'asked', 'ack', 'seen', 'handedTo', 'history',
+const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'asked', 'ack', 'seen',
+  // The decision's: words it says again, drawn in no box, which he has had with it (had-on-screen.ts).
+  'saysToo', 'handedTo', 'history',
   // The carried note's entry behind Earlier: its time line ("before <the summary's time>") and its unread dot.
   'before', 'unread', 'shared', 'entry', 'exchange',
   // The answer being written (card-live-thread.ts liveRow): its words are the stream's, drawn by StreamWords alone.

@@ -35,10 +35,14 @@ export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[]): Th
   return all;
 }
 
-/** The option he picked on the question `r`: as it keeps it, else as the same question put otherwise does, else, for a choice from before a question kept one, as his message names it (2026-12-27: it read "Replied" once the page was drawn anew). */
+/**
+ * The option he picked on the question `r`: as it keeps it, else as the one it took the place of does, else, for a choice from
+ * before a question kept one, as his message names it. An older wording never says a pick he made on a newer one: it may not have
+ * had that option at all. Pure.
+ */
 const pickedOn = (t: Pick<OrgThread, 'messages' | 'opener'>, r: ThreadReply, beside: readonly ThreadReply[]): string | undefined => {
-  const same = sameQuestion(r, beside);
-  return same.find((x) => x.acted?.pick)?.acted!.pick!.label ?? same.map((x) => pickLabelOf(x, t)).find(Boolean);
+  const same = sameQuestion(r, beside), on = same.find((x) => x.acted?.pick);
+  return on ? (on === r || on.at < r.at ? on.acted!.pick!.label : undefined) : same.map((x) => pickLabelOf(x, t)).find(Boolean);
 };
 
 /** `r` asks the letter or Board choice `t` still holds, by its very choices: another decision ends that item, so a live one asked twice is one question put in new words (held-over.ts). */

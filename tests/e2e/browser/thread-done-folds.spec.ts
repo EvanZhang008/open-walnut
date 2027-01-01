@@ -4,7 +4,7 @@
  * Both looks of the card, at 1568 and 390 px, made-up garden threads:
  *  1. Clear all folds every one: opened by hand, by Expand all, handled just now.
  *  2. Handled in front of him, one only greys; once its card is out of his sight it is a line, and what he reads then stands still.
- *  3. Words he did not send keep the box they are in open, and that alone.
+ *  3. Words he did not send keep the box they are in open with the answer they are on, and that alone, through all of these.
  *  4. Another view of the list and back, and a reload, draw none open.
  *  6. A decision that waits is a message of its Request, with his choices in it: a Request that says "Needs you" holds what it needs.
  *  5. What he handled side by side in one Request is one line, his own words among it, and what he has not read stands with the words it answers.
@@ -185,6 +185,43 @@ for (const [run, [w, light]] of RUNS.entries()) {
     expect(await stands()).toEqual(['Follow-up 1', 'Follow-up 2', 'Follow-up 3', 'Reply 3', 'Follow-up 4', 'Reply 4', 'Reply 4 part 1', 'Reply 4 part 2', 'Follow-up 5', 'Reply 5', 'Follow-up 6', 'Reply 6'])
     await key.click()
     expect(await stands()).toEqual(['Follow-up 6', 'Reply 6'])
+  })
+}
+
+for (const [run, [w, light]] of RUNS.entries()) {
+  const narrow = w < 500, look = `${w}${light ? ' lighter' : ''}`
+  test(`${look}: words he has not sent keep their field and what they are on, at Hide all, in another view and back, away and back, and after a reload`, async ({ page }) => {
+    await preparePage(page, narrow ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 900, theme: 'light' }, [...FLAGS, ...(light ? ['threads_light_card'] : [])])
+    await openLead(page, project(run), ID(run, 0))
+    if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
+    await framesDrawn(page, 10)
+    await expandAll(page, run, light)
+    const second = card(page, run).getByTestId('org-thread-entry').filter({ hasText: 'Job 2 is done' }), pick = card(page, run, 7).locator('[data-decision-box] textarea').first()
+    await second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first().click()
+    await page.keyboard.type('And the gate?')
+    await pick.fill('On Monday?')
+    const kept = async (when: string) => {
+      await framesDrawn(page, 20)
+      await expect(second, `${when}: what he was writing on`).toHaveCount(1)
+      await expect(second.locator('textarea'), when).toHaveValue('And the gate?')
+      await expect(pick, `${when}: the decision's own field`).toHaveValue('On Monday?')
+      await expect(card(page, run, 7).getByTestId('org-answer-option').filter({ visible: true }), when).toHaveCount(2)
+    }
+    await clearAll(page, light, narrow)
+    await kept('Hide all')
+    await at(page, 'org-threads-view-time').click()
+    await framesDrawn(page, 20)
+    await at(page, 'org-threads-view-list').click()
+    await kept('another view and back')
+    for (const to of ['hidden', 'visible']) { await page.evaluate((v) => { Object.defineProperty(document, 'visibilityState', { value: v, configurable: true }); document.dispatchEvent(new Event('visibilitychange')) }, to); await framesDrawn(page, 30) }
+    await kept('away and back')
+    await page.reload()
+    await expect(card(page, run)).toBeVisible({ timeout: 60_000 })
+    await kept('after a reload')
+    await second.scrollIntoViewIfNeeded()
+    await shot(page, card(page, run), `done-folds-${look.replace(' ', '-')}-words-reload`)
+    await second.locator('textarea').fill('')
+    await pick.fill('')
   })
 }
 

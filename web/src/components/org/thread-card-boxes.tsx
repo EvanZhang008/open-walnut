@@ -80,7 +80,8 @@ import { ENTRY_ROWS } from './leave-motion-names';
 import { DECISION_BOX, ackedStay, placeOnly, pressTook, type Stay } from './ack-stay';
 import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
-import { boxReplyDraftKey, moveReply, repliesIn, replyStands } from './thread-box-draft';
+import { boxReplyDraftKey, moveReply, replyStands } from './thread-box-draft';
+import { unsentIn } from './unsent-in';
 import { asAsked, boxesAsking } from './kept-question';
 import { CardFieldSlotContext } from './card-field-slot';
 import { sentFromIn } from '@/utils/composer-caret-keep';
@@ -251,7 +252,8 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   const root = useRef<HTMLLIElement>(null), { standReady } = taken;
   // What it asks him, a question it keeps open too, whose time the thread itself has no more.
   const asking = asAsked(t);
-  useHadOnScreen(root, answered || askedAgain || !asking.needsAt ? null : asksAs(asking));
+  // With it he has the node's words it says and those that only said it again, which no other box draws.
+  useHadOnScreen(root, answered || askedAgain || !asking.needsAt ? null : { ...asksAs(asking), also: [...(b.text?.trim() ? [{ id: b.ackId, at: b.at }] : []), ...(b.saysToo ?? [])] });
   useLayoutEffect(() => { const from = answered && sentFromIn(root.current); if (from) standReady?.(from); }, [answered, standReady]);
   const below = useKeysBelow(), place = below ? 'end' : 'start';
   // His answer leaves nothing to put aside: the menu's key stays in its place, off, so his Reply beside it stands.
@@ -291,7 +293,9 @@ function CardBoxRow({ b, t, now, state, leave, tasks, earlier, chatSid, status, 
   const stands = ack ?? (alone ? pressed : null);
   const stay = useBoxStay(t.id, stands?.id, stands?.at);
   const { beside, toHis } = useToHis(chatSid, ref);
-  useHadOnScreen(ref, ack && !live && !earlier ? { thread: t.id, ids: [ack.id], at: ack.at ?? b.at } : null);
+  // Words that only hold his question have no Acknowledge, and are his to read all the same.
+  const reads = ack ?? b.seen;
+  useHadOnScreen(ref, reads && !live && !earlier ? { thread: t.id, ids: [reads.id], ...(b.also ? { also: b.also.map((a) => a.id) } : {}), at: reads.at ?? b.at } : null);
   const show = (m: OrgThreadMessage | undefined) => { if (m) toHis(m, b); };
   const his = b.messages[b.messages.length - 1], toChat = beside && !!his;
   // His messages it draws (bubblesOf).
@@ -615,7 +619,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const readRuns = () => { const line = [...drawn.map((b) => ({ b, earlier: false })), ...before.map((b) => ({ b, earlier: true }))]; one = heads ? sameRequests(heads, runsOf(line, drawnKey).map((run) => ({ key: drawnKey(run[0]!.b), of: run.map((x) => x.b).filter((b) => !leaves(b)) }))) : one; runs = new Map(heads ? runsOf(line, runKey).map((run) => [runKey(run[0]!.b), run]) : []); };
   const mates = (b: Box): Line[] => runs.get(runKey(b)) ?? [];
   /** A decision he answered here: his answer is his part on it. */
-  const did = (b: Box): boolean => !!placeOf(b)?.decided;
+  const rowOf = (b: Box): OrgThread | undefined => placeOf(b)?.decided?.row, did = (b: Box): boolean => !!placeOf(b)?.decided;
   const asksAs = (b: Box): string[] => asksNamed(placeOf(b)?.decided?.row ?? t);
   const offOf = (b: Box): string | undefined => { if (did(b)) return undefined; if (b.kind !== 'decision') return putOff(t, b); const s = conv && cardBoxStatus(conv, boxes, b, { earlier: false, below }); return s?.status === 'wait' ? s.until ?? '' : undefined; };
   // THE rule of what stands open is request-stands.ts: a Request with nothing open in it is a line, and what he was through with in front of him stands for its minute.
@@ -628,7 +632,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const request = (all: Line[], shown = false, atEnd = false) => {
     // His answer to a decision in it is his part on that.
     const asks = all.filter((x) => x.b.kind === 'decision'), run = asks.length ? all.filter((x) => x.b.kind !== 'decision') : all;
-    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: offOf(b) !== undefined, names: asksAs(b), picture: placeOf(b)?.decided?.row, node: row(b, false, true) })) : undefined;
+    const inside = asks.length ? asks.map(({ b }) => ({ key: placeOf(b)?.place ?? b.key, at: b.at, waits: !did(b), aside: offOf(b) !== undefined, names: asksAs(b), picture: placeOf(b)?.decided?.row, of: placeOf(b)?.decided?.row ?? t, node: row(b, false, true) })) : undefined;
     // One he put off asks nothing till its time: with nothing else open its Request is a line that says until when, the first to come back.
     const back = [...run].reverse(), done = doneRun(all), rests = restsInLine(all), off = rests ? all.flatMap((x) => offOf(x.b) ?? []).sort()[0] : undefined;
     // The one that asks something of him says the Request's word, the newest with a key first.
@@ -650,7 +654,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const isRequest = ([{ b, earlier }]: Line[]): boolean => !!heads && b!.kind !== 'decision' && !(fold && !earlier && !b!.part && b!.key === fold.key);
   // He is through with all of it, as the card was drawn, and wrote nothing in it he did not send: one with others like it. A
   // question of his with no answer is none: "Requests 1 to 2, Acknowledged" stood over it, and nothing said it still waits (2026-12-26).
-  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && drawnDone(run) && run.every((x) => offOf(x.b) === undefined) && run.every((x) => x.b.kind === 'decision' || throughWith(x) || pressed(x.b)) && !repliesIn(t, run.map((x) => x.b)).length;
+  const rested = (run: Line[]): boolean => inPlace && isRequest(run) && drawnDone(run) && run.every((x) => offOf(x.b) === undefined) && run.every((x) => x.b.kind === 'decision' || throughWith(x) || pressed(x.b)) && !unsentIn(t, run.map((x) => x.b), rowOf).length;
   const handled: Line[][] = [];
   /** What the Requests of `runs` are known by in the card, for the line they share. */
   const known = (runs: readonly Line[][]): string[] => runs.flatMap((x) => [headOfBox(heads, x[0]!.b)?.id ?? '', ...x.map((y) => y.b.key)]).filter(Boolean);
@@ -713,7 +717,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   // Before it: a formal thread's ONE time line (timeLineOf), only its read boxes older than every box shown behind Load
   // earlier; elsewhere every read box is behind Earlier, under the drawn ones.
   const byStatus = below && !compact;
-  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !repliesIn(t, [b]).length);
+  const doneAlone = (b: Box, earlier: boolean): boolean => !unfolded && b.kind !== 'decision' && throughWith({ b, earlier }) && (earlierOpen || !unsentIn(t, [b]).length);
   // A Request hides whole or not at all.
   const done = (b: Box, earlier: boolean): boolean => doneAlone(b, earlier) && mates(b).every((x) => doneAlone(x.b, x.earlier));
   if (folds) first = firstDrawn(drawing, { open: drawn, earlier: before }, quiet, () => { readRuns(); return doneLineOf(drawn, before, done).hidden.map((b) => b.key); }, (b) => runOfBox(heads, b, homeOn(b)), inPlace, (b) => onlyDrawnIn(t, b, () => false));

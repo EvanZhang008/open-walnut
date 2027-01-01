@@ -10,7 +10,7 @@ let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
   doc = dom.document as unknown as Document
-  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element) => ({ scrollPaddingTop: '20px', overflowY: el.localName === 'ul' ? 'auto' : 'visible', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static', top: el.getAttribute('data-pinned') || 'auto' })
+  ;(globalThis as unknown as Record<string, unknown>).getComputedStyle = (el: Element, part?: string) => ({ height: part ? el.getAttribute('data-shade') || 'auto' : 'auto', paddingBottom: el.getAttribute('data-under') || '0px', scrollPaddingTop: '20px', overflowY: el.localName === 'ul' ? 'auto' : 'visible', position: el.hasAttribute('data-pinned') ? 'sticky' : 'static', top: el.getAttribute('data-pinned') || 'auto' })
 })
 afterEach(() => { doc.body.innerHTML = '' })
 
@@ -76,10 +76,10 @@ describe('how far the list goes up for a sentence of his', () => {
 
 describe('how much of a Request is behind its last row, pinned at the end of the list', () => {
   /** A Request from `top` to `bottom`, its pinned last row at 450 to 496; the words before it begin at 120. */
-  const request = (top: number, bottom: number, pin = true) => {
+  const request = (top: number, bottom: number, pin = true, words = '') => {
     const ul = list() as HTMLElement
-    ul.innerHTML = `<section data-request="tm-1"><div class="org-thread-entry-meta"${pin ? ' data-pinned' : ''}></div></section>`
-    const el = ul.querySelector('section')!, row = el.querySelector('div')!
+    ul.innerHTML = `<section data-request="tm-1">${words}<div class="org-thread-entry-meta" data-shade="10px"${pin ? ' data-pinned' : ''}></div></section>`
+    const el = ul.querySelector('section')!, row = el.querySelector('.org-thread-entry-meta')!
     Object.defineProperty(row, 'offsetHeight', { value: 46 })
     row.getBoundingClientRect = () => ({ top: 450, bottom: 496 }) as DOMRect
     el.getBoundingClientRect = () => ({ top, bottom }) as DOMRect
@@ -92,6 +92,12 @@ describe('how much of a Request is behind its last row, pinned at the end of the
     ['a row that is not pinned hides nothing', [200, 560, false], 0],
     ['more behind the row than he has in sight over it: the words before him stay', [200, 900, true], 0],
   ] as const)('%s', (_name, [top, bottom, pin], under) => { expect(request(top, bottom, pin)).toBe(under) })
+  // The last words keep 26 px under them, and the shade over the row covers 10 of those.
+  it.each([
+    ['only the room under his sentence: nothing moves', 508.5, 0],
+    ['as far as the shade: nothing yet', 512, 0],
+    ['the shade would be on his sentence: all of it', 514, 18],
+  ] as const)('%s', (_name, bottom, under) => { expect(request(200, bottom, true, '<div data-under="26px"></div><span class="org-thread-box-last"></span>')).toBe(under) })
 })
 
 describe('the field that comes in for his next words after an answer in a decision\'s own field', () => {

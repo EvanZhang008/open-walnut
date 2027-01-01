@@ -52,15 +52,16 @@ function standsFor(all: readonly Question[], ask: string): Question | undefined 
  * the card does not know, a question with no options, and the task's own question, whose words its status cuts, are judged by nobody here. Pure.
  */
 export function offersNoSuchPick(t: OrgThread, press: PressRef | undefined): boolean {
-  if (press?.pick === undefined || (t.reportAsk && sameId(t.reportAsk.id, press.ask))) return false;
+  const ask = press?.ask;
+  if (press?.pick === undefined || ask === undefined || (t.reportAsk && sameId(t.reportAsk.id, ask))) return false;
   // The options of every asking of that question, under the id it was pressed by and the one it waits by.
-  const all = questionsOf(t), now = standsFor(all, press.ask), its = all.filter((x) => sameId(x.id, press.ask) || x === now || (!!now?.id && sameId(x.id, now.id))), labels = [...new Set(its.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]))];
+  const all = questionsOf(t), now = standsFor(all, ask), its = all.filter((x) => sameId(x.id, ask) || x === now || (!!now?.id && sameId(x.id, now.id))), labels = [...new Set(its.flatMap((x) => [...x.options, ...(x.asked ? choicesOf(x.asked).map((c) => c.label) : [])]))];
   // Ticked together they are one pick of several: good while each is an option of that question.
   return labels.length > 0 && pickWithin(press.pick, labels) === undefined;
 }
 
 /** How he gave an option, as his send says it: a page that names the question names what he pressed too, so with none named he typed it. A send that names neither does not say. Pure. */
-export const pickBy = (press: PressRef | undefined): PickBy | undefined => (press ? (press.pick !== undefined ? 'press' : 'typed') : undefined);
+export const pickBy = (press: PressRef | undefined): PickBy | undefined => (press?.pick !== undefined ? 'press' : press?.ask !== undefined ? 'typed' : undefined);
 
 /** The question of `t` that the words `text` answer; undefined: neither the send nor its words name one. */
 export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): PressedQuestion | undefined {
@@ -69,7 +70,7 @@ export function pressedQuestion(t: OrgThread, text: string, press?: PressRef): P
   const quoted = frames.flatMap((f) => { const x = all.find((y) => sameWords(y.ask, f.ask)); return x ? [{ x, words: f.words }] : []; })[0];
   const q = byId ?? quoted?.x;
   // An id and quoted words that are both none of the card's: another question, whatever waits here now.
-  if (!q) return press && frames.length ? { id: press.ask, waits: false, alone: false, options: [] } : undefined;
+  if (!q) return ask !== undefined && frames.length ? { id: ask, waits: false, alone: false, options: [] } : undefined;
   if (isDecisionAck(text)) return { ...(q.id ? { id: q.id } : {}), waits: q.waits, alone: true, ...(q.asked ? { asked: q.asked } : {}), ...(q.ask ? { ask: q.ask } : {}), options: q.options };
   const said = [text, ...frames.filter((f) => sameWords(q.ask, f.ask)).map((f) => f.words)];
   const pressed = press?.pick === undefined ? undefined : pickWithin(press.pick, q.options);
@@ -91,7 +92,7 @@ export function repickedBy(t: RepickThread, q: PressedQuestion | undefined): { w
 export function chosenInBox(t: Pick<OrgThread, 'opener' | 'messages'>, re: string, names: readonly string[], text: string, press: PressRef | undefined): OnQuestion | undefined {
   const head = re === 'opener' ? t.opener : t.messages.find((m) => m.id === re);
   const r = validReplies((head as { replies?: unknown } | undefined)?.replies).filter((x) => x.kind === 'ask' && names.includes(x.name)).at(-1);
-  if (!r?.askId || (press && !sameId(r.askId, press.ask))) return undefined;
+  if (!r?.askId || (press?.ask !== undefined && !sameId(r.askId, press.ask))) return undefined;
   const pick = press?.pick === undefined ? optionWithin(text, r.options ?? []) : pickWithin(press.pick, r.options ?? []), by = pickBy(press);
   return pick === undefined ? undefined : { askId: r.askId, pick, ...(by ? { by } : {}) };
 }

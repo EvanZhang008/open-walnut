@@ -29,7 +29,7 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { DecidedPick, useDecisionField } from './card-field-slot';
+import { DecidedPick, useDecisionField, useKeptKey } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
@@ -48,7 +48,7 @@ import { useDecided } from './useDecided';
 import { usePickChange } from './pick-change';
 import { answerTakenBack } from './kept-question';
 import { decidesHere } from '@open-walnut/thread-view';
-import { forgetBegun, hadTo, noteBegun } from './words-begun';
+import { forgetBegun, hadTo, hadToAnswer, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
@@ -127,7 +127,7 @@ export const AnswerHoldHeight = createContext(false);
 /** How far that card goes: for words of his, as he began those kept under `draft`. */
 const useDrewTo = (): ((draft?: string) => string | undefined) => {
   const card = useContext(AnswerCard);
-  return (draft) => (card ? hadTo(card, draft) : undefined);
+  return (draft) => (card ? hadToAnswer(card, draft) : undefined);
 };
 
 /** The thread whose decision box draws the answer (thread-card-decision.tsx), as it asks him: his words stand in the field he sent them from (stay-said.tsx HeldField). None: a row with no such box. */
@@ -135,7 +135,7 @@ export const AnswerThread = createContext<OrgThread | null>(null);
 
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */
-function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskId, untold = false }: {
+function WordsField({ placeholder, draftKey: ownKey, onSend: sendWords, sessionId, taskId, untold = false }: {
   placeholder: string;
   draftKey: string;
   onSend: WordsSend;
@@ -144,7 +144,7 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   /** What he answered here is not said as his own words (stay-said.tsx HeldField). */
   untold?: boolean;
 }) {
-  const decision = useContext(AnswerPlaceholder);
+  const draftKey = useKeptKey(ownKey), decision = useContext(AnswerPlaceholder);
   const of = useContext(AnswerThread), answered = useChoiceHeld(of?.id ?? '');
   const hold = useContext(AnswerHoldHeight) || answered;
   const mayHold = useHoldsPresses();
@@ -358,11 +358,12 @@ function ChoiceAnswer({ alert, failure, greys, onSend, onWords, known }: FormPro
 }
 
 /** The ask's own form (user_status.askForm), or its words: one message into the task's session. */
-function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shape, threadId }: FormProps & {
+function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shape, thread }: FormProps & {
   sessionId: string | null; summary: string; shape: 'yes_no' | 'single' | 'multi' | 'text';
-  /** Answered on the thread that holds the ask: the answer is filed under it. */
-  threadId?: string;
+  /** Answered on the thread that holds the ask: the answer is filed under it, and says how far its card went for him. */
+  thread?: OrgThread;
 }) {
+  const threadId = thread?.id;
   const { send } = useSessionSend(sessionId);
   const ack = useAskAck({ alert, greys, ...(threadId ? { threadId } : {}) }), waitsOnHim = useAskWaits();
   const fields = useContext(AnswerFieldsContext);
@@ -373,13 +374,14 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
   /** `words`: his own, with a `pick` or alone. The card says both parts from his send on, as it does drawn anew. */
   const reply = (text: string, images: ImageAttachment[] | undefined, words: string, pick?: string): Promise<boolean> => {
-    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : {}) } : alert.hold ? { threadPress: { ask: alert.hold, ...(pick === undefined ? {} : { pick }) } } : pick !== undefined && alert.itemId ? { threadPress: { ask: alert.itemId, pick } } : undefined).catch(() => false).then((ok) => {
+    const drewTo = thread && hadToAnswer(thread), had = drewTo ? { drewTo } : {};
+    const go = (settle: AnswerSettle) => void send(sessionId, text, images, threadId ? { threadId, ...(alert.itemId ? { threadPress: { ask: alert.itemId, ...(pick === undefined ? {} : { pick }), ...had, ...(isDecisionAck(text) ? { saw: questionSaid(summary, (alert.form?.options ?? []).map((o) => o.label)) } : {}) } } : drewTo ? { threadPress: had } : {}) } : alert.hold ? { threadPress: { ask: alert.hold, ...(pick === undefined ? {} : { pick }) } } : pick !== undefined && alert.itemId ? { threadPress: { ask: alert.itemId, pick } } : undefined).catch(() => false).then((ok) => {
       log.info('org-page', 'org alert answered', { taskId: alert.taskId, shape, sessionId, ok, images: images?.length ?? 0 });
       settle(ok ? undefined : { message: 'Not sent. Try again.' });
     });
     // A label he typed whole is his choice, as the server reads it. Told by this question's own options: the card's row has none for a yes or no.
     const typed = pick === undefined ? optionWithin(words, options.map((o) => o.label)) : undefined;
-    return ack.send(isDecisionAck(text), go, () => onSend(typed ?? (pick === undefined ? words : optionWithWords(pick, words)), undefined, (pick ?? typed) !== undefined));
+    return ack.send(isDecisionAck(text), go, () => onSend(typed ?? (pick === undefined ? words : optionWithWords(pick, words)), drewTo, (pick ?? typed) !== undefined));
   };
   const retry = () => {
     const settle = onSend('Retry');
@@ -444,7 +446,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
 
 /** The ask's answer, in its row. `onAnswer` hides the row the moment an answer goes and returns how
  *  to settle it; `failure` (the last try failed) shows the reason with the form. */
-export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessionId: askingSession, threadId, choice, greys = false }: {
+export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessionId: askingSession, thread, choice, greys = false }: {
   alert: OrgAlertView;
   task: Task | undefined;
   summary: string;
@@ -452,8 +454,8 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
   failure?: AnswerFailure;
   /** The session that asks (an Action needed item's own), else the task's. */
   sessionId?: string;
-  /** The thread that holds this ask (core/org/thread-report-ask.ts): a words answer is filed under it. */
-  threadId?: string;
+  /** The thread that holds this ask (core/org/thread-report-ask.ts), as its card draws it: a words answer is filed under it. */
+  thread?: OrgThread;
   /** The Board choice a thread holds (core/org/choice-thread-model.ts): answered by its own ids. */
   choice?: ChoiceFound;
   /** The card around it greys at his answer and has the Undo of his Acknowledge (CardLeave.greys). */
@@ -491,7 +493,7 @@ export function OrgInlineAnswer({ alert, task, summary, onAnswer, failure, sessi
       ) : shape === 'choice' ? (
         <ChoiceAnswer alert={alert} failure={failure} greys={greys} onSend={send} onWords={toWords} {...(choice ? { known: choice } : {})} />
       ) : (
-        <SessionAnswer alert={alert} failure={failure} greys={greys} onSend={send} sessionId={sessionId} summary={summary} shape={shape === 'prompt' ? 'text' : shape} {...(threadId ? { threadId } : {})} />
+        <SessionAnswer alert={alert} failure={failure} greys={greys} onSend={send} sessionId={sessionId} summary={summary} shape={shape === 'prompt' ? 'text' : shape} {...(thread ? { thread } : {})} />
       )}
     </div>
     </AnswerFieldsContext.Provider>

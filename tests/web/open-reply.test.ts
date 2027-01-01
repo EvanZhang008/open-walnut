@@ -389,17 +389,17 @@ describe('a Request with decisions in it', () => {
     await drawThread(SHAPES['two in one Request'](), (async (_id: string, text: string, _images: unknown, box: Record<string, unknown> | undefined, _o: unknown, _seen: unknown, press: unknown) => { got.push({ text, box, press }); return true }) as never)
     const box = own(1)!.querySelector('[data-testid="org-thread-box-reply"]')!
     await fire(box, 'click')
-    await type(own(1)!, 'Willow, and the long can')
+    await type(own(1)!, 'Use the willow pole and the long can')
     await fire(own(1)!.querySelector(FIELD)!, 'keydown', { key: 'Enter' })
     await later()
-    expect(got.map((x) => [x.text, x.box?.re, x.press ?? null])).toEqual([['Willow, and the long can', 'tm-0a0b0c0d0f01', null]])
+    expect(got.map((x) => [x.text, x.box?.re, x.box?.replies, x.press])).toEqual([['Use the willow pole and the long can', 'tm-0a0b0c0d0f01', ['A1'], undefined]])
     // In the field of the decision kept there, the send names that decision, and no option pressed.
     const kept = host.querySelector('[data-testid="org-thread-kept-answer"]')!
     if (!kept.querySelector(FIELD)) await fire(kept.querySelector(`${PLAIN}[role="textbox"]`)!, 'click')
     await type(kept, 'The short can will do')
     await fire(kept.querySelector(FIELD)!, 'keydown', { key: 'Enter' })
     await later()
-    expect(got.slice(1)).toMatchObject([{ text: 'The short can will do', box: { re: 'tm-0a0b0c0d0f01', replies: ['A2'] }, press: { ask: 'ak-0a0b0c0d0f12' } }])
+    expect(got.slice(1)).toMatchObject([{ text: 'The short can will do', box: undefined, press: { ask: 'ak-0a0b0c0d0f12' } }])
     expect(got[1]!.press).not.toHaveProperty('pick')
   })
   it('leaves open a decision whose own field holds his words: what he sends beside it names it as not had', async () => {

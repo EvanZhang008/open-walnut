@@ -8,7 +8,7 @@
  * one its tooltip (utils/short-link-labels.ts; tests/web/thread-card-words-guard.test.ts,
  * tests/web/thread-card-whole-text.test.ts).
  */
-import { createContext, useCallback, useContext, useMemo, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useMemo, useRef, type ReactNode } from 'react';
 import { RichMarkdown } from '@/components/chat/RichBlocks';
 import { TextFold } from '@/components/common/TextFold';
 import { AgentText } from '@/components/common/AgentText';
@@ -20,9 +20,11 @@ import { useAgentFileOpener } from '@/hooks/useAgentFileOpener';
 import type { AgentTextSource } from '@/utils/agent-text-source';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { cardAnswerWordsOn } from '@open-walnut/user-status';
+import { summaryAt, type SummaryLine } from '@open-walnut/thread-view';
 import { clockTime, pointInTime } from '@/utils/time';
 import { THREAD_WORDS_SOURCE } from './thread-text-source';
 import { HisOwnWords } from './card-id-words';
+import { useHadOnScreen, type Drawn } from './had-on-screen';
 import { bodyWithoutHead, bodyWithoutTitle } from './thread-tldr';
 
 /** A clock time today, a day and time before: when an answer came, the way a chat shows it (every card part's one rule). */
@@ -57,6 +59,14 @@ function Fold({ children, className, testId }: { children: ReactNode; className:
   return <TextFold className={`org-thread-fold ${className}`} testId={testId} toggleClassName="org-thread-toggle">{children}</TextFold>;
 }
 
+/** Which answer of the thread the card's words round here are, on a card drawn without boxes: with them on his screen he has had it (had-on-screen.ts). None: no answer, or the box round them says it. */
+export const WordsSayContext = createContext<Drawn | null>(null);
+/** The node's summary, whole, as that: the answer it was taken from, else the summary's own. A line cut from an answer stands for none. */
+export const summarySays = (t: OrgThread, s: SummaryLine<OrgThreadMessage>): Drawn => {
+  const his = s.exchange?.messages.at(-1)?.id;
+  return { thread: t.id, ids: [his ?? 'description'], at: (his && s.exchange?.answer?.at) || s.at || summaryAt(t) };
+};
+
 /**
  * A card's own words (the node's summary, Walnut's stand-in for it, a held ask's question and
  * reply), shown whole: never a line clamp and never a fold, since a cut card hides its words
@@ -67,7 +77,9 @@ function Fold({ children, className, testId }: { children: ReactNode; className:
 export function CardWords({ children, testId, className = '', data }: {
   children: ReactNode; testId: string; className?: string; data?: Record<`data-${string}`, string | undefined>;
 }) {
-  return <div className={`org-thread-summary${className ? ` ${className}` : ''}`} data-testid={testId} {...data}>{children}</div>;
+  const root = useRef<HTMLDivElement>(null);
+  useHadOnScreen(root, useContext(WordsSayContext));
+  return <div ref={root} className={`org-thread-summary${className ? ` ${className}` : ''}`} data-testid={testId} {...data}>{children}</div>;
 }
 
 /**

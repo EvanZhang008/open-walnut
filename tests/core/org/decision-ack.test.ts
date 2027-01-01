@@ -22,8 +22,8 @@ import { letterHisWords, letterOutcome } from '../../../src/core/human-inbox/let
 import { answersFor } from '../../../src/core/ask-repeat.js'
 import { setAnswerBeforeAsk } from '../../../src/core/org/answer-before-ask-switch.js'
 import { DECISION_ACK_NEXT, DECISION_ACK_OUTCOME, DECISION_ACK_TEXT, isDecisionAck } from '../../../src/core/org/decision-ack.js'
-import { questionSaid } from '../../../src/core/org/box-ref.js'
-import { acksUnreadThere } from '../../../src/core/org/held-send.js'
+import { QUESTION_ANSWERED, questionSaid } from '../../../src/core/org/box-ref.js'
+import { sendRefused, acksUnreadThere } from '../../../src/core/org/held-send.js'
 import { decisionsAsked } from '../../../src/core/org/ask-alike.js'
 import { choiceHisWords, choiceOutcome, openChoiceThread } from '../../../src/core/org/choice-thread-model.js'
 import { settleHeldThread } from '../../../src/core/org/held-thread-model.js'
@@ -267,6 +267,34 @@ describe.each([['files', false], ['the database', true]] as const)('a decision o
     await fileThreadMessage(N, { text: DECISION_ACK_TEXT, at: new Date().toISOString(), via: 'follow-up', threadId: id, ...as } as never)
     expect((await pump()).acted.pick).toMatchObject({ label: 'Yes' })
     expect(decisionsAsked((await read(id)) as never).map((d: Raw) => d.ask)).toEqual([Q])
+  })
+
+  it('of a question he answered is refused at every door, whatever it was answered with, and one asked again since is not', async () => {
+    const at = async (id: string, as: Raw, key?: string) => sendRefused({ taskId: N, threadId: id, text: DECISION_ACK_TEXT, press: as.press, ...(as.re ? { box: { re: as.re, replies: as.reReplies } } : {}), ...(key ? { key } : {}) } as never)
+    const say = async (id: string, as: Raw, text: string, more: Raw = {}) => { await fileThreadMessage(N, { text, at: new Date().toISOString(), via: 'follow-up', threadId: id, ...as, ...more } as never); await tick() }
+    for (const [text, more] of [['Yes', {}], ['Only the left bed, please.', {}], [DECISION_ACK_TEXT, { key: 'qm-first-1' }]] as const) {
+      const id = await ask(), as = await names(id)
+      expect(await at(id, as), 'it waits on him').toBeUndefined()
+      await say(id, as, text, more)
+      expect(await at(id, as), text).toBe(QUESTION_ANSWERED)
+      if ('key' in more) expect(await at(id, as, more.key), 'the send that is on the card already').toBeUndefined()
+      await patch(id, { state: 'answered', reply: 'I measure the bed first.' }); await tick()
+      await patch(id, { state: 'needs', decision: 'same', ask: Q, reply: `${Q} The larch is sold out.`, options: OPTIONS, ...KIND }); await tick()
+      expect(await at(id, await names(id)), 'asked again').toBeUndefined()
+    }
+  })
+
+  it('of the older wording of a question he answered on the newer one is refused too, by its id and by its box', async () => {
+    const id = await ask(), { askId } = (await read(id)) as { askId: string }
+    const other = { state: 'needs', ask: 'Which wood suits the bed?', reply: 'Larch came in today.', options: [{ label: 'Larch' }, { label: 'Oak' }], ...KIND }
+    await patch(id, { ...other, decision: 'new' }); await tick(); await patch(id, { ...other, decision: askId }); await tick()
+    const t = await read(id), on = [{ ...t.opener, id: 'opener' }, ...t.messages].find((m: Raw) => m.replies?.some((r: Raw) => r.kind === 'ask')), its = on.replies.filter((r: Raw) => r.kind === 'ask')
+    expect(its.map((r: Raw) => r.askId), 'two wordings of one question').toEqual([askId, askId])
+    const doors = [{ press: { ask: askId } }, ...its.map((r: Raw) => ({ press: undefined, box: { re: on.id, replies: [r.name] } }))]
+    const all = () => Promise.all(doors.map((d) => sendRefused({ taskId: N, threadId: id, text: DECISION_ACK_TEXT, ...d } as never)))
+    expect(await all()).toEqual([undefined, undefined, undefined])
+    await fileThreadMessage(N, { text: 'Larch', at: new Date().toISOString(), via: 'follow-up', threadId: id, press: { ask: askId, pick: 'Larch' } } as never)
+    expect(await all()).toEqual([QUESTION_ANSWERED, QUESTION_ANSWERED, QUESTION_ANSWERED])
   })
 
   it('pressed on a card closed meanwhile, it opens nothing', async () => {

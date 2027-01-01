@@ -108,8 +108,8 @@ it.each([[true, true], [true, false], [false, true], [false, false]])('the older
   const t = card(RAKE, HOOKS, []), [m] = t.messages
   const old = said(3, 'A2', 60, `About it: ${TUB}`, question(TUB, POTS, 'ask-old', LEFT))
   let file: Loose = { version: 1, taskId: 'garden', threads: [{ ...t, messages: [{ ...m, replies: [...(withUpdate ? [said(1, 'A1', 120, 'The beds are dug over.')] : []), old, { ...m.replies[0], name: 'A3' }] }] }] }
-  const filing = (text: string, box: Loose) => {
-    const next = fileMessage(file, { text, via: 'follow-up', at: at(19), threadId: t.id, re: box.re, reReplies: box.replies } as never) as Loose
+  const filing = (text: string, _box: unknown, press: Loose) => {
+    const next = fileMessage(file, { text, via: 'follow-up', at: at(19), threadId: t.id, press } as never) as Loose
     file = (withRequests(file, next.file, { node: 'garden', marks: { req: 9, thread: 9 }, at: at(19) } as never) as Loose).file
   }
   const show = async () => { await act(async () => { root.render(createElement(MemoryRouter, null, createElement(List, { t: { ...file.threads[0], status5: status5Of(file.threads[0], NOW) }, filing } as never))); await tick() }) }
@@ -123,4 +123,30 @@ it.each([[true, true], [true, false], [false, true], [false, false]])('the older
     ...(both ? [said(6, 'A5', 9, `About it: ${RAKE}`, question(RAKE, HOOKS, 'ask-new'))] : [])] })) }] }
   await show()
   expect(live(POTS), looks(POTS).join(' ')).toBe(true)
+})
+
+it('the older question he answered keeps his choice behind the line that folds it, as the card is not loaded again', async () => {
+  const t = card(RAKE, HOOKS, []), [m] = t.messages
+  let file: Loose = { version: 1, taskId: 'garden', threads: [{ ...t, messages: [{ ...m, replies: [said(3, 'A1', 60, `About it: ${TUB}`, question(TUB, POTS, 'ask-old', LEFT)), { ...m.replies[0], name: 'A2' }] }] }] }
+  const filing = (text: string, _box: unknown, press: Loose) => {
+    const next = fileMessage(file, { text, via: 'follow-up', at: at(19), threadId: t.id, press } as never) as Loose
+    file = (withRequests(file, next.file, { node: 'garden', marks: { req: 9, thread: 9 }, at: at(19) } as never) as Loose).file
+  }
+  const show = async () => { await act(async () => { root.render(createElement(MemoryRouter, null, createElement(List, { t: { ...file.threads[0], status5: status5Of(file.threads[0], NOW) }, filing } as never))); await tick() }) }
+  const key = async (el: Loose) => { const k = Object.keys(el).find((x) => x.startsWith('__reactProps'))!; await act(async () => { el[k].onClick({ preventDefault() {}, stopPropagation() {}, currentTarget: el, target: el }); await tick() }) }
+  const named = (words: RegExp) => (Array.from(host.querySelectorAll('button')) as Loose[]).filter((b) => words.test(b.textContent!.trim()))
+  await show()
+  await press('Zinc')
+  await show()
+  expect(looks(POTS)).toEqual(['dead:true', 'dead:', 'dead:'])
+  const th = file.threads[0]
+  file = { ...file, threads: [{ ...th, updatedAt: at(9), messages: th.messages.map((x: Loose) => (x.id !== m.id ? x : { ...x, replies: [...x.replies, said(5, 'A3', 10, 'The zinc one it is.')] })) }] }
+  await show()
+  await key(named(/^Acknowledge$/).filter((b) => b.getAttribute('data-testid') !== 'org-thread-decision-ack')[0])
+  await key(named(/^Hide all/)[0])
+  expect(option('Zinc'), host.textContent!).toHaveLength(0)
+  expect(live(HOOKS), 'the other question waits').toBe(true)
+  for (const line of Array.from(host.querySelectorAll('[data-testid="org-request-read"][aria-expanded="false"]'))) await key(line)
+  expect(looks(POTS), host.textContent!).toEqual(['dead:true', 'dead:', 'dead:'])
+  expect(live(HOOKS)).toBe(true)
 })

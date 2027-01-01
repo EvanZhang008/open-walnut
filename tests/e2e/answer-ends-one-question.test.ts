@@ -29,7 +29,7 @@ import { eachMessageRead } from '../../src/core/org/reads-nothing.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
-import { boxWire, pressWire, questionSaid, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
+import { boxWire, pressWire, questionSaid, QUESTION_ANSWERED, QUESTION_REWORDED } from '../../src/core/org/box-ref.js'
 import { DECISION_ACK_TEXT } from '../../src/core/org/decision-ack.js'
 import { acksUnreadThere } from '../../src/core/org/held-send.js'
 import { asAsked, keptQuestionOf } from '../../web/src/components/org/kept-question.js'
@@ -474,6 +474,21 @@ describe('the same rule where another place reads whether he wrote since', () =>
     expect((await stored(w, id)).messages, 'nothing was filed').toHaveLength(told)
     went(await phone(now))
     await vi.waitFor(async () => expect((await seen(w, id)).state).toBe('answered'), SOON)
+  })
+  it('his Acknowledge of a question he picked an option of is refused by every door: his pick stands, nothing is filed and the task is told nothing', async () => {
+    const w = await node('The trellis'), d = { ask: 'Which climber goes up the trellis?', picks: ['Hops', 'Clematis'] }
+    const id = await asking(w, 'The trellis', d), askId = (await cardOf(w, id)).askId!, saw = questionSaid(d.ask, d.picks)
+    await send(w, 'Hops', { threadId: id, ...pressWire({ ask: askId, pick: 'Hops' }) })
+    const asked = async () => (await stored(w, id)).messages.flatMap((m) => m.replies ?? []).concat((await stored(w, id)).opener?.replies ?? []).filter((r) => r.kind === 'ask')
+    await vi.waitFor(async () => expect((await asked())[0]?.acted).toMatchObject({ how: 'choice', pick: { label: 'Hops' } }), SOON)
+    const before = JSON.stringify(await stored(w, id)), press = { threadId: id, ...pressWire({ ask: askId, saw }) }
+    await expect(send(w, DECISION_ACK_TEXT, press)).rejects.toThrow(QUESTION_ANSWERED)
+    const phone = await call('POST', `/api/v1/sessions/${w.sid}/messages`, { text: DECISION_ACK_TEXT, messageId: 'qm-trellis-1', ...press })
+    expect([phone.status, phone.text.includes('question_changed')]).toEqual([409, true])
+    const below = await call('POST', `/api/v1/tasks/${w.id}/threads`, { text: DECISION_ACK_TEXT, thread: id, ask_id: askId, threadSaw: saw })
+    expect(below.status).toBe(409)
+    expect(JSON.stringify(await stored(w, id)), 'the card is as his pick left it').toBe(before)
+    expect((await getQueue(w.sid)).filter((r) => r.message.includes(DECISION_ACK_TEXT)), 'nothing goes to the task').toEqual([])
   })
   /** The question a client of this read shows, by its id: the card's own, else the reply that asks it (ios-native OrgDecisionAck.question). */
   const served = async (w: Node, id: string, reworded = false): Promise<{ ask: string; saw: string }> => {

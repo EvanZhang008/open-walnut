@@ -12,7 +12,7 @@ import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useTurned } from './request-folds';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { firstWords } from './card-field-target';
-import { repliesIn } from './thread-box-draft';
+import { unsentIn } from './unsent-in';
 import type { CardBox } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
 import { fromThreads } from './thread-merged-show';
@@ -26,7 +26,7 @@ export function BoxLine({ b, t, now, quiet: isQuiet, status, children }: {
   /** The message whole; `fold`: its way back to the line, none on one that is never folded. */
   children: (fold: ReactNode) => ReactNode;
 }) {
-  const wrote = () => repliesIn(t, [b]).length > 0;
+  const wrote = () => unsentIn(t, [b]).length > 0;
   const quiet = useStayHeld(t.id, isQuiet);
   const [open, setOpen] = useTurned(`thread-box\n${b.key}`, false);
   if (!quiet) return children(null);

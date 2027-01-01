@@ -356,7 +356,7 @@ describe('every decision is one box: its question, description, choices and own 
     expect(choices).toMatch(/choice\.reply\(text, images, draft\)/)
     const send = fnBody(answer, 'useThreadChoice')
     expect(send).toMatch(/const seen = seenNow\(draft\);/)
-    expect(send).toMatch(/onAnswer\(t\.id, text, images, kept && \{ \.\.\.kept\.box, \.\.\.had \}, undefined, kept \? undefined : seen, /)
+    expect(send).toMatch(/onAnswer\(t\.id, text, images, kept && !kept\.id \? \{ \.\.\.kept\.box, \.\.\.had \} : undefined, undefined, kept \? undefined : seen, /)
     expect(send).toMatch(/\}, images\?\.length \?\? 0, drewTo\);/)
     // It is drawn on every surface, the last of the options, and says so to the card, whose end then has none.
     expect(choices).toMatch(/\{field && \(/)

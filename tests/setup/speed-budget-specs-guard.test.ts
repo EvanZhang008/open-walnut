@@ -108,6 +108,7 @@ const NOT_SPEED: Record<string, string> = {
   'ledger-cost-probe.spec.ts': 'cost is money: a session ledger probe',
   'pinned-drag-storm.spec.ts': 'storm is a burst of task updates during a drag: a regression test of a crash',
   'request-reply-reads-all.spec.ts': 'reads is which messages of a Request his reply counts as read, not a count of requests',
+  'top-pick-reads-seen.spec.ts': 'reads is which answers his pick counts as read, and its frames say which were in sight, never how fast',
   'request-reads-what-was-drawn.spec.ts': 'reads is which messages his reply or his press counts as read, not a count of requests',
   'scroll-latency.spec.ts': 'it holds the main thread on purpose and checks that the record of the scroll says so, and under which box: never how fast a scroll is',
   'session-cost-picker.spec.ts': 'cost is money: the model picker shows a session cost',

@@ -28,11 +28,11 @@ const askedAt = (t: OrgThread): string => later(ownAskedAt(t), t.reportAsk?.at);
 export function answersAnother(t: OrgThread, at: string, text: string, press?: PressRef): boolean {
   // A pointer to where the thread went: judged by nobody here, his words follow it.
   if (t.movedTo || t.mergedInto) return false;
-  const q = press ? pressedQuestion(t, text, press) : undefined;
+  const q = press?.ask !== undefined ? pressedQuestion(t, text, press) : undefined;
   // The node asked again on the card after he pressed, under the same id: the terms he pressed on may be others.
   if (q?.waits) return (!q.id || q.id === t.askId) && ownAskedAt(t) > at;
   // One left open beside the one the card asks: named by its id, his answer is to it alone, whatever was asked since.
-  const left = press && waitingOnCard(t).find((w) => w.id?.toLowerCase() === press.ask.toLowerCase());
+  const ask = press?.ask?.toLowerCase(), left = ask !== undefined && waitingOnCard(t).find((w) => w.id?.toLowerCase() === ask);
   if (left) return left.at > at;
   if (press?.pick !== undefined) return true;
   return askedAt(t) > at;

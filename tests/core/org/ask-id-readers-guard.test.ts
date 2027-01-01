@@ -34,6 +34,8 @@ const READ = /\.askId\b(?!\s*=(?!=))|\[\s*['"`]askId['"`]\s*\](?!\s*=(?!=))|\b(?
  */
 const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-merged-untold.ts#mergedQuestions': 3,
+  'src/core/org/ack-of-answered.ts#acksAnswered': 3,
+  'web/src/components/org/thread-card-answer.tsx#useThreadChoice': 2,
   'src/core/org/request-records.ts#placeLess': 2,
   'src/core/org/thread-pressed.ts#pressOf': 2,
   'src/core/org/thread-ask-ids.ts#askIdGiven': 5,
@@ -59,7 +61,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/unnamed-answer.ts#addedTo': 1,
   'src/core/org/pressed-question.ts#questionsOf': 3,
   'src/core/org/thread-repick.ts#changedPicks': 2,
-  'web/src/components/org/kept-question.ts#askedAs': 2,
+  'web/src/components/org/kept-question.ts#askedAs': 3,
   'web/src/components/org/news-later.ts#readOn': 3,
   // The question its own reply asks, and every earlier reply of that one id on the card.
   'web/src/components/org/light-request.ts#askedAt': 2,

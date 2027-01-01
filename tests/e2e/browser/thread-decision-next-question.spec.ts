@@ -278,6 +278,28 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   expect(await outside(panel, h < 900), 'out of the card a second later').toEqual([])
 })
 
+// He read the first question to its end: the words and the options of the next one start at their top all the same.
+for (const [i, [w, h]] of ([[1568, 700], [390, 700]] as const).entries()) test(`above the chat, he scrolled the question he answers, and the next one is read from its start, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `e${i}`, task = await leadOf(request, n), long = Array.from({ length: 14 }, (_, k) => `Row ${k + 1} of the bed needs its own look at the soil and the light.`).join('\n\n')
+  const { panel, card } = await aboveChat(page, request, task, [asking(n, { ...FIRST, said: long }, 15)], [w, h])
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await fieldOf(card).click()
+  await page.keyboard.type(WORDS)
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: `${SECOND.said}\n\n${long}`, options: SECOND.options })
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  const places = (to?: number) => panel.getByTestId('top-thread').evaluate((el, y) => [...el.querySelectorAll<HTMLElement>('*')]
+    .filter((b) => b.tagName !== 'TEXTAREA' && b.scrollHeight > b.clientHeight + 1 && /auto|scroll/.test(getComputedStyle(b).overflowY)).map((b) => { if (y !== undefined) b.scrollTop = y; return Math.round(b.scrollTop) }), to)
+  expect(Math.max(...await places(9_999)), 'there is something to scroll').toBeGreaterThan(20)
+  await framesDrawn(page, 4)
+  await page.keyboard.press('Enter')
+  await expect(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(card.getByTestId('org-answer-option').first()).toBeEnabled({ timeout: 30_000 })
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/scrolled-${w}x${h}-next.png`, animations: 'disabled' })
+  expect((await places()).filter((y) => y > 0), 'a part that starts in its middle').toEqual([])
+})
+
 for (const [i, [w, h]] of ([[1568, 995], [1280, 640], [390, 844], [390, 700]] as const).entries()) test(`above the chat, a long answer grows its field and leaves the first option whole, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(120_000)
   const n = `3${i}`, task = await leadOf(request, n), { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], [w, h]), field = fieldOf(card)

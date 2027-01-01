@@ -143,6 +143,8 @@ export function markAskAnswered(taskId: string, item: ActionItem, all: readonly 
 export interface AskPages {
   pages: ActionItem[];
   index: number;
+  /** The page chosen last, by him or another place of the task; none chose one yet. */
+  at: string | undefined;
   answered: Readonly<Record<string, AnsweredAsk>>;
   /** One page on (+1) or back (-1); false at either end. */
   go: (delta: number) => boolean;
@@ -188,5 +190,5 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
     const { [id]: _gone, ...rest } = now.answered;
     write({ ...now, answered: rest });
   }, []);
-  return { pages, index, answered: now.answered, go, show, answer, reopen };
+  return { pages, index, at: now.at?.id, answered: now.answered, go, show, answer, reopen };
 }

@@ -62,7 +62,7 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
  * whole is drawn alone and its key reads both (request-each.ts eachOf), so with it he has had both.
  */
 export const watchedAs = (t: OrgThread, each: Each, needs: boolean): Drawn | null =>
-  (!needs ? null : each.status === 'decide' ? asked(t, each.stands ?? askOf(t)) : { thread: t.id, ids: [messageOf(each)], ...(each.holds ? { also: each.holds } : {}), at: each.reply?.at ?? each.own?.at, each: true });
+  (!needs ? null : each.status === 'decide' ? asked(t, each.stands ?? askOf(t)) : { thread: t.id, ids: [messageOf(each)], ...(each.holds ? { also: each.holds } : {}), at: each.reply?.at ?? each.own?.at });
 /** The question the box of `t` asks him, as the same. */
 export const asksAs = (t: OrgThread): Drawn => asked(t, askOf(t));
 /** The newest asking of what `t` waits on. */

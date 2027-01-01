@@ -41,6 +41,15 @@ describe('the line under a card\'s title', () => {
     expect(line(old('On Monday') as never)).toBe('Chose On Monday')
     expect(says(old('Let us ask the gardener first')), 'words that name none of them pick none').toBe('Replied')
   })
+  it('put twice in other words, his choice is said under the wording he pressed alone', () => {
+    const ask = (name: string, id: string, options: string[], more: object = {}) => ({ name, id, kind: 'ask', from: 'ask', at: at(8), filedAt: at(8), askId: 'ask-cart', text: `The cart, ${name}.`, ask: `Which day, ${name}?`, options, ...more })
+    const older = ask('A1', 'rp-1', ['On Monday', 'On Tuesday'], { acted: { how: 'legacy', at: at(8) } }), newer = ask('A2', 'rp-2', ['On Friday', 'On Tuesday'], { at: at(8.5), replaces: 'A1', acted: { how: 'choice', at: at(9), pick: { id: 'o1', label: 'On Friday' } } })
+    for (const twice of [[older, newer], [older, (({ replaces: _r, ...x }) => x)(newer as typeof newer & { replaces?: string })]]) {
+      const t = thread(null, { state: 'answered', status5: { ended: { 'rp-1': 'replied', 'rp-2': 'replied' } } }) as never as Parameters<typeof endedOf>[0]
+      ;(t.messages[0] as never as { replies: object[] }).replies = twice
+      expect(twice.map((r, i) => endedWord(endedOf(t, `rp-${i + 1}`, r as never)!))).toEqual(['Replied', 'Replied (Chose On Friday)'])
+    }
+  })
   it('asks him nothing he has answered in his own words', () => {
     const acted = { how: 'reply', at: at(9), ended: true }
     expect(line(thread(acted))).toBe(ABOUT)

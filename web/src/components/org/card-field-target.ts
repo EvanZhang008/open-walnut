@@ -95,6 +95,10 @@ export function firstWords(text: string, n = 6): string {
 
 export const REPLY_LINE = 'Reply to the newest message';
 export const GONE_LINE = 'That question is no longer open: this goes as a reply to the newest message';
+/** Under words written for a question a task's report asks no more (actions/ask-words.tsx): which one, and that they answer no other. */
+export const writtenForLine = (question: string | undefined): string => `${question ? `For "${firstWords(question)}", no longer open` : 'That question is no longer open'}: this goes to the chat`;
+/** In its place once they went. */
+export const WENT_LINE = 'Sent to the chat';
 /** Where words written for one question go. */
 export const answersLine = (question: string): string => `Answers: ${firstWords(question)}`;
 

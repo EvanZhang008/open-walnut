@@ -5,6 +5,7 @@
 import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { eachOf, eachWord, type Each } from './request-each';
+import type { AnsweredHere } from './KeptAnswer';
 import type { Did } from './request-folds';
 import { messageOf } from './long-answer';
 import { besideOwn, ownWords } from './request-more-answers';
@@ -16,7 +17,7 @@ import { markUnread, type CardLeave } from './useLeaveCard';
 type Box = CardBox<OrgThreadMessage>;
 
 /** One Response as the card draws it: a box's own words (`own`), or an answer beside them. */
-export interface Piece { key: string; b: Box; p: Box; own: boolean; each: Each; /** A question he answered here, as the thread asked it. */ gave?: OrgThread; /** That question as the thread has it now, with the answer it got (`p` is as he left it). */ since?: Box }
+export interface Piece { key: string; b: Box; p: Box; own: boolean; each: Each; /** A question he answered here, as the thread asked it, and what he gave. */ gave?: AnsweredHere; /** That question as the thread has it now, with the answer it got (`p` is as he left it). */ since?: Box }
 /** What a decision says of his answer to it: one he answered here is drawn as he left it, and has its answer all the same. Pure. */
 export const answerOf = (x: Pick<Piece, 'p' | 'since'>): Pick<Box, 'answered' | 'chose'> => x.since ?? x.p;
 

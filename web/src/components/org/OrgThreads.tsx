@@ -100,7 +100,7 @@ import { needsHim5, OPENER_KEY } from '../../../../src/core/org/thread-status5';
 import { ThreadOrganize } from './ThreadOrganize';
 import { ThreadOutdated } from './ThreadOutdated';
 import { MergedThreadRow } from './MergedThreadRow';
-import { Answer, CardEarlierOpen, CardHeadLine, CardWords, titleOnly } from './thread-card-text';
+import { Answer, CardEarlierOpen, CardHeadLine, CardWords, summarySays, WordsSayContext, titleOnly } from './thread-card-text';
 import { AskedIn, FollowUp, NeedsAnswer, NoSessionReply, ThreadTools, type OnFollowUp } from './thread-card-answer';
 import { asAsked, asksHim, questionsDrawn } from './kept-question';
 import { CardDecisionBoxes, decisionKindOf, type DecisionKind } from './thread-card-decision';
@@ -645,7 +645,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
         <div className="org-thread-held-ask" data-testid="org-thread-held-ask" data-ask-id={held.id}>
           {/* Its status a step behind (no item yet): the question in the agent's own rendering until it comes. */}
           {heldItem && owner
-            ? <AskCard task={owner} item={heldItem} threadId={t.id} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said, _drewTo, pressed) => { const gone = leave.answer(said, undefined, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
+            ? <AskCard task={owner} item={heldItem} thread={t} {...(heldWords?.questionInTitle ? { questionAbove: true } : {})} background={heldWords?.detail ?? null} onAnswer={(id, said, drewTo, pressed) => { const gone = leave.answer(said, drewTo, pressed); const settle = askSlot?.onAnswer?.(id, said); return (f) => { gone(f); settle?.(f); }; }} {...(askSlot?.tools ? { tools: askSlot.tools } : {})} />
             : <CardWords testId="org-thread-held-question"><AgentText text={heldText} compact shortLinks {...threadSummarySource(t)} /></CardWords>}
         </div>
       )}
@@ -661,7 +661,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       ) : !asked && !held && !known && (card.summary.by === 'node'
         ? (<>
           {/* The summary opens on the machine of the session that last wrote it, never the node's current one. */}
-          {summaryShown.trim() && <CardWords testId="org-thread-reply"><AgentText text={summaryDrawn} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}
+          <WordsSayContext.Provider value={summarySays(t, card.summary)}>{summaryShown.trim() && <CardWords testId="org-thread-reply"><AgentText text={summaryDrawn} compact pictures shortLinks {...threadSummarySource(t)} /></CardWords>}</WordsSayContext.Provider>
           {/* His message came after it: it says so until the node rewrites it (core/org/thread-view.ts summaryBehindHim). */}
           {card.summary.stale && <span className="org-thread-stand-in-note" data-testid="org-thread-summary-stale">Written before your latest message; {name} has not updated it yet</span>}
         </>)
