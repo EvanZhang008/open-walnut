@@ -150,6 +150,36 @@ final class AnyFileUITests: XCTestCase {
     @MainActor func testATextFileIsSharedAsItsFile() async throws { try await readsAndShares("todo.txt", "water the beds") }
     @MainActor func testAWebPageIsSharedAsItsFile() async throws { try await readsAndShares("page.html", "Garden club page") }
 
+    /// A note's only line names the file, so a tap on that line is a tap on the name.
+    @MainActor private func opensFromANote(_ note: String, _ name: String, paints band: ClosedRange<Double>) async throws {
+        let app = try await openChat()
+        app.tab(.notes).tap()
+        let row = app.staticTexts[note]
+        XCTAssertTrue(row.waitForExistence(timeout: 30), "\(note) is not in the Notes list"); row.tap()
+        let editor = element(app, "note.editor")
+        XCTAssertTrue(editor.waitForExistence(timeout: 20), "the note did not open")
+        XCTAssertTrue(waitToMatch(editor, "hittable == true", timeout: 10))
+        shot(app, "note-\(name)")
+        editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 50, dy: 26)).tap()
+        XCTAssertTrue(element(app, "session.file.preview").waitForExistence(timeout: 30), "\(name) did not open from the note")
+        let painted = await paints(app, band: band)
+        shot(app, "note-open-\(name)")
+        XCTAssertTrue(painted, "\(name) shows an empty page")
+        element(app, "session.file.share").tap()
+        shareSheet(app, name)
+        done(app)
+    }
+
+    @MainActor func testARecordingInANoteOpensAndCanBeSaved() async throws {
+        try await opensFromANote("Oven bell", "bell.wav", paints: 0.16 ... 0.97)
+    }
+    @MainActor func testAPDFInANoteOpensAndCanBeSaved() async throws {
+        try await opensFromANote("Club plan", "plan.pdf", paints: 0.22 ... 0.9)
+    }
+    @MainActor func testATextInANoteOpensAndCanBeSaved() async throws {
+        try await opensFromANote("Watering list", "todo.txt", paints: 0.14 ... 0.9)
+    }
+
     /// What an app build with no PDF viewer shows for the server's answer to it: the page view draws the PDF.
     @MainActor func testAPDFNamedAsAPageIsDrawnByThePageView() async throws {
         let app = try await openChat()

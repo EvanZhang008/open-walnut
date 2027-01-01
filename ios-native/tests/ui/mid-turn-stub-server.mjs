@@ -2796,7 +2796,7 @@ const server = http.createServer(async (req, res) => {
   // Answered with the smallest valid body rather than 404 only where a 404
   // costs something (a retry loop, a visible banner). The probe run is what
   // decided this list; see the header.
-  if (answerFiles(p, req, res, url)) return
+  if (answerFiles(p, req, res, url, conversations.some((c) => c.id.endsWith('-files')))) return
   if (answerSaved(p, req, res, raw)) return
   if (answerMidTurn(p, req, res, raw)) return
   if (answerSessionLifecycle(p, req, res)) return

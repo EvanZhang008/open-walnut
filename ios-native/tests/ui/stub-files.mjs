@@ -77,6 +77,26 @@ const XLSX = zip({
   'xl/worksheets/sheet1.xml': `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${ROWS.join('')}</sheetData></worksheet>`,
 })
 const HTML = '<!doctype html><meta name="viewport" content="width=device-width"><h1>Garden club page</h1>'
+
+/** Two seconds of silence. */
+function wav() {
+  const samples = Buffer.alloc(2 * 8000 * 2)
+  const head = Buffer.alloc(44)
+  head.write('RIFF', 0); head.writeUInt32LE(36 + samples.length, 4); head.write('WAVEfmt ', 8)
+  head.writeUInt32LE(16, 16); head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22)
+  head.writeUInt32LE(8000, 24); head.writeUInt32LE(16000, 28); head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34)
+  head.write('data', 36); head.writeUInt32LE(samples.length, 40)
+  return Buffer.concat([head, samples])
+}
+
+/** Notes whose one line is a file: what the note is called, and what it says. */
+const NOTES = {
+  'Oven bell': '[the bell](_attachment/bell.wav)',
+  'Club plan': '![[_attachment/plan.pdf]]',
+  'Watering list': '[[todo.txt]]',
+}
+const NOTE_FILES = { 'bell.wav': { type: 'audio/wav', bytes: wav() } }
+
 const FILES = {
   'plan.pdf': { type: 'application/pdf', bytes: pdf() },
   'for-older-app.pdf': { type: 'application/pdf', bytes: pdf() },
@@ -94,14 +114,27 @@ export const filesMessage = () => `The files:\n\n${Object.keys(FILES).map((name)
 
 const nameOf = (path) => path.slice(path.lastIndexOf('/') + 1)
 
-/** @returns true when it answered. */
-export function answerFiles(p, req, res, url) {
+/** @param withNotes the notes that name files are listed too (after `/__stub/files`). @returns true when it answered. */
+export function answerFiles(p, req, res, url, withNotes = false) {
   if (req.method !== 'GET') return false
   const json = (body) => { res.writeHead(200, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); return true }
   if (p === '/api/v1/files/locate') {
     const ref = url.searchParams.get('ref') ?? ''
     const older = nameOf(ref) === 'for-older-app.pdf'
     return json({ path: older ? `${ref}.view.html` : ref, found: true })
+  }
+  if (withNotes && p === '/api/v1/notes') {
+    return json({ tree: Object.keys(NOTES).map((name) => ({ name: `${name}.md`, path: `${name}.md`, type: 'file', kind: 'note' })) })
+  }
+  const note = withNotes && p.startsWith('/api/v1/notes/content/') ? nameOf(decodeURIComponent(p)).replace(/\.md$/, '') : ''
+  if (NOTES[note]) return json({ content: `${NOTES[note]}\n`, contentHash: `hash-${note}`, updatedAt: '2026-01-01T00:00:00.000Z' })
+  if (withNotes && p === '/api/v1/notes/attachment') {
+    const name = nameOf(url.searchParams.get('path') ?? '')
+    const file = NOTE_FILES[name] ?? FILES[name]
+    if (!file || !url.searchParams.get('note')) { res.writeHead(404, { 'content-type': 'application/json' }); res.end('{"error":{"code":"not_found","message":"Attachment not found"}}'); return true }
+    res.writeHead(200, { 'content-type': file.type, 'content-length': file.bytes.length })
+    res.end(file.bytes)
+    return true
   }
   const byPath = p.startsWith('/api/v1/file-raw/')
   if (!byPath && p !== '/api/v1/file-content') return false
