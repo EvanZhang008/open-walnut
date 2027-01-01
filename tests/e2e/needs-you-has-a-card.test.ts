@@ -394,6 +394,60 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     })
   })
 
+  it.each(Object.keys(ON))('%s: he answers in words, it is asked again knowing them, and he writes one more line on the card: the question stays on one card, and his answer there ends it', async (on) => {
+    const [w, T] = await asked(on)
+    await says(w, T, 'A plum, if one is left'); await settled(w)
+    expect((await puts(w)).status).toBe(409); expect((await puts(w)).status).toBe(200)
+    await wait(w, ASKED, 'asked knowing his words')
+    const line = async (text: string): Promise<void> => { await send(w, text, { threadId: T }); await wait(w, ASKED, text) }
+    await line('The ladder is in the shed.'); await reads(w); await line('And the spade too.')
+    await turnWithNoReport(w); await wait(w, ASKED, 'after a turn that reports nothing')
+    const card = (await cardsOf(w)).find((t) => stateOf(t) === 'needs')!.id
+    await says(w, card, 'Apple'); await wait(w, NONE, 'answered')
+  })
+  it.each(Object.keys(ON).flatMap((on) => ['asleep', 'awake again'].map((how) => [on, how])))('%s: he snoozes the card and closes it, %s: the question is over, and only what changed asks it again', async (on, how) => {
+    const [w, T] = await asked(on); await snooze(w, T); if (how !== 'asleep') await snooze(w, T, '')
+    await close(w, T); await wait(w, NONE, 'closed')
+    await turnWithNoReport(w); await wait(w, NONE, 'after a turn that reports nothing')
+    expect((await puts(w)).status).toBe(409); await wait(w, NONE, 'refused')
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
+  /** What he, the task and Walnut can do while the question stands or is over, in any order. A step that has nothing to act on does nothing. */
+  const asking = async (w: Node): Promise<string | undefined> => (await cardsOf(w)).find((t) => stateOf(t) === 'needs' && !t.closed && !t.movedTo && !aside(t))?.id
+  const newest = async (w: Node): Promise<OrgThread> => (await readThreads(w.id)).threads.filter((t) => !t.movedTo && !t.mergedInto).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))[0]!
+  const STEPS: Record<string, (w: Node) => Promise<unknown>> = {
+    'he presses': async (w) => { const id = await asking(w); if (id) await says(w, id, 'Apple') },
+    'he types': async (w) => { const id = await asking(w); if (id) await says(w, id, 'A plum, if one is left') },
+    'he writes on the card': async (w) => { const t = await newest(w); if (!t.closed) await send(w, 'The ladder is in the shed.', { threadId: t.id }) },
+    'he writes in the chat': (w) => send(w, 'I am in the garden.'),
+    'he takes it back': async (w) => { const m = (await newest(w)).messages.at(-1); if (m?.key) await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${m.key}`) },
+    'he snoozes': async (w) => { const id = await asking(w); if (id) await snooze(w, id) },
+    'the snooze is off': async (w) => { const t = (await cardsOf(w)).find((x) => aside(x)); if (t) await snooze(w, t.id, '') },
+    'he closes': async (w) => { const t = await newest(w); if (!t.closed) await close(w, t.id) },
+    'he reopens': async (w) => { const t = await newest(w); if (t.closed) await call('PATCH', `/api/v1/tasks/${w.id}/threads/${t.id}`, { reopen: true }) },
+    'the task asks': (w) => puts(w), 'it asks with new words': (w) => puts(w, { ask_more: 'The pear is taller.' }), 'it says what changed': (w) => puts(w, { same_ask_reason: CHANGED }),
+    'it reads': reads, 'it answers on the card': async (w) => { const t = await newest(w); await reads(w); if (!t.closed) await call('PATCH', `/api/v1/tasks/${w.id}/threads/${t.id}`, { state: 'answered', reply: 'Noted.' }, w.sid) },
+    'a turn ends': turnWithNoReport,
+    'its session completes it': (w) => call('POST', `/api/v1/tasks/${w.id}/complete`, {}, w.sid),
+  }
+  /** One walk is told by its number alone, so a red one runs again as it was. */
+  const rolls = (seed: number): (() => number) => { let x = seed * 2654435761 >>> 0; return () => { x ^= x << 13; x >>>= 0; x ^= x >>> 17; x ^= x << 5; x >>>= 0; return x / 2 ** 32 } }
+  const WALKS = Number(process.env.WALKS ?? 12), FROM = Number(process.env.WALK_FROM ?? 1)
+  it.each(Object.keys(ON).flatMap((on) => Array.from({ length: WALKS }, (_, i) => [on, FROM + i] as const)))('%s, walk %i: whenever the task asks him, its question is on exactly one open card, and on none when it does not', async (on, seed) => {
+    const roll = rolls(seed), names = Object.keys(STEPS), did: string[] = [], [w] = await asked(on)
+    for (let i = 0; i < 9; i++) {
+      const name = names[Math.floor(roll() * names.length)]!; did.push(name)
+      await STEPS[name]!(w); await settled(w)
+      // A completed task asks him nothing, whatever he does on its cards since.
+      if ((await getTask(w.id)).phase === 'COMPLETE') break
+      await vi.waitFor(async () => {
+        await settled(w); const s = await statusOf(w), is = await waits(w), needs = s?.state === 'needs'
+        expect({ needs, cards: is.cards.filter((x) => x === TREE.ask).length }, did.join(' > ')).toEqual({ needs, cards: needs ? 1 : 0 })
+      }, { timeout: 6_000, interval: 150 })
+    }
+  })
+
   it('the count of cards closed over an unread answer: those Walnut closed, by day, none of the user\'s or a session\'s, one of a task kept local as any other, and it writes nothing', async () => {
     type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string; read: { cards: number; closed: number; for_a_question: number; for_a_question_closed: Record<string, number>; answered_after_the_user: number; acts: Record<string, number> } }
     const count = async (): Promise<Counted> => { const r = await call('GET', '/api/v1/thread-closed-unread'); went(r); return JSON.parse(r.text) as Counted }

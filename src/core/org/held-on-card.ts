@@ -7,6 +7,7 @@
  */
 import { ASK_OVER } from '../ask-decision.js';
 import { answerOn, whyThere } from './answered-there.js';
+import { decisionsAsked } from './ask-alike.js';
 import { certainAskId } from './ask-id-words.js';
 import { isAskThread, repliedSinceAsk } from './ask-threads.js';
 import { answeredBy } from './thread-picked.js';
@@ -46,12 +47,15 @@ export function heldOnCards(read: readonly OrgThread[], made: readonly OrgThread
     const was = before.get(t.id), held = was?.reportAsk ?? t.reportAsk, own = was?.state === 'needs' && !was.closed ? certainAskId(was) : undefined;
     if (t === was) continue;
     // A question left open on the card is answered in the box it stands in: the question itself keeps those words as its answer.
-    const saidTo = (id: string, since: string) => t.messages.find((m) => m.at > since && isNew(m.id) && !namesAnother(m, id) && (repliedSinceAsk({ messages: [m] }, since) || !!answeredBy(t, m, id)));
+    const saidTo = (id: string, since: string) => t.messages.find((m) => m.at > since && isNew(m.id) && !namesAnother(m, id) && (repliedSinceAsk({ messages: [m], ...(held?.heard && held.id === id ? { reportAsk: held } : {}) }, since) || !!answeredBy(t, m, id)));
     if (held) {
       const said = saidTo(held.id, held.at);
       const end = said ? { at: said.at, by: 'human', note: ASK_OVER.card, said: saying(said) } : was?.closed ? undefined : closeEnds(t);
       if (end) over.push({ id: held.id, ...end, ...(said ? {} : { closed: true as const }), place: isAskThread(t) ? {} : { lent: was ?? t } });
     }
+    // A question a message of the card asks with no place for it (he took his answer back there) ends with his close too, by its id.
+    const shut = was && !was.closed ? closeEnds(t) : undefined;
+    if (shut?.by === 'human') for (const id of new Set(decisionsAsked(was!).flatMap((as) => certainAskId(as) ?? []))) if (!over.some((e) => e.id === id)) over.push({ id, ...shut, closed: true });
     const said = own && own !== held?.id ? saidTo(own, was!.needsAt ?? was!.createdAt) : undefined;
     if (said) over.push({ id: own!, at: said.at, by: 'human', note: whyThere(answerOn(t, was!.ask, { chose: said.text, at: said.at })), said: saying(said) });
     if (!was) continue;

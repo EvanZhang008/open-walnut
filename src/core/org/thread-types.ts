@@ -498,6 +498,8 @@ export interface ThreadReportAsk {
   explained?: string;
   /** When the report said them, once they are other words than it was placed with: the time the card shows (choice-reads.ts saidUnderAt). Added 2026-12-26. */
   explainedAt?: string;
+  /** The task asks it knowing what the user wrote on this card (StatusReport.ask_heard): only words to this very question answer it, never one more line on the card. */
+  heard?: true;
   /** The questions this one took the place of, the newest first, at most a few: his page may still draw one as he presses, and his answer is kept with the question he saw (pressed-question.ts). Added 2026-12-27. */
   was?: ThreadReportAsk[];
 }

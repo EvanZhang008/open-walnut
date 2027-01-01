@@ -771,7 +771,9 @@ function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void 
     const held = places.find((p) => p.id === id && !!p.ask);
     if (held) fileHeldAsk(e, held, m, at);
     const its = (m.answers && !stood) || !personsReply(m) ? undefined : newestAsk(e, id);
-    if (its) actOnAskReply(e, its.key, its.r.name, m, m.onQuestion?.pick !== undefined);
+    // Asked again since he answered it (its place is newer than his act): his words now are the answer it holds, as a press is.
+    const anew = !!held && !!its?.r.acted && held.at > its.r.acted.at;
+    if (its) actOnAskReply(e, its.key, its.r.name, m, anew || m.onQuestion?.pick !== undefined);
   }
 }
 

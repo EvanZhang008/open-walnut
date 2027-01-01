@@ -50,6 +50,7 @@ import type { StatusReport } from '../user-status.js';
 import { KEPT_MAX as FOLLOWS_MAX, tellCardFollowers } from './card-answered.js';
 import { mayBeTold, quoted } from './card-end.js';
 import { moveOwed, oweAnswer } from './pick-follow.js';
+import { snoozedNow } from '../org/thread-view.js';
 import { openOwed, type HeldItemEnd } from '../peers/structured-reply.js';
 import { endHeld, heldItems, type HoldChange } from './hold-items.js';
 
@@ -83,13 +84,16 @@ export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnC
 /**
  * Those of the ends made on a card that keeps a question's place which he made with that question before him. With neither switch on no
  * card shows one (cardsShowAsks); with one, a card of something else shows it only while the task asks it (withHeldAsk): not while a turn
- * runs, nor while he put it aside, and its close then is about that something else. His words there are read by the box they name.
+ * runs, and its close then is about that something else. Put aside, it was put aside with the question on it, so it is read as it stood before the
+ * snooze: its close ends the question, asleep or not. His words there are read by the box they name.
  */
 async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<HeldCardEnd[]> {
   if (!ends.some((e) => e.place)) return [...ends];
   if (!cardsShowAsks()) return ends.filter((e) => !e.place);
   const task = ends.some((e) => e.closed && e.place?.lent) ? taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node) : undefined;
-  return ends.filter((e) => !e.closed || !e.place?.lent || !!withHeldAsk(task, [e.place.lent])[0]?.heldAsk);
+  // The question sleeps with that card (ask-threads.ts askAsideOf), so the status asks it no more by then: its item still names it.
+  const seen = (t: OrgThread): boolean => !!withHeldAsk(task, [t])[0]?.heldAsk || (snoozedNow(t) && !!task?.user_status?.actions?.some((i) => i.kind === 'ask' && [i.id, i.decision].some((id) => sameDecisionId(id, t.reportAsk?.id))));
+  return ends.filter((e) => !e.closed || !e.place?.lent || seen(e.place.lent));
 }
 
 /**

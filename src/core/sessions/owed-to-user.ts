@@ -115,6 +115,12 @@ export function statusAskItem(s: UserStatus | null | undefined): string | undefi
   return OWED_STATUS_SOURCES[s.source ?? 'session']?.owed === false ? undefined : s.ask;
 }
 
+/** The report asks nothing any more and remembers this very question as over (AskOver): a status stored before that still shows it. */
+const endedOnReport = (task: Pick<Task, 'status_report'>, ask: string): boolean => {
+  const r = task.status_report;
+  return !r?.ask?.trim() && !!r?.last_ask?.over && askedInWords(r.last_ask.ask, ask);
+};
+
 /** The decision id of the question its stored status or its report asks in these words. */
 function askIdOf(task: Pick<Task, 'user_status' | 'status_report'>, ask: string): string | undefined {
   const s = task.user_status, r = task.status_report;
@@ -145,7 +151,7 @@ export async function owedToUser(task: Task): Promise<OwedItem[]> {
   // lead answered in his place (answers_ask): it is no longer his (2026-11-19).
   const ask = statusAskItem(task.user_status);
   // The status of a letter or a Board choice says that one's own words: the item is it, and stands for it below too.
-  const shown = ask && !holdsOwnAsk(task, ask) && !answeredForUser(task) ? { ask, source: task.user_status?.state === 'needs' ? task.user_status.source : undefined } : undefined;
+  const shown = ask && !holdsOwnAsk(task, ask) && !answeredForUser(task) && !endedOnReport(task, ask) ? { ask, source: task.user_status?.state === 'needs' ? task.user_status.source : undefined } : undefined;
   if (shown) add('ask', ask, askIdOf(task, shown.ask));
   const standsFor = (source: 'letter' | 'choice', words: string, place: HeldPlace): void => {
     const item = shown?.source === source ? out.find((i) => i.source === 'ask' && i.text === shown.ask.replace(/\s+/g, ' ').trim()) : undefined;

@@ -492,7 +492,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
       return his && (his.back || await opts.readHis?.()) ? { report: askedKnowing(r, his.at) } : keep;
     }
     const stands = answerStands(found.answer);
-    /** The question kept though he wrote to it: asked knowing those words. */
+    /** The question kept though he wrote to it: asked knowing those words. Never where the line that tells them got no answer: nobody read them then. */
     const knowing = <T extends StatusReport>(x: T): T => askedKnowing(x, found.answer.at);
     /** `x` asks the question whose answer stands, and says nothing new about it, nor that it is another decision: he is not asked it again. */
     const repeats = (x: StatusReport): boolean => stands && !!x.ask?.trim() && !x.ask_distinct && !readDeclared(undefined, x.ask_new).newFact
@@ -535,7 +535,7 @@ export async function askAgainIfRepeat<R extends StatusReport>(opts: {
     const lost = unread && !repeats({ ...said!, ask: unread }) ? unread : undefined;
     const stillAsks = !!adopted && adopted.state === 'needs' && !!adopted.ask?.trim();
     log.session.info('ask-repeat: the status answer names a decision he answered, asked once more', { ...ids, kept: takenOff ? 'taken off' : adopted ? (stillAsks ? 'the ask' : 'no ask') : 'the first answer' });
-    if (!adopted) return apart === 'different' && unsaidAsk(said) && (named || !r.same_as) ? { report: { ...knowing(apartFromCard(r)), ask_distinct: true } } : { report: knowing(apartFromCard(r)) };
+    if (!adopted) return apart === 'different' && unsaidAsk(said) && (named || !r.same_as) ? { report: { ...knowing(apartFromCard(r)), ask_distinct: true } } : { report: again ? knowing(apartFromCard(r)) : apartFromCard(r) };
     // The second answer keeps the ask, or asks it in words that say how it differs.
     if (stillAsks && named) spent.delete(key);
     if (stillAsks) return { report: knowing(apartFromCard(adopted)), lines: again };

@@ -46,8 +46,10 @@ import type { ActionSnooze } from '../action-needed.js';
 import { openNotWaiting, snoozedNow, watchedNow } from './thread-view.js';
 import { deliveryOpen, mayAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { typedInBox } from './reads-nothing.js';
-import { namesAnother } from './same-question.js';
+import { sameDecisionId } from './ask-id-words.js';
+import { answeredAsk, namesAnother } from './same-question.js';
 import { isAskThread } from './ask-thread-mark.js';
+import { optionWithin } from './thread-repick.js';
 import { cardSays } from './thread-said.js';
 import { holdsForHim, type Status5Thread } from './thread-status5.js';
 export { isAskThread };
@@ -163,16 +165,19 @@ export function closeEndedAskThreads(file: ThreadsFile, { reportAt, over, ended 
 export const askedElsewhere = (scope: AskScope | undefined, id: string | undefined, at: string, card?: string): AskScope | undefined =>
   scope && id ? { ...scope, over: { id, why: ASK_OVER.elsewhere, at, ...(card ? { card } : {}) } } : scope;
 
+/** The questions a card may ask by a message of its own with no place for them: the one the report asks, and each a refused close holds. He took his answer back there. */
+const askedByMessage = (task: PlacedTask | null | undefined): string[] => [...(task?.status_report?.ask?.trim() && task.status_report.ask_id ? [task.status_report.ask_id] : []), ...Object.values(openOwed(task?.result_report)?.ids ?? {})];
+
 /** What askPlacesOf reads of the task: who it is, and when its report (its ask) was written. */
-type PlacedTask = ThreadKeeper & { status_report?: { at?: string } | null; user_status?: { at?: string } | null; result_report?: TaskResultReport };
+type PlacedTask = ThreadKeeper & { status_report?: { at?: string; ask?: string; ask_id?: string } | null; user_status?: { at?: string } | null; result_report?: TaskResultReport };
 
 /**
  * The thread holding each of the task's asks now, by decision id, as its served threads read it and
  * as the held read shows it (thread-report-ask.ts withHeldAsk): open, not waiting on him already, not
  * put aside, and not answered by him there since the ask (his answer is the session's to read, and
  * the row shows the ask as before until his turn moves it). The status names it on the ask's item
- * (user-status-sync.ts), so a row draws that thread's card. One a refused close holds is also on the card that asks it by a message
- * of its own, with no place for it: he took his answer back there. Pure.
+ * (user-status-sync.ts), so a row draws that thread's card. One of them may stand there by a message
+ * of its own, with no place for it (askedByMessage). Pure.
  */
 export function askPlacesOf(task: PlacedTask | null | undefined, threads: readonly OrgThread[], nowMs = Date.now()): Map<string, string> {
   const out = new Map<string, string>();
@@ -181,7 +186,7 @@ export function askPlacesOf(task: PlacedTask | null | undefined, threads: readon
     if (repliedSinceAsk(t, askTimeOf(task, t))) continue;
     out.set(t.reportAsk.id, t.id);
   }
-  for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {
+  for (const id of askedByMessage(task)) {
     const on = out.has(id) ? undefined : threads.find((t) => !t.closed && !t.movedTo && !t.mergedInto && !snoozedNow(t, nowMs) && stillAsks(t, id));
     if (on) out.set(id, on.id);
   }
@@ -199,7 +204,7 @@ export function askAsideOf(task: PlacedTask | null | undefined, threads: readonl
   for (const t of askThreadsServed(task, threads)) {
     if (t.reportAsk && openNotWaiting(t) && snoozedNow(t, nowMs) && !repliedSinceAsk(t, askTimeOf(task, t))) add(t.reportAsk.id, t);
   }
-  for (const id of Object.values(openOwed(task?.result_report)?.ids ?? {})) {
+  for (const id of askedByMessage(task)) {
     const on = threads.find((t) => !t.closed && !t.movedTo && !t.mergedInto && snoozedNow(t, nowMs) && stillAsks(t, id));
     if (on) add(id, on);
   }
@@ -212,12 +217,15 @@ const askTimeOf = (task: PlacedTask | null | undefined, t: OrgThread): string | 
  * choice): that is an answer the task has yet to read, so the card must leave Needs you. An agent's
  * reply on the user's behalf and one that never went (dropped) are not the user's answer, nor words
  * typed in one box of the card (reads-nothing.ts typedInBox): a question about that box, the decision
- * still open, nor chat words kept beside the question (asked-answer.ts). Pure.
+ * still open, nor chat words kept beside the question (asked-answer.ts). One the task asks knowing his words there (ThreadReportAsk.heard) is answered
+ * by words to that question, or one of its choices, alone: the status goes on asking it past any other line, so the card does too. The one judge of it, for both kinds of card. Pure.
  */
 export function repliedSinceAsk(t: Pick<OrgThread, 'messages'> & Partial<Pick<OrgThread, 'reportAsk'>>, askedAt: string | undefined): boolean {
   if (!askedAt) return false;
   // A reply to another question, by the send's own word, is no answer to this one (pressed-question.ts).
-  return t.messages.some((m) => m.at > askedAt && mayAnswer(m) && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
+  const only = t.reportAsk?.heard ? t.reportAsk : undefined;
+  const toIt = (m: OrgThread['messages'][number]): boolean => !only || sameDecisionId(answeredAsk(m) ?? m.boxAsk, only.id) || optionWithin(m.text, only.options ?? []) !== undefined;
+  return t.messages.some((m) => m.at > askedAt && mayAnswer(m) && toIt(m) && !(t.reportAsk && namesAnother(m, t.reportAsk.id)) && !typedInBox(m) && m.delivery?.state !== 'dropped' && (!m.delivery?.by || m.delivery.by === 'human'));
 }
 
 /**

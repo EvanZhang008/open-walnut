@@ -63,6 +63,7 @@ import { oneCardNow } from './one-card.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { answersPlace } from './thread-repick.js';
+import { askMarkId } from './ask-thread-mark.js';
 import { answersDecision } from './thread-picked.js';
 import { decisionSettled } from './decision-mark.js';
 import { hisOwnAct, type ThreadReply } from './thread-requests.js';
@@ -245,8 +246,8 @@ export function askThreadFor(threads: readonly OrgThread[], named?: string, sinc
   return open.length === 1 && (!open[0].messages.length || open[0].messages.some((m) => before(m.at))) ? open[0].id : null;
 }
 
-/** His message `m` on `t` is to the question `id`: its answer, or words he wrote with that question before him. Pure. */
-const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || answersDecision(t, m, id));
+/** His message `m` on `t` is to the question `id`: its answer, or words he wrote with that question before him, as any on a card that Walnut opened for that question alone. Pure. */
+const wroteTo = (t: OrgThread, m: ThreadMessage, id: string): boolean => hisOwnMessage(m) && !m.delivery?.withdrawn && (sameDecisionId(m.onQuestion?.askId, id) || sameDecisionId(askMarkId(t), id) || answersDecision(t, m, id));
 
 /**
  * The newest words he wrote after `since` to the question `q` on a card of the task, by its id or asked there in these very words. `back`: they ask
@@ -525,7 +526,7 @@ export function askPlaceWords(ask: TaskAsk): string {
 export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
-  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
+  return { id: ask.id, at, ...(words ? { ask: words } : {}), ...(ask.asked?.heard ? { heard: true as const } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
 }
 
 /** At most this many questions a place remembers of those before it. */
