@@ -18,7 +18,9 @@ import { saysSummary } from './thread-status5.js';
 import { decisionSettled, FIRST_ROUND, hisOwnAct, isPointerThread, isTold, validReplies, type ThreadReply } from './thread-requests.js';
 import { Edit } from './thread-requests-edit.js';
 import { askOf, fileCarried, holdsAsk, wordsThenAsk } from './thread-requests-replies.js';
-import { leftOpen } from './undecided.js';
+import { asksAnother, leftOpen } from './undecided.js';
+import { taskAskWaits } from './thread-decision-waits.js';
+import { placeWords } from './report-said.js';
 import type { OrgThread } from './threads-model.js';
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
@@ -107,6 +109,18 @@ function numberedAs(was: OrgThread, now: OrgThread): OrgThread {
   return { ...was, messages: was.messages.map((m) => as(m, by.get(m.id))), ...(was.opener ? { opener: as(was.opener, now.opener) } : {}) };
 }
 
+/**
+ * The question of the task's report that `t` shows by its place alone (`reportAsk`), as its message, where this write puts another question on
+ * the card (`now`): the place shows nothing then, so only a message can keep it before him beside that one, or say that it was replaced. Null for any other write.
+ */
+function placedAsk(t: OrgThread, now: OrgThread, at: string): Unfiled | null {
+  const held = t.reportAsk;
+  if (!held?.ask || !eachMessageRead() || isPointerThread(t) || t.closed || now.by === 'human' || !asksAnother(now, held.id) || !taskAskWaits(t)) return null;
+  const e = new Edit(t), key = e.askedBy(held.at), last = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => r.kind === 'ask' && r.askId === held.id)).sort((a, b) => a.at.localeCompare(b.at)).pop();
+  if (!key || (last && !decisionSettled(last))) return null;
+  return { key, reply: { at: held.at, filedAt: at, kind: 'ask', from: 'ask', placed: true, text: placeWords(held), ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}) } };
+}
+
 /** The same for each card a write changes, once its messages have numbers: the very same message on the card as it was (`before`) and as the write leaves it. */
 export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread>, at: string): void {
   for (const e of changed) {
@@ -116,6 +130,13 @@ export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread
     // By the name it has now: numbering a card files its old answers too, and a message with no id yet is known by its name.
     const filed = put(e, ask), had = new Edit(was), head = had.head(ask.key)!;
     if (filed) head.set({ replies: [...head.replies(), filed] }); else if (ask.reply.name) put(had, ask);
+    before.set(was.id, had.t);
+  }
+  for (const e of changed) {
+    const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && placedAsk(was, e.t, at), had = was && new Edit(was);
+    if (!ask || !had || !e.head(ask.key)) continue;
+    const filed = put(e, ask)!, head = had.head(ask.key)!;
+    head.set({ replies: [...head.replies(), filed] });
     before.set(was.id, had.t);
   }
   for (const e of changed) {

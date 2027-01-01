@@ -70,7 +70,9 @@ const NOTE_ASK_MAX = 80;
 export function endedOn(was: OrgThread, t: OrgThread, ids: readonly string[] | undefined): Array<{ id: string }> {
   if (!ids?.length) return [];
   const before = waitingOnCard(was), now = waitingOnCard(t), on = (ws: readonly Waiting[], id: string) => ws.some((w) => sameDecisionId(w.id, id));
-  return ids.filter((id) => on(before, id) && !on(now, id)).map((id) => ({ id }));
+  // The report's own, hidden while the card asks another: over only as its message says so.
+  const hidden = (id: string): boolean => sameDecisionId(t.reportAsk?.id, id) && ![t.opener, ...t.messages].flatMap((h) => validReplies(h?.replies)).some((r) => r.kind === 'ask' && sameDecisionId(r.askId, id) && !!r.acted);
+  return ids.filter((id) => on(before, id) && !on(now, id) && !hidden(id)).map((id) => ({ id }));
 }
 
 /**

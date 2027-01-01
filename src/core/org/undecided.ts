@@ -49,7 +49,7 @@ export const heldOnClose = (t: AskingThread): ThreadReply[] => (t.closed ? keptD
 export const asksDecision = (t: AskingThread): boolean => !t.closed && (t.state === 'needs' || keptDecisions(t).length > 0);
 
 /** `t` is in needs with another question than `id`. */
-const asksAnother = (t: AskingThread, id: string | undefined): boolean => t.state === 'needs' && !!t.askId && t.askId !== id;
+export const asksAnother = (t: AskingThread, id: string | undefined): boolean => t.state === 'needs' && !!t.askId && t.askId !== id;
 
 /**
  * The question of an item with an end of its own: the live letter or Board choice the thread waited with, or its task's report. `after`: the

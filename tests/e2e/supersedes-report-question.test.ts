@@ -84,13 +84,20 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
   const OLD = 'Which path gets the gravel?', NEW = 'Where does the gravel go?', PICKS = ['The short path', 'The long path'], DEPTH = 'How deep does the gravel lie?', DEEP = ['Two fingers', 'A hand']
   const line = (q: string, picks: string[]) => `${q} ${picks.join(' / ')}`
   /** A task whose report asks OLD, which a card of it shows, and what can be read of it: what waits on its cards, what its status asks, and the question the report keeps. */
-  async function asked() {
+  async function asked(own: boolean) {
     const w = await garden()
+    // A card of his own, with his words on it: the report's question stands there by its place alone, as no message.
+    if (own) {
+      const his = (await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title: 'The beans', text: 'The beans are in.', reply: 'Looking at them.', from: 'task', state: 'answered' }, w.sid)).thread.id as string
+      await sends(w, his, 'Did the beans come up?')
+      await call('PATCH', `/api/v1/tasks/${w.id}/threads/${his}`, { state: 'answered', reply: 'The beans came up.' }, w.sid)
+    }
     await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: OLD, ask_more: 'Both paths are dug.', ask_kind: 'single', ask_options: PICKS, ...KIND }, w.sid)
     await settle(w)
     const standing = async () => (await stored(w)).filter((t) => !t.closed).flatMap((t) => waitingOnCard(t).map((x) => ({ card: t.id as string, id: x.id!, ask: x.ask }))).find((x) => x.ask === OLD)
     await vi.waitFor(async () => expect(await standing(), 'a card asks it').toBeDefined(), SOON)
     const { card, id } = (await standing())!
+    expect((await stored(w)).find((t) => t.id === card).messages.length > 0, 'on his own card').toBe(own)
     const puts = (q: string, picks: string[], more: object = {}) => call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: q, reply: 'The gravel is here.', options: picks.map((label) => ({ label })), ...KIND, ...more }, w.sid)
     const now = async (): Promise<{ waits: string[]; state: string; ask?: string; report?: string }> => {
       await settle(w)
@@ -100,22 +107,24 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     return { w, card, id, puts, now }
   }
 
-  it('asked anew with the older one named by its id: that one is over for good', async () => {
-    const { w, card, id, puts, now } = await asked()
-    expect((await puts(NEW, PICKS, { supersedes: [id] })).to_fix, 'nothing it named was left').toBeUndefined()
-    expect(await now()).toMatchObject({ waits: [line(NEW, PICKS)], state: 'needs', ask: NEW })
-    await sends(w, card, 'The long path')
-    const last = await now()
-    expect([last.waits, last.ask, last.report], 'once he answered the new one').toEqual([[], undefined, undefined])
-  })
+  describe.each([['a card Walnut made for it', false], ['a card of his own', true]] as const)('the report\'s question stands on %s', (_card, own) => {
+    it('asked anew with the older one named by its id: that one is over for good', async () => {
+      const { w, card, id, puts, now } = await asked(own)
+      expect((await puts(NEW, PICKS, { supersedes: [id] })).to_fix, 'nothing it named was left').toBeUndefined()
+      expect(await now()).toMatchObject({ waits: [line(NEW, PICKS)], state: 'needs', ask: NEW })
+      await sends(w, card, 'The long path')
+      const last = await now()
+      expect([last.waits, last.ask, last.report], 'once he answered the new one').toEqual([[], undefined, undefined])
+    })
 
-  it('another question on that card, with the older one not named: both wait, and each ends by his own answer to it', async () => {
-    const { w, card, id, puts, now } = await asked()
-    await puts(DEPTH, DEEP)
-    expect(await now()).toMatchObject({ waits: [line(DEPTH, DEEP), line(OLD, PICKS)].sort(), state: 'needs' })
-    await sends(w, card, 'A hand', pressWire({ ask: (await stored(w)).find((t) => t.id === card).askId, pick: 'A hand' }))
-    expect(await now(), 'once he answered the new one').toMatchObject({ waits: [line(OLD, PICKS)], state: 'needs', ask: OLD })
-    await sends(w, card, 'The long path', pressWire({ ask: id, pick: 'The long path' }))
-    expect((await now()).waits).toEqual([])
+    it('another question on that card, with the older one not named: both wait, and each ends by his own answer to it', async () => {
+      const { w, card, id, puts, now } = await asked(own)
+      await puts(DEPTH, DEEP)
+      expect(await now()).toMatchObject({ waits: [line(DEPTH, DEEP), line(OLD, PICKS)].sort(), state: 'needs' })
+      await sends(w, card, 'A hand', pressWire({ ask: (await stored(w)).find((t) => t.id === card).askId, pick: 'A hand' }))
+      expect(await now(), 'once he answered the new one').toMatchObject({ waits: [line(OLD, PICKS)], state: 'needs', ask: OLD })
+      await sends(w, card, 'The long path', pressWire({ ask: id, pick: 'The long path' }))
+      expect((await now()).waits).toEqual([])
+    })
   })
 })

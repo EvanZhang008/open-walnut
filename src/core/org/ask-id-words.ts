@@ -101,6 +101,7 @@ export function withAskId<T extends OrgThread>(t: T, id: string, how: AskIdHow):
  */
 export const ASK_ID_WRITERS: Readonly<Record<string, { how: 'words' | 'certain' | 'carries' | 'clears' | 'view'; why: string }>> = {
   'thread-ask-ids.ts#askIdGiven': { how: 'carries', why: 'the one-shape step ask_ids: a card and the message that asks its own question, by the record (that question stored, or filed when the card began to wait), take the id one of them holds, or one made from the card' },
+  'ask-unfiled.ts#placedAsk': { how: 'carries', why: 'the question of the task\'s report, kept as a message of the card with the id its report gave it, where another question hides its place' },
   'answered-twins.ts#placeAsks': { how: 'view', why: 'the task\'s own question a card shows, read as an ask to compare it; nothing is stored' },
   'answered-twins.ts#endPlace': { how: 'carries', why: 'that question, kept on its card with the id its report gave it, once he answered it on another card' },
   'core/sessions/decision-twins.ts#reportAnswered': { how: 'view', why: 'a report read as a card that asks, to compare it; nothing is stored' },
@@ -199,6 +200,8 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-requests-replies.ts#sameAskRenamed': { how: 'own', why: 'a write that changed only the card\'s own id: the reply that asks it follows' },
   'src/core/org/ask-words.ts#itsMessage': { how: 'own', why: 'which message of the same card asks what the card asks: the one of its id' },
   'src/core/org/ask-words.ts#oneQuestion': { how: 'own', why: 'the card and its own message get the one id either of them has' },
+  'src/core/org/ask-unfiled.ts#placedAsk': { how: 'own', why: 'whether a message of this very card asks the question its place holds, by the id the place gives' },
+  'src/core/org/asked-answer.ts#endedOn': { how: 'own', why: 'whether the message of this very card that asks the question of its place is over' },
   'src/core/org/ask-unfiled.ts#asksIt': { how: 'own', why: 'whether a reply of the same card asks the question its card shows' },
   'src/core/org/thread-requests-replies.ts#kindFollows': { how: 'own', why: 'the card\'s own ask named another kind: the reply that asks it follows' },
   'src/core/org/thread-requests-replies.ts#holdsAsk': { how: 'own', why: 'the card\'s own ask is among its replies' },
