@@ -397,6 +397,14 @@ describe('the live card\'s queue list (org-threads:queued) stands at once, with 
     expect(picked()).toBe('tm-q2')
   })
 
+  it('a read of the node a thread moved away from ends nothing of the list its node now told', async () => {
+    hearQueued('its-node-now', { 'th-a1b2c3': { [SID]: ['tm-q2'] } })
+    await mount()
+    // The node it left keeps a closed record of it: the same id, where it went, and no owner.
+    await answer([{ ...asked(), movedTo: { task: 'its-node-now', title: 'Kitchen', at: new Date(0).toISOString(), by: 'walnut' } }])
+    expect(queuedOf('th-a1b2c3'), 'the list of the node it lives at').toEqual({ [SID]: ['tm-q2'] })
+  })
+
   it('with no list (an older server: no field, no event) the older rule holds: the newest with no answer', async () => {
     await mount()
     await answer([asked()])

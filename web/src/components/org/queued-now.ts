@@ -40,9 +40,11 @@ export const hearQueued = (node: string, list: NodeQueued): void => say(node, li
 /**
  * Node `node` took a read that lists `rows`, and `list` for the queues (null: a list told since that read started stands).
  * What another node said of a thread that is this node's own ends either way: the thread moved here since.
+ * A row that says where the thread went is the record the node it left keeps, under the same id and with no owner:
+ * the thread is the other node's now, and so is its list.
  */
 export function hearQueuedRead(node: string, rows: readonly OrgThread[], list: NodeQueued | null): void {
-  say(node, list, new Set(said.size ? rows.filter((t) => !t.owner).map((t) => t.id) : []));
+  say(node, list, new Set(said.size ? rows.filter((t) => !t.owner && !t.movedTo).map((t) => t.id) : []));
 }
 
 const NO_IDS: ReadonlySet<string> = new Set();
