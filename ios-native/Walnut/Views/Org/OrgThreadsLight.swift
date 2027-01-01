@@ -223,9 +223,9 @@ extension OrgThreadsView {
             at(row.box.key)
             lightSnooze(t, row.box.key, until: until)
         }
-        acts.pick = { row, option in
+        acts.pick = { row, option, words, images, draft in
             at(row.box.key)
-            lightPick(t, row, option)
+            return await lightPick(t, row, option, words, images, draft)
         }
         acts.ackDecision = { row in
             guard let d = row.decision else { return }
@@ -273,30 +273,27 @@ extension OrgThreadsView {
         }
     }
 
-    private func lightPick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) {
-        guard row.change == nil else { return lightRepick(t, row, option) }
-        guard let d = row.decision else { return }
+    private func lightPick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option, _ words: String, _ images: [SelectedImage], _ draft: String?) async -> Bool {
+        guard row.change == nil else { return await lightRepick(t, row, option) }
+        guard let d = row.decision else { return false }
         let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        guard OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return }
+        guard OrgThreadFollowUpSends.shared.begin(lock, from: draft ?? lock) else { return false }
+        defer { OrgThreadFollowUpSends.shared.end(lock) }
         let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
-        Task {
-            defer { OrgThreadFollowUpSends.shared.end(lock) }
-            _ = await pick(t, .init(label: option.label, words: "", images: [], owed: true, draftKey: nil), asked: d.asked, stayed: false, holds: d.cards, on: on)
-        }
+        return await pick(t, .init(label: option.label, words: words, images: images, owed: true, draftKey: draft), asked: d.asked, stayed: false, holds: d.cards, on: on).went
     }
 
     /// Another choice on a question he picked on: his words to the reply that asks it. Refused, the one before it stands again.
-    private func lightRepick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) {
+    private func lightRepick(_ t: OrgThread, _ row: OrgLightCard.Row, _ option: OrgThread.Option) async -> Bool {
         let lock = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id)
-        guard let to = row.change, row.state.ended?.chosen != option.id, OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return }
+        guard let to = row.change, row.state.ended?.chosen != option.id, OrgThreadFollowUpSends.shared.begin(lock, from: lock) else { return false }
+        defer { OrgThreadFollowUpSends.shared.end(lock) }
         let on = OrgLightCard.on(row.box, of: t, option: option, visit: lightPage.visit(t.id).id)
         lightPage.changes(t.id, on.reply, refused: false)
-        Task {
-            defer { OrgThreadFollowUpSends.shared.end(lock) }
-            guard case .notSent = await boxFollowUp(t, to, draftKey: nil, text: option.label, images: [], stayed: false, on: on) else { return }
-            lightPage.changes(t.id, on.reply, refused: true)
-            AccessibilityNotification.Announcement(OrgLight.changeRefused).post()
-        }
+        guard case .notSent = await boxFollowUp(t, to, draftKey: nil, text: option.label, images: [], stayed: false, on: on) else { return true }
+        lightPage.changes(t.id, on.reply, refused: true)
+        AccessibilityNotification.Announcement(OrgLight.changeRefused).post()
+        return false
     }
 
     /// What words he begins on `row` answer, kept beside them in `draft`.

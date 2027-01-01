@@ -11,8 +11,8 @@ const root = join(__dirname, '../../ios-native/Walnut');
 const files = readdirSync(root, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.swift'));
 const source = (f: string) => readFileSync(join(root, f), 'utf8');
 
-/** The one drawing of a decision's rows: the screens that use it are the ones that answer for the words. */
-const shared = 'Views/Org/OrgOptionButtons.swift';
+/** The drawings of a decision's rows (the second with the reader's own answer as its last row): the screens that use them are the ones that answer for the words. */
+const shared = ['Views/Org/OrgOptionButtons.swift', 'Views/Org/OrgLightOptions.swift'];
 
 /** How the words beside the options go: with the box's own send (AnswerFields), or in another way, named by what the source must hold. */
 const ways: Record<string, string[]> = {
@@ -21,6 +21,8 @@ const ways: Record<string, string[]> = {
   // One Request at a time (the Card view of Threads): its pick takes the words of the field under it. The page holds its fields
   // (`OrgCardPage.fields`), so words he typed keep their thing in front too.
   'Views/Org/OrgCardPiece.swift': ['page.fields.press([acts.draft(part)]', 'answers: page.fields'],
+  // The same list on a card of the lighter page, whose last row is the field.
+  'Views/Org/OrgLightBox.swift': ['fields.press(row.state == .decides ? [acts.draft(box.key)] : [])', 'answers: fields'],
   // The note under a letter's choices is read by its own answer.
   'Views/Inbox/LetterReaderView.swift': ['decisionNote'],
   // A question's words and a permission's note are read when the user submits.
@@ -34,7 +36,7 @@ const ways: Record<string, string[]> = {
 };
 
 describe('an option pressed on the phone takes the words typed for it', () => {
-  const drawn = files.filter((f) => f !== shared && (source(f).includes('.buttonStyle(.walnut(.option(') || source(f).includes('OrgOptionButtons(')));
+  const drawn = files.filter((f) => !shared.includes(f) && ['.buttonStyle(.walnut(.option(', 'OrgOptionButtons(', 'OrgLightOptions('].some((d) => source(f).includes(d)));
 
   it('every screen with option rows says how the words beside them go', () => {
     expect(drawn.sort()).toEqual(Object.keys(ways).sort());

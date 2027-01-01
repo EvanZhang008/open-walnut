@@ -13,6 +13,8 @@ struct OrgLightField: View {
     /// The reply they are written on; nil: they go to the thread.
     let row: OrgLightCard.Row?
     let acts: OrgLightActs
+    /// Beside choices: one he presses takes these words with it.
+    var answers: AnswerFields? = nil
 
     @State private var writing = false
     /// What his press on the box at rest asks of the field: the keyboard, or its mic.
@@ -24,12 +26,12 @@ struct OrgLightField: View {
     var body: some View {
         let drafts = ComposerDrafts.shared
         Group {
-            if writing || refused != nil || drafts.returnNote(draft) != nil {
+            if writing || refused != nil || drafts.returnNote(draft) != nil || (answers != nil && OrgLight.hasWords(draft)) {
                 ReplyBox(placeholder: words, draftKey: draft, idPrefix: id, scope: acts.scope, fieldLabel: label, voiceBox: "thread-card",
                          draftFamily: (OrgThreadFollowUpDraft.prefix, OrgThreadFollowUpDraft.kept),
                          busy: OrgThreadFollowUpSends.shared.inFlight.contains(acts.card),
                          failureNote: "Not sent. Your words and pictures are still here.", requiresWords: false, slim: true, edge: edge,
-                         failureWords: refused, focusRequest: ask.focus, micRequest: ask.mic, onEnter: begin, onEmpty: { writing = false; aim = nil }, drew: acts.drew) { text, images in
+                         failureWords: refused, focusRequest: ask.focus, micRequest: ask.mic, onEnter: begin, onEmpty: { writing = false; aim = nil }, answers: answers, drew: acts.drew) { text, images in
                     begin()
                     refused = nil
                     let outcome = await acts.send(aim, draft, text, images)

@@ -1018,7 +1018,8 @@ With it off the page is as before.
 - **What comes while the reader looks** (`OrgLightPage.comes`): one that would move something on the screen waits behind the "New" key and is
   drawn once its place is off the screen, or on a press of that key.
 - **Where words are written**: one box under each Request (`OrgLightField.swift`), the last row of a question's choices
-  (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft.
+  (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft. A choice the reader
+  presses takes what stands in that last row with it (`AnswerFields`).
 - Tests: `ios-native/WalnutTests/OrgLight*Tests.swift`; the walk with pictures is `ios-native/WalnutUITests/ThreadsLightUITests.swift`.
 
 ## A leader hears of his answers below it

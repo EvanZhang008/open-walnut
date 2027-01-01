@@ -22,7 +22,7 @@ extension OrgThreadCard {
                 .walnutTouchRoom(WalnutTouchRoom(top: 1))
             }
             if !c.past.isEmpty {
-                OrgLightHandledLine(open: past, id: "org.thread.boxes.earlier") { list?.hold(card: row); his.set([OrgLightCard.pastKey], open: !past) }
+                OrgLightHandled(open: past, id: "org.thread.boxes.earlier") { list?.hold(card: row); his.set([OrgLightCard.pastKey], open: !past) }
                 if past { requests(c.past, acts) }
             }
             ForEach(c.approvals) { a in

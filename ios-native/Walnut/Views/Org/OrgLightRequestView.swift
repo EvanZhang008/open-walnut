@@ -42,7 +42,7 @@ struct OrgLightRequestView: View {
                 }
             }
             if request.folds {
-                OrgLightHandledLine(open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
+                OrgLightHandled(open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
             }
             ForEach(request.shown(open: open)) { r in
                 OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own, identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
@@ -60,7 +60,7 @@ struct OrgLightRequestView: View {
 }
 
 /// "Acknowledged" with a chevron before it: what was handled stands behind it.
-struct OrgLightHandledLine: View {
+struct OrgLightHandled: View {
     let open: Bool
     var id = "org.thread.handled"
     let action: () -> Void

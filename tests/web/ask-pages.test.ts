@@ -250,7 +250,8 @@ describe('the phone\'s cards take the button family', () => {
     }
     expect(existsSync(join(IOS, 'Views/Shared/AskCardKeys.swift'))).toBe(false);
     // The words box is the one message box's corner.
-    expect(readFileSync(join(IOS, 'Views/Shared/ReplyBox.swift'), 'utf8')).toMatch(/MessageBox\.shape\.fill\(MessageBox\.ground\)/);
+    expect(readFileSync(join(IOS, 'Views/Shared/ReplyBox.swift'), 'utf8')).toMatch(/MessageBoxGround\(edge: edge\)/);
+    expect(readFileSync(join(IOS, 'Views/Shared/VoiceInputControls.swift'), 'utf8')).toMatch(/case \.filled: MessageBox\.shape\.fill\(MessageBox\.ground\)/);
   });
 
   it('options are rows, and each card has at most one blue key', () => {

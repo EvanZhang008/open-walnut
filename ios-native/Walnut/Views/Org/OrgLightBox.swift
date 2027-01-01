@@ -6,7 +6,8 @@ struct OrgLightActs {
     /// The card's own Acknowledge.
     var ackCard: () -> Void = {}
     var undo: (_ box: String, OrgLightCard.Undo) -> Void = { _, _ in }
-    var pick: (OrgLightCard.Row, OrgThread.Option) -> Void = { _, _ in }
+    /// A choice, with what he typed for the question and the draft it is in; false: not sent, his words stay.
+    var pick: (OrgLightCard.Row, OrgThread.Option, String, [SelectedImage], _ draft: String?) async -> Bool = { _, _, _, _, _ in false }
     /// Closes its question with nothing chosen.
     var ackDecision: (OrgLightCard.Row) -> Void = { _ in }
     /// Folds what he handled of a Request.
@@ -52,6 +53,7 @@ struct OrgLightBox: View {
     var request: OrgLightCard.Request? = nil
 
     @OrgOpened private var his
+    @State private var fields = AnswerFields()
     @Environment(\.orgLightPage) private var page
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityVoiceOverEnabled) private var reader
@@ -152,12 +154,17 @@ struct OrgLightBox: View {
         if let ids = box.handedTo, !ids.isEmpty { note("Handed to \(ids.map { taskOf($0)?.title ?? $0 }.joined(separator: ", "))", id: "org.thread.box.handed") }
         if box.shared { note("One reply to this and another thread", id: "org.thread.box.shared") }
         if !bare, let d = row.decision, row.state == .decides || ended != nil {
-            OrgLightOptions(choices: d.options, answered: ended != nil, taken: ended?.chosen, changes: row.change != nil, disabled: busy, owns: row.own) { acts.pick(row, $0) } own: {
+            OrgLightOptions(choices: d.options, answered: ended != nil, taken: ended?.chosen, changes: row.change != nil, disabled: busy, owns: row.own, onPick: pick) {
                 OrgLightField(draft: acts.draft(box.key), words: ended == nil ? OrgLight.ownAnswer : "", label: ended == nil ? OrgLight.ownAnswer : "Reply to \(row.name)",
-                              id: "org.thread.option.own", edge: .bare, row: row, acts: acts)
+                              id: "org.thread.option.own", edge: .bare, row: row, acts: acts, answers: fields)
             }
             if ended?.refused == true { note(OrgLight.changeRefused, id: "org.thread.option.refused") }
         }
+    }
+
+    /// What he typed in the last row goes with the choice he presses. On a question he answered already that row holds a reply: it stays.
+    private func pick(_ option: OrgThread.Option) {
+        fields.press(row.state == .decides ? [acts.draft(box.key)] : []) { words, images, draft in await acts.pick(row, option, words, images, draft) }
     }
 
     private func note(_ words: String, id: String) -> some View {
