@@ -3,7 +3,7 @@
  * mark is set, no time moves.
  *
  *   GET /api/v1/thread-closed-unread[?totals=1]
- *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads or answers.
+ *       Ids and numbers only, never a title or a word of a card. `totals`: no list of threads, answers or questions.
  *   POST /api/v1/thread-closed-unread/tell { question }
  *       The task that asked `question`, brought by a merge onto a card where the user answered it, is told that answer, once
  *       (sessions/card-answered.ts tellMergedAnswer). Called by hand alone: nothing tells an old answer by itself. 409 with the reason when
@@ -37,7 +37,8 @@ threadClosedUnreadV1Router.get('/thread-closed-unread', async (req: Request, res
     if (out === TIMED_OUT) { res.status(202).json({ running: true }); return }
     if (going === run) going = null
     const { threads, merged_untold, ...counts } = out
-    res.json(req.query.totals === '1' || req.query.totals === 'true' ? counts : { ...counts, merged_untold, threads })
+    const { list, ...merge_questions } = counts.merge_questions, totals = { ...counts, merge_questions }
+    res.json(req.query.totals === '1' || req.query.totals === 'true' ? totals : { ...totals, merge_questions: { ...merge_questions, list }, merged_untold, threads })
   } catch (err) { fail(req, res, err) }
 })
 

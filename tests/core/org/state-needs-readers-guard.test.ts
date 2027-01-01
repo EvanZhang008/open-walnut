@@ -113,6 +113,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-merge-carry.ts': [1, 'words'],
   'src/core/org/thread-merge-keeps.ts': [1, 'words'],
   'src/core/org/thread-merge-left.ts': [1, 'words'],
+  'src/core/org/thread-merge-questions.ts': [1, 'own'],
   'src/core/org/thread-merge-way.ts': [5, 'own'],
   'src/core/org/thread-merged-record.ts': [1, 'move'],
   'src/core/org/thread-message-numbers.ts': [1, 'move'],
