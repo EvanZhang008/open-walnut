@@ -1,3 +1,4 @@
+import { SESSION_GOES_ON_EVENT, type SessionGoesOn } from '@/utils/open-session';
 import { countRender } from '@/utils/render-count';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, type Dispatch, type SetStateAction } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -83,7 +84,7 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { beginSessionOpen } from '@/utils/session-open-latency';
 import { primeSessionOpenHistory } from '@/api/session-open-prime';
 import { projectGroupKey } from '@/utils/project-display';
-import { discardDraft, sessionDraftKey, writeDraft } from '@/utils/drafts';
+import { discardDraft, writeDraft } from '@/utils/drafts';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
 import { visibleInterval } from '@/utils/page-visibility';
 import { useContextInspector } from '@/hooks/useContextInspector';
@@ -124,8 +125,6 @@ import {
   pendingRegrow,
 } from './sessionColumns';
 import { usePhoneShownColumn } from './phone-shown-column';
-import { warmSessionOpen } from '@/api/session-open-prime';
-import { followDraft } from '@/utils/followed-draft';
 import { nextLine, useColumnCompleteClose } from './useColumnCompleteClose';
 import { columnOfTask, makeAdvance, type AdvanceInfo, type AdvanceResult } from './advance-after-complete';
 import { focusColumnComposer, focusTaskRow, noteKeyboardMove, personMovedSince, useHomeKeyboard } from './useHomeKeyboard';
@@ -1363,17 +1362,13 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     const handleOpenSession = (e: Event) => {
       const { sessionId, inPlaceOf } = (e as CustomEvent).detail as { sessionId?: string; inPlaceOf?: string };
       if (!sessionId) return;
-      // A session that goes on from one on the strip takes its column where it stands, once its
-      // conversation can be drawn, as that column's own panel does when it follows the task
-      // (EngineSwitch goOnTo): whichever of the two comes second finds nothing left to do.
-      const onStrip = (id: string) => sessionColumnsRef.current.some(c => c.id === id);
-      if (inPlaceOf && (onStrip(inPlaceOf) || onStrip(sessionId))) {
-        phoneShown.opened(onStrip(sessionId) ? sessionId : inPlaceOf);
-        if (!onStrip(sessionId)) void warmSessionOpen(sessionId).then(() => {
-          if (!onStrip(inPlaceOf) || onStrip(sessionId)) return;
-          followDraft(sessionDraftKey(inPlaceOf), sessionDraftKey(sessionId));
-          setSessionColumns(prev => replaceSessionColumn(prev, inPlaceOf, sessionId));
-        });
+      // A session that goes on from one on the strip has its column already: that column's own panel
+      // goes on to it where it stands, with what is typed there, once its reader is ready
+      // (EngineSwitch goOnTo). A second column would push another task off the strip.
+      const at = inPlaceOf && [sessionId, inPlaceOf].find(id => sessionColumnsRef.current.some(c => c.id === id));
+      if (at) {
+        phoneShown.opened(at);
+        if (inPlaceOf && at === inPlaceOf && at !== sessionId) window.dispatchEvent(new CustomEvent<SessionGoesOn>(SESSION_GOES_ON_EVENT, { detail: { from: inPlaceOf, to: sessionId } }));
         return;
       }
       openSessionOrToast(sessionId);

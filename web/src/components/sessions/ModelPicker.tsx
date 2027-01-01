@@ -203,8 +203,10 @@ export const EngineMark = React.memo(function EngineMark({ engine, name, classNa
   return <span className={className} role="img" aria-label={name} title={name} data-engine={engine}><Icon size={14} /></span>;
 });
 
-export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPick }: {
+export function ProviderRail({ active, pickActive, onSwitch, lockReason, onClose, onLockedPick }: {
   active: ProviderId;
+  /** The task is leaving the active engine (a switch that runs), so picking it says something too. */
+  pickActive?: boolean;
   /** A locked engine was pressed: gets "<engine>: <why>", so a touch (no hover, no focus ring)
    *  still reads the reason the widened rail and the tooltip give. */
   onLockedPick?: (pick: LockedPick) => void;
@@ -280,7 +282,7 @@ export function ProviderRail({ active, onSwitch, lockReason, onClose, onLockedPi
             data-provider={id}
             onClick={() => {
               if (locked) onLockedPick?.({ text: `${label}: ${why}`, engine: id, why: why ?? '' });
-              else if (!isActive) onSwitch?.(id);
+              else if (!isActive || pickActive) onSwitch?.(id);
             }}
           >
             <span className="provider-rail-icon">
@@ -421,6 +423,8 @@ interface ModelPickerProps {
    *  session's engine is a spawn-time fact, so live callers omit it and the
    *  other providers render greyed + locked. */
   onProviderSwitch?: (provider: ProviderId) => void;
+  /** ProviderRail `pickActive`. */
+  railPickActive?: boolean;
   /** Per-provider extra lock (e.g. ACP engines are local-only → locked on a
    *  remote draft even though the draft could otherwise switch). */
   providerLockReason?: (provider: ProviderId) => string | null;
@@ -469,7 +473,7 @@ const lastLiveSettings = new Map<string, SessionLiveSettings>();
 
 export function ModelPicker({
   currentModel, currentEffort, sessionId, host, cwd, onSwitch, onEffortSwitch, onEffortDefault, effortDefaultTitle, effortDefaultLevel, onClose, onAnchorLost, switchNote, sourceNote, speedReadout, speedHeadline,
-  engine = 'claude', onProviderSwitch, providerLockReason, acpCurrentModelId, onAcpSwitch, autoRow, acpCurrentNote,
+  engine = 'claude', onProviderSwitch, railPickActive, providerLockReason, acpCurrentModelId, onAcpSwitch, autoRow, acpCurrentNote,
   anchorRef, acpLive, acpEffortControl, onAcpEffortControl, acpContext,
 }: ModelPickerProps) {
   // ── LIVE pull: the moment the picker opens, ask the CLI what it's ACTUALLY
@@ -1276,7 +1280,7 @@ export function ModelPicker({
         else onClose();
       }}
     >
-      <ProviderRail active={engine} onSwitch={onProviderSwitch} lockReason={providerLockReason} onClose={onAnchorLost ?? onClose} onLockedPick={setLockedNote} />
+      <ProviderRail active={engine} pickActive={railPickActive} onSwitch={onProviderSwitch} lockReason={providerLockReason} onClose={onAnchorLost ?? onClose} onLockedPick={setLockedNote} />
       <div className="model-picker-pane">
       {switchNote && <div className="model-picker-switch-note" role="status" data-testid="model-picker-switch-note">{switchNote}</div>}
       {activeEngineUnavailable && <div className="model-picker-switch-note" role="status" data-testid="model-picker-engine-unavailable">{activeEngineUnavailable}</div>}
@@ -1380,7 +1384,8 @@ export function ModelPicker({
               const disabled = !effortSupported
                 || (e.id === 'xhigh' && !xhighSupported)
                 || (e.id === 'max' && !maxSupported);
-              const active = effortSupported && (onEffortDefault ? e.id === currentEffort : e.id === activeEffort);
+              // With no session to read it from, only a level somebody picked is ticked: the engine's own settings decide the rest.
+              const active = effortSupported && (onEffortDefault || !sessionId ? e.id === currentEffort : e.id === activeEffort);
               const requestedNotApplied = effortMismatch && e.id === requestedEffort;
               const title = !effortSupported
                 ? `Not supported by ${capabilityRow ? catalogRowLabel(capabilityRow) : shortModelLabel(liveModel)}`

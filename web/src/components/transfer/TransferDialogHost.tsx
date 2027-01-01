@@ -159,7 +159,15 @@ export function TransferDialogHost() {
     kept.current.delete(taskId);
     setState({ ...s, busy: true, error: null });
     log.info('transfer', 'submit', { taskId, engine: body.engine, host: body.host, mode: body.mode, cwd: body.cwd });
-    transferTask(taskId, body).then((res) => {
+    const picks = picksOf(s.options.source, s.form);
+    // Walnut works on it: the line over the task's message box says each step and holds Cancel, so the
+    // window goes and the chat it covered is there to read and write in.
+    const taken = () => {
+      if (stateRef.current?.taskId !== taskId || !stateRef.current.visible) return;
+      setState((cur) => (cur && cur.taskId === taskId ? { ...cur, visible: false } : cur));
+      openSessionOnHome(from, navigate, { inPlaceOf: from });
+    };
+    transferTask(taskId, body, taken).then((res) => {
       log.info('transfer', 'done', { taskId, sameTask: res.sameTask === true, sessionId: res.sessionId, history: res.history });
       setState((cur) => (cur && cur.taskId === taskId ? null : cur));
       // The task's session opens: that is the result, so no toast says it (the UI standard's toast rule).
@@ -167,12 +175,20 @@ export function TransferDialogHost() {
       // opens there, as every task opened on that page does (openTaskHere).
       // It goes on in the column of the session it came from: a second column would push another task
       // off the strip and leave the old one beside it.
-      if (res.sessionId) openSessionOnHome(res.sessionId, navigate, { inPlaceOf: from });
+      // On another page by now: it waits on Home, and the page being read stays.
+      const elsewhere = stateRef.current?.taskId === taskId && !stateRef.current.visible && window.location.pathname !== '/';
+      if (res.sessionId) openSessionOnHome(res.sessionId, elsewhere ? () => {} : navigate, { inPlaceOf: from });
       else openTaskHere(res.taskId, navigate);
     }).catch((err) => {
       const message = errorText(err);
       const code = err instanceof ApiError ? (err.body as { code?: string } | undefined)?.code : undefined;
       log.warn('transfer', 'failed', { taskId, error: message, code });
+      if (code === 'switch_cancelled') {
+        // Called off on the line, or by a newer pick: what was asked for, so no window comes back. The picks wait for the next one.
+        if (picks) kept.current.set(taskId, picks);
+        setState((cur) => (cur && cur.taskId === taskId ? null : cur));
+        return;
+      }
       setState((cur) => (cur && cur.taskId === taskId ? { ...cur, busy: false, error: message, visible: true } : cur));
     });
   }, [state, notify, navigate]);

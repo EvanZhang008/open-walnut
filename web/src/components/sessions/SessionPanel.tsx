@@ -207,7 +207,7 @@ import { useSessionControls } from '@/hooks/useSessionControls';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { useEngineSettingsEntry } from './useEngineSettingsEntry';
 import { engineCaps } from '@/utils/engine-capabilities';
-import { EngineSwitchLine, useEngineSwitchPick } from './EngineSwitch';
+import { EngineSwitchLine, leavingNote, useEngineSwitchPick } from './EngineSwitch';
 import type { SessionEffort } from '@open-walnut/core';
 import { minimizeHandler } from './panel-minimize';
 import { FileOpenHostContext, markFileOpenHost, type FileOpenHost } from '@/utils/file-open-host';
@@ -1080,7 +1080,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Main reads as the CEO and a project's lead as its VP (display only).
   const taskTitle = sessionTask ? orgDisplayTitle(sessionTask) : null;
   // Another engine picked in the model picker: the next message switches the task to it.
-  const engineSwitch = useEngineSwitchPick({ sessionId, session, task: sessionTask, catalog: engineCatalog, onSessionReplaced });
+  // Set where the composer's hand-back is made, further down.
+  const handBackRef = useRef<(back: QueuedCancelledWire) => void>(() => {});
+  const engineSwitch = useEngineSwitchPick({ sessionId, session, task: sessionTask, catalog: engineCatalog, onSessionReplaced, onHandBack: (back) => handBackRef.current(back) });
   // Where this session's engine, model and mode came from (the task's record of its last new
   // start, utils/launch-source.ts), in the model picker. A value changed since reads as the task's.
   // Only on that start's session, the task's current one: an older session started otherwise. A
@@ -1858,6 +1860,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     setPrefillMode('handed-back');
     setPrefillNonce((n) => n + 1);
   }, [optimisticMsgs, noteGivenBack, dismissFailed, sessionId]);
+  handBackRef.current = handBack;
   useEvent('session:queued-cancelled', (data) => {
     const d = data as QueuedCancelledWire;
     if (d.sessionId === sessionId && Array.isArray(d.messageIds)) handBack(d);
@@ -3486,10 +3489,11 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             pending={switchPending}
             title={switchPick ? 'Switches this task when you close the picker.' : undefined}
             onProviderSwitch={engineSwitch.enabled ? engineSwitch.onProviderSwitch : undefined}
+            railPickActive={!switchPick && !!engineSwitch.leaving}
             providerLockReason={engineSwitch.enabled ? engineSwitch.providerLockReason : undefined}
             onPickerClose={engineSwitch.enabled ? engineSwitch.commit : undefined}
             onPickerCancel={engineSwitch.enabled ? engineSwitch.clear : undefined}
-            pickerNote={switchPick ? `Closing the picker switches this task to ${engineCaps(switchPick.engine, engineCatalog).displayName} with this conversation${session?.process_status === 'running' ? ', and stops the running turn' : ''}.` : undefined}
+            pickerNote={switchPick ? `Closing the picker switches this task to ${engineCaps(switchPick.engine, engineCatalog).displayName} with this conversation${session?.process_status === 'running' ? ', and stops the running turn' : ''}.` : engineSwitch.leaving ? leavingNote(engineSwitch.leaving, engineCaps(engineSwitch.leaving.engine, engineCatalog).displayName, engineUi.displayName) : undefined}
             sourceNote={switchPick ? undefined : launchSourceNote}
           />
         ),
@@ -4804,6 +4808,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             onSessionClick={onSessionClick}
             onFileOpen={handleFileOpen}
             onStreamingChange={setIsStreaming}
+            onReadingUpChange={engineSwitch.onReadingUp}
             onAnswerShown={setAnswered}
             // Same nonce that drives the prefill: asking about a selection must
             // also SHOW the end of the conversation, or the composer fills in
@@ -4838,6 +4843,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             server={engineSwitch.server}
             waiting={engineSwitch.waiting}
             opening={engineSwitch.opening}
+            ready={engineSwitch.ready}
+            onGoOn={engineSwitch.goOn}
             asked={engineSwitch.asked}
             onHandBack={handBack}
             refused={engineSwitch.refused}

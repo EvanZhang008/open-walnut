@@ -90,6 +90,7 @@ import {
 import { estimateTokens } from './token-estimate.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import { releaseMoveLater } from '../transfer/release-later.js';
+import { INTERRUPT_MARKER } from './turn-end-transcript.js';
 
 /** How long a switch waits to read what a failed start's session still owes the user. */
 const OWED_READ_MS = 5_000;
@@ -2015,12 +2016,14 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
 
 /**
  * A move a person asked for with no instruction, of a task where nothing was going on: no turn was cut, nothing runs on, and
- * the last word was the session's. Walnut's own "go on" would only be answered with an acknowledgement, so the new session
+ * the last word was the session's, or a stop. Walnut's own "go on" would only be answered with an acknowledgement, so the new session
  * waits for the person. An agent's move goes on as it was asked.
  */
 async function movesIdle(state: EngineSwitchState, messages: readonly { role: string; text: string }[], goingOn: boolean): Promise<boolean> {
   if (!state.move || state.typed || state.by !== 'automation:task-move' || goingOn || state.queue_rides) return false;
-  return messages.filter((m) => m.role !== 'system' && !!m.text.trim()).at(-1)?.role === 'assistant';
+  const last = messages.filter((m) => m.role !== 'system' && !!m.text.trim()).at(-1);
+  // A turn stopped on purpose, before this move: nobody asked for it to go on either.
+  return last?.role === 'assistant' || (last?.role === 'user' && INTERRUPT_MARKER.test(last.text));
 }
 
 /**

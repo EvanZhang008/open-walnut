@@ -486,6 +486,8 @@ interface SessionChatHistoryProps {
   /** Bubbles the hook's isStreaming up so parents don't need to mount their
    *  own useSessionStream (which would double RPCs + defensive-clear paths). */
   onStreamingChange?: (isStreaming: boolean) => void;
+  /** The reader is further up than the end of the chat (the ↓ arrow shows), or back at it. */
+  onReadingUpChange?: (up: boolean) => void;
   /**
    * Bump to jump the timeline to the bottom, exactly like clicking the ↓ arrow.
    * Unconditional by design — the caller is acting ON the user's behalf (they
@@ -865,7 +867,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onReadingUpChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -1790,6 +1792,11 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // Read only by the pills at the bottom (TimelineBottomPills), never by this render.
   const scrollArrow = useFlagStore();
   const setShowScrollArrow = scrollArrow.set;
+  useEffect(() => {
+    if (!onReadingUpChange) return;
+    onReadingUpChange(scrollArrow.get());
+    return scrollArrow.subscribe(() => onReadingUpChange(scrollArrow.get()));
+  }, [scrollArrow, onReadingUpChange]);
   // Timestamp: ignore scroll events within the debounce window (350ms) of a resize.
   // Why? When sibling components grow (UserMessagesSummary, PlanPreviewSection, SessionNotes),
   // the flex container shrinks our scroll area. This can trigger a scroll event (browser adjusts

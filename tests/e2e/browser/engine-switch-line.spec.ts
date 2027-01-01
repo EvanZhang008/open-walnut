@@ -12,6 +12,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { REAL_PANEL, draftComposer, draftSend, openDraftOnCwd, showEnginesInPicker } from './draft-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { openKebabGroup } from './kebab-group-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SHOTS = process.env.PW_SHOTS_DIR
@@ -140,4 +141,82 @@ test('two picks: each has its own button, and the one left goes on with no hole 
   await expect(now.locator('.session-history')).toContainText('Claude session')
   await shot(page, 'two-picks-2-opencode')
   expect(await holes()).toEqual([])
+})
+
+test('picking the engine the task is on, while it leaves it, calls the switch off', async ({ page }) => {
+  const panel = await answeredTask(page, 'Oil the hinge.')
+  await fs.writeFile(holdFile, '')
+  await pick(page, panel, 'codex')
+  await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
+  await sayMeanwhile(panel, 'Name a hinge.')
+  await panel.locator('.composer-model-pill').first().click()
+  const picker = page.locator('body > .model-picker.model-picker-popout')
+  await expect(picker.getByTestId('model-picker-switch-note')).toHaveText('This task is switching to Codex. Pick Claude Code to stay on it.')
+  await shot(page, 'stay-1-picker')
+  await picker.locator('[data-provider="claude"]').click()
+  await expect(picker.getByTestId('model-picker-switch-note')).toHaveCount(0)
+  await page.keyboard.press('Escape')
+  await expect(line(panel)).toHaveCount(0)
+  await expect(box(panel)).toHaveValue('Name a hinge.')
+  await shot(page, 'stay-2-after')
+})
+
+test('a transfer: the window goes once it runs, a cancel brings none back, and the task beside it stays', async ({ page }) => {
+  const words = async () => (await page.locator('.main-page-session-column .session-panel-title').allInnerTexts()).join(' | ')
+  await answeredTask(page, 'Sort the seeds.')
+  const panel = await answeredTask(page, 'Mend the gate.')
+  await expect(page.locator('.main-page-session-column')).toHaveCount(2)
+  const order = await words()
+  const transfer = async () => {
+    await page.locator(REAL_PANEL).first().locator('.session-panel-title-meta .task-kebab-btn').click()
+    await openKebabGroup(page.locator('.task-kebab-menu:visible'), 'kebab-group-move')
+    await page.locator('.task-kebab-menu:visible [data-testid="task-kebab-transfer"]').click()
+    const dialog = page.getByTestId('transfer-dialog')
+    await dialog.getByTestId('xfer-engine-codex').click()
+    await dialog.getByTestId('xfer-submit').click()
+    return dialog
+  }
+  await fs.writeFile(holdFile, '')
+  const dialog = await transfer()
+  await expect(dialog).toBeHidden({ timeout: 15_000 })
+  await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
+  await shot(page, 'transfer-1-runs')
+  await line(panel).getByRole('button', { name: 'Cancel' }).click()
+  await expect(line(panel)).toHaveCount(0)
+  // The window's own request ends a moment after the switch does.
+  const heard = page.waitForResponse((r) => r.url().includes('/api/v1/transfers/') && r.status() === 409, { timeout: 15_000 })
+  await heard
+  await expect(dialog).toHaveCount(0)
+  await fs.rm(holdFile, { force: true })
+  await transfer()
+  await expect(page.locator(REAL_PANEL).first().locator('.session-history')).toContainText('Claude session', { timeout: 60_000 })
+  await expect(dialog).toHaveCount(0)
+  await expect(page.locator('.main-page-session-column')).toHaveCount(2)
+  expect(await words()).toBe(order)
+  await shot(page, 'transfer-2-done')
+})
+
+test('a reader further up keeps the page when the switch is done, and goes on when ready', async ({ page }) => {
+  const long = Array.from({ length: 120 }, (_, i) => `Row ${i + 1} of the seed list.`).join('\n')
+  const panel = await answeredTask(page, 'Count the pots.')
+  await box(panel).fill(long)
+  await box(panel).press('Enter')
+  await expect(panel.locator('.session-history .session-msg-assistant').filter({ hasText: 'Row 120' }).first()).toBeVisible({ timeout: 30_000 })
+  await fs.writeFile(holdFile, '')
+  await pick(page, panel, 'codex')
+  await expect(line(panel)).toContainText('Writing a summary', { timeout: 30_000 })
+  await panel.locator('.session-history').hover()
+  await page.mouse.wheel(0, -1500)
+  await expect(panel.getByRole('button', { name: /Scroll to bottom/ })).toBeVisible()
+  /** Where the long message stands on screen: what is read keeps its place, whatever grows above it. */
+  const top = () => panel.locator('.session-history .session-msg-assistant').filter({ hasText: 'Row 120' }).first().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  let at = await top()
+  await expect(async () => { const was = at; at = await top(); expect(at).toBe(was) }).toPass()
+  await fs.rm(holdFile, { force: true })
+  await expect(line(panel)).toHaveAttribute('data-state', 'ready', { timeout: 60_000 })
+  expect(Math.abs(await top() - at)).toBeLessThanOrEqual(2)
+  await shot(page, 'reader-1-held')
+  await line(panel).getByRole('button', { name: 'Go on there' }).click()
+  await expect(page.locator(REAL_PANEL).first().locator('.session-history')).toContainText('Claude session', { timeout: 30_000 })
+  await shot(page, 'reader-2-new')
 })

@@ -533,6 +533,14 @@ describe('task_move', () => {
       expect((await getSessionByClaudeId(res.sessionId!))?.switchContext?.text).toContain('This task moved from this Mac to cloud');
     }, 120_000);
 
+    it('runs no turn either when the last one was stopped before the move', async () => {
+      const { taskId, sid } = await taskInSharedCheckout();
+      W.history[sid] = [...W.history[sid], { role: 'user', text: 'Write the long guide.', timestamp: '2026-10-31T05:00:00Z' }, { role: 'user', text: '[Request interrupted by user]', timestamp: '2026-10-31T05:01:00Z' }];
+      await move(taskId);
+      expect(W.starts[0]).toMatchObject({ idle: true });
+      expect(String(W.starts[0].message ?? '')).not.toContain('Continue the work');
+    }, 120_000);
+
     it('goes on when the last message was still waiting for its answer', async () => {
       const { taskId, sid } = await taskInSharedCheckout();
       W.history[sid] = [...W.history[sid], { role: 'user', text: 'an unanswered message', timestamp: '2026-10-31T05:00:00Z' }];

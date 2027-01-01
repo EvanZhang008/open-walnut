@@ -95,6 +95,8 @@ export interface ComposerModelPillProps {
   /** Unlocks the picker's engine rail: a task session switches engines inside the
    *  task on its next message (core/sessions/engine-switch.ts). Omitted = locked. */
   onProviderSwitch?: (provider: string) => void;
+  /** The task is leaving its engine, so picking that one says something (ModelPicker ProviderRail). */
+  railPickActive?: boolean;
   /** Per-engine lock reason for the rail (null = pickable). */
   providerLockReason?: (provider: string) => string | null;
   /** The picker closed: a task session's pick of another engine switches then (EngineSwitch.tsx). */
@@ -145,7 +147,7 @@ export function useOpenRequest(
 
 export function ComposerModelPill({
   sessionId, session, engineUi, onOptimistic, fallbackAssistant, pending, title, openNonce, openServedRef,
-  controls, onControl, onProviderSwitch, providerLockReason, onPickerClose, onPickerCancel, pickerNote, sourceNote,
+  controls, onControl, onProviderSwitch, railPickActive, providerLockReason, onPickerClose, onPickerCancel, pickerNote, sourceNote,
 }: ComposerModelPillProps) {
   const { notify } = useNotificationActions();
   const [pickerOpen, setPickerOpen] = useState(false);
@@ -543,6 +545,7 @@ export function ComposerModelPill({
           // Without it (a side thread) the others stay locked.
           engine={engineUi.id}
           onProviderSwitch={onProviderSwitch}
+          railPickActive={railPickActive}
           providerLockReason={providerLockReason}
           acpCurrentModelId={pending ? pending.model : session?.acpModel}
           onAcpSwitch={engineUi.isAcp ? handleAcpModelSwitch : undefined}

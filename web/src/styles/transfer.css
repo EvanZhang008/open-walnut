@@ -24,6 +24,7 @@
 .xfer-group { display: flex; flex-direction: column; gap: 6px; }
 /* Model, permissions and folder behind one quiet line (DisclosureButton), which says what they are. */
 .xfer-rest { display: flex; flex-direction: column; gap: 12px; }
+.xfer-rest .wn-disclosure-label { white-space: normal; overflow: visible; }
 .xfer-rest-now { color: var(--fg-muted); font-weight: 400; }
 .xfer-rest-rows { display: flex; flex-direction: column; gap: 12px; }
 .xfer-label { font-size: var(--font-size-xs); font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--fg-muted); }

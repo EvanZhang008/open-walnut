@@ -20,6 +20,10 @@ export interface OpenSessionOptions {
   inPlaceOf?: string;
 }
 
+/** Told to the panel that shows `from`: its task goes on in `to` (components/sessions/EngineSwitch.tsx follows). */
+export const SESSION_GOES_ON_EVENT = 'walnut:session-goes-on';
+export interface SessionGoesOn { from: string; to: string }
+
 export function openSessionOnHome(
   sessionId: string,
   navigate: (to: string) => void,

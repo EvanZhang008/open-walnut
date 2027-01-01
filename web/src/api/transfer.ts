@@ -99,19 +99,21 @@ export function fetchTransferOptions(taskId: string): Promise<TransferOptions> {
 /** Packing and copying a workspace can take minutes, so the server runs a transfer
  *  as a job: POST waits a few seconds, then answers 202 with its id, and the
  *  client reads it back with short GETs (no request holds a connection for long). */
-const POST_WAIT_MS = 8_000;
+const POST_WAIT_MS = 3_000;
 const POLL_EVERY_MS = 2_000;
 /** Give up watching (the transfer keeps running on the server) after this long. */
 export const TRANSFER_TIMEOUT_MS = 15 * 60_000;
 
 type TransferAnswer = (TransferResult & { state?: 'done' }) | { state: 'running'; transferId: string };
 
-export async function transferTask(taskId: string, body: TransferBody): Promise<TransferResult> {
+/** `onTaken`: Walnut took it and works on it, so the line over the task's message box tells the rest. */
+export async function transferTask(taskId: string, body: TransferBody, onTaken?: () => void): Promise<TransferResult> {
   // A refused transfer is a designed answer (409 engine_host_unsupported, 400 bad_cwd).
   const quiet = { quietStatuses: [400, 404, 409] };
   let answer = await apiPost<TransferAnswer>(`/api/v1/tasks/${encodeURIComponent(taskId)}/transfer`,
     { ...body, wait_ms: POST_WAIT_MS }, { timeoutMs: POST_WAIT_MS + 15_000, ...quiet });
   const deadline = Date.now() + TRANSFER_TIMEOUT_MS;
+  if (answer.state === 'running') onTaken?.();
   while (answer.state === 'running') {
     if (Date.now() > deadline) throw new DOMException('transfer still running', 'TimeoutError');
     await new Promise((r) => setTimeout(r, POLL_EVERY_MS));

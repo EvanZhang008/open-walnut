@@ -182,15 +182,12 @@ test('transfer from the session menu: blocked pair, nothing-changes guard, submi
   await dialog.getByTestId('xfer-message').fill('Run the tests first')
   await dialog.screenshot({ path: `${SHOTS}/2-ready.png` })
   await submit.click()
-  await expect(submit).toHaveText('Transferring…')
-  await expect(submit).toBeDisabled()
-  // The page stays usable while it runs: the dialog hides and the request goes on.
-  await dialog.getByRole('button', { name: 'Hide' }).click()
+  // Walnut took it: the window goes, the page stays usable and the request goes on.
   await expect(dialog).toBeHidden()
   release()
 
   await expect.poll(() => sent).not.toBeNull()
-  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', message: 'Run the tests first', wait_ms: 8000 })
+  expect(sent).toEqual({ engine: 'claude', host: 'devbox', cwd: 'auto', message: 'Run the tests first', wait_ms: 3000 })
 
   const newPanel = panelOf(page, NEW_SESSION_ID)
   await expect(newPanel).toBeVisible({ timeout: 30_000 })
