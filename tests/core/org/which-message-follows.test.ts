@@ -28,6 +28,7 @@ import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src
 import { giveOldReadsEverywhere, mergeThread, patchThread, readThreads, storedThreads, writeThreadsFor } from '../../../src/core/org/threads-store.js'
 import { flushThreadsExports } from '../../../src/core/org/threads-sync.js'
 import { cardView } from '../../../src/core/org/thread-view.js'
+import { CHOICE_FIELDS, inPlace } from '../../../web/src/components/org/ack-stay-draw.js'
 import { heldDecisionOf } from '../../../web/src/components/org/thread-decision-words.js'
 import { heardOn } from '../../../web/src/components/org/thread-drawn-now.js'
 import { whichMessageOf, SUMMARY_PLACE } from '../../../src/core/org/which-message.js'
@@ -70,6 +71,9 @@ describe.each([['by his acts on each message', true], ['by the older marks', fal
       expect(waits(held({})), `not read, asked at ${asked}`).toEqual(['decide: words of decision', `read: ${long}`])
       const onHis = heldOn(readOne(card(1, [{ ...his(1, 1, said(1, 2, long, ACK)), answer: { text: long, at: at(2) } }], { ...kept, ...last })), { ...ask, more: 'Green hides the moss.' }, at(asked))
       expect(heldDecisionOf(JSON.parse(JSON.stringify(onHis)), 'Green or white?'), `an answer on his message never stands for the question's own words, asked at ${asked}`).toMatchObject({ detail: 'Green hides the moss.', summaryHere: false })
+      // His pick is stored: the row since holds no question, and the greyed card takes it from the row at his press.
+      const now = readOne(card(1, [{ ...his(1, 1, said(1, 2, long, ACK)), answer: { text: long, at: at(2) } }, his(2, 50)], { ...kept, ...last }))
+      expect(heldDecisionOf(inPlace(now as never, JSON.parse(JSON.stringify(onHis)), CHOICE_FIELDS), 'Green or white?'), 'so it stands greyed after his pick').toMatchObject({ detail: 'Green hides the moss.', summaryHere: false })
       const picked = (more: Raw) => heardOn(held(more) as never, undefined, 'Green', at(50)) as unknown as OrgThread
       expect(waits(picked(ACK)), `handled, and the page draws his pick before the server has it, asked at ${asked}`).toEqual([])
       expect(waits(picked({})), `not read, his pick drawn, asked at ${asked}`).toEqual([`read: ${long}`])

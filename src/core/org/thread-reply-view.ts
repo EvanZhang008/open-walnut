@@ -66,8 +66,8 @@ export function mayHaveHost(t: Described & HostTimes & { messages: ReadonlyArray
 
 /** The summary's own times, for whether an answer was written with it (summaryHost). */
 interface HostTimes { replyAt?: string; updatedAt?: string; by?: string }
-/** How these words, an exchange's answer or a first post, are the card's description, as stored. With the task's question read onto the card its description is that question: what stood there before is asked about by heldReplyHost. */
-const isDescription = (t: Described & NamingCard, said: { text: string } | undefined, under = false): 'same' | 'part' | undefined => (!said || (t.heldAsk && !under) ? undefined : keepsSummary(t, said));
+/** How these words, an exchange's answer or a first post, are the card's description, as stored. With the task's question read onto the card its description is that question, and none of them: what stood there before is asked about by heldReplyHost. */
+const isDescription = (t: Described & NamingCard, said: { text: string } | undefined): 'same' | 'part' | undefined => { const is = descriptionOf(t) ?? ''; return said && keepsSummary(t, said, splitEarlier(is).head || is); };
 /** How far apart a summary and the answer it is may be written (one reply filed twice: 0 s on his data). */
 export const HOST_MS = 60_000;
 
@@ -183,9 +183,9 @@ export const joinedNote = (head: string, note: string): string => `${head}\n\n${
  * as two boxes). One reply is one thing: every reader that draws, counts or reads the summary beside
  * the node's words asks this, never its own compare (tests/core/org/summary-host-readers-guard.test.ts).
  * `shared`: answers of one reply shared with another thread are left out (a part the description is
- * still counts: `sharedToo`). `under`: asked of the words that stood there before the task's question (heldReplyHost). Pure.
+ * still counts: `sharedToo`). Pure.
  */
-export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false, under = false): ThreadExchange<M> | undefined {
+export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set(), sharedToo = false): ThreadExchange<M> | undefined {
   // Written at the same time as the words it is (one reply filed twice, or a first post and its
   // summary: on his data within 0 s, every one); older words that say the same are another reply
   // (review round 1 of 2026-12-06, M5: a "Done." he read before never reads a newer "Done.").
@@ -200,7 +200,7 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
     if (!said?.text.trim() || (!sharedToo && x.messages.some((m) => shared.has(m.id)))) continue;
     if (!(Math.abs(Date.parse(said.at) - when) <= HOST_MS)) continue;
     // Which of the two is the other's was said as they were stored (which-message.ts). A first post is no reply's part: only its very words are the description.
-    const as = isDescription(t, said, under);
+    const as = isDescription(t, said);
     if (as === 'same' || (isReply && !x.opener && as === 'part')) return x;
   }
   return undefined;
@@ -214,7 +214,7 @@ export function summaryHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'reply
  */
 export function heldReplyHost<M extends ViewMessage>(t: Pick<ViewThread<M>, 'replyIs'> & Described & HostTimes & NamingCard, exchanges: readonly ThreadExchange<M>[], shared: ReadonlySet<string> = new Set()): ThreadExchange<M> | undefined {
   const reply = t.heldAsk?.reply;
-  return reply?.trim() ? summaryHost({ ...t, reply }, exchanges, shared, true, true) : undefined;
+  return reply?.trim() ? summaryHost({ ...t, reply }, exchanges, shared, true) : undefined;
 }
 
 /**

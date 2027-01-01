@@ -33,8 +33,11 @@ export interface NamingCard {
   reply?: string; whichMessage?: WhichMessage; heldAsk?: { reply?: string };
 }
 
-/** Tells words from others put in their place, as the card's whole summary is told (replyKeyOf). */
-const markOf = (text: string): string => replyKeyOf(text.trim());
+/** Any cut of a summary for the card's room (THREAD_REPLY_MAX, clipTo and cutTo) leaves these first characters as they were. */
+const UNCUT = 1900;
+/** Tells words from others put in their place (replyKeyOf). A long text goes by its beginning, so a reader that has the summary cut (heldAsk) and one that has it whole know it for one. */
+const markOf = (text: string): string => replyKeyOf(text.trim().slice(0, UNCUT));
+
 /** The card's own summary without the note under it. With the task's question read onto the card (heldAsk), the one that stood there before. Pure. */
 export function summaryHead(t: NamingCard): string {
   const whole = (t.heldAsk ? t.heldAsk.reply : descriptionOf(t)) ?? '';
@@ -119,10 +122,10 @@ export const idsStored = (t: NamingCard): ReadonlySet<unknown> =>
     const { replies, req, reqNode } = (h ?? {}) as { replies?: unknown; req?: number; reqNode?: string };
     return Array.isArray(replies) ? replies.map((r: { id?: unknown; name: string }) => r?.id ?? byName({ no: req, node: reqNode }, r)) : [];
   }));
-/** How the words `w` (an answer, a first post) are the summary of their card `t`: `same`, `part` (they say more), or not at all. Pure. */
-export function keepsSummary(t: NamingCard, w: { text: string } & Named): 'same' | 'part' | undefined {
+/** How the words `w` (an answer, a first post) are the summary of their card `t`: `same`, `part` (they say more), or not at all. `summary`: asked of these words of the card. Pure. */
+export function keepsSummary(t: NamingCard, w: { text: string } & Named, summary: string = summaryHead(t)): 'same' | 'part' | undefined {
   const s = w.whichMessage, k = wellFormed(s) && storedOf(s, w.text) ? s.sums : undefined;
-  return k && k.of === markOf(summaryHead(t)) ? (k.part ? 'part' : 'same') : undefined;
+  return k && k.of === markOf(summary) ? (k.part ? 'part' : 'same') : undefined;
 }
 /** The same of the words at `place`. Pure. */
 export const keepsSummaryAt = (t: NamingCard, place: string): 'same' | 'part' | undefined => keepsSummary(t, { text: wordsKept(t, place), whichMessage: fieldAt(t, place) });
@@ -147,18 +150,18 @@ export function summaryPutOtherwise<T extends NamingCard>(was: NamingCard, now: 
   };
 }
 /**
- * `now`, a card put together from two readings, its summary that of `was`: the record of that summary comes with it, and how each place that says
- * the same words as there is it. Without this a reader of one row's summary beside the other row's record takes the two for strangers. Pure.
+ * `now`, a card put together from two readings: the summary it is drawn with is that of `was`, so each place that says the same words as there is
+ * told by `was` how it is that summary. `record`: the reading whose summary the card's own record is of (the one under a task's question, heldAsk).
+ * Without this a reader of one row's summary beside the other row's record takes the two for strangers. Pure.
  */
-export function summaryAsIn<T extends NamingCard>(now: T, was: NamingCard): T {
+export function summaryAsIn<T extends NamingCard>(now: T, was: NamingCard, record: NamingCard = was): T {
   const asIn = <S extends Named & { text?: string }>(slot: S, then: (Named & { text?: string }) | undefined): S => {
     const sums = then?.whichMessage?.sums, its = slot.whichMessage;
-    if (!its || slot.text !== then?.text || (its.sums?.of === sums?.of && its.sums?.part === sums?.part)) return slot;
-    const { sums: _now, ...rest } = its;
-    return { ...slot, whichMessage: { ...rest, ...(sums ? { sums } : {}) } };
+    if (!sums || !its || slot.text !== then?.text || (its.sums?.of === sums.of && its.sums.part === sums.part)) return slot;
+    return { ...slot, whichMessage: { ...its, sums } };
   };
   const answerOn = (m: object | undefined) => (m as { answer?: Named & { text?: string } } | undefined)?.answer;
   const post = now.opener && asIn(now.opener, was.opener), messages = now.messages.map((m) => { const a = answerOn(m), b = a && asIn(a, answerOn(messageAt(was, (m as { id?: string }).id ?? ''))); return b === a ? m : { ...m, answer: b }; });
   const { whichMessage: _now, ...rest } = now;
-  return { ...rest, ...(was.whichMessage ? { whichMessage: was.whichMessage } : {}), ...(post ? { opener: post } : {}), messages: messages.some((m, i) => m !== now.messages[i]) ? messages : now.messages } as unknown as T;
+  return { ...rest, ...(record.whichMessage ? { whichMessage: record.whichMessage } : {}), ...(post ? { opener: post } : {}), messages: messages.some((m, i) => m !== now.messages[i]) ? messages : now.messages } as unknown as T;
 }

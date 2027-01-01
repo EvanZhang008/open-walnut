@@ -18,7 +18,7 @@ import { hisOwnAct } from '../../../../src/core/org/thread-requests';
 import { summaryAsIn } from '../../../../src/core/org/which-message';
 import { endedWord } from './decision-ended';
 import { asAsked, asksHim, type AskedRow } from './kept-question';
-import { ANY, drawnOf, knownOf, readOn, repliesOf, showWaits, summaryKnown, waitingOf, type Known } from './news-later';
+import { ANY, drawnOf, knownOf, readOn, repliesOf, showWaits, waitingOf, type Known } from './news-later';
 import { isOnCard, useLeftCard } from './on-card';
 import type { OrgThreadsState } from './org-threads-state';
 import { cardsWithWords } from './stay-writing';
@@ -53,7 +53,7 @@ function standsAs(had: Known, was: OrgThread): OrgThread {
   let out = STANDS.get(drawn);
   if (!out) {
     const over = asksHim(drawn) && (had.over.has(ANY) || (!!at && had.over.has(at)));
-    STANDS.set(drawn, out = summaryAsIn({ ...drawn, ...(was.heldAsk ? {} : summaryKnown(had)), heldAsk: was.heldAsk, stands: true, ...(over ? { over: endedWord({ how: 'history', ...([...had.waits.values()].some((w) => w.decides) ? { newer: true } : {}) }) } : {}) } as AskedRow, was.heldAsk ? was : had.said));
+    STANDS.set(drawn, out = summaryAsIn({ ...drawn, heldAsk: was.heldAsk, stands: true, ...(over ? { over: endedWord({ how: 'history', ...([...had.waits.values()].some((w) => w.decides) ? { newer: true } : {}) }) } : {}) } as AskedRow, had.said, was.heldAsk ? was : had.said));
   }
   return out;
 }

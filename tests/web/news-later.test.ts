@@ -65,8 +65,8 @@ describe('an answer that comes', () => {
     const had = knownOf(row([read], 'The hinge is on.', 1)), came = row([read, reply(2, 'It holds in the wind.')], 'It holds in the wind.', 2)
     readOn(had, heldOn(came as never, ask as never, at(3)) as never, IN_SIGHT, NOW)
     const t = drawn(had), texts = (cardView(t as never, new Set(), { reply: true }).entries ?? []).map((e) => (e as { text?: string }).text ?? '')
-    expect(texts.filter((x) => x.includes('The hinge is on.'))).toHaveLength(kept ? 1 : 0)
-    expect(texts.filter((x) => x.startsWith('Larch or oak?'))).toHaveLength(1)
+    expect(texts.filter((x) => x.includes('The hinge is on.'))).toHaveLength(1)
+    expect((t as { heldAsk?: { ask: string } }).heldAsk?.ask).toBe('Larch or oak?')
     // Above a chat the card goes on as it was: no question of the newer row, nothing of it to read.
     const was = row([read], 'The hinge is on.', 1), top = knownOf(was)
     expect(asksOn(readShown(top, was, heldOn(came as never, ask as never, at(3)) as never, { writes: true }), undefined, NOW)).toMatchObject({ decide: 0, read: 0 })

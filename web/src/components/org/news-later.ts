@@ -20,10 +20,8 @@ type Served = OrgThread & { status5?: Status5 };
 export const POST = 'opener';
 const keyOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
 
-/** The card's summary, with what goes by it. */
-const SUMMED = ['reply', 'replyAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'whichMessage', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid'] as const;
 /** What the agent says of the whole thread as it answers: with an answer that waits, as it was before it. How far the card goes (`drawn_to`) too, or his press read what still waits behind the key. */
-export const SAID = [...SUMMED, 'doneAt', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
+export const SAID = ['reply', 'replyAt', 'doneAt', 'reply_by', 'reply_sid', 'reply_host', 'last', 'whichMessage', 'replyIs', 'replyWhole', 'replyEarlier', 'replyKey', 'reportSaid', 'latest', 'latest_at', 'latestSaid', 'by', 'drawn_to'] as const;
 /** What it asks him: as it was too, but for a change that came with no answer (his pick, his words). */
 const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice'] as const;
 type Fields = Partial<Record<(typeof SAID)[number] | (typeof ASKS)[number], unknown>>;
@@ -121,9 +119,6 @@ export function showWaits(had: Known, those: (w: Waits) => boolean = () => true)
   return true;
 }
 
-/** The summary he knows, for a card that draws no question of the newer row. */
-export const summaryKnown = (had: Known): Partial<OrgThread> => pick(had.said, SUMMED) as Partial<OrgThread>;
-
 /** The thread as its card draws it; the row itself with nothing waiting, and the same object till something of it changes. */
 export function drawnOf(had: Known, now: number = Date.now()): OrgThread {
   const { row, waits } = had;
@@ -136,8 +131,8 @@ export function drawnOf(had: Known, now: number = Date.now()): OrgThread {
     if (!mine && same(answer, markedAnswer(h))) return h;
     return { ...withAnswer(h, answer), ...(h.replies ? { replies: h.replies.filter((r) => !waits.has(keyOf(r))).map(stood) } : {}) } as H;
   };
-  // The task's question is drawn from the row as it is, with the words that stand under it (heldAsk), and where the card had none the summary too: its words lead with that question.
-  const drawn = summaryAsIn({ ...row, ...had.as, ...(row.heldAsk && !had.said.heldAsk ? pick(row, SUMMED) : {}), ...(row.opener ? { opener: less(POST, row.opener as Holder) } : {}), messages: (row.messages as readonly Holder[]).map((m) => less(m.id ?? '', m)) } as Served, row.heldAsk ? row : had.said);
+  // The task's question is drawn from the row as it is, with the words that stand under it (heldAsk).
+  const drawn = summaryAsIn({ ...row, ...had.as, ...(row.opener ? { opener: less(POST, row.opener as Holder) } : {}), messages: (row.messages as readonly Holder[]).map((m) => less(m.id ?? '', m)) } as Served, had.said, row.heldAsk ? row : had.said);
   for (const k of [...SAID, ...ASKS]) if (drawn[k] === undefined) delete drawn[k];
   // Each message's own status, by the one rule, of what is drawn; the thread's own stays the server's: what waits is his to read.
   const served = (row as Served).status5;

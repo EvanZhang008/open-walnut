@@ -8,6 +8,7 @@
 import { summaryAt, waitsForAnswer } from '@open-walnut/thread-view';
 import type { OrgThread } from '@/api/org-threads';
 import { replyOfBox } from '../../../../src/core/org/thread-requests';
+import { summaryAsIn } from '../../../../src/core/org/which-message';
 import { keepEqual } from '@/utils/keep-equal';
 import { answerTakenBack, asAsked, askCame, asksAsIn, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
@@ -493,7 +494,8 @@ export function inPlace(drawn: OrgThread, was: OrgThread, fields: readonly RowFi
   const out = { ...drawn } as AskedRow, then = was as AskedRow;
   if (fields.every((k) => out[k] === then[k])) return drawn;
   for (const k of fields) { if (then[k] === undefined) delete out[k]; else (out as unknown as Record<string, unknown>)[k] = then[k]; }
-  return out;
+  // The task's question comes with the summary that stood under it.
+  return out.heldAsk && out.heldAsk !== (drawn as AskedRow).heldAsk ? summaryAsIn(out, was) : out;
 }
 
 /** How many cards of `list` are greyed whole (a card with a greyed box is still one for him). Pure. */
