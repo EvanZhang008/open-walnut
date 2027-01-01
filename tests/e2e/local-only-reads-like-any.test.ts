@@ -362,8 +362,13 @@ it('the lead is told when the user answers it, when it writes the lead\'s thread
     await did(rest(null, 'POST', threads('L'), { thread: d[s].id, text: d[s].pick, ask_id: t.askId, threadPick: d[s].pick, threadDrewTo: new Date().toISOString(), owner: T[s] }))
   })
   await told('it writes the lead\'s thread', (s) => did(op(s, 'thread_update', { id: TH.L, tldr: `Posts to change, says the ${of('second', 'first')(s)}` })))
+  // A task is done once nothing of it waits on him: he answers each question its cards still ask.
+  for (const s of SIDES) for (const t of (await readThreads(T[s]!)).threads as Any[]) {
+    if (t.options?.length) await did(rest(null, 'POST', threads('L'), { thread: t.id, text: t.options[0].label, ask_id: t.askId, threadPick: t.options[0].label, threadDrewTo: new Date().toISOString(), owner: T[s] }))
+  }
+  await settle()
   await both('it completes', 'L', async (s) => { await did(op(s, 'task_complete', { id: T[s], result: 'The bed is done.', force: true, reason: 'The bed is closed for the winter.' })); await settle(); return { status: 'ok', text: pendingRiding(SIDS.L!)?.text ?? '' } })
-  await o('thread_get', (s) => ({ id: TH[s] }), ['title', 'ask']); await o('thread_list', () => ({ closed: true })); await o('task_get', () => ({ id: T.L }))
+  await o('thread_get', (s) => ({ id: TH[s] }), ['title', 'o1']); await o('thread_list', () => ({ closed: true })); await o('task_get', () => ({ id: T.L }))
 })
 
 it('no word or id of it reaches the sync plugin: not on its lead\'s row, not moved to a project that syncs, not once its parent is freed', async () => {
