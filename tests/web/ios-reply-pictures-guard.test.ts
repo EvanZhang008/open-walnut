@@ -30,6 +30,7 @@ const TEXT_ONLY_TO_AI: Record<string, string> = {
 
 /** Files whose text inputs never reach an AI as a message, and what they hold. */
 const NOT_TO_AI: Record<string, string> = {
+  'Views/Artifacts/ArtifactListView.swift': 'the address of a link or a file that a thread or a task keeps',
   'Views/Calendar/CalendarCreateSheet.swift': 'a calendar event',
   'Views/Calendar/CalendarRows.swift': 'a calendar event',
   'Views/Inbox/InboxItemConfirmation.swift': "a mail item's task title and goal, kept on the item before any session exists",

@@ -150,6 +150,7 @@ const OWN_XMARK: Record<string, { count: number; why: string }> = {
     why: 'the docked preview\'s close, a 30 pt key on a capsule bar over the composer whose geometry FilePreviewDockTests pins (a wider X once sat under Send)',
   },
   'Timeline/TimelineFileAttachment.swift': { count: 1, why: 'removeSymbol: removes an attached file' },
+  'Views/Artifacts/ArtifactListView.swift': { count: 1, why: 'takes one link or file off a list, a key of its row' },
 }
 
 describe('iOS: every card and notice has the one X', () => {
