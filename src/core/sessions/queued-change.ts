@@ -49,10 +49,15 @@ export function queueOf(sessionId: string): () => Promise<ReadonlyArray<{ id: st
  */
 export async function editQueued(sessionId: string, messageId: string, text: string, caller: RowCaller): Promise<boolean> {
   const { editMessage, getQueue } = await import('../session-message-queue.js');
+  const { endEditHold, queueOfEdited } = await import('./edit-hold.js');
+  sessionId = await queueOfEdited(sessionId, messageId);
   const { callerIsPerson, keptFor, PersonWordsKeptError } = await import('./person-row-guard.js');
   const kept = keptFor((await getQueue(sessionId)).find((m) => m.id === messageId), caller, 'edit');
   if (kept) throw new PersonWordsKeptError(kept);
-  return editMessage(sessionId, messageId, text, { byAgent: !callerIsPerson(caller) });
+  const ok = await editMessage(sessionId, messageId, text, { byAgent: !callerIsPerson(caller) });
+  // The edit its editor was open for: the message goes now, in the new words. An agent's edit ends no person's.
+  if (ok && callerIsPerson(caller)) await endEditHold(messageId);
+  return ok;
 }
 
 function messageOf(err: unknown): string {

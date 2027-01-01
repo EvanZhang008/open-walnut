@@ -1614,7 +1614,7 @@ async function handOver(
     return [] as HeldRow[];
   });
   // As the transit holds them: the first of these carries the conversation, and must land first.
-  held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late.map(deliverableThere)]);
+  held = (await import('../session-queue-transit.js')).inSentOrder([...held, ...late]).map(deliverableThere);
   const carried = prepared.context
     ? await stashSwitchContext(sessionId, prepared.context, state.id, held).catch((err: unknown) => {
       log.session.warn('engine switch: the carried context could not be stored; the new session starts without it', { taskId, sessionId, error: errClause(err) });

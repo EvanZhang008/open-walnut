@@ -35,6 +35,7 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { demoAdmissionClosed } from './demo-admission.js';
 import { COLD_HOLD_REASON, heldForNextSession, PERSON_STOP_REASON } from '../relay-fates.js';
+import { isEditHold } from './edit-hold.js';
 import { switchAhead } from './switch-flight.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
@@ -87,7 +88,7 @@ export function coldHoldReleaseAt(row: Pick<QueuedMessage, 'parkedAt' | 'enqueue
 export function presentColdHold<T extends Pick<QueuedMessage, 'status' | 'parkedReason' | 'parkedAt' | 'enqueuedAt'>>(
   row: T, heldFirst?: Pick<QueuedMessage, 'parkedAt' | 'enqueuedAt'>,
 ): T & { heldReason?: string; heldRetryAt?: string; coldHold?: true } {
-  if (isPersonStopHold(row) || waitsForNextSession(row)) {
+  if (isPersonStopHold(row) || waitsForNextSession(row) || isEditHold(row)) {
     const { parkedAt: _at, parkedReason, ...waiting } = row;
     return { ...waiting, status: 'pending', heldReason: `${parkedReason}.` } as unknown as T & { heldReason?: string };
   }

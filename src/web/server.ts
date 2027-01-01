@@ -3240,6 +3240,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // Starts queued for a free host slot begin by themselves once a host has room (src/core/sessions/start-queue.ts);
     // a companion never drains, an ephemeral server only what it queued itself.
     // A message lined up for after a running turn goes out when that turn ends (src/core/sessions/queue-after-turn.ts).
+    // One held for its open editor by the server before this one goes too, unless that editor speaks for it again (src/core/sessions/edit-hold.ts).
+    if (role() === 'leader') void import('../core/sessions/edit-hold.js').then((m) => m.resumeEditHolds()).catch(() => {})
     if (role() === 'leader') void import('../core/sessions/queue-after-turn.js').then((m) => m.startQueueAfterTurn()).catch(() => {})
     // ── Leader side of hosts that run and judge their sessions (land 3b; src/core/session-channel/leader-boot.ts) ──
     // A session channel per host that names session-judge-v1 (a host names it only while it runs

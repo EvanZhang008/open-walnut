@@ -203,7 +203,8 @@ import type {
   SessionEngine, SessionHistoryMessage, SessionHistoryTool, SessionPinnedQuote, SessionThreadAnchor,
 } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
-import { useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
+import { endEditHold, useEditHold } from '@/hooks/queued-edit-hold';
+import { editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
 import type { ImageAttachment } from '@/api/chat';
 import { useSelectionScrollGuard, useSelectionFrozenWith, useSelectionAnchoredScroll } from '@/utils/selection-guard';
@@ -583,13 +584,26 @@ function EditableQueuedMessage({ queueId, message, onSave, onCancel }: {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const mic = useRef<BoxMicHandle | null>(null);
   const settled = useRef(false);
-  const save = () => { settled.current = true; mic.current?.clear(); draft.clear(); onSave(value.trim() || message); };
-  const cancel = () => { settled.current = true; draft.clear(); onCancel(); };
+  const save = () => {
+    const words = value.trim() || message;
+    settled.current = true; mic.current?.clear(); draft.clear();
+    if (words === message) endEditHold(queueId);
+    onSave(words);
+  };
+  const cancel = () => { settled.current = true; draft.clear(); endEditHold(queueId); onCancel(); };
+  // Opened by a click it takes the keys; one that goes on after its panel changed session takes them only where they were.
+  const [left] = useState(() => editLeftOpen(queueId));
+  useEditHold(queueId);
   useQueuedEditGoesOn(queueId, textareaRef, settled);
   // Save (button or Enter) while the mic records waits for its last words.
   const gate = useSendAfterDictation([mic], save);
 
-  useEffect(() => { textareaRef.current?.focus(); }, []);
+  useEffect(() => {
+    const box = textareaRef.current;
+    if (!box || left?.caret === null) return;
+    box.focus();
+    if (left) box.setSelectionRange(box.value.length - left.caret, box.value.length - left.caret);
+  }, [left]);
 
   return (
     <div className="session-msg-edit">
@@ -1135,6 +1149,9 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const unshownReplyIds = useMemo(() => withHeldTailId(sentBackMsgIds, held), [sentBackMsgIds, held]);
   const shownRows = useMemo(() => withoutSentBackRows(splitTaggedReplies(loadedMessages), unshownReplyIds, holdScript), [loadedMessages, unshownReplyIds, holdScript, stepVersion]);
   const { rows: messages, sent: optimisticMessages } = useLiveReaction(shownRows, sentMessages, streamBlocks, completedLen, () => turnWatermark.current);
+  // A message whose editor was open as the panel went on to the task's new session waits here now: its editor goes on, in the same commit.
+  const editGoesOn = editingId ? undefined : optimisticMessages?.find((m) => m.status === 'received' && editLeftOpen(m.queueId))?.queueId;
+  useLayoutEffect(() => { if (editGoesOn) setEditingId(editGoesOn); }, [editGoesOn]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;

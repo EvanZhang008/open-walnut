@@ -608,6 +608,18 @@ export function registerSessionChatRpc(): void {
     return { ok: true }
   })
 
+  // The editor of a queued message is open (said again while it is), or was closed with nothing to save: core/sessions/edit-hold.ts.
+  registerMethod('session:editing-queued', async (payload: unknown) => {
+    const data = (payload ?? {}) as Record<string, unknown>
+    if (typeof data.messageId !== 'string' || typeof data.open !== 'boolean') {
+      throw new Error('session:editing-queued requires messageId (string) and open (boolean)')
+    }
+    const { endEditHold, noteBeingEdited } = await import('../../core/sessions/edit-hold.js')
+    if (data.open) noteBeingEdited(data.messageId)
+    else await endEditHold(data.messageId)
+    return { ok: true }
+  })
+
   registerMethod('session:edit-queued', async (payload: unknown) => {
     if (typeof payload !== 'object' || payload === null) {
       throw new Error('session:edit-queued requires an object payload')

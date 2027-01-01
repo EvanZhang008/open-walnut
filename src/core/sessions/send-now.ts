@@ -48,10 +48,12 @@ export async function deliveryWaitOf(messageId: string): Promise<DeliveryWait | 
   const { sessionId } = row;
   // Held for a cold session's next wake (cold-hold.ts): it waits, and says until when at the latest.
   const { isColdHold, isPersonStopHold, waitsForNextSession, heldViewOf } = await import('./cold-hold.js');
+  const { isEditHold } = await import('./edit-hold.js');
   // In a session a person stopped (person-stop.ts): it goes in with their next message.
   if (isPersonStopHold(row)) return { state: 'waiting', messageId, sessionId, reason: row.parkedReason ?? PERSON_STOP_REASON };
   // Its task changes to a new session now: it goes there by itself.
-  if (waitsForNextSession(row)) return { state: 'waiting', messageId, sessionId, reason: row.parkedReason! };
+  // Or a person changes its words now (edit-hold.ts).
+  if (waitsForNextSession(row) || isEditHold(row)) return { state: 'waiting', messageId, sessionId, reason: row.parkedReason! };
   if (isColdHold(row)) {
     const shown = await heldViewOf(sessionId, messageId);
     return { state: 'waiting', messageId, sessionId, reason: shown?.heldReason ?? row.parkedReason ?? '', ...(shown?.heldRetryAt ? { retryAt: shown.heldRetryAt } : {}) };

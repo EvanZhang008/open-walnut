@@ -119,6 +119,15 @@ export function withOpenEdits(d: QueuedCancelledWire): QueuedCancelledWire {
 }
 
 /**
+ * Whether the editor of `messageId` was open in this window and went unsaved with its row still waiting (the panel followed
+ * the task to its new session): it opens again where the row is drawn now. `caret`: the person was typing in it, that far before the end of the words.
+ */
+export function editLeftOpen(messageId: string): { caret: number | null } | null {
+  const keys = caught.get(messageId);
+  return keys === undefined ? null : { caret: keys?.free() ? keys.beforeEnd : null };
+}
+
+/**
  * In the editor of a queued row. `settled`: saved or called off, so nothing of it is left to keep.
  */
 export function useQueuedEditGoesOn(queueId: string, box: RefObject<HTMLTextAreaElement | null>, settled: RefObject<boolean>): void {

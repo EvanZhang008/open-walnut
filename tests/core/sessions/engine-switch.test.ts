@@ -213,11 +213,11 @@ describe('a send to a task while it changes engine in place is answered at once'
   const STEPS = ['readGate', 'gate', 'rowGate'] as const;
   const ANSWER_MS = loadScaled(15_000);
   /** A switch of a task held at `step`; `during` runs there, and the switch then ends. */
-  const midSwitch = async <T>(step: (typeof STEPS)[number], during: (at: { taskId: string; sid: string }) => Promise<T>) => {
+  const midSwitch = async <T>(step: (typeof STEPS)[number], during: (at: { taskId: string; sid: string }) => Promise<T>, message: string | undefined = 'Carry on.') => {
     const { taskId, sid } = await taskOn('claude');
     let open!: () => void;
     edges[step] = new Promise<void>((r) => { open = () => { edges[step] = undefined; r(); }; });
-    const switching = requestEngineSwitch({ taskId, engine: 'codex', message: 'Carry on.', source: 'ui' });
+    const switching = requestEngineSwitch({ taskId, engine: 'codex', ...(message ? { message } : {}), source: 'ui' });
     switching.catch(() => {});
     try {
       await vi.waitFor(async () => {
@@ -321,6 +321,101 @@ describe('a send to a task while it changes engine in place is answered at once'
     await vi.waitFor(async () => expect((await rowsWith(to, 'HERON')).map((r) => [/The (first|second) HERON/.exec(r.message)?.[1], r.status])).toEqual([['first', 'pending'], ['second', 'pending']]));
     expect(await rowsWith(sid, 'HERON')).toEqual([]);
   }, loadScaled(60_000));
+
+  describe('a message whose editor is open', () => {
+    const hold = () => import('../../../src/core/sessions/edit-hold.js');
+    const HUMAN = { by: 'human' } as never;
+    const edit = async (sid: string, id: string, text: string) => (await import('../../../src/core/sessions/queued-change.js')).editQueued(sid, id, text, HUMAN);
+    afterEach(async () => { (await hold())._resetEditHoldsForTesting(); });
+    const say = async (sid: string, taskId: string, text: string) => (await sendMessageToSession(sid, text, { source: 'ui', taskId })).id;
+
+    it('waits in the new session, shown as held, while the others go; saved there it goes in its new words, once', async () => {
+      const { noteBeingEdited } = await hold();
+      const { EDIT_HELD_REASON } = await import('../../../src/core/relay-fates.js');
+      const { presentQueueRows } = await import('../../../src/core/sessions/host-queue-rows.js');
+      const { NO_LINE_WORDS } = await import('../../../src/core/sessions/queue-row-view.js');
+      const told: string[][] = [];
+      bus.subscribe('edit-told', (e) => { if (e.name === EventNames.SESSION_DELIVERY_HELD) told.push((e.data as { messageIds: string[] }).messageIds); }, { global: true });
+      const { sid, out, switching } = await midSwitch('readGate', async ({ taskId, sid: old }) => {
+        const ids = [await say(old, taskId, 'Count the HERON nests.'), await say(old, taskId, 'Name a HERON.')];
+        noteBeingEdited(ids[0]);
+        return ids;
+      }, '');
+      const [first] = out as string[];
+      const to = (await switching).sessionId!;
+      bus.unsubscribe('edit-told');
+      const rows = await rowsWith(to, 'HERON');
+      expect(rows.map((r) => [r.id === first, r.status, r.parkedReason])).toEqual([[true, 'parked', EDIT_HELD_REASON], [false, 'pending', undefined]]);
+      // What the switch carries goes with the message that goes first.
+      expect([rows[0].message, rows[1].message.length > 'Name a HERON.'.length]).toEqual(['Count the HERON nests.', true]);
+      expect(await presentQueueRows([rows[0]], to, NO_LINE_WORDS)).toMatchObject([{ id: first, status: 'pending', heldReason: `${EDIT_HELD_REASON}.` }]);
+      expect(told).toContainEqual([first]);
+      // Saved through the session its editor was opened in.
+      expect(await edit(sid, first, 'Count the HERON eggs.')).toBe(true);
+      const after = await rowsWith(to, 'HERON');
+      expect(after.map((r) => [r.id === first, r.status])).toEqual([[true, 'pending'], [false, 'pending']]);
+      expect(after[0].message).toBe('Count the HERON eggs.');
+      expect(await rowsWith(sid, 'HERON')).toEqual([]);
+    }, loadScaled(60_000));
+
+    it('the only one: what the switch carries waits for it, and it goes as it was once nobody edits it any more', async () => {
+      const { noteBeingEdited } = await hold();
+      const { out, switching } = await midSwitch('readGate', async ({ taskId, sid: old }) => {
+        const id = await say(old, taskId, 'Count the HERON nests.');
+        noteBeingEdited(id);
+        return id;
+      }, '');
+      const to = (await switching).sessionId!;
+      expect(await rowsWith(to, 'HERON')).toMatchObject([{ status: 'parked', message: 'Count the HERON nests.' }]);
+      const context = (await getSessionByClaudeId(to))!.switchContext!.text;
+      noteBeingEdited(out as string, 20);
+      await vi.waitFor(async () => expect(await rowsWith(to, 'HERON')).toMatchObject([{ status: 'pending', message: `${context}\n\nCount the HERON nests.` }]));
+      expect((await getSessionByClaudeId(to))!.switchContext).toBeUndefined();
+    }, loadScaled(60_000));
+
+    it('saved while it is on its way: the saved words land', async () => {
+      const { noteBeingEdited } = await hold();
+      let saved!: Promise<boolean>;
+      const { switching } = await midSwitch('readGate', async ({ taskId, sid: old }) => {
+        const id = await say(old, taskId, 'Count the HERON nests.');
+        noteBeingEdited(id);
+        // Saved as the new session starts: the message left the old session's queue, and is in no queue until it lands.
+        let start!: () => void;
+        edges.gate = new Promise<void>((r) => { start = () => { edges.gate = undefined; r(); }; });
+        void (async () => {
+          await vi.waitFor(() => expect(edges.starts).toHaveLength(1), { timeout: loadScaled(20_000) });
+          expect(await rowsWith(old, 'HERON')).toEqual([]);
+          saved = edit(old, id, 'Count the HERON eggs.');
+        })().finally(start);
+      });
+      const to = (await switching).sessionId!;
+      expect(await saved).toBe(true);
+      const rows = await rowsWith(to, 'HERON');
+      expect(rows.map((r) => r.status)).toEqual(['pending']);
+      expect(rows[0].message).toMatch(/Count the HERON eggs\.$/);
+    }, loadScaled(60_000));
+
+    it('is taken by no hand-out of its own session either, and a restart gives its editor one more lease', async () => {
+      const { _resetEditHoldsForTesting, endEditHold, noteBeingEdited, resumeEditHolds } = await hold();
+      const { markNextProcessing, markProcessing } = await import('../../../src/core/session-message-queue.js');
+      const { taskId, sid } = await taskOn('claude');
+      for (const take of [markProcessing, markNextProcessing]) {
+        const id = await say(sid, taskId, 'Count the HERON nests.');
+        noteBeingEdited(id);
+        expect(await take(sid)).toEqual([]);
+        expect(await rowsWith(sid, 'HERON')).toMatchObject([{ status: 'parked' }]);
+        await endEditHold(id);
+        expect((await take(sid)).map((r) => r.id)).toEqual([id]);
+        await mutateStore((s) => { delete s.queues[sid]; }, false, true);
+      }
+      const id = await say(sid, taskId, 'Count the HERON nests.');
+      noteBeingEdited(id);
+      await markProcessing(sid);
+      _resetEditHoldsForTesting();
+      expect(await resumeEditHolds(20)).toBe(1);
+      await vi.waitFor(async () => expect(await rowsWith(sid, 'HERON')).toMatchObject([{ id, status: 'pending' }]));
+    }, loadScaled(60_000));
+  });
 
   it.each(['cut while it ran', 'back in wait'])('a restart found the switch %s: what it holds reads as waiting until it runs again, and as not delivered only once it is over', async (found) => {
     const { _resetSwitchFlightForTesting, noteCutMoves, switchingFrom } = await import('../../../src/core/sessions/switch-flight.js');

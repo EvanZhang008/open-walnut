@@ -69,6 +69,8 @@ export const AFTER_TURN_REASON = 'Waiting for the running turn to finish';
 export const MOVE_HELD_REASON = 'Held while its task moves to another host';
 /** The same hold when the task stays on its host: another engine or folder, or a new start from a brief (sessions/switch-flight.ts switchHeldReason picks). */
 export const SWITCH_HELD_REASON = 'Held until its task\'s new session is ready';
+/** Why a message waits while a person changes its words in its queued bubble (sessions/edit-hold.ts). */
+export const EDIT_HELD_REASON = 'Held while you edit it';
 /** Whether a parked row waits for its task's next session, on this host or another: the one test of either reason. */
 export function heldForNextSession(reason: string | undefined): boolean {
   return reason === MOVE_HELD_REASON || reason === SWITCH_HELD_REASON;
@@ -88,11 +90,11 @@ export const CHANGE_WAITS_REASON = 'Not sent: you changed this message while you
 
 /**
  * The parks that are holds on their own clock: the row goes by itself when that clears (a turn's
- * end, a cold session's wake, a restart's recovery, a move's end, a person's word after their Stop, a change of theirs made), never a failure. The delivery
+ * end, a cold session's wake, a restart's recovery, a move's end, a person's word after their Stop, a change of theirs made, an edit's end), never a failure. The delivery
  * ledger marks such a park `via: wait` (session-queue-exits.ts), and its sender is told only if it
  * still waits long after (sessions/undelivered-tell.ts WAIT_TELL_MS).
  */
-export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON, CHANGE_WAITS_REASON]);
+export const HOLD_REASONS: ReadonlySet<string> = new Set([COLD_HOLD_REASON, AFTER_TURN_REASON, START_RECOVERY_HELD_REASON, MOVE_HELD_REASON, SWITCH_HELD_REASON, PERSON_STOP_REASON, CHANGE_WAITS_REASON, EDIT_HELD_REASON]);
 
 /** The slice of the queue store the fates work on. */
 export interface FateStore {

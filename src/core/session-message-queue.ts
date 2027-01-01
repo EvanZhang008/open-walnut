@@ -69,6 +69,7 @@ import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
 import { unsentEventRow, wakeKeyOfRowId } from './sessions/event-rows.js';
 import { switchHeldReason, switchingFrom } from './sessions/switch-flight.js';
+import { setAsideEdited } from './sessions/edit-hold.js';
 import { isSwitchStop, overtakenByStop } from './sessions/switch-stop.js';
 import { noteQueueExit, type ExitNote } from './session-queue-exits.js';
 
@@ -970,6 +971,7 @@ export async function markProcessing(
     if (queue.length === 0) { delete s.queues[sessionId]; return []; }
     parkAutomatedOnRevoked(queue, revokedOn);
     if (stoppedByPerson) heldNow = parkForPersonStop(queue);
+    setAsideEdited(queue);
     if (stopFence !== undefined) {
       for (const message of queue) {
         if (message.status !== 'pending' || (message.stopFence ?? null) === stopFence) continue;
@@ -1100,6 +1102,7 @@ export async function markNextProcessing(sessionId: string): Promise<QueuedMessa
     if (!queue) return null;
     parkAutomatedOnRevoked(queue, revokedOn);
     if (stoppedByPerson) heldNow = parkForPersonStop(queue);
+    setAsideEdited(queue);
     if (queue.some((message) => message.status === 'processing')) return null;
 
     const pending = queue.filter((message) => message.status === 'pending');

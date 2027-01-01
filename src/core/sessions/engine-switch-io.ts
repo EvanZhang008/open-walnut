@@ -160,7 +160,8 @@ async function windowedTranscript(r: SessionRecord, host: string, until: number)
 
 export type HeldRow = import('../session-queue-store.js').QueuedMessage;
 
-import { CANCELLED_UNRUN_REASON, CHANGE_WAITS_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
+import { CANCELLED_UNRUN_REASON, CHANGE_WAITS_REASON, EDIT_HELD_REASON, heldForNextSession, MOVE_HELD_REASON } from '../relay-fates.js';
+import { asEdited, isEditHold } from './edit-hold.js';
 import { heldByPersonStop } from './person-stop.js';
 import { overtakenByStop } from './switch-stop.js';
 export { MOVE_HELD_REASON };
@@ -174,14 +175,15 @@ export function releaseMoveHeld(r: HeldRow): HeldRow {
 /**
  * A held row in its task's next session: deliverable there. One that waited for a change made while this Mac was away goes in
  * as it was, for that change ends with the session it named (offline-merge/apply-session-act.ts movedAway says so to the person).
+ * One whose editor is open stays set aside there until the edit ends (edit-hold.ts).
  */
 export function deliverableThere(r: HeldRow): HeldRow {
-  if (r.status === 'parked' && r.parkedReason === CHANGE_WAITS_REASON) return { ...leftParked(r), status: 'pending' };
-  return releaseMoveHeld(r);
+  if (r.status === 'parked' && r.parkedReason === CHANGE_WAITS_REASON) return asEdited({ ...leftParked(r), status: 'pending' });
+  return asEdited(releaseMoveHeld(r));
 }
 
 /** The stop a row put in line on `sessionId` now is fenced by (null: none); undefined while one is pending: the row keeps its own. */
-async function fenceNow(sessionId: string): Promise<string | null | undefined> {
+export async function fenceNow(sessionId: string): Promise<string | null | undefined> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const stop = (await getSessionByClaudeId(sessionId).catch(() => null))?.stopRequest;
   return stop?.state === 'pending' ? undefined : (stop?.id ?? null);
@@ -334,7 +336,9 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
 export async function landHeldRows(sessionId: string, rows: HeldRow[], switchId: string, opts?: { release?: boolean }): Promise<boolean> {
   try {
     const { withCarriedFiles } = await import('./carried-files.js');
-    if (await putQueuedRows(sessionId, await withCarriedFiles(rows, switchId, sessionId), switchId, opts)) void keepStoreWork(deliverLanded(sessionId)).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
+    const put = await putQueuedRows(sessionId, await withCarriedFiles(rows, switchId, sessionId), switchId, opts);
+    if (put) await showEditHolds(sessionId);
+    if (put) void keepStoreWork(deliverLanded(sessionId)).catch(() => { /* the stuck-row sweep asks (delivery-retry.ts) */ });
     return true;
   } catch (err) {
     const { abandonTransit } = await import('../session-queue-transit.js');
@@ -343,7 +347,17 @@ export async function landHeldRows(sessionId: string, rows: HeldRow[], switchId:
   }
 }
 
-async function deliverLanded(sessionId: string): Promise<void> {
+/** A row held for its editor starts no delivery, whose events a chat follows: the chat is told to read the queue. */
+async function showEditHolds(sessionId: string): Promise<void> {
+  const { getStore } = await import('../session-queue-store.js');
+  const held = ((await getStore()).queues[sessionId] ?? []).filter(isEditHold);
+  if (!held.length) return;
+  const { bus, EventNames } = await import('../event-bus.js');
+  bus.emit(EventNames.SESSION_DELIVERY_HELD, { sessionId, messageIds: held.map((r) => r.id), reason: `${EDIT_HELD_REASON}.` }, ['main-ai'], { source: 'engine-switch' });
+}
+
+/** Ask `sessionId` to read the rows put on its queue, once the switch that put them is over. */
+export async function deliverLanded(sessionId: string): Promise<void> {
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const { inFlight } = await import('./switch-flight.js');
   const taskId = (await getSessionByClaudeId(sessionId).catch(() => null))?.taskId;
