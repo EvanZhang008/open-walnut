@@ -2,11 +2,12 @@
  * The page's side of a self-move (self-move.ts): what on it a reload would end or lose (`holds`), the
  * reader's places on it (`look`), and whether they stand where they stood (`moved`).
  *
- * What comes back by itself after a reload, and is compared: the page, the full screen, the view open in
- * each session panel, the row each chat is read at and the card each Threads list is read at, both asked
- * of the code that puts them back (reading-place.ts, thread-row-read.ts), so the row judged is the row
- * restored. The Home list and the Org list come back by their own kept scroll. Anything else scrolled (a
- * file, a note, a settings page) is not known to come back, so it holds the page.
+ * What comes back by itself after a load, and is compared: the page, the full screen, which session panels
+ * stand and in what order, the view open in each, the row each chat is read at, the card each Threads list
+ * is read at and the one card of its Card view, and the row of Home's and the Org list. Each is asked of the
+ * code that puts it back (reading-place.ts, thread-row-read.ts, self-move-back.ts), so the row judged is the
+ * row restored. What every window shares in storage comes back as this window showed it (window-own.ts).
+ * Anything else scrolled (a file, a note, the rail, a settings page) is not known to come back, so it holds.
  */
 import { hasActiveModalOverlay } from '@/hooks/useModalOverlay';
 import { fullscreenPlace } from '@/hooks/fullscreen-owner';
@@ -18,7 +19,10 @@ import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-m
 import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
+import { ROW_LISTS, rowBox, rowOff, rowPlace, type RowList, type RowPlace } from './self-move-back';
 import { hasUnsentWords, isTypingBox, listUnsavedWork } from './unsaved-work';
+import { shownViews } from './view-memory';
+import { leaveWindowOwn } from './window-own';
 import type { Moved, SelfMovePage } from './self-move';
 
 const PANEL = '.session-panel[data-session-id]';
@@ -31,8 +35,10 @@ const VIEW_TOOLS = ':is([data-header-id="files"], [data-header-id="changed"], [d
 const VIEW_KEYS = ':is([data-testid^="org-threads-view-"], [data-testid^="org-threads-time-"]):is([aria-checked="true"], [aria-pressed="true"], [aria-selected="true"])';
 /** A box of what is open for a moment: a dialog, a menu. Not one drawn away from the screen (`aria-modal="false"`: the phone's closed drawer). */
 const POPUP = ':is([role="dialog"], [role="alertdialog"], [role="menu"], [aria-modal="true"], dialog[open]):not([aria-modal="false"])';
-/** Scrolled boxes whose place comes back by itself: Home's list (MainPage keepTodoScroll), the Org list (org-place.ts), the rail. */
-const COMES_BACK = '#home-task-navigation .home-navigation-scroll, .org-list-scroll, .sidebar';
+/** A column with a new session nobody wrote a word in: a load leaves it out (draft-column-persist.ts). The chat slot's own is no column. */
+const NEW_COLUMN = '.main-page-session-column .draft-session-panel';
+/** The one card of a Threads list's Card view. */
+const ONE_CARD = '[data-testid="one-card-list"][data-thing]';
 /** Boxes inside a message, a card or a field: small, and no place of his. */
 const INSIDE = '[data-message-id], li[data-thread-id], textarea, .chat-input-container';
 
@@ -40,7 +46,7 @@ const INSIDE = '[data-message-id], li[data-thread-id], textarea, .chat-input-con
 export const SAME_PX = 8;
 
 /** A Threads list's place: its view, and the row he reads as the list itself keeps it (null: it stands at its start), with what he saw inside the cards. */
-export interface ListPlace { view: string; row: ViewPlace['row'] | null; parts?: ViewPlace['parts'] }
+export interface ListPlace { view: string; row: ViewPlace['row'] | null; parts?: ViewPlace['parts']; /** The card shown, in the Card view. */ card?: string }
 export interface PageLook {
   path: string;
   full: string | null;
@@ -48,6 +54,8 @@ export interface PageLook {
   panels: Record<string, string>;
   chats: Record<string, ReadingPlace>;
   lists: Record<string, ListPlace>;
+  /** Home's list and the Org list, where they are scrolled: the row read. */
+  rows: Partial<Record<RowList, RowPlace>>;
 }
 
 const onScreen = (el: Element): boolean => el.getClientRects().length > 0 && !insideAwayHome(el);
@@ -58,19 +66,22 @@ const openViews = (panel: HTMLElement): string => all(panel, `${VIEW_TOOLS}[aria
 const chatsIn = (doc: Document): Map<string, HTMLElement> => new Map([...panelsIn(doc)].flatMap(([id, panel]) => all(panel, CHAT).map((box, i) => [`${id}#${i}`, box] as const)));
 const listsIn = (doc: Document): Map<string, HTMLElement> => new Map(all(doc, LIST).map((el) => [`${el.dataset.threadsNode ?? ''}@${el.closest<HTMLElement>(PANEL)?.dataset.sessionId ?? 'page'}`, el]));
 const viewIn = (list: HTMLElement): string => Array.from(list.querySelectorAll(VIEW_KEYS)).map((el) => el.getAttribute('data-testid')).join(' ');
+const cardIn = (list: HTMLElement): string | undefined => all(list, ONE_CARD)[0]?.dataset.thing;
 /** What its rows are: conversations, or cards (the List's, the Tree's and Time by thread's are read alike). */
 const rowsOf = (list: HTMLElement): PlacedView => (list.querySelector('.thread-time-item[data-group]') ? 'time-conversation' : 'list');
 
 export function lookAt(doc: Document = document, path: string = location.pathname): PageLook {
-  const look: PageLook = { path, full: all(doc, FULL).length > 0 ? fullscreenPlace() : null, panels: {}, chats: {}, lists: {} };
+  const look: PageLook = { path, full: all(doc, FULL).length > 0 ? fullscreenPlace() : null, panels: {}, chats: {}, lists: {}, rows: {} };
   for (const [id, panel] of panelsIn(doc)) look.panels[id] = openViews(panel);
   for (const [key, box] of chatsIn(doc)) { const place = readPlace(box); if (place) look.chats[key] = place; }
   for (const [key, list] of listsIn(doc)) {
     const box = scrollBoxOf(list) ?? list;
     const { top, bottom } = box.getBoundingClientRect();
     const row = box.scrollTop > 0.5 ? rowRead(rowsOf(list), list, top, bottom) : null, parts = row ? partsRead(rowsOf(list), list, top, bottom, row) : [];
-    look.lists[key] = { view: viewIn(list), row, ...(parts.length ? { parts } : {}) };
+    const card = cardIn(list);
+    look.lists[key] = { view: viewIn(list), row, ...(parts.length ? { parts } : {}), ...(card !== undefined ? { card } : {}) };
   }
+  for (const name of ROW_LISTS) { const box = rowBox(name, doc), place = box && onScreen(box) ? rowPlace(name, box) : null; if (place) look.rows[name] = place; }
   return look;
 }
 
@@ -97,8 +108,9 @@ function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {
 }
 
 function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
-  // Another device or window can choose the view too.
-  if (viewIn(list) !== was.view) return unknown('threads view');
+  // Another window's choice is its own (window-own.ts), so another view here is one this page put there.
+  if (viewIn(list) !== was.view) return lost('threads view');
+  if (was.card !== undefined && cardIn(list) !== was.card) return lost('current card');
   if (!was.row) return null;
   const box = scrollBoxOf(list) ?? list;
   // Titles that wait for their cards: every row under them still moves.
@@ -112,22 +124,33 @@ function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
   return box.scrollTop <= 1 && box.scrollHeight - box.clientHeight > SAME_PX ? lost('thread card') : unknown('thread card');
 }
 
+function rowMoved(name: RowList, was: RowPlace, doc: Document): Moved | null {
+  const part = `${name} list`, box = rowBox(name, doc);
+  if (!box || !onScreen(box)) return lost(part);
+  const off = rowOff(name, box, was);
+  if (off !== null) return shifted(box, off, part);
+  return box.scrollTop <= 1 && box.scrollHeight - box.clientHeight > SAME_PX ? lost(part) : unknown(part);
+}
+
 /**
  * What of `was` does not stand on the page now as it stood, named for the log: never what it says. Lost
- * is only what he can see and the move did: a place put back wrong. What is gone or changed meanwhile
- * (a session closed, the full screen another window left) is said as not known, and what is no place of
- * his (a card's height, a task watched from his phone) is not compared.
+ * is what he can see: a place put back wrong, a panel or a list that is not there. A session closed from
+ * another device meanwhile reads as lost too: the page cannot tell, and staying on a build costs less than a
+ * page that came back short. Only a row that is gone from its list, or that the list ends too soon to reach,
+ * is not known. What is no place of his (a card's height, a task watched from his phone) is not compared.
  */
 export function movedFrom(was: PageLook, doc: Document = document, path: string = location.pathname): Moved | null {
   if (was.path !== path) return lost('page');
   let not: Moved | null = null;
   const found: Array<() => Moved | null> = [];
-  if (was.full !== null && all(doc, FULL).length === 0) found.push(() => (fullscreenPlace() === was.full ? lost('full screen') : unknown('full screen')));
+  if (was.full !== null && all(doc, FULL).length === 0) found.push(() => lost('full screen'));
   const panels = panelsIn(doc), chats = chatsIn(doc), lists = listsIn(doc);
+  const stood = Object.keys(was.panels), stand = [...panels.keys()];
+  if (stood.join(' ') !== stand.join(' ')) found.push(() => lost(stood.every((id) => panels.has(id)) ? 'session panels' : 'session panel'));
   for (const [id, views] of Object.entries(was.panels)) {
     const panel = panels.get(id);
     found.push(() => {
-      if (!panel) return unknown('session panel');
+      if (!panel) return lost('session panel');
       const open = openViews(panel).split(' ');
       const shut = views.split(' ').filter((v) => v && !open.includes(v));
       if (!shut.length) return null;
@@ -135,8 +158,9 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
       return shut.some((v) => all(panel, `[data-header-id="${v}"]`).length > 0) ? lost('panel view') : unknown('panel view');
     });
   }
-  for (const [key, place] of Object.entries(was.chats)) found.push(() => { const box = chats.get(key); return box ? chatMoved(place, box) : unknown('chat'); });
-  for (const [key, place] of Object.entries(was.lists)) found.push(() => { const list = lists.get(key); return list ? listMoved(place, list) : unknown('threads list'); });
+  for (const [key, place] of Object.entries(was.chats)) found.push(() => { const box = chats.get(key); return box ? chatMoved(place, box) : lost('chat'); });
+  for (const [key, place] of Object.entries(was.lists)) found.push(() => { const list = lists.get(key); return list ? listMoved(place, list) : lost('threads list'); });
+  for (const [name, place] of Object.entries(was.rows ?? {})) found.push(() => rowMoved(name as RowList, place, doc));
   for (const read of found) {
     const one = read();
     if (one?.lost) return one;
@@ -147,9 +171,10 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
 
 /** A box he scrolled whose place a reload would not bring back. */
 function strayScroll(doc: Document): boolean {
+  const comeBack = ROW_LISTS.map((name) => rowBox(name, doc));
   for (const el of Array.from(doc.querySelectorAll<HTMLElement>('body *'))) {
     if (el.scrollTop <= 1 || !onScreen(el)) continue;
-    if (el.matches(CHAT) || el.closest(COMES_BACK) || el.closest(INSIDE)) continue;
+    if (el.matches(CHAT) || comeBack.includes(el) || el.closest(INSIDE)) continue;
     if (all(el, LIST).some((list) => scrollBoxOf(list) === el)) continue;
     return true;
   }
@@ -180,6 +205,7 @@ export function losesAt(doc: Document = document): string | null {
   if (doc.querySelector('iframe')) return 'a page inside this one';
   // Full screen with no place kept for it (the dock, a workflow card) is not full screen after a reload.
   if (fullscreenPlace() === null && all(doc, FULL).length > 0) return 'a full screen that does not come back';
+  if (all(doc, NEW_COLUMN).length > 0) return 'a new session nobody started yet';
   if (strayScroll(doc)) return 'a scrolled place that does not come back';
   return null;
 }
@@ -190,4 +216,4 @@ export function losesAt(doc: Document = document): string | null {
  */
 export const holdsAt = (doc: Document = document): string | null => losesAt(doc) ?? (isTypingBox(doc.activeElement) ? 'the cursor is in a box' : null);
 
-export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), look: () => lookAt(), moved: (was) => movedFrom(was) };
+export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), look: () => lookAt(), moved: (was) => movedFrom(was) };

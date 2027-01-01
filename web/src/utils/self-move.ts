@@ -17,10 +17,9 @@
  *    else ends that loop. Another build served, or one that comes with the reader's own reload, ends the wait;
  *  - the reader's place is written down before (`look`) and read again once he is back. Moved again
  *    before he was, the place written down first is the one judged: the page in between was drawn only in
- *    part, and nobody saw it. A row he read that is on the page and stands elsewhere turns this off in
- *    this browser for the build that did it: the notice is all that is left, until his own reload brings
- *    a newer build. What only changed meanwhile (the row is gone, another window left the full screen) is
- *    no fault of the move and turns nothing off.
+ *    part, and nobody saw it. Anything of it that stands elsewhere or is not there turns this off in this
+ *    window, and in the browser for the build that did it: the notice is all that is left, until his own
+ *    reload brings a newer build. Only a row that is gone from its list, which cannot be judged, does not.
  *
  * One switch for every window (`SELF_MOVE_SWITCH_KEY`), an entry of the prefs the server keeps, so it is one
  * place for every browser and device. The server is asked for it right before each move, never a copy in the
@@ -30,7 +29,7 @@
  * where it was read for the first seconds. Off, the notice and the reader's own reload are all there is.
  *   off: curl -X PUT <server>/api/ui-prefs -H 'Content-Type: application/json' -d '{"prefs":{"open-walnut-self-move":{"v":"off","ts":<now, ms>}}}'
  *
- * To turn it on again by hand after a failed check: `localStorage.removeItem('walnut.selfMove.off')`.
+ * To turn it on again by hand after a failed check: remove `walnut.selfMove.off` from localStorage and sessionStorage.
  *
  * Any doubt means no move: storage that cannot keep what the last move was, the note or the off
  * mark, a server that does not answer, a timer that ran out while the machine slept.
@@ -61,7 +60,7 @@ export const SETTLE_MS = 2_000;
 /** A reload that did not happen in this long never will: the note is again what it was before. */
 export const NEVER_LEFT_MS = 30_000;
 
-/** localStorage: `{ at, why, build }` once the check failed on `build`. It holds while a page runs that build. */
+/** localStorage, and this tab's sessionStorage: `{ at, why, build }` once the check failed on `build`. It holds while a page runs that build. */
 export const SELF_MOVE_OFF_KEY = 'walnut.selfMove.off';
 /** The switch's entry in the server's prefs (/api/ui-prefs): `on` or `off`. ui-prefs-sync.ts brings a copy to localStorage at a page's start, read for the report alone. */
 export const SELF_MOVE_SWITCH_KEY = 'open-walnut-self-move';
@@ -85,6 +84,8 @@ export interface SelfMovePage<Look = unknown> {
   /** Why it may not be reloaded now, in a few words; null: nothing would be lost. */
   holds: () => string | null;
   look: () => Look;
+  /** Writes down what this window shows of the stores all windows share, for the page that comes (window-own.ts). Throws when it is not kept. Returns the undo. */
+  leave: () => () => void;
   /** What of `was` does not stand on the page now as it stood; null: all of it does. */
   moved: (was: Look) => Moved | null;
 }
@@ -212,7 +213,8 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     if (stopped || running === null) return 'no newer build';
     if (d.hidden() !== (hiddenSince !== null) || wait() > 0) return HERE;
     if (hiddenSince === null && !d.focused()) { quietSince = d.now(); return HERE; }
-    if (turnedOffHere(d.local, running) !== null) return 'turned off';
+    // In this tab too: another window's failure on another build writes over the browser's one mark.
+    if ((turnedOffHere(d.local, running) ?? turnedOffHere(d.session, running)) !== null) return 'turned off';
     let last: string | null;
     try { last = d.session().getItem(SELF_MOVE_LAST_KEY); } catch { return 'storage'; }
     const { from, to: tried } = parsed(last);
@@ -249,7 +251,10 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       const unchecked = parsed(before);
       const note = JSON.stringify(unchecked.look !== undefined ? { ...unchecked, to: served } : { at: d.now(), from, to: served, look: d.page.look() });
       if (!keep(d.session, SELF_MOVE_NOTE_KEY, note)) { why = 'storage'; return; }
-      undo = () => putBack(d.session, SELF_MOVE_NOTE_KEY, note, before);
+      const putNoteBack = () => putBack(d.session, SELF_MOVE_NOTE_KEY, note, before);
+      undo = putNoteBack;
+      const stay = d.page.leave();
+      undo = () => { stay(); putNoteBack(); };
       if (d.count() !== 'reload' || !keep(d.session, SELF_MOVE_LAST_KEY, JSON.stringify({ from, to: served }))) { undo(); why = 'storage'; return; }
       d.say('warn', 'this page nobody uses moves itself to the build served', { from, to: served, hidden: hiddenSince !== null, awayMs: d.now() - (hiddenSince ?? quietSince) });
       d.reload();
@@ -324,7 +329,8 @@ export function checkSelfMove(d: CheckDeps): () => void {
     const data = { from: note.from, to: note.to, afterMs: d.now() - shownAt!, hiddenAfterMs: shownAt! - loadedAt, ...(moved ? { moved: moved.part } : {}), ...(moved?.px !== undefined ? { px: moved.px } : {}) };
     if (early || (moved && !moved.lost)) { d.say('info', 'moved to a newer build by itself; whether everything stands where it stood cannot be said', { ...data, early }); return; }
     if (!moved) { d.say('info', 'moved to a newer build by itself; everything stands where it stood', data); return; }
-    const kept = keep(d.local, SELF_MOVE_OFF_KEY, JSON.stringify({ at: new Date(d.now()).toISOString(), why: moved.part, build: d.running() ?? note.to, from: note.from }));
+    const mark = JSON.stringify({ at: new Date(d.now()).toISOString(), why: moved.part, build: d.running() ?? note.to, from: note.from });
+    const here = keep(d.session, SELF_MOVE_OFF_KEY, mark), kept = keep(d.local, SELF_MOVE_OFF_KEY, mark) || here;
     d.say('error', 'moved to a newer build by itself and did not come back as it was: turned off in this browser for this build', { ...data, kept, key: SELF_MOVE_OFF_KEY });
     for (const cb of [...offListeners]) cb();
   };

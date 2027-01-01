@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils/dictation-live'
 import { holdPage } from '../../web/src/utils/page-hold'
+import { backToRow, rowBox } from '../../web/src/utils/self-move-back'
 import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
 
 /** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-y stands there. */
@@ -34,7 +35,7 @@ beforeEach(() => { vi.stubGlobal('CSS', { escape: (x: string) => x }); vi.stubGl
 afterEach(() => { vi.unstubAllGlobals() })
 
 const QUIET = `
-  <div class="sidebar" data-top="40"></div>
+  <div class="sidebar"></div>
   <div id="home-task-navigation"><div class="home-navigation-scroll" data-top="300"></div></div>
   <div class="session-panel" data-session-id="s1">
     <div class="session-history" data-box data-top="900"><div data-message-id="m1" data-y="-20"><pre data-top="50"></pre></div></div>
@@ -70,6 +71,9 @@ describe('what keeps a hidden page from moving itself', () => {
     ['a dialog', '<div role="dialog"></div>', 'a dialog or a menu is open'],
     ['a menu', '<div role="menu"></div>', 'a dialog or a menu is open'],
     ['a full screen with no place kept for it', '<div class="open-walnut-fullscreen"></div>', 'a full screen that does not come back'],
+    ['the rail scrolled', '<div class="sidebar" data-top="40"></div>', 'a scrolled place that does not come back'],
+    ['a list inside Home\'s, which no row is kept of', '<div id="home-task-navigation"><div class="home-navigation-scroll is-stacked"><div class="todo-search-results" data-top="90"></div></div></div>'.replace('id="home-task-navigation"', ''), 'a scrolled place that does not come back'],
+    ['a column with a new session nobody wrote in', '<div class="main-page-session-column"><div class="session-panel draft-session-panel"></div></div>', 'a new session nobody started yet'],
     ['a file read half way', '<div class="file-content" data-top="400"></div>', 'a scrolled place that does not come back'],
   ])('%s', (_name, html, why) => {
     expect(holdsAt(pageOf(QUIET + html))).toBe(why)
@@ -197,21 +201,23 @@ describe('what counts as having come back', () => {
 
   // The number: how far down it stands from where it was, where that could be measured.
   it.each<[string, string, Shape, number?]>([
-    ['his session was closed', 'session panel', { panel: 's2' }],
-    ['the chat is not drawn yet', 'chat', { chat: null }],
     ['every row he read was folded away', 'chat row', { chat: { rows: [{ id: 'm40', y: 10 }] } }],
     ['the card he read is gone, the list where it was', 'thread card', { cards: [{ id: 't1', y: -60 }, { id: 't3', y: 48 }] }],
     ['cards still to be drawn', 'thread card', { cards: [{ id: 't2', y: 300 }], soon: true }],
     ['the card he read got a reply and is the first now', 'thread card', { top: 0, cards: [{ id: 't2', y: 8 }, { id: 't1', y: 120 }] }, -40],
     ['the cards under his folded, and the list ends too soon to reach it', 'thread card', { top: 700, full: 1200, cards: [{ id: 't1', y: 20 }, { id: 't2', y: 340 }] }, 292],
     ['the chat under his row folded, and it ends too soon', 'chat row', { chat: { top: 300, full: 800, rows: [{ id: 'm4', y: 200 }] } }, 230],
-    ['the view was chosen in another window', 'threads view', { view: 'org-threads-view-time' }],
     ['the header has no room for the tool now', 'panel view', { tools: '' }],
   ])('%s: it says it does not know, and nothing is lost', (_name, part, now, px) => {
     expect(judged(before(), now)).toEqual({ part, lost: false, ...(px === undefined ? {} : { px }) })
   })
 
+  // Each of these he sees: a page that came back short, or as another window had it.
   it.each<[string, Shape, number?]>([
+    ['session panel', { panel: 's2' }],
+    ['chat', { chat: null }],
+    ['threads view', { view: 'org-threads-view-time' }],
+    ['session panels', { more: '<div class="session-panel" data-session-id="s9"></div>' }],
     ['thread card', { cards: [{ id: 't1', y: -60 }, { id: 't2', y: 90 }] }, 42],
     ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }] }],
     ['thread card', { top: 0, cards: [{ id: 't30', y: 0 }, { id: 't2', y: 3000 }] }, 2952],
@@ -231,13 +237,67 @@ describe('what counts as having come back', () => {
   })
 
   it('a loss is said over what is not known beside it, and another page is lost', () => {
-    expect(judged(before(), { view: 'org-threads-view-time', chat: { rows: [{ id: 'm4', y: 90 }] } })).toEqual({ part: 'chat row', lost: true, px: 120 })
+    expect(judged(before(), { tools: '', chat: { rows: [{ id: 'm4', y: 90 }] } })).toEqual({ part: 'chat row', lost: true, px: 120 })
     expect(movedFrom(before(), home(), '/org')).toEqual({ part: 'page', lost: true })
   })
 
-  it('a full screen another window left is not lost; one still kept and not drawn is', () => {
+  it('the same panels in another order are not where he left them', () => {
+    const two = (a: string, b: string) => pageOf([a, b].map((id) => `<div class="session-panel" data-session-id="${id}"></div>`).join(''))
+    const was = lookAt(two('s1', 's2'), '/')
+    expect(movedFrom(was, two('s1', 's2'), '/')).toBeNull()
+    expect(movedFrom(was, two('s2', 's1'), '/')).toEqual({ part: 'session panels', lost: true })
+  })
+
+  it('the one card of the Card view', () => {
+    const on = (id: string) => pageOf(`<div data-testid="org-threads" data-threads-node="n1"><button data-testid="org-threads-view-card" aria-pressed="true"></button><ul data-testid="one-card-list" data-thing="${id}"></ul></div>`)
+    const was = lookAt(on('r5'), '/')
+    expect(was.lists['n1@page']!.card).toBe('r5')
+    expect(movedFrom(was, on('r5'), '/')).toBeNull()
+    expect(movedFrom(was, on('r9'), '/')).toEqual({ part: 'current card', lost: true })
+  })
+
+  describe.each<[string, (rows: string, top: number) => string, (id: string, y: number) => string]>([
+    ['home', (rows, top) => `<div id="home-task-navigation"><div class="home-navigation-scroll is-stacked" data-h="500" data-top="${top}">${rows}</div></div>`, (id, y) => `<div class="todo-panel-item" data-task-id="${id}" data-y="${y}" data-h="40"></div>`],
+    ['org', (rows, top) => `<div class="org-list-scroll" data-h="500" data-top="${top}">${rows}</div>`, (id, y) => `<div data-key="${id}" data-y="${y}" data-h="40"></div>`],
+  ])('the %s list', (name, list, item) => {
+    const at = (top: number, rows: Array<[string, number]>) => pageOf(list(rows.map(([id, y]) => item(id, y)).join(''), top))
+    const was = lookAt(at(300, [['a', -30], ['b', 10], ['c', 50]]), '/')
+
+    it('is read by the first row whose top shows, and holds nothing', () => {
+      expect(holdsAt(at(300, [['a', -30], ['b', 10]]))).toBeNull()
+      expect(was.rows).toEqual({ [name]: { id: 'b', nth: 0, top: 10 } })
+      expect(lookAt(at(0, [['a', 0]]), '/').rows, 'at its start it has no place').toEqual({})
+    })
+
+    it('rows that came in above, at the same pixels: his row is not where it stood', () => {
+      expect(movedFrom(was, at(300, [['x', -30], ['a', 10], ['b', 50]]), '/')).toEqual({ part: `${name} list`, lost: true, px: 40 })
+      expect(movedFrom(was, at(340, [['a', -30], ['b', 10]]), '/')).toBeNull()
+    })
+
+    it('his row gone from the list is not known, the list gone or back at its start is lost', () => {
+      expect(movedFrom(was, at(300, [['c', 10]]), '/')).toEqual({ part: `${name} list`, lost: false })
+      expect(movedFrom(was, at(0, [['c', 10]]), '/')).toEqual({ part: `${name} list`, lost: true })
+      expect(movedFrom(was, pageOf(''), '/')).toEqual({ part: `${name} list`, lost: true })
+    })
+
+    it('comes back at that row after a move, and at its pixels where there was none', () => {
+      const store = new Map<string, string>()
+      vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null })
+      const doc = at(300, [['x', -30], ['a', 10], ['b', 50]]), box = rowBox(name as 'home' | 'org', doc)!
+      let top = 300
+      Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v } })
+      expect(backToRow(name as 'home' | 'org', box)).toBe(false)
+      store.set('walnut.selfMove.note', JSON.stringify({ look: was }))
+      expect(backToRow(name as 'home' | 'org', box)).toBe(true)
+      expect(top).toBe(340)
+      store.set('walnut.selfMove.note', JSON.stringify({ look: { rows: { [name]: { id: 'gone', nth: 0, top: 10 } } } }))
+      expect(backToRow(name as 'home' | 'org', box)).toBe(false)
+    })
+  })
+
+  it('a full screen that is not there is lost: another window leaving its own changes nothing here', () => {
     const was: PageLook = { ...before(), full: 'home|s1' }
-    expect(movedFrom(was, home(), '/')).toEqual({ part: 'full screen', lost: false })
+    expect(movedFrom(was, home(), '/')).toEqual({ part: 'full screen', lost: true })
     expect(movedFrom(was, home({ more: '<div class="open-walnut-fullscreen"></div>' }), '/')).toBeNull()
   })
 })

@@ -11,6 +11,8 @@ import {
   checkSelfMove, createSelfMove, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
+/** What the page's side writes down of this window (window-own.ts). */
+const OWN = 'walnut.selfMove.window'
 function storage(refuses = false) {
   const held = new Map<string, string>()
   return {
@@ -27,7 +29,7 @@ function page(before?: Page): Page {
     t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
     asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as string | null | Error, askedSwitch: 0,
-    focused: true,
+    focused: true, keepsNothing: false,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
@@ -47,7 +49,7 @@ function page(before?: Page): Page {
     session: () => session, local: () => local,
     served: async () => { at.asked++; at.whileAsked(); if (at.served instanceof Error) throw at.served; return at.served },
     switched: async () => { at.askedSwitch++; if (at.switched instanceof Error) throw at.switched; return at.switched },
-    page: { holds: () => at.holds, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
+    page: { leave: () => { if (at.keepsNothing) throw new Error('quota'); session.held.set(OWN, 'columns'); return () => { session.held.delete(OWN) } }, holds: () => at.holds, look: () => at.look, moved: (was: unknown): { part: string; lost: boolean; px?: number } | null => (was === at.look ? null : { part: 'thread card', lost: !at.gone }) },
     running: () => at.running,
     count: () => at.budget,
     reload: () => { at.reloads++ },
@@ -75,7 +77,7 @@ function page(before?: Page): Page {
 interface Page {
   at: {
     t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
-    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number; focused: boolean
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: string | null | Error; askedSwitch: number; focused: boolean; keepsNothing: boolean
   }
   session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
   lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
@@ -416,11 +418,22 @@ describe('a hidden page moves itself to the build served', () => {
     expect(turnedOffHere(() => { throw new Error('storage is off') }, 'OLD'), 'a browser that cannot be turned off counts as off').toBe('storage')
   })
 
+  it('what this window shows of the shared stores goes with it, and not kept it stays', async () => {
+    const p = leaving()
+    await p.pass(AWAY_MS)
+    expect(p.session.held.get(OWN)).toBe('columns')
+    const full = leaving((x) => { x.at.keepsNothing = true })
+    await full.pass(AWAY_MS)
+    expect(full.at.reloads).toBe(0)
+    expect(full.session.held.size, 'and leaves nothing behind').toBe(0)
+  })
+
   it('a reload that never happened leaves no note to be checked', async () => {
     const p = leaving()
     await p.pass(AWAY_MS)
     await p.pass(NEVER_LEFT_MS)
     expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+    expect(p.session.held.has(OWN)).toBe(false)
     // Nor when he came back before it was given up: what he scrolls from then on is his.
     const back = leaving()
     await back.pass(AWAY_MS)
@@ -503,6 +516,25 @@ describe('once it is looked at again, it checks that everything stands where it 
     p.at.served = 'NEWER'
     await p.pass(DAY)
     expect(p.at.reloads).toBe(0)
+  })
+
+  it('this window stays off when another one failed later on another build, until he loads one himself', async () => {
+    const p = await arrived('the top of the list')
+    p.show(false)
+    await p.pass(CHECK_MS)
+    p.local.held.set(SELF_MOVE_OFF_KEY, JSON.stringify({ why: 'chat row', build: 'ANOTHER' }))
+    const move = createSelfMove(p.deps)
+    p.show(true)
+    p.at.served = 'NEWER'
+    move.behind('NEW')
+    await p.pass(DAY)
+    expect(p.at.reloads).toBe(0)
+    // His own reload brought the newer one.
+    move.stop()
+    p.at.served = 'NEWEST'
+    createSelfMove(p.deps).behind('NEWER')
+    await p.pass(AWAY_MS)
+    expect(p.at.reloads).toBe(1)
   })
 
   it('the line says how far it stands off and how long the page it loaded was hidden first', async () => {

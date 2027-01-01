@@ -24,6 +24,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import { DisclosureButton } from '@/components/controls';
 import '@/styles/org-rail.css';
 import { readOrgPlace, writeOrgPlace } from './org-place';
+import { backToRow } from '@/utils/self-move-back';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { type ChannelRow, type MovedRow, shownName } from './org-channels-model';
 import { usePointerHold } from './hold-order';
@@ -153,7 +154,7 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
     if (scrollRestored.current || !el || rows.length === 0) return;
     scrollRestored.current = true;
     const top = readOrgPlace().listTop;
-    if (top) el.scrollTop = top;
+    if (top && !backToRow('org', el)) el.scrollTop = top;
   }, [rows.length]);
   const scrollSave = useRef<number | null>(null);
   const onScroll = () => {

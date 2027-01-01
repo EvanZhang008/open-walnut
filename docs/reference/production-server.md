@@ -60,10 +60,13 @@ ten minutes hidden without a break, with nothing unsent, spoken, recorded or ope
 inside it (a plugin's, a Web view, an HTML file), and the server answering with another build right
 then. The page it loads counts its own ten minutes, so a window hidden all day follows each deploy that
 far behind; a build whose reload brought the old one again is not tried twice. A window in view moves only
-after an hour with no input in it while it had the keyboard the whole time; one without it stays. Two seconds after it is looked at again it checks that each chat's row and each Threads list's
-card stand where the reader last saw them, however many moves ago; a row put back elsewhere turns this
-off in that browser for that build, with one error line that names it, and the next build tries again.
-To turn it on by hand: `localStorage.removeItem('walnut.selfMove.off')`.
+after an hour with no input in it while it had the keyboard the whole time; one without it stays. Two seconds after it is looked at again it checks that
+the same session panels stand in the same order, and each chat's row, each Threads list's card, the one card of
+its Card view and the row of Home's and the Org list stand where the reader last saw them, however many
+moves ago. Anything elsewhere or missing turns this off in that window and in that browser for that build,
+with one error line that names it, and the next build, which the reader's own reload brings, tries again. To
+turn it on by hand: remove `walnut.selfMove.off` from localStorage and sessionStorage. What every window of the
+browser shares (columns, views) comes back as this window showed it (`web/src/utils/window-own.ts`).
 **One switch for every window**: the entry `open-walnut-self-move` of the server's prefs, `on` or `off`. Each
 window asks the server for it right before it moves, so `off` stops every open window at once, with no
 reload; an answer that does not come counts as off, and where it was never set `SELF_MOVE_DEFAULT` in

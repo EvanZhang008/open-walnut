@@ -17,6 +17,7 @@ import { seedDraftComposer, waitUntilPrefix, WAIT_UNTIL_EVENT } from '@/utils/wa
 import { CONTENT_NEW_TASK_EVENT, type ContentNewTaskDetail } from '@/utils/content-actions';
 import { TasksHeldWhileAway, useStoreTask, useTasksContext, useTasksRefreshing } from '@/contexts/TasksContext';
 import { FirstListAfterPaint } from '@/components/tasks/FirstListAfterPaint';
+import { backToRow, homeScroller } from '@/utils/self-move-back';
 import { useNotificationActions } from '@/contexts/notifications';
 import { useFavorites } from '@/hooks/useFavorites';
 import { useFocusBarContext } from '@/contexts/FocusBarContext';
@@ -1424,7 +1425,9 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       restoredScrollRef.current = true;
       const saved = Number(sessionStorage.getItem(SS_TODO_SCROLL_KEY));
       if (saved > 0) requestAnimationFrame(() => {
-        const target = el.classList.contains('is-stacked') ? el : el.querySelector<HTMLElement>('.todo-panel-list, .todo-pinned-list-scroll') ?? el;
+        const target = homeScroller(el);
+        // After a load of the page's own, the row he read: the pixels show another once a task came in above it.
+        if (backToRow('home', target)) return;
         // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
         markProgrammaticScroll(target);
         target.scrollTop = saved;
