@@ -48,6 +48,7 @@ const WRITERS: Record<string, { role: Role; why: string }> = {
   'web/src/components/org/leave-scroll.ts: if (Math.abs(b.scrollTop - to) >= 0.5) { markProgrammaticScroll(b); b.scrollTop = to; }': { role: 'keeper', why: 'the close motion\'s own writes; it holds the box (SCROLL_STAY_ATTR) and tells the keeper (SCROLL_REPICK_EVENT, SCROLL_PUTBACK_EVENT)' },
   'web/src/components/org/thread-card-boxes-sight.ts: ground.scrollTop = to;': { role: 'own box', why: 'the compact card\'s block of boxes above a chat: its own window' },
   'web/src/components/org/use-reveal.ts: if (shown) ref.current?.scrollIntoView?.({ block: \'nearest\' });': { role: 'own box', why: 'an error in the router settings, not in a Threads list' },
+  'web/src/utils/self-move-back.ts: box.scrollTop += off;': { role: 'own box', why: 'the channel list, or Home\'s task list with its keeper told: the row he read put back once, after a load the page made by itself' },
   'web/src/components/org/OrgChannelList.tsx: if (top) el.scrollTop = top;': { role: 'own box', why: 'the channel list\'s saved place' },
   'web/src/components/org/OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);': { role: 'own box', why: 'the Org page\'s new lead form' },
   'web/src/components/org/OrgNodeDetail.tsx: if (teamShown && el && saved?.key === row.key && saved.top) el.scrollTop = saved.top;': { role: 'own box', why: 'a node\'s team list, its saved place' },

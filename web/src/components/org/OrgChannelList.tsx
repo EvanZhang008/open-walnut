@@ -153,8 +153,10 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
     const el = listRef.current;
     if (scrollRestored.current || !el || rows.length === 0) return;
     scrollRestored.current = true;
+    // After a load of the page's own, the row he read; else the pixels.
+    if (backToRow('org', el)) return;
     const top = readOrgPlace().listTop;
-    if (top && !backToRow('org', el)) el.scrollTop = top;
+    if (top) el.scrollTop = top;
   }, [rows.length]);
   const scrollSave = useRef<number | null>(null);
   const onScroll = () => {
