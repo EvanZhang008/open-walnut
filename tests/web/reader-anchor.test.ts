@@ -22,7 +22,7 @@
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createElement, act, Fragment, useLayoutEffect } from '../../web/node_modules/react/index.js';
 import { createRoot } from '../../web/node_modules/react-dom/client.js';
-import { JUMP_MS, PRESS_MS, useReaderAnchor, type ReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
+import { JUMP_MS, PRESS_MS, SCROLL_QUIET_MS, useReaderAnchor, type ReaderAnchor } from '../../web/src/components/sessions/reader-anchor';
 import { releaseRows, type FrameClock } from '../../web/src/components/sessions/release-offscreen-layers';
 import { chat, drawAgain, installPage, noBox, page, RELEASE, six, sixRows, type Chat } from './reader-anchor-model';
 
@@ -32,6 +32,8 @@ vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimental: () => t
 let pressTimers: Array<() => void> = [];
 /** The timers a jump's target starts (one at the jump, one more with each scroll). */
 let jumpTimers: Array<() => void> = [];
+/** The timers a scroll starts, for when the box has come to rest. */
+let restTimers: Array<() => void> = [];
 const realSetTimeout = globalThis.setTimeout;
 
 beforeAll(installPage);
@@ -39,10 +41,12 @@ beforeEach(() => {
   page.reset();
   pressTimers = [];
   jumpTimers = [];
+  restTimers = [];
   vi.spyOn(performance, 'now').mockImplementation(() => page.clock);
   vi.spyOn(globalThis, 'setTimeout').mockImplementation(((cb: () => void, ms?: number, ...rest: unknown[]) => {
     if (ms === PRESS_MS) { pressTimers.push(cb); return 0; }
     if (ms === JUMP_MS) { jumpTimers.push(cb); return 0; }
+    if (ms === SCROLL_QUIET_MS) { restTimers.push(cb); return 0; }
     return realSetTimeout(cb, ms, ...rest);
   }) as typeof setTimeout);
 });
@@ -118,6 +122,20 @@ describe('useReaderAnchor', () => {
     page.frame();
     page.frame();
     expect(c.state.scrollTop).toBe(900);
+  });
+
+  it('at rest after a scroll, however short, the line at the middle is the place: what grows under it leaves it still', async () => {
+    const c = sixRows();
+    const { put } = await mount(c);
+    // 150 px up, under a quarter of the box: the middle is on row 2's last line now, not on the one read before, 150 px lower.
+    c.scrollBy(-150);
+    still();
+    for (const atRest of restTimers) atRest();
+    // Between the two: over the line read before, under the one he reads.
+    c.above[3] = 42;
+    page.resized(c.rows[3]!);
+    expect(c.state.scrollTop).toBe(1350);
+    expect(put).toEqual([]);
   });
 
   it('the place moves with the reader\'s own scroll', async () => {

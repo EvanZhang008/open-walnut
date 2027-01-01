@@ -40,6 +40,10 @@ export const BACKGROUND_PASSES = {
     files: ['web/src/utils/page-vitals.ts', 'web/src/utils/page-layer-candidates.ts'],
     reads: 'the page vitals sample, and each chunk of its pass over every element',
   },
+  'reader at rest': {
+    files: ['web/src/components/sessions/reader-anchor.ts'],
+    reads: 'the line at the middle of a chat, once its scroll is over',
+  },
   'growth turn': {
     files: ['web/src/components/sessions/growth-turns.ts'],
     // Not covered: the step's own commit puts the place back in a layout effect, which a step started
