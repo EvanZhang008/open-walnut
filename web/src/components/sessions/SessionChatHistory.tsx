@@ -1765,7 +1765,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** The box's width as its resize observer last saw it (0: not yet). */
   const boxWidth = useRef(0);
   const firstScrollDone = useRef(false);
-  const initialLoadDone = useRef(false);  // true after Phase 2 completes for the first time
+  // Whether the forced scrolls to the end are over (they are for a chat switched in place, until its Phase 2
+  // completes). A chat that mounts starts with them over: its load is pinned to the end until the reader
+  // moves (load-bottom-pin.ts), and a read that lands later must not pull him back from where he went.
+  const initialLoadDone = useRef(!readTimeline);
   /** The reader scrolled, dragged, touched or keyed in this open's timeline while its first
    *  refresh ran: the refresh no longer forces the bottom (it can land seconds after the open,
    *  and a forced follow would pull a reader who has scrolled up back down). */
@@ -1892,10 +1895,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     if (resetSidRef.current !== null && resetSidRef.current !== sessionId) {
       isAtBottom.current = true;
       prevOptimisticLen.current = 0;
+      initialLoadDone.current = false;
     }
     resetSidRef.current = sessionId;
     firstScrollDone.current = false;
-    initialLoadDone.current = false;
     readerTookOver.current = false;
     ignoreScrollUntil.current = 0;
     setShowScrollArrow(false);
