@@ -54,6 +54,8 @@ export interface SessionStartParams {
   effort?: SessionEffort;
   /** The user's own words asking for this start: it starts at once even on a full host (host-admission.ts). */
   userRequest?: string;
+  /** The overloaded host this task is to relieve (host-relief.ts): it starts at once, elsewhere or in that host's one reserved slot. */
+  fixesHost?: string;
   /** "Create folder & start": make `cwd` on its host first (ensureCwd, as quick-start's createCwd). */
   createCwd?: boolean;
   /** With `host: 'pod:…'`: the folder the draft named and the machine it is on (core/pods/start.ts). */
@@ -155,7 +157,9 @@ export interface SessionStartResult {
    * The start waits for a free slot (host-admission.ts, start-queue.ts): its place in the
    * queue, the host it will run on, and why it waits. Walnut starts it by itself.
    */
-  queued?: { position: number; host: string; reason: string; running: string[]; cap?: number };
+  queued?: { position: number; host: string; reason: string; running: string[]; cap?: number; since?: string; ahead?: number };
+  /** `continued`, and its message waits for room on its host (resume-pace.ts): since when, why, how many go before it. */
+  waits?: import('./resume-pace.js').SentWait;
   /** The task's session host could not be reached: the start moved the task (host-lost.ts). */
   hostLost?: { from: string; fromSessionId: string; error: string };
   /** The engine split chose this start's engine (core/agents/engine-split.ts), with the recent shares it saw. */
@@ -374,6 +378,10 @@ export async function startSessionForTask(params: SessionStartParams): Promise<S
   // A person's start from a browser under automation goes on as an agent's (automated-client.ts).
   const { sendSourceOf } = await import('./send-sent-by.js');
   if (params.source && sendSourceOf(params.source) !== params.source) params = { ...params, source: sendSourceOf(params.source) };
+  if (params.fixesHost !== undefined && !params.queuedAt) {
+    const { checkFixesHost } = await import('./host-relief.js');
+    params = { ...params, fixesHost: await checkFixesHost(params.fixesHost, params) };
+  }
   const { isAutomaticStart } = await import('./host-admission.js');
   if (params.host !== undefined || params.cwd !== undefined || params.queuedAt || !await isAutomaticStart(params)) return startOrWait(params);
   const task = await getTask(params.taskIdPrefix);
@@ -628,7 +636,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
   if (usedProject && task.project) launchSource.project = task.project;
   const pending = pendingStarts.get(task.id);
   if (pending !== undefined) throw alreadyStarted(task, pending);
-  if (task.start_queue?.wait_for_slot && !params.queuedAt && unnamedPlace) {
+  // Declared to relieve a host now: what waited in the queue as an ordinary start need not.
+  if (task.start_queue?.wait_for_slot && !params.queuedAt && unnamedPlace && params.fixesHost === undefined) {
     const { isAutomaticStart } = await import('./host-admission.js');
     if (await isAutomaticStart(params, task)) {
       const { queuedStartResult } = await import('./start-queue.js');
@@ -640,6 +649,14 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
   // A start that waits for a workspace replays these later; a bad one fails now.
   validateLaunchChoices(params);
   if (ownStart) { picked.asked = asked; picked.taskId = task.id; }
+  // Work to relieve an overloaded host starts at once (host-relief.ts): on another host with room, else in
+  // that host's one reserved slot. In no workspace: it is not made on a host with no room.
+  const relief = await import('./host-relief.js');
+  if (params.fixesHost !== undefined) await relief.recordFixesHost(task, params.fixesHost);
+  const reliefPlan = ownStart ? await relief.reliefPlanFor(task, params, engine, !unnamedPlace) : undefined;
+  if (reliefPlan && reliefPlan.how !== 'usual') {
+    params = { ...params, host: reliefPlan.host, noWorkspace: true, workspace: undefined, ...(unnamedPlace ? { cwd: undefined } : {}) };
+  }
   // A pod of its own (core/pods/start.ts), before a workspace or placement by load is thought of.
   let podNote: string | undefined;
   if (!area) {
@@ -657,7 +674,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
   if (params.workspace) {
     const made = await startInNewWorkspace(task, asked, params.workspace);
     if (made) return made;
-  } else if (!area) {
+  } else if (!area && !(reliefPlan && reliefPlan.how !== 'usual')) {
     const made = await startInDefaultWorkspace(task, asked, (refusal) => { workspaceFull.refusal = refusal; });
     if (made) return made;
     // The host was asked meanwhile: read the task again, another start may have changed it.
@@ -716,9 +733,14 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
       // slot on its host like a first start, and fails when that host is full.
       let resumeSlot: ((holdMs?: number) => void) | undefined;
       if (!LIVE_STATUSES.has(conversation.process_status)) {
-        const { admitHostStart, isAutomaticStart } = await import('./host-admission.js');
-        if (await isAutomaticStart(params, task)) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
-          respectWaiting: !params.queuedAt && unnamedPlace });
+        const { admitHostStart, isAutomaticStart, meansHost } = await import('./host-admission.js');
+        if (await isAutomaticStart(params, task)) {
+          if (!meansHost(task.relief?.host, conversation.host || '__local__')) resumeSlot = await admitHostStart(task.id, conversation.host, { automatic: true,
+            respectWaiting: !params.queuedAt && unnamedPlace });
+        } else if (params.userRequest?.trim() || params.byPerson || params.ownMove || (await import('./send-sent-by.js')).isPersonSource(params.source)) {
+          // The user's own start waits for no room, its message included (resume-pace.ts).
+          await (await import('./resume-pace.js')).personLetsGo(conversation.claudeSessionId);
+        }
       }
       const sent = await continueTaskConversation(conversation, {
         text: params.message?.trim() || task.description || `Working on task: ${task.title}`,
@@ -729,6 +751,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
       }).then((r) => { resumeSlot?.(SLOT_HOLD_MS); return r; }, (e: unknown) => { resumeSlot?.(0); throw e; });
       return {
         taskId: task.id, title: task.title, sessionId: sent.sessionId, requestId: sent.requestId, started: true, continued: true, applied: [],
+        ...(sent.waits ? { waits: sent.waits } : {}),
         ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
       };
     }
@@ -759,6 +782,9 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     const launch = await prepareLaunch(task, {
       ...params, engine, ...(inheritedModel ? { model: inheritedModel } : {}), ...(projectMode ? { mode: projectMode } : {}),
     }, area);
+    if (reliefPlan?.full && (launch.host || '__local__') !== reliefPlan.fixes && launch.message.trim()) {
+      launch.message = `${await relief.reliefLine(reliefPlan.fixes, launch.host || '__local__', reliefPlan.full)}\n\n${launch.message}`;
+    }
     // Moved here before it started (transfer/move-unstarted.ts): what went along and what did not leads its first message.
     if (params.source !== 'engine-switch' && launch.message.trim()) {
       const { movedHereNote } = await import('../transfer/start-host.js');
@@ -778,7 +804,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     // nothing holds the task while a person's own start goes at once (review round 5).
     const { admitHostStart, isAutomaticStart, HostsFullError } = await import('./host-admission.js');
     const automatic = await isAutomaticStart(params, task);
-    const slotOpts = { automatic, respectWaiting: automatic && !params.queuedAt && unnamedPlace && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
+    const slotOpts = { automatic, respectWaiting: automatic && !reliefPlan && !params.queuedAt && unnamedPlace && !params.workspace && !(task.workspace && !task.workspace.left) && !params.startAttemptId };
     let moveSlot: ((holdMs?: number) => void) | undefined;
     const { placeStartByLoad } = await import('./start-placement.js');
     // Placement keeps its own deadline (a start never hangs), inside a move's link wait too.
@@ -791,7 +817,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     else {
       moveSlot?.(0);
       try {
-        releaseAdmission = await admitHostStart(task.id, launch.host, slotOpts);
+        releaseAdmission = reliefPlan?.how === 'here' ? await relief.takeReliefSlot(task.id, reliefPlan.host, slotOpts)
+          : await admitHostStart(task.id, launch.host, slotOpts);
         // Room came only after its own workspace was refused for none: it asks again and gets both,
         // never a start in the shared folder (2026-12-30: two seconds apart).
         if (workspaceFull.refusal?.detail.host === (launch.host || '__local__')) {
@@ -885,7 +912,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
       })().catch(() => {});
     };
     const result: SessionStartResult = { taskId: task.id, title: task.title, sessionId: sid, requestId, started: false,
-      applied: appliedLaunchFields(task, params, launch), ...(placement ? { placement } : {}), ...(keptPlace ? { keptPlace } : {}),
+      applied: appliedLaunchFields(task, params, launch), ...(reliefPlan?.how === 'elsewhere' ? { placement: { host: launch.host ?? '', from: reliefPlan.fixes, moved: true, reason: `the host it relieves is overloaded (${reliefPlan.full})`, cwd: launch.cwd } } : placement ? { placement } : {}), ...(keptPlace ? { keptPlace } : {}),
       ...(fallback ? { fallback: fallback.note } : {}),
     ...(split ? { enginePick: split } : {}) };
     // From here the start is the engine's to make: a failure from now on may be the engine's own.
@@ -1145,6 +1172,7 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
   });
   return {
     taskId: task.id, title: task.title, sessionId: sent.sessionId, requestId: sent.requestId, started: true, continued: true, applied: [], hostLost,
+    ...(sent.waits ? { waits: sent.waits } : {}),
     ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
   };
 }
@@ -1291,6 +1319,7 @@ function appliedLaunchFields(task: Task, params: SessionStartParams, launch: { c
   return [
     ...(launch.effort ? ['effort'] : []),
     ...(params.createCwd ? ['create_cwd'] : []),
+    ...(params.fixesHost ? ['fixes_host'] : []),
     // Only when the session really runs in the task's workspace (a cwd outside it starts elsewhere).
     ...(params.workspace && workspaceCwdOf(task) && insideWorkspaceRoot(task.workspace!.root, launch.cwd) ? ['workspace'] : []),
   ];
@@ -1303,7 +1332,7 @@ function insideWorkspaceRoot(root: string | undefined, cwd: string): boolean {
 
 /** What a start waiting for its workspace carries into the replay. */
 function pendingApplied(params: SessionStartParams): string[] {
-  return [...(params.workspace ? ['workspace'] : []), ...(params.effort ? ['effort'] : [])];
+  return [...(params.workspace ? ['workspace'] : []), ...(params.effort ? ['effort'] : []), ...(params.fixesHost ? ['fixes_host'] : [])];
 }
 
 /**

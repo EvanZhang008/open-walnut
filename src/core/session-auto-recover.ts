@@ -39,7 +39,8 @@
  * THE QUEUE: open turns first, then the most recent work; per host at most
  * `concurrency` resumes in flight (a resume holds its slot until the session
  * is back or `settleTimeoutMs`), `staggerMs` between starts, and on this
- * machine a load gate (a computer that just booted is busy). The attempt
+ * machine a load gate (a computer that just booted is busy). With paced resumes on it also takes its
+ * slot from the host's one room, in turn with the messages that wait there (sessions/resume-pace.ts). The attempt
  * budget is persisted on the record, so a reboot loop cannot respawn forever,
  * and the loss itself is persisted, so a restart in the middle of recovery
  * picks up where it stopped. A host that is not connected keeps its sessions
@@ -1029,6 +1030,12 @@ export class SessionAutoRecover {
       const attempts = this.attemptsSpent(rec) + 1
       if (attempts > this.cfg.maxAttempts) {
         await this.giveUp(rec, `${this.cfg.maxAttempts} resume attempts failed`)
+        return
+      }
+      // One room for recovery and for the messages that wait to resume other sessions there: without it
+      // the two would each fill the host. Asked before the attempt counts, so a wait spends none.
+      if (this.deps.takeRoom && !await this.deps.takeRoom(sid)) {
+        this.requeue(item, RECHECK_MS)
         return
       }
       // Persist BEFORE sending: if the send wedges or the server dies mid-resume,

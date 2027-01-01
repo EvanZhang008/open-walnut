@@ -111,6 +111,7 @@ class World {
       taskDir: async (taskId) => `/state/open-walnut/tasks/${taskId}`,
       bootTimeMs: () => BOOT,
       loadPerCpu: () => this.load,
+      takeRoom: async () => true,
       noteAttempt: async (sid, attempts, _cause, resumedAt) => {
         this.patch(sid, { autoRecover: { attempts, resumedAt, lastAt: new Date(this.t).toISOString() } })
       },

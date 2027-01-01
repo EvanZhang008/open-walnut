@@ -199,6 +199,8 @@ export interface SessionSendResult {
   requestId?: string;
   /** A person stopped the target's session at this time (sessions/person-stop.ts): the message is held and goes in with their next words there. */
   personStoppedAt?: string;
+  /** The target's session is stopped and its host has no room: the message waits, and goes on by itself (resume-pace.ts). */
+  waits?: import('./resume-pace.js').SentWait;
   /** The target stood on an error (sessions/stopped-target.ts): since when, why, and what the send did. */
   stoppedTarget?: import('./stopped-target.js').StoppedSession & {
     outcome: Exclude<import('./stopped-target.js').StoppedPlan['kind'], 'none'>;
@@ -409,6 +411,8 @@ async function resolveSendTargetAddress(to: string, byName = false): Promise<Res
       else if (await awaitSwitch(taskHit.id)) sessions = liveSessionsForTask(await getSessionsForTask(taskHit.id));
     }
     if (sessions.length === 0) {
+      const waits = await (await import('./queued-target-words.js')).queuedTargetWords(taskHit.id).catch(() => null);
+      if (waits) throw new SendError('task_has_no_session', waits.words, 409, { taskId: taskHit.id, queued: waits.queued });
       throw new SendError('task_has_no_session',
         `Task "${taskHit.title}" (${taskHit.id}) is not started. Use task_start with that id.`,
         409, { taskId: taskHit.id });
@@ -1365,8 +1369,15 @@ async function performPlainSendOnce(input: SessionSendInput, throttled: { undo?:
     ...(request?.handOnRefused?.length ? { handOnRefused: request.handOnRefused } : {}),
     ...(messageId ? { messageId } : {}),
     ...(await personStoppedAt(targetSid)),
+    ...(delivery === 'queued' ? await roomWait(targetSid, source) : {}),
     ...(await stoppedTargetAnswer(stoppedPlan, request?.id ?? messageId ?? rowId, caller, input.title, !!request).catch(() => ({}))),
   };
+}
+
+/** Whether the message waits for room on its host, said to its sender now (resume-pace.ts); never fails the send. */
+async function roomWait(sid: string, source: string): Promise<Pick<SessionSendResult, 'waits'>> {
+  const waits = await import('./resume-pace.js').then((m) => m.waitAfterSend(sid, source)).catch(() => null);
+  return waits ? { waits } : {};
 }
 
 /** What a send does about a target standing on an error; never fails the send. */

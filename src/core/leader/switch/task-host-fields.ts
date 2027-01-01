@@ -33,6 +33,8 @@ export const TASK_HOST_FIELDS: readonly TaskHostField[] = [
   { at: 'start_host', key: 'host', folder: (o) => o.cwd },
   { at: 'start_host.copy_of', key: 'host', folder: (o) => o.cwd },
   { at: 'start_move', key: 'host' },
+  // The overloaded host it is to relieve.
+  { at: 'relief', key: 'host' },
   { at: 'start_queue', key: 'host' },
   { at: 'start_queue.params', key: 'host' },
   { at: 'start_queue.routine', key: 'host' },

@@ -537,6 +537,30 @@ describe('each host\'s slots', () => {
     expect((await hostLoads({ hosts: ['spare'] }))[0]).toMatchObject({ running: 0, busy: false });
   });
 
+  it('on a host\'s own server this machine\'s slots count the sessions that carry its key, by its own limit', async () => {
+    __resetHostAdmissionForTesting();
+    cfg.session_limits = { local: 9, spare: 2 };
+    loads = { __local__: load() };
+    const tracker = await import('../../../src/core/session-tracker.js');
+    const { sessionRunner } = await import('../../../src/providers/claude-code-session.js');
+    const { _resetServerRoleForTesting } = await import('../../../src/core/server-role.js');
+    const rec = (id: string) => ({ claudeSessionId: id, taskId: `task-${id}`, host: 'spare', process_status: 'running' }) as never;
+    const active = vi.spyOn(tracker, 'getActiveSessionsByHost').mockResolvedValue({ spare: [rec('one'), rec('two')] });
+    const turn = vi.spyOn(sessionRunner, 'isInTurn').mockReturnValue(true);
+    vi.stubEnv('WALNUT_ROLE', 'replica');
+    vi.stubEnv('WALNUT_HOST_KEY', 'spare');
+    _resetServerRoleForTesting();
+    try {
+      expect((await hostLoads({ hosts: ['__local__'] }))[0]).toMatchObject({ running: 2, runningLimit: 2, full: true });
+      expect(active).toHaveBeenCalledWith({ hosts: ['local', 'spare'] });
+    } finally {
+      vi.unstubAllEnvs();
+      _resetServerRoleForTesting();
+      active.mockRestore();
+      turn.mockRestore();
+    }
+  });
+
   it('a slot is a turn: a session that only waits after its turn (a wakeup, a background land) holds none (2026-11-06, the VP)', async () => {
     __resetHostAdmissionForTesting();
     cfg.session_limits = { spare: 2 };

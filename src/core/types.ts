@@ -879,6 +879,10 @@ export interface StartQueueEntry {
    *  message continues it here. An older Walnut's replay continues the session where it is, as that
    *  version resumes any, and the start clears the entry. */
   held_session?: string;
+  /** With `held_session`: the resume waits for room on its own host (sessions/resume-pace.ts), not for a
+   *  Mac. Only shown: the wait is read from the session's queue. An older Walnut reads it as a hold for a
+   *  Mac, finds none is needed and delivers the messages. */
+  paced?: true;
   /** A system-owned start with no asking session keeps its original source on replay. */
   source?: string;
   /** A routine run keeps its persona and original launch while waiting for capacity. */
@@ -965,6 +969,10 @@ export interface Task {
   /** This task's session started on the fallback engine because the default engine was out of
    *  usage (core/agents/fallback-engine.ts); cleared by a switch of its engine or the user. */
   engine_fallback?: EngineFallbackNote | null;
+  /** The host this task is to relieve while it is overloaded (task_start `fixes_host`, sessions/host-relief.ts):
+   *  its start and its messages wait for no room there. `slot`: it started on that full host through the
+   *  host's one reserved slot, which it holds while its session lives. */
+  relief?: { host: string; slot?: true } | null;
   /** Where the task's first session starts: chosen by a move of a task with no conversation yet
    *  (core/transfer/move-unstarted.ts), or named by a start that did not run (core/sessions/kept-start.ts; `cwd`:
    *  the folder it named there). Its start that names no place goes there whatever its load, and

@@ -105,6 +105,8 @@ export interface AutoRecoverDeps {
   bootTimeMs: () => number
   /** 1-minute load per CPU of this machine; over `line`, our own processes' share of it (hosts/own-load.ts). */
   loadPerCpu: (line: number) => number
+  /** Room on its host for this resume, shared with the messages that wait there (resume-pace.ts); false: ask again. Optional in tests. */
+  takeRoom?: (sessionId: string) => Promise<boolean>
   /** Persist the attempt budget on the record (survives a server restart). */
   noteAttempt: (sessionId: string, attempts: number, cause: StatusReason | undefined, resumedAt: string[]) => Promise<void>
   /** Is a loss its pod's recovery has still that one's to end? False once the pod is up with nothing left to tell. Optional in tests. */
@@ -303,6 +305,7 @@ export function defaultDeps(): AutoRecoverDeps {
     bootTimeMs: () => Date.now() - os.uptime() * 1000,
     loadPerCpu: (line) => (placement ? placement.localLoadPerCpu(line) : os.loadavg()[0] / Math.max(1, os.cpus().length)),
     podComesBack,
+    takeRoom: async (sessionId) => (await import('./resume-pace.js')).recoveryMayGo(sessionId),
     noteAttempt: async (sessionId, attempts, cause, resumedAt) => {
       const { updateSessionRecordConditionally } = await import('../session-tracker.js')
       // Deliberately NOT a status write, so the snapshot gate never drops it.

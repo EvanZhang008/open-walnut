@@ -109,7 +109,7 @@ export async function continueTaskConversation(
     /** An outside program's sender key: into a task it created, the message is its own (core/program-owner.ts). */
     callerProgram?: import('../program-owner.js').ProgramCaller;
   },
-): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[]; personStoppedAt?: string }> {
+): Promise<{ sessionId: string; requestId?: string; delivery: 'queued' | 'deferred'; waits?: import('./resume-pace.js').SentWait; handedOn?: string[]; handOnRefused?: { id: string; reason: string }[]; personStoppedAt?: string }> {
   const { updateSessionRecord } = await import('../session-tracker.js');
   // One its task is leaving stays archived: the message is held there and goes on with the task.
   const { switchingFrom } = await import('./switch-flight.js');
@@ -137,7 +137,7 @@ export async function continueTaskConversation(
   });
   return {
     sessionId: record.claudeSessionId, requestId: sent.requestId, delivery: sent.delivery,
-    ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}),
+    ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.waits ? { waits: sent.waits } : {}),
     ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
   };
 }

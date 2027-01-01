@@ -361,7 +361,7 @@ export interface UserStatusInput {
   /** The task has (or had) a session. */
   hasSession?: boolean;
   /** Its start waits for a free slot on a host (Task.start_queue, sessions/start-queue.ts). */
-  startQueue?: { host?: string; reason?: string; mac_why?: string; wait_for_pod?: true } | null;
+  startQueue?: { host?: string; reason?: string; mac_why?: string; wait_for_pod?: true; paced?: true } | null;
   /** Its last start was refused or failed and no session ran since: why ("Did not start: ..."). */
   startFailed?: string | null;
   /** Its start is on the way: the start made its session record and the CLI is not up yet
@@ -1139,13 +1139,15 @@ export function machineWanted(selector: string): string {
  * The words of a start that waits for a free slot on a host; `here` names the server's own machine
  * (the console passes the words of its server's platform: web/src/utils/host-display-label.ts).
  */
-export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: string; wait_for_pod?: true }, here: string = thisMachine()): string {
+export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: string; wait_for_pod?: true; paced?: true }, here: string = thisMachine()): string {
   // A start whose own pod is being opened (core/pods/start.ts): the pod's words, never its name.
   if (q.wait_for_pod) return `Opening a pod${q.reason ? `: ${q.reason.replace(/[.\s]+$/, '')}` : ''}. Walnut starts it there once the pod is ready`
   // A start that asked for what a machine has (`@ios`) waits for one that has it to come back;
   // a wait for a Mac says why it needs one (Task.start_queue `mac_why`).
   if (q.host?.startsWith('@')) return `Waiting for ${machineWanted(q.host)}${q.mac_why ? ` because ${q.mac_why}` : ''}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;
   const host = !q.host ? 'a host' : q.host === '__local__' ? here : q.host;
+  // A message that would start its session on a machine with no room (sessions/resume-pace.ts).
+  if (q.paced) return `Its message waits because ${host} is overloaded${q.reason ? ` (${q.reason})` : ''}: it goes on by itself as there is room`;
   return `Waiting for a free slot on ${host}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when there is room`;
 }
 

@@ -204,7 +204,7 @@ import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, Copy
 import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
-import { hostLinkReason, isHostWaitReason, slowHostReason } from './host-wait-words.js'
+import { hostLinkReason, isHostWaitReason, OVERLOAD_WAIT_PREFIX, slowHostReason } from './host-wait-words.js'
 import { AcpSession, sessionMcpServerToAcp, splitAcpModelId } from './acp-session.js'
 import { engineCaps, isAcpEngine, resolveEngine } from '../core/agents/engine-registry.js'
 import { AcpSessionNotNativeError, acpEngineOfRecord, refuseNativeSpawnOnAcpRecord } from './acp-native-guard.js'
@@ -15373,6 +15373,9 @@ export class SessionRunner {
             }
             break
           }
+          // It would start this session on a host with no room, and no person sent it: it waits in the queue
+          // and goes on by itself (sessions/resume-pace.ts).
+          if (await this.resumeWaits(sendData.sessionId, sendSource)) break
           // Over with this send: what it held goes in with it.
           if (stop) await (await import('../core/sessions/cold-hold.js')).releaseColdHolds(sendData.sessionId, 'a person spoke')
           if (this.stoppedSince(takenIn, sendData.sessionId)) break
@@ -17287,6 +17290,8 @@ export class SessionRunner {
     // a death) would start a worker here for the next line: the same ask as a delivery's first.
     if (!o.asked && !this.acpHoldsAnything(session.sessionId ?? sessionId)) {
       const sid = session.sessionId ?? sessionId
+      // Asked nowhere above for this one (sessions/resume-pace.ts).
+      if (await this.resumeWaits(sid, undefined)) return
       const host = acpResumeHostOf(sid)
       if (host && await this.acpResumesOnHost(sid, host, undefined)) return
     }
@@ -19945,6 +19950,16 @@ export class SessionRunner {
 
   private nextRuns = new Map<string, Promise<void>>()
 
+  /**
+   * The one gate before a stopped session's process is started for its messages (sessions/resume-pace.ts):
+   * true when they wait for room on its host. A session this runner holds a process of starts nothing;
+   * `refused`: it held one that turned out to be gone.
+   */
+  private async resumeWaits(sessionId: string, source: string | undefined, refused = false): Promise<boolean> {
+    if (!refused && (this.sdkSessionMap.has(sessionId) || this.activeProcessing.has(sessionId) || this.holdsSessionForResume(sessionId))) return false
+    return (await import('../core/sessions/resume-pace.js')).resumeWaits(sessionId, source, { refused })
+  }
+
   /** A start's link of its session to its task, by session, while it runs (its slot's release waits for it). */
   private startLinksInFlight = new Map<string, Promise<unknown>>()
 
@@ -20460,7 +20475,10 @@ export class SessionRunner {
     const slow = this.slowHostRetries.get(sessionId)
     const at = (ms: number | undefined) => (ms && ms > 0 ? new Date(ms).toISOString() : undefined)
     if (messageId === undefined) {
-      return slow?.timer ? { reason: slowHostReason(slow.why, slow.hostName), retryAt: at(this.slowHostNextTry(slow)) } : null
+      if (slow?.timer) return { reason: slowHostReason(slow.why, slow.hostName), retryAt: at(this.slowHostNextTry(slow)) }
+      // Waiting for room on its host (sessions/resume-pace.ts): every row of the session is.
+      const paced = [...(heldRows(sessionId)?.values() ?? [])].find((why) => why.startsWith(OVERLOAD_WAIT_PREFIX))
+      return paced ? { reason: paced } : null
     }
     // Only a host that did not answer in time, or one nothing reaches now: a row held behind
     // a permission prompt or another line waits for that, and sending it now changes nothing.
@@ -20542,6 +20560,9 @@ export class SessionRunner {
       if (sendSource !== undefined && !this.sendSources.has(sessionId)) this.sendSources.set(sessionId, sendSource)
       return this.processNextNow(sessionId, mode)
     }
+    // Every other way here asks too (a boot's pending rows, a leader's delivery, a host back, a retry, a
+    // dead process's untaken lines): one that would start the session on a host with no room waits.
+    if (await this.resumeWaits(sessionId, sendSource)) return
     // A legacy session at rest on a host whose service runs sessions: that host resumes it, and it is
     // host-judged from then on (host-resume.ts). Null (the switch off for its host): as before.
     const resumeHost = resumeHostOf(sessionId)
@@ -20633,6 +20654,12 @@ export class SessionRunner {
     const before = {
       active: this.activeProcessing.has(sessionId), count: this.batchCounts.get(sessionId),
       ids: this.batchMessageIds.get(sessionId), turnUuid: turnUserUuid(sessionId),
+    }
+    /** Nothing of the batch was written: its rows go back as they were. */
+    const backInLine = async (): Promise<void> => {
+      await unmarkUnwritten(msgs)
+      noteTurnUserUuid(sessionId, before.turnUuid)
+      this.clearActiveProcessing(sessionId)
     }
     this.setActiveProcessing(sessionId, msgs.length, msgs.map((m) => m.id))
 
@@ -20899,6 +20926,10 @@ export class SessionRunner {
           return this.processNextNow(sessionId, mode)
         }
 
+        // The record looked live, so the gate above let this pass, and there is no process to take the line:
+        // from here on it would start one. Unwritten, the batch goes back as it was, and waits for room.
+        if (await this.resumeWaits(sessionId, sendSource, true)) return backInLine()
+
         // Gracefully stop old process before respawning (SIGINT → wait → SIGTERM).
         // This ensures Claude Code flushes session state to disk so --resume can find it.
         // Without this, send() would SIGTERM the old process immediately, which can cause
@@ -20922,6 +20953,8 @@ export class SessionRunner {
           const { recoverSessionRecordFromJsonl } = await sessionPort().recovery.loadRecordRecovery()
           record = await recoverSessionRecordFromJsonl(sessionId)
         }
+        // The same when its record looked live and no process of it is known here.
+        if (record && await this.resumeWaits(sessionId, sendSource, true)) return backInLine()
         if (record) {
           const got = await this.nativeResumeWrapper(record, record.taskId)
           if ('owner' in got) {

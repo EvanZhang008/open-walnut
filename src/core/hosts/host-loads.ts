@@ -416,7 +416,11 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
   const holders = new Map(names.map((h) => [h, slotHoldersOn(h)] as const));
   const scanAt = Date.now();
   // Only the asked hosts' sessions: a start's admission on one host never waits on another's link.
-  const scanHosts = opts.hosts ? names.map((h) => (h === LOCAL ? 'local' : h)) : undefined;
+  // On a host's own server this machine's sessions carry that host's key, and so does its limit.
+  const { thisHostKey } = await import('../sessions/session-row-owner.js');
+  const ownKey = thisHostKey();
+  const keysOf = (h: string): string[] => (h === LOCAL ? ['local', ...(ownKey ? [ownKey] : [])] : [h]);
+  const scanHosts = opts.hosts ? names.flatMap(keysOf) : undefined;
   const active = await getActiveSessionsByHost(scanHosts ? { hosts: scanHosts } : {}).catch(() => ({} as Record<string, import('../types.js').SessionRecord[]>));
   const scanMs = Date.now() - scanAt;
   // The session scan asks each running session's daemon: a slow one names itself in the log.
@@ -434,9 +438,9 @@ export async function hostLoads(opts: { hosts?: string[]; cloudBox?: boolean } =
   const { hostDisplayName } = await import('./host-display-name.js');
   const caps = placementCaps(process.env, config);
   return Promise.all(names.map(async (host) => {
-    const key = host === LOCAL ? 'local' : host;
+    const key = host === LOCAL ? ownKey || 'local' : host;
     // Its sessions in a turn and the starts holding a slot there, each task once.
-    const taken = new Set((active[key] ?? []).filter(inTurn).map((s) => (s.taskId ? `task:${s.taskId}` : `sid:${s.claudeSessionId}`)));
+    const taken = new Set(keysOf(host).flatMap((k) => active[k] ?? []).filter(inTurn).map((s) => (s.taskId ? `task:${s.taskId}` : `sid:${s.claudeSessionId}`)));
     for (const id of holders.get(host) ?? []) taken.add(`task:${id}`);
     const running = taken.size;
     const got = await loads.get(host)!;

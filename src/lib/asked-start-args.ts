@@ -11,7 +11,7 @@
 
 /** The `task_start` inputs a kept start carries (ops/task-execution.ts TASK_START_INPUT, less start_attempt_id). */
 export const ASKED_START_KEYS: readonly string[] = [
-  'message', 'cwd', 'host', 'model', 'mode', 'engine', 'effort', 'user_request', 'create_cwd',
+  'message', 'cwd', 'host', 'model', 'mode', 'engine', 'effort', 'user_request', 'fixes_host', 'create_cwd',
   'workspace', 'expect_reply', 'reply_timeout', 'hands_on', 'thread',
 ]
 

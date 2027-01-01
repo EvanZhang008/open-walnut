@@ -99,6 +99,7 @@ class World {
       taskDir: async () => null,
       bootTimeMs: () => SERVICE_START - 60_000,
       loadPerCpu: () => 0.1,
+      takeRoom: async () => true,
       noteAttempt: async (sid, attempts, _cause, resumedAt) => {
         const r = this.records.get(sid)
         if (r) this.records.set(sid, { ...r, autoRecover: { attempts, resumedAt, lastAt: new Date(this.t).toISOString() } })

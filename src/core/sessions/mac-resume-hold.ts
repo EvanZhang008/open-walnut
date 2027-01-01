@@ -75,7 +75,7 @@ export function defaultHoldDeps(): HoldDeps {
 
 /** The task's hold of this session, or null. */
 export function heldEntry(task: Pick<Task, 'start_queue'>, sessionId: string): StartQueueEntry | null {
-  return task.start_queue?.held_session === sessionId ? task.start_queue : null;
+  return task.start_queue?.held_session === sessionId && !task.start_queue.paced ? task.start_queue : null;
 }
 
 /** Why the task needs a Mac's tools, or null (a `host:local` tag too: it goes on here). */
@@ -135,7 +135,7 @@ async function holdResume(task: Task, sessionId: string, why: string, source: st
   };
   const { updateTaskRaw } = await import('../task-manager.js');
   // A completed task, or one whose start already waits, goes on as before.
-  const res = await updateTaskRaw(task.id, (cur) => cur.phase === 'COMPLETE' || cur.start_queue ? null : { start_queue: entry },
+  const res = await updateTaskRaw(task.id, (cur) => cur.phase === 'COMPLETE' || (cur.start_queue && !cur.start_queue.paced) ? null : { start_queue: entry },
     { emitEvent: true, push: false, source: START_QUEUE_SOURCE }).catch(() => ({ changed: false }));
   if (!res.changed) return false;
   log.session.info('mac tools: a resume by Walnut is held for a Mac on a server that is no Mac', { sessionId, taskId: task.id, source, reason: entry.reason });
@@ -207,6 +207,8 @@ export async function endHold(taskId: string, entry: StartQueueEntry, how: 'here
     const { candidates, unknown } = await macHostsFor({}, (deps ?? defaultHoldDeps()).macs).catch(() => ({ candidates: [] as MacCandidate[], unknown: [] as string[] }));
     say(sid, taskId, `It waited 12 hours for a Mac and did not resume: ${noMacSentence(why, candidates, unknown)} Its messages still wait; a message of yours goes on with it here, or task_move takes it to a Mac.`);
   }
+  // A person's Start now waits for no room either (resume-pace.ts).
+  if (how === 'here' && opts.kick) await (await import('./resume-pace.js')).personLetsGo(sid);
   if (how === 'goes-on' || opts.kick) bus.emit(EventNames.SESSION_SEND, { sessionId: sid, taskId, message: '' }, ['session-runner'], { source: 'mac-hold-continue' });
   return true;
 }

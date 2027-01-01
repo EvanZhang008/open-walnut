@@ -58,6 +58,12 @@ const KNOWN: Record<string, string[]> = {
     'src/core/transfer/move-unstarted.ts updateTaskRaw',
     'src/core/transfer/move-unstarted.ts updateTaskRaw',
   ],
+  // The host a start names in fixes_host, by the leader's names (host-relief.ts checkFixesHost).
+  relief: [
+    'src/core/sessions/host-relief.ts updateTaskRaw',
+    'src/core/sessions/host-relief.ts updateTaskRaw',
+    'src/core/sessions/host-relief.ts updateTaskRaw',
+  ],
   start_host: [
     // The place a start named, by the leader's names (kept-start.ts normalizes it), and its end once the session is up.
     'src/core/sessions/kept-start.ts updateTaskRaw via keptStartFields() from src/core/sessions/task-start.ts',

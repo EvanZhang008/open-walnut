@@ -660,6 +660,15 @@ export const EXPERIMENTAL_FEATURES = [
     inThreadsSet: true,
   },
   {
+    id: 'paced_resumes',
+    category: 'agents',
+    name: 'Messages wait for an overloaded machine',
+    description: 'While a machine is overloaded (no free slot, almost no memory, or a very high load), a message another task or Walnut itself sends to a stopped session there no longer starts that session at once. It waits, and the waiting sessions go on one at a time, the oldest message first, as the machine gets room; while it stays overloaded one still goes every 3 minutes. Your own messages, Restart and Start now, and messages to Main, a VP or a lead, never wait. The task says that its message waits and why. "Every experiment on" does not turn it on: it keeps its own switch.',
+    summary: 'While a machine is overloaded, other tasks\' messages wake its stopped sessions one at a time. Yours never wait.',
+    default: false,
+    ownSwitchOnly: true,
+  },
+  {
     id: 'work_survives_restart',
     category: 'hosts',
     name: 'Work on a host survives a restart',

@@ -175,7 +175,13 @@ export async function parkStalePending(maxAgeMs = MAX_PENDING_AGE_MS): Promise<Q
   // Cheap fresh read first. This runs on every boot AND every daemon reconnect,
   // and the answer is almost always "nothing stale": no file lock, no rewrite.
   const peek = await readQueueFileFresh();
-  const stale = Object.values(peek.queues).flatMap((msgs) => msgs.filter(isStale));
+  let stale = Object.values(peek.queues).flatMap((msgs) => msgs.filter(isStale));
+  if (!stale.length) return [];
+  // Messages that wait for room on an overloaded host are being delivered, one session at a time.
+  const { wouldPace } = await import('./sessions/resume-pace.js');
+  const spared = new Set<string>();
+  for (const sid of new Set(stale.map((m) => m.sessionId))) if (await wouldPace(sid)) spared.add(sid);
+  stale = stale.filter((m) => !spared.has(m.sessionId));
   if (!stale.length) return [];
   await forgetTold(stale);
 
@@ -187,7 +193,7 @@ export async function parkStalePending(maxAgeMs = MAX_PENDING_AGE_MS): Promise<Q
     const done: QueuedMessage[] = [];
     for (const msgs of Object.values(s.queues)) {
       for (const m of msgs) {
-        if (!isStale(m)) continue;
+        if (!isStale(m) || spared.has(m.sessionId)) continue;
         parkRow(m, reason, parkedAt);
         done.push(m);
       }

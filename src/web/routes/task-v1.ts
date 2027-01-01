@@ -344,7 +344,7 @@ taskV1Router.post('/tasks/:id/complete', async (req: Request, res: Response, nex
 })
 
 // POST /api/v1/tasks/:id/start { message?, cwd?, host?, model?, mode?, effort?,
-// engine?, expect_reply?, reply_timeout?, user_request?, create_cwd?, workspace? (or false), no_workspace? }
+// engine?, expect_reply?, reply_timeout?, user_request?, fixes_host?, create_cwd?, workspace? (or false), no_workspace? }
 // → 202 { taskId, title, sessionId?, requestId?, started, preparing?, isolation?, continued?,
 // applied? } (`applied` names the newer launch fields it honoured). — start a NEW session for an EXISTING task
 // (the session_start op). Distinct from POST /api/v1/sessions, whose body
@@ -627,6 +627,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
         mode: str('mode'),
         effort: str('effort') as SessionEffort | undefined,
         userRequest: str('user_request'),
+        fixesHost: str('fixes_host'),
         ...(b.create_cwd === true ? { createCwd: true } : {}),
         ...(workspace ? { workspace } : {}),
         ...(noWorkspace ? { noWorkspace: true } : {}),

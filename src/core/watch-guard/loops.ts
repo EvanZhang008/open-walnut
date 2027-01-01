@@ -49,6 +49,7 @@ export const WATCH_LOOPS = {
   'queue-after-turn': 'messages held for the end of a turn are not delivered',
   'subtask-notices': 'leads do not hear that their subtasks finished',
   'start-queue': 'queued task starts do not run',
+  'resume-pace': 'messages held for an overloaded machine are not delivered',
   'user-asks': 'an ask of the user left unanswered is not brought back',
   'thread-follow': 'threads do not follow the work they wait on',
   'health-errors': 'errors that keep happening are not counted',

@@ -158,7 +158,7 @@ export const TASK_RECEIPT: OpAnswer = taskReceiptAnswer()
 const NOT_TASK_FIELDS = new Set([
   'id', 'force', 'reason', 'user_words', 'project_reason', 'confirm_new', 'new_reason', 'idempotency_key',
   'record_only', 'start_session', 'start_message', 'message', 'cwd', 'host', 'model', 'mode', 'engine', 'effort',
-  'user_request', 'create_cwd', 'workspace', 'expect_reply', 'reply_timeout', 'hands_on', 'start_attempt_id', 'thread',
+  'user_request', 'fixes_host', 'create_cwd', 'workspace', 'expect_reply', 'reply_timeout', 'hands_on', 'start_attempt_id', 'thread',
 ])
 const fieldsSet = (args: Obj): string[] => Object.keys(args).filter((k) => args[k] !== undefined && !NOT_TASK_FIELDS.has(k))
 
@@ -263,7 +263,7 @@ const EXT_MAX = 600
  */
 const BOOKKEEPING = new Set([
   'status', 'field_at', 'person_wrote', 'person_closed_at', 'person_parked_at', 'applied_ops', 'created_by_op', 'completions', 'session_ids', 'legacy_session_ids',
-  'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue',
+  'plan_session_id', 'exec_session_id', 'summary_session_id', 'launch_source', 'routine_start', 'start_queue', 'relief',
   'engine_pick', 'engine_picks', 'ledger_desc', 'last_session_update', '_syncedAt', '_synced_at', 'auto_links', 'link_names', 'link_record',
   'family_group_id', 'org_avatar', 'brief', 'brief_refresh', 'promise_alarm', 'needs_recheck', 'letter_recheck',
   'matter_news', 'standing_asks', 'answers_listed_at', 'card_follows', 'answers_told', 'pick_follows', 'letter_follows', 'recheck_watch', 'last_words', 'work_words', 'action_snoozes', 'asks_withdrawn', 'conversation_log',

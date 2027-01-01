@@ -85,15 +85,17 @@ function spareReason(r: QueuedMessage, rule: PersonWaitRule, retireAfterMs: numb
  * Counting the spared rows would keep the alarm ringing with nothing for an agent to settle.
  */
 async function stuckQueued(now: number): Promise<{ stuck: StuckMessage[]; spared: StuckMessage[] }> {
-  const [{ readQueueFileFresh }, { personWaitRule, RETIRE_AFTER_MS }] = await Promise.all([import('../session-queue-store.js'), import('./delivery-retry.js')]);
+  const [{ readQueueFileFresh }, { personWaitRule, RETIRE_AFTER_MS }, { waitsForRoom }] = await Promise.all([import('../session-queue-store.js'), import('./delivery-retry.js'), import('./resume-pace.js')]);
   const store = await readQueueFileFresh({ readErrors: 'throw' });
   const stuck: StuckMessage[] = [];
   const spared: StuckMessage[] = [];
   for (const [sid, rows] of Object.entries(store.queues)) {
     let rule: PersonWaitRule | null | undefined;
+    // Waiting for room on an overloaded host: delivered one session at a time, so not stuck (resume-pace.ts).
+    const paced = waitsForRoom(sid);
     for (const r of rows ?? []) {
       const at = Date.parse(r.enqueuedAt);
-      if (!Number.isFinite(at) || now - at < STUCK_AFTER_MS) continue;
+      if (!Number.isFinite(at) || now - at < STUCK_AFTER_MS || (paced && r.status === 'pending')) continue;
       const row: StuckMessage = { id: r.id, sessionId: sid, state: r.status === 'parked' ? 'parked' : 'queued', waitingMin: Math.round((now - at) / 60_000) };
       if (r.status === 'parked') {
         // Read once per session, and only for a parked row. Unreadable: counted.

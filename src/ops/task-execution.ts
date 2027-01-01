@@ -11,6 +11,7 @@ import { machineWanted, summaryAt } from '../core/user-status.js'
 import { clause } from '../utils/format.js'
 import { thisMachine } from '../core/own-machine.js'
 import { answerPlatform } from './answer-platform.js'
+import { FIXES_HOST_HINT, heldMessageLine, roomWaitFacts, type RoomWait } from '../lib/room-wait-words.js'
 import { failureClass, safeCode } from '../core/usage-watch/normalize.js'
 import { OUTCOME_SIDE, type OutcomeClass } from '../core/usage-watch/agg.js'
 import { API_ERROR_OPENING } from './own-refusal.js'
@@ -33,6 +34,7 @@ export const TASK_START_INPUT = {
   mode: z.enum(SESSION_MODE_IDS).optional().describe('Permission mode; omitted = the project\'s default mode, else bypass. Leave it out for a new coding task: never plan except when the user asks for plan; the owner writes its own plan and carries on.'),
   engine: z.enum(SESSION_ENGINE_IDS).optional().describe('Coding engine. Omit it and Walnut picks: the task\'s project\'s default engine (its launch defaults) when it sets one, else the engine split (Settings > Sessions, "Share new tasks") when it is on, which spreads new work between engines and records each pick for the Usage & Costs comparison; else the default engine, claude when none is set. Name one only to override (a model or effort also keeps Claude Code)'),
   effort: z.enum(SESSION_EFFORT_IDS as [typeof SESSION_EFFORT_IDS[number], ...typeof SESSION_EFFORT_IDS[number][]]).optional().describe('Reasoning effort, the draft picker\'s Effort row (claude engine only; xhigh and max only on models that offer them). Omit for the project\'s or Walnut\'s default effort (Settings > Sessions), or with neither set Claude Code\'s own'),
+  fixes_host: z.string().trim().min(1).optional().describe('Only for a task whose work is to relieve an overloaded host: that host\'s alias. It then never waits for room there: it starts on another host, or in the one reserved slot of that host, and says which. A person, Main, a VP or a lead only'),
   user_request: z.string().trim().min(10).optional().describe('The user\'s own words asking for this start now, quoted. Only when the user asked: the start goes ahead at once even when its host has no free slot, as the user\'s own start does. Never for work you decided on yourself'),
   create_cwd: z.boolean().optional().describe('Create cwd on its host first, the folder picker\'s "Create folder & start". Default false: a missing folder fails the start'),
   workspace: z.union([z.object({
@@ -107,7 +109,7 @@ export function taskView(task: Record<string, unknown>): Record<string, unknown>
 }
 
 /** Launch fields newer than the oldest server this op may reach; the server names each one it honoured in `applied`. */
-const NEWER_LAUNCH_FIELDS = ['effort', 'create_cwd', 'workspace'] as const
+const NEWER_LAUNCH_FIELDS = ['effort', 'create_cwd', 'workspace', 'fixes_host'] as const
 
 /**
  * What a start did NOT apply of the launch settings it was given: a continued
@@ -169,8 +171,9 @@ function enginePickNote(started: Record<string, unknown>): string {
  * tells the caller to do the work itself: a lead whose job is to delegate read "do this part with
  * your own tools" in an old refusal and did the work (2026-11-03).
  */
-export function queuedOutcome(taskId: string, queued: { position?: number; host?: string; reason?: string; running?: unknown[]; cap?: number }): [string, string] {
-  const place = typeof queued.position === 'number' && queued.position > 1 ? ` (number ${queued.position} in the waiting list)` : ''
+export function queuedOutcome(taskId: string, queued: { position?: number; host?: string; reason?: string; running?: unknown[]; cap?: number; since?: string; ahead?: number }): [string, string] {
+  const facts = roomWaitFacts(queued)
+  const place = facts ? ` (${facts})` : typeof queued.position === 'number' && queued.position > 1 ? ` (number ${queued.position} in the waiting list)` : ''
   if (typeof queued.host === 'string' && queued.host.startsWith('@')) {
     const what = queued.host.slice(1).split('+').join(' and ')
     return [
@@ -195,9 +198,11 @@ export function queuedOutcome(taskId: string, queued: { position?: number; host?
     `Task ${taskId} is waiting for a free slot${place}: ${clause(why)}. It has not started. Walnut starts it automatically when a host that can run it has room, highest priority first.`,
     'Do not retry the start, and do not do its work yourself: it runs as its own task. task_get shows execution.state '
       + '"queued", with waiting_for and waits_for_host, until it starts. When the user asked for it to start now, task_start '
-      + 'with user_request quoting their words starts it at once.',
+      + `with user_request quoting their words starts it at once. ${FIXES_HOST_HINT}`,
   ]
 }
+
+const waitHost = (w: RoomWait): string => (w.host === '__local__' ? thisMachine(answerPlatform()) : w.host ?? 'its host')
 
 export async function startTask(id: string, body: Record<string, unknown>, call: Call): Promise<Record<string, unknown>> {
   // An op never fills a folder in: one it names was chosen (a VP's or lead's start keeps it only
@@ -221,11 +226,11 @@ export async function startTask(id: string, body: Record<string, unknown>, call:
     return withOutcome({ ...started, execution: { state: 'queued' } }, said + (started.thread_handoff ? ` ${handOffLine(started.thread_handoff as HandOffResult)}` : ''), next)
   }
   // Old servers only confirm that the request was accepted; a pre-assigned id does not prove the process has started.
-  const state = started.started === true ? 'running' : 'starting'
+  const state = started.waits ? 'queued' : started.started === true ? 'running' : 'starting'
   return withOutcome(
     { ...started, execution: { state } },
     (started.continued === true
-      ? `Task ${started.taskId} already had its conversation; the message continued it (a task has one active session; task_switch_engine changes its engine).${typeof started.personStoppedAt === 'string' ? ` The user stopped that session (${started.personStoppedAt}): the message waits there for the user's next words, and nothing else starts it.` : ''}`
+      ? `Task ${started.taskId} already had its conversation; the message continued it (a task has one active session; task_switch_engine changes its engine).${started.waits ? ` ${heldMessageLine(started.waits as RoomWait, waitHost(started.waits as RoomWait))}` : ''}${typeof started.personStoppedAt === 'string' ? ` The user stopped that session (${started.personStoppedAt}): the message waits there for the user's next words, and nothing else starts it.` : ''}`
       : started.preparing === true ? `Task ${started.taskId}'s isolated workspace is being made; its session starts in it once the workspace is ready.${isolationNote(started)}`
       : state === 'running' ? `Task ${started.taskId} started.`
       : started.starting === true ? `Task ${started.taskId}'s session is still starting (its engine takes longer than this answer waits); it has not failed so far, and task_get shows it running once it is up.`

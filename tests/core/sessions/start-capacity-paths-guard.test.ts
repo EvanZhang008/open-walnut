@@ -15,6 +15,8 @@ const CALLERS: Record<string, string> = {
   'core/sessions/engine-switch.ts': 'An engine switch is an own move, not a new automatic task.',
   'web/routes/notifications.ts': 'The person approved starting a fix.',
   'core/sessions/task-start.ts': 'Automatic unpinned starts persist through waitForHostSlot; explicit agent constraints fail.',
+  'core/sessions/host-relief.ts': 'Work on an overloaded host: an ordinary slot, else that host\'s one reserve; refused, it queues as any start.',
+  'core/sessions/resume-pace.ts': 'A resume takes a slot of the same room; refused, its message stays pending in the session\'s queue.',
   'core/routines/run-start-deps.ts': 'Routine and isolated-trigger runs persist the original launch in start_queue.',
   'core/routines/run-placement.ts': 'Every routine tries capability-safe fallback through the shared admission lock.',
   'core/sessions/start-queue.ts': 'The persisted task or routine start replays; full waits remain queued.',

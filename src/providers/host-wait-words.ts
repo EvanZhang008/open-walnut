@@ -31,7 +31,15 @@ export function hostLinkReason(hostName: string | null | undefined): string {
   return `${HOST_LINK_REASON_PREFIX}${name} right now (the connection to it is down). Your message is kept and goes out by itself as soon as the connection is back.`
 }
 
-/** A held row's reason that Walnut sends again by itself (a slow host, or a host whose link is down). */
+/** How a message waiting for room on an overloaded host begins (overloadWaitReason). */
+export const OVERLOAD_WAIT_PREFIX = 'Waiting for room on '
+
+/** What a message that would start its session on a host with no room says (core/sessions/resume-pace.ts). */
+export function overloadWaitReason(hostName: string, why: string): string {
+  return `${OVERLOAD_WAIT_PREFIX}${hostName}, which is overloaded${why ? ` (${why})` : ''}. Your message is kept and goes on by itself, oldest first, as there is room.`
+}
+
+/** A held row's reason that Walnut sends again by itself (a slow host, one whose link is down, one with no room). */
 export function isHostWaitReason(reason: string | undefined): boolean {
-  return !!reason && (reason === slowHostReason('start') || reason === slowHostReason('send') || reason.startsWith(HOST_LINK_REASON_PREFIX))
+  return !!reason && (reason === slowHostReason('start') || reason === slowHostReason('send') || reason.startsWith(HOST_LINK_REASON_PREFIX) || reason.startsWith(OVERLOAD_WAIT_PREFIX))
 }

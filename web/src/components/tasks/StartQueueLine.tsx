@@ -41,7 +41,7 @@ export function StartQueueLine({ task, onError }: { task: Task; onError?: (messa
   };
   return (
     <div className="tdp-start-queue" data-testid="task-detail-start-queue" role="status">
-      <span className="tdp-start-queue-label">{refused ? 'Did not start' : q?.wait_for_pod ? 'Opening a pod' : q?.host?.startsWith('@') ? 'Waiting for a machine' : 'Waiting for a free slot'}</span>
+      <span className="tdp-start-queue-label">{refused ? 'Did not start' : q?.wait_for_pod ? 'Opening a pod' : q?.host?.startsWith('@') || q?.paced ? 'Waiting for a machine' : 'Waiting for a free slot'}</span>
       <span className="tdp-start-queue-text">{refused ? words.replace(/^Did not start:\s*/, '') : q?.wait_for_pod ? words.replace(/^Opening a pod(?::\s*|\.\s*)/, '') : words}</span>
       <span className="tdp-start-queue-actions">
         {refused ? (

@@ -73,8 +73,10 @@ async function queuedLine(notBefore?: number): Promise<{ line: Task[]; byId: Rea
 export async function queuedStartResult(task: Task, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const entry = task.start_queue!;
   const { line } = await queuedLine();
+  // A message that waits for room (resume-pace.ts) is shown there too and is no start.
+  const position = Math.max(1, line.filter((t) => !t.start_queue?.paced).findIndex((t) => t.id === task.id) + 1);
   return { taskId: task.id, title: task.title, started: false, queued: {
-    position: Math.max(1, line.findIndex((t) => t.id === task.id) + 1),
+    position, ahead: position - 1, since: entry.at,
     host: entry.host ?? '__local__', reason: entry.reason ?? 'waiting for a free slot',
     running: detail?.running ?? [], ...(detail?.cap !== undefined ? { cap: detail.cap } : {}),
   } };
@@ -133,8 +135,11 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
       ...(params.noWorkspace ? { noWorkspace: true } : {}),
     },
   };
-  await updateTaskRaw(taskId, (cur) => cur.phase === 'COMPLETE' || cur.start_queue || cur.last_start?.state === 'starting'
-    ? null : { start_queue: entry }, { emitEvent: true, push: false, source: START_QUEUE_SOURCE });
+  await updateTaskRaw(taskId, (cur) => cur.phase === 'COMPLETE' || cur.last_start?.state === 'starting' ? null
+    // It waits already and was asked again another way (fixes_host): its place stays, why it waits is said anew.
+    // A line that only shows a message waiting for room (paced) holds no start: this one takes its place.
+    : cur.start_queue && !cur.start_queue.paced ? (cur.start_queue.wait_for_slot && what.wait === 'slot' && cur.start_queue.reason !== what.reason ? { start_queue: { ...cur.start_queue, host: what.host, reason: what.reason } } : null)
+    : { start_queue: entry }, { emitEvent: true, push: false, source: START_QUEUE_SOURCE });
   const task = await getTask(taskId);
   if (!task.start_queue) throw new Error(`Task ${task.id} changed before its slot wait could be recorded`);
   return queuedStartResult(task, detail);
@@ -286,6 +291,8 @@ export async function startQueuedNow(taskId: string): Promise<SessionStartResult
   const entry = task.start_queue;
   if (!entry) return null;
   // A resume held for a Mac goes on here with its session, as the person's own word (mac-resume-hold.ts).
+  // One that waits for room on its host goes on now too (resume-pace.ts).
+  if (entry.paced) return (await import('./resume-pace-view.js')).personEndsPace(task, entry, true);
   if (entry.held_session) return (await import('./mac-resume-hold.js')).personEndsHold(task, true);
   if (entry.routine) {
     const { defaultRunStartDeps } = await import('../routines/run-start-deps.js');
@@ -308,6 +315,7 @@ export async function cancelQueuedStartByPerson(taskId: string): Promise<boolean
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   // A resume held for a Mac is no start: its wait ends and its session keeps its messages (mac-resume-hold.ts).
   const held = await getTask(taskId).catch(() => null);
+  if (held?.start_queue?.paced) { await (await import('./resume-pace-view.js')).personEndsPace(held, held.start_queue, false); return true; }
   if (held?.start_queue?.held_session) return !!(await (await import('./mac-resume-hold.js')).personEndsHold(held, false))?.taskId;
   let record: Task['routine_start'];
   const res = await updateTaskRaw(taskId, (cur) => {
@@ -452,6 +460,12 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
     if (t.org_role === 'main' || t.org_role === 'lead') {
       const { isOrgEnabled } = await import('../org/org-enabled.js');
       if (!await isOrgEnabled()) { out.held.push(t.id); return; }
+    }
+    // A message that waits for room on its host (resume-pace.ts): shown here, delivered there.
+    if (entry.paced) {
+      const { servePaced } = await import('./resume-pace-view.js');
+      out[await servePaced(t, entry).catch(() => 'held' as const)].push(t.id);
+      return;
     }
     // A resume held for a Mac (mac-resume-hold.ts): no start, its session goes to a Mac that is back.
     if (entry.held_session) {

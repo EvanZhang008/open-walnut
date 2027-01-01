@@ -30,6 +30,7 @@
 import type { HostLoadView } from '../hosts/host-loads.js';
 import type { Task } from '../types.js';
 import { isServerStopping } from '../server-stopping.js';
+import { thisHostKey } from './session-row-owner.js';
 
 export const LOCAL_HOST = '__local__';
 
@@ -46,7 +47,12 @@ export const SERVER_STOPPING_REASON = 'asked while Walnut was restarting';
  * the delivery right after it fails when it is left waiting (a routed mail's new task that is
  * queued for a slot leaves its brief with no receiver, and the route fails for good).
  */
-const OWN_MOVES = new Set(['engine-switch', 'transfer', 'auto-recover', 'recovery', 'restart', 'folder-gone', 'router-runtime']);
+const OWN_MOVES: ReadonlySet<string> = new Set(['engine-switch', 'transfer', 'auto-recover', 'recovery', 'restart', 'folder-gone', 'router-runtime']);
+
+/** Is `source` one of Walnut's own moves (OWN_MOVES)? A paced resume reads the same list (resume-pace.ts). */
+export function isOwnMove(source: string): boolean {
+  return OWN_MOVES.has(source);
+}
 
 /** Starts admitted per host and not settled yet (task ids). */
 const admitted = new Map<string, Set<string>>();
@@ -144,6 +150,9 @@ let viewOf: HostView | null = null;
 export function __setHostViewForTesting(v: HostView | null): void { viewOf = v; }
 export function __resetHostAdmissionForTesting(): void { admitted.clear(); held.clear(); keptForNext.clear(); locks = new Map(); }
 
+/** One host's room as admission judges it (tests set it), for a caller that only asks. */
+export function roomView(host: string): Promise<HostLoadView | undefined> { return view(hostKey(host)); }
+
 async function view(host: string): Promise<HostLoadView | undefined> {
   if (viewOf) return viewOf(host);
   const { hostLoads } = await import('../hosts/host-loads.js');
@@ -213,6 +222,32 @@ interface AdmitOpts { automatic: boolean; respectWaiting?: boolean; routine?: bo
 let waitStepMs = WAIT_STEP_MS;
 export function __setWaitStepForTesting(ms: number | null): void { waitStepMs = ms ?? WAIT_STEP_MS; }
 
+/** Does `named` (a host as the leader's records name it) mean the machine this server calls `host`? */
+export function meansHost(named: string | null | undefined, host: string): boolean {
+  if (!named) return false;
+  // On a host's own server that host is '__local__', and the leader's '__local__' is another machine.
+  const own = thisHostKey();
+  return own && host === LOCAL_HOST ? named === own : named === host;
+}
+
+export const EARLIER_STARTS_REASON = 'earlier automatic starts are waiting for a free slot';
+
+/** Is a start that can run in the queue for a slot on `key`, one that `counts`? It goes before the one that asks. */
+export async function queuedStartFirst(key: string, counts: (t: Task) => boolean): Promise<boolean> {
+  const [{ taskStoreSnapshot }, { tasksByIdOf }, q, { isOrgEnabled }] = await Promise.all([
+    import('../task-manager.js'), import('../tasks-by-id.js'), import('./start-queue.js'), import('../org/org-enabled.js')]);
+  const all = await taskStoreSnapshot();
+  const waiting = all.filter((t) => t.phase !== 'COMPLETE' && t.start_queue?.wait_for_slot && meansHost(t.start_queue.host ?? LOCAL_HOST, key) && counts(t));
+  if (waiting.length === 0) return false;
+  const byId = tasksByIdOf(all);
+  const [switches, orgOn] = await Promise.all([q.queuedRoutineSwitches(), isOrgEnabled()]);
+  return waiting.some((t) => {
+    const parent = byId.get(t.start_queue!.parent_id);
+    return !!parent && parent.phase !== 'COMPLETE' && !q.heldByTeamStop(t, byId) && q.routineQueueEnabled(t, switches)
+      && (orgOn || (t.org_role !== 'main' && t.org_role !== 'lead'));
+  });
+}
+
 async function admitOnce(taskId: string, host: string | undefined | null, opts: AdmitOpts): Promise<ReleaseSlot> {
   const key = hostKey(host);
   let unlock!: () => void;
@@ -232,22 +267,12 @@ async function admitOnce(taskId: string, host: string | undefined | null, opts: 
       // Routine priority is enforced at admission too: explicit hosts and ordinary
       // replays must not take the next slot before a ready routine's queue pass.
       if (opts.respectWaiting || !opts.routine) {
-        const { listTasks } = await import('../task-manager.js');
-        const all = await listTasks();
-        const byId = new Map(all.map((t) => [t.id, t]));
-        const { heldByTeamStop, queuedRoutineSwitches, routineQueueEnabled, isQueuedRoutine } = await import('./start-queue.js');
-        const switches = await queuedRoutineSwitches();
-        const { isOrgEnabled } = await import('../org/org-enabled.js');
-        const orgOn = await isOrgEnabled();
-        const waiting = all.some((t) => t.id !== taskId && t.phase !== 'COMPLETE'
-          && t.start_queue?.wait_for_slot && (t.start_queue.host ?? LOCAL_HOST) === key
-          // A due routine ignores ordinary waits but keeps earlier routine fires.
-          && (opts.routine ? isQueuedRoutine(t) : (opts.respectWaiting || isQueuedRoutine(t)))
-          && byId.get(t.start_queue.parent_id)?.phase !== 'COMPLETE' && byId.has(t.start_queue.parent_id)
-          && !heldByTeamStop(t, byId) && routineQueueEnabled(t, switches)
-          && (orgOn || (t.org_role !== 'main' && t.org_role !== 'lead')));
+        const { isQueuedRoutine } = await import('./start-queue.js');
+        // A due routine ignores ordinary waits but keeps earlier routine fires.
+        const waiting = await queuedStartFirst(key, (t) => t.id !== taskId
+          && (opts.routine ? isQueuedRoutine(t) : (opts.respectWaiting === true || isQueuedRoutine(t))));
         if (waiting) throw new HostsFullError(`Not started: earlier automatic starts are waiting on ${key}.`, {
-          taskId, host: key, reason: 'earlier automatic starts are waiting for a free slot',
+          taskId, host: key, reason: EARLIER_STARTS_REASON,
         });
       }
       const v = await view(key);

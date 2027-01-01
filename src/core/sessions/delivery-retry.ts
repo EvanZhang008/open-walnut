@@ -408,6 +408,8 @@ async function kickStuckPending(sessionId: string, rows: QueuedMessage[], now: n
   // second clock on one row, each try a spawn pre-flight against a host that is away (2026-12-15:
   // both clocks tried one session about 20 times an hour all day while its host was off).
   if ((await import('../../providers/host-judged-send.js')).redeliveryScheduled(sessionId)) return false;
+  // One that waits for room on an overloaded host has its own clock, which sends it (resume-pace.ts).
+  if ((await import('./resume-pace.js')).waitsForRoom(sessionId)) { kicked.delete(sessionId); return false; }
   kicked.set(sessionId, { tries: (k?.tries ?? 0) + 1, at: now });
   log.session.info('pending messages asked for again: nothing was sending them', { sessionId, rows: pending.length, tries: (k?.tries ?? 0) + 1 });
   bus.emit(EventNames.SESSION_SEND, { sessionId, message: '' }, ['session-runner'], { source: 'delivery-retry' });

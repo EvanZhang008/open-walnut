@@ -364,6 +364,7 @@ const OWN_ROW_AWARE: Record<string, string> = {
 
 /** Files that walk `config.hosts` and dial or manage nothing with the row, and why. */
 const WALKS_NO_DIAL: Record<string, string> = {
+  'src/core/sessions/host-relief.ts': 'names the hosts a start may give in fixes_host when it gave none that exists',
   'src/core/pods/config-change.ts': 'compares the rows of two readings of the config; the own row is one more row, and its caller passes over it as before',
   'src/core/pods/manager.ts': 'the rows of deleted pods, which it removes: only a row a pod joined with has the mark, never a machine of the user\'s',
   'src/commands/demo-ssh-masters.ts': 'the Demo\'s own fixture hosts',

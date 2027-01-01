@@ -24,6 +24,9 @@ import { isoDateTime, LIST_MAX } from '../lib/zod-rules.js'
 import { OPEN_ITEMS_ANSWER } from './org-answer-shapes.js'
 import { OwnRefusalError, badInput } from './own-refusal.js';
 import { frameOutsideData } from '../core/outside-content.js';
+import { thisMachine } from '../core/own-machine.js';
+import { FIXES_HOST_HINT, heldMessageLine, type RoomWait } from '../lib/room-wait-words.js';
+import { answerPlatform } from './answer-platform.js';
 
 defineOp({
   name: 'task_start',
@@ -135,6 +138,12 @@ defineOp({
  * the same whether the session had it or it waited for the leader (2026-12-29: a sender could not tell which).
  */
 function sentWhere(b: Record<string, unknown>, to: string, forced: boolean): string {
+  // Its session is stopped and its host has no room (core/sessions/resume-pace.ts): said now, not found out later.
+  const waits = b.waits as RoomWait | undefined
+  if (waits) {
+    const host = waits.host === '__local__' ? thisMachine(answerPlatform()) : waits.host ?? 'its host'
+    return `Message kept for ${to}. ${heldMessageLine(waits, host)} Do NOT resend. ${FIXES_HOST_HINT}`
+  }
   // The host that holds it says how it goes once the Mac is back (a note that asks nothing waits for the
   // target's next message): its own words, after the one thing they leave unsaid.
   if (b.held === true) {
