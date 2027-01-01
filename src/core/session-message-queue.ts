@@ -679,7 +679,8 @@ export async function sendMessageToSession(
     const { rowRides, holdRidingNotice } = await import('./sessions/wake-policy.js');
     // A person's words (personWords, above) are never held for later: not as a riding notice, not
     // for a cold session's next wake.
-    if (!opts?.wakeReason && !opts?.interrupt && !heldForMove && !heldForTurn && !personWords && rowRides(framedBody)) {
+    // While its task changes its session, such a notice waits there too and goes on to the new one (held-notices-sweep.ts whereNow).
+    if (!opts?.wakeReason && !opts?.interrupt && (!heldForMove || movingFrom({ sessionId })) && !heldForTurn && !personWords && rowRides(framedBody)) {
       await tellCarried('');
       if (opts?.stillWanted && !opts.stillWanted()) throw new SendNoLongerWantedError();
       stored = true;

@@ -253,6 +253,50 @@ describe('a send to a task while it changes engine in place is answered at once'
     for (const w of ['HERON', 'PLOVER']) await vi.waitFor(async () => expect(await rowsWith(to, w)).toHaveLength(1));
   }, loadScaled(60_000));
 
+  it.each(STEPS)('held at %s, a trigger heard before fires: the new session gets its whole prompt, and the record says it is held', async (step) => {
+    const { createSessionExecutor } = await import('../../../src/core/routines/executors/session.js');
+    const fire = { triggerId: 'watch-1', promptHash: 'h1', full: '<walnut-message kind="trigger" from="Trigger: Nest watch">\nHERON, with every rule of it.\n</walnut-message>', repeat: '<walnut-message kind="trigger" from="Trigger: Nest watch">\nHERON again.\n</walnut-message>' };
+    const job = (target: string) => ({ check: { host: '__local__', run: 'true' }, executor: { type: 'session', config: { target, prompt: 'Look.' } }, id: 'watch-1', name: 'Nest watch', state: {} }) as never;
+    const { out, switching } = await midSwitch(step, async ({ taskId, sid }) => {
+      await updateSessionRecord(sid, { triggerPromptsTold: { 'watch-1': { hash: 'h1', at: new Date().toISOString(), repeats: 0, row: 'qm-told', ran: true } } } as never);
+      return answered(createSessionExecutor().run(job(taskId), (job(taskId) as { executor: never }).executor, fire.full, { messageId: 'qm-trigger-fheron', fire } as never));
+    });
+    expect(out).toMatchObject({ status: 'ok', summary: expect.stringContaining('changes to a new session'), delivered: { heldMessageId: 'qm-trigger-fheron' } });
+    const to = (await switching).sessionId!;
+    await vi.waitFor(async () => expect(await rowsWith(to, 'with every rule of it')).toHaveLength(1));
+  }, loadScaled(60_000));
+
+  it('a notice that asks nothing starts no turn in the new session: it waits for its next message there', async () => {
+    const { rowRides } = await import('../../../src/core/sessions/wake-policy.js');
+    const note = '<walnut-message kind="notification" from="Walnut" outcome="waiting">\nThe HERON task is waiting.\n</walnut-message>';
+    expect(rowRides(note)).toBe(true);
+    const { sid, switching } = await midSwitch('gate', ({ taskId, sid: old }) => answered(sendMessageToSession(old, note, { source: 'walnut-notify', taskId })));
+    const to = (await switching).sessionId!;
+    expect([...await rowsWith(sid, 'HERON'), ...await rowsWith(to, 'HERON')]).toEqual([]);
+    const { pendingHeldNotices } = await import('../../../src/core/sessions/held-notices.js');
+    // The sweep's lap moves it on, as it does what waited there before the switch.
+    await (await import('../../../src/core/sessions/held-notices-sweep.js')).sweepHeldNotices();
+    const held = await pendingHeldNotices(to);
+    held?.release();
+    expect(held?.text ?? '').toContain('HERON');
+  }, loadScaled(60_000));
+
+  it('a restart cuts the switch: what was held, and what comes before the boot decided it, go into the new session in order', async () => {
+    const { noteCutMoves } = await import('../../../src/core/sessions/switch-flight.js');
+    const { SWITCH_HELD_REASON } = await import('../../../src/core/relay-fates.js');
+    const { taskId, sid } = await taskOn('claude');
+    await mutateStore((s) => { s.queues[sid] = [{ id: 'qm-first', sessionId: sid, message: 'The first HERON.', status: 'parked', parkedReason: SWITCH_HELD_REASON, enqueuedAt: Date.now() - 1000 } as never]; }, false, true);
+    await updateSessionRecord(sid, { archived: true, archive_reason: 'engine_switched:codex' } as never);
+    await updateTaskRaw(taskId, { engine_switch: { id: 'es-cut', state: 'switching', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human', message: 'Go on.' } } as never);
+    expect(noteCutMoves([await getTask(taskId)])).toBe(1);
+    expect(await performSessionSend({ to: taskId, text: 'The second HERON.', expectReply: false, deadline: true })).toMatchObject({ targetSessionId: sid, nextSession: 'switch' });
+    await resumeEngineSwitches();
+    await vi.waitFor(async () => expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'done' }), { timeout: loadScaled(20_000) });
+    const to = (await getTask(taskId)).engine_switch!.session_id!;
+    await vi.waitFor(async () => expect((await rowsWith(to, 'HERON')).map((r) => [/The (first|second) HERON/.exec(r.message)?.[1], r.status])).toEqual([['first', 'pending'], ['second', 'pending']]));
+    expect(await rowsWith(sid, 'HERON')).toEqual([]);
+  }, loadScaled(60_000));
+
   it.each(STEPS)('held at %s, the switch then fails: the message is the old session\'s again, once', async (step) => {
     edges.failStart = true;
     const { sid, out, switching } = await midSwitch(step, ({ taskId }) => answered(performSessionSend({ to: taskId, text: 'Count the HERON nests.', expectReply: false, deadline: true })));

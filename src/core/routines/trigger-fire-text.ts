@@ -146,15 +146,17 @@ export async function chooseFireText(sessionId: string, fire: TriggerFireText): 
     // The record is the leader's; another server's copy may lag behind what was told or compacted.
     if ((await import('../server-role.js')).role() !== 'leader') return { text: fire.full, stored: async () => {} };
     // The session the queue will really put it in (sendMessageToSession asks the same).
-    const { activeSessionFor } = await import('../sessions/engine-switch.js');
+    const { activeSessionFor, movingFrom } = await import('../sessions/engine-switch.js');
     const target = await activeSessionFor(sessionId);
+    // Held for the session its task changes to, which heard nothing of this trigger yet.
+    const forNext = movingFrom({ sessionId: target }) !== undefined;
     const { getSessionByClaudeId } = await import('../session-tracker.js');
     const record = await getSessionByClaudeId(target);
     if (!record) return { text: fire.full, stored: async () => {} };
     // Read now, not when the row is stored: a compaction in between makes the next fire whole.
     const view = viewOf(record);
     const held = record.triggerPromptsTold?.[fire.triggerId];
-    const short = !!held && repeatsPrompt(record, fire) && !startsOver(record) && (held.ran === true || await rowWasRead(held.row));
+    const short = !forNext && !!held && repeatsPrompt(record, fire) && !startsOver(record) && (held.ran === true || await rowWasRead(held.row));
     const text = short ? fire.repeat! : fire.full;
     return {
       text,

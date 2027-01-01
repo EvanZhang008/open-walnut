@@ -391,13 +391,15 @@ export function createSessionExecutor(deps: SessionExecutorDeps = {}): ExecutorD
     // routine's clock), so that host is reachable now.
     const firedFrom = job.check?.host ?? job.state?.clockHost;
     const pickOpts: DeliveryPickOptions = firedFrom ? { reachableHost: firedFrom } : {};
-    const target = pickDeliverySession(sessions, pickOpts);
+    // Its task is moving to another host or changing its engine: the row is held on the session it leaves and goes on with
+    // the task (switch-flight.ts), also once the new one has its row, which the pick below would take.
+    const leaving = movingFrom({ taskId });
+    const target = sessions.find((s) => s.claudeSessionId === leaving) ?? pickDeliverySession(sessions, pickOpts);
     if (target) {
       // A stopped session is resumed cold (7-14s before the CLI reads it); the
       // run history says so, so a slow landing is not mistaken for a lost one.
       const verb = isLiveSessionStatus(target.process_status) ? 'sent to' : 'resumed';
-      // Its task is moving to another host, or its session writes the brief the next one starts from: the row is held and goes on with the task (switch-flight.ts),
-      // and the record names its new session once it landed there (session-queue-transit.ts).
+      // Held for a task on its way to another session, the record names that one once the row landed there (session-queue-transit.ts).
       const moving = movingFrom({ sessionId: target.claudeSessionId }) !== undefined;
       const summary = moving ? `held while task ${taskId} ${leavesHost(target.claudeSessionId) ? 'moves to another host' : 'changes to a new session'}; it goes to the task's new session`
         : `${verb} session ${sessionHandle(target.title, target.claudeSessionId)}`;

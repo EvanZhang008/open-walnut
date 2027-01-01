@@ -27,29 +27,34 @@ export interface SwitchFlight {
 export const inFlight = new Map<string, SwitchFlight>();
 
 /**
- * taskId -> the session it leaves, for a move a restart cut: from the boot until the boot's resume
+ * taskId -> the session it leaves, for a move or a switch a restart cut: from the boot until the boot's resume
  * decided it (engine-switch-watch.ts), which runs once the hosts had a moment to come back.
  */
 const cutMoves = new Map<string, string>();
+/** Those of them that stay on their host: a switch in place. */
+const cutInPlace = new Set<string>();
 
-/** The moves a restart cut (their tasks still say `switching`). Called at boot, before anything is delivered. */
+/** The moves and switches a restart cut (their tasks still say `switching`). Called at boot, before anything is delivered. */
 export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string; move?: boolean; from_session_id?: string } | null; start_move?: object | null }[]): number {
   for (const t of tasks) {
     const sw = t.engine_switch;
-    if (sw?.state === 'switching' && sw.move && sw.from_session_id && !inFlight.has(t.id)) cutMoves.set(t.id, sw.from_session_id);
+    if (sw?.state === 'switching' && sw.from_session_id && !inFlight.has(t.id)) {
+      cutMoves.set(t.id, sw.from_session_id);
+      if (!sw.move) cutInPlace.add(t.id);
+    }
     // One with no session yet (transfer/move-unstarted.ts): no start of it begins before its files are there.
     else if (t.start_move && !inFlight.has(t.id)) cutMoves.set(t.id, '');
   }
   return cutMoves.size;
 }
 
-/** The boot's resume decided the cut move of `taskId`. */
-export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); }
+/** The boot's resume decided the cut move or switch of `taskId`. */
+export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); cutInPlace.delete(taskId); }
 
 /** A mark whose task is gone, or whose move ended some other way, holds nothing. */
 export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string } | null; start_move?: object | null }[]): void {
   const cut = new Set(tasks.filter((t) => t.engine_switch?.state === 'switching' || t.start_move).map((t) => t.id));
-  for (const id of cutMoves.keys()) if (!cut.has(id)) cutMoves.delete(id);
+  for (const id of cutMoves.keys()) if (!cut.has(id)) cutMoveDecided(id);
 }
 
 /** The switches this server holds in a line (engine-switch.ts runLine): a resume pass leaves them to it. */
@@ -74,10 +79,10 @@ export function switchingFrom(sessionId: string): string | undefined {
   return undefined;
 }
 
-/** Whether the switch that replaces `sessionId` takes its task to another host (a cut one always does: noteCutMoves). */
+/** Whether the switch that replaces `sessionId` takes its task to another host. */
 export function leavesHost(sessionId: string): boolean {
   for (const sw of inFlight.values()) if (sw.from === sessionId) return sw.move;
-  for (const from of cutMoves.values()) if (from === sessionId) return true;
+  for (const [taskId, from] of cutMoves) if (from === sessionId) return !cutInPlace.has(taskId);
   return false;
 }
 
@@ -122,4 +127,4 @@ export function takesMessages(s: { claudeSessionId?: string; archived?: boolean 
 }
 
 /** Tests only. */
-export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); inLine.clear(); }
+export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); cutInPlace.clear(); inLine.clear(); }
