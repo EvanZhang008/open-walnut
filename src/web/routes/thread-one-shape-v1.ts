@@ -69,6 +69,8 @@
  *     { step: "last_word_id", dry_run: true }    the message each card's last word is; then with dry_run_at each card stores its id.
  *                                                Counts too the cards whose id and words no longer agree. By name alone
  *     { step: "question_words", dry_run: true }  the waiting questions whose message lacks words their card shows; then with dry_run_at each message has them.
+ *     { step: "moved_times", dry_run: true }     the replies a line with no words gave a later time, and those left with why; then with dry_run_at each has
+ *                                                the time it was filed. By name alone
  *     { step: "in_request", dry_run: true }      the Requests of each card as its page draws them; then with dry_run_at each is a record on the card
  *                                                (after a way back, of any step, it runs again before anything reads the records)
  *                                                and each message holds the id of the one it is in. By name alone, again when there are more
