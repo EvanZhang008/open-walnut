@@ -557,7 +557,6 @@ describe('6. every reader of card lines goes through the one span rule: a tag ma
     ['src/lib/card-turn-blocks.ts', 'readCardTurn', 'texts', 'the turn\'s whole messages, each cut where it opens a thread again'],
     ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'every line of one whole message, its inline openings moved first (an opening with an emoji and nothing below it)'],
     ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'the same lines (which tags are only an emoji, and the words above them)'],
-    ['src/lib/card-receipt.ts', 'cardSpans', 'lines', 'the same lines, those words off (what stands below the last card line: looseWordsIn)'],
     ['src/core/sessions/brief-structure.ts', 'cardLinesOf', 'rawLines.map', 'every line of the Brief'],
     ['src/core/sessions/reply-language-count.ts', 'cardLinesOf', 'lines', 'every line of the reply'],
     ['src/core/org/reply-card.ts', 'readTurnBlocks', 'turnReplyTexts', 'the turn\'s whole messages as the stream gave them, the reply last (the reply alone with the switch off)'],

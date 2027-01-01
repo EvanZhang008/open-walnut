@@ -37,6 +37,7 @@ import { applyThreadLines } from '../sessions/status-threads.js';
 import { noteLineAsks } from '../sessions/status-thread-asked.js';
 import { partRefusals } from './reply-card-part.js';
 import { linesLostTold, readRefusals, refusal, lineAnswers, resetToldRefusals, tellRefusals, unwrittenRefusals, type CardRefusal, type LineRefusal } from './reply-card-told.js';
+import { receiptOnlyWords } from '../../lib/card-receipt.js';
 import { unwrittenOf, type LineOutcome, type LineUnwritten } from '../sessions/status-thread-line.js';
 import { noteCarded, queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardStreamNow } from './card-stream-switch.js';
@@ -46,7 +47,7 @@ import { cardReadNow } from './card-read-now.js';
 import { earlierLines, type GivenHow, type LooseWords } from './reply-card-earlier.js';
 import { linesOff, noteLinesNotRead } from './reply-card-unread.js';
 import { noteTurnCardsRead } from './turn-cards-read.js';
-import { pressesInTurn, readOfHis, turnMessages, type ReadOfHis } from './reply-part.js';
+import { pressesInTurn, readOfHis, replyPartText, turnMessages, type ReadOfHis } from './reply-part.js';
 import { noteLinesSpoken } from './lines-spoken.js';
 import { writtenAsOne } from './thread-filings.js';
 import { cardLines } from './reply-card-lines.js';
@@ -202,13 +203,15 @@ export async function applyReplyCards(input: { task: Task; sessionId: string; re
     if (cards.length) await writtenByTurn({ sid: sessionId, at: endAt, row, queued: saw.queued, late: unread }, () => writeCards({ ...(joinHis ? { joinHis } : {}), loose, arrived, task, sessionId, cards, mine, saw, turn, refuse, refused: () => [...refused], out: wrote, unwritten, lines, own, bound: turnBound(sessionId, input.turnSince ?? input.prevEndedAt), ...(input.again !== undefined ? { again: input.again } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(newer ? { newer } : {}) }));
     const reacts = input.wordless || input.outrun ? [] : reads.flatMap((r) => r.reacts ?? []); // the emoji its lines put on his messages, after the words: they never stand for an answer (message-reactions.ts)
     if (reacts.length) {
-      const left = turnLeftAt(sessionId, Date.parse(endAt)) ?? turnLeft({ result: input.reply, replies: input.replies });
-      const got = await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: left.only, placed: !left.loose });
+      const left = turnLeftAt(sessionId, Date.parse(endAt)) ?? turnLeft({ result: input.reply, replies: input.replies }), answer = loose.some((w) => !cards.some((c) => replyPartText(c.part).includes(w.text)));
+      const got = await (await import('./message-reactions.js')).writeReactions(task.id, { reacts, turn, saw: (t, m) => sawMessage(t, m, readAll), at: endAt, by: `task:${task.id}`, alone: left.only, answer });
       wrote.applied.push(...got.changed);
+      // Words below an emoji that ended his wait are on no card: the agent is told once, as of those above one (lib/card-receipt.ts).
+      if (got.settled.length && (await import('./reply-card-earlier.js')).wordsBelowReceipt(turnReplyTexts(input).map((x) => x ?? ''))) refuse(...got.settled.map((t) => refusal.opening(receiptOnlyWords(t, 'below'), t)));
       // An emoji of a turn of no words that settled nothing, where messages of his still wait: the agent is told, with the line that would.
       if (got.idle.length) {
         const file = await (await import('./threads-store.js')).readThreads(task.id), { waitingOf, waitsSaid } = await import('./unnamed-answer.js');
-        refuse(...got.idle.flatMap((i) => { const t = file.threads.find((y) => y.id === i.thread), which = t ? waitingOf(t as never, i.waits) : []; return which.length ? [refusal.said(waitsSaid(i.thread, { which, how: 'idle' }))] : []; }));
+        refuse(...(answer ? [refusal.noWords(got.idle.map((i) => i.thread), got.idle.flatMap((i) => i.waits))] : got.idle.flatMap((i) => { const t = file.threads.find((y) => y.id === i.thread), which = t ? waitingOf(t as never, i.waits) : []; return which.length ? [refusal.said(waitsSaid(i.thread, { which, how: 'idle' }))] : []; })));
       }
     }
     if (!cards.length && !input.wordless && !input.outrun) noteCarded(task.id, []);

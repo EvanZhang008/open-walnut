@@ -15,7 +15,7 @@ import type { CardReact } from '../../lib/card-react.js';
 import { hasCardLine, reactsIn } from '../../lib/card-tag.js';
 import { turnAnswerParts } from '../sessions/turn-answer.js';
 import { SAME_END_MS } from '../sessions/turn-ends.js';
-import { looseWordsIn, readableWords, withoutReceiptWords } from '../../lib/card-receipt.js';
+import { readableWords, withoutReceiptWords } from '../../lib/card-receipt.js';
 import { inReplyTurn, type ReplyTurn } from './thread-question.js';
 import { personsReply } from './thread-answer-facts.js';
 import { Edit } from './thread-requests-edit.js';
@@ -27,7 +27,7 @@ import { threadIdNow, type OrgThread, type ThreadMessage, type ThreadsFile } fro
 import { unansweredOf } from './thread-status5.js';
 
 type Saw = (t: OrgThread, m: ThreadMessage) => boolean;
-export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean; /** It left words, each with a card line of its own: an emoji with no state still says all there is to say of his message. */ placed?: boolean }
+export interface TurnReacts { reacts: readonly CardReact[]; turn: ReplyTurn | undefined; saw: Saw; at: string; by: string; /** The turn left him no words. */ alone: boolean; /** The turn said words under <walnut-answer> that are on no card: an emoji with no state ends no wait, for its agent says itself that there is an answer. */ answer?: boolean; }
 
 /** The words of `reply` he has to read: none of those above an emoji with no state (lib/card-receipt.ts). */
 const wordsOf = (reply: string): string => readableWords(withoutReceiptWords(reply).text);
@@ -96,11 +96,11 @@ function asItStood(t: OrgThread, at: string): OrgThread {
 
 /**
  * `file` with the turn's emoji on his messages, the threads that changed, and those where the emoji of a turn of no words settled nothing
- * while messages of his there still wait (`idle`, with them), for the agent to be told. Pure.
+ * while messages of his there still wait (`idle`, with them), or ended his wait (`settled`), for the agent to be told. Pure.
  */
-export function withReactions(file: ThreadsFile, x: TurnReacts): { file: ThreadsFile; changed: string[]; idle: Array<{ thread: string; waits: string[] }> } {
+export function withReactions(file: ThreadsFile, x: TurnReacts): { file: ThreadsFile; changed: string[]; settled: string[]; idle: Array<{ thread: string; waits: string[] }> } {
   let now = file;
-  const changed = new Set<string>(), idle = new Map<string, string[]>();
+  const changed = new Set<string>(), quieted = new Set<string>(), idle = new Map<string, string[]>();
   for (const r of x.reacts) {
     const at = placeOf(now, r, x);
     const t = at?.t ?? (r.thread ? now.threads.find((y) => y.id === threadIdNow(now, r.thread!)) : undefined);
@@ -110,35 +110,37 @@ export function withReactions(file: ThreadsFile, x: TurnReacts): { file: Threads
     // Said of all he wrote there that this turn read: two lines in a row get one emoji, on the newer, and neither waits on. A line that
     // names his messages by id says it of each of them, read in this turn or before, and of no other.
     const of = among(at.t, r);
-    const quiet = (x.alone || (!!x.placed && !!r.receipt)) && !r.open;
+    // An emoji with no state says all there is to say of his message, whatever else the turn told him but words it marked as an answer.
+    const says = (x.alone || !!r.receipt) && !r.open, quiet = says && !x.answer;
     const settles = (m: ThreadMessage) => quiet && !m.answer && m.asksNothing === undefined && personsReply(m) && x.saw(at.t, m)
       && (r.ids ? r.ids.includes(m.id) : m === at.m || ((of?.(m) ?? true) && inReplyTurn(m, x.turn)));
     const settled = at.t.messages.filter(settles);
     const left = [...waiting].filter((id) => !settled.some((m) => m.id === id));
-    if (!settled.length && left.length && quiet) idle.set(at.t.id, left);
+    if (!settled.length && left.length && says) idle.set(at.t.id, left);
     const same = at.m.reactions?.at(-1)?.emoji === r.emoji;
     if (same && !settled.length) continue;
     const next = (m: ThreadMessage): ThreadMessage => ({ ...m, ...(m === at.m && !same ? { reactions: [{ emoji: r.emoji, at: x.at }] } : {}), ...(settles(m) ? { asksNothing: { by: x.by, at: x.at } } : {}) });
     const kept: OrgThread = { ...at.t, messages: at.t.messages.map((m) => (m === at.m || settles(m) ? next(m) : m)) };
     now = { ...now, threads: now.threads.map((y) => (y === at.t ? (settled.length ? asItStood(kept, x.at) : kept) : y)) };
     changed.add(at.t.id);
+    if (settled.length) quieted.add(at.t.id);
   }
-  return { file: now, changed: [...changed], idle: [...idle].map(([thread, waits]) => ({ thread, waits })) };
+  return { file: now, changed: [...changed], settled: [...quieted], idle: [...idle].map(([thread, waits]) => ({ thread, waits })) };
 }
 
 /** Write them. Answers the threads that changed, and where an emoji settled nothing that waits (withReactions `idle`). */
-export async function writeReactions(taskId: string, x: TurnReacts): Promise<{ changed: string[]; idle: Array<{ thread: string; waits: string[] }> }> {
+export async function writeReactions(taskId: string, x: TurnReacts): Promise<{ changed: string[]; settled: string[]; idle: Array<{ thread: string; waits: string[] }> }> {
   const { writeThreadsFor } = await import('./threads-store.js');
   const got = await writeThreadsFor(taskId, (cur) => {
     const w = withReactions(cur, x);
-    return { file: w.file, out: { changed: w.changed, idle: w.idle }, ...(w.changed.length ? { changed: { kind: 'updated' as const, threadId: w.changed[0]! } } : {}) };
+    return { file: w.file, out: { changed: w.changed, settled: w.settled, idle: w.idle }, ...(w.changed.length ? { changed: { kind: 'updated' as const, threadId: w.changed[0]! } } : {}) };
   });
   log.task.info('reply card lines: an emoji on his message', { taskId, reacts: x.reacts.length, threads: got.changed, idle: got.idle.length, alone: x.alone });
   return got;
 }
 
 /** What a turn left him: `only`, an emoji and nothing to read (words above an emoji with no state are none: lib/card-receipt.ts); `owed`, its line says his question still waits; `words`, something to read. */
-export interface TurnLeft { only: boolean; owed: boolean; words: boolean; /** Some of those words are on no card line. */ loose: boolean }
+export interface TurnLeft { only: boolean; owed: boolean; words: boolean }
 /** Pure. */
 export function turnLeft(d: { result?: unknown; answerBefore?: unknown; replies?: readonly string[] }): TurnLeft {
   // What the turn told him: its last message, and the replies a Stop hook's note sent it on past (sessions/turn-answer.ts). A line
@@ -146,7 +148,7 @@ export function turnLeft(d: { result?: unknown; answerBefore?: unknown; replies?
   const words = turnAnswerParts(d).some((p) => !!wordsOf(p)) || (d.replies ?? []).some((p) => hasCardLine(p) && !!wordsOf(p));
   const reacts = [...new Set([...(d.replies ?? []), ...turnAnswerParts(d)])].flatMap((p) => reactsIn(p));
   const only = !words && reacts.length > 0;
-  return { only, owed: only && !!reacts.at(-1)!.open, words, loose: words && turnAnswerParts(d).some(looseWordsIn) };
+  return { only, owed: only && !!reacts.at(-1)!.open, words };
 }
 
 const SESSIONS_MAX = 2000;

@@ -1,6 +1,6 @@
 /** Words above an emoji with no state (src/lib/card-receipt.ts): on no card, told once, and told apart by the lines' shape alone. Sample data. */
 import { describe, expect, it } from 'vitest'
-import { looseWordsIn, withoutReceiptWords } from '../../src/lib/card-receipt.js'
+import { withoutReceiptWords } from '../../src/lib/card-receipt.js'
 import { chatCardPieces } from '../../src/lib/card-chat-pieces.js'
 import { readTurnBlocks } from '../../src/lib/card-turn-blocks.js'
 
@@ -22,7 +22,6 @@ describe('words above an emoji with no state', () => {
     const r = read(text), last = r.reads.at(-1)!
     expect([parts(text), last.faults, last.errors, last.notes?.map((n) => n.thread)]).toEqual([[], undefined, [], [thread]])
     expect(r.texts.join('')).not.toContain('Noted')
-    expect(looseWordsIn(text)).toBe(false)
   })
 
   it('the emoji alone has no note, and a text with no emoji is the same text', () => {
@@ -43,12 +42,6 @@ describe('words above an emoji with no state', () => {
   it('beside the answer of another card: that one keeps its words', () => {
     const text = `<walnut-card open="${B}"/>\nBoth load.\n<walnut-card thread="${B}" state="done"/>\n\nNoted.\n\n<walnut-card thread="${A}" react="${UP}"/>`
     expect(parts(text)).toEqual([[B, 'Both load.']])
-    expect(looseWordsIn(text)).toBe(false)
-  })
-
-  it('words below it are on no line', () => {
-    expect(looseWordsIn(`<walnut-card react="${UP}"/>\n\nTwo seconds.`)).toBe(true)
-    expect(looseWordsIn(`Two seconds.\n<walnut-card thread="${A}" state="done"/>\n\nAnd small.`)).toBe(true)
   })
 
   it('the chat draws them as plain words, in no card', () => {

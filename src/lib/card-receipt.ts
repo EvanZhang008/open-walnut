@@ -28,8 +28,8 @@ export interface ReceiptCut {
 
 const NAMED = /\sthread="(th-[0-9a-f]+)"/u, OPEN = /\sopen="(th-[0-9a-f]+)"/u, REACT = /\sreact="/u, OWED = /\sowed="yes"/u;
 /** What the agent is told, once after the turn. */
-export const receiptOnlyWords = (thread: string | undefined): string =>
-  `${thread ?? 'a card line'}: a line with an emoji and no state only says his message was received, so the words above it are in the chat only. If they answer him, write them again above a line with a state.`;
+export const receiptOnlyWords = (thread: string | undefined, where: 'above' | 'below' = 'above'): string =>
+  `${thread ?? 'a card line'}: a line with an emoji and no state only says his message was received, so the words ${where} it are in the chat only. If they answer him, write them again above a line with a state.`;
 
 export function withoutReceiptWords(text: string): ReceiptCut {
   if (!text.includes('react="')) return { text, notes: [] };
@@ -61,10 +61,3 @@ export function withoutReceiptWords(text: string): ReceiptCut {
 }
 
 const namedIn = (lines: readonly string[], s: CardSpan): string | undefined => (s.closed ? NAMED.exec(tagText(lines, s))?.[1] : undefined);
-
-/** `text` has words no card line takes: below its last one, or any where it has none. A receipt is no such line, nor are the words above it (withoutReceiptWords). Pure. */
-export function looseWordsIn(text: string): boolean {
-  const lines = withoutReceiptWords(text).text.split('\n'), spans = cardSpans(lines), only = new Set(reactsOf(spans, (s) => tagText(lines, s)).alone);
-  for (const s of only) lines.fill('', s.start, s.end + 1);
-  return !!readableWords(lines.slice((spans.filter((s) => !only.has(s)).at(-1)?.end ?? -1) + 1).join('\n'));
-}

@@ -101,9 +101,9 @@ export function turnOpensCards(rows: readonly AnswerRow[], at: number): boolean 
  * Pure but for the switch.
  */
 export function turnNamesThreads(rows: readonly AnswerRow[], at: number, own?: string, chosen = false): boolean {
-  // Its own line says whether the turn's words are an answer: one at work, or that owes it still, says they are none (card-turn.ts endsOnWords).
+  // Its own line says whether the turn's words are an answer: one at work, one that owes it still, or an emoji alone, says they are none (card-turn.ts endsOnWords).
   let ends: boolean | undefined;
-  const others = turnLinesHold(rows, at, own ? (r) => { ends ??= r.cards.length ? endsOnWords(r.cards.at(-1)!) : r.reacts?.at(-1)?.open ? false : undefined; return r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own); } : readNamesThread);
+  const others = turnLinesHold(rows, at, own ? (r) => { ends ??= r.cards.length ? endsOnWords(r.cards.at(-1)!) : r.reacts?.length ? false : undefined; return r.cards.some((c) => !!c.merge) || namedThreadsOf(r).some((t) => t !== own); } : readNamesThread);
   return others || (!chosen && ends === false);
 }
 

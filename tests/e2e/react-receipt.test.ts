@@ -24,7 +24,7 @@ import { status5Of } from '../../src/core/org/thread-status5.js'
 import { getTask } from '../../src/core/task-manager.js'
 import type { ThreadMessage } from '../../src/core/org/threads-model.js'
 import type { QueuedMessage } from '../../src/core/session-message-queue.js'
-import { cliStarts, cliTakes, flow, mergesThread, of, opensHisChat, questionAfter, say, setTag, settleAfter, SHORT_SETTLE_MS, startFlow, stopFlow, stopHook, turnEnds } from '../helpers/reply-card-flow.js'
+import { cliStarts, cliTakes, flow, mergesThread, of, opensHisChat, questionAfter, resultEnds, say, setTag, settleAfter, SHORT_SETTLE_MS, startFlow, stopFlow, stopHook, streamMessage, turnEnds } from '../helpers/reply-card-flow.js'
 
 const SID = '5e55104a-0000-4000-8000-0000000a7c11'
 const UP = '\u{1F44D}'
@@ -126,12 +126,27 @@ describe('an emoji with no state', () => {
     expect([said(m), await waits(id), (await card(id)).state]).toEqual([[], [], 'answered'])
   }, 60_000)
 
-  it('above words that no line takes: his message goes on waiting', async () => {
-    const id = await standing()
-    const rows = await starts(`How big is sample file ${n}?`, id)
-    await ends(rows, `<walnut-card thread="${id}" react="${UP}"/>\n\nIt is two megabytes.`)
+  it.each([['below it', (line: string) => `${line}\n\nGoing on with the tests.`], ['in a message of its own', (line: string) => `${line}|Going on with the tests.`]])('with a plain sentence %s: his message is settled as with the emoji alone, the sentence is on no card, and the agent is told so once', async (_name, reply) => {
+    const open = await standing(), id = await standing()
+    await ends(await starts(`How big is sample file ${n - 1}?`, open), `<walnut-card thread="${open}" react="${UP}" owed="yes"/>`)
+    const rows = await starts(`Sample file ${n} stays small from now on.`, id), messages = reply(`<walnut-card thread="${id}" react="${UP}"/>`).split('|')
+    told.splice(0)
+    for (const [i, m] of messages.entries()) await streamMessage(m, i ? [] : rows)
+    await questionAfter(await resultEnds(rows, messages.at(-1)!))
     const m = await emojiOn(id)
-    expect(m.asksNothing).toBeUndefined()
+    expect([said(m), await waits(id), (await card(id)).state]).toEqual([[], [], 'answered'])
+    expect(told.filter((x) => x.includes(`${id}: a line with an emoji`) && x.includes('words below it'))).toHaveLength(1)
+    await new Promise((r) => setTimeout(r, 1000))
+    expect((await waits(open)).length).toBe(1)
+    expect(JSON.stringify((await readThreads(flow.taskId)).threads)).not.toContain('Going on with the tests')
+  }, 60_000)
+
+  it('with words its agent marked as an answer below it: his question goes on waiting, and the agent is told at once', async () => {
+    const id = await standing()
+    await ends(await starts(`How wide is sample file ${n}?`, id), `<walnut-card thread="${id}" react="${UP}"/>\n\n<walnut-answer>\n\nIt is two metres wide.`)
+    const m = await emojiOn(id)
+    expect([said(m), (await waits(id)).length]).toEqual([[], 1])
+    expect(told.filter((x) => x.includes(id) && x.includes('he still waits there'))).toHaveLength(1)
   }, 60_000)
 
   it('the turn may end on it with words above: no card line is asked for', async () => {

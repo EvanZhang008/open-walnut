@@ -70,6 +70,12 @@ export function markedWords(replies: readonly string[]): LooseWords[] {
   return reads.flatMap((r, i) => { const text = wholeText(wordsUnderMark(textOutside(r, texts[i]))); return text ? [{ msg: of[i]!, text }] : []; });
 }
 
+/** Whether the turn's last words stand on no card, after a line with an emoji and no state: if they answer him only the agent can say. Pure but for the switch. */
+export function wordsBelowReceipt(replies: readonly string[]): boolean {
+  const { reads, texts } = readTurnBlocks(replies, cardReadNow()), at = texts.map((x) => wholeText(x ?? '') !== '').lastIndexOf(true);
+  return at >= 0 && !!wholeText(textOutside(reads[at]!, texts[at])) && reads.slice(0, at + 1).some((r) => r.reacts?.some((x) => x.receipt));
+}
+
 /** `arrived`: where his messages reached the turn (turn-arrivals.ts);  `bare` gets the threads whose line has no words though the turn said some, for the session to be told. */
 export interface GivenHow { arrived?: Arrived; bare?: string[]; /** Gets every other one whose line ends its matter with no words that answer. */ stale?: string[]; /** The cards other tasks hold that its lines name. */ held?: readonly OrgThread[] }
 
