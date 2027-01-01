@@ -2187,6 +2187,23 @@ describe('engine switch inside a task', () => {
     expect(await owedWords([user('one'), half, notice, half] as never, { turnCut: true, cutHalf: true })).toBeUndefined();
   });
 
+  it('words handed on at one switch are not asked again when that session is visited and left with nothing said', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    edges.history[sid] = [...HISTORY,
+      { role: 'user', text: 'water the beds', timestamp: '2026-10-20T12:00:00Z' },
+      { role: 'system', systemVariant: 'error', text: 'the turn failed', timestamp: '2026-10-20T12:00:05Z' },
+    ];
+    const codex = (await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' })).sessionId!;
+    expect(edges.starts.at(-1)?.message).toContain('water the beds');
+    edges.history[codex] = [
+      { role: 'user', text: 'water the beds', timestamp: '2026-10-20T12:01:00Z', hints: [{ kind: 'engine-switch', text: 'claude context' }] },
+      { role: 'assistant', text: 'Watered.', timestamp: '2026-10-20T12:02:00Z' },
+    ];
+    expect((await requestEngineSwitch({ taskId, engine: 'claude', source: 'ui' })).sessionId).toBe(sid);
+    await requestEngineSwitch({ taskId, engine: 'pi', source: 'ui' });
+    expect(edges.starts.at(-1)).toMatchObject({ engine: 'pi', message: '', idle: true });
+  });
+
   it('a turn the user stopped himself is not owed: a switch with no message after it runs no turn', async () => {
     const { taskId, sid } = await taskOn('claude');
     edges.history[sid] = [...HISTORY,

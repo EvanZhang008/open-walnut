@@ -71,7 +71,7 @@ function hasSwitchHint(m: SessionHistoryMessage): boolean {
  * The rows a resumed session got since it was taken up again, told by what it held when it was left before that
  * (`leftContext`), or null when that is not known: no record, its history changed, or it was left again since.
  */
-async function sinceLeft(ctx: ActiveContext, rec: SessionRecord): Promise<SessionHistoryMessage[] | null> {
+export async function sinceLeft(ctx: ActiveContext, rec: SessionRecord): Promise<SessionHistoryMessage[] | null> {
   const left = rec.leftContext;
   if (!left || !rec.resumedBySwitch || !(Date.parse(left.at) <= Date.parse(rec.resumedBySwitch.at))) return null;
   let n = 0;

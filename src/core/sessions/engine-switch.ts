@@ -51,7 +51,7 @@ import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registr
 import { engineHostBlocker, LOCAL_HOST, normalizeHost, unknownHostWords } from '../transfer/planner.js';
 import { heldForNextSession } from '../relay-fates.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
-import { contextFingerprint, ownTurns, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
+import { contextFingerprint, ownTurns, planResume, resumeEarlier, sendResumeMessage, sinceLeft } from './engine-switch-resume.js';
 import { claimForSession, dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, picksWaiting, stillWanted, unsentWords, withoutTaken, type AskedWords } from './engine-switch-picks.js';
 import { folderRunIn, owedFrom, takeoverPlace } from './engine-switch-place.js';
 import { carriedPermission } from './carried-permission.js';
@@ -2020,7 +2020,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   // A message the person sent with the switch is answered beside it. An agent's own message is not: it may be the
   // very turn that asked for the switch, whose words would ask for it again.
   const own = !!state.message?.trim() && !await movesIdle(state, ctx.messages, turnCut || running.items.length > 0 || !!state.background_cut);
-  const owed = (own && state.by !== 'human') || (state.move && task.phase === 'COMPLETE') ? undefined : await owedWords(ctx.messages, { turnCut, cutHalf: own });
+  const owed = (own && state.by !== 'human') || (state.move && task.phase === 'COMPLETE') ? undefined : await owedWords(await sinceLeft(ctx, old) ?? ctx.messages, { turnCut, cutHalf: own });
   // Off a lost host, a turn still under way there (as Walnut last saw it) has an unknown outcome: said once, in the
   // owed line when there is one (it answers at once), else in the context the next message reads.
   const lostMidTurn = !!state.from_host_lost && !turnCut && !owed && await lostInTurn(old, ctx.messages);
