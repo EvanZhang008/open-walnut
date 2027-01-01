@@ -567,7 +567,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       const signIn = signInRefusal(err);
       if (signIn) throw signIn.as;
       const setting = settingRefusal(err, at, { engine: from?.engine, move: false }, switchError);
-      if (setting) throw new EngineSwitchError(`${setting.words.message}.`, 422, ENGINE_CONFIG_CODE);
+      if (setting) throw new EngineSwitchError(`${clause(setting.words.message)}.`, 422, ENGINE_CONFIG_CODE);
       if (err instanceof QuickStartError && err.cause) throw new EngineSwitchError(`${startFailureWords(err, at)}.`, 502, 'start_failed');
       throw err;
     }
@@ -1450,8 +1450,8 @@ async function handOver(
     const why = startFailureWords(err, { engine, host });
     log.session.warn('engine switch: the new session did not start', { taskId, switchId: state.id, engine, host, error: err instanceof Error ? err.message : String(err) });
     throw await fail(taskId, state, new Error(why), new EngineSwitchError(state.move
-      ? `The new session on ${where} did not start: ${why}. ${stays}`
-      : `The switch to ${engineCaps(engine).displayName} did not start: ${why}. The task stays on ${engineCaps(old.engine).displayName}.`,
+      ? `The new session on ${where} did not start: ${clause(why)}. ${stays}`
+      : `The switch to ${engineCaps(engine).displayName} did not start: ${clause(why)}. The task stays on ${engineCaps(old.engine).displayName}.`,
       502, 'start_failed'), progress);
   }
 
