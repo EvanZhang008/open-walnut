@@ -3,7 +3,9 @@
  * useLockedNoteEditor.ts), with the real API client and a server that keeps versions as the store does:
  *  - none of it is a use of Passwords: each such request says `x-walnut-vault-quiet: 1`, so a save
  *    that keeps failing never holds the idle lock off. Show, and the saves of what is typed, do count;
- *  - however often it is sent, and whichever answer is lost, the note holds the words once.
+ *  - however often it is sent, and whichever answer is lost, the note holds the words once;
+ *  - one that lands under the open editor is never taken for another window's change;
+ *  - a note renamed in another window, of which no page is told the new name, is found by its id.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
@@ -14,6 +16,7 @@ type Ed = { md: string; isDestroyed: boolean; on: (name: string, fn: () => void)
 const events = vi.hoisted(() => new Map<string, (data: unknown) => void>())
 vi.mock('@/hooks/useWebSocket', () => ({ useEvent: (name: string, fn: (data: unknown) => void) => { events.set(name, fn) } }))
 vi.mock('@/api/vault-live', () => ({}))
+vi.mock('@/api/notes-v2', () => ({ fetchNotesList: async () => server.list() }))
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 vi.mock('@/components/passwords/with-passwords-unlock', () => ({ withPasswordsUnlock: (_sub: string, call: () => unknown) => call() }))
 vi.mock('@/components/passwords/unlock-sheet-busy', () => ({ SHEET_BUSY_WORDS: '', unlockSheetBusy: () => false }))
@@ -36,7 +39,14 @@ const server = {
   fails: [] as Array<'ok' | 'away' | '500' | 'answer lost'>,
   calls: [] as string[],
   held: null as Promise<void> | null,
+  /** One gate for each of the next saves: it gets to the file only once its gate opens. */
+  gates: [] as Array<Promise<void>>,
+  /** The list is made from files it read before the last rename. */
+  listBehind: null as Array<{ id?: string; path: string; name: string }> | null,
+  list: () => ({ notes: server.listBehind ?? listOf(server.files), unfinished: null }),
 }
+const listOf = (files: Map<string, string>) => [...files].map(([path, text]) => ({ path, name: path, ...(/^id: (\S+)$/m.test(text) ? { id: /^id: (\S+)$/m.exec(text)![1] } : {}) }))
+const gate = () => { let open = () => {}; server.gates.push(new Promise((r) => { open = r })); return () => open() }
 const hashOf = (s: string) => `h${s.length}:${[...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7)}`
 const reply = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body }) as Response
 
@@ -47,6 +57,7 @@ async function fetchStub(url: string, init: { body: string; headers: Record<stri
   const how = op !== 'save' ? 'ok' : server.fails.length > 1 ? server.fails.shift()! : server.fails[0] ?? 'ok'
   if (how === 'away') throw new TypeError('Failed to fetch')
   if (how === '500') return reply(500, { error: 'Disk full' })
+  if (op === 'save') await server.gates.shift()
   const now = server.files.get(path)
   await server.held
   if (now === undefined) return reply(404, { error: 'No such note', code: 'not_found' })
@@ -84,6 +95,8 @@ beforeEach(() => {
   server.fails = []
   server.calls = []
   server.held = null
+  server.gates = []
+  server.listBehind = null
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -165,6 +178,79 @@ describe('a kept edit the page sends again by itself', () => {
   })
 })
 
+describe('a note renamed in another window', () => {
+  const ID = '---\nid: n_one\n---\n'
+  const NOTE = ID + BASE
+  const mine = { text: `${NOTE}MINE.\n`, base: NOTE, hash: hashOf(NOTE) }
+  const rename = (from: string, to: string) => { server.files.set(to, server.files.get(from)!); server.files.delete(from) }
+  beforeEach(() => { server.files.set('n.md', NOTE) })
+
+  it('gets its kept edit under the new name, with no one coming back to it', async () => {
+    server.fails = ['away', 'ok']
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(0)
+    rename('n.md', 'dir/new.md')
+    await after(60_000)
+    expect(server.files.get('dir/new.md')).toBe(mine.text)
+    expect(server.files.has('n.md')).toBe(false)
+    expect(new Set(server.calls)).toEqual(new Set(['save quiet']))
+    expect(saves.takeUnsavedEdit('n.md') ?? saves.takeUnsavedEdit('dir/new.md')).toBeNull()
+  })
+
+  it('gets it when the list of notes learns of the new name a moment later', async () => {
+    server.listBehind = listOf(server.files)
+    rename('n.md', 'new.md')
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(500)
+    expect(server.files.get('new.md')).toBe(NOTE)
+    server.listBehind = null
+    await after(60_000)
+    expect(server.files.get('new.md')).toBe(mine.text)
+  })
+
+  it('gets it, and the note made at the old name since gets none of it', async () => {
+    rename('n.md', 'new.md')
+    const another = `---\nid: n_two\n---\n${BASE}`
+    server.files.set('n.md', another)
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(60_000)
+    expect(server.files.get('n.md')).toBe(another)
+    expect(server.files.get('new.md')).toBe(mine.text)
+  })
+
+  it('copied there too: no copy gets the edit by guess, it waits for Show', async () => {
+    server.files.set('copy.md', NOTE)
+    rename('n.md', 'new.md')
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(60_000)
+    expect([server.files.get('copy.md'), server.files.get('new.md')]).toEqual([NOTE, NOTE])
+    await saves.bringRenamedEdit('new.md', NOTE)
+    expect(saves.takeUnsavedEdit('new.md')).toEqual(mine)
+  })
+
+  it('deleted instead: nothing is written and nothing more is sent', async () => {
+    server.files.delete('n.md')
+    saves.keepUnsavedEdit('n.md', mine)
+    await after(10 * 60_000)
+    expect(server.calls).toEqual(['save quiet'])
+    expect(server.files.size).toBe(0)
+    expect(saves.takeUnsavedEdit('n.md')).toEqual(mine)
+  })
+
+  it('shows, under its new name, an edit that waits for the next Show; a copy of the note with the same id does not take it', async () => {
+    server.files.set('n.md', NOTE.replace('one.', 'theirs.'))
+    const clash = { ...mine, text: NOTE.replace('one.', 'MINE.') }
+    saves.keepUnsavedEdit('n.md', clash)
+    await after(0)
+    server.files.set('copy.md', server.files.get('n.md')!)
+    await saves.bringRenamedEdit('copy.md', server.files.get('copy.md')!)
+    expect(saves.takeUnsavedEdit('copy.md')).toBeNull()
+    rename('n.md', 'new.md')
+    await saves.bringRenamedEdit('new.md', server.files.get('new.md')!)
+    expect(saves.takeUnsavedEdit('new.md')).toMatchObject({ text: clash.text, base: NOTE })
+  })
+})
+
 describe('the open panel', () => {
   async function open() {
     let note!: ReturnType<typeof useLockedNoteEditor>
@@ -173,11 +259,75 @@ describe('the open panel', () => {
     await act(async () => { root.render(createElement(Panel)) })
     await act(async () => { await note.show() })
     let gone = () => {}
-    const ed: Ed = { md: BASE, isDestroyed: false, on: (_name, fn) => { gone = fn }, destroy: () => { gone(); ed.isDestroyed = true } }
+    const ed: Ed = { md: note.editorDoc!.body, isDestroyed: false, on: (_name, fn) => { gone = fn }, destroy: () => { gone(); ed.isDestroyed = true } }
     const type = (words: string) => { ed.md += words; note.onEditorUpdate(ed as never) }
-    return { ed, type, leave: () => act(async () => { ed.destroy(); root.unmount() }) }
+    /** Typed at the end of a line, as the person goes on with what is there. */
+    const typeAfter = (words: string, more: string) => { ed.md = ed.md.replace(words, words + more); note.onEditorUpdate(ed as never) }
+    return { ed, type, typeAfter, note: () => note, leave: () => act(async () => { ed.destroy(); root.unmount() }) }
   }
   const changed = () => events.get('notes:updated')!({ source: 'notes/n', contentHash: 'other' })
+  const advance = (ms: number) => act(() => after(ms))
+  /** All of it is in the note, once and with no one asked to choose. */
+  const allIn = (panel: Awaited<ReturnType<typeof open>>, line: string) => {
+    expect(panel.note().conflict).toBeNull()
+    expect(server.files.get('n.md')!.split(line)).toHaveLength(2)
+    expect(copies()).toBe(1)
+  }
+
+  it.each(['answered', 'never answered'])('goes on from a resend that lands under it, its own save then %s: words typed on the same line are saved, and no other window is named', async (how) => {
+    server.fails = ['away', 'ok', ...(how === 'answered' ? [] : ['away' as const]), 'ok']
+    saves.keepUnsavedEdit('n.md', edit(BASE.replace('one.', 'one. MINE.')))
+    await after(0)
+    const resend = gate()
+    const own = gate()
+    await after(600) // the resend is out
+    const panel = await open()
+    panel.typeAfter('MINE.', ' More.')
+    resend()
+    await advance(0)
+    expect(server.files.get('n.md')).toContain('Monday: one. MINE.\n')
+    own()
+    await advance(20_000)
+    if (how !== 'answered') { panel.typeAfter('More.', ' Last.'); await advance(20_000) }
+    allIn(panel, how === 'answered' ? 'Monday: one. MINE. More.\n' : 'Monday: one. MINE. More. Last.\n')
+  })
+
+  it('goes on from its own save whose answer was lost', async () => {
+    const panel = await open()
+    server.fails = ['answer lost', 'ok']
+    panel.typeAfter('one.', ' MINE.')
+    await advance(700)
+    panel.typeAfter('MINE.', ' More.')
+    await advance(20_000)
+    allIn(panel, 'Monday: one. MINE. More.\n')
+  })
+
+  it('left while its save was out, and more was typed on that line: all of it is saved with no one coming back', async () => {
+    const panel = await open()
+    const out = gate()
+    const kept = gate()
+    server.fails = ['answer lost', 'ok']
+    panel.typeAfter('one.', ' MINE.')
+    await advance(700)
+    panel.typeAfter('MINE.', ' More.')
+    await panel.leave()
+    out()
+    await after(0)
+    expect(server.files.get('n.md')).toContain('Monday: one. MINE.\n')
+    kept()
+    await after(60_000)
+    expect(server.files.get('n.md')).toContain('Monday: one. MINE. More.\n')
+    expect(saves.takeUnsavedEdit('n.md')).toBeNull()
+  })
+
+  it('still asks when another window changed the same line', async () => {
+    const panel = await open()
+    server.files.set('n.md', BASE.replace('one.', 'one. Theirs.'))
+    panel.typeAfter('one.', ' MINE.')
+    await advance(20_000)
+    expect(panel.note().conflict).not.toBeNull()
+    expect(copies()).toBe(0)
+  })
 
   it('counts Show and what is typed as a use of Passwords, and nothing it sends by itself', async () => {
     const panel = await open()

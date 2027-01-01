@@ -21,7 +21,7 @@ import { mergeIntoEditor, showInEditor } from './editor-merge';
 import { pauseBeforeRead } from './unsaved-words';
 import { isHiddenNote } from './locked-note';
 import {
-  SHOW_SUB, holdSending, keepUnsavedEdit, mergeEdit, onLockedNotePathChange, releaseSending,
+  SHOW_SUB, bringRenamedEdit, holdSending, keepUnsavedEdit, mergeBase, mergeEdit, onLockedNotePathChange, releaseSending,
   sendLockedEdit, settleSending, takeUnsavedEdit, type LockedEdit,
 } from './locked-note-saves';
 import { withPasswordsUnlock } from '@/components/passwords/with-passwords-unlock';
@@ -39,6 +39,8 @@ import { untilComposed } from '@/utils/until-composed';
 import { log } from '@/utils/log';
 
 const SAVE_DEBOUNCE_MS = 600;
+/** How many texts sent without an answer an editor remembers. */
+const SENT_KEPT = 20;
 
 export type LockedSaveStatus = 'saved' | 'saving' | 'error' | 'idle';
 
@@ -85,6 +87,8 @@ export function useLockedNoteEditor(notePath: string) {
   const epochRef = useRef(0);
   const genRef = useRef(0);
   const mergesRef = useRef(0);
+  /** Texts of this editor sent with no answer so far (LockedEdit.sent), the last few. */
+  const sentRef = useRef<readonly string[]>([]);
 
   const setConflict = (c: LockedConflict | null) => { conflictRef.current = c; setConflictState(c); };
   /** Still showing what `epoch` showed, with an unlock in this window. */
@@ -96,6 +100,7 @@ export function useLockedNoteEditor(notePath: string) {
     const { frontmatter, body } = splitFrontmatter(text);
     diskRef.current = { base: disk.content, hash: disk.contentHash, frontmatter, seed: body };
     loadedRef.current = text;
+    sentRef.current = [];
     editorRef.current = null;
     dirtyRef.current = false;
     setConflict(null);
@@ -116,8 +121,8 @@ export function useLockedNoteEditor(notePath: string) {
     dirtyRef.current = false;
     const c = conflictRef.current;
     // Unsettled, it is still made on what theirs was made on: saved later, it meets theirs again.
-    if (c) return { text, base: c.base, hash: c.hash };
-    return text === disk.base ? null : { text, base: disk.base, hash: disk.hash };
+    if (c) return { text, base: c.base, hash: c.hash, sent: sentRef.current };
+    return text === disk.base ? null : { text, base: disk.base, hash: disk.hash, sent: sentRef.current };
   };
 
   const keep = (edit: LockedEdit | null) => {
@@ -160,9 +165,10 @@ export function useLockedNoteEditor(notePath: string) {
     const disk = diskRef.current!;
     const editor = editorRef.current && !editorRef.current.isDestroyed ? editorRef.current : null;
     const ours = editor ? joinFrontmatter(disk.frontmatter, markdownKeepingSource(editor, disk.seed)) : (loadedRef.current ?? edit.text);
-    const m = mergeIntoEditor(editor, edit.base, ours, theirs.content);
+    const m = mergeIntoEditor(editor, mergeBase(edit, theirs.content), ours, theirs.content);
     if (!m.ok) { enterConflict({ theirs, base: edit.base, hash: edit.hash }); return false; }
     diskRef.current = { base: theirs.content, hash: theirs.contentHash, frontmatter: m.frontmatter, seed: m.body };
+    sentRef.current = []; // the note moved on from all of them
     if (!editor) { loadedRef.current = m.merged; setEditorDoc({ body: m.body, gen: ++genRef.current }); }
     setUpdatedAt(theirs.updatedAt);
     dirtyRef.current = m.merged !== theirs.content;
@@ -182,6 +188,7 @@ export function useLockedNoteEditor(notePath: string) {
     const epoch = epochRef.current;
     setSaveStatus('saving');
     const held = holdSending(path, edit, owner);
+    sentRef.current = [...sentRef.current, edit.text].slice(-SENT_KEPT);
     const r = await sendLockedEdit(path, edit.text, edit.hash);
     // Hidden meanwhile: the editor no longer holds this text, so a failed save stays kept.
     const shown = live(epoch);
@@ -190,6 +197,7 @@ export function useLockedNoteEditor(notePath: string) {
     if (!shown) return r.status === 'saved';
     if (r.status === 'saved') {
       diskRef.current = { ...diskRef.current!, base: edit.text, hash: r.hash };
+      sentRef.current = [];
       mergesRef.current = 0;
       setUpdatedAt(r.updatedAt);
       setSaveStatus(dirtyRef.current ? 'idle' : 'saved');
@@ -245,19 +253,25 @@ export function useLockedNoteEditor(notePath: string) {
     try {
       const r = await withPasswordsUnlock(SHOW_SUB, () => lockedNotesApi.read(path));
       if (!r) { if (unlockSheetBusy()) setError(SHEET_BUSY_WORDS); return 'not_shown'; }
-      if (epoch !== epochRef.current || pathRef.current !== path || !vaultSession()) return 'not_shown';
+      const shows = () => epoch === epochRef.current && pathRef.current === path && !!vaultSession();
+      if (shows()) await bringRenamedEdit(path, r.content);
+      if (!shows()) return 'not_shown';
       mergesRef.current = 0;
       const waiting = takeUnsavedEdit(path);
       if (!waiting || waiting.text === r.content) { mount(r.content, r); return 'shown'; }
+      // Its own save may still be on its way, and land under this editor.
+      const sent = [...(waiting.sent ?? []), waiting.text];
       const merged = mergeEdit(waiting, r.content);
       if (merged == null) {
         // The person's version, unsaved, with the choice: theirs did not merge with it.
         mount(waiting.text, r);
+        sentRef.current = sent;
         enterConflict({ theirs: r, base: waiting.base, hash: waiting.hash });
         return 'shown';
       }
       mount(merged, r);
-      if (merged !== r.content) void flush({ text: merged, base: r.content, hash: r.contentHash });
+      sentRef.current = sent;
+      if (merged !== r.content) void flush({ text: merged, base: r.content, hash: r.contentHash, sent });
       return 'shown';
     } catch (err) {
       if (err instanceof VaultApiError && err.code === 'locked_key_missing') { setKeyMissing(true); return 'key_missing'; }
