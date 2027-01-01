@@ -8,7 +8,7 @@
  * reader opened stays open when its rows remount: when the turn ends, when
  * history is fetched again, after a reconnect.
  */
-import { createContext, useCallback, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
+import { createContext, memo, useCallback, useContext, useSyncExternalStore, type ReactElement, type ReactNode } from 'react';
 import { InFoldBody, InStepList } from './fold-body-context';
 import { DisclosureChevron } from '@/components/controls';
 import '@/styles/turn-folds.css';
@@ -102,17 +102,32 @@ export function ProcessFoldRow({ foldId, phrase, lead, children, foldKey, failed
   // "Thinking" is the thinking row's own word, never a second line's (thinking-once.spec).
   const label = lead && phrase === EMPTY_FOLD_PHRASE ? '' : phrase;
   return (
-    <FoldRow open={open} onToggle={toggle} testId={testId} attrs={{ 'data-fold-id': foldId, ...(running ? { 'data-running': 'true' } : {}), ...(findMembers ? { 'data-find-members': findMembers } : {}) }}
+    <ProcessFoldLine foldId={foldId} open={open} onToggle={toggle} testId={testId} lead={lead} label={label} failedWords={failedWords} running={running} findMembers={findMembers}>
+      {open && <div className="process-fold-body"><InFoldBody.Provider value><InStepList.Provider value>{children}</InStepList.Provider></InFoldBody.Provider></div>}
+    </ProcessFoldLine>
+  );
+}
+
+/**
+ * The fold's line, drawn for what it says: every prop is a plain value, and a shut fold hands it no
+ * steps. The chat draws on each streamed word and hands every fold its steps and its failures as new
+ * objects, so each shut line above was drawn again for each word.
+ */
+const ProcessFoldLine = memo(function ProcessFoldLine({ foldId, open, onToggle, testId, lead, label, failedWords, running, findMembers, children }: {
+  foldId: string; open: boolean; onToggle: () => void; testId: string; lead: string | undefined; label: string; failedWords: string; running: boolean; findMembers: string | undefined; children: ReactNode;
+}) {
+  return (
+    <FoldRow open={open} onToggle={onToggle} testId={testId} attrs={{ 'data-fold-id': foldId, ...(running ? { 'data-running': 'true' } : {}), ...(findMembers ? { 'data-find-members': findMembers } : {}) }}
       head={<>
         {lead && <span className="tool-run-lead" data-testid="turn-fold-lead">{lead}{label && <span className="tool-run-sep" aria-hidden="true"> · </span>}</span>}
         {label && <span className="tool-run-label" title={lead ? `${lead} · ${label}` : label}>{label}</span>}
         {failedWords && <span className="tool-run-fail">{failedWords}</span>}
         {running && <span className="tool-run-live-dot" />}
       </>}>
-      {open && <div className="process-fold-body"><InFoldBody.Provider value><InStepList.Provider value>{children}</InStepList.Provider></InFoldBody.Provider></div>}
+      {children}
     </FoldRow>
   );
-}
+});
 
 /**
  * What a fold row draws of its children if it mounts now: all of them when it is open (for the
