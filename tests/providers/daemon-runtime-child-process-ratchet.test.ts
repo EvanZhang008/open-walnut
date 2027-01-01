@@ -225,6 +225,13 @@ const ALLOWED: Record<string, Entry> = {
       { file: S, call: 'readOpenPaths', has: /,\s*childUse(,\s*stop)?\s*$/ },
     ],
   },
+  [`${P}task-dir-pack.ts`]: {
+    reason: 'ditto, cmp and lsof for a task\'s idle files',
+    injection: 'packTaskFiles(root, ids, { use: childUse })',
+    checks: [
+      { file: S, call: 'packTaskFiles', has: /use: childUse/ },
+    ],
+  },
   [`${P}session-cost-core.ts`]: {
     reason: '`opencode export` for a session\'s usage',
     injection: 'createUsageBudgetRuntime({ childProcess: childUse }) -> scan({ childProcess })',

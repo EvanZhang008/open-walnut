@@ -185,6 +185,8 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
       const repo = clone(dir, 'fix', now - 9 * DAY, (r) => { commit(r); fs.appendFileSync(path.join(r, 'run.sh'), 'staged\n'); git(r, 'add', '.') }, '--shared')
       const was = snapshot(repo)
       expect((await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked).toBe(true)
+      // git runs its own cleanup after many a command: it leaves out what the lender holds at that moment.
+      git(repo, 'gc', '-q', '--prune=now')
       change.after()
       if (fs.existsSync(remote)) { git(remote, 'reflog', 'expire', '--expire=now', '--all'); git(remote, 'gc', '-q', '--prune=now') }
       unpark(repo)
@@ -199,6 +201,7 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     git(remote, 'remote', 'add', 'mirror', path.join(tmp, 'mirror.git'))
     write(path.join(remote, 'src/unpushed.txt'), big(6)); git(remote, 'add', '.'); git(remote, 'commit', '-qm', 'not pushed')
     git(remote, 'update-ref', 'refs/remotes/mirror/main', 'HEAD')
+    git(remote, 'update-ref', 'refs/remotes/origin/ann/main', 'HEAD')
     const dir = (await ensureTaskDir(root, 'beside-task'))!
     const first = clone(dir, 'first', now - 9 * DAY, (r) => { write(path.join(r, 'src/new.txt'), big(9)); git(r, 'add', '.'); git(r, 'commit', '-qm', 'beside') }, '--shared')
     const second = path.join(dir, 'second')
@@ -232,6 +235,40 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     expect((await park(() => true)).parked).toBe(true)
     unpark(repo)
     expect(snapshot(repo)).toEqual(was)
+  })
+
+  // Found in review: with the settings taken back and the index still calling files away, git showed no
+  // change of them, and the removal rule took the checkout for clean.
+  it('an index written by a call that failed, or whose run ended then, hides no later change', async () => {
+    const dir = (await ensureTaskDir(root, 'hidden-task'))!
+    for (const [name, ended] of [['failed', false], ['ended', true]] as const) {
+      const repo = clone(dir, name, now - 9 * DAY)
+      let over = false
+      const writeGit = async (cwd: string, args: string[], input?: string) => {
+        if (over && ended) throw new Error('gone')
+        const out = await defaultGitRunner(cwd, args, input)
+        if (args.includes('update-index')) { over = true; throw new Error('no answer') }
+        return out
+      }
+      expect((await parkCheckout(repo, { git: defaultGitRunner, writeGit, unused: () => true })).parked, name).toBe(false)
+      fs.appendFileSync(path.join(repo, 'run.sh'), 'mine\n')
+      expect(status(repo), name).toBe(' M run.sh\n')
+      // The next round ends what is left and parks it with the change in it.
+      expect((await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked, name).toBe(true)
+      expect(status(repo), name).toBe(' M run.sh\n')
+      expect(await unmergedWork(repo, defaultGitRunner, { root }), name).toContain('.: uncommitted or untracked files')
+    }
+  })
+
+  it('the removal rule never takes a checkout for clean when git was told not to look at a file', async () => {
+    const dir = (await ensureTaskDir(root, 'unseen-task'))!
+    for (const flag of ['--skip-worktree', '--assume-unchanged']) {
+      const repo = clone(dir, flag.slice(2), now - 9 * DAY)
+      expect(await unmergedWork(repo, defaultGitRunner, { root }), flag).toEqual([])
+      git(repo, 'update-index', flag, 'run.sh')
+      fs.appendFileSync(path.join(repo, 'run.sh'), 'mine\n')
+      expect(await unmergedWork(repo, defaultGitRunner, { root }), flag).toEqual(['.: files git was told not to look at'])
+    }
   })
 
   it('leaves what tells a build folder from any other beside it', async () => {

@@ -342,6 +342,9 @@ const SHELL_SITES: ShellSite[] = [
   { file: 'src/providers/codex-model-probe.ts', has: "['app-server', '-c', trustArg", side: 'flag' },
   { file: 'src/providers/codex-app-server/launch.ts', has: "'-c', `model_catalog_json=", side: 'flag' },
   { file: 'src/providers/task-dir-inspect.ts', has: "['-c', 'core.quotePath=false'", side: 'flag' },
+  { file: 'src/providers/task-dir-park.ts', has: "QUIET = ['-c', 'core.fsmonitor=false'", side: 'flag' },
+  { file: 'src/providers/task-dir-park.ts', has: "['-c', 'core.sparseCheckout=false'", side: 'flag' },
+  { file: 'src/providers/task-dir-pack.ts', has: "run('/bin/sh', ['-c', 'p=$1; shift; ", side: 'fixed' },
   { file: 'src/providers/checkout-share-run.ts', has: "['-c', 'core.fsmonitor=false'", side: 'flag' },
   // git's own flags: the sharing hook, named for one git command.
   { file: 'src/providers/checkout-share.ts', has: "['-c', `${HOOK}.event=post-checkout`", side: 'flag' },

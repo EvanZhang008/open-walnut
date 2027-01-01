@@ -124,8 +124,8 @@ const WALL_QUIET_TIMERS: Record<string, number> = {
   'src/core/stt/take-ahead.ts': 1,
   'src/core/stt/voice-archive-transcribe.ts': 2,
   'src/core/test-run-prefs.ts': 1,
-  // When an open task's clones were last looked at (task-dir-sweep pickRepoPrunable): a record's grace, it stops nothing.
-  'src/core/task-dir-sweep.ts': 1,
+  // When a task's clones and files were last looked at (task-dir-sweep pickRepoPrunable, pickPackable): a record's grace, it stops nothing.
+  'src/core/task-dir-sweep.ts': 2,
   // A half-written pack: its file's age on disk, read before a repack starts; it stops nothing.
   'src/integrations/git-repack-room.ts': 1,
   'src/lib/hybrid-search/index.ts': 1,

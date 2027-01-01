@@ -569,6 +569,7 @@ describe('git writes into a data home under a leader switch', () => {
     'src/integrations/git-sync.ts': ['git-sync', 'the data repo\'s own git: its spawners (checked below)'],
     'src/integrations/git-sync-large-files.ts': ['git-sync', 'the large-file lane runs the GitRunner git-sync.ts hands it (gitArgvRunnerAt)'],
     'src/core/plugins/linked-checkout.ts': ['git-sync', 'a linked plugin checkout, through execGitArgsGroup'],
+    'src/providers/task-dir-park.ts': ['never-a-home', 'an idle clone in a task\'s own directory, in the host\'s process manager'],
     'src/core/host-server/host-file-build.ts': ['never-a-home', 'a host server build in its own folder'],
     'src/core/self-repair/walnut-source.ts': ['never-a-home', 'Walnut\'s own source checkout'],
     'src/web/routes/git-bundle-push.ts': ['never-a-home', 'the companion\'s hub repo'],

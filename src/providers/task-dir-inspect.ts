@@ -119,6 +119,17 @@ export async function hasLocalChanges(repo: string, git: GitRunner): Promise<boo
   return false
 }
 
+/**
+ * Files git was told not to look at, so `git status` shows no change of them: assume-unchanged (a
+ * lower-case tag), or skip-worktree (`S`) outside a sparse checkout, where the file is simply there.
+ */
+async function hasUnseenFiles(repo: string, git: GitRunner): Promise<boolean> {
+  const tags = (await git(repo, ['ls-files', '-v', '-z'])).match(/(^|\0)[a-zS] /g)
+  if (!tags) return false
+  if (tags.some((t) => !t.endsWith('S '))) return true
+  return (await git(repo, ['config', '--type=bool', '--default', 'false', '--get', 'core.sparseCheckout'])).trim() !== 'true'
+}
+
 /** Remotes whose copy will still be there tomorrow: `--remotes=<name>` args, and the paths of the local ones. */
 async function trustedRemotes(repo: string, root: string, volatile: string[], git: GitRunner): Promise<{ args: string[]; locals: Array<{ name: string; path: string }> }> {
   const names = (await git(repo, ['remote'])).split('\n').map((s) => s.trim()).filter(Boolean)
@@ -301,6 +312,7 @@ export async function inspectTaskDir(
       const op = await operationInProgress(repo.dir, git)
       if (op) reasons.push(`${name}: an operation in progress (${op})`)
       if (await hasLocalChanges(repo.dir, git)) reasons.push(`${name}: uncommitted or untracked files`)
+      if (await hasUnseenFiles(repo.dir, git)) reasons.push(`${name}: files git was told not to look at`)
       const common = await real(path.resolve(repo.dir, (await git(repo.dir, ['rev-parse', '--git-common-dir'])).trim()))
       const outsideLinked = repo.kind === 'linked' && !within(common, dir)
       // The stash is a ref of the common repo: a worktree of a repo kept elsewhere shows that repo's

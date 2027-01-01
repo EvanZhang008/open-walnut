@@ -46,6 +46,9 @@ Bring the files back, in this folder:
 Do that before you work here: until then git refuses to add a file, and a
 worktree made from this checkout is empty too.
 
+If the repository this was cloned from is gone and git names a missing object:
+git fetch <its address on the network>, then the line above.
+
 Why: docs/reference/session-lifecycle.md in the Walnut repository, "Parked checkouts".
 `
 /** A pattern no path matches. */
@@ -66,6 +69,8 @@ const QUIET = ['-c', 'core.fsmonitor=false']
 export interface ParkResult { parked: boolean; files: number; bytes: number; /** Why it stays as it is. */ why?: string; /** It stays for the moment only: in use, or the sweep was stopped. */ later?: true }
 const stays = (why: string, later?: true): ParkResult => ({ parked: false, files: 0, bytes: 0, why, ...(later ? { later } : {}) })
 
+/** Whether `ls-files -v` names a file as away (skip-worktree). While the sparse settings stand, git leaves out one that is there all the same. */
+const marksFilesAway = (out: string): boolean => /(^|\0)[Ss] /.test(out)
 const nul = (out: string): string[] => out.split('\0').filter(Boolean)
 const same = (a: fs.BigIntStats, b: fs.BigIntStats): boolean =>
   a.ino === b.ino && a.size === b.size && a.mtimeNs === b.mtimeNs && a.ctimeNs === b.ctimeNs
@@ -117,8 +122,8 @@ async function lendersOf(gitDir: string): Promise<string[] | null> {
 
 /** `scheme://host/...` or `host:path`; never file://, a path, or a drive letter. */
 const NETWORK_URL = /^(?!file:)[a-z][a-z0-9+.-]*:\/\/|^[^/\\:]{2,}:(?!\/\/)/i
-/** The branches of a remote's that code lands on: one may be deleted there, these are kept. */
-const MAIN_LINE = /\/(main|master|mainline|trunk|develop)$/
+/** The branches code lands on, directly under a remote's name: `origin/ann/main` is somebody's own, and may be deleted there. */
+const MAIN_LINES = ['main', 'master', 'mainline', 'trunk', 'develop']
 
 /** Every blob and tree at the tips of a lender's main lines on the network: these exist whatever happens on this machine. */
 async function heldOnNetwork(lender: string, git: GitRunner): Promise<string[]> {
@@ -126,8 +131,9 @@ async function heldOnNetwork(lender: string, git: GitRunner): Promise<string[]> 
   const out: string[] = []
   for (const name of (await ask('remote')).split('\n').filter(Boolean)) {
     if (!NETWORK_URL.test((await ask('remote', 'get-url', name).catch(() => '')).trim())) continue
+    const lines = new Set(MAIN_LINES.map((l) => `refs/remotes/${name}/${l}`))
     for (const ref of (await ask('for-each-ref', '--format=%(refname)', `refs/remotes/${name}`)).split('\n')) {
-      if (MAIN_LINE.test(ref)) out.push(...await treeObjects(lender, ref, (repo, args) => git(repo, ['--git-dir', lender, ...args])))
+      if (lines.has(ref)) out.push(...await treeObjects(lender, ref, (repo, args) => git(repo, ['--git-dir', lender, ...args])))
     }
   }
   return out
@@ -146,7 +152,11 @@ async function ownItsObjects(repo: string, gitDir: string, lenders: string[], ma
   if (need.size === 0) return true
   const base = path.join(gitDir, 'objects', 'pack', 'pack')
   const hash = (await git(repo, ['pack-objects', '-q', base], [...need].map((id) => `${id}\n`).join(''))).trim()
-  if ((await fsp.stat(`${base}-${hash}.pack`)).size <= maxBytes) return true
+  if ((await fsp.stat(`${base}-${hash}.pack`)).size <= maxBytes) {
+    // A later `git gc` here leaves out what the lender holds that day, and with it this pack, unless it is marked to stay.
+    await fsp.writeFile(`${base}-${hash}.keep`, 'Walnut: what this parked checkout needs, whatever becomes of the repository it borrows from\n')
+    return true
+  }
   for (const ext of ['idx', 'rev', 'pack']) await fsp.unlink(`${base}-${hash}.${ext}`).catch(() => { /* not written */ })
   return false
 }
@@ -233,9 +243,9 @@ export async function parkCheckout(repoDir: string, ctx: {
     // A linked worktree's settings belong to a repository elsewhere, maybe the user's own.
     if (!(await fsp.lstat(gitDir)).isDirectory()) return stays('a linked worktree')
     if (!(await gitVersionOk(repo, git))) return stays('git is older than 2.37')
-    // Settings of ours and an index that calls nothing absent: an ended run stopped between the two.
+    // Settings of ours and no file away: an ended run stopped before the files went.
     if ((await fsp.readFile(path.join(gitDir, 'info', 'sparse-checkout'), 'utf8').catch(() => '')).trim() === NO_PATH && !ctx.dryRun
-      && !nul(await git(repo, [...QUIET, 'ls-files', '-v', '-z'])).some((e) => e.startsWith('S ') || e.startsWith('s '))) await (await writeSettings(repo, gitDir, writeGit))()
+      && !marksFilesAway(await git(repo, [...QUIET, 'ls-files', '-v', '-z']))) await (await writeSettings(repo, gitDir, writeGit))()
     const odd = await oddSetting(repo, git)
     if (odd) return stays(odd)
     if (await operationInProgress(repo, git)) return stays('an operation in progress')
@@ -276,12 +286,17 @@ export async function parkCheckout(repoDir: string, ctx: {
 /** The note and git's own sparse settings, before the index says which files are away. Returns what takes them back. */
 async function writeSettings(repo: string, gitDir: string, git: GitRunner): Promise<() => Promise<void>> {
   const info = path.join(gitDir, 'info')
-  // The settings first: while they stand, the pattern file beside them says whose they are, and the next round ends this.
+  // The index first: with the settings gone and a file still marked as away, git would never show a
+  // change of it, and the removal rule would take the checkout for clean. git ends both together. When
+  // it cannot now, the settings stay, and the pattern file says whose they are: the next round ends this.
   const takeBack = async (): Promise<void> => {
-    for (const key of ['core.sparseCheckout', 'core.sparseCheckoutCone']) {
-      // 5: it is not set.
-      try { await git(repo, ['config', '--worktree', '--unset', key]) } catch (err) { if ((err as { code?: unknown }).code !== 5) return }
-    }
+    try {
+      if (marksFilesAway(await git(repo, ['-c', 'core.sparseCheckout=false', ...QUIET, 'ls-files', '-v', '-z']))) await git(repo, [...QUIET, 'sparse-checkout', 'disable'])
+      else for (const key of ['core.sparseCheckout', 'core.sparseCheckoutCone']) {
+        // 5: it is not set.
+        await git(repo, ['config', '--worktree', '--unset', key]).catch((err: { code?: unknown }) => { if (err.code !== 5) throw err })
+      }
+    } catch { return }
     for (const p of [path.join(repo, PARKED_NOTE), path.join(info, 'sparse-checkout')]) await fsp.unlink(p).catch(() => { /* not written */ })
   }
   try {
