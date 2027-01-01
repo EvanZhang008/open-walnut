@@ -191,7 +191,7 @@ describe("a card's hold on following", () => {
 
   it('the chat takes and gives the hold through these, and counts every leave of the reader', () => {
     const src = readFileSync(join(__dirname, '..', '..', 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
-    const hold = src.slice(src.indexOf('const holdAtCard = useLeanCallback('), src.indexOf('const holdForCardSend = useCallback('))
+    const hold = src.slice(src.indexOf('const holdAtCard = useLeanCallback('), src.indexOf('const holdForCardSend = useLeanCallback('))
     expect(hold).toContain('takeCardHold(cardHold.current, isAtBottom.current, readerLeftSeq.current, containerRef.current?.scrollHeight ?? 0)')
     expect(hold).toContain('heldNearEnd(cardHold.current, el.scrollHeight - el.scrollTop - el.clientHeight, el.scrollHeight, NEAR_BOTTOM_PX)')
     expect(hold).toContain('giveCardHold(cardHold.current, readerLeftSeq.current, nearEnd)')

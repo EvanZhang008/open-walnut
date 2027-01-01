@@ -11,12 +11,23 @@ import { memo, useCallback, useState, type MutableRefObject, type ReactNode } fr
 import { ThreadCloseIcon } from '@/components/sessions/ThreadIcons';
 import { ThreadConfirm } from '@/components/sessions/ThreadConfirm';
 import { alsoDoneTitle } from '@/components/sessions/ThreadStackHeader';
+import type { ThreadActions } from '@/components/sessions/thread-ui-contract';
 
 export interface MapArchiveApi {
   /** Archive the question; `withFollowUps` takes its open follow-ups too. */
   archive: (key: string, withFollowUps: boolean) => void;
   /** Open follow-ups below it, visible ones only. */
   openBelowCount: (key: string) => number;
+}
+
+/** The map's archive over the panel's thread actions. Made out here, so it keeps no render alive
+ *  (useLeanCallback.ts). */
+export function makeMapArchive(actions: ThreadActions | null): MapArchiveApi | undefined {
+  if (!actions) return undefined;
+  return {
+    archive: (key, withFollowUps) => { void (withFollowUps ? actions.doneWithFollowUps(key) : actions.done(key)); },
+    openBelowCount: (key) => actions.openBelowCount(key),
+  };
 }
 
 /** The × itself. Out of the Tab order (the map is one tab stop); ArrowRight on

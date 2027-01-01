@@ -6,7 +6,7 @@
  * that read layout (getBoundingClientRect, scrollHeight) while nothing moved, with 50 CSS
  * animations invalidating style each frame: a full style and layout of a 21k-node page per frame,
  * and the app felt slow. Two loops ran for as long as their view was up: the full-screen sheet's
- * width watch (SheetWidthEdges.tsx) and the streaming follower (SessionChatHistory.tsx). Each
+ * width watch (SheetWidthEdges.tsx) and the streaming follower (follow-growth.ts). Each
  * frame callback is counted by wrapping requestAnimationFrame before the page loads.
  *
  * Harness: mock-session-harness.ts (mocked history, captured WebSocket).

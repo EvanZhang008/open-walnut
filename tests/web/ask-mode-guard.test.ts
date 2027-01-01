@@ -41,7 +41,7 @@ describe('ask mode', () => {
 
   it('askAboutQuote switches only toward the mode the Ask names', () => {
     const chat = files.find((f) => f.file === 'components/sessions/SessionChatHistory.tsx')!.text;
-    const start = chat.indexOf('const askAboutQuote = useCallback(');
+    const start = chat.indexOf('const askAboutQuote = useLeanCallback(');
     const body = chat.slice(start, chat.indexOf('}, [', start));
     expect(body).toMatch(/const mode = opts\?\.mode \?\? askModeOf\(stackMode \? 'stack' : 'linear'\)/);
     // Tree: to Tree Mode, then a page one level down; inline: to Conversation Mode.

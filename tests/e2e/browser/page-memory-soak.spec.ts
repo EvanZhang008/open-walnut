@@ -33,7 +33,8 @@ import { heapByConstructor, heapGrowth } from './heap-by-constructor'
  * main thread held by the column). 2026-11-10, production build, Chromium: a column that kept every
  * row it drew, about 40 KB of heap per chat row gained (and 630 rows drawn after three hours); cut
  * back while following, 211 to 315 rows drawn and a few KB per row gained.
- * PW_SOAK_HOURS shortens the replay; PW_SOAK_HEAP_DIFF=1 prints what grew by constructor (Chromium).
+ * PW_SOAK_HOURS shortens the replay; PW_SOAK_HEAP_DIFF=1 prints what grew by constructor (Chromium),
+ * and PW_SOAK_HEAP_DIR=<folder> beside it keeps the two raw snapshots, for reading who holds it.
  */
 
 const HOURS = Number(process.env.PW_SOAK_HOURS ?? 3)
@@ -74,7 +75,11 @@ const DEFAULT_WINDOW_TURNS = 10
  *  Both readings hold the column's whole window: the baseline used to be read while the window was
  *  still growing in steps (65 to 173 of its 211 rows drawn), so the rows it still owed (about 23 KB
  *  each) were counted as rows the session gained, 15 to 17 KB a row on every first attempt since at
- *  least 2026-12-13; measured whole, about 11 KB. */
+ *  least 2026-12-13; measured whole, about 11 KB.
+ *  2027-01-01: 15 to 16.5 KB, 11 once the chat kept no render of before (lean-callback-ratchet.test.ts:
+ *  two old ones held 4 KB a row). Of the 11: about 6 is React's second copy of the 200 rows drawn (a
+ *  row that came live has drawn twice, one of the baseline's fresh mount once), the same however long
+ *  the session grows; 2 compiled code; 1.6 the session's own messages, held once. */
 const HEAP_PER_GAINED_ROW_BUDGET = 15 * 1024
 
 interface SoakFixture { port: number; home: string; liveTaskId: string; liveSessionId: string; liveTitle: string; listBytes: number; built: boolean }
@@ -356,7 +361,7 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   await openRoutines()
   await settle()
   const openBefore = await reading(page, cdp)
-  const snapOpenBefore = heapDiff ? await heapByConstructor(cdp) : null
+  const snapOpenBefore = heapDiff ? await heapByConstructor(cdp, process.env.PW_SOAK_HEAP_DIR && `${process.env.PW_SOAK_HEAP_DIR}/open-before.heapsnapshot`) : null
   const loadsAtBaseline = loads.length
 
   traffic.counting = true
@@ -372,7 +377,7 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
   const openAfter = await reading(page, cdp)
   if (snapOpenBefore) {
     // A snapshot past V8's longest string (about 512 MB of JSON) cannot be read whole here.
-    const diff = await heapByConstructor(cdp!).then((snap) => heapGrowth(snapOpenBefore, snap), (err: Error) => `not read: ${err.message}`)
+    const diff = await heapByConstructor(cdp!, process.env.PW_SOAK_HEAP_DIR && `${process.env.PW_SOAK_HEAP_DIR}/open-after.heapsnapshot`).then((snap) => heapGrowth(snapOpenBefore, snap), (err: Error) => `not read: ${err.message}`)
     console.log(`[page-memory-soak] open column heap growth by constructor:\n${diff}`)
   }
   const rowsGained = counts.turns * rowsPerTurn

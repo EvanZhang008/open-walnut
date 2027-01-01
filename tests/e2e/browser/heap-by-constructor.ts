@@ -3,14 +3,17 @@
  * so a memory spec's failure names its cause: page-memory-soak.spec.ts (PW_SOAK_HEAP_DIFF=1) and
  * hidden-page-work.spec.ts (PW_HIDDEN_HEAP_DIFF=1). A snapshot of these pages is over 100 MB of JSON.
  */
+import fs from 'node:fs/promises'
 import type { CDPSession } from '@playwright/test'
 
-export async function heapByConstructor(cdp: CDPSession): Promise<Map<string, { count: number; size: number }>> {
+export async function heapByConstructor(cdp: CDPSession, keepAs?: string): Promise<Map<string, { count: number; size: number }>> {
   const chunks: string[] = []
   const onChunk = (e: { chunk: string }) => { chunks.push(e.chunk) }
   cdp.on('HeapProfiler.addHeapSnapshotChunk', onChunk)
   await cdp.send('HeapProfiler.takeHeapSnapshot', { reportProgress: false })
   cdp.off('HeapProfiler.addHeapSnapshotChunk', onChunk)
+  // The raw snapshot, for a reading offline (who holds what grew).
+  if (keepAs) await fs.writeFile(keepAs, chunks.join(''))
   const snap = JSON.parse(chunks.join('')) as {
     snapshot: { meta: { node_fields: string[]; node_types: [string[]] } }; nodes: number[]; strings: string[]
   }

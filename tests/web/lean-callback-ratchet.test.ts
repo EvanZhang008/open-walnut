@@ -28,13 +28,14 @@ import { renderClosureRows, scanRenderClosures } from '../helpers/render-closure
 const ROOT = path.resolve(import.meta.dirname, '..', '..')
 const PINS = JSON.parse(fs.readFileSync(path.join(import.meta.dirname, 'lean-callback-ratchet.counts.json'), 'utf8')) as Record<string, [number, number]>
 
-/** The Home page chain the leak was measured on: nothing left here, ever. */
-const ZERO = ['web/src/components/tasks/TodoPanel.tsx', 'web/src/pages/MainPage.tsx', 'web/src/App.tsx']
+/** The Home page chain the leak was measured on, and the chat, where each render kept holds every row
+ *  it drew (about 1 MB after thirty turns): nothing left here, ever. */
+const ZERO = ['web/src/components/tasks/TodoPanel.tsx', 'web/src/pages/MainPage.tsx', 'web/src/App.tsx', 'web/src/components/sessions/SessionChatHistory.tsx']
 
 describe('memoized closures that keep a render alive (web/src)', () => {
   const rows = renderClosureRows(ROOT)
 
-  it('the Home page chain has none', () => {
+  it('the Home page chain and the chat have none', () => {
     for (const f of ZERO) {
       expect(fs.existsSync(path.join(ROOT, f)), `${f} moved: point ZERO at its new path`).toBe(true)
       expect(rows[f] ?? [0, 0], `${f}: use useLeanCallback, or a module-level factory for an object of handlers`).toEqual([0, 0])
@@ -50,6 +51,15 @@ describe('memoized closures that keep a render alive (web/src)', () => {
       if (memo > pinMemo) grew.push(`${f}: ${memo} closure-holding useMemo (pin ${pinMemo})`)
     }
     expect(grew, 'a new memoized closure: use useLeanCallback (web/src/hooks/useLeanCallback.ts), or build the handlers object in a module-level function').toEqual([])
+  })
+
+  it('the chat starts nothing new inside a render that runs until something changes', () => {
+    // What `whileShown` starts lives until its effect's deps change, and made in the component it keeps
+    // that render for as long: the follower of the live end did, from one turn to the next. A new one
+    // is a module-level function that takes what it needs (follow-growth.ts). Counts may only fall.
+    const chat = fs.readFileSync(path.join(ROOT, 'web/src/components/sessions/SessionChatHistory.tsx'), 'utf8')
+    expect(chat).toMatch(/return followGrowth\(el, \{/)
+    expect((chat.match(/\bwhileShown\(/g) ?? []).length).toBe(3)
   })
 
   it('a file that fell is lowered in the pin file', () => {

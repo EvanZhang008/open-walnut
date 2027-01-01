@@ -481,7 +481,7 @@ describe('every row that wears the bar carries the ref', () => {
     expect(history).toMatch(/const \{ drawn: barRowDrawn, coming: barRowComing \} = useRowsDrawn\(barRows, bodyRows, \{\s*read: outlineBox,\s*made: barRowsMade\.current,\s*into: \(el\) => drawnFoldBody\(el, readerOpened\) \?\? drawnWordsBody\(el, readerOpened\),\s*\}\);/)
     // Counted from nothing at each render, where the bar is handed: after the stack page's return, which hands none.
     expect(history).toMatch(/const barRowsMade = useRef\(0\);\s*barRowsMade\.current = 0;/)
-    const writer = history.slice(history.indexOf('const threadWrapperProps = useCallback('))
+    const writer = history.slice(history.indexOf('const threadWrapperProps = useLeanCallback('))
     expect(writer.slice(0, writer.indexOf('}, ['))).toMatch(/if \(stackMode\) \{[\s\S]*?: base;\s*\}\s*if \(!info \|\| info\.depth < 1\) return base;\s*barRowsMade\.current \+= 1;\s*return \{/)
     const outline = /<SessionPinnedToc\b[\s\S]*?\/>/.exec(history)?.[0] ?? ''
     expect(outline).toMatch(/\bbarRows=\{barRows\}/)

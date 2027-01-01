@@ -5,7 +5,7 @@ import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { useCoalescedRefresh } from '@/hooks/useCoalescedRefresh';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { useCommittedRef } from '@/hooks/useCommittedRef';
-import { startTransition, useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
+import { startTransition, useState, useEffect, useLayoutEffect, useRef, useMemo, useSyncExternalStore, useContext, memo, isValidElement, type MutableRefObject, type ReactNode } from 'react';
 import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteShownContext';
 import { getHistoryCache, readsTurnEnds } from '@/cache/session-cache';
 import { pageOfStreamBlock } from '@/utils/stream-block-page';
@@ -96,7 +96,7 @@ import { groupStreamingBlocks, collectLanes, isLaneChild, isRunMemberBlock, trai
 import { TeamCard } from './TeamCard';
 import { SessionPinnedToc, outlineDraws, type TocEntry } from './SessionPinnedToc';
 import { ThreadMap } from './ThreadMap';
-import type { MapArchiveApi } from './ThreadMapArchive';
+import { makeMapArchive } from './ThreadMapArchive';
 import { placePins } from './outline-order';
 import { QuotePinSelectionBar, type QuotePinTarget } from './QuotePinSelectionBar';
 import { askModeOf, type AskMode } from '@/utils/ask-mode';
@@ -138,6 +138,7 @@ import { useKeepEqual } from '@/utils/keep-equal';
 import { WrittenRepliesProvider, useWrittenReplies } from './written-replies';
 import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils/session-open-latency';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { followGrowth, type FollowLook } from './follow-growth';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
 import { cardTimesKept, chatSaidKept, chatSaidOf, type ChatSaid } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
@@ -824,13 +825,11 @@ function heldCountPhrase(rows: ReadonlyArray<{ queueId: string; heldReason?: str
   const n = rows.filter((r) => (heldIds.has(r.queueId) || !!r.heldReason) && (r.status === 'pending' || r.status === 'received')).length;
   return n ? ` · ${n} held` : '';
 }
+/** Says a landing put this box at a passage for `sessionId`. Made out here, so it keeps no render. */
+function makeLandingOwner(ownedFor: MutableRefObject<string | null>, sessionId: string): () => void {
+  return () => { ownedFor.current = sessionId; };
+}
 /** "Next try at 5:41 PM." (or "in a moment" once that time has passed). */
-/** How long after real input inside the transcript its growth still counts as the
- *  reader's own doing (see the follower below). A click's layout lands within a
- *  frame or two, so this only has to cover a gesture, not a thought. */
-const FOLLOW_INPUT_QUIET_MS = 700;
-/** Frames the transcript must hold its height before the streaming follower stops its frame loop. */
-const FOLLOW_STILL_FRAMES = 30;
 
 /** Serial for quote-pin highlight slices. Two timelines can show the SAME session
  *  (a column plus the fullscreen overlay), so the session id alone is not a
@@ -1093,7 +1092,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const blockIndexMap = useRef(new Map<string, number>());
 
   // Event delegation: open lightbox when clicking images with data-lightbox-src
-  const handleContainerClick = useCallback((e: React.MouseEvent<HTMLDivElement>) => {
+  const handleContainerClick = useLeanCallback((e: React.MouseEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement;
     const lightboxImg = target.closest('img[data-lightbox-src]') as HTMLImageElement | null;
     if (lightboxImg) {
@@ -1317,7 +1316,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   optimisticCountRef.current = optimisticMessages?.length ?? 0;
   const isStreamingRefForPrompt = useRef(isStreaming);
   isStreamingRefForPrompt.current = isStreaming;
-  const clearPromptRefetchRetries = useCallback(() => {
+  const clearPromptRefetchRetries = useLeanCallback(() => {
     for (const t of promptRefetchTimers.current) clearTimeout(t);
     promptRefetchTimers.current = [];
   }, []);
@@ -1404,7 +1403,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // this set with an EMPTY message slice — only the store subscription
   // re-renders us then. Stable ref until it grows, so the filter memo is safe.
   const finishedAgentIds = useSyncExternalStore(
-    useCallback((cb: () => void) => subscribeFinishedAgentIds(sessionId, cb), [sessionId]),
+    useLeanCallback((cb: () => void) => subscribeFinishedAgentIds(sessionId, cb), [sessionId]),
     () => getFinishedAgentIds(sessionId),
   );
   // NOTE: turnWatermark.current is a ref read — invisible to the deps array,
@@ -1621,7 +1620,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // 2. Server delivers to CLI (FIFO/resume) → 'session:messages-delivered' → status: 'delivered' (normal)
   // 3. Turn completes → 'session:batch-completed' → removed (id-first), refresh history
 
-  const releaseHeld = useCallback((ids?: readonly string[]) => {
+  const releaseHeld = useLeanCallback((ids?: readonly string[]) => {
     const drop = (prev: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
       if (prev.size === 0) return prev;
       if (!ids) return new Map();
@@ -1865,7 +1864,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // content has pushed the view further than NEAR_BOTTOM_PX from the bottom,
   // demote to the standard "user scrolled up" state — no silent teleport when
   // the selection clears, and the ↓ arrow appears as the affordance to return.
-  const noteSuppressedScroll = useCallback(() => {
+  const noteSuppressedScroll = useLeanCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     const gap = el.scrollHeight - el.scrollTop - el.clientHeight;
@@ -1887,7 +1886,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // event closures that must read CURRENT values without re-subscribing).
   const forensicsRef = useRef({ msgs: 0, blocks: 0, hidden: 0, trunc: 0, streaming: false });
   forensicsRef.current = { msgs: messages.length, blocks: blocks.length, hidden: hiddenBlocks.size, trunc: truncationOffset, streaming: isStreaming };
-  const scrollLog = useCallback((layer: string, action: string, el?: HTMLElement | null) => {
+  const scrollLog = useLeanCallback((layer: string, action: string, el?: HTMLElement | null) => {
     // Always log during the initial-load window (inc-1786654438334: the
     // load-time up-then-down jump left zero trace because all scroll writes
     // were gated). Bounded: a handful of lines per mount, then gated again.
@@ -1908,7 +1907,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // per-tick debug logging above. Captures the "scrolling up suddenly jumps to
   // top" class: a large scrollTop teleport or a scrollHeight collapse, with
   // enough render-state context (msgs/blocks/hidden/trunc) to attribute cause.
-  const jumpForensics = useCallback((why: string, el: HTMLElement, extra = '') => {
+  const jumpForensics = useLeanCallback((why: string, el: HTMLElement, extra = '') => {
     const f = forensicsRef.current;
     console.warn(`[scroll-jump:${sid8}] ${why} top=${Math.round(el.scrollTop)} sh=${Math.round(el.scrollHeight)} ch=${Math.round(el.clientHeight)} msgs=${f.msgs} blocks=${f.blocks} hidden=${f.hidden} trunc=${f.trunc} streaming=${f.streaming} atBot=${isAtBottom.current}${extra}`);
   }, [sid8]);
@@ -2155,7 +2154,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // rows are drawn, and after the column's width changes (release-offscreen-layers.ts). What its
   // hold scrolls the box by is no move of the reader: the line anchor hears it.
   useReleaseOffscreenLayers(containerRef, isStreaming, isAtBottom, lineAnchor.held);
-  const placeHeldFn = useCallback(() => readingPlace.held.current, [readingPlace.held]);
+  const placeHeldFn = useLeanCallback(() => readingPlace.held.current, [readingPlace.held]);
   /** The page's landing is not the load's to make: a question page, or a kept place. */
   const landingOwnedRef = useRef(() => onQuestionPageRef.current || readingPlace.held.current);
   const currentKeyRef = useRef(currentKey);
@@ -2179,7 +2178,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * pre-assigned uuid the row carries, which is enough to place it, and (for a
    * brand-new thread) to derive the depth and hue the tree is about to give it.
    */
-  const rowThreadInfo = useCallback((rowId: string | undefined): ThreadRowInfo | undefined => {
+  const rowThreadInfo = useLeanCallback((rowId: string | undefined): ThreadRowInfo | undefined => {
     if (!rowId) return undefined;
     const known = threadTree.byRow.get(rowId);
     if (known) return known;
@@ -2205,14 +2204,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** Conversation Mode's fold chevrons: a question's own choice (true = shown),
    *  over the rule in utils/thread-fold.ts, until the main conversation moves on. */
   const [foldOverrides, setFoldOverrides] = useState<ReadonlyMap<string, boolean>>(() => new Map());
-  const rowThreadKey = useCallback(
+  const rowThreadKey = useLeanCallback(
     (rowId: string | undefined): string => rowThreadInfo(rowId)?.key ?? ROOT_THREAD_KEY,
     [rowThreadInfo],
   );
   /** The folds a row asked for sits in (a step can sit in a process fold inside a turn's fold) open as they are drawn. */
   const { ask: unfoldRow, holds: foldHolds } = useUnfoldRow();
   /** A jump into a folded question's turns shows them first (the row has to be there to land on). */
-  const revealFolded = useCallback((rowId: string, jump: JumpLanding | null) => {
+  const revealFolded = useLeanCallback((rowId: string, jump: JumpLanding | null) => {
     // A row inside a closed process or no-action fold is not rendered either.
     unfoldRow(rowId, jump);
     const key = rowThreadKey(rowId);
@@ -2283,14 +2282,14 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   /** What the open card's own box holds (the stack's composer probe sees only
    *  the panel composer). */
   const cardTextRef = useRef('');
-  const onCardText = useCallback((text: string) => { cardTextRef.current = text; }, []);
+  const onCardText = useLeanCallback((text: string) => { cardTextRef.current = text; }, []);
   const cardKeyRef = useRef(cardKey);
   cardKeyRef.current = cardKey;
   const quotedKeyRef = useRef(threadsApi.quotedKey);
   quotedKeyRef.current = threadsApi.quotedKey;
   /** The open card's words for a navigation away (none when no card is open,
    *  so the composer's own words decide). */
-  const cardLeave = useCallback((): { leftText: string } | undefined => (cardKeyRef.current ? { leftText: cardTextRef.current } : undefined), []);
+  const cardLeave = useLeanCallback((): { leftText: string } | undefined => (cardKeyRef.current ? { leftText: cardTextRef.current } : undefined), []);
   const leavePending = stack.leavePending;
   /** The card closes; an Ask on it that was never written goes with it (only a
    *  sent question, or one with words typed for it, is kept). */
@@ -2301,12 +2300,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // a later open supersedes an earlier one still on its way.
   const cardRevealHeld = useRef(false);
   const cardOpenSeq = useRef(0);
-  const releaseCardReveal = useCallback(() => {
+  const releaseCardReveal = useLeanCallback(() => {
     cardRevealHeld.current = false;
     containerRef.current?.querySelector<HTMLElement>('.thread-card-layer > .thread-card')
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }, []);
-  const closeCard = useCallback((via: string = 'card-close') => {
+  const closeCard = useLeanCallback((via: string = 'card-close') => {
     cardOpenSeq.current += 1;
     cardRevealHeld.current = false;
     setCardOpen(false);
@@ -2319,7 +2318,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   const publishOpenCardKey = threadsApi.publishOpenCardKey;
   useEffect(() => { publishOpenCardKey(cardKey); }, [cardKey, publishOpenCardKey]);
   /** A question about a passage of a FILE (the Files tab), or null. */
-  const filePlaceOf = useCallback((key: string): ThreadFilePlace | null => {
+  const filePlaceOf = useLeanCallback((key: string): ThreadFilePlace | null => {
     const pend = stack.pending?.pageKey === key ? stack.pending : undefined;
     if (pend) {
       const path = fileOfParent(pend.parentMsgId);
@@ -2337,7 +2336,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // composer focused and the timeline stays where it is (from Tree Mode the
   // panel switches to Conversation Mode first). Tree: a new page on top of the
   // page the passage is on, one level down, and the reader is on it.
-  const askAboutQuote = useCallback((target: QuotePinTarget, opts?: { mode?: AskMode }) => {
+  const askAboutQuote = useLeanCallback((target: QuotePinTarget, opts?: { mode?: AskMode }) => {
     // The view on screen: a session with no question yet reads as Conversation
     // Mode whatever its stored view (the mode pill comes with the first question).
     const mode = opts?.mode ?? askModeOf(stackMode ? 'stack' : 'linear');
@@ -2379,7 +2378,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   });
 
   /** Titles as every question surface shows them (AI title, else the fallback). */
-  const titleOfKey = useCallback((key: string): string => {
+  const titleOfKey = useLeanCallback((key: string): string => {
     if (key === ROOT_THREAD_KEY) return MAIN_TITLE;
     if (stack.pending?.pageKey === key) return stack.pending.title;
     return displayTitleOf(threadTree.byKey.get(key), threadsApi.metaIndex).title;
@@ -2797,7 +2796,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [commentJump?.seq]);
 
   /** An outline row's jump: the pin's passage. */
-  const jumpToPin = useCallback((pinKey: string, opts?: { armBack?: boolean }) => {
+  const jumpToPin = useLeanCallback((pinKey: string, opts?: { armBack?: boolean }) => {
     if (!pinKey) return;
     const pin = pinsApi.pins.find((p) => pinKeyOf(p) === pinKey);
     if (!pin?.msgId) return;
@@ -2810,7 +2809,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * panel pushes to its page and the pin lands once that page has rendered (the
    * effect below), instead of jumping to a row that is filtered out.
    */
-  const handleTocJump = useCallback((pinKey: string) => {
+  const handleTocJump = useLeanCallback((pinKey: string) => {
     const pin = pinsApi.pins.find((p) => pinKeyOf(p) === pinKey);
     if (stackMode && pin) {
       const key = rowThreadKey(pin.msgId);
@@ -2847,7 +2846,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * Resolved from the tree when it knows the question, else from the row's own
    * anchor (a just-sent bubble, before history has absorbed it).
    */
-  const jumpToThreadOrigin = useCallback((threadKey: string, rowId: string | undefined) => {
+  const jumpToThreadOrigin = useLeanCallback((threadKey: string, rowId: string | undefined) => {
     const node = threadTree.byKey.get(threadKey);
     const anchor = rowId ? anchorByRowId.get(rowId) : undefined;
     const parent = node?.parent ?? anchor?.parent;
@@ -2869,7 +2868,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * question's in the Files tab), which brings the passage on screen. A row the
    * tree does not know yet (a just-sent bubble) only jumps to the passage.
    */
-  const onThreadBarClick = useCallback((e: React.MouseEvent<HTMLDivElement>, threadKey: string, rowId: string | undefined) => {
+  const onThreadBarClick = useLeanCallback((e: React.MouseEvent<HTMLDivElement>, threadKey: string, rowId: string | undefined) => {
     if (e.target !== e.currentTarget) return;
     const rect = e.currentTarget.getBoundingClientRect();
     if (e.clientX > rect.left + THREAD_BAR_HIT_PX) return;
@@ -2892,7 +2891,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * back to the passage. A stack page shows one question, so no bar; its head
    * row is marked so the page hides the quote block the quote head already shows.
    */
-  const threadWrapperProps = useCallback((
+  const threadWrapperProps = useLeanCallback((
     rowId: string | undefined, baseClass?: string,
   ): Record<string, unknown> => {
     const info = rowThreadInfo(rowId);
@@ -3286,105 +3285,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // never followed, so the reply sat 20-30px short of the bottom until its
   // persisted row's own scroll jumped it into place (2026-11-01, measured in
   // stream-final-render-parity-real.spec.ts).
-  const followLook = useRef<{ el: HTMLElement | null; sh: number; top: number; owed: boolean }>({ el: null, sh: 0, top: 0, owed: false });
+  const followLook = useRef<FollowLook>({ el: null, sh: 0, top: 0, owed: false });
+  // The follower is made outside this component (follow-growth.ts): it lives until the next turn, and
+  // made here it kept the whole render it began in, every row of a long turn, for as long.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
-    // Hidden off Home: no follow ticks. The last look is kept, so growth while away is
-    // followed on the first tick back.
-    return whileShown(shownSignal, () => {
-      const look = followLook.current;
-      if (look.el !== el) { look.el = el; look.sh = el.scrollHeight; look.top = el.scrollTop; look.owed = false; }
-      let prevSh = look.sh;
-      let prevTop = look.top;
-      let owed = look.owed;
-      // Aggregate log (one line per 2s at most): a per-frame line during streaming
-      // would be its own main-thread problem, and the useful signal is "how much
-      // did the follower have to close, how often".
-      let closes = 0;
-      let maxGap = 0;
-      let lastLog = 0;
-      const step = () => {
-        const sh = el.scrollHeight;
-        const top = el.scrollTop;
-        const grew = sh > prevSh + 0.5;
-        const readerMoved = top < prevTop - 0.5;
-        prevSh = sh;
-        prevTop = top;
-        look.sh = sh;
-        look.top = top;
-        if (readerMoved) owed = false;
-        if (grew && isAtBottom.current) {
-          // Who grew it: the reader's own click/key (leave it, the arrow answers) or
-          // the app writing output (follow it).
-          owed = Date.now() - lastUserInput.current >= FOLLOW_INPUT_QUIET_MS;
-        }
-        if (!owed) return;
-        // Intent lost (wheel-up, a drag away, the arrow's own hide) ends it.
-        if (!isAtBottom.current) { owed = false; return; }
-        // Mid-gesture: let the fingers finish before touching scrollTop, or the
-        // write lands inside their scroll and reads as the box fighting back.
-        if (Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS) return;
-        if (selectionActive()) { noteSuppressedScroll(); return; }
-        const gap = sh - top - el.clientHeight;
-        if (gap <= 2) { owed = false; return; }
-        el.scrollTop = sh;
-        prevTop = el.scrollTop;
-        owed = false;
-        closes++;
-        if (gap > maxGap) maxGap = gap;
-        const now = Date.now();
-        if (now - lastLog > 2000) {
-          lastLog = now;
-          console.log(`[scroll-follow:${sid8}] closed n=${closes} maxGap=${Math.round(maxGap)} sh=${Math.round(sh)} streaming=${isStreaming}`);
-          closes = 0; maxGap = 0;
-        }
-      };
-      const tick = () => { step(); look.owed = owed; look.top = el.scrollTop; };
-      // Per-frame while streaming text grows the transcript: text arrives every ~150ms, and half a
-      // second of lag behind live output is visible as the view trailing the words. Only while it
-      // grows: the frames stop once the transcript held its height for FOLLOW_STILL_FRAMES frames, and the
-      // next growth (seen by the content observer, or the 2Hz tick) starts them again. A frame loop
-      // for the whole turn read scrollHeight at every frame of a turn that wrote nothing for minutes
-      // (a tool running), forcing a style and layout of the page per frame per streaming column
-      // (tests/e2e/browser/idle-frame-loops.spec.ts).
-      let raf = 0;
-      let still = 0;
-      const loop = () => {
-        raf = 0;
-        const was = prevSh;
-        tick();
-        // A follow held by fresh input acts within the input-quiet window, so it keeps the frames; one
-        // held by a selection may wait for minutes, and the 2Hz tick closes it once the selection ends.
-        const actsSoon = owed && Date.now() - lastUserInput.current < FOLLOW_INPUT_QUIET_MS;
-        if (Math.abs(prevSh - was) > 0.5 || actsSoon) still = 0; else still++;
-        if (still < FOLLOW_STILL_FRAMES) raf = requestAnimationFrame(loop);
-      };
-      const burst = () => { still = 0; if (isStreaming && !raf) raf = requestAnimationFrame(loop); };
-      // 2Hz always: the post-turn shapes (scrollbar track, font swap, decoded
-      // image) each open the gap once, and one tick closes it.
-      const timer = setInterval(() => { const was = prevSh; tick(); if (Math.abs(prevSh - was) > 0.5) burst(); }, 500);
-      // A row that grows or a row that arrives wakes the frames; only while streaming, the frames' one use.
-      const content = isStreaming && typeof ResizeObserver !== 'undefined' ? new ResizeObserver(burst) : null;
-      let rows: MutationObserver | null = null;
-      if (content) {
-        for (const child of el.children) content.observe(child);
-        rows = new MutationObserver((records) => {
-          for (const r of records) {
-            for (const n of r.removedNodes) if (n instanceof Element) content.unobserve(n);
-            for (const n of r.addedNodes) if (n instanceof Element) content.observe(n);
-          }
-        });
-        rows.observe(el, { childList: true });
-      }
-      burst();
-      return () => {
-        clearInterval(timer);
-        if (raf) cancelAnimationFrame(raf);
-        content?.disconnect();
-        rows?.disconnect();
-      };
-    });
+    return followGrowth(el, { shown: shownSignal, look: followLook.current, isAtBottom, lastUserInput, selectionActive, onHeld: noteSuppressedScroll, name: sid8, isStreaming });
   }, [sid8, isStreaming, selectionActive, noteSuppressedScroll, shownSignal]);
 
   // Mark initial load done once Phase 2 completes for the first time.
@@ -3499,7 +3406,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // abandoned render passes can mutate refs with uncommitted values.
   const phase2PendingRef = useRef(phase2Pending);
   useEffect(() => { phase2PendingRef.current = phase2Pending; }, [phase2Pending]);
-  const debouncedScroll = useCallback((reason: string) => {
+  const debouncedScroll = useLeanCallback((reason: string) => {
     const forceScroll = phase2PendingRef.current && !initialLoadDone.current && !landingOwnedRef.current() && !readerTookOver.current;
     if (!forceScroll && !isAtBottom.current) return;
     // Suppress resize-induced scroll events during debounce window
@@ -3588,7 +3495,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  reader is at the card, so the timeline stops following its end too. At the
    *  bottom, the question's row the send adds at the end pulled the timeline (and
    *  the passage under the card) 42px up (macOS WebKit, 2026-11-08). */
-  const holdForCardSend = useCallback(async (send: () => Promise<boolean>) => {
+  const holdForCardSend = useLeanCallback(async (send: () => Promise<boolean>) => {
     isAtBottom.current = false;
     cardSendHold.current++;
     try { return await send(); } finally { cardSendHold.current--; }
@@ -3827,7 +3734,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [debouncedScroll, scrollLog, selectionActive, shownSignal]);
 
   // Click handler for the scroll-to-bottom arrow
-  const handleScrollToBottom = useCallback(() => {
+  const handleScrollToBottom = useLeanCallback(() => {
     const el = containerRef.current;
     if (!el) return;
     releasePlace();
@@ -4473,7 +4380,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // runs, thinking rows, envelopes, optimistic bubbles and the live stream all
   // behave identically inside a question. Building a second pipeline here is how
   // this feature would quietly lose absorption and the working indicator.
-  const partThreadKey = useCallback((part: HistoryPart): string => {
+  const partThreadKey = useLeanCallback((part: HistoryPart): string => {
     const first = part.kind === 'msg' ? part.m : part.members[0].m;
     return rowThreadKey(first.msgId ?? first.walnutMessageId);
   }, [rowThreadKey]);
@@ -5448,7 +5355,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     });
     if (rows.length > 0 && host >= 0) askedAfter.set(host, rows);
   }
-  const openFromRow = useCallback((key: string) => stack.pushTo(key, 'asked-from'), [stack]);
+  const openFromRow = useLeanCallback((key: string) => stack.pushTo(key, 'asked-from'), [stack]);
 
   // ── The question map (always on screen in a session with questions) ──
   const [mapDoneOpen, setMapDoneOpen] = useState<ReadonlySet<string>>(() => new Set());
@@ -5476,7 +5383,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     [threadMap.drawn, threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys],
   );
   /** The passage a question (or a pending question) is about. */
-  const passageOf = useCallback((key: string): { msgId: string; quote?: SessionPinnedQuote } | null => {
+  const passageOf = useLeanCallback((key: string): { msgId: string; quote?: SessionPinnedQuote } | null => {
     const pend = stack.pending?.pageKey === key ? stack.pending : undefined;
     if (pend) return { msgId: pend.parentMsgId, quote: pend.quote };
     const node = threadTree.byKey.get(key);
@@ -5490,7 +5397,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    * passage is off screen (an Ask on a selection has it on screen already; a
    * sidebar row's question may be a long way off).
    */
-  const openCard = useCallback((key: string, via: string) => {
+  const openCard = useLeanCallback((key: string, via: string) => {
     if (threadsApi.viewMode !== 'linear') { stack.pushTo(key, via); return; }
     if (key !== stack.currentKey) stack.pushTo(key, via, cardLeave());
     setCardOpen(true);
@@ -5562,7 +5469,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per request
   }, [cardRequest?.seq]);
 
-  const activateMapRow = useCallback((row: TreeRow) => {
+  const activateMapRow = useLeanCallback((row: TreeRow) => {
     switch (row.kind) {
       case 'done-group':
         // Held open while it holds the current page: nothing to toggle.
@@ -5590,19 +5497,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
       default:
     }
   }, [handleTocJump, stack, convMode, openCard, closeCard, cardLeave]);
-  const openMapList = useCallback(() => threadsApi.openDrawer(), [threadsApi]);
+  const openMapList = useLeanCallback(() => threadsApi.openDrawer(), [threadsApi]);
   // The map row's ×: archive, with its open follow-ups when the confirm says so.
-  const mapArchive = useMemo<MapArchiveApi | undefined>(() => {
-    const actions = threadsApi.actions;
-    if (!actions) return undefined;
-    return {
-      archive: (key, withFollowUps) => { void (withFollowUps ? actions.doneWithFollowUps(key) : actions.done(key)); },
-      openBelowCount: (key) => actions.openBelowCount(key),
-    };
-  }, [threadsApi.actions]);
+  const mapArchive = useMemo(() => makeMapArchive(threadsApi.actions), [threadsApi.actions]);
 
   // Question marks on the page's answers, and the landing on every navigation.
-  const locatePassage = useCallback(
+  const locatePassage = useLeanCallback(
     (p: { msgId: string; quote?: SessionPinnedQuote }) => quotePaint.locatePin(p),
     [quotePaint],
   );
@@ -5673,7 +5573,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // card's own builder (conversationFor, below the card's state); the cards
   // render after this component, so a stable callback reads it from a ref.
   const reviewBodyRef = useRef<(key: string) => ReactNode>(() => null);
-  const renderReviewBody = useCallback((key: string) => reviewBodyRef.current(key), []);
+  const renderReviewBody = useLeanCallback((key: string) => reviewBodyRef.current(key), []);
   // What the cards' conversations read that no other sidebar prop carries: the
   // live text of every round (a follow-up queued behind a streaming answer
   // included), each sent bubble's status, and whether the stream runs.
@@ -5692,8 +5592,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }
   // A review card's reply box: its question's own draft and send, the open
   // card's (a send from the side never moves the timeline, as the card's).
-  const reviewDraftKeyOf = useCallback((key: string) => composerDraftKey(sessionId, key, threadTree), [sessionId, threadTree]);
-  const sendFromReview = useCallback(
+  const reviewDraftKeyOf = useLeanCallback((key: string) => composerDraftKey(sessionId, key, threadTree), [sessionId, threadTree]);
+  const sendFromReview = useLeanCallback(
     (key: string, text: string, images?: ImageAttachment[]) => holdForCardSend(() => threadsApi.sendToQuestion(key, text, images)),
     [holdForCardSend, threadsApi.sendToQuestion]);
   const review = useThreadReviewPane({
@@ -5802,7 +5702,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     onDerived: (marks) => review.onMarks(marks.filter((m) => !m.draft)),
     live: { keys: liveMarkKeys, layerRef: liveLayerRef },
   });
-  const landingOwnsPlace = useCallback(() => { landingOwnedFor.current = sessionId; }, [sessionId]);
+  const landingOwnsPlace = useMemo(() => makeLandingOwner(landingOwnedFor, sessionId), [sessionId]);
   useThreadLanding({
     sessionId, enabled: stackMode, targetOnly: threadsApi.viewMode === 'linear', rowsReady: messages.length > 0, ownsPlace: landingOwnsPlace, containerRef, stack, tree: threadTree,
     locatePassage, jumpToPlace, toast, isAtBottom, settleLayout: threadMap.settle, placeAt: readingPlace.placeAt, keepPlace: readingPlace.keep, adoptPlace: readingPlace.adopt, placeHeld: placeHeldFn,
@@ -5810,12 +5710,12 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   /** Conversation Mode: the label above a question's user row (the turn head)
    *  opens the question's card. */
-  const selectTarget = useCallback((key: string) => { openCard(key, 'label'); }, [openCard]);
+  const selectTarget = useLeanCallback((key: string) => { openCard(key, 'label'); }, [openCard]);
   // Conversation Mode's fold: a question's turns down to their label line, by
   // the rule in utils/thread-fold.ts or the user's chevron.
   // A pending or draft page is not in the tree yet: the question its passage is
   // in stays open (an Ask on a question's answer keeps that passage on screen).
-  const pageParent = useCallback((key: string | null | undefined): string | undefined => {
+  const pageParent = useLeanCallback((key: string | null | undefined): string | undefined => {
     if (!key) return undefined;
     if (stack.pending?.pageKey === key) return stack.pending.parentKey;
     return stack.draftPages.find((d) => d.pageKey === key)?.parentKey;
@@ -5884,7 +5784,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   }, [foldSig]);
   const groupFoldedRef = useRef(groupFolded);
   groupFoldedRef.current = groupFolded;
-  const toggleFold = useCallback((group: string) => {
+  const toggleFold = useLeanCallback((group: string) => {
     const shown = groupFoldedRef.current(group);
     setFoldOverrides((m) => new Map(m).set(group, shown));
   }, []);
@@ -7134,7 +7034,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
    *  from now on (its chip says so); the card closes. An Ask not sent yet
    *  takes its words along (they are the question being asked); a question's
    *  follow-up typed in the card stays with the card. */
-  const quoteCardInChat = useCallback(() => {
+  const quoteCardInChat = useLeanCallback(() => {
     const key = cardKeyRef.current;
     if (!key) return;
     // The composer loads the Ask's words from its draft key when it moves there
@@ -7147,7 +7047,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     setCardOpen(false);
     threadsApi.quoteInChat(key, 'card');
   }, [threadsApi.quoteInChat, sessionId, threadTree]);
-  const sendFromCard = useCallback(
+  const sendFromCard = useLeanCallback(
      (text: string, images?: ImageAttachment[], origin?: DraftOrigin) => holdForCardSend(() => threadsApi.sendToTarget(text, images, origin)),
     [holdForCardSend, threadsApi.sendToTarget]);
   const cardMenu = cardKey && cardNode && threadsApi.actions ? (
