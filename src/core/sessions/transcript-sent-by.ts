@@ -49,6 +49,19 @@ export function transcriptSentBy(row: { role: string; text: string; injected?: b
 }
 
 /**
+ * Whether a person or another task sent this row: a turn somebody asked for. Not a notice Walnut wrote itself (a
+ * status, a trigger, what was still to answer at a switch), and not a line the CLI wrote (the interrupt marker).
+ */
+export function sentBySomebody(row: { role: string; text: string; injected?: boolean; agentOrigin?: boolean }): boolean {
+  const by = transcriptSentBy(row)
+  if (by !== 'agent') return by === 'person' && row.role === 'user'
+  if (isSaidAloudRow(row) || walnutCommandNotice(row.text) || AUTOMATED_LINE.test(row.text.trimStart())) return false
+  const segments = parseSessionEnvelopes(typedUserText(row.text).trim())
+  return !segments || segments.some((s) => s.kind === 'envelope' && OF_A_TASK.has(s.envelope.kind))
+}
+const OF_A_TASK: ReadonlySet<string> = new Set(['reply', 'peer-note', 'reply-request'])
+
+/**
  * A row can hold a Walnut notice or another session's message AND words a person typed (the CLI
  * joins what is pending into one line). The row reads `person` for the typed part; this is that
  * part alone, so nobody takes the envelope's words for the user's. Undefined when the row has no

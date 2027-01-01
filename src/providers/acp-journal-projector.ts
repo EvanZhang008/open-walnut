@@ -166,6 +166,8 @@ export class AcpJournalProjector {
   private permissionOptionKinds = new Map<string, Map<string, string>>()
   /** The provider thread the journal last named (session-created / -loaded). */
   private threadId: string | undefined
+  /** A turn ran in this journal: before one, a new thread leaves no conversation behind. */
+  private hadTurn = false
   /** Why the last resume failed (a direct Codex session says it), for the new thread's notice. */
   private resumeFailure: string | undefined
 
@@ -444,6 +446,7 @@ export class AcpJournalProjector {
   }
 
   private startTurn(commandId: string): void {
+    this.hadTurn = true
     this.currentCommandId = commandId
     this.segmentOrdinal = 0
     this.currentSegment = null
@@ -487,13 +490,14 @@ export class AcpJournalProjector {
    * only notice was a live event on the session id the panel had just left).
    * A new thread after another one: the model no longer sees what is above. A
    * load of a different thread after that: the earlier conversation is back.
+   * Nothing when no message was ever sent: there was no conversation to lose.
    */
   private projectThread(ts: number, type: 'session-created' | 'session-loaded', id: string): AcpProjectedEvent[] {
     const previous = this.threadId
     this.threadId = id
     const why = this.resumeFailure
     this.resumeFailure = undefined
-    if (!previous || previous === id) return []
+    if (!previous || previous === id || !this.hadTurn) return []
     const fresh = type === 'session-created'
     return [{
       type: 'system',

@@ -50,6 +50,7 @@ describe('ACP journal projector', () => {
   it('names why the resume failed when the worker said so, once', () => {
     const notices = projectAcpJournalHistory('runtime-thread', [
       meta(1, { type: 'session-created', providerSessionId: 'thread-a' } as never),
+      meta(1, { type: 'prompt-accepted', commandId: 'turn-1', walnutMessageId: 'm1', text: 'first' } as never),
       meta(2, { type: 'resume-failed', providerSessionId: 'thread-a', reason: 'Codex has no saved copy of it on this host (no rollout found for thread id thread-a).' } as never),
       meta(3, { type: 'session-created', providerSessionId: 'thread-b' } as never),
       meta(4, { type: 'session-created', providerSessionId: 'thread-c' } as never),
@@ -60,9 +61,23 @@ describe('ACP journal projector', () => {
     ])
   })
 
+  it('says nothing of a thread nobody had written to: no conversation was lost with it', () => {
+    const journal = [
+      meta(1, { type: 'session-created', providerSessionId: 'thread-a' } as never),
+      meta(2, { type: 'resume-failed', providerSessionId: 'thread-a', reason: 'no saved copy' } as never),
+      meta(3, { type: 'session-created', providerSessionId: 'thread-b' } as never),
+      meta(4, { type: 'prompt-accepted', commandId: 'turn-1', walnutMessageId: 'm1', text: 'first' } as never),
+    ]
+    expect(projectAcpJournalHistory('runtime-thread', journal).filter((m) => m.role === 'system')).toEqual([])
+    // Once somebody wrote, a new thread is a loss, and the reason is this failure's alone.
+    expect(projectAcpJournalHistory('runtime-thread', [...journal, meta(5, { type: 'session-created', providerSessionId: 'thread-c' } as never)])
+      .filter((m) => m.role === 'system').map((m) => m.text)).toEqual([expect.stringMatching(/^Could not resume the earlier conversation, so/)])
+  })
+
   it('gives every thread change its own id, a thread that comes back twice included', () => {
     const notices = projectAcpJournalHistory('runtime-thread', [
       meta(1, { type: 'session-created', providerSessionId: 'thread-a' } as never),
+      meta(1, { type: 'prompt-accepted', commandId: 'turn-1', walnutMessageId: 'm1', text: 'first' } as never),
       meta(2, { type: 'session-created', providerSessionId: 'thread-b' } as never),
       meta(3, { type: 'session-loaded', providerSessionId: 'thread-a' } as never),
       meta(4, { type: 'session-created', providerSessionId: 'thread-c' } as never),
@@ -75,6 +90,7 @@ describe('ACP journal projector', () => {
   it('streams the thread change live through the same fold', () => {
     const normalizer = new AcpStreamNormalizer(new AcpJournalProjector('runtime-live'))
     normalizer.normalize(meta(1, { type: 'session-loaded', providerSessionId: 'thread-a' } as never))
+    normalizer.normalize(meta(1, { type: 'prompt-accepted', commandId: 'turn-1', walnutMessageId: 'm1', text: 'first' } as never))
     const events = normalizer.normalize(meta(2, { type: 'session-created', providerSessionId: 'thread-b' } as never))
     expect(events).toEqual([expect.objectContaining({ name: 'session:system-event', payload: expect.objectContaining({ variant: 'error' }) })])
   })

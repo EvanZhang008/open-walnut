@@ -31,7 +31,7 @@ import { carryPersonStop } from './person-stop.js';
 import { neverGotMessage } from './turn-evidence.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
-  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, turnCount, type ActiveContext,
+  carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, turnCount, turnsIn, type ActiveContext,
 } from './engine-switch-context.js';
 import { estimateTokens } from './token-estimate.js';
 
@@ -68,6 +68,20 @@ function hasSwitchHint(m: SessionHistoryMessage): boolean {
 }
 
 /**
+ * The rows a resumed session got since it was taken up again, told by what it held when it was left before that
+ * (`leftContext`), or null when that is not known: no record, its history changed, or it was left again since.
+ */
+async function sinceLeft(ctx: ActiveContext, rec: SessionRecord): Promise<SessionHistoryMessage[] | null> {
+  const left = rec.leftContext;
+  if (!left || !rec.resumedBySwitch || !(Date.parse(left.at) <= Date.parse(rec.resumedBySwitch.at))) return null;
+  let n = 0;
+  let end = 0;
+  for (; end < ctx.messages.length && n < left.messages; end++) if (ctx.messages[end].role === 'user' || ctx.messages[end].role === 'assistant') n++;
+  if (n < left.messages || (await contextFingerprint(ctx.messages.slice(0, end))).fingerprint !== left.fingerprint) return null;
+  return ctx.messages.slice(end);
+}
+
+/**
  * A session's own part of the task's conversation since it took over: all of it for a
  * session a switch started; from its latest resume message on for one a switch
  * resumed. Null when that part is not intact (compacted since, or the resume message
@@ -87,14 +101,18 @@ function ownPart(ctx: ActiveContext, resumed: boolean): SessionHistoryMessage[] 
  * session), for the line that stands for that stretch in the chat. `waits`: it still holds the context it took
  * over, so no message reached it. Undefined when it cannot be told: compacted since, read only in part, a
  * transcript that continues another session's, or none found in a session that got messages: 0 takes the
- * stretch off the chat, and what was said there would stand nowhere.
+ * stretch off the chat, and what was said there would stand nowhere. A session taken up again and left before a
+ * message reached it holds no resume message of that time: its last one is an earlier stretch's. A stretch where only Walnut's own notes
+ * began a turn (the words still to answer at the switch) counts those: it holds an answer.
  */
-export function ownTurns(old: SessionRecord, ctx: ActiveContext, waits: boolean): number | undefined {
+export async function ownTurns(old: SessionRecord, ctx: ActiveContext, waits: boolean): Promise<number | undefined> {
   if (waits) return 0;
   if (ctx.source === 'history-cache') return undefined;
   if (!old.resumedBySwitch && old.engineSwitch?.carriedAs === 'transcript') return undefined;
-  const own = ownPart(ctx, !!old.resumedBySwitch);
-  return own ? turnCount(own) || (neverGotMessage(old) ? 0 : undefined) : undefined;
+  const own = await sinceLeft(ctx, old) ?? ownPart(ctx, !!old.resumedBySwitch);
+  if (!own) return undefined;
+  if (old.resumedBySwitch && own.length === 0) return 0;
+  return turnCount(own) || turnsIn(own) || (neverGotMessage(old) ? 0 : undefined);
 }
 
 /** The most resumes kept beside the latest one. */

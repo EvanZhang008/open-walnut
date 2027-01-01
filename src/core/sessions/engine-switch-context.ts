@@ -28,6 +28,7 @@ import { readChainBackwards, transcriptLinesOf, type BackLine } from './transcri
 import { endWithin, estimateTokens } from './token-estimate.js';
 import { fileSizeText, transcriptPointer, withoutFullTranscriptClaim } from './transcript-pointer.js';
 import { parseHinted } from '../hints/hint-format.js';
+import { sentBySomebody, transcriptSentBy } from './transcript-sent-by.js';
 import { viaJudgingHost } from './host-history-reads.js';
 import { readHostOf } from './session-row-owner.js';
 
@@ -292,20 +293,23 @@ function renderRow(m: SessionHistoryMessage): string {
   }
   // A row the CLI says nobody typed (another session's mail, a /loop's prompt fired again) is not the
   // user saying it again: the next engine reads who a line is from by this label alone.
-  const parts: string[] = [m.role !== 'user' ? LABEL.assistant : m.injected ? LABEL.context : m.agentOrigin ? LABEL.sent : LABEL.user];
+  const parts: string[] = [m.role !== 'user' ? LABEL.assistant : opensNoTurn(m) ? LABEL.context : m.agentOrigin ? LABEL.sent : LABEL.user];
   const text = m.text.trim();
   if (text) parts.push(text);
   for (const tool of m.tools ?? []) parts.push(renderTool(tool));
   return parts.join('\n');
 }
 
-/** Each turn starts at a message the user typed; what comes before the first one (the summary) is the head. */
+/** A user row that is no message: context put in front of one, or a line the CLI wrote itself (the interrupt marker, a skill's text). */
+const opensNoTurn = (m: SessionHistoryMessage): boolean => !!m.injected || transcriptSentBy(m) === 'cli';
+
+/** Each turn starts at a message sent into the session; what comes before the first one (the summary) is the head. */
 function splitTurns(messages: readonly SessionHistoryMessage[]): { head: SessionHistoryMessage[]; turns: SessionHistoryMessage[][] } {
   const head: SessionHistoryMessage[] = [];
   const turns: SessionHistoryMessage[][] = [];
   for (const m of messages) {
     if (m.role !== 'system' && !m.text.trim() && !(m.tools?.length)) continue;
-    const startsTurn = m.role === 'user' && !m.injected;
+    const startsTurn = m.role === 'user' && !opensNoTurn(m);
     if (startsTurn) turns.push([m]);
     else if (turns.length === 0) head.push(m);
     else turns[turns.length - 1].push(m);
@@ -324,12 +328,15 @@ export async function renderOwnTurns(messages: readonly SessionHistoryMessage[])
     if (i % 50 === 49) await tick();
     out.push(turns[i].map(renderRow).join('\n\n'));
   }
-  return { text: out.join('\n\n'), turns: turns.length };
+  return { text: out.join('\n\n'), turns: turnCount(messages) };
 }
 
-/** How many turns `messages` hold, as renderOwnTurns counts them. */
+/** How many turns `messages` hold, whoever began them. */
+export const turnsIn = (messages: readonly SessionHistoryMessage[]): number => splitTurns(messages).turns.length;
+
+/** How many messages a person or another task sent in `messages`: the turns somebody asked for. */
 export function turnCount(messages: readonly SessionHistoryMessage[]): number {
-  return splitTurns(messages).turns.length;
+  return messages.filter((m) => m.role === 'user' && !!m.text.trim() && sentBySomebody(m)).length;
 }
 
 /** How many turns the context an earlier switch carried holds (`text`: its hint blocks, as they wait for a message). */
@@ -618,7 +625,7 @@ export function renderResumedMoveContext(messages: readonly SessionHistoryMessag
   ];
   const text = lines.join(' ');
   const tokens = estimateTokens(text);
-  return { text, carriedTurns: splitTurns(messages).turns.length, trimmedTurns: 0, tokens, budgetTokens: tokens };
+  return { text, carriedTurns: turnsIn(messages), trimmedTurns: 0, tokens, budgetTokens: tokens };
 }
 
 // Antigravity runs Gemini 4 (a 1,048,576-token window).
@@ -691,7 +698,7 @@ export async function unansweredPersonWords(messages: readonly SessionHistoryMes
  * beside a message of the user's own, which alone would be answered; with none the panel asks for the next message.
  */
 export async function owedWords(messages: readonly SessionHistoryMessage[], opts: { turnCut?: boolean; cutHalf?: boolean } = {}): Promise<{ words: string; half: boolean } | undefined> {
-  const { personTextOf, transcriptSentBy } = await import('./transcript-sent-by.js');
+  const { personTextOf } = await import('./transcript-sent-by.js');
   const owed: string[] = [];
   // How the turn now looked at ended without an answer: it failed, or (the newest one only) the switch cut it.
   let unanswered = !!opts.turnCut;

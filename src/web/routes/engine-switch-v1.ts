@@ -37,12 +37,12 @@ function carriedInto(s: NonNullable<SessionRecord['engineSwitch']>): 'whole' | '
   return s.carriedAs ? 'whole' : null
 }
 
-const resumeRow = (x: SwitchResume) => ({
-  session_id: x.fromSessionId, engine: x.fromEngine ?? 'claude', at: x.at, carried_turns: x.carriedTurns, from_turns: x.fromTurns ?? null,
+const resumeRow = (x: SwitchResume, idNow: (id: string) => string) => ({
+  session_id: idNow(x.fromSessionId), engine: x.fromEngine ?? 'claude', at: x.at, carried_turns: x.carriedTurns, from_turns: x.fromTurns ?? null,
 })
 
 /** One row of GET /tasks/:id/sessions. `message_count` counts starts of its process, not messages: never shown. */
-export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined) {
+export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined, idNow: (id: string) => string = (id) => id) {
   return {
     session_id: r.claudeSessionId,
     engine: r.engine ?? 'claude',
@@ -56,11 +56,11 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
     message_count: r.messageCount ?? 0,
     process_status: r.process_status,
     active: r.claudeSessionId === activeId,
-    ...(r.supersededBy ? { superseded_by: r.supersededBy } : {}),
+    ...(r.supersededBy ? { superseded_by: idNow(r.supersededBy) } : {}),
     ...(neverGotMessage(r) ? { no_turns: true } : {}),
     ...(r.engineSwitch ? {
       switched_from: {
-        session_id: r.engineSwitch.fromSessionId, engine: r.engineSwitch.fromEngine ?? 'claude',
+        session_id: idNow(r.engineSwitch.fromSessionId), engine: r.engineSwitch.fromEngine ?? 'claude',
         model: r.engineSwitch.fromModel ?? null, at: r.engineSwitch.at,
         carried_turns: r.engineSwitch.carriedTurns, trimmed_turns: r.engineSwitch.trimmedTurns,
         carried: carriedInto(r.engineSwitch), from_turns: r.engineSwitch.fromTurns ?? null,
@@ -68,9 +68,9 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
       },
     } : {}),
     ...(r.resumedBySwitch ? {
-      resumed: resumeRow(r.resumedBySwitch),
+      resumed: resumeRow(r.resumedBySwitch, idNow),
       // Every resume, oldest first: where in its conversation each stretch on another engine stands.
-      resumes: [...(r.resumedBySwitch.earlier ?? []), r.resumedBySwitch].map(resumeRow),
+      resumes: [...(r.resumedBySwitch.earlier ?? []), r.resumedBySwitch].map((x) => resumeRow(x, idNow)),
     } : {}),
   }
 }
@@ -84,17 +84,23 @@ export async function taskSessionsAnswer(
   /** The task's sessions, when they are not in this server's own store (the companion's copy of the primary's). */
   sessionsOf?: (taskId: string) => Promise<SessionRecord[]>,
 ): Promise<Record<string, unknown>> {
-  const getSessionsForTask = sessionsOf ?? (await import('../../core/session-tracker.js')).getSessionsForTask
+  const { getSessionsForTask: own, getAcpIdentityReplacementTarget } = await import('../../core/session-tracker.js')
+  const getSessionsForTask = sessionsOf ?? own
   const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
-  const rows = (await getSessionsForTask(task.id))
-    .filter((r) => !r.archive_reason?.startsWith('acp_identity_replaced:'))
+  const all = await getSessionsForTask(task.id)
+  // A session an engine gave another id (an ACP thread started anew) is one session, under its newest id: the row
+  // of the old id is left out, and what names it (the switch that left it) names the session it goes on in.
+  const replaced = new Map(all.flatMap((r) => { const to = getAcpIdentityReplacementTarget(r); return to ? [[r.claudeSessionId, to] as const] : [] }))
+  const idNow = (id: string): string => { let at = id; for (let hops = 0; replaced.has(at) && hops < replaced.size; hops++) at = replaced.get(at)!; return at }
+  const rows = all
+    .filter((r) => !replaced.has(r.claudeSessionId))
     .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))
   // A task started while the primary is away: its row names no session until the primary took it.
   const active = (await taskConversation(task.id))?.claudeSessionId ?? task.session_id ?? (sessionsOf ? rows.filter((r) => !r.archived).at(-1)?.claudeSessionId : undefined)
   return {
     taskId: task.id,
     activeSessionId: active ?? null,
-    sessions: rows.map((r) => sessionHistoryRow(r, active)),
+    sessions: rows.map((r) => sessionHistoryRow(r, active, idNow)),
     // Sessions an older Walnut split off the task (history only, not linked).
     legacySessionIds: task.legacy_session_ids ?? [],
     ...(task.engine_switch ? { engineSwitch: { ...task.engine_switch, message: undefined, held_rows: undefined } } : {}),
