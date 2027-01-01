@@ -26,9 +26,6 @@ import { _resetLaunchSeedsForTesting, seedLaunchedSession } from '../../../src/c
 
 const SID = 'sess-beds-on-devbox-0001'
 const MAC_SID = 'sess-beds-on-the-mac-0001'
-/** Under the relay's 10 s, with room for a busy test host; the first read learns that the Mac sleeps. */
-const LEARNS_WITHIN_MS = 8_000
-const AT_ONCE_MS = 1_500
 
 let server: HttpServer
 let base: string
@@ -58,13 +55,12 @@ const line = (text: string) => JSON.stringify({ type: 'assistant', timestamp: '2
 /** The other machine: it gives the session's page from its own file. */
 const devbox = () => link('devbox', (f) => f.cmd === 'read-history' ? { ok: true, main: line('bed 7 is weeded') } : { ok: true })
 
-async function timed(path: string): Promise<{ status: number; body: any; ms: number }> {
-  const at = Date.now()
+async function read(path: string): Promise<{ status: number; body: any }> {
   const res = await fetch(`${base}${path}`, { headers: { Authorization: `Bearer ${token}` } })
   const text = await res.text()
-  return { status: res.status, body: text ? JSON.parse(text) : {}, ms: Date.now() - at }
+  return { status: res.status, body: text ? JSON.parse(text) : {} }
 }
-const transcript = (sid: string) => timed(`/api/v1/sessions/${sid}/transcript?fresh=1&rich=1`)
+const transcript = (sid: string) => read(`/api/v1/sessions/${sid}/transcript?fresh=1&rich=1`)
 
 beforeAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -96,19 +92,18 @@ describe('a read of a session while the Mac sleeps with its bridge up', () => {
     const first = await transcript(SID)
     expect(first.status, JSON.stringify(first.body)).toBe(200)
     expect(first.body.messages.map((m: { text: string }) => m.text)).toEqual(['bed 7 is weeded'])
-    expect(first.ms).toBeLessThan(LEARNS_WITHIN_MS)
+    // Its relay did not run out: a ping left unanswered ended it. The relay alone sends none, and only waits.
+    expect(mac.got.map((f) => f.cmd === 'ping' ? 'ping' : f.action).filter((a) => a === 'ping' || a === 'transcript')).toEqual(['transcript', 'ping'])
 
     const asked = mac.got.length
     _resetBridgeReadHistoryForTesting()
     const again = await transcript(SID)
     expect(again.body.messages.map((m: { text: string }) => m.text)).toEqual(['bed 7 is weeded'])
-    expect(again.ms).toBeLessThan(AT_ONCE_MS)
-    // What only the Mac holds says so as soon, never after the relay's 30 s.
+    // What only the Mac holds says so, the Mac not asked either: there is no answer to wait for.
     for (const what of ['settings', 'history', 'cost', 'queue', 'plan', 'changes']) {
-      const r = await timed(`/api/v1/sessions/${SID}/${what}`)
+      const r = await read(`/api/v1/sessions/${SID}/${what}`)
       expect(r.status, `${what}: ${JSON.stringify(r.body)}`).toBe(503)
       expect(r.body.error, what).toMatchObject({ code: 'bridge_offline' })
-      expect(r.ms, what).toBeLessThan(AT_ONCE_MS)
     }
     expect(mac.got.slice(asked).filter((f) => f.cmd === 'session.control')).toEqual([])
   }, 60_000)
@@ -118,8 +113,7 @@ describe('a read of a session while the Mac sleeps with its bridge up', () => {
     await transcript(MAC_SID)
     const asked = mac.got.length
     _resetBridgeReadHistoryForTesting()
-    const again = await transcript(MAC_SID)
-    expect(again.ms).toBeLessThan(AT_ONCE_MS)
+    await transcript(MAC_SID)
     expect(mac.got.slice(asked)).toEqual([])
   }, 60_000)
 
