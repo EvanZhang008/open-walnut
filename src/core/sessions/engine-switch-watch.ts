@@ -352,7 +352,7 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       await linkSession(task.id, old.claudeSessionId).catch(() => {});
       await landHeldRows(old.claudeSessionId, [], sw.id);
     }
-    cutMoveDecided(task.id);
+    cutMoveDecided(task.id, live ? undefined : sw.from_session_id);
     // Messages held for the move stay held while it runs again, and go with it: given back to the old
     // session they would start a turn there, and the move would wait for it. One that does not run gives them back.
     if (live) {

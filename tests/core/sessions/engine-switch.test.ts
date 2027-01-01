@@ -322,6 +322,33 @@ describe('a send to a task while it changes engine in place is answered at once'
     expect(await rowsWith(sid, 'HERON')).toEqual([]);
   }, loadScaled(60_000));
 
+  it.each(['cut while it ran', 'back in wait'])('a restart found the switch %s: what it holds reads as waiting until it runs again, and as not delivered only once it is over', async (found) => {
+    const { _resetSwitchFlightForTesting, noteCutMoves, switchingFrom } = await import('../../../src/core/sessions/switch-flight.js');
+    const { SWITCH_HELD_REASON } = await import('../../../src/core/relay-fates.js');
+    const { presentQueueRows } = await import('../../../src/core/sessions/host-queue-rows.js');
+    const { NO_LINE_WORDS } = await import('../../../src/core/sessions/queue-row-view.js');
+    _resetSwitchFlightForTesting();
+    const { taskId, sid } = await taskOn('claude');
+    // A turn runs in the old session, so the switch waits for its end instead of starting at once.
+    await updateSessionRecord(sid, { process_status: 'running' } as never);
+    await mutateStore((s) => { s.queues[sid] = [{ id: 'qm-first', sessionId: sid, message: 'The first HERON.', status: 'parked', parkedReason: SWITCH_HELD_REASON, enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+    await updateTaskRaw(taskId, { engine_switch: { id: 'es-cut', state: found === 'back in wait' ? 'pending' : 'switching', at: new Date().toISOString(), from_session_id: sid, to: { engine: 'codex' }, by: 'human' } } as never);
+    noteCutMoves([await getTask(taskId)]);
+    const shown = async () => (await presentQueueRows(await rowsWith(sid, 'HERON'), sid, NO_LINE_WORDS)).map((r) => [r.status, (r as { heldReason?: string }).heldReason]);
+    const waiting = [['pending', `${SWITCH_HELD_REASON}.`]];
+    expect(await shown()).toEqual(waiting);
+    await resumeEngineSwitches();
+    expect((await getTask(taskId)).engine_switch).toMatchObject({ state: 'pending' });
+    expect(switchingFrom(sid)).toBeUndefined();
+    expect(await shown()).toEqual(waiting);
+    // Its run starts and ends: a row it left behind waits for nothing any more.
+    edges.failStart = true;
+    await expect(runEngineSwitch(taskId, (await getTask(taskId)).engine_switch as never, { now: true })).rejects.toThrow();
+    edges.failStart = false;
+    await mutateStore((s) => { s.queues[sid] = [{ id: 'qm-left', sessionId: sid, message: 'A HERON left behind.', status: 'parked', parkedReason: SWITCH_HELD_REASON, enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+    expect(await shown()).toEqual([['parked', undefined]]);
+  }, loadScaled(60_000));
+
   it.each(STEPS)('held at %s, the switch then fails: the message is the old session\'s again, once', async (step) => {
     edges.failStart = true;
     const { sid, out, switching } = await midSwitch(step, ({ taskId }) => answered(performSessionSend({ to: taskId, text: 'Count the HERON nests.', expectReply: false, deadline: true })));

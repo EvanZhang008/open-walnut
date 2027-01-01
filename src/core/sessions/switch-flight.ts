@@ -33,6 +33,11 @@ export const inFlight = new Map<string, SwitchFlight>();
 const cutMoves = new Map<string, string>();
 /** Those of them that stay on their host: a switch in place. */
 const cutInPlace = new Set<string>();
+/**
+ * taskId -> the session it leaves, for a switch a restart found waiting, or put back to wait, until its run starts
+ * again: the session takes messages meanwhile, but what was held for the switch still goes with it.
+ */
+const runsAgain = new Map<string, string>();
 
 /** The moves and switches a restart cut (their tasks still say `switching`). Called at boot, before anything is delivered. */
 export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string; move?: boolean; from_session_id?: string } | null; start_move?: object | null }[]): number {
@@ -44,12 +49,23 @@ export function noteCutMoves(tasks: readonly { id: string; engine_switch?: { sta
     }
     // One with no session yet (transfer/move-unstarted.ts): no start of it begins before its files are there.
     else if (t.start_move && !inFlight.has(t.id)) cutMoves.set(t.id, '');
+    else if (sw?.state === 'pending' && sw.from_session_id && !inFlight.has(t.id)) runsAgain.set(t.id, sw.from_session_id);
   }
   return cutMoves.size;
 }
 
-/** The boot's resume decided the cut move or switch of `taskId`. */
-export function cutMoveDecided(taskId: string): void { cutMoves.delete(taskId); cutInPlace.delete(taskId); }
+/** The boot's resume decided the cut move or switch of `taskId`; `again`: it waits for `again`, the session it leaves, to run once more. */
+export function cutMoveDecided(taskId: string, again?: string): void {
+  cutMoves.delete(taskId);
+  cutInPlace.delete(taskId);
+  if (again) runsAgain.set(taskId, again);
+  else runsAgain.delete(taskId);
+}
+
+/** Whether what `sessionId` holds for its task's next session still goes there: its switch runs, or runs again after a restart. */
+export function switchAhead(sessionId: string): boolean {
+  return switchingFrom(sessionId) !== undefined || [...runsAgain.values()].includes(sessionId);
+}
 
 /** A mark whose task is gone, or whose move ended some other way, holds nothing. */
 export function dropSettledCutMoves(tasks: readonly { id: string; engine_switch?: { state?: string } | null; start_move?: object | null }[]): void {
@@ -127,4 +143,4 @@ export function takesMessages(s: { claudeSessionId?: string; archived?: boolean 
 }
 
 /** Tests only. */
-export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); cutInPlace.clear(); inLine.clear(); }
+export function _resetSwitchFlightForTesting(): void { inFlight.clear(); cutMoves.clear(); cutInPlace.clear(); runsAgain.clear(); inLine.clear(); }

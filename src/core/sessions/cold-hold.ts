@@ -35,7 +35,7 @@ import { log } from '../../logging/index.js';
 import { bus, EventNames } from '../event-bus.js';
 import { demoAdmissionClosed } from './demo-admission.js';
 import { COLD_HOLD_REASON, heldForNextSession, PERSON_STOP_REASON } from '../relay-fates.js';
-import { movingFrom } from './switch-flight.js';
+import { switchAhead } from './switch-flight.js';
 import { leaveParked } from '../queue-held-spans.js';
 import { mutateStore, readQueueFileFresh, type QueuedMessage } from '../session-queue-store.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
@@ -64,11 +64,11 @@ export function isPersonStopHold(row: Pick<QueuedMessage, 'status' | 'parkedReas
 }
 
 /**
- * Held for its task's next session, whose move or switch runs now: it goes there by itself. One whose switch is over
+ * Held for its task's next session, whose move or switch runs now or again after a restart: it goes there by itself. One whose switch is over
  * with the row still here is no hold any more: its reader needs the Retry.
  */
 export function waitsForNextSession(row: Pick<QueuedMessage, 'status' | 'parkedReason'> & { sessionId?: string }): boolean {
-  return row.status === 'parked' && heldForNextSession(row.parkedReason) && !!row.sessionId && movingFrom({ sessionId: row.sessionId }) !== undefined;
+  return row.status === 'parked' && heldForNextSession(row.parkedReason) && !!row.sessionId && switchAhead(row.sessionId);
 }
 
 /** Every row that goes in with the session's next wake: the two holds are released together, in one line. */
