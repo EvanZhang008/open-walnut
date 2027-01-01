@@ -5393,10 +5393,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     drafts: stack.drafts,
     currentKey: hasQuestions ? targetKey : null,
     doneGroupsOpen: mapDoneOpen,
-  }, () => isAtBottom.current);
+  }, () => isAtBottom.current, { id: sessionId, toCome: threadsApi.mapToCome, whole: historyComplete });
   const mapCounts = useMemo(
-    () => (threadMap.shape ? threadCounts(threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys) : null),
-    [threadMap.shape, threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys],
+    () => (threadMap.drawn ? threadCounts(threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys) : null),
+    [threadMap.drawn, threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys],
   );
   /** The passage a question (or a pending question) is about. */
   const passageOf = useCallback((key: string): { msgId: string; quote?: SessionPinnedQuote } | null => {
@@ -7802,6 +7802,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         {...keepTiledProps()}
         data-view-mode={stackMode ? 'stack' : 'linear'}
         {...(threadMap.shape ? { 'data-thread-map': threadMap.shape } : {})}
+        {...(threadMap.shape && !threadMap.drawn ? { 'data-map-to-come': threadsApi.viewMode } : {})}
         {...(review.gutter ? { 'data-review-sidebar': review.gutter } : {})}
         style={activeTeamTab ? { display: 'none' }
           : threadMap.shape === 'panel' ? { ['--thread-map-w' as string]: `${threadMap.panelWidth}px` } : undefined}

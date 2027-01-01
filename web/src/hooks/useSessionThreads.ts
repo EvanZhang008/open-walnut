@@ -24,6 +24,7 @@ import { clearDraft, shownDraft, writeDraft, type DraftOrigin } from '@/utils/dr
 import { carriedRootDraft, composerKeyOf, pendingPageOf } from '@/utils/composer-quote';
 import { nextQuestionPath, nextQuestionSeq, questionHint, questionLabels, questionPaths, withIssued } from '@/utils/question-tag';
 import { markStatesOf, sameMarkStates, type ThreadMarkState } from '@/utils/thread-mark-state';
+import { hadThreadMap } from '@/utils/thread-map-seen';
 import { log } from '@/utils/log';
 import { useEvent } from '@/hooks/useWebSocket';
 import {
@@ -313,6 +314,8 @@ export interface UsePanelThreadsArgs {
   place: string | undefined;
   /** An anchor needs the engine to persist the uuid we pre-assign (not ACP). */
   canAsk: boolean;
+  /** The chat's record is still on its way, and none is held meanwhile. */
+  recordToCome: boolean;
   send: Dispatch;
   interruptSend: Dispatch;
   composer: ComposerProbe;
@@ -388,6 +391,9 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
   const { sessionId } = args;
   const store = useSessionThreads(sessionId, args.serverAnchors);
   const meta = useSessionThreadMeta(sessionId, args.serverMeta, args.serverAnchors);
+  // The record's questions are in the store one commit after the record: to come until then. Only for a chat that had
+  // a map: for every other this never changes, and draws nothing.
+  const mapToCome = (args.recordToCome || (store.anchors.length === 0 && (args.serverAnchors?.length ?? 0) > 0)) && hadThreadMap(sessionId);
   const { viewMode, setViewMode } = useSessionViewMode(sessionId);
   const [tree, setTreeState] = useState<ThreadTree>(emptyThreadTree);
   const [historyComplete, setHistoryComplete] = useState(false);
@@ -852,9 +858,10 @@ export function usePanelThreads(args: UsePanelThreadsArgs): PanelThreads {
     fileCardHost,
     setFileCardHost,
     canAsk: args.canAsk,
+    mapToCome,
   }), [store.anchors, store.add, store.remove, tree, viewMode, setViewMode, stack.enabled, stack.api, meta.index,
     hiddenKeys, actions, derived, unreadKeys, markStates, stack.drawer.open, stack.drawer.reveal, retry, pinJump, requestPinJump,
-    headJump, requestHeadJump, sendToTarget, sendToQuestion, quotedKey, quoteInChat, clearQuote, markViewedNow, openCardKey, cardRequest, requestCard, fileCardHost, setFileCardHost, args.canAsk]);
+    headJump, requestHeadJump, sendToTarget, sendToQuestion, quotedKey, quoteInChat, clearQuote, markViewedNow, openCardKey, cardRequest, requestCard, fileCardHost, setFileCardHost, args.canAsk, mapToCome]);
 
   // The drawer and its toggle need a real question; a draft-only session keeps
   // its draft row on the page it was asked from (SessionChatHistory).

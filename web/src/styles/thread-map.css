@@ -22,7 +22,8 @@
 @property --history-left { syntax: '*'; inherits: false; }
 @property --thread-map-maxh { syntax: '*'; inherits: false; }
 .session-history[data-thread-map] { --thread-map-gap: 12px; --thread-map-rail-step: 10px; }
-.session-history[data-thread-map][data-view-mode="linear"] { --thread-map-gap: 22px; --thread-map-rail-step: 20px; }
+/* A chat whose questions are still to come is drawn in order until then; its room is the view's it will be in. */
+.session-history[data-thread-map][data-view-mode="linear"]:not([data-map-to-come="stack"]) { --thread-map-gap: 22px; --thread-map-rail-step: 20px; }
 .thread-map {
   position: sticky;
   top: 0;
