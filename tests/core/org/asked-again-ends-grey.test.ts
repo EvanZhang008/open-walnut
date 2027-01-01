@@ -105,8 +105,13 @@ const ASKS: Record<string, (id: string, ask: string, read: () => Promise<void>, 
   'an answer on the card, then the question there': async (id, ask, read) => { await patch(id, { state: 'answered', reply: ANSWER }); await read(); await patch(id, { state: 'needs', ask, reply: `${ask} ${MORE}`, options: OPTIONS, ...KIND }) },
 }
 
-/** A sentence of his that nothing answers yet: the server puts no question over it (asked-over-his-words.test.ts), so nothing is asked of him. A card Walnut opened holds its task's question all the same. */
-const keptFrom = (o: string, d: string, a: string): boolean => (d.includes('from the chat') && (o === 'the agent opened' || a.endsWith('the question there'))) || (o === 'the agent opened' && d.startsWith('he wrote') && a.startsWith('the task reports'))
+/**
+ * A sentence of his that nothing answers yet: the server puts no question over it (asked-over-his-words.test.ts), so nothing is asked of him. A card Walnut
+ * opened holds its task's question all the same, and a card the agent opened takes its own one back from a report in the very words it asked it in
+ * (ask-again-after-chat-words.test.ts); in other words the report only says the card has it (StatusReport.ask_taken), and the card answers him first.
+ */
+const keptFrom = (o: string, d: string, a: string, same: boolean): boolean =>
+  (d.includes('from the chat') && a.endsWith('the question there')) || (o === 'the agent opened' && !same && (d.includes('from the chat') || (d.startsWith('he wrote') && a.startsWith('the task reports'))))
 
 const shapes = Object.keys(OPENED).flatMap((o) => Object.keys(DID).flatMap((d) => Object.keys(ASKS).map((a) => [o, d, a] as const)))
 describe('a question asked again while he looks at its card', () => {
@@ -118,7 +123,7 @@ describe('a question asked again while he looks at its card', () => {
       const read = async () => { if (each) m = settle(m, await row(id)) }
       await read()
       const asked = ASKS[a]!(id, ask, read, its)
-      if (keptFrom(o, d, a)) { await asked.catch(() => {}); expect(asksHim(await row(id)), `${o}; ${d}; ${a}`).toBe(false); continue }
+      if (keptFrom(o, d, a, ask === Q)) { await asked.catch(() => {}); expect(asksHim(await row(id)), `${o}; ${d}; ${a}`).toBe(false); continue }
       await asked
       const t = await row(id)
       m = settle(m, t)
