@@ -227,8 +227,9 @@ function drawnBody(body: unknown, add: ((t: object) => Status5Field) | null, jud
   const one = (t: unknown) => {
     if (!t || typeof t !== 'object') return t
     const drawn = withoutSaidAsk(typeof (t as Described).reply === 'string' ? drawnSummary(t as Described) : t) as object
-    // Its status, judged once: what each Request says is read off it, and the answer sends the same.
-    const five = add?.(drawn), named = requestsField(drawn, five?.status5)
+    // Its status, judged once: what each Request says is read off it, and the answer sends the same. A thread judged in its tree
+    // already (threads_layers: thread-layers-served.ts) carries its own, which the adder leaves as it is: the Requests read that one.
+    const own = (drawn as Status5Field).status5, five = own ? undefined : add?.(drawn), named = requestsField(drawn, own ?? five?.status5)
     if (!named.requests && !named.requests_untitled) return drawn
     const out = { ...drawn, ...named }
     if (five) judged.set(out, five)

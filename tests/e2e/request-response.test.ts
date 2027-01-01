@@ -139,9 +139,13 @@ describe('one question asked three times', () => {
     const ids = (await stored(id)).messages.map((m) => m.id)
     const named = [{ ids: [ids[1]], title: 'Depth in pots', about: 'For the terrace' }, { ids: [ids[2]], title: 'Depth in the first bed' },
       { ids: [ids[3], ids[4]], title: 'How deep do daffodils go?' }, { ids: [ids[5]], title: 'Bulb depth in clay', about: 'How deep the tulips go in clay, for the lower bed' }]
-    expect((await served(id)).requests).toEqual(named)
+    // Each also says where it stands (requests-served.ts servedFacts, with threads_layers on too), which request-facts tests judge; here the names.
+    const names = (rs: Served['requests']) => (rs ?? []).map((r: Record<string, any>) => ({ ids: r.ids, title: r.title, ...(r.about ? { about: r.about } : {}) }))
+    const listed = (await served(id)).requests
+    expect(names(listed)).toEqual(named)
+    expect((listed ?? []).every((r: Record<string, any>) => typeof r.says === 'string')).toBe(true)
     const readOne = async (headers: Record<string, string> = {}) => ((await (await fetch(`${flow.base}/api/v1/tasks/${flow.taskId}/threads/${id}`, { headers })).json()) as { thread: Served }).thread
-    expect((await readOne()).requests).toEqual(named)
+    expect(names((await readOne()).requests)).toEqual(named)
     expect(await readOne({ 'x-walnut-caller-sid': SID })).not.toHaveProperty('requests')
     const again = JSON.parse((await patch({ in: '#6', title: 'Depth in the lower bed' })).body) as { thread: Served }
     expect(again.thread.requests!.at(-1)!.title).toBe('Depth in the lower bed')
