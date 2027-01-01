@@ -198,7 +198,11 @@ its hash). Lock all ends every ask, waiting or approved.
 - Another window's save merges into the open editor at once, the cursor kept
   (`web/src/components/notes/editor-merge.ts`, shared with plain notes). An edit that cannot merge
   comes back on the next Show with "Keep mine" or "Use the other version".
-- A rename takes a waiting edit along; a delete drops it.
+- A rename takes a waiting edit along, one made in another window too: no page is told of that one,
+  so an edit refused at its path (404, or another note there) finds its note by the id in its text.
+  A delete drops it.
+- The page's own save that lands late, or whose answer was lost, is never taken for another window's
+  change: an edit remembers the texts sent without an answer, and goes on from the one it meets.
 - The header's Lock control (behind the `locked_notes` experiment) is a lock button with a short
   menu (`web/src/components/notes/NoteProtectMenu.tsx`): Hide from AI and Encrypt on a plain note,
   Encrypt and Unhide on a hidden one. Encrypt locks the note after a confirm that says to lock a

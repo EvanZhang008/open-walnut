@@ -447,6 +447,60 @@ test('a kept change that cannot merge with another window\'s shows on the next S
   await second.close()
 })
 
+test('a resend still on its way when the note is shown again is the person\'s own text, never another window\'s', async ({ page, context, request }, info) => {
+  await seed(`own-${stamp(info)}`)
+  const token = await vaultSession(request, API)
+  await lockByApi(request, token)
+  await unlockWindows(context, token)
+  await boot(page)
+  await openAndShow(page)
+  const saves = await holdRequests(page, '**/api/v1/vault/notes/save')
+  const { routes } = saves.held
+  await typeAtEnd(page, 'Monday', ' First words.')
+  await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(1)
+  await openNote(page, other)
+  await expect(editorOf(page)).toContainText('A plain note.')
+  await routes.shift()!.abort('failed')
+  await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(1) // the resend, out from here on
+
+  // Back, Show, and typing goes on in the same line while the resend, then the editor's own save, are out.
+  await openAndShow(page)
+  await expect(editorOf(page)).toContainText('First words.')
+  await expect.poll(() => routes.length, { timeout: 15_000 }).toBe(2)
+  await typeAtEnd(page, 'Monday', ' Then more.')
+  await routes.shift()!.continue()
+  await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('First words.')
+  await saves.release('continue')
+  await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toContain('First words. Then more.')
+  await expect(page.getByTestId('locked-note-conflict')).toHaveCount(0)
+  expect((await sealedText(request, token)).split('First words.')).toHaveLength(2)
+})
+
+test('words not saved yet reach a note renamed in another window', async ({ page, context, request }, info) => {
+  await seed(`away-${stamp(info)}`)
+  const token = await vaultSession(request, API)
+  await lockByApi(request, token)
+  await unlockWindows(context, token)
+  await boot(page)
+  await openAndShow(page)
+  const saves = await holdRequests(page, '**/api/v1/vault/notes/save')
+  await typeAtEnd(page, 'Monday', ' Kept words.')
+  await expect.poll(() => saves.held.routes.length, { timeout: 15_000 }).toBe(1)
+  await openNote(page, other)
+  await expect(editorOf(page)).toContainText('A plain note.')
+  const renamed = `LockedTest/Moved ${tag}.md`
+  expect((await request.post(`${API}/api/notes-v2/move`, { data: { from: note, to: renamed } })).ok()).toBe(true)
+  await saves.release('fail')
+
+  await expect.poll(() => sealedText(request, token, renamed), { timeout: 20_000 }).toContain('Kept words.')
+  await expect(page.locator('.notes-tree-file', { hasText: nameOf(renamed) }).first()).toBeVisible({ timeout: 15_000 })
+  await openNote(page, renamed)
+  await page.getByTestId('locked-note-show').click()
+  await expect(editorOf(page)).toContainText('Kept words.', { timeout: 15_000 })
+  expect((await sealedText(request, token, renamed)).split('Kept words.')).toHaveLength(2)
+  expect((await request.post(`${API}/api/v1/vault/notes/read`, { data: { path: note }, headers: VAULT(token) })).status()).toBe(404)
+})
+
 test('with the experiment off: no Lock button, and a locked note still opens hidden with Show', async ({ page, context, request }, info) => {
   await seed(`off-${stamp(info)}`)
   const token = await vaultSession(request, API)
