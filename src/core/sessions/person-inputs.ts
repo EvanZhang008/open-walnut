@@ -16,9 +16,9 @@ import type { Task } from '../types.js';
 import type { StatusReport } from '../user-status.js';
 import { wordsItemId } from '../action-needed.js';
 import { besideAsks } from '../ask-decision.js';
-import { hisOwnMessage, wentAs } from '../org/thread-answer-facts.js';
+import { decisionNamedIn, hisOwnMessage, wentAs } from '../org/thread-answer-facts.js';
 import { askMarkId } from '../org/ask-thread-mark.js';
-import { spokeOf } from '../org/same-question.js';
+import { answeredAsk, spokeOf } from '../org/same-question.js';
 import type { OrgThread } from '../org/threads-model.js';
 import type { InputRecord } from './person-input-stamp.js';
 
@@ -71,7 +71,7 @@ export const spokeAt = (...args: Parameters<typeof spokeTimes>): string | undefi
  */
 export function answeredAt(recs: readonly InputRecord[], threads: readonly OrgThread[], ids: Ids): string | undefined {
   const answered = (m: OrgThread['messages'][number]): string | undefined =>
-    (m.delivery?.withdrawn ? undefined : m.answers?.ask_id ?? m.repick?.askId ?? (m.onQuestion?.named && !m.onQuestion.thanks ? m.onQuestion.askId : undefined));
+    (m.delivery?.withdrawn ? undefined : decisionNamedIn(m) ?? (m.onQuestion?.named ? answeredAsk(m) : undefined));
   const isOne = (id: string | undefined): boolean => !!id && among([id], ids);
   return [
     ...threads.flatMap((t) => t.messages.filter((m) => hisOwnMessage(m) && isOne(answered(m))).map((m) => m.at)),
