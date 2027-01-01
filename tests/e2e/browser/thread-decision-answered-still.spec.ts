@@ -498,6 +498,9 @@ const wrote: string[] = []
 for (const width of WIDTHS) for (const [n, place] of PLACES.entries()) {
   test(`${width}: his words from a card's own field, the list at its ${place}, move neither the card nor what he reads on it`, async ({ page }) => {
     await openCard(page, width, idOf(width, 'plain', ACTS[n]!))
+    // Once a card he has not written on is drawn with its field: the page may still be drawing them.
+    const free = page.locator(`.main-page-session-column [data-testid="org-thread"]:not([data-ack-stay], [data-copy])${wrote.map((x) => `:not([data-thread-id="${x}"])`).join('')}`).filter({ has: page.locator('.is-card-field'), hasText: /plain/ })
+    await expect(free.first()).toBeAttached({ timeout: 30_000 })
     const id = await page.evaluate(({ place, wrote }) => {
       const cards = [...document.querySelectorAll<HTMLElement>('.main-page-session-column [data-testid="org-thread"]:not([data-ack-stay], [data-copy])')].filter((c) => c.querySelector('.is-card-field') && /plain/.test(c.textContent!) && !wrote.includes(c.dataset.threadId!))
       let list = cards[0]!.parentElement!

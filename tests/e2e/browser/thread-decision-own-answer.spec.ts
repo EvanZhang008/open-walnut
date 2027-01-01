@@ -104,6 +104,8 @@ const places = (pane: Locator) => pane.evaluate((root) => {
   const top = shown[0]!.getBoundingClientRect().top
   return shown.map((e) => { const r = e.getBoundingClientRect(); return `${(e as HTMLElement).dataset.testid ?? e.className.split(' ')[0]} ${Math.round((r.top - top) * 10) / 10} ${Math.round(r.height * 10) / 10}` })
 })
+/** `now` of the places `was` has: the list draws more cards at its end as it comes near, and one of those moves nothing over it. */
+const ofThose = (now: string[], was: readonly string[]): string[] => now.slice(0, was.length)
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
 const focused = (page: Page) => page.evaluate(() => { const a = document.activeElement as HTMLElement | null; return a?.dataset.testid ?? a?.textContent?.trim() ?? '' })
 
@@ -188,7 +190,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
     const seen: string[][] = []
     for (let i = 0; i < 12; i++) { seen.push(await places(pane)); await page.waitForTimeout(150) } // eslint-disable-line playwright/no-wait-for-timeout -- a sample of each moment after his press
     await shot(page, `${w}-${view}-${name}`)
-    for (const now of seen) expect(now, name).toEqual(was)
+    for (const now of seen) expect(ofThose(now, was), name).toEqual(was)
   }
 
   let before: string[] = []
@@ -209,7 +211,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries
       await expect(box(c), c).toContainText('Chose Yes')
       await expect(all(c).getByText(potsOf(c)).filter({ visible: true }), `${c}: the question once`).toHaveCount(1)
     }
-    expect(await places(pane), 'and nothing moved as they greyed').toEqual(before)
+    expect(ofThose(await places(pane), before), 'and nothing moved as they greyed').toEqual(before)
     await expect(all('news').getByText(SWEPT).filter({ visible: true })).toHaveCount(1)
     await expect(all('news').getByRole('button', { name: 'Acknowledge', exact: true }).first(), 'still his to read').toBeVisible()
     // The head of the one asks him nothing any more, as the card he picked on; the other's still does.

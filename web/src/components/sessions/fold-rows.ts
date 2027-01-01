@@ -21,6 +21,7 @@
  * tables below name every row kind; tests/web/fold-rows.test.ts fails when a
  * new one appears that they do not place. iOS: TimelineTurnFold.isQuiet.
  */
+import { stripQuestionTag } from '../../utils/question-tag';
 import { turnReadAt, type TurnKind, type TurnShape } from '../../utils/turn-shape';
 import { hasAnswerMark } from '../../../../src/lib/internal-lines';
 import { memoByText } from '../../../../src/lib/bounded-cache';
@@ -234,7 +235,7 @@ export function callingMessages(
  * What the session's words are, from records and format, never from how long they are or what they say:
  *  · a message that goes on to no call is where the model stopped to speak: they stand. So does a row with no
  *    record of it;
- *  · a table, a heading, code, a list, a quote, a picture or a second paragraph stands;
+ *  · a table, a heading, code, a list, a quote, a picture or a second paragraph stands (a question's `[Q2]` line over them is its mark, never drawn: no paragraph);
  *  · the agent's own mark (answer-tag.ts) stands: plain words that are the answer, said before more work.
  * `lines`: the reply as written, or its row's hidden lines (where the mark is).
  */
@@ -250,7 +251,10 @@ const PICTURE = /\.(?:png|jpe?g|gif|webp|svg|heic)\b|!\[[^\]]*\]\(/i;
 /** A second paragraph: words on the way to a call are one. */
 const PARAGRAPHS = /\S[^\S\n]*\n[^\S\n]*\n\s*\S/;
 /** Whether the words are laid out as more than plain sentences. Remembered: every row and live block, on every pass. */
-const isLaidOut = memoByText((text): boolean => PICTURE.test(text) || PARAGRAPHS.test(text) || text.split('\n').some((l) => LAID_OUT_LINE.test(l)));
+const isLaidOut = memoByText((written): boolean => {
+  const text = stripQuestionTag(written);
+  return PICTURE.test(text) || PARAGRAPHS.test(text) || text.split('\n').some((l) => LAID_OUT_LINE.test(l));
+});
 
 /** Does the row join the stretch of quiet steps? The same answer in every turn
  *  kind, plus what a turn's shape folds on top: a whole hidden turn, and

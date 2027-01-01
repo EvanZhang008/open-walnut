@@ -10,6 +10,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardSel, endTimer, openCard, preparePage, resting } from './thread-leave-stay-helpers'
 import { loadHome } from './draft-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { THREAD_FLAGS as FLAGS, THREAD_OFF as OFF } from './threads-switches'
 import { headOf, type ThreadGroup } from '../../../src/core/org/thread-groups'
@@ -148,6 +149,8 @@ async function look(page: Page, id: string) {
       below: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top - (document.querySelector('[data-testid="org-rail"] [data-testid="org-thread-groups"]')?.getBoundingClientRect().top ?? 0))),
       // The same cards where he sees them: the list may scroll by what grew above, so nothing in his view moves.
       seen: Array.from(document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] [data-testid="org-thread"]:not([data-copy])')).filter((c) => c !== card).map((c) => Math.round(c.getBoundingClientRect().top)),
+      // The end of the field he writes in, one line tall or more.
+      fieldEnd: Math.round(Math.max(0, ...Array.from(card.querySelectorAll('textarea')).filter((x) => x.getClientRects().length > 0).map((x) => (x.closest('.chat-input-container') ?? x).getBoundingClientRect().bottom))),
       drain: (card.innerText ?? '').includes('drain well'),
       sill: (card.innerText ?? '').includes('how heavy is it'),
       // How many times his words are drawn on the card (a line cut short by an ellipsis still holds them).
@@ -191,12 +194,13 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
   const walk = `${kind}@${WIDTH}`
   test(`${kind} at ${WIDTH} px: his next words on a card his reply holds grey it where it stands`, async ({ page, request }) => {
     const { w } = await open(page, walk, WIDTH)
-    // What his Send moves: the card's height and the cards below it, read with his words in the field and again after the send.
+    // What his Send moves: the card's height and the cards below it, read with his words in the field and again after the send. Read once the field that
+    // grew for them is in view whole: in the same frame as the words the list has yet to go up for it, and that is no move of the send.
     let typedAt: Awaited<ReturnType<typeof look>> = null
-    const typed = async () => { typedAt = await look(page, w.pot); await shot(page, `${kind}-${WIDTH}-typed`) }
+    const typed = async () => { await framesDrawn(page, 8); typedAt = await look(page, w.pot); await shot(page, `${kind}-${WIDTH}-typed`) }
     const moved = (step: string, after: NonNullable<Awaited<ReturnType<typeof look>>>) => {
       const b = typedAt!
-      const d = { card: after.height - b.height, below: after.below.map((y, i) => y - (b.below[i] ?? y)), seen: after.seen.map((y, i) => y - (b.seen[i] ?? y)) }
+      const d = { card: after.height - b.height, below: after.below.map((y, i) => y - (b.below[i] ?? y)), seen: after.seen.map((y, i) => y - (b.seen[i] ?? y)), field: after.fieldEnd - b.fieldEnd }
       console.log(`[${walk}] ${step}: his Send moved ${JSON.stringify(d)} px`)
       return d
     }
@@ -271,6 +275,8 @@ for (const WIDTH of WIDTHS) for (const kind of WALKS.filter((w) => w !== 'clear'
     const after = await say('4 sent')
     const went = moved('4 sent', after)
     // The field he sent from, and all under it, stays where he sees it.
+    // (Sent from the decision's own Reply, his words stand where the field was.)
+    if (kind !== 'foot') expect.soft(Math.abs(went.field), 'the end of his field at his words').toBeLessThanOrEqual(1)
     expect.soft(went.seen.every((y) => Math.abs(y) <= 1), `the cards below at his words, where he sees them: ${JSON.stringify(went.seen)}`).toBe(true)
     await shot(page, `${kind}-${WIDTH}-4-sent`)
     expect.soft(sameGroup(after.group, before.group), `group after his words: ${after.group}`).toBe(true)

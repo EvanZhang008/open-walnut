@@ -447,6 +447,8 @@ export function claimFailedDraft(origin: DraftOrigin): number {
       persisted.add(origin);
     } catch { /* storage off: memory ownership only */ }
   }
+  // The stored words are the same, so nothing was written; what the key shows changed all the same (shownDraft): a card that says "Not sent" beside words that wait hears it here.
+  draftKeysChanged();
   return mark;
 }
 

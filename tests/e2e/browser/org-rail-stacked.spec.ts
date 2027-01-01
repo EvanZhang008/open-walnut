@@ -26,6 +26,8 @@
  * Made-up garden threads, seeded per run. Never production.
  */
 import fs from 'node:fs'
+import { looksThrough } from './thread-light-helpers'
+import { framesDrawn } from './thread-close-motion-helpers'
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -207,6 +209,14 @@ const scrollList = (page: Page, to: 'top' | 'end') => page.evaluate((to) => {
   body.scrollTop = to === 'top' ? 0 : body.scrollHeight
 }, to)
 
+/** The list moved by the wheel, as a person moves it: the page puts a list back that a script moved. */
+async function wheelList(page: Page, by: number): Promise<void> {
+  const at = (await page.locator('[data-testid="org-rail"] .org-rail-body').boundingBox())!
+  await page.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+  await page.mouse.wheel(0, by)
+  await framesDrawn(page, 20)
+}
+
 async function shot(page: Page, name: string): Promise<void> {
   fs.mkdirSync(OUT, { recursive: true })
   await page.getByTestId('org-detail').screenshot({ path: `${OUT}/${name}.png` })
@@ -242,7 +252,9 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   // From a foot that fades (the list at its top), so the read below is the hook's own, not what the list's end left.
   await scrollList(page, 'top')
   await expect.poll(async () => footReads(await sizes(page)), { timeout: 10_000 }).toMatch(FOOT)
-  await page.locator(cardSel(T.multi)).evaluate((card) => card.scrollIntoView({ block: 'start' }))
+  // The row is there once the answers it reads were on his screen.
+  await looksThrough(page.locator(cardSel(T.multi)))
+  await wheelList(page, await page.locator(cardSel(T.multi)).evaluate((card) => card.getBoundingClientRect().top - card.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect().top))
   const rowAt = async () => { const s = await sizes(page, cardSel(T.multi)); return s.row && { ...s.row, foot: footReads(s) } }
   // One read says all of it: the row is below the foot with the card's end, and the foot fades, or is the
   // card's own reply field, which a card taller than the view keeps there.
@@ -256,7 +268,7 @@ async function stackedHolds(page: Page, name: string): Promise<Sizes> {
   expect(row!.left, 'rows are below the view').toBeGreaterThan(40)
   // The card read to its end, its row back in its own place above the foot: the cards under it are
   // cut again, and the foot fades again, or is the next card's own reply field.
-  await page.locator(cardSel(T.multi)).evaluate((card) => { const body = card.closest<HTMLElement>('.org-rail-body')!; body.scrollTop += Math.round(card.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom) + 60 })
+  await wheelList(page, await page.locator(cardSel(T.multi)).evaluate((card) => Math.round(card.getBoundingClientRect().bottom - card.closest<HTMLElement>('.org-rail-body')!.getBoundingClientRect().bottom) + 60))
   const under = await rowAt()
   expect(under?.left ?? 0, 'cards are still below the one read to its end').toBeGreaterThan(40)
   await expect.poll(async () => { const r = await rowAt(); return r ? `row ${r.rowToFoot > 0 ? 'above' : 'on'} the foot; ${r.foot}` : 'no row' }, { timeout: 10_000 }).toMatch(/^row above the foot; (cut, true, fades|held, no more, no fade)$/)

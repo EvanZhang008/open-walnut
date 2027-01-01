@@ -462,8 +462,11 @@ test('the switch off: today\'s card, its status at the top and its count of ever
     const below = await openCard(page, width, threadId(width, BELOW), false)
     await expect(decisionBox(below).getByTestId('org-thread-follow-input'), 'its decision has its own field').toBeVisible()
     // The cards above it fill in after it was brought up: brought up again for its picture.
-    await bring(below, 'start')
-    await afterRest(page)
+    await expect(async () => {
+      await bring(below, 'start')
+      await afterRest(page)
+      expect((await below.boundingBox())!.y, 'its head is in the window').toBeLessThan(page.viewportSize()!.height - 40)
+    }).toPass({ timeout: 30_000 })
     await still(page, below, 'off-below', width)
   }
 })

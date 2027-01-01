@@ -15,6 +15,7 @@
  * (the approval alone answered in the page). The guard over the option is
  * tests/web/thread-list-stay-every-guard.test.ts. Never production.
  */
+import { wheelToMiddle } from './thread-light-helpers'
 import { expect, test, type Locator, type Page, type Route, type WebSocketRoute } from '@playwright/test'
 import fs from 'node:fs'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -213,14 +214,15 @@ async function still(page: Page, name: string): Promise<void> {
 /**
  * Every frame from now for `ms`: how far the card's top and height and the next card's top strayed from
  * where they stood (px, in the list's content, so a scroll moves nothing), read in the page. `key`, the
- * key he is about to press, is brought into sight first, as he scrolls to a key before he presses it:
+ * key he is about to press, is brought into sight first by his wheel, as he scrolls to a key before he presses it (the list puts itself
+ * back after a scroll that is none of his, and the click scrolled it again):
  * Playwright's click scrolls a key out of sight into view itself, a scroll that is the test's, not the
  * page's (390 px: the Follow up's send key under the list's edge). `next` is the card drawn below it;
  * when that one is not drawn (its group folded), what is drawn below it: the card after it, else the
  * next group's head, else the card before it.
  */
 async function watchPlace(page: Page, card: string, next: string, ms: number, key?: Locator): Promise<void> {
-  if (key) await key.scrollIntoViewIfNeeded()
+  if (key && !(await key.evaluate((k) => { const r = k.getBoundingClientRect(); return [r.top + 1, r.top + r.height / 2, r.bottom - 1].every((y) => k.contains(document.elementFromPoint(r.left + r.width / 2, y))) }))) await wheelToMiddle(key)
   await page.evaluate(([card, named, ms, sel]) => {
     const cardOf = (id: string) => () => document.querySelector<HTMLElement>(sel.replace('ID', id))
     const drawn = [...document.querySelectorAll<HTMLElement>(sel.replace('[data-thread-id="ID"]', ''))].map((el) => el.dataset.threadId!)

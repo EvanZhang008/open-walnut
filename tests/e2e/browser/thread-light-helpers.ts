@@ -13,7 +13,16 @@ export async function looksThrough(card: Locator): Promise<void> {
     await card.evaluate((c) => {
       const el = c.querySelector('[data-not-on-screen]')
       const words = el && [...el.querySelectorAll('.org-request-words, .org-thread-decision-question, .org-thread-compact-words')].find((x) => x.getBoundingClientRect().height > 0)
-      ;(words ?? el)?.scrollIntoView({ block: 'center' })
+      const to = words ?? el
+      if (!to) return
+      to.scrollIntoView({ block: 'center' })
+      // In a phone's short list the middle is under the pinned names: on to the middle of what they and the pinned last row leave free.
+      let box = to.parentElement!
+      while (box.parentElement && !/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement
+      const v = box.getBoundingClientRect(), x = to.getBoundingClientRect().left + 4
+      const clear = (y: number) => { const at = document.elementFromPoint(x, y); return !!at && box.contains(at) && !at.closest('.org-thread-head, .org-request-title, .org-thread-entry-meta, .org-thread-actions') }
+      const free = Array.from({ length: Math.floor(v.height / 4) }, (_, i) => v.top + 2 + i * 4).filter(clear), line = to.getBoundingClientRect().top + 10
+      if (free.length && !clear(line)) box.scrollTop += line - free[Math.floor(free.length / 2)]!
     })
     await framesDrawn(card.page(), 4)
     expect(await card.locator('[data-not-on-screen]').allTextContents(), 'answers he has not had in sight').toEqual([])

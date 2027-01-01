@@ -67,6 +67,7 @@ const READERS: Record<string, string> = {
   'web/src/utils/tagged-reply-split.ts': 'the stored rule: lays rows out so position is the question',
   // Reads the tag the same way (a tag files its own block or row, never the words after).
   'web/src/utils/question-tag.ts': 'tag reading: withTagAnchors, blockTagKeys',
+  'web/src/components/sessions/fold-rows.ts': 'files nothing: takes the tag line off one row before it reads its layout',
   // The strict tag's grammar and the strict questions on screen.
   'web/src/utils/ask-answer.ts': 'the strict tag: parseAskAnswers, strictAsksOf',
   // Positional, over the split rows only (SessionChatHistory feeds them).

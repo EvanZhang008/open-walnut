@@ -10,7 +10,7 @@ vi.stubGlobal('localStorage', {
 const { allNotSent, forgetNotSent, moveNotSent, notSentWords, sayNotSent } = await import('../../web/src/components/org/not-sent')
 const { boxReplyDraftKey, cardDraftKey, chatCardDraftKey, decisionDraftKey, goneWords, repliesIn, typedInCard } = await import('../../web/src/components/org/thread-box-draft')
 const { moveBegun } = await import('../../web/src/components/org/words-begun')
-const { clearDraft, writeDraft } = await import('../../web/src/utils/drafts')
+const { claimFailedDraft, clearDraft, draftHolds, draftOriginOf, markDraftSent, onDraftKeys, unmarkDraftSent, writeDraft } = await import('../../web/src/utils/drafts')
 const { nextLost, rowOfLost } = await import('../../web/src/components/org/light-bar-lost')
 
 const T = 'th-000000000001', MESSAGE = 'tm-000000000001', card = cardDraftKey(T), reply = boxReplyDraftKey(T, MESSAGE)
@@ -36,6 +36,16 @@ describe('what is not sent', () => {
     expect(drafts()).toEqual([card])
     moveNotSent(card, reply)
     expect(drafts(), 'nothing waits under the other').toEqual([])
+  })
+  it('is told to the card when the words come back, with no write that says so', () => {
+    writeDraft(card, 'Is it dry?')
+    const sent = draftOriginOf(card, 'Is it dry?'), mark = markDraftSent(card, 'Is it dry?')
+    expect(draftHolds(card), 'on their way: nothing waits').toBe(false)
+    const heard: boolean[] = [], stop = onDraftKeys(() => heard.push(draftHolds(card)))
+    unmarkDraftSent(card, mark)
+    claimFailedDraft(sent)
+    stop()
+    expect(heard.at(-1), 'refused: they wait again, and who asked is told').toBe(true)
   })
   it('leaves out the field of a chat card, which is in no list', () => { fail(chatCardDraftKey(T, '2026-01-01T00:00:00.000Z')); expect(drafts()).toEqual([]) })
   it('is no draft of its own to what draws his words', () => {

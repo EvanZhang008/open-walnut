@@ -438,8 +438,13 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (typingGoesOn(e.nativeEvent)) return;
     const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
     const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
-    // Nothing on the card for this key: said, never a press that does nothing he can see.
-    if (!target && (!option || !pressable(option))) { if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : unseenLeft(at.frame) ? READ_FIRST : NOTHING_TO_ACK); return; }
+    // Nothing on the card for this key: said, never a press that does nothing he can see. One made for the card before (below) is no press on
+    // this one: an answer he has not had on his screen gives it no key yet, and the press that only said so ended the jump that brings it up.
+    if (!target && (!option || !pressable(option))) {
+      if (!at.away && !at.returned && !sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { align(at.id); return; }
+      if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : unseenLeft(at.frame) ? READ_FIRST : NOTHING_TO_ACK);
+      return;
+    }
     e.preventDefault();
     // Out of the view (he scrolled it away): the press brings it back (bringBack) and acts on nothing,
     // read now, not by the observer's last word, which comes a frame late.

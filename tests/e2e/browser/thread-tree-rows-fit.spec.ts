@@ -26,6 +26,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD, RAIL, cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { listKey, openTreeGroups, rowOf, tree, treeKey } from './thread-look-helpers'
+import { wheelToMiddle } from './thread-light-helpers'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -206,8 +207,8 @@ interface Fit {
 
 /** What the Tree's row of `id` draws, measured as drawn: each part cut to the boxes that clip it. */
 async function fitOf(page: Page, id: string): Promise<Fit> {
-  await rowOf(page, id).first().evaluate((el) => el.scrollIntoView({ block: 'center' }))
-  await framesDrawn(page, 4)
+  // By the wheel, as a person gets there: the page puts a list back that a script moved.
+  await wheelToMiddle(rowOf(page, id).first())
   return rowOf(page, id).first().evaluate((row) => {
     const r = row.getBoundingClientRect()
     // The part of `el` that is drawn: its box inside every box between it and the row that clips its overflow.

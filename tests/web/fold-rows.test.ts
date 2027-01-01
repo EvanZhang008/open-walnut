@@ -195,6 +195,9 @@ describe('the rule', () => {
       'The bed is dug.\n\nThe beans go in first.', 'The bed is dug.\n \n\nThe beans go in first.',
     ]
     for (const t of laidOut) expect(read(t), t.slice(0, 40)).toBe('stands')
+    // The line that files a reply under a question is a mark the page never draws, no paragraph over the words.
+    expect(read('**[Q2]**\n\nLet me read it first.'), 'a mark, then one paragraph').toBe('onTheWay')
+    expect(read('[Q2]\nOne thing.\n\nAnd another.'), 'a mark, then two').toBe('stands')
     // The agent's mark, in each form agents write a tag, in the reply as written or among its row's hidden lines; never in code.
     for (const m of ['<walnut-answer/>\nPlant.', '<walnut-answer /> Plant.', '<walnut-answer>Plant.</walnut-answer>']) expect(read('Plant.', m), m).toBe('stands')
     expect(read('Plant the beans first.', '<walnut-answer>\nPlant the beans first.')).toBe('stands')

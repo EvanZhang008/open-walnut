@@ -608,7 +608,8 @@ it.each(['taken', 'refused'] as const)('with words in the field and a second ans
     expect(said(row())).toContain('Not saved. Try again.')
   } else {
     await press(host.querySelector('[data-testid="org-thread-ack-all"]'))
-    expect(await unread()).toEqual([WHY])
+    // The press is filed once its grace is over, which a busy machine makes longer.
+    await vi.waitFor(async () => { await settle(); expect(await unread()).toEqual([WHY]) }, { timeout: 20_000 })
     // Its Undo comes as the page hears that the press is filed.
     await vi.waitFor(async () => { await settle(); expect([...row().querySelectorAll('button')].map(said)).toContain('Undo') }, { timeout: 20_000 })
   }

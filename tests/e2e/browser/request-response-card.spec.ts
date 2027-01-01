@@ -350,9 +350,13 @@ async function still(page: Page, card: Locator, name: string, width: number): Pr
   const x = Math.max(0, b.x - 8), y = Math.max(0, b.y - 8)
   await page.screenshot({ path: `${STILLS}/${name}-${width}.png`, clip: { x, y, width: Math.min(1280, view.width - x, b.width + 16), height: Math.max(1, Math.min(view.height, b.y + b.height + 8) - y) }, animations: 'disabled' })
 }
-/** Every part of a card's requests that runs past its edge or lies on another. */
+/** Every part of a card's requests that runs past its edge or lies on another, read from the card's start: further down a Request's pinned name stands over its words. */
 const faults = (card: Locator) => card.evaluate((el) => {
   const out: string[] = []
+  let list = el.parentElement!
+  while (list.parentElement && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
+  const was = list.scrollTop
+  el.scrollIntoView({ block: 'start' })
   for (const box of Array.from(el.querySelectorAll('[data-request]'))) {
     const b = box.getBoundingClientRect()
     const parts = Array.from(box.querySelectorAll('.org-request-head, .org-request-meta, .org-thread-bubble, .org-request-words'))
@@ -363,6 +367,7 @@ const faults = (card: Locator) => card.evaluate((el) => {
       if (Math.min(p.right, q.right) - Math.max(p.left, q.left) > 1 && Math.min(p.bottom, q.bottom) - Math.max(p.top, q.top) > 1) out.push(`"${said(parts[i]!)}" lies on "${said(parts[j]!)}"`)
     }
   }
+  list.scrollTop = was
   return out
 })
 
@@ -388,12 +393,12 @@ for (const w of WIDTHS) {
     await stillWaits(cardN(card, 4))
     await expect(first.getByTestId('org-request-asks')).toHaveText('Why does the heater stop at night?')
     // The first time he asked and the answer he read are one line, which he opens; the second and the one he has not read stand whole.
-    await expect(first.getByTestId('org-request-asked')).toHaveCount(1)
-    await expect(first).not.toContainText('At 2 AM the pump')
+    const said = first.locator('.org-request-said'), answers = first.getByTestId('org-request-response')
+    await expect(said).toHaveCount(1)
+    await expect(answers).toHaveText([/One switch carries 3000 watts/])
     await first.getByTestId('org-request-read').click()
-    await expect(first.getByTestId('org-request-asked')).toHaveCount(2)
-    await expect(first.getByTestId('org-request-asked').nth(0)).toContainText('At 2 AM the pump')
-    await expect(first.getByTestId('org-request-asked').nth(1)).toContainText('One switch carries 3000 watts')
+    await expect(said).toHaveCount(2)
+    await expect(answers).toHaveText([/the pump and the heater start together/, /One switch carries/])
     await expect(first.getByTestId('org-thread-entry-ack')).toHaveCount(1)
     await stillWaits(cardN(card, 4))
     await expect(cardN(card, 4)).not.toHaveAttribute('data-grey', '')
@@ -405,10 +410,10 @@ for (const w of WIDTHS) {
     expect(await faults(card)).toEqual([])
     // As in a chat, at every width: each Response has the whole width of the card, his words end at its right edge with room at the left, and their time is in their bubble.
     const edges = (of: string) => card.locator(`[data-request] ${of}`).evaluateAll((els) => els.map((el) => { const r = el.getBoundingClientRect(), b = el.closest('[data-request]')!.getBoundingClientRect(); return { left: Math.round(r.left - b.left), right: Math.round(b.right - r.right) } }))
-    const answers = await edges('.org-request-words'), his = await edges('.org-request-said .session-msg-user')
-    expect([...new Set(answers.map((e) => `${e.left},${e.right}`))]).toHaveLength(1)
-    expect([...new Set(his.map((e) => e.right))]).toEqual([answers[0]!.right])
-    for (const e of his) expect(e.left).toBeGreaterThan(answers[0]!.left + 30)
+    const words = await edges('.org-request-words'), his = await edges('.org-request-said .session-msg-user')
+    expect([...new Set(words.map((e) => `${e.left},${e.right}`))]).toHaveLength(1)
+    expect([...new Set(his.map((e) => e.right))]).toEqual([words[0]!.right])
+    for (const e of his) expect(e.left).toBeGreaterThan(words[0]!.left + 30)
     await expect(card.locator('.org-request-said .session-msg-user > .org-request-when')).toHaveCount(his.length)
     await still(page, card, '1-card', w)
 
@@ -456,6 +461,8 @@ for (const w of WIDTHS) {
     await expect(cardN(card, 2)).toContainText('The controller sends one mail when the spare starts.')
     expect(await faults(card)).toEqual([])
     await still(page, card, '7-every-word', w)
+    // The key for the three he has not read is there once all three were on his screen.
+    await looksThrough(card)
     const tall = () => blocksOf(card)
     const whole = await tall()
     await cardN(card, 2).getByTestId('org-thread-entry-ack').click()
@@ -471,7 +478,7 @@ for (const w of WIDTHS) {
     await expect(card.getByTestId('org-thread-history')).toHaveCount(0)
     // The two he is done with are one line for both, and a press opens it where it stands.
     await expect(runLine(card)).toHaveCount(1)
-    await expect(runLine(card)).toHaveText(/^Acknowledged\s*Requests 1 to 2$/)
+    await expect(runLine(card)).toHaveText('Acknowledged')
     await expect(card.locator('[data-request]')).toHaveCount(1)
     const lineTop = () => runLine(card).evaluate((el) => el.getBoundingClientRect().top)
     const lineAt = await lineTop()
@@ -531,7 +538,7 @@ for (const w of WIDTHS) {
       // On a phone the page is drawn anew when he comes back to it.
       await openCard(page, w, threadId(w, OLD))
     }
-    await expect(runLine(card), 'all he is done with, one line').toHaveText(/^Acknowledged\s*Requests 1 to 3$/)
+    await expect(runLine(card), 'all he is done with, one line').toHaveText('Acknowledged')
     await expect(card.locator('[data-request]')).toHaveCount(0)
     await openRuns(card)
     await expect(cardN(card, 3)).toHaveAttribute('data-folded', '')
@@ -587,14 +594,14 @@ for (const w of WIDTHS) {
     const word = (card: Locator, n: number) => cardN(card, n).locator('.org-conversation-status')
     const card = await openCard(page, w, threadId(w, HEARD))
     // The four he is done with are one line; each stands in its place under it.
-    await expect(runLine(card)).toHaveText(/^Acknowledged\s*Requests 1 to 4$/)
+    await expect(runLine(card)).toHaveText('Acknowledged')
     await openRuns(card)
     // Done with, one line; the one to read and the one still owed, whole.
     expect(await card.locator('[data-request]').evaluateAll((els) => els.map((el) => `${el.getAttribute('data-n')}${el.hasAttribute('data-folded') ? '' : ' whole'}`))).toEqual(['1', '2', '3', '4', '5 whole', '6 whole'])
     // Request 4 only heard how the work goes: nothing for him to read, so Acknowledged.
-    for (const n of [1, 3, 4]) await expect(word(card, n), `Request ${n}`).toHaveText('Acknowledged')
+    for (const n of [1, 3, 4]) await expect(cardN(card, n).getByTestId('org-thread-box-line'), `Request ${n}`).toContainText(/Acknowledged$/)
     // Nothing was said to him in Request 2 and it waits for nothing: no word (2026-12-26: "Acknowledged" stood over nothing).
-    await expect(word(card, 2)).toHaveCount(0)
+    await expect(cardN(card, 2).getByTestId('org-thread-box-line')).not.toContainText('Acknowledged')
     await expect(cardN(card, 2)).not.toContainText('No reply')
     await expect(word(card, 6)).toHaveCount(0)
     await stillWaits(cardN(card, 6))
@@ -608,7 +615,7 @@ for (const w of WIDTHS) {
     await openRuns(anew)
     await expect(anew.locator('[data-request]:not([data-folded])')).toHaveCount(1)
     await expect(cardN(anew, 6)).not.toHaveAttribute('data-folded', '')
-    await expect(word(anew, 4)).toHaveText('Acknowledged')
+    await expect(cardN(anew, 4).getByTestId('org-thread-box-line')).toContainText(/Acknowledged$/)
   })
 }
 
@@ -677,8 +684,8 @@ for (const w of WIDTHS) {
     await openRuns(card)
     for (const n of [1, 2]) await expect(cardN(card, n)).toHaveAttribute('data-folded', '')
     await expect(keys).toHaveCount(6)
-    // One line for each run he is done with: his second sentence and the read messages on both sides of it are one.
-    await expect(box.getByTestId('org-request-read')).toHaveCount(4)
+    // One line for all he is done with in it, wherever it stood between the messages he has not read.
+    await expect(box.getByTestId('org-request-read')).toHaveText('Acknowledged')
     await looksThrough(card)
     await expect(box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 6')
     await noLongerWaits(box)
@@ -731,7 +738,9 @@ for (const w of WIDTHS) {
     await expect(now.keys).toHaveCount(5)
     await expect(now.box).not.toContainText('The first night went well')
     if (w > 700) {
-      // The rest in one press.
+      // The rest in one press, once each of them was on his screen: the key reads none he has not had there.
+      await looksThrough(now.box)
+      await expect(now.box.getByTestId('org-thread-entry-ack')).toHaveText('Acknowledge all 5')
       await now.box.getByTestId('org-thread-entry-ack').click()
       await expect(now.keys).toHaveCount(0)
     } else {
@@ -810,7 +819,8 @@ for (const w of WIDTHS) {
     const made = other.getByTestId('org-thread-decided-options')
 
     await openCard(page, w, there.id)
-    await expect(other.getByTestId('org-thread-box-line')).toContainText('Chose Wait until Monday')
+    // The line says no more than that he is through with it; his choice is said where the decision stands, once he opens it.
+    await expect(other.getByTestId('org-thread-box-line')).toContainText(/Acknowledged$/)
     await still(page, other, '12-twin-line', w)
     await openTo(other, made)
     await same(made, '12-twin-open')

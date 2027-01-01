@@ -23,13 +23,15 @@ const COUNT = 16
 const NOW = Date.now(), at = (minAgo: number) => new Date(NOW - minAgo * 60_000).toISOString()
 const minOf = (i: number) => 100 - i * 5
 const words = (i: number) => `Bed ${i + 1} is dug. The soil is dry a hand deep, so it gets water tonight, and the bulbs go in once it is damp again. The fork stands by the shed.`
-/** One turn that says how each bed stands, a card each, a step of work before each. */
+const look = (id: string, i: number) => ({ name: 'Bash', toolUseId: `${id}-t${i}`, input: { command: `look at bed ${i + 1}` }, result: 'dug' })
+/** One turn that says how each bed stands, a card each. Its words and the call they lead to are one message, as the engine writes them: words that lead to none never fold. */
 const rowsOf = (id: string) => [
   { role: 'user', text: 'How are the beds?', timestamp: at(110), msgId: `${id}-u` },
+  { role: 'assistant', text: '', timestamp: at(minOf(0) + 1), msgId: `${id}-s`, tools: [look(id, 0)] },
   ...Array.from({ length: COUNT }, (_, i) => {
     const line = `<walnut-card thread="${id}" state="answered" latest="News of bed ${i + 1}"/>`
-    return [{ role: 'assistant', text: '', timestamp: at(minOf(i) + 1), msgId: `${id}-s${i}`, tools: [{ name: 'Bash', toolUseId: `${id}-t${i}`, input: { command: `look at bed ${i + 1}` }, result: 'dug' }] }, { role: 'assistant', text: words(i), hidden: `${cardOpenLine(id)}\n${line}`, timestamp: at(minOf(i)), msgId: `${id}-${i}`, rawText: `${cardOpenLine(id)}\n${words(i)}\n${line}` }]
-  }).flat(),
+    return { role: 'assistant', text: words(i), hidden: `${cardOpenLine(id)}\n${line}`, timestamp: at(minOf(i)), msgId: `${id}-${i}`, rawText: `${cardOpenLine(id)}\n${words(i)}\n${line}`, ...(i + 1 < COUNT ? { tools: [look(id, i + 1)] } : {}) }
+  }),
 ]
 const made: string[] = []
 let lead = ''

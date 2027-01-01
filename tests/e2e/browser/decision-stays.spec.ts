@@ -15,6 +15,7 @@ import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
 import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { moved, readsPlaces } from './goes-on-helpers'
+import { wheelToMiddle } from './thread-light-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -442,7 +443,9 @@ for (const w of WIDTHS) for (const [i, { k, v, how }] of ONE_OF_TWO.entries()) {
     if (v !== 'conversation' && await show.count()) await show.first().click()
     const zinc = c.getByTestId('org-answer-option').filter({ hasText: 'Zinc' })
     await expect(zinc).toBeVisible({ timeout: 30_000 })
-    await zinc.scrollIntoViewIfNeeded()
+    // By his wheel to the middle: with the list at its end the option lay behind the card's pinned name, which counts as in view, and the click itself scrolled the list.
+    await wheelToMiddle(zinc)
+    expect(await zinc.evaluate((x) => { const r = x.getBoundingClientRect(); return x.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }), 'the option is where he can press it').toBe(true)
     // Its own field stands under its options.
     const field = zinc.locator('xpath=ancestor::*[.//textarea][1]').locator('textarea').first()
     if (how === 'words') { await field.click(); await field.pressSequentially('The blue one by the door') }
