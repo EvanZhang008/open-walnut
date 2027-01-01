@@ -62,7 +62,7 @@ export function useLine(key: string, on: boolean, folded = true): [boolean, (ope
 /** What the key that turns every line says; '' with no line, and no key. */
 const keySays = (all: ReadonlyMap<string, Line>): '' | 'Expand all' | 'Collapse all' => (!all.size ? '' : [...all.values()].some((x) => !x.open) ? 'Expand all' : 'Collapse all');
 /** What a line tells its card. Made here, so it keeps no render of the card alive (useLeanCallback.ts). */
-const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Lines => {
+const linesOf = (all: Map<string, Line>, told: () => void): Lines => {
   // Those he opened. A line that comes or goes and changes neither them nor what the key says draws nothing of the card.
   const drew = new Set<string>();
   const lines: Lines = {
@@ -72,15 +72,11 @@ const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Line
     note: (key, line) => {
       if (!line) all.delete(key);
       else {
-        // One he folded himself since: the lines inside it start folded again. One that came to rest under his eyes on a card that opens its lines stays open.
-        if (all.get(key)?.open && !line.open) {
-          if (opens && lines.held.turns.get(key) !== false) { all.set(key, line); line.set(true); told(); return; }
-          lines.held.turns.delete(ALL_LINES);
-          opens = false;
-        }
+        // One he folded himself since: the lines inside it start folded again.
+        if (all.get(key)?.open && !line.open) lines.held.turns.delete(ALL_LINES);
         const joins = !all.has(key);
         all.set(key, line);
-        if (joins && (opens || lines.held.turns.get(ALL_LINES)) && !line.open) line.set(true);
+        if (joins && lines.held.turns.get(ALL_LINES) && !line.open) line.set(true);
       }
       const open = lines.isOpen(key), moved = open !== drew.has(key);
       if (open) drew.add(key); else drew.delete(key);
@@ -89,8 +85,22 @@ const linesOf = (all: Map<string, Line>, told: () => void, opens: boolean): Line
   };
   return lines;
 };
-/** A card drawn here opens each of its lines as it comes: he came back to it for what they hold (OneCardView.tsx). */
-export const OpensLines = createContext(false);
+/** One time he is on a card of the Card view: the records of what is drawn of it, and what stood in it before by its names, on one he came back to. */
+export interface CardVisit { helds: Set<Held>; stood: ReadonlySet<string> }
+export const CardVisitContext = createContext<CardVisit | null>(null);
+/** All that stood open in it, what he handled there among it. */
+export const stoodIn = (v: CardVisit | undefined): Set<string> => new Set([...(v?.stood ?? []), ...[...(v?.helds ?? [])].flatMap((h) => [...h.stood.keys()])]);
+/**
+ * On a card he comes back to, what he handled there a moment ago stands again for its minute, to look at and to change: it, and nothing else he
+ * is done with. Every line of it opened instead: 40 messages, and his pick thousands of px under them.
+ */
+export function useCameBack(held: Held): void {
+  const visit = useContext(CardVisitContext);
+  if (!visit || visit.helds.has(held)) return;
+  visit.helds.add(held);
+  // A drawing that took the place of another (his Hide all) starts folded.
+  if (!held.again) for (const name of visit.stood) if (!held.stood.has(name) || held.stood.get(name)!.freed) held.stood.set(name, { since: Date.now() });
+}
 
 /** The room of that key till it comes: a key too, so it is as tall as the real one on every screen (2026-12-29: 28 px were kept for it, and on a phone it came 44 px tall, under his press). */
 export const ALL_SEAT = <button type="button" className="btn btn-sm btn-ghost org-request-all" data-seat="" disabled aria-hidden />;
@@ -117,7 +127,7 @@ function useKeyStays(): (el: HTMLElement) => void {
 export function useLines(): { value: Lines; key: ReactNode } {
   const all = useRef(new Map<string, Line>());
   const [, told] = useReducer((n: number) => n + 1, 0);
-  const opens = useContext(OpensLines), [value] = useState(() => linesOf(all.current, told, opens));
+  const [value] = useState(() => linesOf(all.current, told));
   const stays = useKeyStays();
   const says = value.keySaid = keySays(all.current);
   return { value, key: !!says && (

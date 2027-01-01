@@ -111,7 +111,7 @@ import { asksNamed, boxStands, boxWants, linedWhole, sentStands, standsHere, use
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
 import { isWord } from './request-reactions';
-import { ALL_SEAT, doneOpen, useStandsDone, RunLine, lostIn, requestLine, requestsName, requestsSay, useFoldAway, useHeld, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
+import { ALL_SEAT, doneOpen, useStandsDone, RunLine, lostIn, requestLine, requestsName, requestsSay, useCameBack, useFoldAway, useHeld, useLines, usePinnedName, HeldProvider, LinesProvider } from './request-folds';
 import { askedFirst, headOfBox, inAskedOrder, looseHead, cardHeads, onlyDrawnIn, runOfBox, runsOf, sameRequests } from './request-runs';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -720,6 +720,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   readRuns();
   if (first && over.size) first.over = over;
   const turns = first?.held ?? alone;
+  useCameBack(turns);
   // A card that held nothing else as he came to it (above) is so in that drawing alone.
   if (heldWas.current && heldWas.current !== turns) holdsMore.current = true;
   heldWas.current = lines.value.held = turns;

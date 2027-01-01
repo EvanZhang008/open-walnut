@@ -53,7 +53,7 @@ import { onClearAll, onMinuteOver } from './ack-stay-release';
 import { onLeaving } from './fold-as-he-leaves';
 import { MIC_AT_WORK } from './stay-writing';
 import { heldAgain } from './drawn-open';
-import { FOLDS_BY_ITSELF, HeldProvider, doneOpen, useHeld, useStandsDone } from './request-folds';
+import { FOLDS_BY_ITSELF, HeldProvider, doneOpen, useCameBack, useHeld, useStandsDone } from './request-folds';
 import { AckStayDrawnContext } from './useAckStay';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
 import { decisionOf as askedOf, firstWords } from './card-field-target';
@@ -212,6 +212,7 @@ export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { who
   its.current.line = line;
   const { held } = its.current;
   held.opened = open && !p.folds;
+  useCameBack(held);
   // A thread of a task below is its one card, as in the List.
   if (!c.b) return <>{p.whole(c.t)}</>;
   return (

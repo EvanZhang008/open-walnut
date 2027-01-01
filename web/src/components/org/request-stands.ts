@@ -22,7 +22,7 @@ import type { Held, Stood } from './drawn-open';
 import { holdsWords } from './fold-as-he-leaves';
 import { questionNameOf } from './kept-question';
 import { messageOf } from './long-answer';
-import { readsHere } from './reads-here';
+import { readsHere, typesHere } from './reads-here';
 import { answersIn, saidWith } from './decision-answer';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { askName, asksOf, pieceNames, piecesOf, type Greyed, type Piece } from './request-pieces';
@@ -31,6 +31,11 @@ import { filedAs, footIn, type SentInPlace } from './sent-in-place';
 import { answeredUnder, waitsOn } from './waits-on';
 
 type Box = CardBox<OrgThreadMessage>;
+/**
+ * Whether he reads in `part` or types there. The one card of the Card view (OneCardView.tsx) is always under the middle of its pane, so that says nothing of
+ * what he reads: on one that is still his, the caret alone does. One he came back to with nothing left on it (no `data-his`) stays as it is till he steps on.
+ */
+const readsIn = (part: HTMLElement): boolean => { const one = part.closest('.one-card-body'); return one ? !one.hasAttribute('data-his') || typesHere(part) : readsHere(part); };
 /** How long what no press of his ended stands on after it asks nothing of him (ms). */
 export const STANDS_MS = 60_000;
 
@@ -201,7 +206,7 @@ export function useStandsEnd(threadId: string, held: Held, things: readonly Thin
       const due = all.filter(({ x, s }) => s.due || (now - s.since! >= STANDS_MS && !pressed(x)));
       // With nothing else open in it, all of the Request goes with them.
       const stays = at.current.things.some((x) => x.wants || x.holds) || due.length < all.length;
-      const go = !el ? due : due.filter(({ x }) => !(stays ? goesWith(el, at.current.held, at.current.things, x) : [el]).some((part) => readsHere(part) || holdsWords(part)));
+      const go = !el ? due : due.filter(({ x }) => !(stays ? goesWith(el, at.current.held, at.current.things, x) : [el]).some((part) => readsIn(part) || holdsWords(part)));
       for (const { s } of due) s.due = true;
       listen(go.length < due.length);
       if (go.length) {

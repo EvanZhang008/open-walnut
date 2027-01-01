@@ -3,6 +3,7 @@
  * Acknowledge, 1 to 9 the options of one question, 0 goes to the field for words of his own. What each would act on now is marked
  * in the page (styles/one-card-view.css draws the key on it), so he never presses one whose doing he cannot see named.
  */
+import { MIC_AT_WORK } from './stay-writing';
 import { insideAwayHome } from '@/utils/home-away';
 import { UNSEEN } from './had-on-screen';
 import { asksStill, decidedOptionsOf, nextReadOf, pressable, shownKey, sweepAckOf, sweepOptionsOf, unopenedLeft } from './thread-sweep-frame';
@@ -62,7 +63,8 @@ const CAP = 'data-cap', PICKS = 'data-picks';
 export function markCardKeys(body: Element, k: CardKeys | null): void {
   const caps = new Map<Element, string>();
   if (k?.enter) caps.set(k.enter.key, 'enter');
-  if (k?.words) caps.set(k.words.closest('.reply-composer') ?? k.words, '0');
+  // Not over the wider microphone of a field he speaks in.
+  if (k?.words && !k.words.closest('.reply-composer')?.querySelector(MIC_AT_WORK)) caps.set(k.words.closest('.reply-composer') ?? k.words, '0');
   for (const el of body.querySelectorAll(`[${CAP}]`)) if (!caps.has(el)) el.removeAttribute(CAP);
   for (const [el, cap] of caps) if (el.getAttribute(CAP) !== cap) el.setAttribute(CAP, cap);
   const row = k?.options[0]?.closest(OPTIONS) ?? null;

@@ -2878,7 +2878,8 @@ List.
   and comes round again; what comes meanwhile goes last (`takeIn`); one closed or handled elsewhere stays on show
   as he saw it, greyed and out of use, until he steps on. More words on the thread he is on, an answer that came into
   the very Request he reads among them, are said where the way's switch stands, and shown at his press. When he is through, what is new waits behind a press (`rest`, `goOn`).
-- **The way back**: the foot names what he did last. Back shows it with his pick marked, to change; Undo takes
+- **The way back**: the foot names what he did last. Back shows it with his pick marked, to change, and only what he handled there last
+  stands (`request-folds.tsx` `useCameBack`), what he was done with before stays in its line; Undo takes
   back an Acknowledge, or an answer that has not gone yet, also after his next press and after a reload. A part
   of the thread on show has its own line there, each with its Undo, also after the last part of it; for a pick that went
   while the card stays it is Back: what he chose comes in sight, and the numbers change it while it is there. Back to such a card from
@@ -2903,7 +2904,7 @@ List.
   keeps its mark. While one is open the card stays, and his press brings its choices in sight. Enter and 0 both take the topmost answer he
   has not read. What he handled stays one line until he opens it.
 - **His place** (`card-at`, kept per node with the view, `view-memory.ts`): he comes back to the card he was on from the List,
-  another page and a reload, the keys the card's again; the grey of a press on the card on show does not end by the clock (`stay-minute.ts`), so nothing on it changes while he looks; to another thing of its thread where that one is done with, else to the first.
+  another page and a reload, the keys the card's again; what he is through with on a card that is still his goes in its line after its minute, as in the List (`stay-minute.ts`); a card he came back to with nothing left on it keeps its grey till he steps on; to another thing of its thread where that one is done with, else to the first.
 - **Two ways**: one Request (the first time), or one whole thread; the pick is kept with the view. A whole thread
   that asks him comes at its question.
 - **What goes out waits** (`held-press.ts`): every option answers at one press. One of a decision served with `leavesHere`

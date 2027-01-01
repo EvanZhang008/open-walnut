@@ -3,12 +3,15 @@
  * thread (thread-box-reply.tsx) and for a thread's card in the chat (chat-card-reply.tsx). A person sees where to write
  * without a press first.
  *
- * A list has hundreds of them, so what stands there is a plain box; the composer, with its menus, its microphone and its
- * draft, takes its place, at the same size, on a click, on the focus of the Tab key, or on a paste or a drop into it. Left
- * empty it is the plain box again. The row is as tall as its keys, and as wide as a key where a row breaks
+ * A list has hundreds of them, so what stands there is a plain box; the composer, with its menus and its draft, takes its
+ * place, at the same size, on a click, on the focus of the Tab key, or on a paste or a drop into it. Left empty it is the
+ * plain box again. Its microphone and its send are drawn on the plain box too, where the composer has them: a press on that
+ * microphone opens the composer and records at once. The row is as tall as its keys, and as wide as a key where a row breaks
  * (styles/open-reply.css), so neither the box nor the press on it moves anything.
  */
 import { createContext, useContext, useEffect, useRef, type DragEvent, type FocusEvent, type KeyboardEvent, type ReactNode, type Ref, type RefObject } from 'react';
+import { ICON_SEND } from '@/components/common/Icons';
+import { MIC_GLYPH } from '@/components/common/mic-glyph';
 import { followGrown } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -41,6 +44,16 @@ export function restOn(row: Element | null): void {
   resting = plain;
   plain?.focus({ preventScroll: true });
   resting = null;
+}
+
+/** Frames the composer gets to put its microphone on the page. */
+const MIC_FRAMES = 60;
+/** Starts the microphone of the composer that opens in `row`, as his press on it would. */
+function talkIn(row: Element, left = MIC_FRAMES): void {
+  const mic = row.querySelector<HTMLButtonElement>('.mic-btn');
+  if (!mic) { if (left > 0 && row.isConnected) requestAnimationFrame(() => talkIn(row, left - 1)); return; }
+  mic.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 }));
+  mic.click();
 }
 
 /** How long after a drag left the box it is gone: one that goes on to a part of the box comes in again at once. */
@@ -78,6 +91,13 @@ export function OpenReply({ testId, name, word = OPEN_REPLY_WORD, className, row
           onMouseDown={(e) => e.preventDefault()} onFocus={(e) => { if (resting !== e.currentTarget) onOpen(); }}
           onKeyDown={onKeyDown} onPaste={() => onOpen()}>{word}</div>
       ))}
+      {!children && !asKey && (
+        <span className="reply-open-keys">
+          {/* The press goes on to the row, which opens the composer. */}
+          <button type="button" className="wn-field-key reply-open-mic" data-testid="reply-open-mic" aria-label="Voice input" title="Voice input" tabIndex={-1} onMouseDown={(e) => e.preventDefault()} onClick={(e) => talkIn(e.currentTarget.closest('.reply-open')!)}>{MIC_GLYPH}</button>
+          <span className="reply-open-send" aria-hidden>{ICON_SEND}</span>
+        </span>
+      )}
     </div>
   );
 }

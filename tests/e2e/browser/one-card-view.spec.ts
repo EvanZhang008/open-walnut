@@ -1107,5 +1107,21 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       await expect(foot).toContainText(`Pail ${apart} \u00b7 Chose Wood`)
       await expect(foot.getByTestId('one-card-goes')).toHaveCount(0, { timeout: 40_000 })
     }
+
+    // Back on a card with thirty one handled messages: what he picked there stands, in sight, to change; the rest is in its line, as it was.
+    const long = thing(page).getByText(MESH, { exact: true }), first = thing(page).locator('.org-answer-options button').first(), whole = thing(page).locator('.org-request-response')
+    await body.focus()
+    await go(long)
+    const before = await whole.count()
+    await first.click()
+    await expect(long).toHaveCount(0)
+    await expect(foot.getByRole('button', { name: 'Back' })).toBeVisible({ timeout: 40_000 })
+    await foot.getByRole('button', { name: 'Back' }).click()
+    await expect(long).toBeVisible()
+    await framesDrawn(page, 60)
+    await still(page, 'x-back', w)
+    expect(await whole.count(), 'nothing handled before stands open').toBeLessThanOrEqual(before)
+    await expect(first).toHaveAttribute('data-chosen', 'true')
+    await expect.poll(() => inPane(page, first)).toBe(true)
   })
 })

@@ -6,6 +6,25 @@
    last differs by page, and where such a rule won the field was a strip 54 px wide (the Card view at 390, 2026-12-30).
    Guard: tests/web/open-reply-width-guard.test.ts. */
 .reply-open:not(.is-key) { flex: 1 1 auto; }
+/* The composer's own microphone and send stand on it before it is opened, each where the composer has it
+   (tests/e2e/browser/reply-box-stands-open.spec.ts): his press on the microphone is a press on the one that takes its place. */
+.reply-open:not(.is-key) { position: relative; container-type: inline-size; }
+.reply-open-keys { position: absolute; inset-block: 0; inset-inline-end: 3px; display: flex; align-items: center; gap: 2px; pointer-events: none; }
+.reply-open .reply-open-mic.reply-open-mic { pointer-events: auto; width: 22px; min-width: 22px; height: 22px; min-height: 0; padding: 0; }
+.reply-open .reply-open-mic.reply-open-mic:not(:hover) { color: var(--fg-secondary); }
+.reply-open .reply-open-mic .mic-glyph { width: 18px; height: 18px; }
+.reply-open-send { display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--btn-off-fill); color: var(--btn-off-text); }
+.reply-open > .reply-open-plain.wn-input.is-line { padding-inline-end: 56px; white-space: nowrap; }
+@container (max-width: 110px) { .reply-open-send { display: none; } .reply-open > .reply-open-plain.wn-input.is-line { padding-inline-end: 28px; } }
+@media (max-width: 768px), (pointer: coarse) and (max-height: 500px) {
+  /* As the composer does on a phone: no send till there is something to send, and a finger's reach round the microphone. */
+  .reply-open-send { display: none; }
+  .reply-open-keys { inset-inline-end: 14px; }
+  .chat-thread-card-reply-key > .reply-open-keys { inset-inline-end: 11px; }
+  .reply-open > .reply-open-plain.wn-input.is-line { padding-inline-end: 40px; }
+  .reply-open .reply-open-mic.reply-open-mic::before { content: ''; position: absolute; inset-block: -15px -7px; inset-inline: -11px; }
+  .reply-open .reply-open-mic.reply-open-mic { position: relative; }
+}
 .reply-open.is-key { flex: none; width: auto; min-width: 0; }
 /* What holds it in its row: the free width goes to it, and with more lines of words the keys stay beside the last one. */
 :is(.org-thread-box-end.org-thread-box-end, .org-request-foot-end.org-request-foot-end, .chat-thread-card-seat-keys.chat-thread-card-seat-keys, .org-thread-box-card-key.org-thread-box-card-key):has(> .reply-open:not(.is-key)),

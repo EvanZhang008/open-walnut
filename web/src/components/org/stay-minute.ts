@@ -55,8 +55,10 @@ function heldBy(id: string, s: Stay, of: MinuteOf, away: boolean): 'in' | 'wait'
   if (s.pending || s.undoing || of.isOut?.(id)) return 'wait';
   if (typeof document === 'undefined') return null;
   const cards = cardsDrawn(id, endOf(of.latest.current, id));
-  // The one card of the Card view (OneCardView.tsx) is what he looks at while it is there, scrolled or not: it goes on as it is once he steps to the next.
-  if (cards.some((c) => c.querySelector(MIC_AT_WORK) || (c.closest('.one-card-body') && inViewNow(c)))) return 'wait';
+  // The one card of the Card view (OneCardView.tsx), scrolled or not. One that is still his ends its minute as in a list, though it is all he looks at: what he is done
+  // with on it goes in its line; words he has not sent keep it, and the caret in its field. One he came back to with nothing left on it stays as it is till he steps on.
+  if (cards.some((c) => c.querySelector(MIC_AT_WORK) || (c.closest('.one-card-body:not([data-his])') && inViewNow(c)))) return 'wait';
+  if (cards.some((c) => c.closest('.one-card-body'))) return cards.some((c) => writingIn(c, document.activeElement)) ? 'in' : null;
   // Words not sent hold it wherever it is. A field with nothing in it does while he sees it: after a send the focus stays there by itself (composer-caret-keep.ts), however far he reads on.
   return cards.some((c) => writingIn(c, null) || (inViewNow(c) && (writingIn(c, document.activeElement) || (!away && readsIn(c, of.tillInput()))))) ? 'in' : null;
 }

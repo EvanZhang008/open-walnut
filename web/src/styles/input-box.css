@@ -211,6 +211,8 @@
      words. In a Request the menu beside the field reaches over that end, and the keys keep their inset. */
   :is(.app-shell-navigation, .is-phone-layer) .chat-thread-card-reply-key.reply-open .wn-input.is-line > .chat-input-controls { padding-inline-end: 0; }
   .reply-open .chat-send-group:has(> .wn-input-send:disabled) { display: none; }
+  /* While he speaks it comes before the microphone: the tap that ends the take is where the one that began it was, never on a send. */
+  .reply-open .chat-input-controls:has(> .mic-btn-wrapper[data-at-work]) > .chat-send-group { order: -1; }
   /* Beside the Acknowledge of the whole Request or card, or what his press left in its place, the field is half the row or less:
      with words in it the microphone gives them its room. */
   [data-with-ack] > .reply-open .chat-input-textarea:not(:placeholder-shown) ~ .chat-input-controls .mic-btn-wrapper:not([data-at-work]) { display: none; }

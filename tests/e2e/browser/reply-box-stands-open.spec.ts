@@ -3,6 +3,7 @@
  * (web/src/components/org/open-reply.tsx), at 1568, 730 and 390 px. Real server, real keys, invented garden threads.
  *
  *  1. No row is taller with the box than with the Reply key in its place, and nothing in it is cut or runs out of its card.
+ *     Its microphone is there before he opens it, right where the opened one has it: a press on it opens the field and records at once.
  *  2. A click on it puts the caret in it and moves nothing: what he reads stands where it stood, to the pixel.
  *  3. Left empty it is the plain box again; words not sent stand in it, after a reload too.
  *  4. Sent, his words stand in the Request or the chat, the box is empty and still under his hand.
@@ -22,6 +23,8 @@ import { MOCK_SESSION_ID, mockSession, waitForWs } from './mock-session-harness'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { useSyntheticMic } from './fake-mic'
+import { FULL, stubEngine } from './send-waits-helpers'
 import { fieldBoxOnGround, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { PROD } from './thread-leave-stay-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
@@ -197,6 +200,19 @@ async function micTakesPress(box: Locator, s: Size): Promise<void> {
   }), 'where a press on it misses it').toEqual([])
 }
 
+/** Where the microphone `mic` is drawn in `box`: the middle of its glyph. */
+const micAt = (box: Locator, mic: string) => box.locator(`.reply-open ${mic} svg`).evaluate((x) => { const r = x.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2, w: r.width } })
+/** One press on the microphone of a field nobody opened: it records, and the same place ends it with the words in the field. */
+async function speaksAtOnePress(page: Page, box: Locator): Promise<void> {
+  const field = box.locator('.reply-open textarea'), at = await micAt(box, '.reply-open-mic')
+  await expect(field).toHaveCount(0)
+  await page.mouse.click(at.x, at.y)
+  await expect(box.locator('.reply-open .mic-recording')).toBeVisible()
+  await expect(field).not.toHaveValue('', { timeout: 30_000 })
+  await page.mouse.click(at.x, at.y)
+  await expect(field).toHaveValue(FULL, { timeout: 30_000 })
+}
+
 /** What is wrong with each open box of `root`: its card taller than with a Reply key in its place, or a part of its row cut, wrapped or outside the card. */
 const wrongBoxes = (root: Locator, cards: string): Promise<string[]> => root.evaluate((el, q) => {
   const out: string[] = []
@@ -255,6 +271,21 @@ for (const s of SIZES) {
     expect(await unseenFields(chat.getByTestId('chat-thread-card').filter({ hasText: 'RB_DRIP' })), 'a card in the chat').toEqual([])
   })
 
+  test(`the microphone of a field nobody opened records at one press, on a card of the list and of the chat (${s.w})`, async ({ page }) => {
+    await useSyntheticMic(page)
+    await stubEngine(page)
+    const box = cardN(await openCard(page, s), 2)
+    await box.getByTestId('org-thread-box-reply').evaluate((x) => x.scrollIntoView({ block: 'center' }))
+    await expect(box.getByText('Acknowledge all 2')).toBeVisible()
+    await still(box, 'mic', s)
+    await speaksAtOnePress(page, box)
+    await still(box, 'mic-said', s)
+    const card = (await openChat(page, s)).getByTestId('chat-thread-card').filter({ hasText: 'RB_DRIP' })
+    await card.locator('.reply-open').last().evaluate((x) => x.scrollIntoView({ block: 'center' }))
+    await still(card, 'mic-chat', s)
+    await speaksAtOnePress(page, card)
+  })
+
   test(`every Request of a thread has its field open, and nothing moves as he goes into it (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
     await expect(card.locator('[data-request]')).toHaveCount(3)
@@ -272,8 +303,13 @@ for (const s of SIZES) {
     const moved = async () => [(await top(reads)) - before.reads, (await top(cardN(card, 3))) - before.next, (await box.evaluate((x) => x.getBoundingClientRect().height)) - high]
     // By the mouse where the field stands: a click of the test's own tool may scroll the list first, to its end, and that was read as a move of the page.
     const goIn = async () => { const r = (await reply.boundingBox())!; await page.mouse.click(r.x + r.width / 3, r.y + r.height / 2) }
+    // Once he has had both answers before him, the key that reads both stands in the row too.
+    await expect(box.getByText('Acknowledge all 2')).toBeVisible()
+    const plainMic = await micAt(box, '.reply-open-mic')
     await goIn()
     await expect(field).toBeFocused()
+    const mic = await micAt(box, '.mic-btn')
+    expect([mic.x - plainMic.x, mic.y - plainMic.y, mic.w - plainMic.w].map(Math.round), 'the microphone stands where it stood').toEqual([0, 0, 0])
     expect(await moved(), 'the line he reads, the Request under it, its height').toEqual([0, 0, 0])
     await micTakesPress(box, s)
     await still(card, 'thread-in', s)

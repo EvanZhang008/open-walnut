@@ -35,7 +35,7 @@ import { useLightCard } from './light-card';
 import { keepNames, thingsOf, threadKey, type Shown } from './one-card-things';
 import { decidedOptionsOf, pressable, SWEEP_BOX_KEYS, SWEEP_CARD_KEYS, sweepOptionsOf } from './thread-sweep-frame';
 import { begunIn, cardKeysOf, markCardKeys, pinnedOver, unopenedIn, unseenAbove, type CardKeys } from './one-card-keys';
-import { OpensLines } from './request-folds';
+import { CardVisitContext, stoodIn, type CardVisit } from './request-folds';
 import { TimeItem, factsOf, greyedIn, pressedAck } from './ThreadTimeList';
 import { asksAnew } from './thread-decided';
 import { useKeysBelow } from './keys-below';
@@ -186,6 +186,13 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const backs = at && backTo?.id === at && !now1?.needs && (!now1 || backTo.left || live || !staysNow().stays.has(backTo.thread)) && (!now1 || live || drawn.current?.id !== at || drawn.current.whole) ? (live ? served : threads).find((t) => threadKey(t) === threadKey(backTo.was.t)) : undefined;
   if (backs && drawn.current?.t !== backs) drawn.current = { ...backTo!.was, t: backs, needs: false, whole: true };
   const cur = at && drawn.current?.id === at ? drawn.current : undefined;
+  // What stood in it the last time he was on it, for the one he came back to.
+  const here = backTo?.id === at ? backTo : null, onIt = useRef<{ at: string; back: Did | null; visit: CardVisit } | null>(null);
+  if (at && (onIt.current?.at !== at || (here && onIt.current.back !== here))) {
+    const key = `${owner?.id} ${at}`;
+    onIt.current = { at, back: here, visit: { helds: new Set(), stood: here ? stoodIn(visits.get(key)) : new Set() } };
+    visits.set(key, onIt.current.visit);
+  }
   // Kept with the view, so he comes back to it from another tab, another page and a reload.
   const atThread = cur && threadKey(cur.t), atId = cur?.id;
   useLayoutEffect(() => { if (atThread && atId) writeView(AT, node, { thread: atThread, id: atId }); }, [node, atThread, atId]);
@@ -323,7 +330,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       return;
     }
     // A part of another card that went is taken back by nothing: its line stays, and he is led to what he chose.
-    const went = !!d.part && !canUndo(d) && saysNow(staysNow(), d).startsWith(CHOSE_WORD);
+    const chose = !canUndo(d) && saysNow(staysNow(), d).startsWith(CHOSE_WORD), went = !!d.part && chose;
     if (!went) setDid((all) => all.filter((x) => x.key !== d.key));
     // Taken back, what stood before is his choice again; only looked at again, the same option pressed anew is a new one.
     let undone = true;
@@ -333,8 +340,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (here) return;
     dealt.current.delete(d.id);
     landed.current = drawn.current = null;
-    toPick.current = went ? d : null;
-    forPick.current = went ? d.id : null;
+    toPick.current = chose ? d : null;
+    forPick.current = chose ? d.id : null;
     visit.current = null;
     setBackTo(undone ? d : { ...d, had: undefined });
     setQueue((q) => takenBack(q, d.id));
@@ -638,7 +645,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (body.firstElementChild) ro?.observe(body.firstElementChild);
     // A key of it that comes, goes or is off: what the card's keys act on is read again.
     const mo = new MutationObserver(later);
-    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', 'data-written', UNSEEN] });
+    mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', 'data-written', 'data-at-work', UNSEEN] });
     body.addEventListener('scroll', later, { passive: true });
     return () => { later.cancel(); ro?.disconnect(); mo.disconnect(); body.removeEventListener('scroll', later); };
   }, [at, way, greys, now1, elsewhere, did.length, backTo, repicks]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
@@ -670,12 +677,12 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
           : above ? <button type="button" className="btn btn-sm" data-testid="one-card-above" {...(enterTo === 'above' ? { 'data-cap': 'enter' } : {})} onClick={toAbove}>Unread above {ICON_ARROW_UP}</button>
           : news1.length > 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-fresh" onClick={showFresh}>{elsewhere ? 'Changed meanwhile' : `${news1.length} new on this`} {'\u00b7'} Show</button> : wayKey}</span>
       </div>
-      <OpensLines.Provider value={(way === 'thread' || !!cur?.whole) && !!at && backTo?.id === at}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><GaveContext.Provider value={onGave}>
-        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" {...{ [OWN_KEYS]: '' }} tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+      <CardVisitContext.Provider value={onIt.current?.visit ?? null}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><GaveContext.Provider value={onGave}>
+        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" data-his={now1?.needs ? '' : undefined} {...{ [OWN_KEYS]: '' }} tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
           {cur ? (
             <ul key={cur.id} className={`org-thread-list${way === 'request' ? ' thread-time-list' : ''} one-card-list`} {...COVER_LIST_PROPS} data-testid="one-card-list" data-thing={cur.id} data-over={elsewhere ? '' : undefined} inert={elsewhere && !held && wroteOn !== at}>
               {way === 'thread' || cur.whole || !cur.c.b ? <AckStaysStoreContext.Provider value={live || (backTo?.left && backTo.id === at && cur.t.closed) ? NO_LIST : stayStore}>{whole((live && served.find((t) => threadKey(t) === threadKey(cur.t))) || cur.t)}</AckStaysStoreContext.Provider> : (
-                <TimeItem c={cur.c} open folds={cur.needs} kept first={false} begins={holds} wrote={begun} fieldAt={holds ? fieldAt.get(cur.t.id) : undefined} onField={onField} onOpen={NOTHING} onStood={onStood} whole={whole} toCard={toCard}
+                <TimeItem c={cur.c} open folds kept first={false} begins={holds} wrote={begun} fieldAt={holds ? fieldAt.get(cur.t.id) : undefined} onField={onField} onOpen={NOTHING} onStood={onStood} whole={whole} toCard={toCard}
                   owner={owner} shared={shared} state={state} onFollowUp={onFollowUp} tasks={tasks} now={now} />
               )}
             </ul>
@@ -684,7 +691,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
               : <EmptyState size="section" testId="one-card-empty" title="Nothing needs you" action={{ label: 'Back to List', testId: 'one-card-to-list', onClick: toList }} />
           )}
         </div></div>
-      </GaveContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></OpensLines.Provider>
+      </GaveContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></CardVisitContext.Provider>
       {/* His words were the answer, so its choices are off: said where he comes back to choose after all. */}
       {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
       {(longer || below) && <div ref={belowRef} className="one-card-below">{below && <button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button>}</div>}
@@ -734,6 +741,8 @@ function toSee(body: HTMLElement | null, el: Element | null | undefined, always 
   const at = el.getBoundingClientRect(), view = body.getBoundingClientRect(), top = view.top + pinnedOver(body, el);
   if (always || at.top > view.bottom - 80 || at.bottom < top + 40) body.scrollBy({ top: at.top - top - 12, behavior: atOnce || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
+/** The last time he was on each card of this page, by its node and its id. */
+const visits = new Map<string, CardVisit>();
 /** What he did here before he looked at the List: the last of it, and all that has not gone. */
 const dids = new WeakMap<object, { node: string | undefined; did: readonly Did[] }>();
 const leftDid = (root: object, node: string | undefined): readonly Did[] => { const was = dids.get(root); return was?.node === node ? was!.did.filter((d, i) => i === was!.did.length - 1 || (d.hold && heldUntil(d.hold) !== null)) : []; };

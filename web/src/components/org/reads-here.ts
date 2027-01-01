@@ -17,6 +17,11 @@ export function readsHere(el: HTMLElement): boolean {
   const box = scrollBoxOf(el), doc = el.ownerDocument;
   if (!box || !box.clientHeight || doc.visibilityState === 'hidden') return false;
   if (middleIn(el.getBoundingClientRect(), box.getBoundingClientRect())) return true;
-  const at = doc.activeElement;
+  return typesHere(el);
+}
+
+/** Whether the caret stands in a field of `el`, with words in it or none. */
+export function typesHere(el: Element): boolean {
+  const at = el.ownerDocument.activeElement;
   return !!at && el.contains(at) && isTypingField(at);
 }
