@@ -10,6 +10,8 @@ breaking changes).
 
 - After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
   Their words are kept
+- A Threads card closed more than seven days ago is no longer deleted: it leaves the page and stays stored with
+  its messages. It was deleted for good before, and going back to an older version deletes such cards again
 - A task kept local is now copied to each of your own machines, like any other task; it still goes to no outside service.
   For a machine other people use too, turn on Settings > Remote Hosts > This host > "Other people use this machine": it gets no copy, except of a task that runs there
 - A subagent on another host (`subagent_run` with `host`) brings back only the files it puts in its
