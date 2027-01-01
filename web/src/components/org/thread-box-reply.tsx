@@ -48,6 +48,7 @@ import { useSentWhole } from './sent-whole';
 import { Pictures } from '@/components/common/PictureStrip';
 import { boxReplyDraftKey, askedDrafts, broughtTo, cardDraftKey, draftIn, endsIn, goneWords, isStanding, leftReplies, onLeftWords, repliesIn, strayWords } from './thread-box-draft';
 import { useKeysBelow } from './keys-below';
+import { reactionsOf } from '@/components/sessions/message-reactions';
 import { MESSAGE_KEYS } from './message-keys';
 import { OpenReply, fieldEmpty, fieldIn, openReplyWord, replyName, restOn, useLeftEmpty, useWholeInSight } from './open-reply';
 import { useHeldState } from '@/hooks/held-state';
@@ -134,10 +135,10 @@ export function useDecisionWordsBack(threadId: string, decision: { key: string }
   }, [threadId, open, stands]);
 }
 
-/** What he sent, in its field's place; `there`: that a message of the card says it. */
-export function SentStands({ s, there, height, taller, lead }: { lead?: ReactNode; s: SentInPlace; there: string | null; height: number | undefined; taller: () => void }) {
+/** What he sent, in its field's place; `there`: that a message of the card says it. `lead`: what opens it, an emoji on it too; `mark`: that emoji alone, on its corner. */
+export function SentStands({ s, there, height, taller, lead, mark }: { lead?: ReactNode; mark?: ReactNode; s: SentInPlace; there: string | null; height: number | undefined; taller: () => void }) {
   const whole = useSentWhole(there ? null : s, '.org-thread-box-sent-words', taller);
-  return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
+  return <div ref={whole.ref} className="org-thread-box-sent" data-testid="org-thread-box-reply-sent" data-said={there ? 'below' : undefined} {...whole.attrs} style={height === undefined ? undefined : { height }}><div className="org-thread-box-sent-words">{!there && lead}{there ?? s.words}</div>{!there && mark}{whole.key}{!there && s.images && <Pictures images={s.images} />}</div>;
 }
 
 /** `to`, with each send the answer to the question of `box`, whose id is `ask`. */
@@ -316,7 +317,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   // The field takes his next words unseen: under what he sent, or ready for them.
   const unseen = open ? !!sent : ready;
   // Over the field from his Send on, while the server is asked (it keeps the field, for his words if they do not go), then in its place.
-  const stand = (s: SentInPlace, height?: number) => <SentStands key={s.at} s={s} there={saidBelow(s) ? (b.key ? SENT_BELOW : SENT_ABOVE) : null} height={height} taller={taller} lead={to.lead?.(s)} />;
+  const stand = (s: SentInPlace, height?: number) => <SentStands key={s.at} s={s} there={saidBelow(s) ? (b.key ? SENT_BELOW : SENT_ABOVE) : null} height={height} taller={taller} {...(to.lead ? { lead: to.lead(s) } : { mark: reactionsOf(t.messages.find((m) => filedAs(s, m)), true) })} />;
   const tall = sent ? sent.height + (sent.more ?? 0) : 0, said = sent && stand(sent, open ? undefined : tall);
   return {
     // His messages this box has now, whose words stand under it where he wrote them, or in another place of the card: drawn once.

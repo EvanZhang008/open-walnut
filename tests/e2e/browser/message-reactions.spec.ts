@@ -35,8 +35,10 @@ const seeds = (s: Size, read = false) => ({
 /** The cards of "just acknowledged": what he presses on each, where he writes then, and what the card says once the emoji came. */
 const GREY = {
   done: { from: 'request', head: 'Done' }, work: { from: 'card', head: 'WIP' }, request: { from: 'card', head: 'Done' }, card: { from: 'card', head: 'Done' },
-  pick: { from: 'card', head: 'WIP' }, owed: { from: 'request', head: 'WIP' },
+  pick: { from: 'card', head: 'WIP' }, owed: { from: 'request', head: 'WIP' }, question: { from: 'question', head: 'WIP' },
 } as const
+/** On these he picks an option; on `question` he then writes from the Reply beside it, on `pick` from the card's own field. */
+const PICKS: readonly string[] = ['pick', 'question']
 type Grey = keyof typeof GREY
 const VIEWS = ['List', 'By conversation'] as const
 type View = (typeof VIEWS)[number]
@@ -50,7 +52,7 @@ const greySeed = (c: Grey) => {
   if (c === 'work') return { ...base, state: 'working', messages: [q(1, NEED, 63, [one]), q(2, POTS, 50, [])] }
   if (c === 'request') return { ...base, messages: [q(1, NEED, 63, [one, rp(2, 'The shop has both packets.', 55)])] }
   if (c === 'card') return { ...base, messages: [q(1, NEED, 63, [one]), q(2, POTS, 50, [rp(2, 'Six pots, the small ones.', 45)])] }
-  if (c !== 'pick') return { ...base, messages: [q(1, NEED, 63, [one])] }
+  if (!PICKS.includes(c)) return { ...base, messages: [q(1, NEED, 63, [one])] }
   const ask = { ask: 'Beans or peas?', askId }
   return { ...base, ...ask, state: 'needs', needsAt: at(45), options, reply: BED, replyAt: at(45), user_kind: 'user_own', user_kind_why: 'Either one grows', messages: [q(1, NEED, 63, [rp(1, BED, 45, { ...ask, kind: 'ask', from: 'ask', options: options.map((o) => o.label) })], false)] }
 }
@@ -218,6 +220,7 @@ for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed i
 })
 
 // 2027-01-01: on a card he had just acknowledged, grey in its place, the emoji on what he wrote next never came while he stayed: the grey left his words out until words answered them.
+// The same day on a question he had picked an option of: his words from the Reply beside it stood where he wrote them, with no emoji till a load.
 for (const s of SIZES) for (const light of [false, true]) for (const view of VIEWS) test(`just acknowledged, still grey: an emoji on what he writes next stands on it as it comes and moves nothing, ${view}, ${s.w}${light ? ', lighter card' : ''}`, async ({ page, request }) => {
   const lead = leads.get(`grey ${view} ${light} ${s.w}`)!, pane = (await openPanel(page, s, lead.sid, light)).getByTestId('threads-only-view'), list = view === 'List'
   if (!list) {
@@ -230,13 +233,19 @@ for (const s of SIZES) for (const light of [false, true]) for (const view of VIE
     const id = greyId(c), words = `the ${c} ones are ordered already`
     const card = pane.locator(list ? `[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])` : `[data-testid="thread-time-item"][data-thread-id="${id}"]`), seen = (l: Locator) => l.filter({ visible: true })
     const acks = seen(card.getByRole('button', { name: 'Acknowledge', exact: true }))
-    await expect(c === 'pick' ? seen(card.getByText('Beans', { exact: true })).first() : acks.first()).toBeVisible({ timeout: 60_000 })
-    if (c === 'pick') await seen(card.getByText('Beans', { exact: true })).last().click()
+    await expect(PICKS.includes(c) ? seen(card.getByText('Beans', { exact: true })).first() : acks.first()).toBeVisible({ timeout: 60_000 })
+    if (PICKS.includes(c)) await seen(card.getByText('Beans', { exact: true })).last().click()
     else for (let left = await acks.count(); left > 0; left--) { await acks.first().click(); await expect(acks).toHaveCount(left - 1) }
     const greyed = seen(card).and(pane.locator('[data-ack-stay]'))
     if (list) await expect(greyed, 'greyed where it stands').toHaveCount(1)
     const field = seen(card.getByText('Reply to thread\u2026', { exact: true }).or(card.getByPlaceholder('Reply to thread'))), own = seen(light ? card.getByRole('button', { name: 'Reply', exact: true }) : card.locator('.reply-open-plain'))
-    await (from === 'card' && await field.count() ? field.first() : own.last()).click()
+    /** The Reply right under what he picked. */
+    const beside = async () => {
+      const chosen = (await seen(card.locator('[data-chosen="true"]')).last().boundingBox())!
+      for (const r of await seen(card.getByRole('button', { name: 'Reply', exact: true })).all()) if ((await r.boundingBox())!.y > chosen.y) return r
+      throw new Error('no Reply under the options')
+    }
+    await (from === 'card' && await field.count() ? field.first() : from === 'question' ? await beside() : own.last()).click()
     await expect(page.locator('textarea:focus')).toBeVisible()
     await page.keyboard.type(words)
     await page.keyboard.press('Enter')
@@ -248,7 +257,7 @@ for (const s of SIZES) for (const light of [false, true]) for (const view of VIE
     await expect.poll(async () => { const now = await boxes(), same = JSON.stringify(now) === JSON.stringify(was); was = now; return same }, 'his words stand').toBe(true)
     await agentSays(request, lead.sid, `<walnut-card thread="${id}" ${c === 'owed' ? 'state="wip" owed="yes" ' : ''}react="${UP}" continues="#${(await his())!.req}"/>`)
     await expect.poll(async () => (await his())?.reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
-    await expect.soft(seen(card.getByTestId('message-reactions')), 'on his words as it comes').toHaveText([UP], { timeout: 15_000 })
+    await expect.soft(seen(card.getByTestId('message-reactions')), `${c}: on his words as it comes`).toHaveText([UP], { timeout: 15_000 })
     await expect.soft(acks, 'nothing to press').toHaveCount(0)
     if (list) {
       const says = seen(card.getByText(/^(Done|WIP|Needs you|Read|Snoozed)$/))
@@ -258,7 +267,7 @@ for (const s of SIZES) for (const light of [false, true]) for (const view of VIE
       await expect.soft(greyed, 'still greyed').toHaveCount(1)
     }
     if (c === 'owed') expect.soft((await stored(request, lead.task, id)).status5.unanswered, 'he is owed an answer all the same').toEqual([(await his())!.id])
-    expect.soft(await boxes(), 'nothing moved').toEqual(was)
+    expect.soft(await boxes(), `${c}: nothing moved`).toEqual(was)
     await shot(page, pane, `reaction-grey-${c}-${list ? 'list' : 'conversation'}-${light ? 'light' : 'page'}-${s.w}`)
   })
 })

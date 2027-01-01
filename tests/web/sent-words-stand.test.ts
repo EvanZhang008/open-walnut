@@ -328,6 +328,20 @@ describe.each(CARDS.flatMap((card) => [[card, 'List', false], [card, 'Time', tru
     await draw({ ...t, state: 'answered', updatedAt: iso(1), messages: [...t.messages, ...mine.map((m, i) => (i === 2 ? { ...m, ...answered } : m))] } as Thread)
     stand(3, 'answered')
   })
+  // 2027-01-01: he picked, then wrote a sentence from the Reply beside the question, and the agent's emoji on it came only with a new load of the page.
+  it('an emoji the agent puts on the sentence from its Reply stands on it as it comes, and on no other', async () => {
+    const t = row({ ...ASKS, messages: MESSAGES } as never), decision = () => host.querySelector('[data-decision-box]')!, UP = '\u{1F44D}'
+    await draw(t)
+    for (const words of SAID.slice(0, 2)) await (await openReply(decision))(words)
+    const mine = (marked: object) => SAID.slice(0, 2).map((text, i) => ({ id: `tm-0c00000000a${i + 1}`, at: iso(i / 10), text, via: 'follow-up', re: WATERED, req: 3, round: 'A', readsNothing: true, ...(i ? marked : {}) }))
+    const now = (marked: object) => draw({ ...t, state: 'working', updatedAt: iso(1), messages: [...t.messages, ...mine(marked)] } as Thread)
+    const marks = () => [...host.querySelectorAll('[data-testid="message-reactions"]')].map((x) => [x.textContent, x.parentElement!.textContent])
+    await now({})
+    expect(marks()).toEqual([])
+    await now({ reactions: [{ emoji: UP, at: iso(1) }], asksNothing: { by: 'agent', at: iso(1) } })
+    expect(marks()).toEqual([[UP, `${SAID[1]}${UP}`]])
+    expect(SAID.map((s) => times(s))).toEqual([1, 1, 0])
+  })
   // 2026-12-26: they were filed in no Request, and once answered the decision said "Sent, see below" twice over a box named "Message", empty in Time.
   it('they are the Request\'s the decision stands in: the lines after his answer name it, and the reply comes on one card with its name', async () => {
     const question = { id: 'rp-0c00000000c1', name: 'A2', at: iso(0), filedAt: iso(0), kind: 'ask', text: ASKS.reply, from: 'ask', ask: ASKS.ask, askId: ASKS.askId, options: ASKS.options.map((o) => o.label), placed: true }

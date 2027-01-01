@@ -16,6 +16,15 @@
   background: var(--bg);
   color: var(--fg);
 }
+/* On words he sent from a Reply, standing in its field's room (thread-box-reply.tsx): the mark shares their cell, whose lower left
+   corner is theirs, so it takes no room and no longer text cuts it off. In the Time view they are a bubble at the right. */
+.org-thread-box-sent.org-thread-box-sent.org-thread-box-sent:has(> .message-reactions--corner) { display: grid; grid-template: minmax(0, auto) / minmax(0, 1fr); align-content: start; overflow: visible; }
+.org-thread-box-sent.org-thread-box-sent.org-thread-box-sent > .org-thread-box-sent-words:has(+ .message-reactions--corner), .org-thread-box-sent > .message-reactions--corner { grid-area: 1 / 1; }
+.org-thread-box-sent > .message-reactions--corner { position: static; place-self: end start; margin: 0 0 -18px -24px; }
+.org-thread-box-sent > .message-reactions--corner ~ .org-sent-whole { justify-self: end; }
+.is-by-time .org-thread-box-sent.org-thread-box-sent.org-thread-box-sent:has(> .message-reactions--corner) { grid-template-columns: fit-content(85%); justify-content: end; }
+.is-by-time .org-thread-box-sent.org-thread-box-sent > .org-thread-box-sent-words:has(+ .message-reactions--corner) { max-width: none; }
+.is-by-time .org-thread-box-sent > .message-reactions--corner { margin: 0 0 -10px -12px; }
 /* On the lighter card, between the time that leads his words and the words. Shorter than the line of small words it stands in,
    with room to draw past it, so the line keeps its height as the emoji comes. */
 .org-request-lead + .message-reactions { height: 12px; align-items: center; }
