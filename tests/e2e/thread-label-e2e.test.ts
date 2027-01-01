@@ -131,4 +131,15 @@ describe('every open thread has a description, asked for and never refused', () 
     await questionAfter(await turnEnds(rows, `<walnut-card open="${poles}"/>\nThe ties are on, twine at each joint.\n${line(poles, 'Pole ties on: twine at each joint.')}`))
     await vi.waitFor(async () => expect((await thread(poles))?.latest).toBe('Pole ties on: twine at each joint.'), { timeout: 20_000, interval: 100 })
   }, 90_000)
+
+  it('(d) thread_update that puts a question with no options is told the call that adds them; with them, nothing', async () => {
+    const kind = { user_kind: 'user_own', user_kind_why: 'It is his garden.' }
+    const bare = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${poles}`, { state: 'needs', ask: 'Which twine for the poles?', ...kind })
+    expect(bare.status, JSON.stringify(bare.json)).toBe(200)
+    expect(bare.json.to_fix).toContain(`${poles}: his question has no options, so his decision has no buttons. Add them: thread_update {"id":"${poles}","options":`)
+    const added = await asSession('PATCH', `/tasks/${flow.taskId}/threads/${poles}`, { options: [{ label: 'Jute', recommended: true }, { label: 'Sisal' }] })
+    expect(added.status, JSON.stringify(added.json)).toBe(200)
+    expect(added.json.to_fix ?? '').not.toContain('no options')
+    expect([(await thread(poles))!.ask, ((await thread(poles))!.options ?? []).map((o) => o.label)]).toEqual(['Which twine for the poles?', ['Jute', 'Sisal']])
+  }, 30_000)
 })

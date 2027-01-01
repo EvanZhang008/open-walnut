@@ -166,10 +166,18 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
     })
   })
 
-  it.each([['the same choices', GO], ['no choices', []]])('in a later turn a line with an ask= of its own and %s is a new asking: the buttons stay', async (_n, options) => {
+  it('in a later turn a line with an ask= of its own and the same choices is a new asking: the buttons stay', async () => {
     await op(GREEN, 'The change is #12.', GO, 5)
-    const out = await ends(`The checks passed.\n\n${line(id, options, ' ask="Do you approve what I changed in the greenhouse?"')}`, 3)
+    const out = await ends(`The checks passed.\n\n${line(id, GO, ' ask="Do you approve what I changed in the greenhouse?"')}`, 3)
     expect(await card()).toMatchObject({ state: 'needs', ask: 'Do you approve what I changed in the greenhouse?', options: GO, waits: 'decide' })
+    expect(out.refused).toEqual([])
+  })
+
+  // A question has only the choices written for it (threads-model.ts updateThread): one not named the same never shows the other's buttons.
+  it('in a later turn a line with an ask= of its own and no choices is a new asking: no buttons', async () => {
+    await op(GREEN, 'The change is #12.', GO, 5)
+    const out = await ends(`The checks passed.\n\n${line(id, [], ' ask="Do you approve what I changed in the greenhouse?"')}`, 3)
+    expect(await card()).toMatchObject({ state: 'needs', ask: 'Do you approve what I changed in the greenhouse?', options: undefined, waits: 'decide' })
     expect(out.refused).toEqual([])
   })
 

@@ -8,7 +8,8 @@ import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 import { withoutAsk } from './thread-text-stands.js';
-import { asksDecision, oneWaiting } from './undecided.js';
+import { asksDecision, oneWaiting, questionsOn } from './undecided.js';
+import { LINE_PARTS } from '../../lib/card-line-words.js';
 
 /** What a decision line reads of its thread. */
 export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state' | 'closed'> & Partial<Pick<OrgThread, 'ask' | 'reply' | 'lineReplyAt' | 'reply_sid' | 'reportAsk' | 'reportAskedAt' | 'opener' | 'options' | 'needsAt' | 'replyAt' | 'messages' | 'letter' | 'askId' | 'turnWrites'>>;
@@ -95,6 +96,15 @@ export function asksUnheard(t: DecisionThread, line: CardTag): boolean {
   const c = onItsThread(t, line);
   return !saysSame(t, c) && (asksNothingNew(c) ? !!c.options?.length && !t.options?.length : !sameAskAs(t, c));
 }
+
+/** `t` asks him, and neither the card nor the question it asked last has a choice: he is shown no buttons for it. Pure. */
+export function showsNoChoices(t: OrgThread): boolean {
+  const newest = questionsOn(t).reduce<{ at: string; options?: unknown[] } | undefined>((a, q) => (!a || q.at >= a.at ? q : a), undefined);
+  return asksDecision(t) && !t.options?.length && !newest?.options?.length;
+}
+
+/** What a thread_update that put a question with no choices is told: the one call that adds them. Pure. */
+export const noOptionsNote = (t: OrgThread): string[] => (showsNoChoices(t) ? [`${t.id}: his question has no options, so his decision has no buttons. Add them: ${LINE_PARTS.options.call(t.id)}.`] : []);
 
 /** What a thread_update that gave choices is told where its card has no question over them: none is read out of its words (lib/card-question.ts). Pure. */
 export const noAskNote = (t: OrgThread): string[] => (asksDecision(t) && !t.ask?.trim() ? [`${t.id}: no ask= was given, so the card shows him no question over its choices. Add it: thread_update {"id":"${t.id}","ask":"<the question>","decision":"same"}.`] : []);

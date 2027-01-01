@@ -78,7 +78,7 @@ import { heldAskSeen } from './held-marks.js';
 import { choiceReadsNow } from './choice-reads-switch.js';
 import { questionOn, taskAskWaits, waitingDecisions } from './thread-decision-waits.js';
 import { boxFollowUpOn, namesBoxOf, takesBoxInput, withLiveRe } from './thread-box-follow-up.js';
-import { marksAskId } from './ask-id-words.js';
+import { holdsDecisionId, marksAskId } from './ask-id-words.js';
 import { BRANCH_OUT, drewTime, type PressRef } from './box-ref.js';
 import { isLateFor, withLateMessage } from './thread-late.js';
 import { readsAsPlainReaction, readsAsThanks } from './plain-reaction.js';
@@ -1913,7 +1913,13 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Its options are its needs: a thread that leaves needs keeps none.
   // Its kind is its needs' too: the one this write names. A write that names none keeps it while the same question waits; another question, or a thread that begins to wait, never takes an older one.
   if (next.state !== 'needs') { delete next.options; delete next.userKind; }
-  else { const kind = by === 'human' ? undefined : kindNamed(patch); if (kind) next.userKind = kind; else if (handing || next.ask !== cur.ask) delete next.userKind; }
+  else {
+    const kind = by === 'human' ? undefined : kindNamed(patch); if (kind) next.userKind = kind; else if (handing || next.ask !== cur.ask) delete next.userKind;
+    // A question has only the choices written for it: another one put with none never shows the one before's, where a press would
+    // answer the wrong thing. Only a write that names it the same question (decision "same", or its id) carries them over.
+    const same = patch.decision === 'same' || holdsDecisionId(cur, patch.decision);
+    if (patch.options === undefined && next.ask !== cur.ask && !same) delete next.options;
+  }
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.drop_tasks?.length && next.tasks) { const l = next.tasks.filter((x) => !patch.drop_tasks!.includes(x)); if (l.length) next.tasks = l; else delete next.tasks; }
   // Full, an agent's new one still goes on and the oldest gives way, which its answer says (thread-listed.ts): the task just given the work was dropped unsaid (2026-12-28).

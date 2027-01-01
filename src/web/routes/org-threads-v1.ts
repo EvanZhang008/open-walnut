@@ -1080,8 +1080,11 @@ const cardNote = (...said: Array<string | undefined>): { card_note?: string } =>
 /** A thread_update's `to_fix`: a TL;DR it gave that was cut to fit his card (core/org/thread-label-check.ts), and the places of its words the store could not make (`places`). */
 async function updateToFix(by: ThreadWriter, patch: { latest?: unknown; options?: unknown }, thread: OrgThread, places: readonly string[]): Promise<{ to_fix?: string }> {
   const cut = by === 'human' || patch.latest === undefined ? null : (await import('../../core/org/thread-label-check.js')).labelNote(thread.id, { latest: thread.latest, latestCut: thread.latestCut }, false)
-  const noAsk = by !== 'human' && patch.options !== undefined ? (await import('../../core/org/reply-card-asks.js')).noAskNote(thread) : []
-  const lines = [...(cut ? [cut] : []), ...noAsk, ...places]
+  const asks = by === 'human' ? null : await import('../../core/org/reply-card-asks.js')
+  const noAsk = asks && patch.options !== undefined ? asks.noAskNote(thread) : []
+  // A question with no choices shows no buttons (threads-model.ts: never another question's): any write that leaves it so is told the call that adds them.
+  const noOptions = asks && patch.options === undefined ? asks.noOptionsNote(thread) : []
+  const lines = [...(cut ? [cut] : []), ...noAsk, ...noOptions, ...places]
   return lines.length ? { to_fix: lines.join('\n') } : {}
 }
 

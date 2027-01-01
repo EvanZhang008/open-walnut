@@ -155,7 +155,8 @@ function moves(before: Task, after: Task): Record<string, boolean> {
     const opened = openThread(emptyThreads('lead'), { title: 'The ask', text: 'x', from: 'node', state: 'needs' }, 'human', iso(NOW - 120_000))
     // The lead's summary gives the card its background.
     const asked = updateThread(opened.file, opened.thread.id, { ask: before.status_report!.ask, reply: 'The lead checked the logs and the costs; each choice says what it does.', options: [{ label: 'Go with the recommendation' }, { label: 'Leave it as it is' }] }, 'task:lead', iso(NOW - 60_000))
-    return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs' }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
+    // The lead puts the reworded ask on the card as the same decision: only a write that names it so keeps its choices (threads-model.ts updateThread).
+    return updateThread(asked.file, opened.thread.id, { ask: after.status_report!.ask, state: 'needs', decision: 'same' }, 'task:lead', iso(NOW)).thread.updatedAt !== asked.thread.updatedAt
   })()
   const watched = askCheckedAtOf(
     { recheck_watch: [{ trigger: 'j1', watches: 'ask', at: iso(NOW - 60_000), key: before.status_report!.ask_id! }] } as Pick<Task, 'recheck_watch'>,

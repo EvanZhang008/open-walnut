@@ -195,10 +195,13 @@ export function needsPatch(t: DecisionThread, line: CardTag, op?: TurnBound): Th
   const stored = t.options ?? [];
   const again = askedAgainWhole(t, c), another = asksAnother(t, line);
   const kept = sameChoices(t, c) && stored.findIndex((o) => o.recommended) <= 0 && !another; // what the first one's choices lead to is never another's
+  const asked = (inWords || (saysSame(t, c) && namesNoQuestion(c))) && t.ask?.trim() ? t.ask : ask;
   return {
-    state: 'needs', ask: (inWords || (saysSame(t, c) && namesNoQuestion(c))) && t.ask?.trim() ? t.ask : ask, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
+    state: 'needs', ask: asked, ...(c.summary?.trim() ? { reply: c.summary } : part ? { reply: part, reply_is: 'reply' as const } : again || (!(another && asksUnheard(t, line)) && !answeredAnother(t, c) && summaryIsTheDecisions(t)) ? {} : { reply: '' }), ...again,
     ...(c.latest ? { latest: c.latest } : {}),
     ...(c.options?.length && !kept && !again?.options ? { options: withDetails(c, !another && theseChoices(stored.map((o) => o.label), c) ? stored : []) } : another && !c.options?.length && stored.length ? { options: [] } : {}),
+    // The same choices under another question are written for it, as stored: the store keeps none for a question it was not given them for.
+    ...(kept && !again?.options && asked !== t.ask ? { options: stored } : {}),
     ...(c.kind ? { user_kind: c.kind } : {}), ...(c.why ? { user_kind_why: c.why } : {}),
     ...(c.since ? { since_you_wrote: c.since } : {}), ...(c.supersedes?.length ? { supersedes: c.supersedes } : {}), ...(c.decision === 'new' ? { decision: 'new' as const } : inWords || saysSame(t, c) ? { decision: 'same' as const } : {}),
     ...(title ? { title: cut(title, THREAD_TITLE_MAX) } : {}),
