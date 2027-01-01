@@ -4,7 +4,7 @@ import { useThreadMapCollapsed } from '@/hooks/useThreadMapCollapsed';
 import {
   MAP_PANEL_MIN_BOX, mapHasContent, mapPanelWidth, mapRows, mapShapeFor, type MapRowsInput, type ThreadMapShape,
 } from '@/utils/thread-map';
-import { noteThreadMap } from '@/utils/thread-map-seen';
+import { hadThreadMap, noteThreadMap } from '@/utils/thread-map-seen';
 import type { TreeRow } from '@/utils/thread-tree-rows';
 
 export interface ThreadMapLayout {
@@ -28,6 +28,17 @@ export interface ThreadMapLayout {
    * follows rewraps every row and moves it (C4: 22px in the full-screen sheet).
    */
   settle: () => void;
+}
+
+/** What the map's room is decided by while the map itself cannot be drawn. */
+export interface MapChat {
+  id: string;
+  /** It had a map when it was loaded last, and its questions are not here yet. */
+  toCome: boolean;
+  /** The rows a load brings are here (not the older ones, which come when he asks). */
+  rowsIn: boolean;
+  /** One of its questions is among the rows the next load brings: loaded anew now, it draws a map. */
+  inNextLoad: boolean;
 }
 
 const NO_ROWS: TreeRow[] = [];
@@ -66,8 +77,7 @@ export function useThreadMapLayout(
   enabled: boolean,
   input: MapRowsInput,
   isFollowingBottom?: () => boolean,
-  /** `toCome`: the chat had a map when it was shown last and its questions are not here yet. `whole`: every row of it is. */
-  chat?: { id: string; toCome: boolean; whole: boolean },
+  chat?: MapChat,
 ): ThreadMapLayout {
   const [collapsed, setCollapsed] = useThreadMapCollapsed();
   const { tree, index, pins, live, pending, drafts, currentKey, doneGroupsOpen } = input;
@@ -77,10 +87,12 @@ export function useThreadMapLayout(
   );
   const drawn = enabled && mapHasContent(rows);
   // The text is wrapped as it will be beside the map from the chat's first draw (utils/thread-map-seen.ts).
-  const visible = drawn || (enabled && !!chat?.toCome);
-  const chatId = chat?.id;
-  const known = !!chat && enabled && !chat.toCome && (drawn || chat.whole);
-  useEffect(() => { if (chatId && known) noteThreadMap(chatId, drawn); }, [chatId, known, drawn]);
+  // Kept until the chat is loaded, and no longer: what it shows then is what it shows until he asks for more of it.
+  const loaded = !chat || (!chat.toCome && chat.rowsIn);
+  const visible = drawn || (enabled && !!chat && !loaded && (chat.toCome || hadThreadMap(chat.id)));
+  const noted = chat && enabled && loaded ? chat.id : undefined;
+  const nextTime = drawn && !!chat?.inNextLoad;
+  useEffect(() => { if (noted) noteThreadMap(noted, nextTime); }, [noted, nextTime]);
 
   // Width only: the height changes on every push and pop, and state here
   // re-renders the whole timeline (the map measures its own height).

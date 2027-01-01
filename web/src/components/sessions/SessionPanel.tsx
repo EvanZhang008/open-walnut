@@ -1464,7 +1464,7 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
     // An anchor is only meaningful where the engine persists the uuid we
     // pre-assign for the user line (the stream-json contract); ACP does not.
     canAsk: !!sessionId && !engineUi.isAcp,
-    recordToCome: !session && recordRead === 'reading',
+    recordToCome: !session,
     send,
     interruptSend,
     composer: composerProbe,

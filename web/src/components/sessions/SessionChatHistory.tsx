@@ -181,6 +181,8 @@ import { useThreadToast } from './ThreadPanelToast';
 import { useThreadLanding } from '@/hooks/useThreadLanding';
 import { markFlagsOf, useAnsweringKeys, useThreadMarks } from '@/hooks/useThreadMarks';
 import { useThreadMapLayout } from '@/hooks/useThreadMapLayout';
+import { questionInTail } from '@/utils/thread-map';
+import { HISTORY_TAIL_LIMIT } from '@/api/sessions';
 import { counts as threadCounts } from '@/utils/thread-meta-counts';
 import type { TreeRow } from '@/utils/thread-tree-rows';
 import { pageRowsBefore } from '@/utils/thread-page-window';
@@ -5393,7 +5395,10 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     drafts: stack.drafts,
     currentKey: hasQuestions ? targetKey : null,
     doneGroupsOpen: mapDoneOpen,
-  }, () => isAtBottom.current, { id: sessionId, toCome: threadsApi.mapToCome, whole: historyComplete });
+  }, () => isAtBottom.current, {
+    id: sessionId, toCome: threadsApi.mapToCome, rowsIn: !loading && !phase2Pending && !firstCheckPending,
+    inNextLoad: questionInTail(threadTree, threadRows.length, HISTORY_TAIL_LIMIT),
+  });
   const mapCounts = useMemo(
     () => (threadMap.drawn ? threadCounts(threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys) : null),
     [threadMap.drawn, threadTree, threadsApi.metaIndex, pinsApi.pins, threadDerived.live, threadsApi.hiddenKeys],

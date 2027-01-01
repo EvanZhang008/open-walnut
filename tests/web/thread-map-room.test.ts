@@ -10,6 +10,8 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { useThreadMapLayout, type ThreadMapLayout } from '../../web/src/hooks/useThreadMapLayout'
 import { forgetThreadMapsForTest, hadThreadMap, noteThreadMap } from '../../web/src/utils/thread-map-seen'
+import { usePanelThreads, type PanelThreads } from '../../web/src/hooks/useSessionThreads'
+import { questionInTail } from '../../web/src/utils/thread-map'
 import { buildThreadTree } from '../../web/src/utils/thread-tree'
 
 const store = new Map<string, string>()
@@ -38,12 +40,12 @@ async function shows() {
   Object.defineProperty(box, 'offsetWidth', { get: () => 600 })
   const boxRef = { current: box as unknown as HTMLElement }
   const drew: ThreadMapLayout[] = []
-  function Chat({ tree, toCome, whole }: { tree: typeof NONE; toCome: boolean; whole: boolean }) {
-    drew.push(useThreadMapLayout(boxRef, true, { tree, index: new Map() as never, pins: [], currentKey: null, doneGroupsOpen: new Set() }, () => false, { id: 'c', toCome, whole }))
+  function Chat({ tree, toCome, rowsIn, inNextLoad }: { tree: typeof NONE; toCome: boolean; rowsIn: boolean; inNextLoad: boolean }) {
+    drew.push(useThreadMapLayout(boxRef, true, { tree, index: new Map() as never, pins: [], currentKey: null, doneGroupsOpen: new Set() }, () => false, { id: 'c', toCome, rowsIn, inNextLoad }))
     return null
   }
   root = createRoot(document.createElement('div'))
-  return { drew, draw: (tree: typeof NONE, toCome: boolean, whole = true) => act(async () => { root!.render(createElement(Chat, { tree, toCome, whole })) }) }
+  return { drew, draw: (tree: typeof NONE, toCome: boolean, rowsIn = true, inNextLoad = tree === ASKED) => act(async () => { root!.render(createElement(Chat, { tree, toCome, rowsIn, inNextLoad })) }) }
 }
 
 describe('the room of a question map still to come', () => {
@@ -61,12 +63,44 @@ describe('the room of a question map still to come', () => {
     noteThreadMap('c', true)
     const { drew, draw } = await shows()
     await draw(NONE, true, false)
-    // The record is here, older rows are not: a question may be among them.
+    // The record is here, its rows are not all: a question may be among them.
     await draw(NONE, false, false)
+    expect(drew.at(-1)!.shape).toBe('rail')
     expect(hadThreadMap('c')).toBe(true)
     await draw(NONE, false)
     expect(drew.at(-1)!.shape).toBeNull()
     expect(hadThreadMap('c')).toBe(false)
+  })
+
+  it('a long chat whose questions are all in rows older than a load brings is given no empty strip, load after load', async () => {
+    noteThreadMap('c', true)
+    const first = await shows()
+    await first.draw(NONE, true, false)
+    await first.draw(NONE, false)
+    expect(first.drew.at(-1)!.shape).toBeNull()
+    // He asks for the older rows: the map comes with them, and the next load draws none all the same.
+    await first.draw(ASKED, false, true, false)
+    expect(first.drew.at(-1)!.drawn).toBe(true)
+    await act(async () => { root?.unmount() })
+    const next = await shows()
+    await next.draw(NONE, hadThreadMap('c'), false)
+    await next.draw(NONE, false)
+    expect(next.drew.map((d) => d.shape)).toEqual(next.drew.map(() => null))
+  })
+
+  it('a question counts for the next load while it starts among the rows that load brings', () => {
+    // Its row is the third of four.
+    expect([1, 2, 400].map((tail) => questionInTail(ASKED, 4, tail))).toEqual([false, true, true])
+    expect(questionInTail(NONE, 4, 400)).toBe(false)
+  })
+
+  it('with storage off, a chat noted leaves the others remembered for this page', () => {
+    const on = globalThis.localStorage
+    noteThreadMap('a', true)
+    Object.assign(globalThis, { localStorage: { getItem: () => { throw new Error('off') }, setItem: () => { throw new Error('off') } } })
+    noteThreadMap('b', true)
+    expect([hadThreadMap('a'), hadThreadMap('b')]).toEqual([true, true])
+    Object.assign(globalThis, { localStorage: on })
   })
 
   it('a chat never seen with a map keeps none, and what is remembered outlives the page and has a limit', () => {
@@ -75,5 +109,31 @@ describe('the room of a question map still to come', () => {
     noteThreadMap('s10', true)
     forgetThreadMapsForTest()
     expect([hadThreadMap('s4'), hadThreadMap('s5'), hadThreadMap('s10'), hadThreadMap('s204')]).toEqual([false, true, true, true])
+  })
+
+  it('the only question taken away brings no empty strip while the record still holds it', async () => {
+    noteThreadMap('c', true)
+    globalThis.fetch = (() => new Promise(() => {})) as never
+    const anchors = [{ msgId: 'u2', parent: 'a1', source: 'rail', at: '2026-01-01T00:00:00Z' }] as never
+    const none = { current: null }
+    const seen: boolean[] = []
+    let threads: PanelThreads | undefined
+    function Panel({ here }: { here: boolean }) {
+      threads = usePanelThreads({
+        sessionId: 'c', serverAnchors: here ? anchors : undefined, pins: [], panelRef: none, place: undefined, canAsk: true, recordToCome: !here,
+        send: async () => true, interruptSend: async () => true, composer: { current: () => null } as never, focusComposer: () => false,
+      } as never)
+      seen.push(threads.api.mapToCome)
+      return null
+    }
+    root = createRoot(document.createElement('div'))
+    await act(async () => { root!.render(createElement(Panel, { here: false })) })
+    expect(seen.at(-1)).toBe(true)
+    await act(async () => { root!.render(createElement(Panel, { here: true })) })
+    expect(seen.at(-1)).toBe(false)
+    const before = seen.length
+    await act(async () => { threads!.api.remove('u2') })
+    expect(threads!.api.anchors).toEqual([])
+    expect(seen.slice(before)).not.toContain(true)
   })
 })
