@@ -402,6 +402,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-repick.ts#repickAt': { how: 'own', why: 'the question the card holds in the visit he picked in, against the thread\'s own reply that asks it' },
   'src/core/org/thread-merged-untold.ts#mergedQuestions': { how: 'own', why: 'a question a merge brought onto the card, against what its own task was told and follows there, by the very id it was asked under' },
   'src/core/org/thread-merged-untold.ts#countMerged': { how: 'own', why: 'a count: whether that very question of the card keeps a choice as its answer' },
+  'web/src/components/org/words-taken-back.ts#wordsToField': { how: 'own', why: 'the question of the thread the words he takes back were for, by the id their own send carried' },
   'src/core/org/thread-repick.ts#repickHeld': { how: 'own', why: 'the question the card drew as he picked, by its own id' },
   'src/core/org/thread-repick.ts#repicksHeld': { how: 'own', why: 'each question of the thread he picked on, by its own id, for the page that drew them' },
   'src/core/org/thread-repick.ts#changedPicks': { how: 'other', why: 'his own messages on one question of the thread: which one took the place of which' },

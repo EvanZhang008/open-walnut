@@ -232,8 +232,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // Never about words that are only drawn here, where the Request has any of its own (request-runs.ts onlyDrawnIn).
   const gives = (id: string) => [...answersIn(t).values()].some((all) => all.some((m) => m.id === id));
   const lasts = [...run].reverse().filter(({ b }) => filed(b)), asked = lasts.filter(({ b }) => b.messages.length > 0 || b.kind === 'opener'), at = (asked.find(({ b }) => !onlyDrawnIn(t, b, gives)) ?? asked[0] ?? lasts[0])?.b;
-  // The decisions that wait in it, each with a field of its own, in a box (asking) or in the words that ask it.
-  const asking = !!inside?.some((d) => d.waits) || parts.flat().some((x) => !x.gave && x.each.status === 'decide'), fields = new Set([...(inside ?? []).filter((d) => d.waits).map((d) => d.key), ...parts.flat().filter((x) => !!askedIn(t, x.b, x.p)).map((x) => x.key)]);
+  // The decisions that wait in it, each with a field of its own, in a box or in the words that ask it (`asksStill`).
+  const asksStill = (x: (typeof parts)[number][number]): boolean => x.each.status === 'decide' && !x.gave;
+  const asking = !!inside?.some((d) => d.waits) || parts.flat().some(asksStill), fields = new Set([...(inside ?? []).filter((d) => d.waits).map((d) => d.key), ...parts.flat().filter((x) => !!askedIn(t, x.b, x.p)).map((x) => x.key)]);
   // On the lighter card each answer has its own Reply, with its own words in it, so a Request has a field of its own only where decisions wait in it (`owns`); what is typed there is kept from the first of them on.
   const decisions = useRef(false), ownDraft = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined;
   if (fields.size) decisions.current = true;
@@ -299,7 +300,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const served = servedIn(all);
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
   // The decision he answered a moment ago is drawn as he left it, and asks nothing of him now, before his answer is filed and after (`waits` ends there).
-  const needs = !useContext(CardAside) && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(choseHere && d.key === DECISION_BOX)) || all.some((x) => x.each.status === 'decide' && !x.gave) || (!!key && !served && !done));
+  const needs = !useContext(CardAside) && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(choseHere && d.key === DECISION_BOX)) || all.some(asksStill) || (!!key && !served && !done));
   // "Needs you" is said of what stands in this box with its key and of nothing else: not of the thread, of a box beside it, or of a status served before his press
   // (2026-12-29: two boxes said so with every message in them read and no key).
   // A question of his has no answer: its result is still to come, said once, here, whatever else the Request says. One he put aside says until when in its own row.

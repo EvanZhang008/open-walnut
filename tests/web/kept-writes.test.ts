@@ -49,6 +49,22 @@ describe('a write kept till the server took it', () => {
     expect(keptWrites()).toEqual([])
   })
 
+  it('words that waited as their page ended, taken back on the next page: in his field again, and told as no refusal', async () => {
+    const { claimHold, holdPress, takeBackHeld } = await import('../../web/src/api/kept-writes'), { onLateRefusal, startKeptPresses } = await import('../../web/src/components/org/kept-press')
+    const { cardDraftKey } = await import('../../web/src/components/org/thread-box-draft'), { shownDraft } = await import('../../web/src/utils/drafts')
+    holdPress('th-9', 10_000)
+    void keepWrite({ ...ack('th-9'), method: 'POST', how: 'reply', body: { text: 'not before noon', thread: 'th-9' } }).catch(() => undefined)
+    await settle()
+    endKeptPageForTest()
+    const told = vi.fn(), off = onLateRefusal(told)
+    startKeptPresses()
+    await settle()
+    expect(takeBackHeld(claimHold('th-9')!)).toBe(true)
+    await vi.advanceTimersByTimeAsync(100)
+    expect([net.calls.length, shownDraft(cardDraftKey('th-9')), keptWrites(), told.mock.calls.length]).toEqual([0, 'not before noon', [], 0])
+    off()
+  })
+
   it('ten minutes down: it stays open, says it is kept once, and goes when Walnut is back, under one op id, saying how long ago he pressed', async () => {
     net.answer = down
     const waiting = vi.fn()

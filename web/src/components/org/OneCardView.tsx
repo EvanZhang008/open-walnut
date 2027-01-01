@@ -61,7 +61,7 @@ import { cardDraftKey, unsentInto, unsentOn } from './thread-box-draft';
 import { MicSeatsContext } from '@/voice/mic-seats';
 import { SendsVoiceNow } from '@/voice/said-now';
 import { useCardVoice } from './card-voice';
-import { claimHold, heldOver, heldPick, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld, unheardWrites, wordsOn, writesOn } from '@/api/kept-writes';
+import { claimHold, heldOver, heldPick, heldThreads, heldUntil, keptWrites, notSentSince, onKeptChange, takeBackHeld, unheardWrites, wordsOn, writesOn } from '@/api/kept-writes';
 import { pageShortcutBlocked } from '@/utils/page-shortcut';
 import { isImeKey } from '@/utils/ime-key';
 import { HoldsHisField } from './HoldsHisField';
@@ -71,6 +71,7 @@ import { snapshotOf, storedView, viewKey, writeView } from '@/utils/view-memory'
 import { REQUEST_VIEW_PAGE } from './request-view-model';
 import '@/styles/thread-time.css';
 import '@/styles/one-card-view.css';
+import { foldOver } from './view-place-parts';
 
 /** A key pressed on the view, or with the focus nowhere. */
 type CardPress = Pick<globalThis.KeyboardEvent, 'key' | 'target' | 'defaultPrevented' | 'repeat' | 'metaKey' | 'ctrlKey' | 'altKey' | 'timeStamp' | 'preventDefault' | 'stopPropagation'> & { nativeEvent?: globalThis.KeyboardEvent };
@@ -333,14 +334,19 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (its) { toSee(body, its, false, atOnce); setRepick(decidedOptionsOf(body).includes(its) ? { at, did } : null); }
     return !!its;
   };
-  /** His pick stands in a line that folded since: the lines from the last up are opened till it is there, each other one closed again. */
+  /** His pick stands in a line that folded since: each line over it is opened, and no other. */
+  const unfolding = useRef<Did | null>(null);
   const unfoldTo = async (d: Did) => {
-    const body = bodyRef.current, lines = [...(body?.querySelectorAll<HTMLButtonElement>('.wn-disclosure[aria-expanded="false"]') ?? [])].reverse();
-    for (const line of lines) {
+    const word = saysNow(staysNow(), d), t = threads.find((x) => threadKey(x) === threadKey(d.was.t));
+    if (!t || !word.startsWith(CHOSE_WORD)) return;
+    unfolding.current = d;
+    // A line in a line: the Request's, then the one in it.
+    for (let n = 0; n < 3; n++) {
+      const line = bodyRef.current && foldOver(bodyRef.current, t, (label) => word === choseWord(label));
+      if (!line) return;
       line.click();
       await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
-      if (bodyRef.current !== body || !line.isConnected || showPick(d)) return;
-      line.click();
+      if (unfolding.current !== d || showPick(d)) return;
     }
   };
   const back = useLeanCallback((d: Did) => {
@@ -465,7 +471,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const body = bodyRef.current;
     // To change a pick, while he has its options before him: another question of the card has the numbers else.
     if (!body || !cur) return null;
-    const keys = cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs)), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
+    const keys = cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs), keptWrites().some((w) => w.thread === cur.t.id && !w.refused && !w.unheard) && !heldThreads().has(cur.t.id)), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
     // He spoke: Enter sends that, whatever else it would press, and V is the mic of that field.
     return { ...keys, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
   };
@@ -589,7 +595,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     return () => mo.disconnect();
   });
   // The second of two quick presses was made for the card before: no key of the one that just came takes it. By the press, not by when the card came.
-  const early = (e: { timeStamp: number }) => { const at = inputPressedAt(e); if (at - dealtAt.current < SETTLE_MS) return true; pressedAt.current = at; toPick.current = forPick.current = null; return false; };
+  const early = (e: { timeStamp: number }) => { const at = inputPressedAt(e); if (at - dealtAt.current < SETTLE_MS) return true; pressedAt.current = at; toPick.current = forPick.current = unfolding.current = null; return false; };
   // One closed or handled elsewhere that he still writes on keeps its field, and nothing else of it takes a press.
   const outOfUse = (e: { target: EventTarget }) => elsewhere && !(e.target as Element).closest('.wn-input, textarea, .reply-composer, .answer-box, .org-thread-reopen');
   // Every press of the view but one on the field he speaks in: his words are in it before anything else happens.

@@ -6,6 +6,9 @@
  */
 import { pinOf } from '@/hooks/scroll-anchor-field';
 import { drawn } from '@/hooks/scroll-anchor-rows';
+import type { OrgThread } from '@/api/org-threads';
+import { pickLabelOf } from '../../../../src/core/org/thread-repick';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import type { PlacedPart, ViewPlace } from './thread-cards-tree-model';
 import { STAND_IN } from './thread-list-read';
 
@@ -82,6 +85,21 @@ export function partsIn(rows: readonly PlaceRow[], by: NonNullable<ViewPlace['ro
 
 /** The line in `root` that holds `key` with others: Requests of one card, or conversations of the Time view. */
 const lineOf = (root: Element, key: string): HTMLElement | undefined => [...root.querySelectorAll<HTMLElement>('[data-within]')].find((x) => x.dataset.within!.split('\n').includes(key) && drawn(x));
+
+/**
+ * The key of the line in `root`, the card of thread `t`, that holds the question he picked the option `label` says on, the inmost one there is
+ * now; null: that question stands in no line. By the names the lines are known by, so no other line is ever opened for it.
+ */
+export function foldOver(root: Element, t: OrgThread, label: (said: string) => boolean): HTMLElement | null {
+  const from = [...(t.opener ? [{ ...(t.opener as Holder), id: 'opener' }] : []), ...(t.messages as Holder[])];
+  const held = from.flatMap((m) => (m.replies ?? []).flatMap((r) => { const said = r.kind === 'ask' ? pickLabelOf(r, t) : undefined; return said && label(said) ? [{ m, r }] : []; })).sort((a, b) => (a.r.acted?.at ?? '').localeCompare(b.r.acted?.at ?? '')).pop();
+  if (!held) return null;
+  const { m, r } = held, own = [...root.querySelectorAll<HTMLElement>('[data-testid="org-thread-entry"][data-folded]')].find((x) => drawn(x) && (x.dataset.entry === m.id || (!!m.req && x.dataset.n === `${m.req}`)));
+  const line = (r.id ? lineOf(root, `reply:${r.id}`) : undefined) ?? own ?? (m.id ? lineOf(root, m.id) : undefined);
+  return !line ? null : line.matches(SHUT) ? line : line.querySelector<HTMLElement>(SHUT);
+}
+type Holder = { id?: string; req?: number; replies?: ThreadReply[] };
+const SHUT = '[aria-expanded="false"]';
 
 /** How a part seen before is drawn now: whole, or as its line (its own, its card's, or one it shares with others). */
 function partNow(root: Element, rows: readonly PlaceRow[], p: PlacedPart): { el: HTMLElement; line: boolean; row?: HTMLElement } | null {

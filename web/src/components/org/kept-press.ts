@@ -3,7 +3,7 @@
  * press goes from here, his words are not in their box as if never sent, and one the server refuses is
  * said on its card until he acts there again (kept beside it, so a reload says it too).
  */
-import { forgetRefusals, keepRefusal, keptWrites, resumeKeptWrites, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
+import { forgetRefusals, keepRefusal, keptWrites, resumeKeptWrites, TakenBack, type KeptEnd, type KeptWrite } from '@/api/kept-writes';
 import '@/api/session-send';
 import { wsClient } from '@/api/ws';
 import { ApiError } from '@/api/api-error';
@@ -15,6 +15,7 @@ import { log } from '@/utils/log';
 import { asksElseNow, QUESTION_CHANGED } from '../../../../src/core/org/box-ref';
 import { readNothing } from './org-threads-state';
 import { failureWords, LATE_WORDS, type WriteFailure } from './thread-write-failure';
+import { wordsToField } from './words-taken-back';
 
 /** The words one kept write carries, as each of its boxes keeps them. */
 const wordsOf = (w: KeptWrite): string => { const b = w.body ?? {}; return String(b.message ?? b.text ?? b.freeText ?? '').trim(); };
@@ -82,10 +83,15 @@ function ended(w: KeptWrite, end: KeptEnd): void {
       unmarkDraftSent(d.key, d.mark);
       draftSentBack(d.key, d.text, d.mark, undefined, typed.trim() && typed.trim() !== d.text.trim() ? typed : undefined);
     }
-    log.warn('kept-press', 'a press kept from an earlier page was refused', { id: w.id, threadId: w.thread, path: w.path, error: String(end.err) });
-    const why = lateWords(w, end.err);
-    if (w.thread) { keepRefusal(w, why); refusalsNow().set(w.thread, { how: 'other', why }); }
-    tellHim({ id: w.id, why, said: typeof w.body?.threadPick === 'string' ? '' : wordsOf(w) });
+    // He took it back himself: his words are in their field again, and there is nothing to tell him.
+    const back = end.err instanceof TakenBack;
+    if (back && !drafts.length) wordsToField(w, undefined);
+    if (!back) {
+      log.warn('kept-press', 'a press kept from an earlier page was refused', { id: w.id, threadId: w.thread, path: w.path, error: String(end.err) });
+      const why = lateWords(w, end.err);
+      if (w.thread) { keepRefusal(w, why); refusalsNow().set(w.thread, { how: 'other', why }); }
+      tellHim({ id: w.id, why, said: typeof w.body?.threadPick === 'string' ? '' : wordsOf(w) });
+    }
   }
   for (const fn of [...listeners]) fn(w.node);
 }

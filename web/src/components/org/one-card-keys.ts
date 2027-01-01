@@ -28,10 +28,10 @@ const inView = (body: Element, el: Element): boolean => { const a = el.getBoundi
 /** A field takes his words: never one of a card greyed by his press, but its Reply does. */
 const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaElement).disabled && !el.closest('[inert]') && (el.matches('.reply-open-plain') || !!el.closest('.reply-open') || asksStill(el) || !el.closest('[data-ack-stay-box], .org-thread[data-ack-stay]'));
 
-/** `back`: he came back to this card to change what he chose. */
-export function cardKeysOf(body: Element, back: boolean): CardKeys {
-  // One he came back to whose pick can be changed no more leaves the numbers to a question that waits beside it.
-  const decided = back ? decidedOptionsOf(body) : [], all = back && decided.some(pressable) ? decided : sweepOptionsOf(body, true);
+/** `back`: he came back to this card to change what he chose. `out`: an answer of his on the thread is on its way still, so that pick takes no other one yet. */
+export function cardKeysOf(body: Element, back: boolean, out = false): CardKeys {
+  // One he came back to whose pick can be changed no more leaves the numbers to a question that waits beside it; while it cannot be changed yet they are nobody's, or his next press would answer that one.
+  const decided = back ? decidedOptionsOf(body) : [], all = decided.length > 0 && (out || decided.some(pressable)) ? decided : sweepOptionsOf(body, true);
   // Several questions on one thread: the numbers are those of the one he looks at.
   const near = all.find((b) => inView(body, b)) ?? all[0], row = near?.closest(OPTIONS);
   const of1 = row ? all.filter((b) => b.closest(OPTIONS) === row) : [], options = of1.some(pressable) ? of1 : [];

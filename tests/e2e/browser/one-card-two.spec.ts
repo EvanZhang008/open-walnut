@@ -52,12 +52,12 @@ test.beforeAll(async ({ request }) => {
     const two = (t: number, title: string, kind: { userKind: string; userKindWhy: string } | object = {}) => ({ id: idOf(w, t), title, titled: true, state: 'needs', createdAt: ago(600), updatedAt: ago(20), ask: 'Which pail?', askId: `ak-0f00000${k}${t}3`, needsAt: ago(20), reply: 'About it: Which pail?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes',
       messages: [req(t, 1, 60, 'How are the pails?', [reply(t, 1, 40, { text: 'Nine are whole.' }), asks(t, 2, 30, 'Zinc or wood?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20), ...kind }), asks(t, 3, 20, 'Which pail?', ['The small one', 'The deep one'], kind)])], ...kind })
     /** And another Request of it with an answer he has not read, which keeps the card. */
-    const withOther = (x: ReturnType<typeof two>) => ({ ...x, messages: [...x.messages, req(x.title === 'The stable' ? 5 : 6, 2, 15, 'How is the roof?', [reply(x.title === 'The stable' ? 5 : 6, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
+    const withOther = (n: number, x: Pick<ReturnType<typeof two>, 'title' | 'messages'>) => ({ ...x, messages: [...x.messages, req(n, 2, 15, 'How is the roof?', [reply(n, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
     /** One question, with an answer over it and one he asked about before. */
     const one = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.filter((_, n) => n !== 1) }] } }
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
-      two(1, 'The yard'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(two(5, 'The stable')), withOther(two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'),
+      two(1, 'The yard'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
     ] }))
@@ -181,20 +181,24 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).locator('[data-testid="org-thread-decision-ack"][data-cap="enter"]')).toHaveCount(1)
   })
 
-  test('what he chose has folded: Back shows it', async ({ page }) => {
+  for (const [title, how] of [['The stable', 'in a Request that stands'], ['The stile', 'with its whole Request']] as const) test(`what he chose has folded ${how}: Back opens that line and no other`, async ({ page }) => {
     await open(page, w, 'thread')
-    await go(page, 'The stable', 'Zinc')
+    if (title === 'The stable') {
+      await go(page, title, 'Zinc')
+      await option(page, 'Zinc').click()
+      await framesDrawn(page, 60)
+    }
+    await go(page, title, 'The small one')
     await option(page, 'The small one').click()
     await framesDrawn(page, 60)
-    await go(page, 'The stable', 'Zinc')
-    await option(page, 'Zinc').click()
-    await framesDrawn(page, 60)
-    await expect(thing(page), 'the long answer he has not read keeps it').toContainText('The stable')
-    await expect(option(page, 'Zinc'), 'handled: a line after its minute').toHaveCount(0, { timeout: 100_000 })
+    await expect(thing(page), 'the long answer he has not read keeps it').toContainText(title)
+    await expect(option(page, 'The small one'), 'handled: a line after its minute').toHaveCount(0, { timeout: 100_000 })
     await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    const shut = thing(page).locator('.light-opening-key[aria-expanded="false"]'), had = await shut.count()
     await page.keyboard.press('z')
-    await expect(option(page, 'Zinc')).toBeVisible()
-    await expect(option(page, 'Zinc')).toHaveAttribute('data-chosen', 'true')
-    await still(page, 't-unfolds', w)
+    await expect(option(page, 'The small one')).toBeVisible()
+    await expect(option(page, 'The small one')).toHaveAttribute('data-chosen', 'true')
+    await still(page, `t-unfolds-${title.slice(4)}`, w)
+    expect(await shut.count(), 'no long answer is opened by it').toBe(had)
   })
 })

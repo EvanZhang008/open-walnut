@@ -14,9 +14,8 @@ import { dropUnheard, heldUntil, onKeptChange, retryUnheard, TakenBack, unheardW
 import { clipOf, type KeptVoice } from '@/voice/kept-voice';
 import type { OrgThread } from '@/api/org-threads';
 import { discardDraft, draftNow, onDraftKeys, shownDraft, writeDraft } from '@/utils/drafts';
-import { decisionOf } from './card-field-target';
-import { askedNow } from './kept-question';
-import { cardDraftKey, decisionDraftKey, unsentOn } from './thread-box-draft';
+import { cardDraftKey, unsentOn } from './thread-box-draft';
+import { wordsIn, wordsToField } from './words-taken-back';
 import { useVoiceSent } from './voice-sent';
 
 /** What he did last here. */
@@ -66,21 +65,13 @@ function DidOne({ d, last, here, changed, onBack, threadOf, told }: { threadOf: 
   );
 }
 
-/** The words of one that was heard and then refused. */
-const wordsIn = (w: KeptWrite): string => { const b = w.body ?? {}; const x = b.text ?? b.freeText ?? b.message; return typeof x === 'string' ? x : ''; };
-
 type ThreadOf = (thread: string) => OrgThread | undefined;
 
-/** Sent once more. Taken back before it goes, its words return to the field of the question they answer, else to the thread's own: the box they came from let go of them as they first went. */
+/** Sent once more. Taken back before it goes, its words return to their field (words-taken-back.ts): the box they came from let go of them as they first went. */
 function tryAgain(id: string, threadOf: ThreadOf): void {
   void retryUnheard(id)?.catch((err: unknown) => {
-    const w = err instanceof TakenBack ? unheardWrites().find((x) => x.id === id) : undefined, words = w ? wordsIn(w).trim() : '', b = w?.body ?? {};
-    // Not heard still, or more than his words: it stays as it is, in the foot.
-    if (!w?.thread || w.voice || !words || w.pictures?.length || b.imageRefs || b.threadPick !== undefined) return;
-    const ask = b.threadAsk ?? b.ask_id, t = threadOf(w.thread), of = ask !== undefined && t ? askedNow(t, true).find((x) => x.askId === ask) : undefined;
-    const key = of ? decisionDraftKey(w.thread, decisionOf(of)) : cardDraftKey(w.thread);
-    writeDraft(key, [shownDraft(key).trim(), words].filter(Boolean).join('\n'));
-    dropUnheard(id);
+    const w = err instanceof TakenBack ? unheardWrites().find((x) => x.id === id) : undefined;
+    if (w?.thread && wordsToField(w, threadOf(w.thread))) dropUnheard(id);
   });
 }
 
