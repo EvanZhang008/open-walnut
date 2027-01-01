@@ -349,6 +349,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
   const [picked, setPicked] = useState<{ node: string; id: string; owner?: string } | null>(null);
   const treeRef = useRef<HTMLDivElement>(null);
   const cards = useSoon();
+  const wrote = useRef<{ box: Element; id: string } | null>(null);
   // One rule folds a card in every view with it; without it Time folds cards the List draws open.
   const below = useKeysBelow();
   // The place of the view he is in, read from the page (null: none shows). It reads boxes, so it runs
@@ -411,7 +412,10 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     // list: with no reopen, a view he came to for the first time drew every card another one had drawn in the frame of his press.
     // So does a view of no cards: the ones the view he leaves still had to draw are none of it.
     const left = forCard ? undefined : placesOf(list)[to]?.row, width = root.current?.clientWidth ?? 0;
-    const box = boxWritten(), writes = box && root.current ? cardRowsOf(root.current).find((el) => el.contains(box))?.dataset.threadId : undefined;
+    // The card he writes in; one that a view with no fields took away is the one it was in before.
+    const box = boxWritten(), inCard = box?.isConnected && root.current ? cardRowsOf(root.current).find((el) => el.contains(box))?.dataset.threadId : undefined;
+    if (!box || box.isConnected) wrote.current = box && inCard ? { box, id: inCard } : null;
+    const writes = box && wrote.current?.box === box ? wrote.current.id : undefined;
     if (asCards(shown) && root.current) cards?.keepHeights(shown, width, cardHeights(root.current));
     cards?.reopen(left && asCards(to) ? cardKey(left.from ?? left.id) : undefined, !forCard && !left, left?.offset ?? 0, { view: to, width, others: below, ...(left ? { reads: cardKey(left.id) } : {}), ...(writes ? { writes: cardKey(writes) } : {}) });
     if (row && tree) setPicked({ node, id: row.id, ...(row.owner ? { owner: row.owner } : {}) });

@@ -289,4 +289,34 @@ describe('another view of the threads', () => {
     caretBackOnMount($<HTMLTextAreaElement>('[data-draft-key="card:a"]'), now + 100)
     expect(where()).toBe(at)
   })
+
+  it('a second view after a glance at one that draws no box, and one pressed with nothing typed since: the box still gets the focus', async () => {
+    const { caretBackOnMount } = await import('../../web/src/utils/composer-caret-keep')
+    page()
+    const seg = doc.createElement('div')
+    seg.innerHTML = '<button id="view" data-keeps-writing="">List</button>'
+    doc.body.append(seg)
+    const press = () => fire('pointerdown', $('#view'), { pointerType: 'mouse' })
+    const draws = (html: string) => { active = null; $('#card').innerHTML = html }
+    const box = $<HTMLTextAreaElement>('#own textarea')
+    box.focus()
+    fire('input', box)
+    $('#own').remove()
+    $('#card').innerHTML = field('card:a')
+    $<HTMLTextAreaElement>('[data-draft-key="card:a"]').focus()
+    // The view he is in, pressed again: the caret goes to its key, the next letter to the box.
+    press()
+    $('#view').focus()
+    fire('keydown', $('#view'), { key: 'a' })
+    expect(where()).toBe('card:a')
+    for (const views of [['Time'], ['Tree', 'List']]) {
+      for (const view of views) {
+        now += 60_000
+        press()
+        draws(view === 'Tree' ? '' : field('card:a'))
+        if (view !== 'Tree') caretBackOnMount($<HTMLTextAreaElement>('[data-draft-key="card:a"]'), now + 100)
+      }
+      expect(where(), views.join(' and ')).toBe('card:a')
+    }
+  })
 })

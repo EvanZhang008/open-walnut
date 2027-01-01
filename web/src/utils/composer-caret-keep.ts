@@ -229,8 +229,9 @@ export const FINGER_KEEPS = { 'data-finger-keeps-caret': '' } as const;
 const FINGER_KEEPS_AT = '[data-finger-keeps-caret]';
 /** A key that shows what he writes on in another view (the threads' List, Tree, Time): the box drawn there under the same draft takes the caret back. */
 export const KEEPS_WRITING = { 'data-keeps-writing': '' } as const;
-/** The box he writes in, as he presses such a key: the view he goes to draws the card it is in at once, or the keys until then go nowhere. */
-export const boxWritten = (): HTMLTextAreaElement | null => (typed && typed.box.isConnected && clock() - typed.at <= KEEP_MS ? typed.box : null);
+const KEEPS_AT = '[data-keeps-writing]';
+/** The box he writes in, as he presses such a key (off the page where the view he leaves draws none): the view he goes to draws the card it is in at once, or the keys until then go nowhere. */
+export const boxWritten = (): HTMLTextAreaElement | null => (typed && clock() - typed.at <= KEEP_MS ? typed.box : null);
 /** What a press inside a frame is for, when it is not the frame's empty part. */
 const CONTROL = 'button, a, input, textarea, select, label, summary, [role], [tabindex], [draggable="true"], [contenteditable="true"], img, .wn-overlay';
 /** Words drawn in the frame (why a file did not go, the quote he answers): a press there selects them. */
@@ -300,7 +301,8 @@ function lostBox(doc: Document, now: number): Typed | null {
   const t = typed;
   // One that is gone took his caret with it, however long he paused: he has pressed nothing since.
   if (!t || (t.box.isConnected && now - t.at > KEEP_MS)) return null;
-  return caretOnNothing(doc) || (!t.box.isConnected && !isTypingPlace(doc.activeElement)) ? t : null;
+  // On a key that keeps his writing (the view he is in, pressed again) the keys are for the box still.
+  return caretOnNothing(doc) || !!doc.activeElement?.closest?.(KEEPS_AT) || (!t.box.isConnected && !isTypingPlace(doc.activeElement)) ? t : null;
 }
 
 /** The person's box is gone, and a moment ago they typed in it or it went with their caret in it: the draft key it had. */
@@ -361,8 +363,15 @@ export function initComposerCaretKeep(opts: { now?: () => number; doc?: Document
     const pressed = at?.closest?.(FRAME);
     pressedIn = pressed ? new WeakRef(pressed) : null;
     forgetSend();
+    // To another view of what he writes on: the box his caret stands in is his, typed in since it was last
+    // drawn or not; and the one before still is where the caret went to such a key, or a view took the box away
+    // (the Tree draws none): he pressed nothing else since.
+    if (mouse && at?.closest?.(KEEPS_AT)) {
+      const box = doc.activeElement;
+      if (box instanceof HTMLTextAreaElement && box.dataset.draftKey) { note(box, now()); return; }
+      if (typed && !isTypingPlace(box)) { typed.at = now(); return; }
+    }
     const t = typed;
-    if (t && mouse && doc.activeElement === t.box && at?.closest?.('[data-keeps-writing]')) { t.at = now(); return; }
     // The caret stays in his words, so the box stays his too: one drawn anew by the send takes it back, as after Enter.
     const sends = boxOfSend(at);
     if ((mouse || (!!sends && !!at!.closest(FINGER_KEEPS_AT))) && keepsCaret(at, doc.activeElement)) {

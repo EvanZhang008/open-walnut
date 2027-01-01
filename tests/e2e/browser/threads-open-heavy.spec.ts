@@ -334,6 +334,17 @@ test('a switch between List and Time draws the screen in the click and the rest 
     expect(await pane.locator(SOON).count(), 'most cards are still to come').toBeGreaterThan(OPEN / 2)
     await page.keyboard.type(' sentence, then the rest', { delay: 60 })
     await expect(pane.locator(`[data-thread-id="${id}"] textarea`).first()).toHaveValue('Half a sentence, then the rest')
+    // Back to the List with nothing typed since, and once more by the Tree, which draws no field: what he
+    // types next, with no click in the field, still goes on in it.
+    let words = 'Half a sentence, then the rest'
+    for (const way of [['time', 'list'], ['time', 'list'], ['tree', 'list'], ['tree', 'time']] as const) {
+      await pane.getByTestId(`org-threads-view-${way[0]}`).click()
+      await page.waitForTimeout(1_200)
+      await pane.getByTestId(`org-threads-view-${way[1]}`).click()
+      await page.keyboard.type(' on', { delay: 60 })
+      words += ' on'
+      await expect(pane.locator(`[data-thread-id="${id}"] textarea`).first(), `typed on after ${way.join(' and ')}`).toHaveValue(words)
+    }
   } finally {
     await release(request)
   }
