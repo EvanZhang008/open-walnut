@@ -18,8 +18,7 @@
  * alone, with words and state="answered" only, as before. Pure, shared with the web client.
  */
 import type { LeftPart } from './card-line-words.js';
-import type { CardReadOptions, CardTag, CardUnread } from './card-tag-types.js';
-import { sharedRuns, type SharedWords } from './card-shared-words.js';
+import type { CardReadOptions, CardTag, CardUnread, SharedWords } from './card-tag-types.js';
 import { stripAboutTag } from '../core/org/message-about.js';
 
 /** What a merge line may carry beside thread, merge and words, with `mergeRides`: the reply's state and the card's details. */
@@ -126,12 +125,46 @@ export const isReceipt = (c: Pick<CardTag, 'owed' | 'emoji'>): boolean => !!c.ow
 /** What the agent is told, once after the turn, of words above a line that says itself they are no answer yet. */
 export const receiptWords = (thread: string): string => `${thread}: your line says owed="yes" with an emoji, so the words above it are in the chat only, not on the card. An answer goes above a line with no owed.`;
 
+/** One run of spans below the same words (`from`: the first): the one whose card has them (`to`), those whose card does not, and the cards that claim them where none has. */
+export interface SharedRun { from: number; to?: number; without: number[]; threads?: string[] }
+
+const saysNone = (c: CardTag): boolean => !!c.owed || !!c.emoji || (c.state === 'done' && !!c.words);
+const takes = (c: CardTag): boolean => c.state === 'answered' || c.state === 'done' || c.state === 'needs';
+
+/**
+ * Words with the lines of two cards right below them, nothing between: one answer, then a line for each of two cards. By place they
+ * would be both lines' (card-tag.ts partRanges), and the same answer stood under a question it does not answer, with nobody told.
+ * Whose they are is read off the lines' shape, never off the words:
+ *  - a line that says itself no answer stands there (still owed, an emoji, a close on his words) has no claim on them, nor one further down
+ *    whose card has words of its own: others in the message, or the question its decision line asks;
+ *  - of those left, the only card has them; else the nearest, where its line alone says that an answer goes with it (done, or a decision);
+ *  - else nobody can tell: they are no card's, and the session is told (core/org/reply-card-earlier.ts wordsToTell).
+ * What stands beside a merge line is read as one with it. Pure.
+ *
+ * `own` (by span, card-tag.ts partRanges): whether words stand right above it. `line`: the card line a span holds, if it is read as one.
+ */
+export function sharedRuns(own: readonly boolean[], line: (n: number) => CardTag | undefined): SharedRun[] {
+  const runs: number[][] = [];
+  own.forEach((o, n) => { if (o) runs.push([n]); else runs.at(-1)?.push(n); });
+  const worded = new Set(own.flatMap((o, n) => (o ? line(n)?.thread ?? [] : [])));
+  return runs.flatMap((spans) => {
+    const lines = spans.flatMap((n) => { const c = line(n); return c ? [{ n, c }] : []; });
+    if (!lines.some((x) => x.c.thread !== lines[0]!.c.thread) || lines.some((x) => x.c.merge)) return [];
+    // Of two lines of one card here the first is read (plainLineRead).
+    const cards = lines.map((x) => x.c).filter((c, i, all) => all.findIndex((y) => y.thread === c.thread) === i);
+    const claims = cards.filter((c, i) => !saysNone(c) && (!i || (!worded.has(c.thread) && !c.ask?.trim())));
+    const has = claims.length === 1 || (claims.length && takes(claims[0]!) && !claims.slice(1).some(takes)) ? claims[0]!.thread : undefined;
+    const to = lines.find((x) => x.c.thread === has)?.n;
+    return [{ from: spans[0]!, ...(to !== undefined ? { to } : {}), without: lines.filter((x) => x.c.thread !== has).map((x) => x.n), ...(!has && claims.length ? { threads: claims.map((c) => c.thread) } : {}) }];
+  });
+}
+
 /**
  * Each line's part (CardReadOptions `reply`): the words of its spans (`parts`, by span), each once. A decision takes the words above
  * its line, else those of its merge written again; its merge keeps only other words, which the writer tells
  * (reply-card-merged.ts), so no words are filed twice and none are lost unsaid. `ownWords` (by span, no opening line:
  * card-tag.ts partRanges): whether words stand above the span itself; a line none of whose spans has any is `bare`, its
- * part only shared with the line before it. Answers the words that are no card's, for lines of two cards share them (card-shared-words.ts);
+ * part only shared with the line before it. Answers the words that are no card's, for lines of two cards share them (sharedRuns);
  * `sharing`: each of those lines has them, as the live card and the phone's port of it still read.
  */
 export function setParts(read: readonly TailLine[], given: ReadonlyArray<string | undefined>, ownWords?: readonly boolean[], sharing = false): SharedWords[] {

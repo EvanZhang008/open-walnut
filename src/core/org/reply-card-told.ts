@@ -194,7 +194,7 @@ export const refusal = {
       : `${what}for a later line of this turn there took its place. If he still has to decide it, ask it again as your last line there, with needs="you" and ask=.`;
     return { kind: 'said', thread: c.thread, key: `ask-gone:${c.ask}`, reason, rideApart: 'ask', notice: true, decision: true };
   },
-  /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. `text`: words that the lines of all of them stood right below (lib/card-shared-words.ts). */
+  /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. `text`: words that the lines of all of them stood right below (lib/card-merge-line.ts sharedRuns). */
   noWords: (threads: readonly string[], his: readonly string[], text?: string): LineRefusal => {
     const many = threads.length > 1, none = `${threads.join(' and ')}: ${many ? 'these lines have' : 'this line has'} no words, so`;
     const apart = `"${cutToWidth(oneLineOf(text ?? ''), 32)}" stands right above the lines of ${threads.join(' and ')}, so it is on ${threads.length === 2 ? 'neither' : 'no'} card. Write each card's own words right above its line; if he only told you something, react="\u{1f44d}" on that line is enough.`;

@@ -35,12 +35,11 @@
  * end reads it (card-turn-blocks.ts). Pure, shared with the web client.
  */
 import { CARD_TAG_NAME, cardSpans, partRanges, readCardTags, type CardReadOptions, type CardSpan, type CardTag } from './card-tag.js';
-import { sharedRuns } from './card-shared-words.js';
 import { closesNow, namesRequest, onlyTells, takesTurnWords } from './card-turn.js';
 import { blockStarts, messageBlocks } from './card-turn-blocks.js';
 import { cardPairs, emptyCarry, openingOf, tagText, withoutEmptyOpenings } from './card-pairs.js';
 import { openingsAlone } from './card-open-inline.js';
-import { isReceipt, plainStateLine } from './card-merge-line.js';
+import { isReceipt, plainStateLine, sharedRuns } from './card-merge-line.js';
 import { CARD_STREAM_READ } from './card-stream.js';
 import { stripTurnMarker } from './turn-end-marker.js';
 
@@ -179,7 +178,7 @@ export function chatCardPieces(raw: string, streaming = false, read: Readonly<Ca
   } else {
     const ranges = partRanges(lines, spans), shared = new Map(sharedRuns(ranges.map((r) => r.own), lineOf).map((r) => [r.from, r.to]));
     spans.forEach((_s, n) => {
-      // Words above the lines of two cards are drawn as the card that has them (card-shared-words.ts).
+      // Words above the lines of two cards are drawn as the card that has them (card-merge-line.ts sharedRuns).
       const to = shared.has(n) ? shared.get(n) : n, c = to === undefined ? undefined : lineOf(to);
       const r = ranges[n];
       // No opening: a line with words of its own is its thread's card, a merge line too (the store files

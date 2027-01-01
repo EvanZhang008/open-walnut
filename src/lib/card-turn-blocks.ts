@@ -79,7 +79,7 @@ export function readTurnBlocks(messages: ReadonlyArray<string | undefined>, opts
 }
 
 /**
- * Words right above the lines of two cards are the nearest one's where its message says other words of every other card there below; else no card's (card-shared-words.ts).
+ * Words right above the lines of two cards are the nearest one's where its message says other words of every other card there below; else no card's (card-merge-line.ts sharedRuns).
  * A line right after a merge line shares its words (card-tag.ts partRanges), unless its message says other words of its card below.
  */
 function ownWords(reads: CardRead[]): CardRead[] {

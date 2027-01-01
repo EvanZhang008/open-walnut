@@ -89,7 +89,7 @@ describe('the bounds: the text between a pair is the card, outside every pair no
   })
 
   it('three threads with their end lines grouped at the end: each card holds only its own words', () => {
-    // Without openings whose the words are cannot be told: no line takes them, and the session is told (card-shared-words.ts).
+    // Without openings whose the words are cannot be told: no line takes them, and the session is told (card-merge-line.ts sharedRuns).
     const bare = reply('Fence: two metres.', 'Seeds: Friday.', 'Hedge: trimmed.', end(A), end(B), end(C))
     expect(parts(bare).map(([, p]) => p)).toEqual(['', '', ''])
     expect(readCardTags(bare, { reply: true }).shared).toEqual([{ text: 'Fence: two metres.\nSeeds: Friday.\nHedge: trimmed.', threads: [A, B, C] }])
