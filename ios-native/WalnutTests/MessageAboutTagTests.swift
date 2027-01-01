@@ -345,7 +345,7 @@ final class MessageAboutTagTests: XCTestCase {
                                             "ChatMarkdownBody(text: TimelineTurnMarker.strip(message.text, listHidden: ServerClientSettings.shared.listHidden))"],
             "Stores/VoiceModeController+Central.swift": ["SpokenText.prepare(TimelineTurnMarker.strip($0.row.text, listHidden: hidden))"],
             "Stores/VoiceModeController+Beside.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(answer.words, listHidden: ServerClientSettings.shared.listHidden))"],
-            "Stores/VoiceModeController.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(row.text, listHidden: ServerClientSettings.shared.listHidden))"],
+            "Stores/VoiceModeController.swift": ["SpokenText.prepare(TimelineTurnMarker.strip(text, listHidden: ServerClientSettings.shared.listHidden))"],
         ]
         var found: Set<String> = []
         let files = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)!
