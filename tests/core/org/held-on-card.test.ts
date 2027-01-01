@@ -54,7 +54,10 @@ describe('what he takes back', () => {
     expect(heldOnCards([was], [card({ reportAsk: undefined, messages: [his({ delivery: { state: 'dropped', by: 'human', withdrawn: true } })] })])).toEqual({ over: [], back: [LATER] })
   })
   it('his close, when he opens the card again', () => {
-    expect(heldOnCards([closed({ by: 'human' })], [card({ by: 'human' })])?.back).toEqual([LATER])
+    const opened = new Date(Date.parse(LATER) + 1).toISOString()
+    expect(heldOnCards([closed({ by: 'human' })], [card({ by: 'human', reopenedByHim: opened })])?.back).toEqual([LATER])
+    // A line on the closed card opens it too, by the user's hand, and takes nothing back.
+    expect(heldOnCards([closed({ by: 'human' })], [card({ by: 'human' })])).toBeNull()
     expect(heldOnCards([closed({ by: 'human' })], [card({ by: 'agent' })])).toBeNull()
   })
 })

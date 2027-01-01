@@ -489,6 +489,13 @@ export function closedOnHisWord(t: Pick<OrgThread, 'closed'>): boolean {
   return !!c && (c.by === 'human' || !!c.reacted || c.settled === 'chat' || !!c.onHisWord);
 }
 
+/**
+ * The user took back the close of `was`, which rested on the user's word: opened it again by itself, or undid that close. A new line on the card, or an agent,
+ * opens it too and takes nothing back: the question it was closed on stays over. Pure.
+ */
+export const closeTakenBack = (was: OrgThread, now: OrgThread): boolean => !!was.closed && closedOnHisWord(was) && !now.closed
+  && ((now.reopenedByHim ?? '') > was.closed.at || (was.ackUndo?.length ?? 0) > (now.ackUndo?.length ?? 0));
+
 /** His close of `t` stands for the question `ask`: he closed it after it was asked. Asked anew since, with what changed, it opens again. Pure. */
 const shutFor = (t: Pick<OrgThread, 'closed'>, ask: Pick<TaskAsk, 'reported'>): boolean => closedOnHisWord(t) && !(ask.reported && ask.reported > t.closed!.at);
 

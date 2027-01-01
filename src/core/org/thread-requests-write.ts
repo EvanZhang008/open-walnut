@@ -33,7 +33,8 @@ import { sameEnd, twoTurns } from './one-reply.js';
 import { descriptionOf, flat, splitEarlier } from './thread-reply-view.js';
 import { decisionPick } from './choice-reads.js';
 import { heldAskSeen, openedForAsk } from './held-marks.js';
-import { closedOnHisWord } from './thread-report-ask.js';
+import { sameDecisionId } from './ask-id-words.js';
+import { closedOnHisWord, closeTakenBack } from './thread-report-ask.js';
 import { choicesAsked, withChoices } from './thread-ask-choices.js';
 import { pickedIn, settledBy } from './thread-picked.js';
 import { readTo } from './reads-nothing.js';
@@ -767,9 +768,12 @@ function fileHeldAsk(e: Edit, held: NonNullable<OrgThread['reportAsk']>, m: Msg,
  */
 function keepAnswered(e: Edit, before: OrgThread | undefined, at: string): void {
   const was = new Map((before?.messages ?? []).map((m) => [m.id, m] as const)), places = before?.reportAsk ? [before.reportAsk, ...(before.reportAsk.was ?? [])] : [];
+  // A choice typed on the card, of the question the task asks knowing what was written there: no card takes that question off the report (card-decision.ts
+  // needsThreadOf), so without its own record of the choice the report would go on asking it.
+  const knowing = before?.reportAsk?.heard ? before.reportAsk.id : undefined;
   for (const m of e.msgs) {
     const stood = was.get(m.id), now = !!m.answers && !m.answers.stale, names = stood ? now && stood.answers?.ask_id !== m.answers!.ask_id : now || m.onQuestion?.named;
-    const id = names ? answeredAsk(m) : undefined;
+    const id = names ? answeredAsk(m) : !stood && m.picked && (!m.onQuestion?.askId || sameDecisionId(m.onQuestion.askId, knowing)) ? knowing : undefined;
     if (!id) continue;
     const held = places.find((p) => p.id === id && !!p.ask);
     if (held) fileHeldAsk(e, held, m, at);
@@ -807,11 +811,11 @@ export function questionShut(t: OrgThread, held: NonNullable<OrgThread['reportAs
 
 /**
  * He opens the card again himself, with no word said on it: his close of the question it only showed (keepShut) is taken back with it, so the
- * task asks it there again (thread-report-ask.ts askAgainIfTakenBack). A message of his that opens it, or an agent, takes nothing back.
+ * task asks it there again (thread-report-ask.ts closeTakenBack, askAgainIfTakenBack).
  */
 function openShut(e: Edit, before: OrgThread | undefined): void {
-  const at = before?.closed && closedOnHisWord(before) && !e.t.closed ? before.closed.at : undefined;
-  if (!at || !((e.t.reopenedByHim ?? '') > at || (before!.ackUndo?.length ?? 0) > (e.t.ackUndo?.length ?? 0))) return;
+  if (!before || !closeTakenBack(before, e.t)) return;
+  const at = before.closed!.at;
   const his = (r: ThreadReply): boolean => r.kind === 'ask' && r.askId !== e.t.askId && r.acted?.how === 'close' && !r.acted.ended && r.acted.at === at;
   for (const k of e.keys()) { const head = e.head(k)!; if (head.replies()?.some(his)) head.set({ replies: head.replies()!.map((r) => { if (!his(r)) return r; const { acted: _shut, ...open } = r; return open; }) }); }
 }

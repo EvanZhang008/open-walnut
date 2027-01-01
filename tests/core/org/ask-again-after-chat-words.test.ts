@@ -87,6 +87,9 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       // One more line there names no question: it is no answer to this one.
       await writes(card.id, 'One more line.'); await settles()
       expect(await waits(), 'after one more line').toEqual([[card.id, ASK]])
+      // A choice typed there ends it, on the card and on the report.
+      await writes(card.id, 'Oak'); await settles()
+      expect([await waits(), (await task()).status_report.ask], 'after a choice').toEqual([[], undefined])
     })
   })
 })

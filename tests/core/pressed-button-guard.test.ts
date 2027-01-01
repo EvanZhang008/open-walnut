@@ -61,6 +61,7 @@ const READS: Record<string, string> = {
   'src/core/org/thread-return.ts': 'the mark itself, and whether his words wait for an answer',
   'src/core/org/thread-take-back.ts': 'puts the decision back when he takes his words back',
   'src/core/org/threads-model.ts': 'files his message with the mark',
+  'src/core/org/thread-requests-write.ts': 'keeps a choice typed on a card on the question the card shows, as its message is filed',
   'src/core/org/unnamed-answer.ts': 'whether a choice of his still has no word after it, so that words naming no question are not taken for an answer; the session heard the press then',
   'src/core/pressed-button.ts': 'the matcher of a label and the shared line itself',
   'src/core/sessions/letter-pointer.ts': 'whether a letter was withdrawn',

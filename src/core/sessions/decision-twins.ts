@@ -85,7 +85,8 @@ export function answersMovedOn(node: string, moved: AnswersMoved, held?: HeldOnC
  * Those of the ends made on a card that keeps a question's place which he made with that question before him. With neither switch on no
  * card shows one (cardsShowAsks); with one, a card of something else shows it only while the task asks it (withHeldAsk): not while a turn
  * runs, and its close then is about that something else. Put aside, it was put aside with the question on it, so it is read as it stood before the
- * snooze: its close ends the question, asleep or not. His words there are read by the box they name.
+ * snooze: its close ends the question, asleep or not. A card that waits to answer words written to the question shows it no more, and is closed on it all
+ * the same. His words there are read by the box they name.
  */
 async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<HeldCardEnd[]> {
   if (!ends.some((e) => e.place)) return [...ends];
@@ -93,7 +94,7 @@ async function endsShown(node: string, ends: readonly HeldCardEnd[]): Promise<He
   const task = ends.some((e) => e.closed && e.place?.lent) ? taskByIdIn(await (await import('../task-manager.js')).taskStoreSnapshot(), node) : undefined;
   // The question sleeps with that card (ask-threads.ts askAsideOf), so the status asks it no more by then: its item still names it.
   const seen = (t: OrgThread): boolean => !!withHeldAsk(task, [t])[0]?.heldAsk || (snoozedNow(t) && !!task?.user_status?.actions?.some((i) => i.kind === 'ask' && [i.id, i.decision].some((id) => sameDecisionId(id, t.reportAsk?.id))));
-  return ends.filter((e) => !e.closed || !e.place?.lent || seen(e.place.lent));
+  return ends.filter((e) => !e.closed || !e.place?.lent || e.place.answering || seen(e.place.lent));
 }
 
 /**
@@ -135,7 +136,7 @@ async function heldMoved({ given, back }: AnswersMoved, held?: HeldOnCard | null
 /**
  * He closed the card of the question the report of `node` asks (open-ask-kept.ts: his close is its end): it is off the report at
  * once, not at the task's next one, which may never come, and his row asks him no more. He opens that card again: it is asked
- * as it was, from that moment on, unless the report asks something else by now: every reader measures his words against the
+ * as it was, from that moment on (a new line of his on it opens the card alone: held-on-card.ts), unless the report asks something else by now: every reader measures his words against the
  * report's time, and what he wrote before (the very words that closed it) is no answer to it. By the decision id alone; a report set after his close stands.
  */
 async function closedOnReport(node: string, { over: ends, back, reopened }: HeldOnCard): Promise<void> {

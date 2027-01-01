@@ -182,6 +182,7 @@ const ENDS: Record<string, (w: Node, T: string) => Promise<void>> = {
   'he answers in the chat, and the task marks it': async (w, T) => { await send(w, IN_THE_CHAT); await settled(w); await answers(w, T, { user_words: IN_THE_CHAT }) },
   'he closes the card': close,
   'he presses a choice, and closes the card': async (w, T) => { await says(w, T, 'Apple'); await answers(w, T); await close(w, T) },
+  'he presses a choice, and closes the card at once': async (w, T) => { await says(w, T, 'Apple'); await close(w, T) },
 }
 /** What he does and takes back before the task reads it, and how he takes it back. */
 const BACK: Record<string, (w: Node, T: string) => Promise<void>> = {
@@ -413,13 +414,32 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
   })
 
+  it.each(Object.keys(ON).flatMap((on) => ['closes it', 'closes it asleep', 'presses, and closes it', 'presses, the task reads it, and he closes it', 'writes on it, and closes it', 'writes on it, the task reads it, and he closes it'].map((how) => [on, how])))('%s: he %s, then writes one more line on that card: the line opens the card and the question stays over', async (on, how) => {
+    const [w, T] = await asked(on)
+    if (how.startsWith('presses')) { await says(w, T, 'Apple'); if (how.includes('reads')) await reads(w); await settled(w) }
+    if (how.startsWith('writes')) {
+      await send(w, 'How tall does it grow?', { threadId: T })
+      await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe('How tall does it grow?'), SOON)
+      if (how.includes('reads')) { await reads(w); await settled(w) }
+    }
+    if (how.endsWith('asleep')) await snooze(w, T)
+    await close(w, T); await wait(w, NONE, 'closed')
+    await send(w, 'One more line.', { threadId: T })
+    await vi.waitFor(async () => expect((await stored(w, T)).messages.at(-1)?.text).toBe('One more line.'), SOON)
+    expect((await stored(w, T)).closed, 'the line opens the card').toBeUndefined()
+    await wait(w, NONE, 'after the line')
+    await reads(w); await turnWithNoReport(w); await wait(w, NONE, 'after the turn that read it')
+    expect((await puts(w)).status, 'the same again with no reason').toBe(409); await wait(w, NONE, 'refused')
+    expect((await puts(w, { same_ask_reason: CHANGED })).status).toBe(200); await wait(w, ASKED, 'asked anew')
+  })
+
   /** What he, the task and Walnut can do while the question stands or is over, in any order. A step that has nothing to act on does nothing. */
   const asking = async (w: Node): Promise<string | undefined> => (await cardsOf(w)).find((t) => stateOf(t) === 'needs' && !t.closed && !t.movedTo && !aside(t))?.id
   const newest = async (w: Node): Promise<OrgThread> => (await readThreads(w.id)).threads.filter((t) => !t.movedTo && !t.mergedInto).sort((x, y) => y.updatedAt.localeCompare(x.updatedAt))[0]!
   const STEPS: Record<string, (w: Node) => Promise<unknown>> = {
     'he presses': async (w) => { const id = await asking(w); if (id) await says(w, id, 'Apple') },
     'he types': async (w) => { const id = await asking(w); if (id) await says(w, id, 'A plum, if one is left') },
-    'he writes on the card': async (w) => { const t = await newest(w); if (!t.closed) await send(w, 'The ladder is in the shed.', { threadId: t.id }) },
+    'he writes on the card': async (w) => { await send(w, 'The ladder is in the shed.', { threadId: (await newest(w)).id }) },
     'he writes in the chat': (w) => send(w, 'I am in the garden.'),
     'he takes it back': async (w) => { const m = (await newest(w)).messages.at(-1); if (m?.key) await call('DELETE', `/api/v1/sessions/${w.sid}/queue/${m.key}`) },
     'he snoozes': async (w) => { const id = await asking(w); if (id) await snooze(w, id) },
