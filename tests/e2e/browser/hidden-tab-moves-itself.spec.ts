@@ -38,17 +38,18 @@ function before({ sids, flags, visitor }: { sids: string[]; flags: string[]; vis
       sessionStorage.setItem('open-walnut-home-session-columns', JSON.stringify(sids.map((id) => ({ id, locked: false }))))
     }
   } catch { return }
+  // The chance wait of up to some minutes between hearing of a build and the move (web/src/utils/self-move.ts SPREAD_MS) is over in a moment: this clock is the real one.
+  const chance = Math.random
+  Math.random = () => chance() / 1_000
   const now = Date.now.bind(Date), fetched = window.fetch.bind(window)
   Date.now = () => now() + Number(sessionStorage.getItem('pw-skew') ?? 0)
   window.fetch = async (input, init) => {
     const url = new URL(input instanceof Request ? input.url : String(input), location.href)
-    // The switch every window asks for before it moves (web/src/utils/self-move.ts SELF_MOVE_SWITCH_KEY), on for this browser alone.
-    if (url.pathname === '/api/ui-prefs' && url.searchParams.get('key') === 'open-walnut-self-move') return Response.json({ prefs: { 'open-walnut-self-move': { v: 'on', ts: 1 } } })
     const res = await fetched(input, init)
     if (url.pathname !== '/api/config' || (init?.method ?? 'GET') !== 'GET') return res
     const body = await res.json()
     const experimental = { ...body.config?.experimental, ...Object.fromEntries(flags.map((f) => [f, true])) }
-    return Response.json({ ...body, config: { ...body.config, experimental }, webAssets: { bundle: sessionStorage.getItem('pw-served') } })
+    return Response.json({ ...body, config: { ...body.config, experimental }, webAssets: { bundle: sessionStorage.getItem('pw-served') }, selfMove: 'on' })
   }
 }
 

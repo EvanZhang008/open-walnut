@@ -14,7 +14,7 @@
 import { expect, test, type Page } from '@playwright/test'
 import { loadHome, seedColumnsOnce } from './draft-helpers'
 import { PLACE_SESSION } from './threads-fixture'
-import { MIN, findsTheBuild, hidesOnDemand, isFirstPage, markFirstPage, movesItself, serveAnotherBuild, setHidden } from './self-move-helpers'
+import { MIN, findsTheBuild, hidesOnDemand, isFirstPage, markFirstPage, movesItself, serveAnotherBuild, setHidden, timePasses } from './self-move-helpers'
 import { preparePage } from './thread-leave-stay-helpers'
 import { ALL_FLAGS, WIDE, back, cleanPlaces, paneScope, panelOf, read, seedPlaces, showPane, toMiddle, type Scope, type Seeded } from './thread-place-helpers'
 import { wheelOver } from './wheel-seen'
@@ -71,7 +71,7 @@ test('hidden ten minutes it moves itself, and the Threads list, its card and the
   const { list, before, chat } = await reading(page)
   await findsTheBuild(page, lines)
   // In view, for two hours with a touch of the pointer every forty minutes: it stays.
-  for (let i = 0; i < 12; i++) { if (i % 4 === 0) await page.mouse.move(20 + i, 20); await page.clock.fastForward(10 * MIN) }
+  for (let i = 0; i < 12; i++) { if (i % 4 === 0) await page.mouse.move(20 + i, 20); await timePasses(page, 10 * MIN) }
   expect(await isFirstPage(page), 'in use it never moves itself').toBe(true)
 
   await movesItself(page)
@@ -88,7 +88,7 @@ test('hidden ten minutes it moves itself, and the Threads list, its card and the
   // Hidden again, still behind (its reload cannot bring the build named here), it stays: that build was tried.
   await markFirstPage(page)
   await setHidden(page, true)
-  for (let i = 0; i < 6; i++) await page.clock.fastForward(10 * MIN)
+  await timePasses(page, 30 * MIN)
   expect(await isFirstPage(page), 'not twice for a build its reload did not bring').toBe(true)
 })
 
@@ -125,7 +125,7 @@ test('words in a composer keep it, and are still there', async ({ page }) => {
   await box.fill('half a thought')
   await findsTheBuild(page, lines)
   await setHidden(page, true)
-  for (let i = 0; i < 6; i++) await page.clock.fastForward(11 * MIN)
+  await timePasses(page, 20 * MIN)
   await expect.poll(() => lines.some((l) => l.includes('does not move to it yet') && l.includes('words not sent')), { timeout: 20_000 }).toBe(true)
   expect(await isFirstPage(page)).toBe(true)
   await setHidden(page, false)
