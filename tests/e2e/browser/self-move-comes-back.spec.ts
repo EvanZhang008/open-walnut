@@ -1,7 +1,7 @@
 /**
  * A window that loads a newer build by itself (web/src/utils/self-move.ts) beside another window of the same
  * browser. One switch on the server stops them all. And each comes back as it was itself: its own session
- * columns, not those the other window left in the storage they share; the row of Home's list he read, with
+ * columns and the task panel open, not what the other window left in the storage they share; the row of Home's list he read, with
  * tasks gone from above it meanwhile; and the cursor in the empty message box he left it in.
  *
  * Bundle drift needs the hashed production build: PW_BUILT_SPA=1.
@@ -17,6 +17,7 @@ import { wheelOver } from './wheel-seen'
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = Object.fromEntries(ALL_FLAGS.map((f) => [f, true]))
 const COLUMNS = 'open-walnut-layout:home-columns'
+const TASKS_SHOWN = 'open-walnut-home-todo-visible'
 const LIST = '#home-task-navigation .home-navigation-scroll'
 
 let s: Seeded | undefined
@@ -44,7 +45,11 @@ async function window(page: Page, sids: readonly string[], switchAt: 'page' | 's
   return lines
 }
 const columns = (page: Page): Promise<string[]> => page.locator('.main-page-session-column .session-panel[data-session-id]').evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.sessionId!))
-const keptColumns = (page: Page): Promise<string[]> => page.evaluate((k) => ((JSON.parse(localStorage.getItem(k) ?? 'null') as { value?: Array<{ id: string }> } | null)?.value ?? []).map((c) => c.id), COLUMNS)
+/** What the storage both windows share holds. Past the page's own layer over it (ui-prefs-sync.ts), which answers a page with what that page wrote. */
+const keptColumns = (page: Page): Promise<string[]> => page.evaluate((k) => {
+  const shared = (Storage.prototype as unknown as Record<symbol, { get: (this: Storage, key: string) => string | null }>)[Symbol.for('open-walnut.ui-prefs-sync.raw-storage')]!.get
+  return ((JSON.parse(shared.call(localStorage, k) ?? 'null') as { value?: Array<{ id: string }> } | null)?.value ?? []).map((c) => c.id)
+}, COLUMNS)
 
 test('one switch on the server stops every open window, and lets them move again with no reload', async ({ page, context, request }) => {
   const turn = async (v: string | null) => { expect((await request.put('/api/ui-prefs', { data: { prefs: { [SWITCH_KEY]: { v, ts: Date.now() } } } })).ok()).toBe(true) }
@@ -98,16 +103,19 @@ test('it comes back with its own columns, the row it read on Home and its cursor
   expect(before.scroll).toBeGreaterThan(100)
   await findsTheBuild(page, lines)
 
-  // The other window, later: another column, kept in the storage both share.
+  // The other window, later (before this one is hidden: the two have one clock, and opening it sets that anew): another column, kept in the storage both share.
   const other = await context.newPage()
   await window(other, [s!.pane.sid])
-  await expect.poll(() => keptColumns(other)).toEqual([s!.pane.sid])
-
+  // What it keeps is written last, whatever the window that leaves saves on its way out: it is there as the next page starts.
+  await page.addInitScript(({ note, theirs }) => { if (sessionStorage.getItem(note)) for (const [key, value] of theirs) localStorage.setItem(key!, value!) },
+    { note: 'walnut.selfMove.note', theirs: [[COLUMNS, JSON.stringify({ v: 1, value: [{ id: s!.pane.sid, locked: false }] })], [TASKS_SHOWN, 'false']] })
   await setHidden(page, true)
   for (const id of rows.slice(0, 3)) expect((await request.delete(`/api/tasks/${id}?force=true`)).ok()).toBe(true)
+  await expect.poll(() => keptColumns(other)).toEqual([s!.pane.sid])
   await movesItself(page)
-  await expect.poll(() => columns(page), { timeout: 60_000 }).toEqual([PLACE_SESSION, s!.aside.sid])
+  await expect.poll(() => columns(page), { timeout: 30_000, message: 'its own columns, in their order' }).toEqual([PLACE_SESSION, s!.aside.sid])
   await setHidden(page, false)
+  expect((await list.boundingBox())!.width, 'the task panel is open, as he left it').toBeGreaterThan(100)
 
   await expect.poll(() => lines.filter((l) => l.includes('moved to a newer build by itself')).join('\n'), { timeout: 30_000, message: 'the page checked itself' }).toContain('everything stands where it stood')
   const after = await listAt(page, before.id!)
@@ -115,6 +123,7 @@ test('it comes back with its own columns, the row it read on Home and its cursor
   expect(after.scroll, 'rows went from above it, so the same pixels would be another row').not.toBe(before.scroll)
   expect(await page.evaluate(() => document.activeElement?.getAttribute('data-draft-key'))).toBe(cursor)
   expect(await keptColumns(other), 'the other window finds its own in the storage').toEqual([s!.pane.sid])
+  expect(await page.evaluate((k) => (Storage.prototype as unknown as Record<symbol, { get: (this: Storage, key: string) => string | null }>)[Symbol.for('open-walnut.ui-prefs-sync.raw-storage')]!.get.call(localStorage, k), TASKS_SHOWN)).toBe('false')
   expect(await columns(other)).toEqual([s!.pane.sid])
 })
 
