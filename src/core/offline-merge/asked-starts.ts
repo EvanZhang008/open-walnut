@@ -39,6 +39,10 @@
  *   owed    a start the companion made on its own machine that got no answer before it went down, and that it
  *           did not make since (leader/starts-owed.ts): `owed`, of whatever task, one of this Mac's own too, and
  *           `person` when a person pressed it: then it starts as theirs, and its failure is a letter to them.
+ *           `sent`: it went out there and nobody said what became of it. It is never made again on a guess: it waits
+ *           for the word of that machine, whose drain is not over while a start is under way on it (`more`,
+ *           providers/leader-start-core.ts), however long that takes. Past LATE_START_MS from when it was asked none
+ *           is made: the task says that it never started, or its asker hears that nobody can tell.
  *
  * Only a task the record's own writer made while away: its create was drained from that host's
  * journal (the ledger), or, for the companion, sent through its task queue (the create's
@@ -60,6 +64,7 @@ import {
   START_WAIT_MS, _resetJournalsReadForTesting, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterStartFailed, letterUnread, ranElsewhere, readJournalSoon,
 } from './journals-read.js';
 import { startingKept } from './companion-start-wait.js';
+import { LATE_WHY, isLate, sayNeverStarted } from '../leader/start-late.js';
 
 /** The journal kind. */
 export const START_ASKED_KIND = 'start-asked';
@@ -97,6 +102,8 @@ export interface AskedStart {
   /** The companion's: a start it made itself that got no answer (leader/starts-owed.ts); `person`: a person pressed it. */
   owed?: true;
   person?: true;
+  /** Of an owed one: it went out there, and may have started. */
+  sent?: true;
   /** When it was asked (this Mac's clock), and kept here. */
   askedAt: number;
   keptAt: number;
@@ -183,7 +190,8 @@ async function machineOf(s: AskedStart, task: Task): Promise<string | null | und
 /** The journal of `host` was not read to where it says whether that machine started the task of `s`. */
 async function journalUnread(host: string, s: AskedStart): Promise<boolean> {
   if (keepsNoJournal(host)) return false;
-  return await journalLeft(host, s.taskId) || journalReadAt(host) < Math.min(s.askedAt, s.keptAt);
+  // One the companion made itself went out at any time up to the record that brought it: read since then.
+  return await journalLeft(host, s.taskId) || journalReadAt(host) < (s.owed ? s.keptAt : Math.min(s.askedAt, s.keptAt));
 }
 
 /**
@@ -244,10 +252,10 @@ const START_IT = (id: string) => `Fix the cause, then start it with task_start '
 const MAKE_IT = (id: string) => `Look for it first with task_get '{"id":"${id}"}' and task_list: it may still be on its way. Only if it is not there and the work is still wanted, create it again with task_create.`;
 
 /** The asker hears that the start it was promised did not happen, why, and what to do. */
-async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId)): Promise<void> {
-  log.session.warn('asked starts: a start asked while away did not run', { taskId: s.taskId, host: s.hostKey, opId: s.opId, reason });
+async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId), came: 'did not run' | 'may have run' = 'did not run'): Promise<void> {
+  log.session.warn(`asked starts: a start asked while away ${came}`, { taskId: s.taskId, host: s.hostKey, opId: s.opId, reason });
   if (s.person) {
-    await letterStartFailed(START_ASKED_KIND, s.opId, s.taskId, `the start you pressed did not run: ${reason}`)
+    await letterStartFailed(START_ASKED_KIND, s.opId, s.taskId, `the start you pressed ${came}: ${reason}`)
       .catch((err: unknown) => log.session.warn('asked starts: the letter of a start that did not run was not sent', { taskId: s.taskId, error: err instanceof Error ? err.message : String(err) }));
     return;
   }
@@ -259,7 +267,7 @@ async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId
     kind: 'notification',
     attrs: { from: 'Walnut', note: 'automated Walnut status notice' },
     body: [
-      'While your Mac was away you asked for this task to start, and were told your Mac would start it when it is back. It did not start:',
+      `While your Mac was away you asked for this task to start, and were told your Mac would start it when it is back. It ${came === 'did not run' ? 'did not start' : 'may have started'}:`,
       ...items.map((u) => `- task ${u.taskId}: ${u.reason}`),
       next,
     ].join('\n'),
@@ -282,8 +290,9 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     await tellAsker(s, 'the task did not reach your Mac in the 30 minutes after its start did (its create may have been refused or lost), so nothing was started', MAKE_IT(s.taskId));
     return 'done';
   }
+  // The companion's own has a shorter time, and is judged below, once it is known whether it ran there.
   // Asked too long ago (a record a rolled-back Mac left on its writer, taken by a later upgrade): told, never run late.
-  const tooOld = Date.now() - s.askedAt > MAX_ASK_AGE_MS;
+  const tooOld = !s.owed && Date.now() - s.askedAt > MAX_ASK_AGE_MS;
   const tooOldWhy = `it was asked more than ${Math.round(MAX_ASK_AGE_MS / 86_400_000)} days ago and reached your Mac only now, so it was not started this late`;
   if (task.phase === 'COMPLETE' || task.status === 'done') {
     log.session.info('asked starts: the task was closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
@@ -301,11 +310,21 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   }
   let unread: string[] = [];
   if (s.hostKey === COMPANION_HOST) {
-    const inTime = Date.now() - s.keptAt < TASK_WAIT_MS;
-    if (inTime && await ranElsewhere(s.taskId)) return 'wait';
+    const late = s.owed === true && isLate(s.askedAt);
+    const inTime = s.sent ? !late : Date.now() - s.keptAt < TASK_WAIT_MS;
+    if ((inTime || s.owed) && await ranElsewhere(s.taskId)) return 'wait';
     const machines = await unreadMachines(s, task);
     unread = machines.filter((h): h is string => h !== undefined);
     if (inTime && machines.length) { for (const h of unread) readJournalSoon(h, s.taskId, () => { void runAskedStarts(`no journal on ${h}`); }); return 'wait'; }
+    if (s.sent && machines.length) {
+      await tellAsker(s, 'it went out to the cloud companion\'s machine, which could not be read since. Nothing was started a second time', `Look at the task with task_get '{"id":"${task.id}"}' first: its session shows there once that machine is read.`, 'may have run');
+      return 'done';
+    }
+    if (late && !(await alreadyStarted((await exactTask(s.taskId)) ?? task))) {
+      await sayNeverStarted(task.id, s.args.message);
+      await tellAsker(s, LATE_WHY, START_IT(task.id));
+      return 'done';
+    }
   }
   // The journal read meanwhile may have brought the task its session.
   if (await alreadyStarted((await exactTask(s.taskId)) ?? task)) {
@@ -424,7 +443,7 @@ export function startAskedStarts(): void {
 /** Apply one `start-asked` record (apply-v2.ts): kept, never run inside the drain. */
 export async function applyStartAsked(
   ctx: { hostKey: string; at: number; remap: Map<string, string>; result: { replayed: number; skipped: number } },
-  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike; unproven?: unknown; callerHost?: unknown; owed?: unknown; person?: unknown },
+  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike; unproven?: unknown; callerHost?: unknown; owed?: unknown; person?: unknown; sent?: unknown },
 ): Promise<void> {
   const { RefusedWrite } = await import('./patch-check.js');
   const { resolveTaskId } = await import('./apply-fields.js');
@@ -438,7 +457,7 @@ export async function applyStartAsked(
     // Only the companion names the host of a session; a host's own record is its host's.
     ...(ctx.hostKey === COMPANION_HOST && askerHostLabel(record.callerHost) ? { callerHost: askerHostLabel(record.callerHost) } : {}),
     // The companion's alone too: what it owes, and that a person pressed it.
-    ...(ctx.hostKey === COMPANION_HOST && record.owed === true ? { owed: true as const, ...(record.person === true ? { person: true as const } : {}) } : {}),
+    ...(ctx.hostKey === COMPANION_HOST && record.owed === true ? { owed: true as const, ...(record.person === true ? { person: true as const } : {}), ...(record.sent === true ? { sent: true as const } : {}) } : {}),
   });
   ctx.result.replayed++;
   log.session.info('offline handover: a start asked while away is kept; it runs after the drain', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, ...(replaced ? { replaced } : {}) });

@@ -26,10 +26,11 @@ import { isPersonSource } from '../sessions/send-sent-by.js'
 import type { LaunchTaskInput, QuickStartTaskMeta } from '../sessions/quick-start.js'
 import type { Task } from '../types.js'
 import { needsLeaderAnswer, refusalAnswer } from '../../replica/write-port.js'
+import { startSessionId } from '../../replica/start-core.js'
 import { noteOwnStart } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
-import { STARTS_SESSIONS_EXPERIMENT, ownStarted, startsSessionsHere, taskStarted } from './own-started.js'
-import { madeWhileAway, mayHaveStartedWords, startedAlreadyOf } from './start-kept.js'
+import { STARTS_SESSIONS_EXPERIMENT, ownStarted, startsSessionsHere } from './own-started.js'
+import { madeWhileAway, mayHaveStartedWords, startWay, startedAlreadyOf } from './start-kept.js'
 import { checkStartAs, pressIdOf, startAs, startAskerOf, type Said, type StartAsker } from './start-here.js'
 import { endOwed, oweStart, takeInHand } from './starts-owed.js'
 
@@ -76,7 +77,7 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
   const id = press.id ?? crypto.randomUUID()
   const earlier = press.taskId ? null : await pressTask(id)
   if (earlier) {
-    const already = await sessionOf(earlier, asker)
+    const already = await sessionOf(earlier, asker, id)
     if (already) return already
   }
   const place = await whoLeads()
@@ -84,7 +85,9 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
   if (place === 'nobody') {
     return said(needsLeaderAnswer('machine_not_reached', 'The cloud companion does not reach the part of its machine that runs your Mac\'s sessions right now. Nothing was started. Try again in a moment.') as Said)
   }
-  if (press.requestId) noteOwnStart(press.requestId, press.taskId ?? taskIdForKey(keyOf(id)))
+  // A press for a task of its own is never a message: it is its start from here on. One for a task that is there says so as it goes out (start-here.ts).
+  const own = press.taskId ? null : taskIdForKey(keyOf(id))
+  if (press.requestId && own) noteOwnStart(press.requestId, { taskId: own, sid: startSessionId(id, own) })
   const asked = {
     message: press.message, host: CLOUD_BOX_HOST_ALIAS, cwd: press.cwd,
     ...(press.mode ? { mode: press.mode } : {}), ...(press.model ? { model: press.model } : {}),
@@ -97,14 +100,14 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
     return said(needsLeaderAnswer('start_needs_mac', `${words.charAt(0).toUpperCase()}${words.slice(1)}: only your Mac does this. Nothing was started. Start again once your Mac is back.`) as Said)
   }
   if (press.taskId) {
-    const answer = await startAs(asker, { ref: press.taskId, body: asked, opId: id })
+    const answer = await startAs(asker, { ref: press.taskId, body: asked, opId: id, requestId: press.requestId })
     return answer && said(answer)
   }
   return startNew(asker, press, id, asked, earlier)
 }
 
 async function startNew(asker: StartAsker, press: Press, id: string, asked: Record<string, unknown>, earlier: Task | null): Promise<PressAnswer> {
-  const release = takeInHand(taskIdForKey(keyOf(id)))
+  const release = takeInHand(taskIdForKey(keyOf(id)), id)
   try { return await startNewInHand(asker, press, id, asked, earlier) } finally { release() }
 }
 
@@ -188,8 +191,8 @@ export async function pressTakenAway(id: unknown, press?: PressTask): Promise<{ 
 }
 
 /** What this press started already, or null: nothing of it runs, as far as that is known. */
-async function sessionOf(task: Task, asker: StartAsker): Promise<PressAnswer | null> {
-  const [{ readCompanionTaskSessions }, at] = await Promise.all([import('../replication/kinds/sessions.js'), taskStarted(task.id)])
+async function sessionOf(task: Task, asker: StartAsker, id: string): Promise<PressAnswer | null> {
+  const [{ readCompanionTaskSessions }, { at }] = await Promise.all([import('../replication/kinds/sessions.js'), startWay(task.id, id)])
   const sid = at.state === 'session' ? at.sid : (await readCompanionTaskSessions(task.id))[0]?.claudeSessionId
   if (sid) return { kind: 'answer', status: 200, body: { taskId: task.id, sessionId: sid, title: task.title, started: true, duplicate: true } }
   // `not_known` is asked again by the start itself, which waits for the link.

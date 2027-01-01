@@ -76,9 +76,11 @@ export interface LedgerOutcome {
   /**
    * The task a drained create made, or met under its key: a client's retry of it here is answered with it
    * (web/middleware/op-id-create.ts). Of a `cut` row: the task this companion was starting on its own machine,
-   * the one cut write that is looked up and made again (core/leader/start-cut.ts).
+   * the one cut write that is looked up and made again (core/leader/start-cut.ts), with `startSid`.
    */
   taskId?: string;
+  /** Of such a `cut` row: the session that start makes, by its op id. */
+  startSid?: string;
   /** A keyed create's: the id its key gives (core/task-create-key.ts), so the same op id sent with another key is told apart. */
   keyTaskId?: string;
   /** A session start's: what its request asked for (core/sessions/start-press.ts), so the same op id sent with another start is told apart. */
@@ -478,8 +480,8 @@ interface Reservation {
   key: LedgerKey;
   /** A direct write's `METHOD /path` (the op-id middleware, a plugin backend's write): marked cut at a stop. */
   route?: string;
-  /** The task this write starts on the companion's own machine (noteOwnStart). */
-  startOf?: string;
+  /** The start this write makes on the companion's own machine (noteOwnStart). */
+  startOf?: OwnStart;
 }
 const inFlight = new Map<string, Reservation>();
 /**
@@ -539,9 +541,18 @@ export function reserveOp(key: LedgerKey, opts: { route?: string } = {}): Reserv
   };
 }
 
-/** The running write `opId` is a start of `taskId` this companion makes itself, and nobody else was asked for it: its cut row says so. */
-export function noteOwnStart(opId: string, taskId: string): void {
-  for (const r of [...inFlight.values(), ...freedRunning]) if (r.key.opId === opId) r.startOf = taskId;
+/** A start the companion makes on its own machine: its task, and the session its op id names. */
+export interface OwnStart { taskId: string; sid: string }
+
+/** The running write `opId` is a start this companion makes itself, and it goes out now: its cut row says so. Never said of a message. */
+export function noteOwnStart(opId: string, start: OwnStart): void {
+  for (const r of [...inFlight.values(), ...freedRunning]) if (r.key.opId === opId) r.startOf = start;
+}
+
+/** Nobody was told what became of this start: the same press asked again under `opId` is looked up by it. */
+export function noteStartUnanswered(home: string, opId: string, { taskId, sid }: OwnStart): void {
+  const key = { hostKey: LOCAL_HOST, home, opId, rev: 1 };
+  if (!lookupApplied(key)) recordApplied(key, { outcome: 'cut', source: 'http', taskId, startSid: sid });
 }
 
 /**
@@ -595,7 +606,7 @@ export function markOpsCutByStop(now = Date.now()): CutMarks {
     try {
       // Never over an answer the same id already recorded (a finished copy under the same key).
       if (lookupApplied(r.key, now)) continue;
-      if (recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL, ...(r.startOf ? { taskId: r.startOf } : {}) }, now)) out.marked++;
+      if (recordApplied(r.key, { outcome: 'cut', source: 'http', route: r.route, detail: CUT_BY_STOP_DETAIL, ...(r.startOf ? { taskId: r.startOf.taskId, startSid: r.startOf.sid } : {}) }, now)) out.marked++;
       else out.notKept++;
     } catch { out.notKept++; }
   }

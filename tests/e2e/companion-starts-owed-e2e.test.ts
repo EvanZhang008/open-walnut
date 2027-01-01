@@ -6,7 +6,10 @@
  *     restarted pays it once under its own op id: one task, one session, its own words;
  *   - with the primary back first, the start is in the journal the primary reads, as the one who asked for it;
  *   - the task deleted or closed, or started again by the person, ends it; a session's start waits for it;
- *   - an answer ends it, unless this server is on its way down.
+ *   - an answer ends it, unless this server is on its way down; a refusal gives back the one it took the place of;
+ *   - one that went out and has no answer is never another's to make: the primary gets it as `sent`;
+ *   - past two hours it is made by nobody, and its task says so, its words kept;
+ *   - one with no answer holds up no other, and a file nobody here can read is kept.
  *
  * Real: the server (cloud mode), its backup leader, the routes, the stores and the journal. The machine's process
  * manager is a stand-in (helpers/own-machine-pm.ts); on real processes, with a real restart:
@@ -15,6 +18,7 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { Server } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import type { WebSocket } from 'ws'
@@ -37,7 +41,7 @@ import { bus, EventNames } from '../../src/core/event-bus.js'
 import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
-import { _resetStartsOwedForTesting, endsDebt, owedStarts } from '../../src/core/leader/starts-owed.js'
+import { _resetStartsOwedForTesting, endOwed, endsDebt, oweStart, owedStarts } from '../../src/core/leader/starts-owed.js'
 import { _resetOwedPayingForTesting, payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { keepStartForMac } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
@@ -90,7 +94,10 @@ afterAll(async () => {
   else process.env.WALNUT_LEADER_TAKEOVER_MS = env.takeover
 }, 60_000)
 
-beforeEach(() => { pm.reset(); setLeaderPresence(false, 'test') })
+beforeEach(async () => {
+  pm.reset(); setLeaderPresence(false, 'test')
+  for (const s of await owedStarts()) await endOwed(s.taskId, 'the next test')
+})
 
 /** Each door, as the person uses it; the press id, and the task it starts. */
 const DOORS: Array<[string, (op: string) => Promise<{ status: number; body: Record<string, any> }>]> = [
@@ -215,5 +222,132 @@ describe('what ends it', () => {
     try { expect(endsDebt({ status: 503, mayHaveStarted: false })).toBe(false) } finally { resetServerStopping() }
     expect(endsDebt({ status: 503, mayHaveStarted: false })).toBe(true)
     expect(endsDebt({ status: 504, mayHaveStarted: true })).toBe(false)
+  }, 30_000)
+})
+
+/** A task whose start broke off at the machine, and is owed. */
+async function owes(message = 'Water the row'): Promise<string> {
+  const id = await bed()
+  pm.start = 'failed'
+  expect((await user('POST', `/api/v1/tasks/${id}/start`, { message })).status).toBe(504)
+  return id
+}
+const debtOf = async (id: string) => (await owedStarts()).find((s) => s.taskId === id)
+const handed = async (id: string) => (await drainCompanionJournal(KINDS)).records.filter((r) => r.kind === 'start-asked' && r.taskId === id)
+
+describe('one that is on its way', () => {
+  it('sent before the companion restarted: the primary gets it as one that may have started, whatever the clock says', async () => {
+    const id = await bed()
+    pm.start = 'slow'
+    void user('POST', `/api/v1/tasks/${id}/start`, { message: 'Water the row' }, { 'x-walnut-op-id': crypto.randomUUID() }).catch(() => {})
+    await waitFor(() => pm.starting.has(id), 20_000, 'the start to be under way')
+    setLeaderPresence(true, 'test')
+    // Its call still waits for the answer here: the primary is not handed it yet.
+    expect(await handed(id)).toEqual([])
+    restarted()
+    const real = Date.now
+    const later = vi.spyOn(Date, 'now').mockImplementation(() => real() + 60_000)
+    try { expect(await handed(id)).toMatchObject([{ owed: true, sent: true, person: true }]) } finally { later.mockRestore(); pm.starting.clear() }
+    expect(await debtOf(id)).toBeUndefined()
+  }, 60_000)
+
+  it('known not to be there: handed as one that did not start', async () => {
+    const id = await owes()
+    restarted()
+    setLeaderPresence(true, 'test')
+    const [record] = await handed(id)
+    expect(record).toMatchObject({ owed: true })
+    expect(record!.sent).toBeUndefined()
+  }, 60_000)
+
+  it('a second start of the task meanwhile hears that it may have started, and names no session that is not there', async () => {
+    const id = await owes()
+    restarted()
+    pm.start = 'slow'
+    await waitFor(() => pm.starting.has(id), 20_000, 'the payment to be under way')
+    const r = await user('POST', `/api/v1/tasks/${id}/start`, { message: 'Water it twice' })
+    expect(r).toMatchObject({ status: 504, body: { error: { code: 'start_unconfirmed' } } })
+    expect(r.body.existing_session_id).toBeUndefined()
+    expect(await debtOf(id)).toMatchObject({ body: { message: 'Water the row' } })
+    pm.starting.clear()
+  }, 60_000)
+
+  it('one with no answer holds up no other', async () => {
+    const [slow, other] = [await owes(), await owes()]
+    restarted()
+    pm.start = 'slow'
+    await waitFor(() => pm.starting.size > 0, 20_000, 'the first to be under way')
+    pm.start = 'ok'
+    const free = [slow, other].filter((id) => !pm.starting.has(id))
+    for (const id of free) await waitFor(() => runsOf(id).length === 1, 15_000, 'the other one to be made')
+    expect(free.length + pm.starting.size).toBe(2)
+    pm.starting.clear()
+  }, 60_000)
+})
+
+describe('on a full machine', () => {
+  it('the person\'s Start without words is the one that is owed: refused, it keeps its words, and the person hears what comes of it', async () => {
+    const id = await owes()
+    restarted()
+    pm.start = 'full'
+    const r = await user('POST', `/api/v1/tasks/${id}/start`, {})
+    expect(r.status, JSON.stringify(r)).toBe(503)
+    expect(r.body.error.message).toContain('The start you asked for before still waits, with its words')
+    expect(r.body.error.message).not.toContain('Press Start again')
+    expect(await debtOf(id)).toMatchObject({ body: { message: 'Water the row' } })
+    pm.start = 'ok'
+    expect((await user('POST', `/api/v1/tasks/${id}/start`, {})).status).toBe(200)
+    expect(pm.asked.at(-1)!.firstMessage).toContain('Water the row')
+    expect(runsOf(id)).toHaveLength(1)
+    expect(await debtOf(id)).toBeUndefined()
+  }, 60_000)
+
+  it('the person\'s Start with other words, refused: the older one is owed again', async () => {
+    const id = await owes()
+    restarted()
+    pm.start = 'full'
+    expect((await user('POST', `/api/v1/tasks/${id}/start`, { message: 'Water it twice' })).status).toBe(503)
+    expect(await debtOf(id)).toMatchObject({ body: { message: 'Water the row' } })
+    expect((await debtOf(id))!.instead).toBeUndefined()
+  }, 60_000)
+})
+
+describe('asked for too long ago', () => {
+  const owed = async (ago: number, body: Record<string, unknown>) => {
+    const id = await bed()
+    await oweStart({ taskId: id, opId: crypto.randomUUID(), body, by: { person: true, unproven: false }, at: Date.now() - ago })
+    return id
+  }
+  it('within two hours it is made; past them it is not, the task says so and keeps its words, and the person\'s Start says them', async () => {
+    const soon = await owed(110 * 60_000, { message: 'Water the row' })
+    const late = await owed(125 * 60_000, { message: 'Turn the compost' })
+    restarted()
+    await waitFor(() => runsOf(soon).length === 1, 20_000, 'the one in time to be made')
+    await waitFor(async () => (await getTask(late)).last_start?.state === 'failed', 20_000, 'the task to say so')
+    await payOwedStarts()
+    expect(runsOf(late)).toHaveLength(0)
+    const task = await getTask(late)
+    expect(task.last_start!.error).toMatch(/^Did not start: it could not be made within 2 hours .* never started.*Press Start/)
+    expect(task.description).toBe('Turn the compost')
+    expect((await user('POST', `/api/v1/tasks/${late}/start`, {})).status).toBe(200)
+    expect(pm.asked.at(-1)!.firstMessage).toContain('Turn the compost')
+    expect(await debtOf(late)).toBeUndefined()
+  }, 60_000)
+})
+
+describe('a file nobody here can read', () => {
+  const dir = () => path.join(WALNUT_HOME, 'cache', 'journal')
+  const aside = async () => (await fs.readdir(dir())).filter((n) => n.startsWith('starts-owed.json.unread-'))
+  it.each([
+    ['of a newer version', JSON.stringify({ v: 2, starts: [{ task: 'x', words: 'Water the far row' }] })],
+    ['cut in the middle', '{"v":1,"starts":[{"taskId":"x","body":{"message":"Water the far row'],
+  ])('%s is kept aside by the next start', async (_name, text) => {
+    for (const n of await aside()) await fs.rm(path.join(dir(), n))
+    await fs.writeFile(path.join(dir(), 'starts-owed.json'), text)
+    restarted()
+    expect((await user('POST', `/api/v1/tasks/${await bed()}/start`, { message: 'Rake' })).status).toBe(200)
+    const kept = await aside()
+    expect(kept).toHaveLength(1)
+    expect(await fs.readFile(path.join(dir(), kept[0]!), 'utf8')).toBe(text)
   }, 30_000)
 })

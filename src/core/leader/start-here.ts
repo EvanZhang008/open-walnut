@@ -21,7 +21,9 @@
  *   - where it cannot be said whether the task runs here (the process manager not reached, its lead not
  *     held yet), nothing is started or kept, and the caller asks again (own-started.ts taskStarted), for as
  *     long as that machine is waited for: then the start is kept as with the switch off;
- *   - the same call asked again is the same session id, and another call finds the task's session.
+ *   - the same call asked again is the same session id, and another call finds the task's session;
+ *   - whether a start of it is on its way is asked of one reader (start-kept.ts startWay) by all who would make or
+ *     hand over one; one call at a time works on a task (starts-owed.ts takeInHand), and another hears so.
  *
  * Every start is on this companion's disk from before it goes out until it has its answer (starts-owed.ts), so
  * one cut off by a restart is paid once under its own op id (starts-owed-pay.ts), whatever door it came through.
@@ -40,12 +42,12 @@ import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type W
 import { TASK_START_CAP, awayStartCore, startSessionId, type StartAsk, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
 import { answersAsOwnServer } from './companion-own-server.js'
 import {
-  MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords,
+  MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords, startWay,
 } from './start-kept.js'
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
 import { primaryTaskRefusal } from './primary-task.js'
 import { noteStartsMade } from './starts-mark.js'
-import { endOwed, endsDebt, oweStart, owedStart, takeInHand, type OwedStart } from './starts-owed.js'
+import { endOwed, endsDebt, giveBack, hasWords, isInHand, oweStart, owedStart, takeInHand, type OwedStart } from './starts-owed.js'
 import { noteOwnStart } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
@@ -104,6 +106,8 @@ interface Asker {
   opId: string; person: boolean; unproven: boolean; callerHost?: string
   /** The start as it is owed from now on; `paying`: it is owed already, and this call pays it. */
   owes: OwedStart; paying?: boolean
+  /** The op ids its caller may ask again under, where they are this request's (ledger.ts noteOwnStart). */
+  askedAs: string[]
 }
 type CompanionWrite = StartWrite & Asker
 
@@ -121,27 +125,31 @@ function writeOf(asker: Asker): CompanionWrite {
         const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
         return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail }
       }
-      const debt = await owedStart(taskId)
-      if (asker.paying && debt?.opId !== asker.opId) return { kind: 'refused', code: NOT_OWED, message: 'its start is owed no more', detail: { nothingStarted: true } }
-      // Another start of it is on its way: the person's own takes its place, anyone else's waits for it.
-      if (debt && debt.opId !== asker.opId && !asker.person) return { kind: 'refused', code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
-      const mark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
+      const unsure = { kind: 'refused' as const, code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
+      const { at, owed, kept } = await startWay(taskId, asker.opId)
+      if (asker.paying && owed?.opId !== asker.opId) return { kind: 'refused', code: NOT_OWED, message: 'its start is owed no more', detail: { nothingStarted: true } }
+      // Another start of it is on its way: nobody's goes beside it. One that is owed and known not to be there gives its place to the person's own alone.
+      if (owed?.opId !== asker.opId && (at.state === 'may_have_started' || (owed && !owed.late && !asker.person))) return unsure
+      const mark = kept ? null : noteStartHere(taskId)
       if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
       try {
         await noteStartsMade()
-        await oweStart(asker.owes)
+        await oweStart({ ...asker.owes, sentAt: Date.now() })
       } catch (err) {
         mark.drop()
         log.leader.error('companion: could not write down that it starts a session on this machine; it starts none', { taskId, error: err instanceof Error ? err.message : String(err) })
         return { kind: 'refused', code: 'needs_leader', message: 'the cloud companion could not write to its disk', detail: { why: 'start_not_noted', nothingStarted: true } }
       }
+      for (const id of asker.askedAs) noteOwnStart(id, { taskId, sid: String(params.sid) })
       // Whatever broke before an answer, the call is over: what became of its start is the process manager's to say.
       const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000).catch((err: unknown) => { mark.end(); throw err })
       if (!r.ok && r.nothingStarted) mark.drop()
       else mark.end()
       if (r.ok) return { kind: 'applied', reply: r.reply }
       // This call started nothing, and an earlier one may have: that is what is so of the task.
-      if (r.nothingStarted && startMarked(taskId)) return { kind: 'refused', code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
+      if (r.nothingStarted && startMarked(taskId)) return unsure
+      // It names a start that is only on its way there as well: a session is said only of one that is there.
+      if (r.code === 'session_exists' && (await startWay(taskId, asker.opId)).at.state !== 'session') return unsure
       return { kind: 'refused', code: r.code, message: r.message, detail: { ...(r.detail as object | undefined), nothingStarted: r.nothingStarted } }
     },
     async submit(_op, args, _base, actor) {
@@ -302,26 +310,39 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
   return asker && startAs(asker, { ref, body, opId: pressIdOf(req) })
 }
 
-/** One start as `asker`'s, whatever door it came through (start-doors.ts), or null: not this companion's to answer. */
-export async function startAs(asker: StartAsker, { ref, body, opId: given }: { ref: string; body: Record<string, unknown>; opId?: string }): Promise<Said | null> {
+/** One start as `asker`'s, whatever door it came through (start-doors.ts), or null: not this companion's to answer. `requestId`: the op id of its request, where the press has one of its own. */
+export async function startAs(asker: StartAsker, { ref, body, opId: given, requestId }: { ref: string; body: Record<string, unknown>; opId?: string; requestId?: string }): Promise<Said | null> {
   const task = await startsOnOwnMachine(ref)
   if (!task) return null
-  const [w, ask] = await coreAsk(asker, task.id, body, given)
-  const release = takeInHand(task.id)
-  if (given) noteOwnStart(given, task.id)
+  // The person's Start with no words of a task that is owed one is that very start, made now: refused, it stays owed as it was.
+  const debt = asker.person && !hasWords(body) ? await owedStart(task.id) : undefined
+  const own = debt?.by.person ? { ...debt.body, ...body, message: debt.body.message } : debt?.body
+  const [w, ask] = await coreAsk(debt?.by ?? asker, task.id, own ?? body, debt?.opId ?? given, { askedAs: [given, requestId] })
+  if (isInHand(task.id, w.opId)) return toCaller(await inHandAnswer(task.id, w.opId), task, asker.person)
+  const release = takeInHand(task.id, w.opId)
   try {
     const answer = await core.start(w, ask)
-    if (answer.answered || endsDebt({ status: answer.status, mayHaveStarted: mayHaveStarted(answer) })) await endOwed(task.id, 'answered', w.opId)
-    return answer.answered ? null : await toCaller(answer, task, asker.person, given && startSessionId(given, task.id))
+    if (answer.answered) { await endOwed(task.id, 'answered', w.opId); return null }
+    if (endsDebt({ status: answer.status, mayHaveStarted: codeOf(answer) === MAY_HAVE_STARTED_CODE })) {
+      if (answer.status < 300 || codeOf(answer) === 'session_exists') await endOwed(task.id, 'answered', w.opId)
+      else if (!debt) await giveBack(task.id, w.opId)
+    }
+    return await toCaller(answer, task, asker.person, given || debt ? startSessionId(w.opId, task.id) : undefined)
   } finally { release() }
 }
 
-const mayHaveStarted = (answer: Said): boolean => (answer.body.error as { code?: unknown } | undefined)?.code === MAY_HAVE_STARTED_CODE
+const codeOf = (answer: Said): unknown => (answer.body.error as { code?: unknown } | undefined)?.code
+
+/** Another call works on a start of the task now: its session when that is there, else only that it may have started. */
+async function inHandAnswer(taskId: string, opId: string): Promise<Said> {
+  const { at } = await startWay(taskId, opId)
+  return at.state === 'session' ? { answered: false, status: 409, body: await existsBody(taskId, at.sid) } : refusalAnswer(MAY_HAVE_STARTED_CODE, mayHaveStartedWords(taskId)) as Said
+}
 
 /** Pays a start this companion owes, as its asker's own call: what came of it, or null: not this companion's to start now. */
-export async function payHere({ taskId, opId, body, by }: OwedStart): Promise<Said | null> {
+export async function payHere({ taskId, opId, body, by, at }: OwedStart): Promise<Said | null> {
   if (!(await startsOnOwnMachine(taskId))) return null
-  const answer = await core.start(...await coreAsk(by, taskId, body, opId, true))
+  const answer = await core.start(...await coreAsk(by, taskId, body, opId, { paying: true, at }))
   return answer.answered ? null : answer
 }
 
@@ -332,14 +353,14 @@ export async function checkStartAs(asker: StartAsker, { pending, body, opId }: {
   return answer.answered || answer.status < 300 ? null : toCaller(answer, pending, asker.person)
 }
 
-async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, paying = false): Promise<[CompanionWrite, StartAsk]> {
+async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, o: { paying?: true; at?: number; askedAs?: Array<string | undefined> } = {}): Promise<[CompanionWrite, StartAsk]> {
   const { person, sid, unproven } = by
   const actor: WriteActor = sid ? { kind: 'session', sid } : { kind: 'device', deviceId: 'person' }
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
     : { kind: 'session', mode: (await ownStarted().now())?.modes[sid!] as SessionMode | undefined }
   const opId = given ?? `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
-  const owes: OwedStart = { taskId, opId, body, by, at: Date.now() }
-  return [writeOf({ opId, person, unproven, owes, ...(paying ? { paying } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
+  const owes: OwedStart = { taskId, opId, body, by, at: o.at ?? Date.now() }
+  return [writeOf({ opId, person, unproven, owes, askedAs: (o.askedAs ?? []).filter((id) => id !== undefined), ...(o.paying ? { paying: true } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
 }
 
 export type Said = Extract<PortAnswer, { answered: false }>
@@ -366,6 +387,9 @@ async function toCaller(answer: Said, task: TaskRow, person: boolean, mine?: str
   if (error?.code === MAY_HAVE_STARTED_CODE) return say(mayHaveStartedWords(task.id, true))
   if (error?.code === START_NOT_KNOWN_CODE) return say(startNotKnownWords(task.id, true))
   if (error?.code !== 'needs_leader') return answer
+  // One asked for before still stands (starts-owed.ts): that is what comes of it, and no press is needed.
+  const owed = await owedStart(task.id)
+  if (owed && !owed.late) return say(`${sentence(String(error.message ?? ''))} Nothing was started yet. ${hasWords(owed.body) ? 'The start you asked for before still waits, with its words' : 'The start you asked for before still waits'}: Walnut makes it by itself as soon as it can.`)
   // Kept is said so; any other start of the person's that needs the primary is kept by nobody.
   return say(`${sentence(String(error.message ?? ''))} ${error.why === 'kept_for_mac' ? 'Your Mac starts it when it is back.' : 'Nothing was started. Press Start again once your Mac is back.'}`)
 }

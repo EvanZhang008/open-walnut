@@ -29,6 +29,9 @@
  * `nothingStarted` from it says that too; a caller refused before that (a lead it lost, not its machine)
  * is told of its own call alone.
  *
+ * A start under way here has no record yet, so the primary's drain hears that more is to come (`leftOnItsWay`), and is
+ * told to drain again once the last one is over (`ended`): it starts no task of its own before that.
+ *
  * One function, every helper inside it, types only imported.
  */
 import type { LeaderBook } from './leader-core.js'
@@ -43,6 +46,8 @@ export interface LeaderStartDeps {
   modeOf(sid: string): string | undefined
   /** The tasks' sessions of this Walnut that were started here at `since` or later, by whoever asked, as they are now. */
   startedSince?(home: string, since: number): StartedHere[]
+  /** No start is under way here any more, and a drain of the primary was told that one is. */
+  ended?(home: string): void
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
 }
 
@@ -56,6 +61,9 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   const no = (error: string, extra: Record<string, unknown>): FollowerAnswer => ({ ok: false, error, extra })
   /** Starts under way here by task: until its record is kept no list names such a session but `starting` (sessions). */
   const underWay = new Map<string, string>()
+  const ofHome = (home: string) => [...underWay].filter(([key]) => key.startsWith(`${home}\n`))
+  /** The homes whose drain was told of one. */
+  const toldDrain = new Set<string>()
 
   /** The home the companion leads here, at the epoch it names, over a bridge that speaks for it; else why not. */
   function ledHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): { home: string } | FollowerAnswer {
@@ -121,6 +129,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       return began ? no(error, extra) : before(error, extra)
     } finally {
       if (first) underWay.delete(key)
+      if (toldDrain.has(home) && !ofHome(home).length) { toldDrain.delete(home); deps.ended?.(home) }
     }
   }
 
@@ -163,11 +172,18 @@ export function createLeaderStart(deps: LeaderStartDeps) {
             ...(made ? { made } : {}),
           }
         }), ...fresh.map((s) => ({ ...s, primary: true }))],
-        starting: [...underWay].filter(([key]) => key.startsWith(`${home}\n`)).map(([key, sid]) => ({ sid, taskId: key.slice(home.length + 1) })),
+        starting: ofHome(home).map(([key, sid]) => ({ sid, taskId: key.slice(home.length + 1) })),
         modes,
       },
     }
   }
 
-  return { start, sessions }
+  /** Asked by a drain of the primary that found the journal empty: whether a start is under way here, its record still to come. */
+  function leftOnItsWay(home: string): boolean {
+    if (!ofHome(home).length) return false
+    toldDrain.add(home)
+    return true
+  }
+
+  return { start, sessions, leftOnItsWay }
 }

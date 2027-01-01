@@ -164,8 +164,8 @@ function answerAgain(req: Request, res: Response, entry: LedgerOutcome | LedgerE
 }
 
 /** A start cut by a restart, asked again: its session, that it is not known yet, or (`run`) made now under the same id. */
-function askedAfterCut(req: Request, res: Response, cut: LedgerOutcome, { opId, route, taskId }: { opId: string; route: string; taskId: string }, run: () => void): void {
-  void import('../../core/leader/start-cut.js').then((m) => m.startAfterCut(taskId, route)).catch((err: unknown) => {
+function askedAfterCut(req: Request, res: Response, cut: LedgerOutcome, { opId, route, taskId, sid }: { opId: string; route: string; taskId: string; sid: string }, run: () => void): void {
+  void import('../../core/leader/start-cut.js').then((m) => m.startAfterCut({ taskId, sid, route })).catch((err: unknown) => {
     log.web.warn('op id: what became of a start a restart cut could not be read', { opId, taskId, error: err instanceof Error ? err.message : String(err) });
     return null;
   }).then((found) => {
@@ -285,12 +285,12 @@ export function opIdMiddleware(opts: OpIdOptions = {}): RequestHandler {
       ? lookupApplied(key, now()) ?? lookupDrained(home, opId, hostKey === LOCAL_HOST ? undefined : hostKey, now())
       : null;
     // A start the companion itself was making when it stopped: what became of it can be told (core/leader/start-cut.ts).
-    const cutStart = seen?.outcome === 'cut' ? seen.taskId : undefined;
+    const cutStart = seen?.outcome === 'cut' && seen.taskId && seen.startSid ? { taskId: seen.taskId, sid: seen.startSid } : undefined;
     if (seen && !(cutStart && again && (!seen.route || seen.route === route))) {
       if (seen.route && seen.route !== route) return reused(res, opId, seen.route, route, hostKey);
       if (cutStart) {
         // Looked up afresh after it: a copy of this ask may have made the start meanwhile.
-        return askedAfterCut(req, res, seen, { opId, route, taskId: cutStart }, () => serve(req, res, next, true));
+        return askedAfterCut(req, res, seen, { opId, route, ...cutStart }, () => serve(req, res, next, true));
       }
       log.web.info('op id: a write already applied answers its first answer', { method: req.method, path: req.originalUrl, hostKey, opId, status: seen.status, outcome: seen.outcome });
       return answerAgain(req, res, seen, opId, route, asked);

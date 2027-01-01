@@ -16,9 +16,13 @@
  * machine's journal, starts none by itself; one the person starts here all the same keeps both sessions.
  *
  * And a start that never reached that machine before the companion went down (its link carries nothing for a moment):
- * it is made once, with its words, by the companion that restarted, or by the Mac when that is back first.
+ * it is made once, with its words, by the companion that restarted, or by the Mac when that is back first. And one the
+ * companion pays is still on its way there when the Mac is back: the Mac waits for that machine's word, and starts none.
+ *
+ * And words for a task that runs, sent with `task_start` and cut off by a restart: no start, so nothing says "started".
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import net from 'node:net'
@@ -49,8 +53,10 @@ let shut = ''
 const COMPANION_DOOR = '/bridge', MACHINE_DOOR = '/daemon-tunnel'
 /** The link of this machine's own process manager to the restarted companion comes later: until it does, the companion does not lead that machine again. */
 let ownLinkLate = false
-/** From a start the companion sends that process manager on, what it says gets lost on the way; the link looks open. */
-let ownLinkMute: '' | 'from a start on' | 'muted' = ''
+/** From a start (or a message) the companion sends that process manager on, what it says gets lost on the way; the link looks open. */
+let ownLinkMute: '' | 'from a start on' | 'from a message on' | 'muted' = ''
+/** While this file is there, a start on that machine waits before its process. */
+const holdStart = () => path.join(base, 'hold-start')
 const sockets = new Set<net.Socket>()
 const macLeaves = () => { macAway = true; for (const s of sockets) s.destroy(); sockets.clear() }
 const macReturns = (without = '') => { shut = without; macAway = false }
@@ -61,10 +67,10 @@ const phone = async (method: string, p: string, body?: unknown): Promise<{ statu
   return { status: r.status, body: j }
 }
 /** One op as the session `sid` calls it, through its machine's own socket. */
-const as = (sid: string, name: string, args: Record<string, unknown>): Promise<any> => new Promise((resolve, reject) => {
+const as = (sid: string, name: string, args: Record<string, unknown>, callId?: string): Promise<any> => new Promise((resolve, reject) => {
   const s = net.connect(path.join(replica.daemonDirOf(), 'agent-gateway.sock')); let buf = ''
   const t = setTimeout(() => { s.destroy(); reject(new Error(`no answer to ${name}`)) }, 90_000)
-  s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args } }) + '\n'))
+  s.on('connect', () => s.write(JSON.stringify({ v: 1, op: 'tools.call', sid, args: { name, args, ...(callId ? { callId } : {}) } }) + '\n'))
   s.on('data', (c) => { buf += c.toString('utf8'); const nl = buf.indexOf('\n'); if (nl !== -1) { clearTimeout(t); s.destroy(); resolve(JSON.parse(buf.slice(0, nl))) } })
   s.on('error', (e) => { clearTimeout(t); reject(e) })
 })
@@ -118,7 +124,7 @@ const listed = async (sid: string) => ((await phone('GET', '/api/v1/sessions')).
 
 beforeAll(async () => {
   base = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-own-start-'))
-  replica = await startCloudBoxReplica(base, undefined, { env: { WALNUT_IN_PROCESS_DAEMON: '1', MOCK_CLAUDE_QUEUE_MIDTURN: '1', MOCK_CLAUDE_READ_NOTES: '1', WALNUT_LEADER_TAKEOVER_MS: '15000', WALNUT_LEADER_TICK_MS: '300' } })
+  replica = await startCloudBoxReplica(base, undefined, { env: { WALNUT_IN_PROCESS_DAEMON: '1', MOCK_CLAUDE_QUEUE_MIDTURN: '1', MOCK_CLAUDE_READ_NOTES: '1', WALNUT_LEADER_TAKEOVER_MS: '15000', WALNUT_LEADER_TICK_MS: '300', WALNUT_TEST_HOLD_HOST_START: holdStart() } })
   proxy = net.createServer((client) => {
     client.on('error', () => client.destroy())
     client.once('data', (opening) => {
@@ -133,7 +139,7 @@ beforeAll(async () => {
       client.on('data', (more) => { if (ofMac && shut && more.includes(shut)) { client.destroy(); up.destroy() } else up.write(more) })
       client.resume()
       up.on('data', (b: Buffer) => {
-        if (!ofMac && ownLinkMute === 'from a start on' && b.includes('"leader.start"')) ownLinkMute = 'muted'
+        if (!ofMac && (ownLinkMute === 'from a start on' && b.includes('"leader.start"') || ownLinkMute === 'from a message on' && b.includes('"leader.deliver"'))) ownLinkMute = 'muted'
         if (ofMac || ownLinkMute !== 'muted' || !opening.includes(`GET ${COMPANION_DOOR}`)) client.write(b)
       })
       up.on('end', () => client.end())
@@ -385,8 +391,9 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     ownLinkLate = false
     await waitFor(() => owes().length === 0 && !companionHolds(recorded).length, 120_000, 'nothing of it to be owed or held')
     // The press asked again under its id: its session, whoever made it, and no second one.
-    const again = await waitFor(async () => { const r = await press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` }); return r.body.sessionId ? r : null }, 60_000, 'the press to be answered with its session')
-    expect(again).toMatchObject({ status: 200, body: { sessionId: sid, started: true } })
+    const again = await waitFor(async () => { const r = await press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` }); return r.body.sessionId || r.body.existing_session_id ? r : null }, 60_000, 'the press to be answered with its session')
+    // Its own start made it, or the Mac did: then the press hears which session the task has, and no more.
+    expect(again).toMatchObject(by.startsWith('the Mac') ? { status: 409, body: { existing_session_id: sid, error: { code: 'session_exists' } } } : { status: 200, body: { sessionId: sid, started: true } })
     // A moment for a second one, which must never come.
     await drainStartQueue()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
@@ -394,5 +401,78 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     expect(count(stream(sid), '"subtype":"init"')).toBe(1)
     expect(fs.readdirSync(path.dirname(replica.streamFile(sid))).filter((f) => f.endsWith('.jsonl') && fs.readFileSync(path.join(path.dirname(replica.streamFile(sid)), f), 'utf8').includes(`"result":"${words}-row"`))).toEqual([`${sid}.jsonl`])
     await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
+  }, 900_000)
+
+  it('a start the companion pays is still on its way there when the Mac is back: one session, its words once', async () => {
+    ownLinkMute = ''; ownLinkLate = false; macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
+    macLeaves()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    const id = String((await phone('POST', '/api/v1/tasks', { title: 'Row to be mulched', project: 'Dock' })).body.task?.id)
+    ownLinkMute = 'from a start on'
+    const cut = phone('POST', `/api/v1/tasks/${id}/start`, { message: 'snapshot-clean-turn:mulched-row' }).catch(() => null)
+    const owes = (): any[] => { try { return JSON.parse(fs.readFileSync(path.join(replica.box.data, 'cache', 'journal', 'starts-owed.json'), 'utf8')).starts } catch { return [] } }
+    await waitFor(() => owes().some((s) => s.taskId === id && s.sentAt), 20_000, 'the start to be on the companion\'s disk as sent')
+    const pending = path.join(replica.daemonDirOf(), 'pending-starts')
+    const underWay = () => { const find = (dir: string): string[] => { try { return fs.readdirSync(dir, { withFileTypes: true }).flatMap((d) => (d.isDirectory() ? find(path.join(dir, d.name)) : [d.name])) } catch { return [] } }; return [...find(pending), ...fs.readdirSync(replica.daemonDirOf(), { withFileTypes: true }).filter((d) => d.isDirectory()).flatMap((d) => find(path.join(replica.daemonDirOf(), d.name, 'pending-starts')))] }
+    fs.writeFileSync(holdStart(), '1')
+    try {
+      await replica.restart()
+      ownLinkMute = ''
+      await cut
+      await waitFor(() => underWay().length > 0, 120_000, 'the payment to be under way there')
+      macReturns()
+      await waitFor(() => getTask(id).catch(() => null), 120_000, 'the task to come')
+      await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
+      // The time in which the Mac made a second one: it took a few seconds.
+      const second = Date.now() + 15_000
+      while (Date.now() < second) { expect((await getTask(id)).session_id, 'no second start').toBeFalsy(); await new Promise((r) => setTimeout(r, 500)) }
+      expect(underWay().length, 'still under way').toBeGreaterThan(0)
+    } finally { fs.rmSync(holdStart(), { force: true }) }
+    const sid = await waitFor(async () => (await getTask(id)).session_id, 120_000, 'the Mac to take its session over')
+    await waitFor(() => stream(sid).includes('"result":"mulched-row"'), 90_000, 'its answer')
+    await waitFor(() => owes().length === 0 && !companionHolds(id).length, 120_000, 'nothing of it to be owed or held')
+    const dir = path.dirname(replica.streamFile(sid))
+    expect(fs.readdirSync(dir).filter((f) => f.endsWith('.jsonl') && fs.readFileSync(path.join(dir, f), 'utf8').includes('mulched-row'))).toEqual([`${sid}.jsonl`])
+    expect(count(stream(sid), '"result":"mulched-row"')).toBe(1)
+    expect((await listSessions()).filter((s) => s.taskId === id).map((s) => s.claudeSessionId)).toEqual([sid])
+    await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
+  }, 900_000)
+
+  it('words for a task that runs, cut off by a restart before they went out, are not said to be started when asked again', async () => {
+    ownLinkMute = ''; ownLinkLate = false; macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
+    macLeaves()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    const running = async (title: string, word: string): Promise<[string, string]> => {
+      const taskId = String((await phone('POST', '/api/v1/tasks', { title, project: 'Dock' })).body.task?.id)
+      const begun = await phone('POST', `/api/v1/tasks/${taskId}/start`, { message: `snapshot-clean-turn:${word}` })
+      expect(begun, JSON.stringify(begun)).toMatchObject({ status: 200 })
+      const at = String(begun.body.sessionId)
+      await waitFor(() => stream(at).includes(`"result":"${word}"`), 60_000, 'its first turn')
+      return [taskId, at]
+    }
+    const [id, sid] = await running('Bed to be edged', 'edged')
+    // Its own asker: the session the Mac started there may have ended by now.
+    const [, asker] = await running('Beds to look after', 'looked-after')
+    ownLinkMute = 'from a message on'
+    const callId = `oc-${crypto.randomUUID()}`
+    const ask = () => as(asker, 'task_start', { id, message: 'snapshot-clean-turn:edged-twice' }, callId)
+    const cut = ask().catch((e: unknown) => String(e))
+    let early: unknown
+    void cut.then((r) => { early = r })
+    await waitFor(() => String(ownLinkMute) === 'muted' || early, 30_000, 'the words to be on their way')
+    expect(ownLinkMute, `the words went out, before any answer: ${JSON.stringify(early)}`).toBe('muted')
+    await replica.restart()
+    ownLinkMute = ''
+    await cut
+    await waitFor(leads, 120_000, 'the companion to lead again')
+    const again = await ask()
+    const arrived = stream(sid).includes('edged-twice')
+    // Either they went in now, under their own id, or the asker hears to look first: never "started" with nothing sent.
+    if (again.ok) await waitFor(() => stream(sid).includes('"result":"edged-twice"'), 60_000, `the words, as the answer says: ${JSON.stringify(again)}`)
+    else expect([again.api?.status, arrived], JSON.stringify(again)).toEqual([409, false])
+    expect(count(stream(sid), '"result":"edged-twice"')).toBeLessThanOrEqual(1)
+    for (const at of [sid, asker]) await phone('POST', `/api/v1/sessions/${at}/terminate`, {})
   }, 900_000)
 })

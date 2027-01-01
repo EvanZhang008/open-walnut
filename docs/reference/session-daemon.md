@@ -612,13 +612,29 @@ says nothing was started. So a restart in between leaves the debt, and it is pai
 again, or by the Mac, when that reads the companion's journal first (the debt goes over as a `start-asked` record
 with `owed: true`, only to a Mac whose drain names `start-owed`; by then it holds the lead, so the companion's own
 start would be refused). A delete or a close of the task, or a session it got another way, ends the debt with
-nothing started. While one is owed, no other door starts that task. Tests:
+nothing started. Each debt is paid on its own. The rules for whoever would make a start:
+- **One reader says whether a start of the task is on its way** (`start-kept.ts` `startWay`): a call that works on it
+  now, one that went out and has no answer (`sentAt` is on the disk before it goes), or one that machine lists as under
+  way. No clock says it is over: that machine does, asked after it went out.
+- **The Mac never makes one that went out on a guess**: the record says `sent`, and it waits for that machine's
+  journal, read after the record came. While a start is under way there, whose session has no record yet, the drain
+  answers `more: true` with nothing in it (`leader-start-core.ts` `leftOnItsWay`), and tells the Mac to drain again
+  once it is over, with a record or without.
+- **Past two hours from when it was asked nothing makes it by itself** (`start-late.ts` `LATE_START_MS`, our own
+  number). The task says that it never started (`last_start`), and the words stay: as its description where it has none,
+  else beside the reason. A Start of the person's makes it then, with its words.
+- **A person's Start with no words of a task that is owed one is that start**, so a full machine takes no words away;
+  one with other words takes its place, and gives it back when it is refused. Anyone else's waits.
+- A `starts-owed.json` this version cannot read is kept beside it (`.unread-<time>`), never written over.
+
+Tests: `tests/core/offline-merge/asked-starts.test.ts`,
 `tests/e2e/companion-starts-owed-e2e.test.ts`, and on real processes `tests/e2e/companion-starts-handover-e2e.test.ts`.
 
 **The same press asked again after a restart** (`src/core/leader/start-cut.ts`): a write a restart cut is refused for
-good (`op_cut_by_restart`), but the cut row of a start the companion was making names its task, so that one is looked
-up: answered with its session, made now under the same op id when there is none, or `start_not_known` while the primary
-has it. **Its engine**: a default other than Claude Code is not known to run there, so Claude Code runs, as online, and
+good (`op_cut_by_restart`), but the cut row of a start the companion was making names its task and the session its op
+id makes, so that one is looked up: answered with that very session, made now under the same op id when the task has
+none, or `start_not_known` while the primary has it. Another session of the task is `session_exists`, never "started".
+Words for a task that runs are a message: their cut row names no start, and the asker checks first. **Its engine**: a default other than Claude Code is not known to run there, so Claude Code runs, as online, and
 the start says it (`fallback`, `why: "mac_away"`), as does the task once the primary took it (`engine_fallback`); an
 engine named for the start is refused. **A session the primary started within a minute of its last word** is in no
 copy: the machine's process manager lists it to the companion (`primary: true`), so it is found like any other.

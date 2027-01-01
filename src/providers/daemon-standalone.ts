@@ -4519,19 +4519,20 @@ function handTaskWrites(home: string): Promise<void> {
   return round
 }
 
+/** The primary's drain was kept from something still on its way here: it drains again, or, with nothing left, this machine's calls go to it. */
+function drainAgain(home: string): void {
+  if (offlineHost.hasRecords(home)) return tellJournal(home)
+  settleLeaderStopMark(home)
+  setTimeout(wakeGatewayCalls, 0)
+}
+
 /** The messages held here on their way through the companion, once it leads as this machine's own Walnut server (held-sends-core.ts). */
 const heldSends = createHeldSends({
   held: (home) => offlineHost.heldSends(home), target: (home, payload) => offlineHost.targetOfCall(home, payload),
   offered: (home, seq, at) => offlineHost.heldSendOffered(home, seq, at), went: (home, seq) => offlineHost.heldSendWent(home, seq),
   leads: (home) => !daemonCommands.closed && leaderBook.backupLead(home)?.ownServer === true,
   ask: (home, s, answerMs, done) => forwardToBackup(home, 'tools.call', s.callerSid, s.payload, done, answerMs),
-  // The primary's drain was kept from a message: it drains again, or, with nothing left, this machine's calls go to it.
-  ended: (home) => {
-    if (offlineHost.hasRecords(home)) return tellJournal(home)
-    settleLeaderStopMark(home)
-    setTimeout(wakeGatewayCalls, 0)
-  },
-  now: () => Date.now(), log: (level, msg, data) => logMsg(level, msg, data),
+  ended: drainAgain, now: () => Date.now(), log: (level, msg, data) => logMsg(level, msg, data),
 })
 
 /**
@@ -4908,10 +4909,17 @@ const DIE_AFTER_ASK_SPAWN = !KEEPS_SESSIONS && daemonEnv.WALNUT_TEST_DIE_AFTER_A
 /** Tests only (never in the real daemon dir): die right after a routine run's CLI is spawned, before its records. */
 const DIE_AFTER_ROUTINE_SPAWN = !KEEPS_SESSIONS && daemonEnv.WALNUT_TEST_DIE_AFTER_ROUTINE_SPAWN === '1'
 
+/** Tests only (never in the real daemon dir): a start made on this host waits before its CLI while this file is there. */
+const HOLD_START_FILE = !KEEPS_SESSIONS ? daemonEnv.WALNUT_TEST_HOLD_HOST_START : undefined
+const heldForTest = async (): Promise<void> => { while (HOLD_START_FILE && await fs.promises.access(HOLD_START_FILE).then(() => true, () => false)) await new Promise((r) => setTimeout(r, 100)) }
+
 /** How a start made on this host (a follower's ask, a routine run) runs its CLI: one set for both cores. */
 const hostStartSessions = {
   ran: (sid: string) => sessions.has(sid) || livedHere(sid),
-  spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, () => startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId, own: true } })),
+  spawn: (home: string, taskId: string, p: HostStartPlan) => sessionStartGate.run(p.sid, async () => {
+    if (HOLD_START_FILE) await heldForTest()
+    return startSessionProcess({ cmd: 'start', sid: p.sid, args: p.args, cwd: p.cwd, message: p.message, resume: false, mode: p.mode, origin: { home, task: taskId, own: true } })
+  }),
   stop: (sid: string) => { const s = sessions.get(sid); if (s?.pid) void killProcessGroup(s.pid, 'SIGTERM') },
 }
 
@@ -4985,6 +4993,8 @@ async function cmdFollowerStart(ws: ServerWebSocket<WsData>, id: number, cmd: Re
 const leaderStart = createLeaderStart({
   leaderBook, offline: offlineHost, entry: followerEntry,
   modeOf: (sid) => sessions.get(sid)?.mode,
+  // Told with nothing left too: a start that came to nothing leaves no record, and the primary waits to hear that.
+  ended: (home) => { tellJournal(home); if (!offlineHost.hasRecords(home)) drainAgain(home) },
   startedSince: (home, since) => [...sessions].flatMap(([sid, s]) => {
     const taskId = s.spawnInfo?.task
     if (!taskId || !(s.spawnTs && s.spawnTs >= since) || sessionHomeOf(sid) !== home) return []
@@ -5102,6 +5112,8 @@ function cmdOfflineDrain(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
   if (refuseForeignHome(ws, id, cmd, 'offline.drain')) return
   const kinds = Array.isArray(cmd.kinds) ? cmd.kinds.filter((k): k is string => typeof k === 'string') : null
   const out = offlineHost.drain(cmd.home, kinds, typeof cmd.after === 'number' ? cmd.after : undefined, heldSends.onTheWay(walnutScope.canonical(cmd.home)))
+  // A start the companion asked for just before is under way: its record comes with the next drain, which is told of.
+  if (!out.error && kinds && !out.records.length && leaderStart.leftOnItsWay(walnutScope.canonical(cmd.home))) out.more = true
   // A batch whose freeze could not be saved is never handed out (its ack could not be saved either).
   if (out.error) return sendError(ws, id, 'offline.drain: ' + out.error, { errorKind: 'journal_unwritable', why: out.why })
   if (out.records.length) logMsg('info', 'journal: drained', { home: cmd.home, records: out.records.length, more: out.more, kinds: kinds ? kinds.join(',') : 'v1', firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })

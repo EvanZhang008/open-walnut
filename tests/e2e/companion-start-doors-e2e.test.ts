@@ -41,7 +41,7 @@ import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js
 import { madeWhileAway } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { launchAs } from '../../src/core/leader/start-doors.js'
-import { oweStart, endOwed } from '../../src/core/leader/starts-owed.js'
+import { oweStart, endOwed, owedStarts } from '../../src/core/leader/starts-owed.js'
 import { LOCAL_HOST, lookupApplied, markOpsCutByStop, recordApplied } from '../../src/core/offline-merge/ledger.js'
 import { taskIdForKey } from '../../src/core/task-create-idempotency.js'
 import { startSessionId } from '../../src/replica/start-core.js'
@@ -261,8 +261,8 @@ describe.each([
 
 describe('a start a restart cut, asked again under its id', () => {
   const key = (opId: string) => ({ hostKey: LOCAL_HOST, home: WALNUT_HOME, opId, rev: 1 })
-  /** The row the stop leaves of a write that still ran; `taskId` where it was a start made here. */
-  const cutRow = (opId: string, route: string, taskId?: string) => recordApplied(key(opId), { outcome: 'cut', source: 'http', route, ...(taskId ? { taskId } : {}) })
+  /** The row the stop leaves of a write that still ran; `taskId` where it was a start made here, with the session its op id names. */
+  const cutRow = (opId: string, route: string, taskId?: string) => recordApplied(key(opId), { outcome: 'cut', source: 'http', route, ...(taskId ? { taskId, startSid: startSessionId(opId, taskId) } : {}) })
   const startOf = (id: string, op: string) => user('POST', `/api/v1/tasks/${id}/start`, { message: 'Count the ropes' }, { 'x-walnut-op-id': op })
 
   it('the stop writes down which task each was starting', async () => {
@@ -271,10 +271,17 @@ describe('a start a restart cut, asked again under its id', () => {
     const sent = [fromPhone({}, ops[0]), user('POST', '/api/sessions/quick-start', { host: BOX, cwd: FOLDER, message: 'Count the ropes', project: 'Dock', sessionId: 'draft-1' }, { 'x-walnut-op-id': ops[1]! }), startOf(id, ops[2]!)]
     await waitFor(() => pm.asked.length === 3, 20_000, 'the three starts to be under way')
     markOpsCutByStop()
-    expect(ops.map((op) => lookupApplied(key(op))?.taskId)).toEqual([taskIdForKey(`press:${ops[0]}`), taskIdForKey('press:draft-1'), id])
+    const made = [taskIdForKey(`press:${ops[0]}`), taskIdForKey('press:draft-1'), id]
+    expect(ops.map((op) => lookupApplied(key(op))?.taskId)).toEqual(made)
+    // The very session each makes, by the id its start goes by.
+    expect(ops.map((op) => lookupApplied(key(op))?.startSid)).toEqual([startSessionId(ops[0]!, made[0]!), startSessionId('draft-1', made[1]!), startSessionId(ops[2]!, id)])
     await unlink()
     await Promise.all(sent)
+    // All three are owed: paid here, never in the middle of the next test.
+    pm.starting.clear(); pm.start = 'ok'
     await link(CAPS)
+    await waitFor(async () => (await owedStarts()).length === 0, 30_000, 'the three to be made')
+    expect(made.map((taskId) => runsOf(taskId).length)).toEqual([1, 1, 1])
   }, 60_000)
 
   it('cut before it made anything: made now, once, however often it is asked', async () => {
@@ -292,6 +299,15 @@ describe('a start a restart cut, asked again under its id', () => {
     const asked = pm.asked.length
     expect(await startOf(id, op)).toMatchObject({ status: 200, body: { taskId: id, sessionId: sid, started: true, duplicate: true } })
     expect(pm.asked).toHaveLength(asked)
+  })
+
+  it('the task got another session meanwhile: that one is named, and nobody says that this start made it', async () => {
+    const id = await addedHere(), op = crypto.randomUUID()
+    const other = (await startOf(id, crypto.randomUUID())).body.sessionId
+    cutRow(op, `POST /api/v1/tasks/${id}/start`, id)
+    const r = await startOf(id, op)
+    expect(r).toMatchObject({ status: 409, body: { error: { code: 'session_exists' }, existing_session_id: other } })
+    expect(r.body.started).toBeUndefined()
   })
 
   it('with the primary now and no word of it yet: asked again in a moment, never started beside it', async () => {

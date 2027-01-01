@@ -220,6 +220,7 @@ export const WAKE_REARMING: Record<string, Wake[]> = {
   'src/core/leader/switch/takeover-settle.ts': [UNREAD],
   'src/core/leader/switch/takeover-watch.ts': [UNREAD],
   'src/core/leader/primary-leader.ts': [['light', 'Armed only while the companion leads a host and this machine has not yet woken for real or stayed awake TAKE_BACK_DARK_MS (5 minutes of awake time, 45 s where macOS cannot say; the timer stands still in sleep, so a closed lid\'s dark wakes run it a few seconds to three minutes each, again at every dark wake): one pmset and one ioreg read off the loop (spawn-off-thread) every 2 s, one reading shared by every host for 1 s.']],
+  'src/core/leader/starts-owed-pay.ts': [['light', 'Cloud companion only, a machine that does not sleep. Each second it looks at a list in memory, which is almost always empty and then reads nothing; each start owed is looked at on its own, at most once at a time, and a try that did not run waits twice as long as the one before (2 minutes at most).']],
   'src/core/observability/kept-logs.ts': [UNREAD],
   'src/core/session-hooks/builtins.ts': [UNREAD],
   'src/core/approvals/led-mirror-effects.ts': [UNREAD, UNREAD, ['light', 'the retry of one relayed withdrawal (an ask asked again whose earlier ask stays): one call to the companion for one ask, a network wait off the loop; only a "lost" answer writes one mark']],

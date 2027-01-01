@@ -31,7 +31,11 @@ const h = vi.hoisted(() => ({
   link: { cap: true, asked: [] as string[], dialled: [] as string[], fails: null as Error | null },
   letters: [] as Array<{ subject: string; markdown: string; taskRefs?: string[] }>,
   companion: true,
+  /** The tasks told that their start never happened, with its words. */
+  never: [] as Array<[string, unknown]>,
 }))
+
+vi.mock('../../../src/core/leader/start-late.js', async (real) => ({ ...await real<object>(), sayNeverStarted: async (id: string, words: unknown) => { h.never.push([id, words]) } }))
 
 vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => { if (h.host === 'unknown') throw new Error('the project names no machine now'); return { host: h.host } } }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
@@ -117,6 +121,7 @@ beforeEach(() => {
   h.host = ''
   h.link = { cap: true, asked: [], dialled: [], fails: null }
   h.letters.length = 0
+  h.never.length = 0
   h.companion = true
   _setCompanionForTesting({ configured: async () => h.companion, read: async () => undefined })
   setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'ready', checkedAt: null })
@@ -332,11 +337,52 @@ describe('a start the companion owes (a press whose answer never came there)', (
   it('one that cannot run any more is told to the person, in a letter', async () => {
     const id = madeTask('companion')
     await keepAskedStart(ask(id, 'companion', { owed: true, person: true, actor: undefined, askedAt: Date.now() - MAX_ASK_AGE_MS - 60_000 }))
+    boxRead()
     await runAskedStarts('test')
     expect(h.calls).toEqual([])
     expect(h.told).toEqual([])
     expect(h.letters).toHaveLength(1)
     expect(h.letters[0]!.markdown).toContain('the start you pressed did not run')
+  })
+
+  it('one that went out there waits for that machine\'s word, also past the time any other start waits', async () => {
+    const id = madeTask('companion')
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() })
+    try {
+      // Read after it was asked, and before the companion handed it over: it may have gone out since.
+      const askedAt = Date.now() - 60_000
+      boxRead()
+      vi.setSystemTime(Date.now() + 1_000)
+      await keepAskedStart(ask(id, 'companion', { owed: true, sent: true, person: true, actor: undefined, askedAt }))
+      vi.setSystemTime(Date.now() + TASK_WAIT_MS + 60_000)
+      await runAskedStarts('test')
+      expect(h.calls).toEqual([])
+      expect(askedStarts()).toHaveLength(1)
+      // A start is under way there: its drain says that more is to come.
+      noteDrainEnded([BOX], true)
+      await runAskedStarts('test')
+      expect(h.calls).toEqual([])
+      boxRead()
+      await runAskedStarts('test')
+      expect(h.calls).toMatchObject([{ name: 'task_start', args: { id } }])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('past two hours: the task says that it never started, and only where that is known', async () => {
+    const at = Date.now() - 2 * 60 * 60_000 - 60_000
+    const known = madeTask('companion'), unknown = madeTask('companion')
+    await keepAskedStart(ask(known, 'companion', { owed: true, sent: true, person: true, actor: undefined, askedAt: at }))
+    boxRead()
+    await runAskedStarts('test')
+    expect(h.never).toEqual([[known, 'Do the marina work']])
+    expect(h.letters).toHaveLength(1)
+    noteDrainEnded([BOX], true)
+    await keepAskedStart(ask(unknown, 'companion', { owed: true, sent: true, person: true, actor: undefined, askedAt: at }))
+    await runAskedStarts('test')
+    expect(h.never).toHaveLength(1)
+    expect(h.letters[1]!.markdown).toContain('the start you pressed may have run')
+    expect(h.calls).toEqual([])
+    expect(askedStarts()).toEqual([])
   })
 
   it('only the companion\'s journal says so: a host\'s record that claims it is as any other', async () => {

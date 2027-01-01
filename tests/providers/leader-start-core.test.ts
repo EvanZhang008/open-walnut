@@ -13,6 +13,7 @@ const HOME = '/fixture/marina-home'
 const TASK = 'mtaskrope-0001'
 
 function rig() {
+  const ended: string[] = []
   const state = { drains: ['task-start-companion'], records: [] as Array<{ sid: string; taskId: string }>, calls: 0, finish: (_ok: boolean): void => {} }
   const deps = {
     leaderBook: { fence: () => ({ ok: true, home: HOME, epoch: 2 }), backupLead: () => ({ ownServer: true }), drainsFor: () => state.drains },
@@ -33,14 +34,14 @@ function rig() {
         })
       },
     },
-    modeOf: () => undefined, log: () => {},
+    modeOf: () => undefined, ended: (home: string) => { ended.push(home) }, log: () => {},
   } as unknown as LeaderStartDeps
   const core = createLeaderStart(deps)
   const list = (home = HOME) => {
     const r = core.sessions({ walnutId: 'w', epoch: 2 }, (h) => h === home) as { ok: true; result: { sessions: Array<{ sid: string }>; starting: unknown[] } }
     return [r.result.starting, r.result.sessions.map((s) => s.sid)]
   }
-  return { state, list, start: (sid: string, taskId = TASK) => core.start({ walnutId: 'w', epoch: 2, sid, taskId }, () => true) }
+  return { state, list, ended, left: () => core.leftOnItsWay(HOME), start: (sid: string, taskId = TASK) => core.start({ walnutId: 'w', epoch: 2, sid, taskId }, () => true) }
 }
 
 describe('the sessions the primary started itself right before it fell silent', () => {
@@ -78,6 +79,22 @@ describe('leader.start half way', () => {
       expect(r.list()).toEqual([[{ sid: 'sid-1', taskId: TASK }], ok ? ['sid-1'] : []])
       await going
       expect(r.list()).toEqual([[], ok ? ['sid-1'] : []])
+    }
+  })
+
+  it('a drain of the primary hears that one is under way, and is told to come again once it is over, with a record or without', async () => {
+    for (const ok of [true, false]) {
+      const r = rig()
+      expect(r.left()).toBe(false)
+      const going = r.start('sid-1')
+      expect([r.left(), r.ended]).toEqual([true, []])
+      r.state.finish(ok)
+      await going
+      expect([r.ended, r.left()]).toEqual([[HOME], false])
+      // Nobody asked while the next one was under way: nobody is told.
+      const next = r.start('sid-2', 'mtaskrope-0002')
+      await next
+      expect(r.ended).toEqual([HOME])
     }
   })
 
