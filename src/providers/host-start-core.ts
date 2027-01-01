@@ -153,8 +153,8 @@ export interface RoutineStartFields {
  * task): the same fill as a routine run's, from the same plain-session template, with the
  * task's id and title put into the Mac's context.
  */
-/** `primaryTask`: the task is one the Mac made itself (leader-start-core.ts), and the record says so. `check`: planned to see whether it would start, nothing written. */
-export interface TaskStartHow { primaryTask?: boolean; check?: boolean }
+/** `primaryTask`: the task is one the Mac made itself (leader-start-core.ts), and the record says so. `check`: planned to see whether it would start, nothing written. `person`: see HostStartCore.plan. */
+export interface TaskStartHow { primaryTask?: boolean; check?: boolean; person?: boolean }
 
 export interface TaskStartFields {
   sid: string
@@ -240,16 +240,19 @@ export interface HostStart {
   templateOf(home: string, use?: TemplateUse): SpawnTemplate | null
   /** The hash the server named with the template held for that Walnut and use (push-probe-v1), kept with it on disk. */
   pushHashOf(home: string, use?: TemplateUse): string | null
-  /** Validate and fill: the plan the twin spawns, or a refusal. Never throws. */
-  plan(home: string, raw: unknown, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal
+  /**
+   * Validate and fill: the plan the twin spawns, or a refusal. Never throws. `person`: a person pressed it. The limit
+   * of an hour holds back a chain of agents that start each other; a person's own press is not counted in it, nor refused by it.
+   */
+  plan(home: string, raw: unknown, hostKey: string, person?: boolean): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** The same fill for a routine run, from the routine template (its own folder, no persona, no tool lists). Never throws. */
   planRoutine(home: string, raw: RoutineStartFields, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** The same fill for a plain session of a task made here while the Mac is away (`run: 'task'`). Never throws. */
   planTask(home: string, raw: TaskStartFields, hostKey: string, o?: TaskStartHow): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** Every check `plan` makes (the limits too), with no taskId needed and nothing written: null when it passes. */
-  precheck(home: string, raw: unknown): HostStartRefusal | null
-  /** The start of `sid` is under way: counted in these limits, and in the machine's places (start-places.ts). Returns the release. */
-  begin(home: string, sid: string): () => void
+  precheck(home: string, raw: unknown, person?: boolean): HostStartRefusal | null
+  /** The start of `sid` is under way: counted in these limits (a person's not in the hour's), and in the machine's places (start-places.ts). Returns the release. */
+  begin(home: string, sid: string, person?: boolean): () => void
   /**
    * The start of `sid`, run once: `run` for the first ask, the first attempt's answer for
    * a retry while it runs, or for 10 minutes after it started a CLI (a failed start is
@@ -460,23 +463,26 @@ export function createHostStart(deps: HostStartDeps): HostStart {
     }
   }
 
-  function begin(home: string, sid: string): () => void {
+  function begin(home: string, sid: string, person?: boolean): () => void {
     const leavePlace = deps.holdPlace?.(sid)
     starting++
     const list = (startedAt.get(home) ?? []).filter((t) => deps.now() - t < HOUR_MS)
-    list.push(deps.now())
+    if (!person) list.push(deps.now())
     startedAt.set(home, list)
     let done = false
     return () => { if (!done) { done = true; starting--; leavePlace?.() } }
   }
 
-  function limits(home: string): HostStartRefusal | null {
+  function limits(home: string, person?: boolean): HostStartRefusal | null {
     const now = deps.now()
     const recent = (startedAt.get(home) ?? []).filter((t) => now - t < HOUR_MS)
     startedAt.set(home, recent)
     if (starting >= MAX_STARTING) return refuse('throttled', 'other sessions are starting on this host', undefined, 5_000)
     if (deps.busy() >= MAX_BUSY) return refuse('throttled', 'this host is busy', undefined, 60_000)
-    if (recent.length >= MAX_PER_HOUR) return refuse('throttled', `this host started ${MAX_PER_HOUR} asks for this Walnut in the last hour`, undefined, HOUR_MS - (now - recent[0]))
+    if (!person && recent.length >= MAX_PER_HOUR) {
+      const wait = HOUR_MS - (now - recent[0])
+      return refuse('throttled', `agents started ${MAX_PER_HOUR} sessions on this host in the last hour, which is the most it takes from them; the next one can start at ${new Date(now + wait).toISOString().slice(11, 16)} UTC, in ${Math.max(1, Math.ceil(wait / 60_000))} min`, { why: 'agent_starts_hour' }, wait)
+    }
     return null
   }
 
@@ -639,11 +645,11 @@ export function createHostStart(deps: HostStartDeps): HostStart {
     return typeof hostKey === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(hostKey) ? hostKey : ''
   }
 
-  function precheck(home: string, raw: unknown): HostStartRefusal | null {
+  function precheck(home: string, raw: unknown, person?: boolean): HostStartRefusal | null {
     try {
       const f = validate(home, raw, true)
       if ('ok' in f) return f
-      return limits(home)
+      return limits(home, person)
     } catch (err) {
       deps.log('warn', 'host start: the start could not be checked', { home, error: (err as Error).message })
       return refuse('internal', 'this host could not check the session: ' + (err as Error).message)
@@ -651,12 +657,12 @@ export function createHostStart(deps: HostStartDeps): HostStart {
   }
 
   /** Validate the follower's fields and fill the template. */
-  function plan(home: string, raw: unknown, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal {
+  function plan(home: string, raw: unknown, hostKey: string, person?: boolean): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     try {
       const f = validate(home, raw, false)
       if ('ok' in f) return f
       const { t, sid, taskId, agentId, title, mode, model, effort, text, context, replace, appendText, message } = f
-      const blocked = limits(home)
+      const blocked = limits(home, person)
       if (blocked) return blocked
       const file = personaFile(home, sid, replace ? text + (context ? '\n\n' + context : '') : appendText)
       const contextFile = replace && context && t.persona === 'file' ? personaFile(home, sid + '-context', context) : ''
@@ -702,13 +708,13 @@ export function createHostStart(deps: HostStartDeps): HostStart {
     return planPlain(home, raw, hostKey, 'task start', {
       run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}),
       ...(typeof raw?.insteadOf === 'string' && /^[a-z0-9-]{1,40}$/.test(raw.insteadOf) ? { insteadOf: raw.insteadOf } : {}),
-    }, o.check)
+    }, o.check, o.person)
   }
 
   /** The plain-session fill both share; `marks` is what the record says it is (null: refused as bad). */
   function planPlain(
     home: string, raw: RoutineStartFields | TaskStartFields, hostKey: string, what: string,
-    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true; insteadOf?: string } | null, check?: boolean,
+    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true; insteadOf?: string } | null, check?: boolean, person?: boolean,
   ): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     try {
       const t = templateOf(home, 'routine')
@@ -747,7 +753,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
       if (t.persona === 'arg' && bytes(context) > MAX_PERSONA_ARG_BYTES) {
         return refuse('bad_request', `${what}: the context is over ${MAX_PERSONA_ARG_BYTES} bytes, too large for one argv string`, { why: 'persona_too_large' })
       }
-      const blocked = limits(home)
+      const blocked = limits(home, person)
       if (blocked) return blocked
       const file = context && t.persona === 'file' && !check ? personaFile(home, sid, context) : ''
       const args = fill(t, { sid, mode, modeNamed: raw.modeNamed, cwd, model, ...(effort ? { effort } : {}), tools: {}, persona: { replace: false, text: '', appendText: context, file, contextFile: '' } })

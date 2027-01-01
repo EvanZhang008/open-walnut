@@ -30,8 +30,8 @@ export function createStandInPm(modes: () => Record<string, string>) {
     /** Starts under way there, by task. */
     starting: new Map<string, string>(),
     modes: modes(),
-    /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. */
-    start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
+    /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. `hour`: agents started all it takes from them in an hour. */
+    start: 'ok' as 'ok' | 'full' | 'hour' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
     reset(): void { pm.asked = []; pm.checked = []; pm.commands = []; pm.into = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = modes() },
   }
   /** False: a session has it already. */
@@ -61,6 +61,7 @@ export function createStandInPm(modes: () => Record<string, string>) {
     ;(cmd.check === true ? pm.checked : pm.asked).push(cmd)
     const no = (errorKind: string, error: string, extra: Record<string, unknown> = {}) => ({ ok: false, errorKind, error, ...extra })
     if (pm.start === 'full') return no('needs_leader', 'this machine runs its live session limit (2); it starts once your Mac is back', { detail: { why: 'machine_full' }, nothingStarted: true })
+    if (pm.start === 'hour') return no('throttled', 'agents started 10 sessions on this host in the last hour, which is the most it takes from them; the next one can start at 14:20 UTC, in 42 min', { detail: { why: 'agent_starts_hour' }, retryAfterMs: 42 * 60_000, nothingStarted: true })
     if (pm.start === 'old_primary') return no('needs_leader', 'your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { nothingStarted: true })
     const other = [...pm.runs.values()].find((r) => r.taskId === cmd.taskId && r.sid !== cmd.sid)
     if (other) return no('session_exists', 'this task has a session on this machine already', { existing: other.sid })

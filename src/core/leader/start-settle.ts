@@ -93,10 +93,10 @@ export async function settleInSession(s: OwedStart, sid: string, host: string = 
   return all
 }
 
-/** The task says what became of it, with every word of it (`ops`: of these alone), and they leave. `stays`: it is for the primary to hear of (starts-owed.ts `late`). */
-export async function settleOnTask(s: OwedStart, end: StartEnd, why: string, o: { stays?: true; ops?: readonly string[] } = {}): Promise<boolean> {
+/** The task says what became of it, with every word of it (`ops`: of these alone), and they leave. `stays`: it is for the primary to hear of (starts-owed.ts `late`). `notNow`: see sayOnTask. */
+export async function settleOnTask(s: OwedStart, end: StartEnd, why: string, o: { stays?: true; ops?: readonly string[]; notNow?: boolean } = {}): Promise<boolean> {
   const ops = o.ops ?? opsOf(s)
-  const said = await sayOnTask(s.taskId, end, why, wordsOf(s, ops))
+  const said = await sayOnTask(s.taskId, end, why, wordsOf(s, ops), o)
   if (!said) return false
   log.leader.warn('companion: a start it owed is over, and its task says so', { taskId: s.taskId, opId: s.opId, end, why, askedAt: new Date(s.at).toISOString() })
   if (o.stays) await noteLate(s.taskId, s.opId, said)

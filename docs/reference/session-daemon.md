@@ -647,6 +647,10 @@ says so, and the companion shows the row again. A delete names the sessions that
 there may still read live. A session the Mac has no record of is ended by the phone's stop (`owner-stop.ts` `stopUnrecorded`).
 E2E: `tests/e2e/companion-delete-live-session-e2e.test.ts`.
 
+**The hourly limit on a machine's starts counts agents' starts alone** (`host-start-core.ts` `limits`): 10 in an hour, our own
+number, against a chain of agents that starts itself. A person's press is not counted and not refused by it; how many may
+run or start at once holds for both. An agent refused hears when the next can start, and nothing starts it later.
+
 Tests: `tests/core/offline-merge/asked-starts.test.ts`,
 `tests/e2e/companion-starts-owed-e2e.test.ts`, `tests/e2e/companion-start-words-said-e2e.test.ts`, every order of events
 in `tests/e2e/companion-start-words-e2e.test.ts` (`START_WORDS_SEEDS=<from>-<to>` for more), and on real processes

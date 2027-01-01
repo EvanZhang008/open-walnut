@@ -407,6 +407,27 @@ describe('limits', () => {
     now += 61 * 60 * 1000
     expect(hs2.plan(HOME, fields(), 'marina').ok).toBe(true)
   })
+
+  it('a person\'s own press is not counted in the limit of an hour, nor refused by it; an agent\'s says when the next can start', () => {
+    const hs = make()
+    hs.setTemplate(HOME, template())
+    // Thirty presses of a person leave an agent its whole hour.
+    for (let i = 0; i < 30; i++) hs.begin(HOME, SID, true)()
+    expect(hs.plan(HOME, fields(), 'marina').ok).toBe(true)
+    for (let i = 0; i < 10; i++) hs.begin(HOME, SID)()
+    now += 18 * 60 * 1000
+    const refused = hs.plan(HOME, fields(), 'marina')
+    const at = new Date(now + 42 * 60 * 1000).toISOString().slice(11, 16)
+    expect(refused).toMatchObject({ ok: false, code: 'throttled', detail: { why: 'agent_starts_hour' }, retryAfterMs: 42 * 60 * 1000 })
+    expect((refused as { message: string }).message).toContain(`the next one can start at ${at} UTC, in 42 min`)
+    expect(hs.precheck(HOME, fields())).toMatchObject({ code: 'throttled' })
+    expect(hs.plan(HOME, fields(), 'marina', true).ok).toBe(true)
+    expect(hs.precheck(HOME, fields(), true)).toBeNull()
+    // What the machine itself can take holds for both.
+    busy = 20
+    expect(hs.plan(HOME, fields(), 'marina', true)).toMatchObject({ ok: false, code: 'throttled', message: 'this host is busy' })
+    busy = 0
+  })
 })
 
 describe('an injection string in every field', () => {

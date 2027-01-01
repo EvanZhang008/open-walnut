@@ -214,6 +214,18 @@ describe('other words while older ones are owed', () => {
     expect(await onTask(id)).toMatch(/Turn the compost[\s\S]*never started[\s\S]*Mend the fence/)
   }, 60_000)
 
+  it('refused because its machine takes none for now: the answer and the task say when the next can start, and nobody is told to press Start now', async () => {
+    const id = await c.bed()
+    c.pm.start = 'hour'
+    const r = await press(id, 'Turn the compost')
+    expect(r, JSON.stringify(r)).toMatchObject({ status: 429, body: { error: { code: 'throttled', message: expect.stringContaining('the next one can start at 14:20 UTC'), retryAfter: 42 * 60 } } })
+    const t = await getTask(id)
+    expect(t.last_start).toMatchObject({ state: 'failed', error: expect.stringMatching(/^Did not start: .*the next one can start at 14:20 UTC, in 42 min\. Its words are the description of the task\.$/) })
+    expect(t.description).toBe('Turn the compost')
+    // Its machine was told who pressed, which is what its limit goes by.
+    expect(c.pm.asked.at(-1)).toMatchObject({ person: true })
+  }, 60_000)
+
   it('the task closed: its words stay on it', async () => {
     const id = await owes('Water the row')
     expect((await c.user('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE' })).status).toBeLessThan(300)

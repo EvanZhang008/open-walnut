@@ -141,6 +141,11 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     return a?.kind === 'session' && typeof a.sid === 'string' ? a.sid : undefined
   }
 
+  /** A person's own start: its caller says so, or a person's device is its actor (as offline-host-core.ts checkSession reads one). */
+  function pressed(cmd: Record<string, unknown>, by: { person?: boolean }): boolean {
+    return by.person === true || (cmd.actor as { kind?: unknown } | null | undefined)?.kind === 'device'
+  }
+
   /** What a follower of `home` is told about its leader (the leader book's view, plus its settings). */
   function view(home: string): Record<string, unknown> | null {
     // Its own record, else its Walnut's under the home that set its server up (recordHomeOf): the leader, its presence and its companion are that record's.
@@ -346,14 +351,14 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       if (check && cmd.unmade === true) return ok({ sid, checked: true })
     }
     if (check && !taskRun) {
-      const refusal = hostStart.precheck(home, cmd)
+      const refusal = hostStart.precheck(home, cmd, pressed(cmd, by))
       if (refusal) return startAnswer(startRefusal(refusal))
       const room = offline.checkSession(home, sid, cmd.actor, false, 1)
       if (!room.ok) return startAnswer(startRefusal(room.error))
       return ok({ sid, checked: true })
     }
     const hostKey = typeof cmd.host === 'string' ? cmd.host : ''
-    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey, { primaryTask: by.primaryTask, check }) : hostStart.plan(home, cmd, hostKey)
+    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey, { primaryTask: by.primaryTask, check, person: pressed(cmd, by) }) : hostStart.plan(home, cmd, hostKey, pressed(cmd, by))
     if (!planned.ok) return startAnswer(startRefusal(planned))
     // A task's start is checked by its plan whole: its folder, its mode, the template.
     if (check) return ok({ sid, checked: true })
@@ -365,7 +370,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
 
   /** One ask's start: refusals before the CLI, the record after it runs (a failed start leaves none). */
   async function startHostAsk(home: string, p: HostStartPlan, cmd: Record<string, unknown>, person?: boolean): Promise<HostStartAnswer> {
-    const release = hostStart.begin(home, p.sid)
+    const release = hostStart.begin(home, p.sid, pressed(cmd, { person }))
     try {
       const room = cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor, person) : offline.checkSession(home, p.sid, cmd.actor)
       if (!room.ok) return startRefusal(room.error)

@@ -67,7 +67,7 @@ type StartReply = { ok: true; reply: Record<string, unknown> } | Extract<Replica
 
 /** `leader.start` to this machine's process manager, and what its answer means for the start. */
 async function askStart(params: Record<string, unknown>, timeoutMs: number): Promise<StartReply> {
-  const refused = (code: string, message: string, nothingStarted: boolean, detail?: unknown): StartReply => ({ ok: false, kind: 'refused', code, message, nothingStarted, ...(detail !== undefined ? { detail } : {}) })
+  const refused = (code: string, message: string, nothingStarted: boolean, detail?: unknown, retryAfterMs?: unknown): StartReply => ({ ok: false, kind: 'refused', code, message, nothingStarted, ...(detail !== undefined ? { detail } : {}), ...(typeof retryAfterMs === 'number' ? { retryAfterMs } : {}) })
   const taskId = String(params.taskId)
   // It never reached the process manager, so nothing says whether the task runs already: not started, and not kept
   // either, while that machine is waited for (own-started.ts outOfReach). After that the start is the primary's.
@@ -99,7 +99,7 @@ async function askStart(params: Record<string, unknown>, timeoutMs: number): Pro
     leader.lostHost(CLOUD_BOX_HOST_ALIAS, code)
     return notAsked('not_leading')
   }
-  if (r.nothingStarted === true) return refused(code, words, true, r.detail)
+  if (r.nothingStarted === true) return refused(code, words, true, r.detail, r.retryAfterMs)
   if (code === 'session_exists') return refused(code, words, false, { existing: r.existing })
   log.leader.warn('companion: a start on this machine broke off; it may have started', { taskId, sid: params.sid, code, error: words })
   return refused(MAY_HAVE_STARTED_CODE, mayHaveStartedWords(taskId), false)
@@ -127,7 +127,7 @@ function writeOf(asker: Asker): CompanionWrite {
       const who = actor?.kind === 'session' ? { actor } : { person: true }
       if (start.check === true) {
         const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
-        return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail }
+        return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) }
       }
       const unsure = { kind: 'refused' as const, code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
       const { at, owed, kept } = await startWay(taskId, asker.opId)
@@ -155,7 +155,7 @@ function writeOf(asker: Asker): CompanionWrite {
       if (r.nothingStarted && startMarked(taskId)) return unsure
       // It names a start that is only on its way there as well: a session is said only of one that is there.
       if (r.code === 'session_exists' && (await startWay(taskId, asker.opId)).at.state !== 'session') return unsure
-      return { kind: 'refused', code: r.code, message: r.message, detail: { ...(r.detail as object | undefined), nothingStarted: r.nothingStarted } }
+      return { kind: 'refused', code: r.code, message: r.message, detail: { ...(r.detail as object | undefined), nothingStarted: r.nothingStarted }, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) }
     },
     async submit(_op, args, _base, actor) {
       const { id, ...body } = args
@@ -374,7 +374,7 @@ async function closeCall(answer: Said, opId: string, { task, person, isFirst }: 
   }
   // Refused for sure, at once, its caller on the line: said on the task too. One that was owed before is asked again by itself.
   if (!isFirst || looksAgain(answer) || !refusedForSure({ status: answer.status, mayHaveStarted: code === MAY_HAVE_STARTED_CODE })) return
-  if (hasWords(mine.body)) await settleOnTask(mine, 'never started', clause(String((answer.body.error as { message?: unknown } | undefined)?.message ?? 'it was refused')))
+  if (hasWords(mine.body)) await settleOnTask(mine, 'never started', clause(String((answer.body.error as { message?: unknown } | undefined)?.message ?? 'it was refused')), { notNow: code === 'throttled' })
   else await settleRefused(mine, { in: 'nothing said' })
 }
 

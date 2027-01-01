@@ -70,13 +70,13 @@ export type StartEnd = 'never started' | 'may have started'
  * The task says what became of its start, and keeps the start's words: as its description where it has none, which a
  * Start with no words then says to the session, else in its note, where no later start writes over them. A task that has
  * a session or is done shows no failed start, so there the note says it all. Null: there is no such task, and nothing
- * was said.
+ * was said. `notNow`: its machine takes no start at this moment (`why` says for how long), so nobody is told to press Start now.
  */
-export async function sayOnTask(taskId: string, end: StartEnd, why: string, messages: readonly unknown[]): Promise<SaidOnTask | null> {
+export async function sayOnTask(taskId: string, end: StartEnd, why: string, messages: readonly unknown[], o: { notNow?: boolean } = {}): Promise<SaidOnTask | null> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js')
   const words = messages.map((m) => (typeof m === 'string' ? m.trim() : '')).filter(Boolean).join('\n\n')
   const lead = end === 'never started' ? 'Did not start' : 'May have started'
-  const press = end === 'never started' ? 'Press Start to start it now.' : 'Press Start to start it all the same.'
+  const press = o.notNow ? '' : end === 'never started' ? ' Press Start to start it now.' : ' Press Start to start it all the same.'
   let there = false
   await updateTaskRaw(taskId, (cur) => {
     there = true
@@ -90,7 +90,7 @@ export async function sayOnTask(taskId: string, end: StartEnd, why: string, mess
     return {
       ...(describes && !own ? { description: words } : {}),
       ...(add ? { note: note ? `${note}\n\n${add}` : add } : {}),
-      ...(shows ? { last_start: { id: randomUUID(), at: new Date().toISOString(), state: 'failed' as const, error: `${lead}: ${clause(why)}. ${press}${where}` } } : {}),
+      ...(shows ? { last_start: { id: randomUUID(), at: new Date().toISOString(), state: 'failed' as const, error: `${lead}: ${clause(why)}.${press}${where}` } } : {}),
     } satisfies Partial<Task>
   }, { source: 'start-late', emitEvent: true })
   // A write that failed threw; one that changed nothing found the words there.
