@@ -6,7 +6,7 @@
  */
 import { apiGet, apiPost, apiPut } from './client';
 import { ApiError } from './api-error';
-import type { RunsOnOption, RunsOnView } from '../../../src/core/plugins/runs-on-view';
+import type { RunsOnOption, RunsOnView } from '../../../src/core/plugins/runs-on-types';
 
 export type { RunsOnOption, RunsOnView };
 
