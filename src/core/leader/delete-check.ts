@@ -39,10 +39,11 @@ export async function sessionsForDelete(taskId: string): Promise<SessionsHere> {
 
 /** Its machine is linked here and says that the process it had is gone. Anything else is no proof. */
 async function goneThere(row: SessionRecord): Promise<boolean> {
-  if (!row.host) return false
+  const host = (await import('../sessions/session-row-owner.js')).cliHostOf(row)
   const { bridgeForHost, bridgeRequest } = await import('../../web/ws/bridge-registry.js')
-  if (!bridgeForHost(row.host).connected) return false
-  const r = await bridgeRequest(row.host, 'status', { sid: row.claudeSessionId }, 3_000).catch(() => null)
+  // `__local__` is the primary's own machine here, which is away.
+  if (host === '__local__' || !bridgeForHost(host).connected) return false
+  const r = await bridgeRequest(host, 'status', { sid: row.claudeSessionId }, 3_000).catch(() => null)
   return r?.ok !== false && r?.exists === true && r.alive === false
 }
 
