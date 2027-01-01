@@ -332,6 +332,16 @@ export function turnCount(messages: readonly SessionHistoryMessage[]): number {
   return splitTurns(messages).turns.length;
 }
 
+/** How many turns the context an earlier switch carried holds (`text`: its hint blocks, as they wait for a message). */
+export function carriedTurnsIn(text: string): number {
+  return parseHinted(text).hints.filter((h) => h.kind === ENGINE_SWITCH_HINT)
+    .reduce((n, h) => n + carriedPieces(h.text).filter((p) => p.startsTurn).length, 0);
+}
+
+/** Whether `messages` hold anything a person or the model said. */
+export const holdsConversation = (messages: readonly SessionHistoryMessage[]): boolean =>
+  messages.some((m) => (m.role === 'user' || m.role === 'assistant') && (!!m.text.trim() || !!m.tools?.length || !!m.hints?.length));
+
 /** One message of the conversation as text, the unit the budget keeps or drops. */
 interface Piece {
   text: string;

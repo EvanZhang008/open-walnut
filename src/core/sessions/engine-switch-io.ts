@@ -9,7 +9,7 @@ import { thisMachine } from '../own-machine.js';
 import { engineCaps } from '../agents/engine-registry.js';
 import { LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
 import { HINT_AUTHOR, HINT_TAG } from '../hints/hint-format.js';
-import { ENGINE_SWITCH_HINT } from './engine-switch-context.js';
+import { ENGINE_SWITCH_HINT, type ActiveContext } from './engine-switch-context.js';
 import { fileSizeText } from './transcript-pointer.js';
 import type { HandoffBrief } from '../transfer/brief.js';
 import type { RowCaller } from './person-row-guard.js';
@@ -418,11 +418,41 @@ export async function untilRowHere(sessionId: string, ms = newRowWaitMs, stepMs 
   }
 }
 
+const switchBlocks = () => new RegExp(`<${HINT_TAG}>\\n${HINT_AUTHOR} \\(${ENGINE_SWITCH_HINT}\\): [\\s\\S]*?\\n</${HINT_TAG}>`, 'g');
+
 /** The engine switch's hint blocks a queued message carries (stashSwitchContext put them in front). */
 export function switchContextIn(message: string): string | null {
-  const re = new RegExp(`<${HINT_TAG}>\\n${HINT_AUTHOR} \\(${ENGINE_SWITCH_HINT}\\): [\\s\\S]*?\\n</${HINT_TAG}>`, 'g');
-  const blocks = message.match(re);
+  const blocks = message.match(switchBlocks());
   return blocks?.length ? blocks.join('\n') : null;
+}
+
+/** `r` without the context it was to carry into the session it waited in, when that is `given`: the next session has it already. */
+export function withoutGivenContext(r: HeldRow, given: string | undefined): HeldRow {
+  return given && switchContextIn(r.message) === given ? { ...r, message: r.message.replace(switchBlocks(), '').trimStart() } : r;
+}
+
+/**
+ * The context an earlier switch left for `old` that it never read: on its record until a message took it along, then in
+ * front of that message, which may still wait (in its queue, or in this switch's transit). Read by neither place, the
+ * whole conversation stood in no session, and the next one was told that there was none. `read`: what `old` has read; a
+ * message handed to its engine counts as unread only when it is not there.
+ */
+export async function unreadContextOf(old: SessionRecord, switchId: string, read?: readonly SessionHistoryMessage[]): Promise<string | undefined> {
+  const onRecord = (await recordOf(old.claudeSessionId) ?? old).switchContext?.text;
+  if (onRecord) return onRecord;
+  const { getStore } = await import('../session-queue-store.js');
+  const store = await getStore().catch(() => null);
+  const rows = [...(store?.transit?.[switchId]?.rows ?? []), ...(store?.queues[old.claudeSessionId] ?? [])];
+  const { parseHinted } = await import('../hints/hint-format.js');
+  const inRead = (text: string) => {
+    const bodies = parseHinted(text).hints.map((h) => h.text.trim());
+    return !!read?.some((m) => m.hints?.some((h) => h.kind === ENGINE_SWITCH_HINT && bodies.includes(h.text.trim())));
+  };
+  for (const r of rows) {
+    const text = (read || r.status !== 'processing') ? switchContextIn(r.message) : null;
+    if (text && !inRead(text)) return text;
+  }
+  return undefined;
 }
 
 /**
@@ -444,6 +474,31 @@ export async function dropKeptSwitchContext(sessionId: string): Promise<void> {
     (current) => current.switchContext?.switchId === KEPT_SWITCH_ID, { preserveLastActiveAt: true }).catch(() => {});
 }
 const KEPT_SWITCH_ID = 'kept';
+
+/**
+ * The newest earlier session of the task that still holds its conversation, for a switch whose old session holds none:
+ * each took over from the one before, so what that one held is what the task has. Null when none does (a task nobody
+ * wrote to). One that cannot be read is passed over, with a line in the log.
+ */
+export async function lastConversationBefore(old: SessionRecord, rows: readonly SessionRecord[]): Promise<{ from: SessionRecord; ctx: ActiveContext; unread?: string } | null> {
+  const seen = new Set([old.claudeSessionId]);
+  for (let at: SessionRecord | undefined = old; at;) {
+    const id: string | undefined = at.resumedBySwitch?.fromSessionId ?? at.engineSwitch?.fromSessionId;
+    if (!id || seen.has(id)) return null;
+    seen.add(id);
+    at = rows.find((r) => r.claudeSessionId === id);
+    if (!at) return null;
+    try {
+      const { holdsConversation, readActiveContext } = await import('./engine-switch-context.js');
+      const ctx = await readActiveContext(at);
+      if (holdsConversation(ctx.messages) || at.switchContext?.text) return { from: at, ctx, ...(at.switchContext?.text ? { unread: at.switchContext.text } : {}) };
+    } catch (err) {
+      const { log } = await import('../../logging/index.js');
+      log.session.warn('engine switch: an earlier session of the task could not be read', { sessionId: id, error: err instanceof Error ? err.message : String(err) });
+    }
+  }
+  return null;
+}
 
 /** The carried context the session's next message takes along (session-message-queue.ts), once. */
 export async function pendingSwitchContext(sessionId: string): Promise<{ text: string; markTold: () => Promise<void> } | null> {

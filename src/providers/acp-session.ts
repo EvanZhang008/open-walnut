@@ -696,6 +696,17 @@ export class ControlToolRefusedError extends Error {
   }
 }
 
+/** The message was taken back before its prompt went to the worker (withdrawUnsent): whoever took it has its queue row. */
+export class DeliveryWithdrawnError extends Error {
+  constructor() {
+    super('The message was taken back before it reached the session')
+    this.name = 'DeliveryWithdrawnError'
+  }
+}
+
+/** One send on its way to the worker. `gone`: its prompt was handed over. */
+interface SendUnderWay { id: string; gone: boolean; withdrawn: boolean }
+
 interface PendingSelfReport {
   commandId: string
   /** Its own control-prompt-accepted was read: frames before it are an earlier question's stragglers. */
@@ -2358,10 +2369,32 @@ export class AcpSession {
     return this.sendAccepted(message, walnutMessageId)
   }
 
+  /** The sends under way: an engine can take many seconds to start, and until then its message has not left. */
+  private readonly _sends = new Set<SendUnderWay>()
+
+  /**
+   * Take back every message whose prompt has not gone to the worker, and let none of them go any more: their sends end
+   * in DeliveryWithdrawnError. Their queue ids. One that has gone is not among them (`sendsGone`).
+   */
+  withdrawUnsent(): string[] {
+    const back = [...this._sends].filter((s) => !s.gone && !s.withdrawn)
+    for (const s of back) s.withdrawn = true
+    return back.map((s) => s.id)
+  }
+
+  /** A prompt went to the worker and its answer is still out. */
+  get sendsGone(): boolean { return [...this._sends].some((s) => s.gone) }
+
   async sendAccepted(
     message: string,
     walnutMessageId = `qm-acp-${crypto.randomBytes(8).toString('hex')}`,
   ): Promise<'joined' | void> {
+    const way: SendUnderWay = { id: walnutMessageId, gone: false, withdrawn: false }
+    this._sends.add(way)
+    try { return await this.sendUnderWay(message, walnutMessageId, way) } finally { this._sends.delete(way) }
+  }
+
+  private async sendUnderWay(message: string, walnutMessageId: string, way: SendUnderWay): Promise<'joined' | void> {
     // Its engine's switch turned off while it ran (engine-switch-gate.ts): no more turns reach the
     // CLI, and the worker still up is stopped, so turning the switch off stops what already runs.
     const { engineOffNow, EngineSwitchedOffError } = await import('../core/agents/engine-switch-gate.js')
@@ -2389,8 +2422,10 @@ export class AcpSession {
     // A status question that ran out of time may still be stopping the worker: a prompt sent
     // into it now would be accepted and then lost with the process group.
     if (this._controlCancel) await this._controlCancel.catch(() => {})
+    if (way.withdrawn) throw new DeliveryWithdrawnError()
     await this.establish()
     const conn = await this.ensureConn()
+    if (way.withdrawn) throw new DeliveryWithdrawnError()
 
     const commandId = ACP_PROMPT_PREFIX + walnutMessageId
     // A compaction just seen is on the record before it is read here.
@@ -2409,6 +2444,12 @@ export class AcpSession {
     // over that Stop, so the Stop does not hold back its end (commitTerminal).
     // A read that fails knows nothing: no entry, and the worker's record of when it took the prompt decides.
     const sentOverRow = await getSessionByClaudeId(this.trackingId()).then((row) => ({ row }), () => null)
+    // The last moment it can be taken back: from here the worker may have it.
+    if (way.withdrawn) {
+      if (!retried) this._askedCommands.delete(commandId)
+      throw new DeliveryWithdrawnError()
+    }
+    way.gone = true
     if (sentOverRow) this._sentOverPersonEnd.set(commandId, personEndOf(sentOverRow.row))
     const sendResp = await this.ask(conn, 'acpSend', {
       sid: this.runtimeId,
@@ -2435,7 +2476,8 @@ export class AcpSession {
         // Worker died between start and send (or idle-reaped): one lazy-resume retry.
         this._active = false
         log.session.info('acp: worker gone on send — lazy resume retry', { runtimeId: this.runtimeId })
-        return this.sendAccepted(message, walnutMessageId)
+        way.gone = false
+        return this.sendUnderWay(message, walnutMessageId, way)
       }
       throw new Error('acpSend failed: ' + sendResp.error)
     }

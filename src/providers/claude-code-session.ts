@@ -206,7 +206,7 @@ import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
 import { hostLinkReason, isHostWaitReason, OVERLOAD_WAIT_PREFIX, slowHostReason } from './host-wait-words.js'
-import { AcpSession, sessionMcpServerToAcp, splitAcpModelId } from './acp-session.js'
+import { AcpSession, DeliveryWithdrawnError, sessionMcpServerToAcp, splitAcpModelId } from './acp-session.js'
 import { engineCaps, isAcpEngine, resolveEngine } from '../core/agents/engine-registry.js'
 import { AcpSessionNotNativeError, acpEngineOfRecord, refuseNativeSpawnOnAcpRecord } from './acp-native-guard.js'
 import { CLI_ERROR_PREFIX, extractImageFilePathFromInput } from '../core/session-history.js'
@@ -17403,6 +17403,35 @@ export class SessionRunner {
   }
 
   /**
+   * An engine switch takes the task away from `sessionId`, whose ACP worker may still be starting (seconds for some
+   * engines) with a message of the queue in hand. That message goes with the task: it is pending again at once, and its
+   * delivery ends without it. Left `processing`, the switch saw neither a waiting message nor a turn, and the worker
+   * answered it later in a session nobody looks at. A prompt already handed over is waited for, at most `maxMs`, so its
+   * turn is seen running: `gone`. A native CLI's delivery is fenced by its stop instead (sessions/session-stop.ts).
+   */
+  async withdrawUnsent(sessionId: string, maxMs = 5_000): Promise<'none' | 'back' | 'gone'> {
+    const until = Date.now() + maxMs
+    let gone = false
+    for (;;) {
+      const session = this.findAcpSession(sessionId)
+      const sid = session?.sessionId ?? sessionId
+      const back = new Set(session?.withdrawUnsent() ?? [])
+      if (back.size > 0) {
+        const rows = (await getQueue(sid)).filter((m) => back.has(m.id))
+        await unmarkUnwritten(rows.map((m) => ({ ...m, sessionId: sid })))
+        if (this.batchMessageIds.get(sid)?.some((id) => back.has(id))) this.clearActiveProcessing(sid, { kind: 'stopped' })
+        log.session.info('acp: a message on its way to a session its task leaves was taken back', { sessionId: sid, messageIds: [...back] })
+        return 'back'
+      }
+      // Taken from the queue and not at its send yet, or handed over and not answered: a moment either way.
+      if (!this.acpRowTakes.has(sid)) return gone ? 'gone' : 'none'
+      gone ||= session?.sendsGone === true
+      if (Date.now() >= until) return gone ? 'gone' : 'none'
+      await new Promise((r) => setTimeout(r, 25))
+    }
+  }
+
+  /**
    * The redelivery bound: true when the rows just taken include one taken too often in
    * a short time (core/sessions/redelivery-guard.ts). Those are parked with words the
    * user reads and a Retry; the rest go back to pending. Every delivery path that takes
@@ -17484,6 +17513,7 @@ export class SessionRunner {
         sessionId: deliverySessionId, count: 1, messageIds: [message.id],
       }, ['main-ai'], { source: 'session-runner' })
     } catch (err) {
+      if (err instanceof DeliveryWithdrawnError) return await this.afterWithdrawnSend(session, sessionId)
       this.clearActiveProcessing(sessionId, { kind: 'stopped' })
       const deliverySessionId = session.sessionId ?? sessionId
       const rows = msgs.map((queued) => ({ ...queued, sessionId: deliverySessionId }))
@@ -17515,6 +17545,8 @@ export class SessionRunner {
         await parkOnGoneFolder(deliverySessionId, rows, `Working directory no longer exists: ${goneCwd}`, { cwd: goneCwd })
       } else {
         await revertToPending(rows)
+        // Its task went to another session meanwhile (a switch that could not wait for this answer): it goes there.
+        await (await import('../core/sessions/engine-switch.js')).carryIfReplaced(deliverySessionId).catch(() => false)
         if (err instanceof BudgetCheckingError) {
           reportBatchFailed(deliverySessionId, rows.map((m) => m.id), err.message)
           this.armBudgetRetry(deliverySessionId)
@@ -17539,6 +17571,17 @@ export class SessionRunner {
         this.acpDeliverySettlements.delete(sessionId)
       }
     }
+  }
+
+  /**
+   * The send of a message a switch took back ended, maybe seconds later: its row is the switch's, so nothing is put
+   * back. The worker that came up for it is stopped once the task has left this session; while the switch still works,
+   * its own stop does that, and one called off leaves the session to go on here.
+   */
+  private async afterWithdrawnSend(session: AcpSession, sessionId: string): Promise<void> {
+    const { getSessionByClaudeId } = await sessionPort().records.loadTracker()
+    const { isSupersededSession } = await import('../core/sessions/engine-switch-marker.js')
+    if (isSupersededSession(await getSessionByClaudeId(session.sessionId ?? sessionId).catch(() => null))) await session.gracefulStop()
   }
 
   /**

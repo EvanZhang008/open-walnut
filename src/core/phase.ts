@@ -345,10 +345,12 @@ export function sessionInputPhase(current: TaskPhase): TaskPhase | null {
 }
 
 /** The phase a session's start puts its task in, or null when it changes nothing. A start with no message
- *  (`idle`: a move or an engine switch with nothing to say) works on nothing, so it never reopens a finished
- *  task: until 2026-12-30 moving a completed task to another host put it back to work. */
+ *  (`idle`: a move or an engine switch with nothing to say) works on nothing, and no turn of it ends to hand the
+ *  task back: a task that is finished, waits, or is the person's turn stays so. Until 2026-12-30 moving a completed
+ *  task to another host put it back to work, and until 2027-01-01 a switch left the others "in progress" for as long
+ *  as nobody wrote to the new session. */
 export function sessionStartPhase(current: TaskPhase | undefined, idle: boolean): TaskPhase | null {
-  return idle && current === 'COMPLETE' ? null : 'IN_PROGRESS'
+  return idle && (current === 'COMPLETE' || current === 'NEED_ACTION' || current === 'WAITING') ? null : 'IN_PROGRESS'
 }
 
 /** Send provenance (the SESSION_SEND bus `source`) that means a human or a peer

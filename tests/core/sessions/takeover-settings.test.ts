@@ -87,11 +87,14 @@ describe('what a person left on the row', () => {
   })
 })
 
-describe('a start with nothing to say never reopens a finished task', () => {
-  it('idle on COMPLETE changes nothing; every other start is work', () => {
+describe('a start with nothing to say puts no task to work', () => {
+  it('idle leaves a task that is finished, waits or is the person\'s turn as it is; every other start is work', () => {
     expect(sessionStartPhase('COMPLETE', true)).toBeNull()
     expect(sessionStartPhase('COMPLETE', false)).toBe('IN_PROGRESS')
-    expect(sessionStartPhase('NEED_ACTION', true)).toBe('IN_PROGRESS')
+    expect(sessionStartPhase('NEED_ACTION', true)).toBeNull()
+    expect(sessionStartPhase('NEED_ACTION', false)).toBe('IN_PROGRESS')
+    expect(sessionStartPhase('WAITING', true)).toBeNull()
+    expect(sessionStartPhase('TODO', true)).toBe('IN_PROGRESS')
     expect(sessionStartPhase(undefined, true)).toBe('IN_PROGRESS')
   })
 
