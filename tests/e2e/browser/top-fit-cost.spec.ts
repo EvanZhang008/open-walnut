@@ -233,20 +233,20 @@ for (const [what, change] of Object.entries(CHANGES)) {
   })
 }
 
-test('his field goes with its question: once his caret is elsewhere, the new question is fitted at a level of its own', async ({ page, request }) => {
+test('his field goes with its question: the new question is fitted at a level of its own at once, and stays so as his caret goes elsewhere', async ({ page, request }) => {
   const room = await openCard(page, ASKED)
   await expect(room, 'the old question takes the levels down to lean').toHaveAttribute('data-room', 'lean')
   await room.locator('.top-thread-list textarea').filter({ visible: true }).first().focus()
   await nodeSays(request, lead.task, ASKED, { decision: 'new', ask: 'Which day suits the oven?', reply: 'Both are free.', options: ['Monday', 'Friday'] })
   await expect(room).toContainText('Which day suits the oven?')
   expect(await page.evaluate(() => document.activeElement === document.body), 'his field went with the old question').toBe(true)
-  // Asked again while his caret is nowhere: the card stands at the level the old question had.
+  // Asked again while his caret is nowhere: another question is another card to fit, never at the level the old one was squeezed to.
+  await expect(room, 'the new question shows its rows').toHaveAttribute('data-room', 'snug')
   for (let i = 0; i < 4; i++) await fitsAfter(room, ASK)
-  await expect(room).toHaveAttribute('data-room', 'lean')
+  await expect(room).toHaveAttribute('data-room', 'snug')
   await page.locator(`.session-panel[data-session-id="${lead.sid}"] .chat-input-textarea:not(.session-top *)`).focus()
   await fitsAfter(room, ASK)
-  // The top keeps the height it had for his caret until he turns to the chat; what it shows in it is the new question's own.
-  await expect(room, 'the new question shows its rows').toHaveAttribute('data-room', 'snug')
+  await expect(room, 'his caret in the chat changes nothing of it').toHaveAttribute('data-room', 'snug')
   await fitsAfter(room, longer(-160, 0))
   await fitsAfter(room, longer(160, 0))
   await expect(room, 'as one more fit makes it').toHaveAttribute('data-room', 'snug')

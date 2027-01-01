@@ -110,7 +110,16 @@ const read = (page: Page): Promise<Read> => page.evaluate((rail) => {
   }
 }, RAIL)
 
-const scrollTo = (page: Page, top: number) => page.evaluate(([rail, top]) => { document.querySelector<HTMLElement>(`${rail} .org-rail-body`)!.scrollTop = top as number }, [RAIL, top] as const)
+/** The list at `top`, by his wheel: a window that changed its size keeps what he reads in its place, and only his own scroll takes it from there, never a script's. */
+async function scrollTo(page: Page, top: number): Promise<void> {
+  const body = page.locator(`${RAIL} .org-rail-body`), at = () => body.evaluate((el) => Math.round(el.scrollTop))
+  await body.hover()
+  await expect(async () => {
+    await page.mouse.wheel(0, top - (await at()))
+    await frames(page, 3)
+    expect(await at(), `the list is at ${top} by the wheel`).toBe(top)
+  }).toPass({ timeout: 10_000 })
+}
 const frames = (page: Page, n: number) => page.evaluate((n) => new Promise<void>((done) => { let k = 0; const f = () => (++k >= n ? done() : requestAnimationFrame(f)); requestAnimationFrame(f) }), n)
 
 async function shot(page: Page, name: string): Promise<void> {
