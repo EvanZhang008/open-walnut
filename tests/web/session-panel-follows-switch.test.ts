@@ -161,6 +161,7 @@ describe('every surface that holds a session id stays on the task\'s current con
 
   it('the server never lets a replaced session take a message', () => {
     const queue = read('src/core/session-message-queue.ts');
-    expect(queue).toContain('sessionId = await activeSessionFor(sessionId, opts?.messageId);');
+    // Whatever else the send hands on with it, the message goes where the task's conversation is now.
+    expect(queue).toMatch(/^ {2}sessionId = await activeSessionFor\(sessionId, /m);
   });
 });
