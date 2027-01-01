@@ -250,7 +250,19 @@ final class ThreadsRealServerUITests: XCTestCase {
     }
 
     /// The Threads page as a push for this thread opens it.
+    private static var warm = false
+
     private func open() throws {
+        if !Self.warm {
+            // The first start after an install, on a runner whose server starts too, left the app's first reads out for 50 s and
+            // they ran into their time-out: that one is not what these tests are about.
+            Self.warm = true
+            app = UITestLaunch.launch([UITestLaunch.serverURLArgument, server, "-walnut.deviceToken", token])
+            app.pairIfAsked(token)
+            _ = app.tabBars.buttons["Tasks"].waitForExistence(timeout: 120)
+            RunLoop.current.run(until: Date().addingTimeInterval(45))
+            app.terminate()
+        }
         app = UITestLaunch.launch([UITestLaunch.serverURLArgument, server, "-walnut.deviceToken", token, "-walnut.debugThreadPush", "\(task) \(thread)"])
         app.pairIfAsked(token)
         XCTAssertTrue(element("org.thread.\(thread)").isThere(within: 120), "the Threads page did not open")
