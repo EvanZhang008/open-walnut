@@ -11,6 +11,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ActionItem } from '@open-walnut/user-status';
+import { sameQuestion } from '../../../../src/core/asks-through-turn';
 import { onTasksHeard } from '@/api/task-heard';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 
@@ -21,7 +22,8 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
  *  dropped it, performance.now): a read asked for before that tells nothing of it. */
 export interface AnsweredAsk { item: ActionItem; said?: string; index: number; peers: readonly string[]; gone?: AsksBy; onCard?: true; press?: number; knownAt?: number }
 /** Whose word a task's asks are: a status as it was `heard`, or the rows as `drawn`. A drawing can come after a newer status and still
- *  hold the older rows: an ask in it is back only when a drawing had seen it leave. */
+ *  hold the older rows: an ask in it is back only when a drawing had seen it leave. And rows with no status yet draw no ask, which drops
+ *  none: a drawing sees one leave only once a status was heard that dropped it. */
 export type AsksBy = 'heard' | 'drawn';
 /** The page shown: its ask, and where it was (a page that left gives its place to the next). */
 export interface AskPageAt { id: string; index: number }
@@ -32,7 +34,7 @@ const ALL = () => true;
 /** Asked anew since, by the records alone: its report began to ask it later, or another refused close left it for him. No block draws a
  *  task that asks nothing, so none saw it leave: its same words read as answered until a reload. */
 const askedAnew = (was: ActionItem, now: ActionItem): boolean =>
-  (!!was.since && !!now.since && now.since > was.since) || (!!was.hold && !!now.hold && now.hold !== was.hold);
+  (!!was.since && !!now.since && now.since > was.since) || (!!was.hold && !!now.hold && now.hold !== was.hold && !(was.hold === was.id && now.hold === now.id));
 
 /** A mark that no longer holds: its id is asked again (back after the status dropped it, asked anew,
  *  or the same id reworded). That ask is a new one, open. */
@@ -41,10 +43,13 @@ function stale(mark: AnsweredAsk, now: ActionItem | undefined, by: AsksBy): bool
   return !!now && (back || askedAnew(mark.item, now) || now.summary !== mark.item.summary || (now.detail ?? '') !== (mark.item.detail ?? ''));
 }
 
-/** The marks that still hold for these items. */
+/** The marks that still hold for these items, each under the id its ask goes by now: the decision's, or its words' once a later turn ran (asks-through-turn.ts sameQuestion). */
 export function liveMarks(items: readonly ActionItem[], answered: Readonly<Record<string, AnsweredAsk>>, by: AsksBy = 'drawn'): Record<string, AnsweredAsk> {
   const byId = new Map(items.map((i) => [i.id, i]));
-  return Object.fromEntries(Object.entries(answered).filter(([id, a]) => !stale(a, byId.get(id), by)));
+  return Object.fromEntries(Object.entries(answered).flatMap(([id, a]) => {
+    const now = byId.get(id) ?? items.find((i) => !answered[i.id] && sameQuestion(i, a.item));
+    return stale(a, now, by) ? [] : [now && now.id !== id ? [now.id, { ...a, item: now }] as const : [id, a] as const];
+  }));
 }
 
 /** The pages: the task's asks in their order, with the ones answered here kept at their place.
@@ -117,11 +122,11 @@ export function noteAsksNow(taskId: string, all: readonly ActionItem[], by: Asks
   if (!cur) return;
   const open = new Set(all.map((i) => i.id));
   const known = Object.fromEntries(Object.entries(cur.answered).filter(([, a]) => asOf < (a.knownAt ?? -Infinity)));
-  const live = { ...liveMarks(all, cur.answered, by), ...known };
-  let changed = Object.keys(live).length !== Object.keys(cur.answered).length;
+  const live = { ...liveMarks(all, Object.fromEntries(Object.entries(cur.answered).filter(([id]) => !known[id])), by), ...known };
+  let changed = Object.keys(live).length !== Object.keys(cur.answered).length || Object.keys(live).some((id) => !cur.answered[id]);
   const next: Record<string, AnsweredAsk> = {};
   for (const [id, a] of Object.entries(live)) {
-    if (!known[id] && !open.has(id) && a.gone !== 'drawn' && a.gone !== by) { next[id] = { ...a, gone: by, ...(by === 'heard' ? { knownAt: asOf } : {}) }; changed = true; } else next[id] = a;
+    if (!known[id] && !open.has(id) && a.gone !== 'drawn' && a.gone !== by && (by === 'heard' || a.gone)) { next[id] = { ...a, gone: by, ...(by === 'heard' ? { knownAt: asOf } : {}) }; changed = true; } else next[id] = a;
   }
   if (changed) keep(taskId, { ...cur, answered: next });
 }
@@ -148,9 +153,8 @@ export function markAskAnswered(taskId: string, item: ActionItem, all: readonly 
   keep(taskId, { at: { id: item.id, index }, answered: { ...cur.answered, [item.id]: mark } });
   return () => {
     const now = kept.get(taskId);
-    if (!now || now.answered[item.id]?.press !== mark.press) return;
-    const { [item.id]: _gone, ...rest } = now.answered;
-    keep(taskId, { ...now, answered: rest });
+    const rest = Object.entries(now?.answered ?? {}).filter(([, a]) => a.press !== mark.press);
+    if (now && rest.length < Object.keys(now.answered).length) keep(taskId, { ...now, answered: Object.fromEntries(rest) });
   };
 }
 

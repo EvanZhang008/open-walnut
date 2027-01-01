@@ -24,6 +24,8 @@
  *      (text-overlap-check.ts), so a line added to a card later is held to it too.
  *   5. Answered in the Threads view: the strip never asks it again while the task's status still lists it
  *      (it stood there a second or two, with nothing picked), and what he typed stands once.
+ *   6. The same with a second question waiting and the page open in two tabs, the task's status reaching each one seconds after the
+ *      card does: neither tab asks the answered question again, on any frame.
  * Real: the fixture server, a mock CLI session, the threads routes, the report route, the status sync.
  * TOP_ASK_DATA=<json> plays a real thread (its title, summary, his words, the ask, the flags and the
  * window size of the user's own); PROOF_VIDEO_DIR=<dir> records it (proof-video.ts).
@@ -411,4 +413,80 @@ test('answered in the Threads view: nothing above the chat asks it again, and wh
   const seen = await page.evaluate(() => (window as unknown as { __seen: { asked: number; said: number; frames: number } }).__seen)
   expect(seen.frames).toBeGreaterThan(5)
   expect(seen, 'above the chat, and in the pane').toMatchObject({ asked: 0, said: 1 })
+})
+
+for (const width of [1568, 390]) test(`answered with the page open in two tabs: neither asks it again above the chat while the task's status is late, ${width}`, async ({ page, request }) => {
+  const other = await page.context().newPage(), tabs = [page, other], question = `Which rake do you want, ${width} ${STAMP}?`, options = ['The wide one', 'The short one']
+  await setFlags(request, { top_thread: true, ask_threads: true, threads_request_response: true, threads_requests: true })
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  const { task } = await call<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Rake plan ${width} ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
+  made.push(task.id)
+  const { sessionId } = await call<{ sessionId: string }>(request, 'post', '/api/sessions/quick-start', { cwd: `${fixtureRoot}/projects/walnut`, message: `Practice ready ${STAMP}`, taskId: task.id }), mine = { 'x-walnut-caller-sid': sessionId }
+  await expect.poll(async () => ((await (await request.get(`/api/v1/sessions/${sessionId}/history?tail=80`)).json()) as { messages?: Array<{ text?: string }> }).messages?.map((m) => m.text ?? '').join('\n') ?? '', { timeout: 90_000 }).toContain(`Practice ready ${STAMP}`)
+  await call(request, 'patch', `/api/tasks/${task.id}`, { threads_on: true })
+  const open = async (text: string, patch: object): Promise<string> => {
+    const { thread } = await call<{ thread: { id: string } }>(request, 'post', `/api/v1/tasks/${task.id}/threads`, { text })
+    await call(request, 'patch', `/api/v1/tasks/${task.id}/threads/${thread.id}`, patch, mine)
+    return thread.id
+  }
+  // A second question waits on a card of its own; the task's report asks the first.
+  await open('And the hose?', { title: 'Hose', state: 'needs', decision: 'new', ask: 'Which hose do you want?', reply: 'Both are in the shed.', options: ['The long hose', 'The light hose'], user_kind: 'user_own', user_kind_why: 'It is his garden.' })
+  await open('Find me a rake', { title: 'Rake', state: 'answered', reply: 'I looked in the shed.' })
+  await request.patch(`/api/tasks/${task.id}`, { data: { phase: 'NEED_ACTION' } })
+  await call(request, 'put', `/api/v1/tasks/${task.id}/report`, { state: 'needs', ask: question, ask_more: 'One sentence is enough.', ask_kind: 'single', ask_options: options.map((label) => ({ label })) })
+  type Held = { id: string; heldAsk?: unknown }
+  let holder = ''
+  await expect.poll(async () => (holder = ((await (await request.get(`/api/v1/tasks/${task.id}/threads`)).json()) as { threads: Held[] }).threads.find((t) => t.heldAsk)?.id ?? ''), { timeout: 60_000 }).not.toBe('')
+  const late: Array<() => void> = []
+  let hold = false
+  for (const tab of tabs) {
+    // What the page hears of the task itself is held once he answers, as on a slow machine; the card's own read goes on.
+    await tab.routeWebSocket(/\/ws/, (ws) => {
+      const server = ws.connectToServer()
+      ws.onMessage((m) => server.send(m))
+      server.onMessage((m) => { if (hold && String(m).includes('"user_status"') && String(m).includes(task.id)) late.push(() => ws.send(m)); else ws.send(m) })
+    })
+    await tab.setViewportSize({ width: 1568, height: 980 })
+    await isolateUiPrefs(tab)
+    await pinPageFlags(tab, dailyPageFlags())
+    await seedColumns(tab, [sessionId])
+    await loadHome(tab)
+    const panel = tab.locator(`.main-page-session-column .session-panel[data-session-id="${sessionId}"]`)
+    await expect(panel).toBeVisible({ timeout: 30_000 })
+    // Opened in one tab, the pane is open in the next one too. A narrow window shows the pane or the chat: the other tab stands on the chat.
+    const pane = panel.getByTestId('session-threads-pane'), onChat = width < 600 && tab === other
+    if ((await pane.isVisible()) === onChat) await panel.getByTestId('session-threads-chip').click()
+    await expect(pane).toBeVisible({ visible: !onChat })
+    await tab.setViewportSize({ width, height: 980 })
+    await expect(onChat ? panel.getByTestId('session-top') : pane.locator(`[data-testid="org-thread"][data-thread-id="${holder}"]`).getByRole('button', { name: options[0]! })).toBeVisible({ timeout: 30_000 })
+    await tab.evaluate((ask) => {
+      const seen = { asked: 0, frames: 0 }
+      const look = () => {
+        seen.frames++
+        // The task's own bar, or the key to it where a low or narrow room has no place for it; the question on its thread's card there is that card's, till he answers.
+        if ([...document.querySelectorAll('[data-testid="action-strip-key"]')].some((e) => e.getClientRects().length > 0) || [...document.querySelectorAll('[data-testid="session-top"] [data-item-id]')].some((e) => !e.closest('[data-testid="top-thread"]') && e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && e.textContent?.includes(ask))) seen.asked++
+        requestAnimationFrame(look)
+      }
+      ;(window as unknown as { __asked: typeof seen }).__asked = seen
+      requestAnimationFrame(look)
+    }, question)
+  }
+  await page.bringToFront()
+  hold = true
+  const pressed = Date.now(), heard = other.waitForResponse(async (x) => new RegExp(`/api/v1/tasks/${task.id}/threads(\\?|$)`).test(x.url()) && /"how":"choice"/.test(await x.text().catch(() => '')), { timeout: 30_000 })
+  await page.locator(`.session-panel[data-session-id="${sessionId}"]`).getByTestId('session-threads-pane').locator(`[data-testid="org-thread"][data-thread-id="${holder}"]`).getByRole('button', { name: options[0]! }).click()
+  // The other tab has the card's own read with his answer, while the task's status still asks.
+  await heard
+  await expect.poll(() => late.length, { timeout: 30_000 }).toBeGreaterThan(0)
+  await expect.poll(() => Date.now() - pressed, { timeout: 12_000 }).toBeGreaterThan(4_000)
+  await shot(other, `7-other-tab-status-late-${width}`)
+  hold = false
+  for (const go of late.splice(0)) go()
+  await expect.poll(() => Date.now() - pressed, { timeout: 15_000 }).toBeGreaterThan(8_000)
+  for (const [i, tab] of tabs.entries()) {
+    const seen = await tab.evaluate(() => (window as unknown as { __asked: { asked: number; frames: number } }).__asked)
+    expect(seen.frames, `tab ${i + 1}`).toBeGreaterThan(5)
+    expect(seen.asked, `frames of tab ${i + 1} that ask it again`).toBe(0)
+  }
+  await other.close()
 })

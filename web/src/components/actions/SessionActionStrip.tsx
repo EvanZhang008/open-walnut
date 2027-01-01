@@ -32,6 +32,7 @@ import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
 import { useAsksStill } from './ask-pages';
+import { overOnCard } from '@/components/org/answered-asks-here';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
@@ -703,7 +704,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   const all = task.user_status?.actions ?? [];
   // What he snoozed leaves the top of his chat until its time (stripItems; its row keeps it greyed).
   // One he answered on a card of this page left its thread's list at once, and the task's status drops it later: never asked again here meanwhile.
-  const asksStill = useAsksStill(task.id, all);
+  const unmarked = useAsksStill(task.id, all), rows = threads.threads, asksStill = (it: ActionItem): boolean => unmarked(it) && !(rows && overOnCard(it, rows));
   const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at).filter(asksStill) : [];
   // Threads being worked on keep the top's one line even with none for him.
   const topShown = list.length > 0 && !threadsOpen;

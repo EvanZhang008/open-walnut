@@ -328,7 +328,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-report-ask.ts#overThere': { how: 'own', why: 'the message that asked the report\'s question, where its task put a newer one in its place by that id' },
   'src/core/org/ask-threads.ts#repliedSinceAsk': { how: 'own', why: 'the question a line on the card names by its send, against the task\'s question standing there' },
   'src/core/org/thread-requests-write.ts#keepAnswered': { how: 'own', why: 'whether a choice typed on the card is of the task\'s question standing there, by the id the card kept with that line' },
-  'src/core/org/thread-report-ask.ts#overByHisAct': { how: 'own', why: 'the message that asks the report\'s question, on any card of the task, by its id' },
+  'src/core/org/ask-ended-by-him.ts#endedByHisAct': { how: 'own', why: 'the message that asks the report\'s question, on any card of the task, by its id' },
   'src/core/org/his-answers.ts#kept': { how: 'own', why: 'whether the words this card was closed on were written to the question the message asks, by the id the card kept with them' },
   'src/core/org/his-answers.ts#closedAsksOn': { how: 'own', why: 'the question his own words on this card ended, by the id his message kept of it, held to the card with holdsDecisionId' },
   'src/core/org/thread-report-ask.ts#spokeSince': { how: 'own', why: 'his act on the message that asks the report\'s question, on the card that act was found on' },

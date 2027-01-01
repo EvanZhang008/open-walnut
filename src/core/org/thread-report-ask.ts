@@ -51,6 +51,7 @@ import { askedElsewhere, askNotPlaced, askThreadAsOpened, holdsKept, askScopeOf,
 
 export { repliedSinceAsk };
 import { askThreadsNow, threadsOnNow } from './keeps-threads.js';
+import { endedByHisAct } from './ask-ended-by-him.js';
 import { hisOwnMessage, personsReply } from './thread-answer-facts.js';
 import { heldOn } from './held-ask-view.js';
 import { saidUnder, sayOnPlace, saysElse } from './report-said.js';
@@ -65,7 +66,6 @@ import { askHeldThroughBox, askedSince } from './held-through-box.js';
 import { answersPlace } from './thread-repick.js';
 import { askMarkId } from './ask-thread-mark.js';
 import { answersDecision } from './thread-picked.js';
-import { decisionSettled } from './decision-mark.js';
 import { hisOwnAct, type ThreadReply } from './thread-requests.js';
 import { askIdByWords, holdsDecisionId, holdsDecisionIdCertainly, sameDecisionId, shownAskId, withAskId, type AskIdHow } from './ask-id-words.js';
 import { besideQuestion } from '../turn-said.js';
@@ -294,8 +294,7 @@ const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
  * put the question up again on a new card. A press an agent or a test run sent is stored as an
  * act too, but its message is not his own: it ends nothing. Pure.
  */
-const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => (!ask.reported ? undefined : threads.find((t) => !t.movedTo
-  && repliesOn(t).some((r) => r.kind === 'ask' && r.askId === ask.id && decisionSettled(r) && hisOwnAct(r.acted?.how) && r.acted!.at > ask.reported! && !t.messages.some((m) => m.at === r.acted!.at && !hisOwnMessage(m)))));
+const overByHisAct = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => endedByHisAct(threads, [ask.id], ask.reported);
 
 /** The card on which the question of the report ended: by his act, or as its task put a newer one in its place by its id (`supersedes`, undecided-write.ts endReplaced) after the report asked it. Pure. */
 const overThere = (threads: readonly OrgThread[], ask: TaskAsk): OrgThread | undefined => overByHisAct(threads, ask) ?? (!ask.reported ? undefined

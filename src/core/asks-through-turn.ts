@@ -16,7 +16,7 @@ import { askStands, reportAsksUser, reportWaitsOnUser, type UserStatus, type Use
 const OWN: ReadonlySet<ActionItem['kind']> = new Set<ActionItem['kind']>(['ask', 'choice']);
 
 /** One question: its item goes by its decision's id, or by its words while it stands from an older report (action-needed.ts ownItemOf). */
-const sameQuestion = (a: ActionItem, b: ActionItem): boolean =>
+export const sameQuestion = (a: ActionItem, b: ActionItem): boolean =>
   a.kind === b.kind && (a.id === b.id || a.decision === b.id || b.decision === a.id || (!!a.decision && a.decision === b.decision));
 
 /** Whether the turn running now (one that waits at a prompt too) may hide a question he had: only then is the status at rest worth making. Pure. */

@@ -10,13 +10,22 @@ import type { ActionItem } from '@open-walnut/user-status';
 import type { OrgThread } from '@/api/org-threads';
 import { markAskAnswered } from '@/components/actions/ask-pages';
 import { isLocalWords } from './thread-drawn-now';
+import { endedByHisAct } from '../../../../src/core/org/ask-ended-by-him';
+import { hisOwnMessage } from '../../../../src/core/org/thread-answer-facts';
 import { HELD_BY_THREAD } from '../../../../src/core/org/thread-holds';
 
 /**
  * The marks of one answer: `back`, it did not go; `check`, the thread as a read after it has it, which may hold the question still: true once
- * that is judged. A read can come back before the answer is filed: only one that holds a message filed since his press says so.
+ * that is judged. A read can come back before the answer is filed: only one that holds a message of his filed since his press says so.
  */
 export interface AnsweredHere { back(): void; check(now: OrgThread | undefined): boolean }
+
+/**
+ * The rows of the task's threads say that he ended the question `it` on its card since it was asked. Its task takes it off the report a
+ * moment later, and a turn that ends meanwhile lists it once more, under its other name too (the id of its words: src/core/user-status.ts):
+ * the strip above the chat asked it again then. Asked anew it is later than his act; taken back, nothing of his stands on it. Pure.
+ */
+export const overOnCard = (it: ActionItem, rows: readonly OrgThread[]): boolean => it.kind === 'ask' && !!endedByHisAct(rows, [it.id, it.decision], it.since);
 
 /** `t` asks him `it` now. It keeps the letter or Board choice it holds until that is settled, so of those the thread waiting on him says it. Pure. */
 function asks(it: ActionItem, t: OrgThread): boolean {
@@ -37,7 +46,7 @@ export function answeredHere(task: Pick<Task, 'id' | 'user_status'> | null | und
   return {
     back: () => { for (const m of marks) m.off(); },
     check: (t) => {
-      if (!t?.messages.some((m) => !had.has(m.id) && !isLocalWords(m))) return false;
+      if (!t?.messages.some((m) => !had.has(m.id) && !isLocalWords(m) && hisOwnMessage(m))) return false;
       for (const { it, off } of marks) if (asks(it, t)) off();
       return true;
     },
