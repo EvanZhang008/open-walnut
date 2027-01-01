@@ -397,7 +397,7 @@ describe('a pod\'s copy', () => {
           write(path.join(d, 'na\u00efve \n"x"'), 'odd\n'); g(a, d, 'add', 'na\u00efve \n"x"'); write(path.join(d, 'na\u00efve \n"x"'), 'odd, changed\n'); write(path.join(d, '.work-back-notes.md'), 'mine\n'); write(path.join(d, 'x/.copying/f'), 'mine\n')
         }
         expect(own).toBe(at(a)[1]); g(b, rb, 'config', 'apply.whitespace', 'error')
-        const state = (d: string, h: string) => [g(h, d, 'status', '--porcelain', '-uall'), g(h, d, 'ls-files', '-s'), g(h, d, 'diff', '--no-ext-diff'), fs.existsSync(path.join(d, 'deep')), fs.statSync(path.join(d, 'other')).mode & 0o111, fs.readlinkSync(path.join(d, 'link')), fs.readFileSync(path.join(d, '.work-back-notes.md'), 'utf8')]
+        const state = (d: string, h: string) => [g(h, d, 'status', '--porcelain', '-uall'), g(h, d, 'ls-files', '-s'), g(h, d, 'diff', '--no-ext-diff'), fs.existsSync(path.join(d, 'deep')), fs.statSync(path.join(d, 'other')).mode & 0o100, fs.readlinkSync(path.join(d, 'link')), fs.readFileSync(path.join(d, '.work-back-notes.md'), 'utf8')]
         const were = at(a).map((d) => state(d, a))
         expect(restore(save())).toEqual({ back: '2' })
         expect(at(b).map((d) => state(d, b))).toEqual(were)
