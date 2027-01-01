@@ -113,7 +113,7 @@ export async function ensureTaskDir(root: string, taskId: unknown, home?: unknow
   }
 }
 
-export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; parkedAt?: string; filesPackedAt?: string; removeCheckedAt?: string; buildsCheckedAt?: string; mtimeMs: number }
+export interface TaskDirEntry { taskId: string; path: string; home?: string; createdAt?: string; lastUsedAt?: string; prunedAt?: string; buildsPrunedAt?: string; reposPrunedAt?: string; parkedAt?: string; filesPackedAt?: string; filesPackedTo?: string; removeCheckedAt?: string; buildsCheckedAt?: string; mtimeMs: number }
 
 export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
   let names: string[]
@@ -126,7 +126,7 @@ export async function listTaskDirs(root: string): Promise<TaskDirEntry[]> {
     if (!marker || marker.taskId !== name) continue
     let mtimeMs = 0
     try { mtimeMs = (await fsp.stat(dir)).mtimeMs } catch { continue }
-    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, reposPrunedAt: marker.reposPrunedAt, parkedAt: marker.parkedAt, filesPackedAt: marker.filesPackedAt, removeCheckedAt: marker.removeCheckedAt, buildsCheckedAt: marker.buildsCheckedAt, mtimeMs })
+    out.push({ taskId: name, path: dir, home: marker.home, createdAt: marker.createdAt, lastUsedAt: marker.lastUsedAt, prunedAt: marker.prunedAt, buildsPrunedAt: marker.buildsPrunedAt, reposPrunedAt: marker.reposPrunedAt, parkedAt: marker.parkedAt, filesPackedAt: marker.filesPackedAt, filesPackedTo: marker.filesPackedTo, removeCheckedAt: marker.removeCheckedAt, buildsCheckedAt: marker.buildsCheckedAt, mtimeMs })
   }
   return out
 }

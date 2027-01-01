@@ -662,7 +662,7 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // hold no folder its sessions work in (keepPaths) and are not the task's latest (task-dir-core.ts pruneOpenTaskRepos). A new command: an older daemon refuses it
   // and keeps every clone of an open task, as before.
   'task-dir-prune-repos-v1',
-  // 'task-dir-park-v1' — `taskdir.pruneRepos {..., parkLatestBefore}` and `taskdir.prune {..., park: true}`:
+  // 'task-dir-park-v1' — `taskdir.pruneRepos {..., parkLatestBefore}` and `taskdir.prune {taskIds: [{..., keepPaths}], parkBefore}`:
   // an idle clone that stays for work of its own gives back the files git holds byte for byte and keeps
   // the rest, as a sparse checkout `git sparse-checkout disable` ends (task-dir-park.ts). Optional: an
   // older daemon ignores the fields and keeps such a clone whole, as before.

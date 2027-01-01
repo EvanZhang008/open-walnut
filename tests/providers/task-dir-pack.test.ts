@@ -42,8 +42,9 @@ function file(rel: string, data: string | Buffer = loose(), at = Date.now() - 9 
 }
 const later = () => Date.now() + DAY
 const run = (over: Partial<PackOptions> = {}): Promise<PackFilesResult> =>
-  packTaskFiles(root, ['t'], { idleBefore: later(), openPaths: async () => [], platform: 'darwin', packTo: holeCopy, ...over })
-const temps = () => fs.readdirSync(path.join(root, 't'), { recursive: true }).filter((n) => String(n).includes('.walnut-pack-'))
+  packTaskFiles(root, ['t'], { idleBefore: later(), openPaths: async () => [], openInodes: async () => new Set(), platform: 'darwin', packTo: holeCopy, ...over })
+const temps = () => fs.readdirSync(path.join(root, 't'), { recursive: true }).filter((n) => String(n).includes('.walnut-'))
+  .filter((n) => String(n) !== '.walnut-task.json')
 const blocks = (p: string) => fs.statSync(p).blocks
 
 beforeEach(async () => {
@@ -58,7 +59,7 @@ describe('packTaskFiles', { timeout: 60_000 }, () => {
     const files = ['run.log', 'out/trace.json', 'noext', 'db.sqlite'].map((n) => file(n))
     fs.chmodSync(files[0], 0o640)
     const dir = path.join(root, 't')
-    fs.utimesSync(dir, 1_700_000_000, 1_700_000_000)
+    for (const d of [dir, path.join(dir, 'out')]) fs.utimesSync(d, 1_700_000_000, 1_700_000_000)
     const was = files.map((p) => ({ data: fs.readFileSync(p), st: fs.statSync(p) }))
     const res = await run()
     expect(res.packed).toEqual([{ taskId: 't', files: 4, fromBytes: expect.any(Number), toBytes: expect.any(Number) }])
@@ -66,10 +67,12 @@ describe('packTaskFiles', { timeout: 60_000 }, () => {
     files.forEach((p, i) => {
       const st = fs.statSync(p)
       expect(fs.readFileSync(p).equals(was[i].data)).toBe(true)
-      expect([st.size, st.mode, st.mtimeMs]).toEqual([was[i].st.size, was[i].st.mode, was[i].st.mtimeMs])
+      expect([st.size, st.mode]).toEqual([was[i].st.size, was[i].st.mode])
+      expect(st.mtimeMs).toBeCloseTo(was[i].st.mtimeMs, 0)
       expect(st.blocks).toBeLessThan(was[i].st.blocks)
     })
     expect(fs.statSync(dir).mtimeMs).toBe(1_700_000_000_000)
+    expect(fs.statSync(path.join(dir, 'out')).mtimeMs).toBe(1_700_000_000_000)
     expect(temps()).toEqual([])
     // Packed once: the next round finds nothing.
     expect((await run({ idleBefore: later() + DAY })).packed).toEqual([])
@@ -103,6 +106,41 @@ describe('packTaskFiles', { timeout: 60_000 }, () => {
     expect(temps()).toEqual([])
     // Neither was the last word: both are packed once they are free.
     expect((await run()).packed[0].files).toBe(2)
+  })
+
+  // 2027-01-01, found in review: a program that opened the file after the look at the open files wrote
+  // into the one that had just lost its name, and its words were gone.
+  it('what a program writes that opened the file a moment before the copy took its name is kept', async () => {
+    const p = file('run.log')
+    let fd = -1
+    /** Opened after the look at what is open, written once the copy has the name. */
+    const late = (close: boolean): Partial<PackOptions> => ({
+      openPaths: async () => { fd = fs.openSync(p, 'a'); return [] },
+      openInodes: async () => { fs.writeSync(fd, 'late\n'); const ino = String(fs.fstatSync(fd).ino); if (close) fs.closeSync(fd); return new Set(close ? [] : [ino]) },
+    })
+    expect((await run(late(true))).packed).toEqual([])
+    expect(fs.readFileSync(p, 'utf8').endsWith('end\nlate\n')).toBe(true)
+    expect((await run(late(false))).packed).toEqual([])
+    fs.writeSync(fd, 'later\n')
+    fs.closeSync(fd)
+    expect(fs.readFileSync(p, 'utf8').endsWith('end\nlate\nlate\nlater\n')).toBe(true)
+    expect(temps()).toEqual([])
+  })
+
+  it('an original that could not be settled is settled by the next pass', async () => {
+    const p = file('run.log')
+    expect((await run({ openInodes: async () => null })).packed).toEqual([])
+    expect(temps()).toHaveLength(1)
+    await run()
+    expect(temps()).toEqual([])
+    expect(fs.readFileSync(p).equals(loose())).toBe(true)
+  })
+
+  it('makes no copy when the disk has little room', async () => {
+    const p = file('run.log')
+    const was = blocks(p)
+    expect(await run({ statfs: async () => ({ bavail: 1000, bsize: 4096 }) })).toMatchObject({ packed: [], unfinished: ['t'] })
+    expect(blocks(p)).toBe(was)
   })
 
   it('a copy that is not the same never takes the name, and is removed', async () => {

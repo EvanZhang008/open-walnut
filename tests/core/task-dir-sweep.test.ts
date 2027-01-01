@@ -207,7 +207,7 @@ describe('sweepTaskDirsOnce', () => {
     const go = async (c: ReturnType<typeof fakeConn>, lowDisk: boolean) => { await sweepTaskDirsOnce({ conns: [c.conn], loadTasks: async () => tasks, now: NOW, lowDisk, sessionFolders: async () => [] }); return c }
     const calm = await go(fakeConn('__local__', [...caps, 'task-dir-park-v1'], dirs), false)
     expect(sent(calm, 'taskdir.pruneRepos')?.parkLatestBefore).toBe(NOW - 3 * DAY)
-    expect(sent(calm, 'taskdir.prune')).toMatchObject({ taskIds: [{ taskId: 'done' }], park: true })
+    expect(sent(calm, 'taskdir.prune')).toMatchObject({ taskIds: [{ taskId: 'done', keepPaths: [] }], parkBefore: NOW - DAY })
     expect(sent(await go(fakeConn('__local__', [...caps, 'task-dir-park-v1'], dirs), true), 'taskdir.pruneRepos')?.parkLatestBefore).toBe(NOW - DAY)
     const older = await go(fakeConn('devbox', caps, dirs), false)
     expect(sent(older, 'taskdir.pruneRepos')).not.toHaveProperty('parkLatestBefore')
@@ -218,7 +218,7 @@ describe('sweepTaskDirsOnce', () => {
 
   it("packs every task's own idle files, open or done, once an idle period, and a finished one no more after that", async () => {
     const tasks = [task('open', 'IN_PROGRESS'), task('again', 'IN_PROGRESS'), task('just', 'IN_PROGRESS'), task('done', 'COMPLETE', 2), task('settled', 'COMPLETE', 2)]
-    const dirs: TaskDirEntry[] = [dir('open', 9), { ...dir('again', 9), filesPackedAt: iso(2) }, { ...dir('just', 9), filesPackedAt: iso(0.1) }, dir('done', 9), { ...dir('settled', 9), filesPackedAt: iso(3) }]
+    const dirs: TaskDirEntry[] = [dir('open', 9), { ...dir('again', 9), filesPackedAt: iso(2) }, { ...dir('just', 9), filesPackedAt: iso(0.1) }, { ...dir('done', 9), filesPackedAt: iso(3) }, { ...dir('settled', 9), filesPackedAt: iso(3), filesPackedTo: iso(4) }]
     const conn = fakeConn('__local__', ['task-dir-v1', 'task-dir-pack-files-v1'], dirs)
     const older = fakeConn('devbox', ['task-dir-v1'], dirs)
     await sweepTaskDirsOnce({ conns: [conn.conn, older.conn], loadTasks: async () => tasks, now: NOW, lowDisk: false })

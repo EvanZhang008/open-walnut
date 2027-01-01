@@ -93,6 +93,12 @@ function stopAt(res: { unfinished?: string[]; stopped?: SweepStopWhy }, items: u
 /** A removal request: a task id, or the id with the time (ms) the server last saw the directory used. */
 export type RemoveItem = string | { taskId: string; usedBefore?: number }
 
+/** The real folders an item says its task's sessions work in; null when it says nothing of them. */
+const keepPathsOf = async (item: unknown): Promise<string[] | null> => {
+  const paths = item && typeof item === 'object' ? (item as { keepPaths?: unknown }).keepPaths : undefined
+  return Array.isArray(paths) ? realAll(paths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p))) : null
+}
+
 /** Everything but the marker first, then the marker and the directory. */
 async function removeDir(dir: string): Promise<void> {
   for (const name of await fsp.readdir(dir)) {
@@ -243,19 +249,22 @@ export interface PruneOptions {
   lenders?: () => Promise<BorrowAnswer | null>
   /** For `worktree prune` after a removal: a git the stop does not end. */
   cleanupGit?: GitRunner
-  /** Park each repo that stays (task-dir-park.ts); the open files, read right before one is. */
-  park?: { openPaths: () => Promise<string[] | null> }
+  /**
+   * Park each repo that stays (task-dir-park.ts), untouched since `idleBefore` and holding no folder of
+   * the item's `keepPaths`; an item that names none keeps its repos whole. `openPaths`: read right before one is parked.
+   */
+  park?: { openPaths: () => Promise<string[] | null>; idleBefore: number }
 }
 
 type PrunedDir = PruneResult['pruned'][number]
 /** Park one repo of `done`'s directory and say there what came of it. */
 async function parkInto(done: PrunedDir, dir: string, repoDir: string, ctx: {
-  git: GitRunner; cleanupGit?: GitRunner; root: string; dryRun?: boolean; stop?: SweepStop
+  git: GitRunner; cleanupGit?: GitRunner; dryRun?: boolean; stop?: SweepStop
   openPaths: () => Promise<string[] | null>; unused: () => Promise<boolean>
-}): Promise<void> {
+}): Promise<{ later: boolean }> {
   const realDir = await real(repoDir)
   const res = await parkCheckout(repoDir, {
-    git: ctx.git, writeGit: cleanupGitOf(ctx), root: ctx.root, dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
+    git: ctx.git, writeGit: cleanupGitOf(ctx), dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
     unused: async () => {
       if (!(await ctx.unused())) return false
       const open = await ctx.openPaths().catch(() => null)
@@ -265,6 +274,7 @@ async function parkInto(done: PrunedDir, dir: string, repoDir: string, ctx: {
   const repo = path.relative(dir, repoDir)
   if (res.parked) (done.parked ??= []).push({ repo, files: res.files, bytes: res.bytes })
   else (done.whole ??= []).push({ repo, why: res.why ?? '' })
+  return { later: res.later === true }
 }
 
 /** The repos under `dir` that no other repo found there holds (a clone kept inside a clone goes with it). */
@@ -363,12 +373,15 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     const walk: { dirs: number; stop?: SweepStop; stopped?: SweepStopWhy } = { dirs: MAX_DIRS, stop: opts.stop }
     if (!opts.buildsOnly) await findRepos(dir, 0, repos, walk)
     if (walk.stopped && !stoppedHere) stoppedHere = walk.stopped
+    const keepPaths = await keepPathsOf(item)
+    const stays: string[] = []
+    let parkLater = false
     for (const repo of topRepos(repos, dir)) {
       const gone = await removeCleanRepo(repo.dir, { git, root: realRoot, volatile: opts.volatile, borrowed: borrowed!, dryRun: opts.dryRun, unused, stop: opts.stop, cleanupGit: opts.cleanupGit })
       if (gone === 'stop' && !stoppedHere) stoppedHere = opts.stop?.() ?? null
       if (gone === 'stop') break
       if (gone === 'removed') done.repos.push(path.relative(dir, repo.dir))
-      else if (opts.park && repo.kind === 'work') await parkInto(done, dir, repo.dir, { git, cleanupGit: opts.cleanupGit, root: realRoot, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.park.openPaths, unused })
+      else if (opts.park && repo.kind === 'work' && keepPaths) stays.push(repo.dir)
     }
     const pass = await pruneBuildsUnder(dir, {
       git, idleBefore: live && inUse && opts.liveIdleBefore !== undefined ? Math.min(opts.idleBefore ?? Date.now(), opts.liveIdleBefore) : opts.idleBefore,
@@ -377,6 +390,16 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
     })
     done.builds.push(...pass.removed)
     const deferred = pass.deferred
+    // After the build output: what a build folder is told by goes with a parked checkout's files.
+    for (const repoDir of stays) {
+      if (stoppedHere) break
+      const { park } = opts
+      const realRepo = await real(repoDir)
+      const idle = async () => await unused() && (await repoTouchedAt(repoDir, git)) < park!.idleBefore
+      if (keepPaths!.some((p) => within(p, realRepo))) continue
+      if (!(await idle())) { parkLater = true; continue }
+      if ((await parkInto(done, dir, repoDir, { git, cleanupGit: opts.cleanupGit, dryRun: opts.dryRun, stop: opts.stop, openPaths: park!.openPaths, unused: idle })).later) parkLater = true
+    }
     // Stopped inside it: what went is reported, nothing is stamped, and the rest is asked again.
     if (stoppedHere) {
       if (before && !opts.dryRun) await fsp.utimes(dir, before.atime, before.mtime).catch(() => {})
@@ -386,7 +409,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       const at = (opts.now ?? new Date()).toISOString()
       // buildsCheckedAt every time, deferred too: the leader asks the least recently looked at first.
       // The time read before anything went is put back: a prune is not a use.
-      await stampLooked([{ dir, before }], opts.buildsOnly ? (deferred ? { buildsCheckedAt: at } : { buildsPrunedAt: at, buildsCheckedAt: at }) : { prunedAt: at, ...(opts.park ? { parkedAt: at } : {}) })
+      await stampLooked([{ dir, before }], opts.buildsOnly ? (deferred ? { buildsCheckedAt: at } : { buildsPrunedAt: at, buildsCheckedAt: at }) : { prunedAt: at, ...(opts.park && keepPaths && !parkLater ? { parkedAt: at } : {}) })
     }
     res.pruned.push(done)
   }
@@ -472,9 +495,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
     if (!marker) { res.missing.push(id); continue }
     if (marker.taskId !== id) { res.kept.push({ taskId: id, reasons: ['marker names another task'] }); continue }
     // Where the task's sessions work (their recorded folders): the clone holding one is the task's own tree, idle or not.
-    const keepPaths = typeof item === 'object' && Array.isArray(item.keepPaths)
-      ? await realAll(item.keepPaths.filter((p): p is string => typeof p === 'string' && path.isAbsolute(p)))
-      : []
+    const keepPaths = await keepPathsOf(item) ?? []
     let before: fs.Stats | null = null
     try { before = await fsp.stat(dir) } catch { /* gone */ }
     const repos: FoundRepo[] = []
@@ -531,7 +552,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
       if (stoppedHere) break
       const since = n === 0 ? Math.min(parkLatestBefore, opts.idleBefore) : opts.idleBefore
       if (r.at >= since || r.kind !== 'work' || done.repos.includes(path.relative(dir, r.dir)) || keepPaths.some((k) => within(k, r.real))) continue
-      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, root: realRoot, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
+      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
     }
     // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
     if (stoppedHere) {

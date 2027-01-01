@@ -200,7 +200,7 @@ export function pickRepoPrunable(
 
 /**
  * The task ids whose own files the host should look at now (task-dir-pack-files-v1), any phase: once
- * per idle period, and a finished task's no more once it was looked at two days after its last use. An
+ * per idle period, and a finished task's no more once a whole pass took in its last use. An
  * open task's sessions write in folders below without the directory's own time moving. A directory of a task this Walnut does not know counts only when this Walnut made it.
  */
 export function pickPackable(
@@ -213,8 +213,7 @@ export function pickPackable(
   return dirs.filter((d) => {
     if (opts.skip.has(d.taskId) || (!tasks.has(d.taskId) && !(d.home && d.home === opts.home))) return false
     const lastUsed = Math.max(ms(d.lastUsedAt), ms(d.createdAt), d.mtimeMs || 0)
-    const looked = ms(d.filesPackedAt)
-    return looked <= opts.now - idleMs && (tasks.get(d.taskId)?.phase !== 'COMPLETE' || looked <= lastUsed + 2 * DAY_MS)
+    return ms(d.filesPackedAt) <= opts.now - idleMs && (tasks.get(d.taskId)?.phase !== 'COMPLETE' || ms(d.filesPackedTo) <= lastUsed + DAY_MS)
   }).map((d) => d.taskId)
 }
 
@@ -388,6 +387,7 @@ export async function sweepTaskDirsOnce(deps?: {
         return res
       }
       const local = conn.host === '__local__'
+      const folders = deps?.sessionFolders ?? sessionFolders
       const parkLatestDays = conn.hasCapability?.('task-dir-park-v1') ? taskDirParkLatestDays(process.env, lowDisk && local) : 0
       const noteParked = (pruned: PruneResult['pruned'] | undefined): void => {
         const parked = (pruned ?? []).filter((p) => (p.parked?.length ?? 0) > 0).map((p) => ({ taskId: p.taskId, repos: p.parked! }))
@@ -406,7 +406,10 @@ export async function sweepTaskDirsOnce(deps?: {
         ? pickPrunable(dirs, tasks, { now, pruneDays: taskDirPruneDays(process.env, lowDisk && local), removed, park: parkLatestDays > 0 })
         : []
       if (prunable.length > 0) await step('prune', async () => {
-        const res = await sweepCall<PruneResult>('taskdir.prune', { taskIds: itemsFor(prunable), ...(parkLatestDays > 0 ? { park: true } : {}) })
+        const park = parkLatestDays > 0
+        // A task whose sessions could not be read names no folders, and the host keeps its clones whole.
+        const taskIds = park ? await Promise.all(itemsFor(prunable).map(async (i) => ({ ...i, keepPaths: await folders(i.taskId).catch(() => undefined) }))) : itemsFor(prunable)
+        const res = await sweepCall<PruneResult>('taskdir.prune', { taskIds, ...(park ? { parkBefore: now - taskDirPruneDays(process.env, lowDisk && local) * DAY_MS } : {}) })
         row.pruned = res?.pruned ?? []
         noteParked(res?.pruned)
         log.session.info('task dirs pruned', { host: conn.host, pruned: row.pruned.filter((p) => p.repos.length > 0 || p.builds.length > 0), looked: row.pruned.length, kept: res?.kept ?? [], unfinished: res?.unfinished?.length ?? 0, borrowsUnknown: res?.borrowsUnknown })
@@ -438,7 +441,6 @@ export async function sweepTaskDirsOnce(deps?: {
         ? leastRecentlyChecked(pickRepoPrunable(dirs, tasks, { now, idleDays: repoIdleDays, skip: removed }), dirs, (d) => d.reposPrunedAt)
         : []
       if (repoPrunable.length > 0) await step('pruneRepos', async () => {
-        const folders = deps?.sessionFolders ?? sessionFolders
         const taskIds = await Promise.all(repoPrunable.map(async (taskId) => ({ taskId, keepPaths: await folders(taskId).catch(() => null) })))
         // A task whose sessions could not be read is left for the next round: its own tree might be among the clones.
         const items = taskIds.filter((t) => t.keepPaths !== null)

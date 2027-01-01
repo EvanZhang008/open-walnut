@@ -15,13 +15,15 @@
  * rule, a symlink, a submodule, a file git was told not to look at) leaves the file or the whole
  * checkout as it is. Changed, staged-and-changed, untracked and ignored files are never touched.
  *
- * A clone that borrows its objects (`clone --shared`) survived the loss of its lender by its files
- * alone. So before they go, every object its HEAD and its index need that the lender's main line does
- * not hold is packed into the clone itself.
+ * A clone that borrows its objects (`clone --shared`) survived any change of its lender by its files
+ * alone: a branch deleted there, a reset, a cleanup, the folder gone. So before they go, every object
+ * its HEAD and its index need is packed into the clone itself, except what the lender got from a remote
+ * on the network, which is there whatever becomes of this machine's copies. (2027-01-01, a large
+ * repository: 0 to 45 MB for a clone of 360 MB.)
  *
  * The order survives a crash at any point: the sparse settings, then the index, then the files. A
  * file still there while the index calls it absent is simply there for git 2.37 and newer, the oldest
- * one this runs with.
+ * one this runs with. An error before the index is written takes the settings back.
  *
  * Bundled into the binary daemon and the task-dir-core.cjs sidecar (both version hash lists).
  */
@@ -30,7 +32,7 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import type { GitRunner } from './task-dir-inspect.js'
 import { operationInProgress } from './task-dir-inspect.js'
-import { LSTAT_BATCH, exists, real, within } from './task-dir-paths.js'
+import { LSTAT_BATCH, exists, real } from './task-dir-paths.js'
 
 /** The note a parked checkout carries, listed in its own .git/info/exclude so git does not report it. */
 export const PARKED_NOTE = 'WALNUT-PARKED.txt'
@@ -40,6 +42,9 @@ Nothing is lost. Its commits, branches, stashes, changed files and untracked fil
 Bring the files back, in this folder:
 
     git sparse-checkout disable && rm ${PARKED_NOTE}
+
+Do that before you work here: until then git refuses to add a file, and a
+worktree made from this checkout is empty too.
 
 Why: docs/reference/session-lifecycle.md in the Walnut repository, "Parked checkouts".
 `
@@ -51,15 +56,15 @@ export const PARK_MIN_BYTES = 10 * 1024 * 1024
 const MAX_FILE_BYTES = 256 * 1024 * 1024
 /** Files one `git hash-object` reads: a busy disk still ends well inside a git call's timeout. */
 const HASH_BATCH = 2_000
-/** What a borrowing clone may have to keep for itself; more means its lender does not hold its history. */
-const MAX_OWN_PACK_BYTES = 64 * 1024 * 1024
+/** The most of what it gives back that a borrowing clone may take for a pack of its own. */
+const OWN_PACK_SHARE = 0.5
 /** Attributes that make git write other bytes than the blob holds. */
 const REWRITING_ATTRS = ['filter', 'eol', 'working-tree-encoding', 'ident']
 /** Never start a file watcher for a checkout nobody uses. */
 const QUIET = ['-c', 'core.fsmonitor=false']
 
-export interface ParkResult { parked: boolean; files: number; bytes: number; /** Why it stays as it is. */ why?: string }
-const stays = (why: string): ParkResult => ({ parked: false, files: 0, bytes: 0, why })
+export interface ParkResult { parked: boolean; files: number; bytes: number; /** Why it stays as it is. */ why?: string; /** It stays for the moment only: in use, or the sweep was stopped. */ later?: true }
+const stays = (why: string, later?: true): ParkResult => ({ parked: false, files: 0, bytes: 0, why, ...(later ? { later } : {}) })
 
 const nul = (out: string): string[] => out.split('\0').filter(Boolean)
 const same = (a: fs.BigIntStats, b: fs.BigIntStats): boolean =>
@@ -83,53 +88,65 @@ async function oddSetting(repo: string, git: GitRunner): Promise<string | null> 
     if (key === 'extensions.partialclone' || (/^remote\..*\.promisor$/.test(key) && on)) return 'a partial clone'
     if (key === 'core.worktree' || (key === 'core.bare' && on)) return 'its files are elsewhere'
     if (key === 'core.autocrlf' && on) return 'line ends are rewritten'
+    // git sees no change of such a file's mode, so it could not write it back.
+    if (key === 'core.filemode' && !on) return 'file modes are not watched'
   }
   return null
 }
 
 /**
- * The commit of the main line of each repository outside the task root this clone borrows from, also
- * through a clone beside it: what stays when every task directory is gone. Null when one cannot be read.
+ * The git directories this clone borrows from, also through another clone, or null when one cannot be read.
  */
-async function lastingLenders(gitDir: string, root: string, git: GitRunner): Promise<string[] | null> {
-  const heads: string[] = []
-  const seen = new Set<string>()
+async function lendersOf(gitDir: string): Promise<string[] | null> {
+  const found: string[] = []
   const walk = async (objects: string): Promise<boolean> => {
     let text: string
     try { text = await fsp.readFile(path.join(objects, 'info', 'alternates'), 'utf8') } catch (err) { return (err as NodeJS.ErrnoException).code === 'ENOENT' }
     for (const line of text.split('\n')) {
       if (!line || line.startsWith('#')) continue
       const lent = await real(path.resolve(objects, line))
-      if (seen.has(lent)) continue
-      seen.add(lent)
+      if (found.includes(path.dirname(lent))) continue
       if (!(await exists(lent))) return false
-      if (within(lent, root)) { if (!(await walk(lent))) return false; continue }
-      const owner = path.dirname(lent)
-      const branch = (await git(owner, ['--git-dir', owner, 'symbolic-ref', '-q', 'HEAD'])).trim()
-      if (!branch.startsWith('refs/heads/')) return false
-      heads.push((await git(owner, ['--git-dir', owner, 'rev-parse', '--verify', '-q', `${branch}^{commit}`])).trim())
+      found.push(path.dirname(lent))
+      if (!(await walk(lent))) return false
     }
     return true
   }
-  try { return await walk(path.join(gitDir, 'objects')) ? heads : null } catch { return null }
+  return await walk(path.join(gitDir, 'objects')) ? found : null
 }
 
-/**
- * What HEAD and the index need beyond `lenders`, in a pack of the clone's own: the objects of the
- * commits only it has, and the staged blobs. False: it cannot stand on its own. (Named one by one:
- * `pack-objects --indexed-objects` packs the whole index, whatever the lenders hold.)
- */
-async function ownItsObjects(repo: string, gitDir: string, lenders: string[], git: GitRunner): Promise<boolean> {
-  const own = (await git(repo, ['rev-list', '--objects', '--no-object-names', 'HEAD', '--not', ...lenders])).split('\n').filter(Boolean)
-  // `:<mode> <mode> <blob in HEAD> <blob in the index> <letter>`, then the path.
-  const staged = nul(await git(repo, [...QUIET, 'diff-index', '--cached', '--no-renames', '--raw', '--no-abbrev', '-z', 'HEAD']))
-    .flatMap((e) => /^:\d{6} 100\d{3} [0-9a-f]+ ([0-9a-f]+) /.exec(e)?.[1] ?? []).filter((id) => !/^0+$/.test(id))
-  const ids = [...new Set([...own, ...staged])]
-  if (ids.length === 0) return true
+/** `scheme://host/...` or `host:path`; never file://, a path, or a drive letter. */
+const NETWORK_URL = /^(?!file:)[a-z][a-z0-9+.-]*:\/\/|^[^/\\:]{2,}:(?!\/\/)/i
+/** The branches of a remote's that code lands on: one may be deleted there, these are kept. */
+const MAIN_LINE = /\/(main|master|mainline|trunk|develop)$/
+
+/** Every blob and tree at the tips of a lender's main lines on the network: these exist whatever happens on this machine. */
+async function heldOnNetwork(lender: string, git: GitRunner): Promise<string[]> {
+  const ask = (...args: string[]) => git(lender, ['--git-dir', lender, ...args])
+  const out: string[] = []
+  for (const name of (await ask('remote')).split('\n').filter(Boolean)) {
+    if (!NETWORK_URL.test((await ask('remote', 'get-url', name).catch(() => '')).trim())) continue
+    for (const ref of (await ask('for-each-ref', '--format=%(refname)', `refs/remotes/${name}`)).split('\n')) {
+      if (MAIN_LINE.test(ref)) out.push(...await treeObjects(lender, ref, (repo, args) => git(repo, ['--git-dir', lender, ...args])))
+    }
+  }
+  return out
+}
+/** The blobs and trees of a commit, submodules left out. */
+const treeObjects = async (repo: string, commit: string, git: GitRunner): Promise<string[]> =>
+  nul(await git(repo, ['ls-tree', '-r', '-t', '-z', '--full-tree', commit])).flatMap((l) => /^\d{6} (?:blob|tree) ([0-9a-f]+)\t/.exec(l)?.[1] ?? [])
+
+/** What HEAD and the index need that no network remote of a lender holds, in a pack of the clone's own of at most `maxBytes`. False: it cannot stand on its own. */
+async function ownItsObjects(repo: string, gitDir: string, lenders: string[], maxBytes: number, git: GitRunner): Promise<boolean> {
+  const need = new Set(nul(await git(repo, [...QUIET, 'ls-files', '-s', '-z'])).flatMap((e) => /^1[02]\d{4} ([0-9a-f]+) /.exec(e)?.[1] ?? []))
+  need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim())
+  need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{tree}'])).trim())
+  for (const id of await treeObjects(repo, 'HEAD', git)) need.add(id)
+  for (const lender of lenders) for (const id of await heldOnNetwork(lender, git)) need.delete(id)
+  if (need.size === 0) return true
   const base = path.join(gitDir, 'objects', 'pack', 'pack')
-  const hash = (await git(repo, ['pack-objects', '-q', base], ids.map((id) => `${id}\n`).join(''))).trim()
-  const size = await fsp.stat(`${base}-${hash}.pack`).then((s) => s.size)
-  if (size <= MAX_OWN_PACK_BYTES) return true
+  const hash = (await git(repo, ['pack-objects', '-q', base], [...need].map((id) => `${id}\n`).join(''))).trim()
+  if ((await fsp.stat(`${base}-${hash}.pack`)).size <= maxBytes) return true
   for (const ext of ['idx', 'rev', 'pack']) await fsp.unlink(`${base}-${hash}.${ext}`).catch(() => { /* not written */ })
   return false
 }
@@ -153,6 +170,8 @@ async function filesGitHolds(repo: string, git: GitRunner, stopped: () => boolea
   for (const rel of nul(await git(repo, [...QUIET, 'diff-files', '--name-only', '-z']))) blobOf.delete(rel)
   const attrs = nul(await git(repo, ['check-attr', '-z', '--stdin', ...REWRITING_ATTRS], [...blobOf.keys()].map((r) => `${r}\0`).join('')))
   for (let i = 0; i + 2 < attrs.length; i += 3) if (attrs[i + 2] !== 'unspecified' && attrs[i + 2] !== 'unset') blobOf.delete(attrs[i]!)
+  // What says a `target` beside it is Cargo's build output (task-dir-builds.ts) stays while that is there.
+  for (const rel of blobOf.keys()) if (/(^|\/)Cargo\.(toml|lock)$/.test(rel) && await exists(path.join(repo, path.dirname(rel), 'target'))) blobOf.delete(rel)
   const blobs = [...new Set(blobOf.values())]
   const found = (await git(repo, ['cat-file', '--batch-check=%(objecttype)'], blobs.map((b) => `${b}\n`).join(''))).split('\n')
   if (!blobs.every((_, i) => found[i] === 'blob')) return 'objects are missing'
@@ -177,20 +196,23 @@ async function filesGitHolds(repo: string, git: GitRunner, stopped: () => boolea
 
 const statusOf = (repo: string, git: GitRunner): Promise<string> => git(repo, [...QUIET, 'status', '--porcelain', '-z', '--untracked-files=normal'])
 
-/** The times the sweeps read as a use (repoTouchedAt): each put back when this work made it newer. */
-async function timesOf(dirs: string[]): Promise<() => Promise<void>> {
-  const was = new Map<string, fs.Stats>()
-  let newest = 0
-  for (const d of dirs) for (const p of [d, ...(await fsp.readdir(d)).map((n) => path.join(d, n))]) {
-    const st = await fsp.lstat(p).catch(() => null)
-    if (st) { was.set(p, st); newest = Math.max(newest, st.mtimeMs) }
-  }
-  return async () => {
-    for (const d of [...dirs].reverse()) for (const p of [...(await fsp.readdir(d).catch(() => [] as string[])).map((n) => path.join(d, n)), d]) {
+/** The times the sweeps read as a use (repoTouchedAt), put back where this work made them newer: of folders, the note and git's own files, never of a file somebody may have written meanwhile. */
+async function timesOf(repo: string, gitDir: string): Promise<() => Promise<void>> {
+  const look = async (): Promise<Map<string, fs.Stats>> => {
+    const out = new Map<string, fs.Stats>()
+    for (const d of [repo, gitDir]) for (const p of [...(await fsp.readdir(d).catch(() => [] as string[])).map((n) => path.join(d, n)), d]) {
       const st = await fsp.lstat(p).catch(() => null)
-      if (!st || st.isSymbolicLink()) continue
-      const old = was.get(p)
-      if (old ? old.mtimeMs !== st.mtimeMs : st.mtimeMs > newest) await fsp.utimes(p, old?.atime ?? new Date(newest), old?.mtime ?? new Date(newest)).catch(() => { /* reads as used: waits longer */ })
+      if (st) out.set(p, st)
+    }
+    return out
+  }
+  const was = await look()
+  const newest = [...was.values()].reduce((a, b) => (b.mtimeMs > a.mtimeMs ? b : a))
+  return async () => {
+    for (const [p, st] of await look()) {
+      if (path.dirname(p) === repo && !st.isDirectory() && path.basename(p) !== PARKED_NOTE) continue
+      const old = was.get(p) ?? newest
+      if (!st.isSymbolicLink() && st.mtimeMs > old.mtimeMs) await fsp.utimes(p, old.atime, old.mtime).catch(() => { /* reads as used: waits longer */ })
     }
   }
 }
@@ -200,7 +222,7 @@ async function timesOf(dirs: string[]): Promise<() => Promise<void>> {
  * begun change is finished). `unused` is asked right before the first write.
  */
 export async function parkCheckout(repoDir: string, ctx: {
-  git: GitRunner; writeGit: GitRunner; root: string; dryRun?: boolean
+  git: GitRunner; writeGit: GitRunner; dryRun?: boolean
   stopped?: () => boolean
   unused: () => boolean | Promise<boolean>
 }): Promise<ParkResult> {
@@ -211,42 +233,69 @@ export async function parkCheckout(repoDir: string, ctx: {
     // A linked worktree's settings belong to a repository elsewhere, maybe the user's own.
     if (!(await fsp.lstat(gitDir)).isDirectory()) return stays('a linked worktree')
     if (!(await gitVersionOk(repo, git))) return stays('git is older than 2.37')
+    // Settings of ours and an index that calls nothing absent: an ended run stopped between the two.
+    if ((await fsp.readFile(path.join(gitDir, 'info', 'sparse-checkout'), 'utf8').catch(() => '')).trim() === NO_PATH && !ctx.dryRun
+      && !nul(await git(repo, [...QUIET, 'ls-files', '-v', '-z'])).some((e) => e.startsWith('S ') || e.startsWith('s '))) await (await writeSettings(repo, gitDir, writeGit))()
     const odd = await oddSetting(repo, git)
     if (odd) return stays(odd)
     if (await operationInProgress(repo, git)) return stays('an operation in progress')
+    const index = await lstat(path.join(gitDir, 'index'))
     const held = await filesGitHolds(repo, git, ctx.stopped ?? (() => false))
-    if (typeof held === 'string') return stays(held)
+    if (typeof held === 'string') return stays(held, held === 'stopped' ? true : undefined)
     const bytes = held.reduce((n, h) => n + Number(h.st.blocks) * 512, 0)
     if (bytes < PARK_MIN_BYTES) return stays('little to give back')
-    const lenders = await lastingLenders(gitDir, await real(ctx.root), git)
+    const lenders = await lendersOf(gitDir)
     if (!lenders) return stays('what it borrows from cannot be read')
-    if (!(await ctx.unused())) return stays('in use')
+    if (!(await ctx.unused())) return stays('in use', true)
     if (ctx.dryRun) return { parked: true, files: held.length, bytes }
 
     const before = await statusOf(repo, git)
-    const putTimesBack = await timesOf([repo, gitDir])
+    const putTimesBack = await timesOf(repo, gitDir)
     try {
-      if (await exists(path.join(gitDir, 'objects', 'info', 'alternates')) && !(lenders.length > 0 && await ownItsObjects(repo, gitDir, lenders, writeGit))) return stays('it cannot keep what it borrows')
-      await fsp.mkdir(path.join(gitDir, 'info'), { recursive: true })
-      const exclude = path.join(gitDir, 'info', 'exclude')
-      const excluded = await fsp.readFile(exclude, 'utf8').catch(() => '')
-      if (!excluded.split('\n').includes(`/${PARKED_NOTE}`)) await fsp.writeFile(exclude, `${excluded}${excluded && !excluded.endsWith('\n') ? '\n' : ''}/${PARKED_NOTE}\n`)
-      await fsp.writeFile(path.join(repo, PARKED_NOTE), NOTE_TEXT)
-      await fsp.writeFile(path.join(gitDir, 'info', 'sparse-checkout'), `${NO_PATH}\n`)
-      await writeGit(repo, ['config', 'extensions.worktreeConfig', 'true'])
-      await writeGit(repo, ['config', '--worktree', 'core.sparseCheckout', 'true'])
-      await writeGit(repo, ['config', '--worktree', 'core.sparseCheckoutCone', 'false'])
-      await writeGit(repo, [...QUIET, 'update-index', '-z', '--skip-worktree', '--stdin'], held.map((h) => `${h.rel}\0`).join(''))
+      if (lenders.length > 0 && !(await ownItsObjects(repo, gitDir, lenders, bytes * OWN_PACK_SHARE, git))) return stays('it cannot keep what it borrows')
+      const takeBack = await writeSettings(repo, gitDir, writeGit)
+      try {
+        // A git command of a session since the files were read: another branch may be checked out now.
+        const now = await lstat(path.join(gitDir, 'index'))
+        if (!index || !now || !same(index, now)) { await takeBack(); return stays('in use', true) }
+        await writeGit(repo, [...QUIET, 'update-index', '-z', '--skip-worktree', '--stdin'], held.map((h) => `${h.rel}\0`).join(''))
+      } catch (err) { await takeBack(); throw err }
       const gone = await removeHeld(repo, held)
-      if (await statusOf(repo, writeGit) !== before) {
-        await unpark(repo, writeGit)
-        return stays('git saw a difference, so the files are back')
+      if (await statusOf(repo, writeGit).catch(() => null) !== before) {
+        // The files come back, or it stays parked with all it needs: both lose nothing.
+        try { await unpark(repo, writeGit) } catch { return { parked: true, ...gone } }
+        return stays('git saw a difference, so the files are back', true)
       }
       return { parked: true, ...gone }
     } finally { await putTimesBack() }
   } catch (err) {
-    return stays(`could not check (${((err as Error).message || '').split('\n')[0]!.slice(0, 120)})`)
+    return stays(`could not check (${((err as Error).message || '').split('\n')[0]!.slice(0, 120)})`, true)
   }
+}
+
+/** The note and git's own sparse settings, before the index says which files are away. Returns what takes them back. */
+async function writeSettings(repo: string, gitDir: string, git: GitRunner): Promise<() => Promise<void>> {
+  const info = path.join(gitDir, 'info')
+  // The settings first: while they stand, the pattern file beside them says whose they are, and the next round ends this.
+  const takeBack = async (): Promise<void> => {
+    for (const key of ['core.sparseCheckout', 'core.sparseCheckoutCone']) {
+      // 5: it is not set.
+      try { await git(repo, ['config', '--worktree', '--unset', key]) } catch (err) { if ((err as { code?: unknown }).code !== 5) return }
+    }
+    for (const p of [path.join(repo, PARKED_NOTE), path.join(info, 'sparse-checkout')]) await fsp.unlink(p).catch(() => { /* not written */ })
+  }
+  try {
+    await fsp.mkdir(info, { recursive: true })
+    const exclude = path.join(info, 'exclude')
+    const excluded = await fsp.readFile(exclude, 'utf8').catch(() => '')
+    if (!excluded.split('\n').includes(`/${PARKED_NOTE}`)) await fsp.writeFile(exclude, `${excluded}${excluded && !excluded.endsWith('\n') ? '\n' : ''}/${PARKED_NOTE}\n`)
+    await fsp.writeFile(path.join(repo, PARKED_NOTE), NOTE_TEXT)
+    await fsp.writeFile(path.join(info, 'sparse-checkout'), `${NO_PATH}\n`)
+    await git(repo, ['config', 'extensions.worktreeConfig', 'true'])
+    await git(repo, ['config', '--worktree', 'core.sparseCheckoutCone', 'false'])
+    await git(repo, ['config', '--worktree', 'core.sparseCheckout', 'true'])
+  } catch (err) { await takeBack(); throw err }
+  return takeBack
 }
 
 /** The files, each still exactly the one that was hashed, then the folders they leave empty. */
@@ -260,7 +309,8 @@ async function removeHeld(repo: string, held: Held[]): Promise<{ files: number; 
       const now = await lstat(p)
       // Written since it was hashed: it stays, and git reads it as the present file it is.
       if (!now || !same(now, st)) return
-      await fsp.unlink(p)
+      // One that cannot go stays and is simply there.
+      try { await fsp.unlink(p) } catch { return }
       files++
       bytes += Number(st.blocks) * 512
       for (let d = path.dirname(rel); d !== '.'; d = path.dirname(d)) dirs.add(d)

@@ -148,7 +148,7 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     for (const [why, work] of Object.entries(STAYS_WHOLE)) {
       const repo = clone(dir, why.replace(/ /g, '-'), now - 9 * DAY, work)
       const was = snapshot(repo)
-      const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, root, unused: () => true })
+      const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })
       expect({ why, parked: res.parked }).toEqual({ why, parked: false })
       expect(snapshot(repo), why).toEqual(was)
       expect(fs.existsSync(path.join(repo, PARKED_NOTE)), why).toBe(false)
@@ -161,36 +161,91 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
       git(r, 'config', 'filter.up.clean', 'tr A-Z a-z'); git(r, 'config', 'filter.up.smudge', 'cat')
       write(path.join(r, '.gitattributes'), '*.up filter=up\n'); write(path.join(r, 'a.up'), 'LOUD\n'); git(r, 'add', '.'); git(r, 'commit', '-qm', 'filtered')
     })
-    const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, root, unused: () => true })
+    const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })
     expect(res.parked).toBe(true)
     expect(fs.readFileSync(path.join(repo, 'a.up'), 'utf8')).toBe('LOUD\n')
   })
 
-  it('comes back after what it borrowed from is rewritten and packed anew, and after a clone beside it is gone', async () => {
-    const dir = (await ensureTaskDir(root, 'lender-task'))!
+  /** Every way the repository a clone borrows from may change under it; each used to leave the files whole. */
+  const LENDER_CHANGES: Record<string, { before?: () => void; after: () => void }> = {
+    'its branch is deleted': {
+      before: () => { git(remote, 'switch', '-qc', 'topic'); write(path.join(remote, 'src/topic.txt'), big(7)); git(remote, 'add', '.'); git(remote, 'commit', '-qm', 'topic') },
+      after: () => { git(remote, 'switch', '-q', 'main'); git(remote, 'branch', '-qD', 'topic') },
+    },
+    'its last commit is reset away': {
+      before: () => { write(path.join(remote, 'src/wip.txt'), big(8)); git(remote, 'add', '.'); git(remote, 'commit', '-qm', 'wip') },
+      after: () => git(remote, 'reset', '-q', '--hard', 'HEAD~1'),
+    },
+    'it is deleted': { after: () => fs.rmSync(remote, { recursive: true }) },
+  }
+  for (const [what, change] of Object.entries(LENDER_CHANGES)) {
+    it(`a clone that borrows its objects comes back when ${what}`, async () => {
+      change.before?.()
+      const dir = (await ensureTaskDir(root, 'lender-task'))!
+      const repo = clone(dir, 'fix', now - 9 * DAY, (r) => { commit(r); fs.appendFileSync(path.join(r, 'run.sh'), 'staged\n'); git(r, 'add', '.') }, '--shared')
+      const was = snapshot(repo)
+      expect((await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked).toBe(true)
+      change.after()
+      if (fs.existsSync(remote)) { git(remote, 'reflog', 'expire', '--expire=now', '--all'); git(remote, 'gc', '-q', '--prune=now') }
+      unpark(repo)
+      expect(snapshot(repo)).toEqual(was)
+      expect(git(repo, 'cat-file', '-p', 'HEAD')).toContain('only here')
+    })
+  }
+
+  it('keeps for itself only what no network remote of its lender holds, also through a clone beside it', async () => {
+    git(remote, 'remote', 'add', 'origin', 'https://git.example.com/app.git')
+    git(remote, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(remote, 'remote', 'add', 'mirror', path.join(tmp, 'mirror.git'))
+    write(path.join(remote, 'src/unpushed.txt'), big(6)); git(remote, 'add', '.'); git(remote, 'commit', '-qm', 'not pushed')
+    git(remote, 'update-ref', 'refs/remotes/mirror/main', 'HEAD')
+    const dir = (await ensureTaskDir(root, 'beside-task'))!
     const first = clone(dir, 'first', now - 9 * DAY, (r) => { write(path.join(r, 'src/new.txt'), big(9)); git(r, 'add', '.'); git(r, 'commit', '-qm', 'beside') }, '--shared')
     const second = path.join(dir, 'second')
     git(dir, 'clone', '-q', '--shared', first, second)
-    const was = snapshot(second)
+    expect((await parkCheckout(second, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked).toBe(true)
     const packs = path.join(second, '.git/objects/pack')
-    const res = await parkCheckout(second, { git: defaultGitRunner, writeGit: defaultGitRunner, root, unused: () => true })
-    expect(res.parked).toBe(true)
-    // Its own pack holds what the main checkout lacks, not the whole tree.
-    const pack = fs.readdirSync(packs).find((f) => f.endsWith('.pack'))!
-    const held = git(second, 'verify-pack', '-v', path.join(packs, pack.replace('.pack', '.idx'))).split('\n').filter((l) => / blob /.test(l))
-    expect(held.map((l) => l.split(' ')[0])).toEqual([git(second, 'rev-parse', 'HEAD:src/new.txt').trim()])
-    // The clone beside it loses every object of its own; what the main checkout lends stays.
-    fs.writeFileSync(path.join(second, '.git/objects/info/alternates'), `${path.join(remote, '.git/objects')}\n`)
-    fs.rmSync(first, { recursive: true })
-    unpark(second)
-    expect(snapshot(second)).toEqual(was)
+    const pack = fs.readdirSync(packs).find((f) => f.endsWith('.idx'))!
+    const blobs = git(second, 'verify-pack', '-v', path.join(packs, pack)).split('\n').filter((l) => / blob /.test(l)).map((l) => l.split(' ')[0])
+    expect(blobs.sort()).toEqual(['HEAD:src/new.txt', 'HEAD:src/unpushed.txt'].map((r) => git(second, 'rev-parse', r).trim()).sort())
+  })
+
+  it('a git command of a session at the same moment leaves it whole, with no setting behind, and the next round parks it', async () => {
+    const dir = (await ensureTaskDir(root, 'lock-task'))!
+    const repo = clone(dir, 'fix', now - 9 * DAY, (r) => commit(r))
+    const was = snapshot(repo)
+    const lock = path.join(repo, '.git/index.lock')
+    const park = (unused: () => boolean, writeGit = defaultGitRunner) => parkCheckout(repo, { git: defaultGitRunner, writeGit, unused })
+    const whole = (why: string) => {
+      expect(snapshot(repo), why).toEqual(was)
+      expect(fs.existsSync(path.join(repo, PARKED_NOTE)), why).toBe(false)
+      expect(git(repo, 'config', '--get', '--default', 'unset', 'core.sparseCheckout').trim(), why).toBe('unset')
+    }
+    expect(await park(() => { fs.writeFileSync(lock, ''); return true })).toMatchObject({ parked: false, later: true })
+    fs.unlinkSync(lock)
+    whole('the index was locked')
+    expect(await park(() => { git(repo, 'switch', '-qc', 'other'); git(repo, 'commit', '-q', '--allow-empty', '-m', 'x'); git(repo, 'rm', '-q', '--cached', 'run.sh'); git(repo, 'add', 'run.sh'); return true })).toMatchObject({ parked: false, later: true })
+    whole('the index was written')
+    // An ended run: the settings are there, the index was never written.
+    const dies = async (cwd: string, args: string[], input?: string) => { if (args.includes('update-index') || args.includes('--unset')) throw new Error('gone'); return defaultGitRunner(cwd, args, input) }
+    await park(() => true, dies)
+    expect((await park(() => true)).parked).toBe(true)
+    unpark(repo)
+    expect(snapshot(repo)).toEqual(was)
+  })
+
+  it('leaves what tells a build folder from any other beside it', async () => {
+    const dir = (await ensureTaskDir(root, 'cargo-task'))!
+    const repo = clone(dir, 'fix', now - 9 * DAY, (r) => { write(path.join(r, 'native/Cargo.toml')); write(path.join(r, 'native/Cargo.lock')); write(path.join(r, 'native/src/main.rs')); commit(r); write(path.join(r, 'native/target/debug/app')) })
+    expect((await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => true })).parked).toBe(true)
+    expect(fs.readdirSync(path.join(repo, 'native')).sort()).toEqual(['Cargo.lock', 'Cargo.toml', 'target'])
   })
 
   it('a file written while the checkout was being parked stays, with what was written', async () => {
     const dir = (await ensureTaskDir(root, 'race-task'))!
     const repo = clone(dir, 'fix', now - 9 * DAY, (r) => commit(r))
     const p = path.join(repo, 'src/d1/big.txt')
-    const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, root, unused: () => { fs.appendFileSync(p, 'late\n'); return true } })
+    const res = await parkCheckout(repo, { git: defaultGitRunner, writeGit: defaultGitRunner, unused: () => { fs.appendFileSync(p, 'late\n'); return true } })
     expect(fs.readFileSync(p, 'utf8').endsWith('late\n')).toBe(true)
     if (res.parked) unpark(repo)
     expect(status(repo)).toContain('src/d1/big.txt')
@@ -233,14 +288,24 @@ describe('a checkout that stays for its own work', { timeout: 180_000 }, () => {
     expect((await run()).pruned[0].repos).toEqual(['fix'])
   })
 
-  it("a finished task's clones that stay are parked when the server asks, and the marker says so", async () => {
+  it("a finished task's clones that stay are parked when the server asks, never one in use or just used, and the marker says when all were", async () => {
     const dir = (await ensureTaskDir(root, 'done-task'))!
     clone(dir, 'fix', now - 9 * DAY, (r) => commit(r))
     clone(dir, 'clean', now - 9 * DAY)
     expect((await pruneTaskDirs(root, ['done-task'])).pruned[0]).toEqual({ taskId: 'done-task', repos: ['clean'], builds: [] })
     expect((await listTaskDirs(root))[0].parkedAt).toBeUndefined()
-    const res = await pruneTaskDirs(root, ['done-task'], { park: { openPaths: noneOpen } })
-    expect(res.pruned[0].parked!.map((p) => p.repo)).toEqual(['fix'])
-    expect((await listTaskDirs(root))[0].parkedAt).toBeTruthy()
+    const repo = path.join(dir, 'fix')
+    const run = async (item: unknown, open: string[] = []) => (await pruneTaskDirs(root, [item], { park: { openPaths: async () => open, idleBefore: now - DAY } })).pruned[0]
+    const marked = async () => (await listTaskDirs(root))[0].parkedAt !== undefined
+    // Its sessions' folders are not known, one is in it, somebody has a file open, it was just used.
+    expect((await run('done-task')).parked).toBeUndefined()
+    expect(await marked()).toBe(false)
+    expect((await run({ taskId: 'done-task', keepPaths: [] }, [path.join(repo, 'run.sh')])).whole).toEqual([{ repo: 'fix', why: 'in use' }])
+    touchRepo(repo, now)
+    expect((await run({ taskId: 'done-task', keepPaths: [] })).parked).toBeUndefined()
+    expect(await marked()).toBe(false)
+    touchRepo(repo, now - 9 * DAY)
+    expect((await run({ taskId: 'done-task', keepPaths: [] })).parked!.map((p) => p.repo)).toEqual(['fix'])
+    expect(await marked()).toBe(true)
   })
 })

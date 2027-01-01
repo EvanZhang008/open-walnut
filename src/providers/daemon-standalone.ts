@@ -7421,7 +7421,7 @@ async function cmdTaskDirPrune(ws: ServerWebSocket<WsData>, id: number, cmd: Rec
     const openPaths = cmd.live === true ? taskDirOpenPaths(stop) : undefined
     const result = buildsOnly
       ? await pruneTaskBuilds(TASK_DIR_ROOT, ids, { busy, idleBefore, liveIdleBefore, openPaths, git: sweepGit(stop), stop })
-      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop), ...(cmd.park === true ? { park: { openPaths: taskDirOpenPaths(stop) } } : {}) })
+      : await pruneTaskDirs(TASK_DIR_ROOT, ids, { busy, git: sweepGit(stop), cleanupGit: sweepCleanupGit, stop, lenders: taskDirLenders(stop), ...(typeof cmd.parkBefore === 'number' && Number.isFinite(cmd.parkBefore) ? { park: { openPaths: taskDirOpenPaths(stop), idleBefore: Math.min(cmd.parkBefore, Date.now() - 3_600_000) } } : {}) })
     if (result.pruned.length > 0 || result.kept.length > 0) logMsg('info', buildsOnly ? 'task dir builds pruned' : 'task dirs pruned', { pruned: result.pruned, kept: result.kept })
     return { ...result }
   })
