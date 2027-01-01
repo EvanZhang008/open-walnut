@@ -21,6 +21,7 @@ import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { SHORT_BREAK_MS } from '../leader/protocol.js';
 import type { Task } from '../types.js';
 import { log } from '../../logging/index.js';
+import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
 import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterUnread, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
 
 /** How long a start with its caller on the line waits for the journal. */
@@ -38,12 +39,17 @@ export class CompanionUnreadError extends Error {
   }
 }
 
-/** Starts that did their own waiting (asked-starts.ts), by task. */
-const waitedAlready = new Set<string>();
-export async function startingKept<T>(taskId: string, start: () => Promise<T>): Promise<T> {
-  waitedAlready.add(taskId);
+/** Starts that did their own waiting (asked-starts.ts), by task, each with the session id it is made under where it has one. */
+const waitedAlready = new Map<string, string | undefined>();
+export async function startingKept<T>(taskId: string, start: () => Promise<T>, sid?: string): Promise<T> {
+  waitedAlready.set(taskId, sid);
   try { return await start(); } finally { waitedAlready.delete(taskId); }
 }
+/**
+ * The session id a kept start of the task that runs now is made under: the one the companion would make it under, so
+ * it is one start to the machine it runs on, and to the companion, whoever of the two made it.
+ */
+export const keptStartSid = (taskId: string): string | undefined => waitedAlready.get(taskId);
 
 const bootAt = Date.now();
 /** One wait: since when; the absence it is in began by `from`; and the link's first return in that one (its clock), once there was one. */
@@ -121,6 +127,19 @@ export function companionJournalRead(host: string): void {
 
 /** That machine may hold a start of the task this Mac has not read since it was last away. */
 export const mayHoldUnread = (task: Task): Promise<boolean> => unread(task, Date.now());
+
+/**
+ * The companion's own journal may hold a word of a start that this Mac has not read since it was last away: that it is
+ * made there, or that its words are somewhere. It answered when it was read, so only an absence after that counts: a
+ * sleep, or the link to its machine, which goes down with the companion's own.
+ */
+export async function companionUnread(now = Date.now()): Promise<boolean> {
+  const read = journalReadAt(COMPANION_HANDOVER_HOST);
+  if (!read || drainCutShort(COMPANION_HANDOVER_HOST)) return true;
+  const { link, sleptBetween } = await sinceWhen();
+  const down = link?.disconnectedSince ?? null, cut = down !== null ? { from: down, to: now } : link?.lastLongBreak;
+  return (!!cut && cut.to - Math.max(cut.from, read) >= SHORT_BREAK_MS) || sleptBetween(read, now) >= SHORT_BREAK_MS;
+}
 
 async function unread(task: Task, now: number): Promise<boolean> {
   if (keepsNoJournal(CLOUD_BOX_HOST_ALIAS)) return false;

@@ -46,7 +46,10 @@
  *           began to ask, whichever ends later. Then the task says that it may have started. Past LATE_START_MS none is
  *           made, and where that machine has no session of it the task says that it never started. Its words stand on
  *           the task each time; they go into the task's session when that is another one's. The companion hears what
- *           became of each (settledStarts), and owes it until then.
+ *           became of each (settledStarts), and owes it until then. It may have given the words itself since: so its
+ *           journal is read first, each time this Mac may have been away (companionUnread), a start is made under the
+ *           session id the companion would make it under, and words for a session go under the id the companion would
+ *           give them (startWordsId), which that session's machine is asked for before they are written there.
  *
  * Only a task the record's own writer made while away: its create was drained from that host's
  * journal (the ledger), or, for the companion, sent through its task queue (the create's
@@ -63,8 +66,8 @@ import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import {
   START_WAIT_MS, _resetJournalsReadForTesting, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterStartFailed, letterUnread, ranElsewhere, readJournalSoon,
 } from './journals-read.js';
-import { mayHoldUnread, startingKept } from './companion-start-wait.js';
-import { LATE_START_MS, LATE_WHY, UNKNOWN_WHY, hasWords, isLate, sayOnTask, startWordsId, type StartEnd, type WordsAt } from '../leader/start-late.js';
+import { companionUnread, mayHoldUnread, startingKept } from './companion-start-wait.js';
+import { CLOSED_ON_ITS_WAY_WHY, CLOSED_WHY, LATE_START_MS, LATE_WHY, UNKNOWN_WHY, hasWords, isLate, sayOnTask, startWordsId, type StartEnd, type WordsAt } from '../leader/start-late.js';
 import { startSessionId } from '../../replica/start-core.js';
 import { _resetAskedStartsStoreForTesting, askedStarts, bump, callOff, drop, keepAskedStart, loadAskedStarts, noneAsked, stillKept, type AskedStart } from './asked-starts-store.js';
 
@@ -189,8 +192,18 @@ async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId
   }), 'a start asked while away');
 }
 
-/** One kept start: where its words are once it is over, or 'wait' (its task or a machine's word is not here yet). */
-async function runOne(s: AskedStart): Promise<WordsAt | 'wait'> {
+/** Whether what the companion owes still has time to be asked about: LATE_START_MS from when it was asked, and ASK_MACHINE_MS from when this Mac began to ask. */
+const stillAsking = (s: AskedStart): boolean => askedFor(s) < ASK_MACHINE_MS || Date.now() - s.askedAt < LATE_START_MS;
+
+/** The task of `s` is closed: nothing is made. A session may have its words where it went out and its machine did not say what became of it. */
+async function closedFirst(s: AskedStart, task: Task): Promise<WordsAt> {
+  log.session.info('asked starts: the task was closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
+  const may = s.sent && !(await companionHostsNone()) && await journalUnread(CLOUD_BOX_HOST_ALIAS, s, task);
+  return may ? sayOf(s, 'may have started', CLOSED_ON_ITS_WAY_WHY) : sayOf(s, 'never started', CLOSED_WHY);
+}
+
+/** One kept start: where its words are once it is over, 'wait' (its task or a machine's word is not here yet), or 'off': it is kept no more, and where its words are is known to who called it off. */
+async function runOne(s: AskedStart): Promise<WordsAt | 'wait' | 'off'> {
   // Its host's drain runs, or left records on it: a session the host started for the task may be among
   // them. Waited for, not for ever: a host that never drains again does not hold the start.
   if (Date.now() - s.keptAt < TASK_WAIT_MS) {
@@ -205,16 +218,14 @@ async function runOne(s: AskedStart): Promise<WordsAt | 'wait'> {
     await tellAsker(s, `the task did not reach your Mac in the 30 minutes after its start did (its create may have been refused or lost), so nothing was started${wordsIn(s)}`, MAKE_IT(s.taskId));
     return { in: 'letter' };
   }
+  if (s.owed && await companionUnread() && stillAsking(s)) { tellCompanionSoon(); return 'wait'; }
   // The companion's own has a shorter time, and is judged below, once it is known whether it ran there.
   // Asked too long ago (a record a rolled-back Mac left on its writer, taken by a later upgrade): told, never run late.
   const tooOld = !s.owed && Date.now() - s.askedAt > MAX_ASK_AGE_MS;
   const tooOldWhy = `it was asked more than ${Math.round(MAX_ASK_AGE_MS / 86_400_000)} days ago and reached your Mac only now, so it was not started this late`;
   const there = await sessionOf(task, s);
   if (there !== null && there !== 'queued') return inSession(s, task, there);
-  if (task.phase === 'COMPLETE' || task.status === 'done') {
-    log.session.info('asked starts: the task was closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
-    return sayOf(s, 'never started', 'the task was closed before its start was made');
-  }
+  if (task.phase === 'COMPLETE' || task.status === 'done') return closedFirst(s, task);
   if (there === 'queued') {
     if (s.owed && hasWords(s.args)) return 'wait';
     log.session.info('asked starts: a start of the task waits already; not started again', { taskId: task.id, host: s.hostKey });
@@ -230,7 +241,7 @@ async function runOne(s: AskedStart): Promise<WordsAt | 'wait'> {
   if (s.hostKey === COMPANION_HOST) {
     if ((s.owed || Date.now() - s.keptAt < TASK_WAIT_MS) && await ranElsewhere(s.taskId)) return 'wait';
     const machines = await unreadMachines(s, task);
-    const inTime = machines.length > 0 && (s.owed ? askedFor(s) < ASK_MACHINE_MS || Date.now() - s.askedAt < LATE_START_MS : Date.now() - s.keptAt < TASK_WAIT_MS);
+    const inTime = machines.length > 0 && (s.owed ? stillAsking(s) : Date.now() - s.keptAt < TASK_WAIT_MS);
     unread = machines.filter((h): h is string => h !== undefined);
     if (inTime) { for (const h of unread) readJournalSoon(h, s.taskId, () => { void runAskedStarts(`no journal on ${h}`); }); return 'wait'; }
     // The journal read meanwhile may have brought the task its session.
@@ -256,27 +267,60 @@ const wordsIn = (s: AskedStart): string => (s.owed && hasWords(s.args) ? `. Its 
  * The task has a session. Its own start made it, or the one before this one of the same person's presses did: what the
  * companion owes goes into it with its words, as a start with words does of a task that runs. Any other kept start is over.
  */
-async function inSession(s: AskedStart, task: Task, there: { sid: string; own: boolean }): Promise<WordsAt | 'wait'> {
+async function inSession(s: AskedStart, task: Task, there: { sid: string; own: boolean }): Promise<WordsAt | 'wait' | 'off'> {
   if (!s.owed || there.own || !hasWords(s.args)) {
     log.session.info('asked starts: the task already started; not started again', { taskId: task.id, host: s.hostKey });
     return { in: 'session', sid: there.sid };
   }
-  return startNow({ ...s, args: { message: s.args.message } }, task, []);
+  const words = { ...s, args: { message: s.args.message } };
+  if (s.person) {
+    const no = await overNow(s, task);
+    if (no) return no;
+    const at = await wordsInto(s);
+    if (at) return at;
+  }
+  return startNow(words, task, []);
 }
 
-/** What a person typed for the start of a task whose session is up: their message to it, which a start of a task that runs is not. Null: that session is gone. */
+/** Read again last, before anything goes out: a drain that called this start off (start-dropped) or closed the task while the steps before it waited wins over the copy this run holds. Null: it goes on. */
+async function overNow(s: AskedStart, task: Task): Promise<WordsAt | 'wait' | 'off' | null> {
+  const { exactTask } = await import('./apply-fields.js');
+  const now = await exactTask(s.taskId);
+  // A row that is not here just now says nothing of the task: looked at again (runOne).
+  if (!now) return 'wait';
+  if (!(await stillKept(s))) {
+    log.session.info('asked starts: the start was called off meanwhile; not started', { taskId: task.id, host: s.hostKey });
+    return 'off';
+  }
+  return (now.phase === 'COMPLETE' || now.status === 'done') && !(now.session_id && s.owed) ? closedFirst(s, now) : null;
+}
+
+/**
+ * What a person typed for the start of a task that has a session, running or stopped: their message to it, which a start
+ * of a task that runs is not. Under one id, whoever gives it: its machine is asked for that id before the words are
+ * written there (relay-fates.ts asOffered), for the companion may have given them. Null: that session is gone.
+ */
 async function wordsInto(s: AskedStart): Promise<WordsAt | null> {
   const { conversationToContinue, continueTaskConversation } = await import('../sessions/task-session-claim.js');
   const record = (await conversationToContinue(s.taskId))?.record;
   if (!record) return null;
-  const sid = record.claudeSessionId;
-  await continueTaskConversation(record, { text: String(s.args.message).trim(), messageId: startWordsId(s.opId, sid), source: 'mobile', startSource: 'mobile' });
+  const sid = record.claudeSessionId, messageId = startWordsId(s.opId, sid);
+  const [{ asOffered }, { personLetsGo }] = await Promise.all([import('../relay-fates.js'), import('../sessions/resume-pace.js')]);
+  // Theirs waits for no room, as their own start of a task that stopped does not.
+  await personLetsGo(sid);
+  await asOffered(messageId, () => continueTaskConversation(record, { text: String(s.args.message).trim(), messageId, source: 'mobile', startSource: 'mobile' }));
   log.session.info('asked starts: the words of a start went into the session the task has', { taskId: s.taskId, sessionId: sid, opId: s.opId });
   return { in: 'session', sid };
 }
 
+/** The session id an owed start is made under; none where a session had it before (a start of it failed here): it is made under a new one. */
+async function sidOf(s: AskedStart): Promise<string | undefined> {
+  const { getSessionByClaudeId } = await import('../session-tracker.js');
+  return s.owed && s.sid && !(await getSessionByClaudeId(s.sid)) ? s.sid : undefined;
+}
+
 /** The start as its asker's own call, or its words into the session the task has. */
-async function startNow(s: AskedStart, task: Task, unread: string[]): Promise<WordsAt | 'wait'> {
+async function startNow(s: AskedStart, task: Task, unread: string[]): Promise<WordsAt | 'wait' | 'off'> {
   const { exactTask } = await import('./apply-fields.js');
   const [{ executeOp, outsideCallerScope }, { actorOptions }] = await Promise.all([import('../../ops/index.js'), import('./journal-actor.js')]);
   const opts = await actorOptions(s.hostKey, s.person ? { kind: 'device', deviceId: '' } : s.actor);
@@ -297,17 +341,10 @@ async function startNow(s: AskedStart, task: Task, unread: string[]): Promise<Wo
   // An unproven caller online reads as an outside caller for the start-mode ceiling: the same here.
   // Outside any caller scope the drain ran in (a person's would drop the sid and the mark, an agent's
   // would replace the sid): the record names who asks.
-  // Read again last: a drain that called this start off (start-dropped) or closed the task while the steps
-  // above waited wins over the copy this run holds.
-  const now = await exactTask(s.taskId);
-  // A row that is not here just now says nothing of the task: looked at again (runOne).
-  if (!now) return 'wait';
-  if (!(await stillKept(s)) || ((now.phase === 'COMPLETE' || now.status === 'done') && !(now.session_id && s.owed))) {
-    log.session.info('asked starts: the start was called off or its task closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
-    return sayOf(s, 'never started', 'the task was closed before its start was made');
-  }
+  const sid = await sidOf(s), no = await overNow(s, task);
+  if (no) return no;
   // What this Mac's own start of the task would wait for was read above, or waited out.
-  const r = await startingKept(task.id, () => outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) })));
+  const r = await startingKept(task.id, () => outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) })), sid);
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
@@ -369,6 +406,7 @@ export function runAskedStarts(why: string): Promise<void> {
           const at = await runOne(s);
           if (at === 'wait') { waiting = true; held.add(s.taskId); continue; }
           asking.delete(s.opId);
+          if (at === 'off') { again = true; continue; }
           // A later ask of the task, kept while this one ran: it runs next (and finds the task started).
           if (!(await drop(s, at))) again = true;
           else if (s.owed) tellCompanionSoon();

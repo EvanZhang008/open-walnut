@@ -32,6 +32,14 @@ const h = vi.hoisted(() => ({
   letters: [] as Array<{ subject: string; markdown: string; taskRefs?: string[] }>,
   companion: true,
   away: false,
+  unheard: false,
+  /** What another call does while a start waits to be looked at. */
+  meanwhile: null as null | (() => Promise<void>),
+  reads: 0,
+  started: [] as Array<string | undefined>,
+  letGo: [] as string[],
+  /** Sessions this Mac has a record of. */
+  known: null as null | Set<string>,
   /** The tasks told that their start never happened, with its words. */
   never: [] as Array<[string, unknown]>,
   /** What the next task_start answers, and the words sent into a session. */
@@ -45,11 +53,16 @@ vi.mock('../../../src/core/leader/start-late.js', async (real) => ({ ...await re
 
 vi.mock('../../../src/core/sessions/task-session-claim.js', () => ({
   conversationToContinue: async (id: string) => { const sid = h.tasks.get(id)?.session_id; return sid ? { record: { claudeSessionId: sid } } : undefined },
-  continueTaskConversation: async (record: { claudeSessionId: string }, o: Record<string, unknown>) => { h.into.push({ sid: record.claudeSessionId, ...o }) },
+  continueTaskConversation: async (record: { claudeSessionId: string }, o: Record<string, unknown>) => { h.into.push({ sid: record.claudeSessionId, ...o, asksFirst: offeredNow(String(o.messageId)) }) },
 }))
 
-/** `away`: the companion may have led since that machine was read. */
-vi.mock('../../../src/core/offline-merge/companion-start-wait.js', async (real) => ({ ...await real<object>(), mayHoldUnread: async () => h.away }))
+/** `away`: the companion may have led since that machine was read; `unheard`: since its own journal was. `started`: the session id each start was made under. */
+vi.mock('../../../src/core/offline-merge/companion-start-wait.js', async (real) => ({
+  ...await real<object>(), mayHoldUnread: async () => h.away, companionUnread: async () => { await h.meanwhile?.(); return h.unheard },
+  startingKept: async (_id: string, start: () => Promise<unknown>, sid?: string) => { h.started.push(sid); return start() },
+}))
+vi.mock('../../../src/core/companion-journal-drain.js', async (real) => ({ ...await real<object>(), drainCompanionJournalNow: async () => { h.reads++; return null } }))
+vi.mock('../../../src/core/sessions/resume-pace.js', () => ({ personLetsGo: async (sid: string) => { h.letGo.push(sid) } }))
 
 vi.mock('../../../src/core/sessions/task-launch-plan.js', () => ({ resolveTaskLaunchReadOnly: async () => { if (h.host === 'unknown') throw new Error('the project names no machine now'); return { host: h.host } } }))
 vi.mock('../../../src/core/hosts/link.js', () => ({
@@ -75,7 +88,7 @@ vi.mock('../../../src/core/offline-merge/ledger.js', () => ({
 }))
 vi.mock('../../../src/core/session-tracker.js', () => ({
   getSessionsForTask: async () => [],
-  getSessionByClaudeId: async () => ({ host: 'guessed-host' }),
+  getSessionByClaudeId: async (sid: string) => (h.known && !h.known.has(sid) ? null : { host: 'guessed-host' }),
 }))
 vi.mock('../../../src/core/sessions/caller-notice.js', () => ({
   tellCallers: async (items: Array<{ reason: string }>, build: (i: unknown[]) => string) => {
@@ -102,6 +115,7 @@ import {
 import { startWordsId } from '../../../src/core/leader/start-late.js'
 import { settledStarts } from '../../../src/core/offline-merge/asked-starts-store.js'
 import { startSessionId } from '../../../src/replica/start-core.js'
+import { offeredNow } from '../../../src/core/relay-fates.js'
 import { noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
 import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
@@ -144,6 +158,12 @@ beforeEach(() => {
   h.may.length = 0
   h.companion = true
   h.away = false
+  h.unheard = false
+  h.meanwhile = null
+  h.reads = 0
+  h.started.length = 0
+  h.letGo.length = 0
+  h.known = null
   _setCompanionForTesting({ configured: async () => h.companion, read: async () => undefined })
   setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'ready', checkedAt: null })
 })
@@ -433,6 +453,76 @@ describe('a start the companion owes (a press whose answer never came there)', (
     expect(await settledStarts()).toMatchObject([{ taskId: mine, in: 'session' }, { taskId: asked, in: 'task' }])
   })
 
+  it('is made under the session id the companion would make it under, and never under one a session had before', async () => {
+    const one = madeTask('companion'), two = madeTask('companion'), other = madeTask('companion')
+    const record = (taskId: string, opId: string) => applyStartAsked({ hostKey: 'companion', at: Date.now(), remap: new Map(), result: { replayed: 0, skipped: 0 } }, { seq: 1, opId, taskId, args: { message: 'Do the marina work' }, owed: true, person: true })
+    h.known = new Set([startSessionId('op-two', two)])
+    await record(one, 'op-one')
+    await record(two, 'op-two')
+    await keepAskedStart(ask(other, 'companion'))
+    boxRead()
+    await runAskedStarts('test')
+    expect(h.calls.map((x) => x.args.id)).toEqual([one, two, other])
+    expect(h.started).toEqual([startSessionId('op-one', one), undefined, undefined])
+  })
+
+  it('a person\'s words for a session that stopped: under the same id, asked of its machine before they are written, and never a start of it', async () => {
+    const id = madeTask('companion')
+    h.tasks.get(id)!.session_id = `s-${id}`
+    await keepAskedStart(ask(id, 'companion', { owed: true, person: true, actor: undefined, opId: 'op-later' }))
+    boxRead()
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    expect(h.into).toMatchObject([{ sid: `s-${id}`, text: 'Do the marina work', messageId: startWordsId('op-later', `s-${id}`), asksFirst: true }])
+    expect(h.letGo).toEqual([`s-${id}`])
+    expect(await settledStarts()).toMatchObject([{ taskId: id, opId: 'op-later', in: 'session' }])
+  })
+
+  it('words for a session, called off or the task closed a moment before they go: none goes', async () => {
+    const off = madeTask('companion'), closed = madeTask('companion')
+    h.tasks.get(off)!.session_id = `s-${off}`
+    const kept = ask(off, 'companion', { owed: true, person: true, actor: undefined, opId: 'op-off' })
+    await keepAskedStart(kept)
+    await keepAskedStart(ask(closed, 'companion', { owed: true, person: true, actor: undefined }))
+    boxRead()
+    // Each is taken up as it was, and is another one by the time its words would go.
+    h.meanwhile = async () => {
+      await applyStartDropped({ hostKey: 'companion', remap: new Map(), result: { replayed: 0, skipped: 0 } }, { seq: 2, taskId: off, ops: ['op-off'] })
+      h.tasks.set(closed, { ...h.tasks.get(closed)!, phase: 'COMPLETE' })
+    }
+    await runAskedStarts('test')
+    expect([h.into, h.calls, askedStarts()]).toEqual([[], [], []])
+    // Only the closed one is said on its task: where the words of the other are is known to who called it off.
+    expect([h.never, h.may]).toEqual([[[closed, 'Do the marina work']], []])
+  })
+
+  it('the companion may have given them since this Mac was last away: its journal is read first', async () => {
+    const id = madeTask('companion')
+    h.tasks.get(id)!.session_id = `s-${id}`
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'], now: Date.now() })
+    try {
+      await keepAskedStart(ask(id, 'companion', { owed: true, person: true, actor: undefined }))
+      boxRead()
+      h.unheard = true
+      await runAskedStarts('test')
+      expect([h.into, askedStarts().length]).toEqual([[], 1])
+      await vi.advanceTimersByTimeAsync(600)
+      expect(h.reads, 'it is read now').toBe(1)
+      h.unheard = false
+      await runAskedStarts('test')
+      expect(h.into).toHaveLength(1)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('its task was closed: one that went out, and whose machine has not said what became of it, may have started', async () => {
+    const out = madeTask('companion'), never = madeTask('companion')
+    for (const id of [out, never]) h.tasks.get(id)!.phase = 'COMPLETE'
+    await keepAskedStart(ask(out, 'companion', { owed: true, sent: true, person: true, actor: undefined }))
+    await keepAskedStart(ask(never, 'companion', { owed: true, person: true, actor: undefined }))
+    await runAskedStarts('test')
+    expect([h.may, h.never]).toEqual([[[out, 'Do the marina work']], [[never, 'Do the marina work']]])
+  })
+
   it('past two hours, and that machine made it: its session is the start, and nothing is said on the task', async () => {
     const id = madeTask('companion')
     await applyStartAsked({ hostKey: 'companion', at: Date.now() - 3 * 3_600_000, remap: new Map(), result: { replayed: 0, skipped: 0 } }, { seq: 1, opId: 'op-late', taskId: id, args: { message: 'Do the marina work' }, owed: true, person: true, sent: true })
@@ -469,7 +559,8 @@ describe('a start the companion owes (a press whose answer never came there)', (
     boxRead()
     h.during = async () => { h.tasks.get(id)!.session_id = 'sess-1' }
     await runAskedStarts('test')
-    expect(h.calls.map((c) => c.args)).toEqual([{ id, message: 'Coil the ropes' }, { id, message: 'Tar the hull' }, { id, message: 'Oil the winch' }])
+    expect(h.calls.map((c) => c.args)).toEqual([{ id, message: 'Coil the ropes' }])
+    expect(h.into.map((w) => [w.sid, w.text])).toEqual([['sess-1', 'Tar the hull'], ['sess-1', 'Oil the winch']])
     expect(askedStarts()).toEqual([])
   })
 

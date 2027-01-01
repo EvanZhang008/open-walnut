@@ -13,6 +13,7 @@ import { loadSources, type SourceSet } from '../../helpers/source-files.js'
 const BOOK = 'src/core/leader/starts-owed.ts'
 const SETTLE = 'src/core/leader/start-settle.ts'
 const STORE = 'src/core/offline-merge/asked-starts-store.ts'
+const ASKED = 'src/core/offline-merge/asked-starts.ts'
 
 /** Who takes a start out of the companion's book, through start-settle.ts alone, and how many times. */
 const LEAVES: Record<string, { calls: number; why: string }> = {
@@ -45,8 +46,25 @@ describe('the words of a start leave a book', () => {
     // Nothing else there makes the entry of a task go away.
     expect(count(src.code(BOOK), /next\.delete\(/g)).toBe(1)
     expect(body(BOOK, 'leaveBook')).toMatch(/next\.delete\(/)
-    // A start that takes another one's place: only of one with no words left to lose.
+    // A start that takes another one's place: only of one with no words left to lose, and the primary hears it first.
     expect(body(BOOK, 'oweStart')).toMatch(/hasOpenWords\(have\)\) throw/)
+    expect(body(BOOK, 'replace')).toMatch(/callOffHanded\([\s\S]*save\(/)
+    for (const name of ['oweStart', 'bookPress']) expect(body(BOOK, name), name).toMatch(/await replace\(now, start\)/)
+    expect(count(src.code(BOOK), /\.set\(start\.taskId, start\)/g)).toBe(1)
+  })
+
+  it('words go into a session from one place on each side, under one id, and never unasked', () => {
+    const sends = /\b(?:enqueueSessionSend|continueTaskConversation)\(/
+    expect(src.filesWith(/\bstartWordsId\(/).sort()).toEqual(['src/core/leader/start-here.ts', SETTLE, ASKED].sort())
+    // The companion: settleInSession alone sends, after it asked the session's machine.
+    expect(count(src.code(SETTLE), /await sendTo\(session\b/g)).toBe(1)
+    expect(body(SETTLE, 'settleInSession')).toMatch(/await wordsThere\([\s\S]*sendTo\(session/)
+    expect(body(SETTLE, 'wordsThere')).toMatch(/deliveryMarkersOnHost\(/)
+    expect(count(src.code(SETTLE), new RegExp(sends, 'g'))).toBe(1)
+    // The primary: its queue asks that machine before it writes them (relay-fates.ts asOffered).
+    expect(count(src.code(ASKED), new RegExp(sends, 'g'))).toBe(1)
+    expect(body(ASKED, 'wordsInto')).toMatch(/asOffered\(messageId, \(\) => continueTaskConversation\(/)
+    expect(body(ASKED, 'inSession')).toMatch(/await overNow\([\s\S]*await wordsInto\(/)
   })
 
   it('from the places listed, each through start-settle.ts', () => {

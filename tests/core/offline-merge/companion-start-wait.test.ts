@@ -29,7 +29,7 @@ vi.mock('../../../src/core/offline-handover.js', async (orig) => ({ ...(await or
 vi.mock('../../../src/core/hosts/link.js', () => ({ link: async () => { h.dialled++; return { hasCapability: () => h.cap, drainJournalSoon: () => {} } } }))
 vi.mock('../../../src/core/sessions/start-queue.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/sessions/start-queue.js')>()), pokeStarts: () => { h.poked++ } }))
 
-import { _setCompanionUnreadSinceForTesting, companionJournalRead, companionStartWait, startingKept, tellRanUnread } from '../../../src/core/offline-merge/companion-start-wait.js'
+import { _setCompanionUnreadSinceForTesting, companionJournalRead, companionStartWait, companionUnread, keptStartSid, startingKept, tellRanUnread } from '../../../src/core/offline-merge/companion-start-wait.js'
 import { START_WAIT_MS, _resetJournalsReadForTesting, noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
 import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
@@ -81,6 +81,33 @@ describe('a start of a task the companion\'s machine may have started', () => {
     h.link = { connected: true, connectPhaseSince: 0, disconnectedSince: null }
     h.slept = 120_000
     expect(await wait()).toBe('wait')
+  })
+
+  it('the companion\'s own journal goes by the same: never read, or read before this Mac was last away, it may hold a word', async () => {
+    expect(await companionUnread()).toBe(true)
+    noteDrainEnded(['companion'], false)
+    expect(await companionUnread()).toBe(false)
+    noteDrainEnded(['companion'], true)
+    expect(await companionUnread(), 'cut short').toBe(true)
+    noteDrainEnded(['companion'], false)
+    h.link = { connected: false, connectPhaseSince: 0, disconnectedSince: Date.now() - 5_000 }
+    expect(await companionUnread(), 'a short drop').toBe(false)
+    h.link = { connected: false, connectPhaseSince: 0, disconnectedSince: Date.now() - 120_000 }
+    expect(await companionUnread(), 'down since before it was read, when the companion answered').toBe(false)
+    expect(await companionUnread(Date.now() + 120_000), 'and down for long after that').toBe(true)
+    h.link = { connected: true, connectPhaseSince: Date.now() + 1_000, disconnectedSince: null }
+    expect(await companionUnread(), 'that machine came up a moment after').toBe(false)
+    const later = Date.now() + 120_000
+    h.link = { connected: true, connectPhaseSince: later, disconnectedSince: null, lastLongBreak: { from: later - 60_000, to: later } }
+    expect(await companionUnread(later), 'away for long since, and back').toBe(true)
+    h.link = { connected: true, connectPhaseSince: 0, disconnectedSince: null }
+    h.slept = 120_000
+    expect(await companionUnread(), 'slept since').toBe(true)
+  })
+
+  it('a kept start says the session id it is made under, while it runs', async () => {
+    expect(await startingKept('mtaskgate-0001', async () => keptStartSid('mtaskgate-0001'), 'sid-of-its-op')).toBe('sid-of-its-op')
+    expect(keptStartSid('mtaskgate-0001')).toBeUndefined()
   })
 
   it('it is over in the end: the start runs, and it is said that the machine was not read', async () => {

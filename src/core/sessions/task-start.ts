@@ -32,6 +32,7 @@ import { nodeRecord } from './folder-record.js';
 import { namedModeFields } from './imported-mode.js';
 import { keptStartFields, usedUpStart, withKeptStart } from './kept-start.js';
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
+import { keptStartSid } from '../offline-merge/companion-start-wait.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
@@ -709,7 +710,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     const deferred = await deferTaskStart(task, asked);
     if (deferred) return { ...deferred, applied: pendingApplied(asked) };
   }
-  const sid = engineCaps(engine).idProvisioning === 'provider-issued' ? undefined : randomUUID();
+  // A start the cloud companion owes has its id from there (offline-merge/companion-start-wait.ts keptStartSid).
+  const sid = engineCaps(engine).idProvisioning === 'provider-issued' ? undefined : keptStartSid(task.id) ?? randomUUID();
   const runtimeId = sid ?? `acp-${randomUUID()}`;
   // Take the slot as soon as the task id is normalized; waiting on the disk or the runner must not allow a duplicate start.
   pendingStarts.set(task.id, sid ?? '');
