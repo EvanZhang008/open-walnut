@@ -82,9 +82,11 @@ final class TaskTransfers {
     nonisolated static let unknownEnd = "How this move ended could not be read. Open the task from the board to see where it runs."
 
     private(set) var runs: [String: Run] = [:]
+    /// A session this phone opened the new one of, and that new one: the old chat says it goes on there.
+    private(set) var wentOn: [String: String] = [:]
     /// The record each task is followed for; one replaced, cancelled or erased writes nothing more.
     private var active: [String: String] = [:]
-    /// Cancelled before the Mac answered: one it took after all is taken back.
+    /// Cancelled before the Mac's answer was read: one it took after all is taken back.
     private var withdrawn: Set<String> = []
     /// Goes up when the phone leaves its server: an answer of the last one is dropped.
     private var pairing = 0
@@ -116,14 +118,25 @@ final class TaskTransfers {
         } catch where Self.keeps(after: error) {
             guard pairing == asked, save(one) else { throw error }
             wait(one)
+        } catch where Self.answerLost(error) {
+            guard pairing == asked else { throw error }
+            lookFor(one)
         }
     }
 
     /// The new session opens, here or from the board: the box there holds what was typed on the old one.
     func opens(taskId: String, sessionId: String, drafts: ComposerDrafts = .shared) {
-        if let from = runs[taskId]?.from { drafts.moves("session:\(from)", into: "session:\(sessionId)") }
+        if let from = runs[taskId]?.from, from != sessionId {
+            drafts.moves("session:\(from)", into: "session:\(sessionId)")
+            wentOn[from] = sessionId
+        }
+        // A move back to an earlier session goes on in that one.
+        wentOn[sessionId] = nil
         clear(taskId: taskId)
     }
+
+    /// The old chat's line was closed.
+    func forgetNext(of sessionId: String) { wentOn[sessionId] = nil }
 
     /// He saw how it ended, or it is not wanted any more.
     func clear(taskId: String) {
@@ -140,6 +153,8 @@ final class TaskTransfers {
             return clear(taskId: taskId)
         }
         let id = active[taskId]
+        // One the Mac's record does not show yet is not asked for again (`look`).
+        if let id, looking.contains(id) { withdrawn.insert(id) }
         var note = "Too late to cancel."
         do {
             if try await api.cancelTransfer(taskId: taskId) {
@@ -158,6 +173,10 @@ final class TaskTransfers {
             if one.transferId == nil, !one.sent, one.failed == nil { wait(one); continue }
             // An end nobody looked at for two days is on the board by now.
             if Date().timeIntervalSince(one.askedAt) > 2 * Self.keptFor { drop(one.id); continue }
+            if one.transferId == nil, one.failed == nil, one.from != nil {
+                if one.switchId == nil { lookFor(one) } else { begin(one, .moving); Task { await follow(one, nil) } }
+                continue
+            }
             if one.transferId == nil || one.failed != nil {
                 runs[one.taskId] = Run(place: one.place, from: one.from, stage: .failed(one.failed ?? Self.unknownEnd))
                 continue
@@ -172,6 +191,7 @@ final class TaskTransfers {
         pairing += 1
         active = [:]
         runs = [:]
+        wentOn = [:]
         DurableStore.remove(key: Self.recordsKey)
     }
 
@@ -231,9 +251,74 @@ final class TaskTransfers {
                     one.sent = false
                     save(one)
                     try? await Task.sleep(for: .seconds(20))
+                } else if Self.answerLost(error) {
+                    return lookFor(one)
                 } else {
                     return settle(one, .failed(Self.readAgain(after: error) ? Self.unknownEnd : error.localizedDescription))
                 }
+            }
+        }
+    }
+
+    // MARK: - The answer was lost
+
+    /// How long one that left no trace is asked for again: later, the task may have gone on without it.
+    nonisolated static let askedAgainFor: TimeInterval = 300
+    /// The records `look` is finding out about.
+    private var looking: Set<String> = []
+
+    /// Sent, and nothing readable came back: the move may have been made. A refusal is an answer.
+    nonisolated static func answerLost(_ error: Error) -> Bool {
+        if neverSent(error) { return false }
+        switch error as? APIError {
+        case .network, .cancelled, .badResponse: return true
+        case .server(let status, let code, _, _, _): return code == "http_error" && (502...504).contains(status)
+        case nil: return true
+        default: return false
+        }
+    }
+
+    private func lookFor(_ asked: Record) {
+        var one = asked
+        one.sent = true
+        save(one)
+        looking.insert(one.id)
+        begin(one, .moving)
+        Task { [one] in
+            await look(one)
+            looking.remove(one.id)
+            withdrawn.remove(one.id)
+        }
+    }
+
+    /// The task's own record names the move that left this session. With none there, the Mac never began one: it is
+    /// asked for again (a move that still prepares is joined, never made twice).
+    private func look(_ asked: Record) async {
+        var one = asked
+        var failures = 0
+        while active[one.taskId] == one.id {
+            do {
+                let now = try await api.taskSwitch(taskId: one.taskId)
+                guard active[one.taskId] == one.id else { return }
+                if let mine = now.move(from: one.from, to: one.body.host, askedAt: one.askedAt) {
+                    one.switchId = mine.id
+                    save(one)
+                    if withdrawn.contains(one.id), (try? await api.cancelTransfer(taskId: one.taskId)) == true { return forget(one) }
+                    return await follow(one, nil)
+                }
+                if withdrawn.contains(one.id) { return forget(one) }
+                guard now.stillOn(one.from), Date().timeIntervalSince(one.askedAt) < Self.askedAgainFor else {
+                    return settle(one, .failed(Self.unknownEnd))
+                }
+                let job = try await api.transferTask(taskId: one.taskId, body: one.body)
+                guard active[one.taskId] == one.id else { return }
+                return accepted(one, job)
+            } catch {
+                guard active[one.taskId] == one.id else { return }
+                guard Self.readAgain(after: error) else { return settle(one, .failed(error.localizedDescription)) }
+                guard Date().timeIntervalSince(one.askedAt) < Self.askedAgainFor else { return settle(one, .failed(Self.unknownEnd)) }
+                failures += 1
+                try? await Task.sleep(for: .seconds(min(15, 2 * failures)))
             }
         }
     }
@@ -276,7 +361,8 @@ final class TaskTransfers {
     private func follow(_ asked: Record, _ first: TransferJob?) async {
         var one = asked
         var job = first
-        var jobOver = false
+        // Found by the task's own record (`look`): there is no job to ask.
+        var jobOver = first == nil && asked.transferId == nil
         var failures = 0
         /// How often the server knew no such job. A companion says so too while the Mac is away, so once is no end.
         var missing = 0

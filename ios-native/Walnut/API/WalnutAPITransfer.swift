@@ -114,12 +114,28 @@ struct TaskSwitchAnswer: Decodable, Equatable {
         var session_id: String?
         var error: String?
         var to: TransferJob.Target?
+        /// The session it left, and when it was asked for.
+        var from_session_id: String?
+        var at: String?
 
         var takenBack: Bool { state == "failed" && error == "cancelled" }
         /// No host named: it stays where it runs.
         func goes(to host: String) -> Bool { to?.host == nil || to?.host == host }
     }
     let engineSwitch: Switch?
+    /// The session the task runs in now.
+    var activeSessionId: String?
+
+    /// The move that left `from` for that host, by the task's own record. One that failed counts only when it is not
+    /// an earlier try (5 s for two clocks that differ).
+    func move(from: String?, to host: String, askedAt: Date) -> Switch? {
+        guard let now = engineSwitch, let from, now.from_session_id == from, now.goes(to: host) else { return nil }
+        guard now.state == "failed" else { return now }
+        return now.at.flatMap(ApprovalDates.parse).map { $0 > askedAt.addingTimeInterval(-5) } == true ? now : nil
+    }
+
+    /// Nothing moved it on meanwhile. An older answer names no session.
+    func stillOn(_ from: String?) -> Bool { from != nil && (activeSessionId == nil || activeSessionId == from) }
 }
 
 struct TaskPlaced: Decodable { let state: String }
@@ -131,7 +147,7 @@ extension WalnutAPI {
 
     /// Answers within a few seconds, a refusal included; a longer move goes on at the server (`transferJob`).
     func transferTask(taskId: String, body: TransferBody) async throws -> TransferJob {
-        try await send("POST", "/tasks/\(escape(taskId))/transfer", body: body, timeout: 30)
+        try await send("POST", "/tasks/\(escape(taskId))/transfer", body: body, timeout: 20)
     }
 
     func transferJob(id: String) async throws -> TransferJob {

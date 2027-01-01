@@ -13,26 +13,15 @@ struct TaskTransferStrip: View {
 
     var body: some View {
         if let taskId = session.taskId, let run, run.refusal == nil, run.stage != .landed(sessionId: session.id) {
-            HStack(spacing: 10) {
+            card {
                 if run.stage.ended {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.tint)
                 } else {
                     ProgressView().controlSize(.small)
                 }
-                Text(run.words)
-                    .font(.subheadline)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .accessibilityIdentifier("transfer.progress")
+                words(run.words, "transfer.progress")
                 if case .landed(let id) = run.stage {
-                    Button("Open") {
-                        Task {
-                            guard let next = await tasksStore?.resolveSession(id: id, task: tasksStore?.taskRows.row(taskId)) else { return }
-                            TaskTransfers.shared.opens(taskId: taskId, sessionId: id)
-                            openSession(next)
-                        }
-                    }
-                    .walnutTouchTarget()
-                    .accessibilityIdentifier("transfer.open")
+                    open(id) { TaskTransfers.shared.opens(taskId: taskId, sessionId: id) }
                     NoticeCloseButton("transfer.strip.close") { TaskTransfers.shared.clear(taskId: taskId) }
                 } else if run.canCancel {
                     Button("Cancel") {
@@ -47,6 +36,37 @@ struct TaskTransferStrip: View {
                     .accessibilityIdentifier("transfer.cancel")
                 }
             }
+        } else if let next = TaskTransfers.shared.wentOn[session.id] {
+            // Back from the new chat, this one looks the same: it says where the task goes on.
+            card {
+                words("This task goes on in its new session", "transfer.wentOn")
+                open(next) {}
+                NoticeCloseButton("transfer.wentOn.close") { TaskTransfers.shared.forgetNext(of: session.id) }
+            }
+        }
+    }
+
+    private func words(_ text: String, _ id: String) -> some View {
+        Text(text)
+            .font(.subheadline)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityIdentifier(id)
+    }
+
+    private func open(_ id: String, first: @escaping () -> Void) -> some View {
+        Button("Open") {
+            Task {
+                guard let next = await tasksStore?.resolveSession(id: id, task: session.taskId.flatMap { tasksStore?.taskRows.row($0) }) else { return }
+                first()
+                openSession(next)
+            }
+        }
+        .walnutTouchTarget()
+        .accessibilityIdentifier("transfer.open")
+    }
+
+    private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
+        HStack(spacing: 10, content: content)
             .padding(.horizontal, 14)
             .frame(minHeight: 44)
             .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
@@ -56,7 +76,6 @@ struct TaskTransferStrip: View {
             .padding(.top, 6)
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("transfer.strip")
-        }
     }
 }
 
@@ -64,13 +83,15 @@ struct TaskTransferStrip: View {
 struct TaskTransferPage: ViewModifier {
     let session: WalnutSession
     @Binding var showTransfer: Bool
-    /// The person types, talks or has a sheet open: the page stays, and the strip offers Open.
+    /// The person types, talks, reads further up or has a sheet open: the page stays, and the strip offers Open.
     let busy: Bool
     let sheetUp: Bool
     let openSession: (WalnutSession) -> Void
 
     @Environment(TasksStore.self) private var tasksStore: TasksStore?
     @State private var onScreen = false
+    /// The whole sheet at once: at half height how the conversation goes is under the fold.
+    @State private var height = PresentationDetent.large
     /// `busy` as it is now, for the step after a wait (the property is this render's).
     @State private var busyNow = false
 
@@ -92,7 +113,7 @@ struct TaskTransferPage: ViewModifier {
             .panel(isPresented: $showTransfer) {
                 if let taskId = session.taskId {
                     TaskTransferSheet(taskId: taskId, sessionId: session.id, host: session.host)
-                        .presentationDetents([.medium, .large])
+                        .presentationDetents([.medium, .large], selection: $height)
                         .presentationDragIndicator(.visible)
                 }
             }

@@ -388,7 +388,7 @@ struct SessionConversationView: View {
         }
         .modifier(TaskTransferPage(
             session: session, showTransfer: $showTransfer,
-            busy: anySheetShown || keyboardUp || voiceMode != nil, sheetUp: anySheetShown,
+            busy: anySheetShown || keyboardUp || voiceMode != nil || store.readsEarlier, sheetUp: anySheetShown,
             openSession: { forkedSession = $0 }
         ))
         .panel(isPresented: $showNote) {

@@ -141,6 +141,37 @@ final class TaskTransferTests: XCTestCase {
         XCTAssertFalse(TaskTransfers.neverSent(APIError.badResponse))
     }
 
+    func testALostAnswerIsLookedForAndARefusalIsShown() {
+        func server(_ status: Int, _ code: String) -> APIError {
+            .server(status: status, code: code, message: "words", serverHash: nil, serverContent: nil)
+        }
+        XCTAssertTrue(TaskTransfers.answerLost(APIError.network(underlying: URLError(.timedOut))))
+        XCTAssertTrue(TaskTransfers.answerLost(APIError.network(underlying: URLError(.networkConnectionLost))))
+        XCTAssertTrue(TaskTransfers.answerLost(APIError.badResponse))
+        XCTAssertTrue(TaskTransfers.answerLost(server(504, "http_error")))
+        XCTAssertFalse(TaskTransfers.answerLost(APIError.network(underlying: URLError(.notConnectedToInternet))))
+        XCTAssertFalse(TaskTransfers.answerLost(server(500, "http_error")))
+        XCTAssertFalse(TaskTransfers.answerLost(server(409, "engine_unavailable")))
+        XCTAssertFalse(TaskTransfers.answerLost(server(503, "needs_leader")))
+        XCTAssertFalse(TaskTransfers.answerLost(server(501, "not_supported_cloud")))
+    }
+
+    func testALostMoveIsFoundByTheSessionItLeft() throws {
+        let asked = try XCTUnwrap(ApprovalDates.parse("2027-01-01T09:00:00.000Z"))
+        func found(_ state: String, from: String = "s-1", at: String = "2027-01-01T09:00:01.000Z", active: String = "s-1") throws -> (String?, Bool) {
+            let json = #"{"activeSessionId":"\#(active)","engineSwitch":{"id":"sw-1","state":"\#(state)","from_session_id":"\#(from)","at":"\#(at)","to":{"engine":"claude","host":"cloud"}}}"#
+            let now = try JSONDecoder().decode(TaskSwitchAnswer.self, from: Data(json.utf8))
+            return (now.move(from: "s-1", to: "cloud", askedAt: asked)?.id, now.stillOn("s-1"))
+        }
+        XCTAssertEqual(try found("switching").0, "sw-1")
+        XCTAssertEqual(try found("done", active: "s-2").0, "sw-1")
+        XCTAssertEqual(try found("failed").0, "sw-1")
+        XCTAssertNil(try found("failed", at: "2027-01-01T08:40:00.000Z").0, "an earlier try that failed is not this one")
+        XCTAssertNil(try found("done", from: "s-0").0, "the move that made this session is not one that left it")
+        XCTAssertTrue(try found("done", from: "s-0").1)
+        XCTAssertFalse(try found("done", from: "s-2", active: "s-3").1, "the task went on without it: nothing is asked again")
+    }
+
     func testAnotherMoveOfTheTaskIsNotTakenForThisOne() throws {
         let json = #"{"engineSwitch":{"id":"sw-1","state":"switching","step":"writing_summary","to":{"engine":"claude","host":"cloud"}}}"#
         let now = try XCTUnwrap(JSONDecoder().decode(TaskSwitchAnswer.self, from: Data(json.utf8)).engineSwitch)

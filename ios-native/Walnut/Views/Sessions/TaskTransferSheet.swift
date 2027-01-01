@@ -98,22 +98,24 @@ struct TaskTransferSheet: View {
     }
 
     private func row(_ title: String, now: Bool = false, picked: Bool, blocked: String? = nil, id: String, choose: @escaping () -> Void) -> some View {
-        Button(action: choose) {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
+            Button(action: choose) {
+                HStack {
                     Text(title).foregroundStyle(blocked == nil ? .primary : .secondary)
-                    if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary) }
+                    Spacer()
+                    if now { Text("Now").font(.caption).foregroundStyle(.secondary) }
+                    if picked { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.tint) }
                 }
-                Spacer()
-                if now { Text("Now").font(.caption).foregroundStyle(.secondary) }
-                if picked { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(Theme.tint) }
+                .contentShape(Rectangle())
             }
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .disabled(blocked != nil && !picked)
+            .accessibilityAddTraits(picked ? .isSelected : [])
+            .accessibilityHint(blocked ?? "")
+            .accessibilityIdentifier(id)
+            // Outside the button: a disabled one fades what it holds, and the reason has to be read.
+            if let blocked { Text(blocked).font(.caption).foregroundStyle(.secondary) }
         }
-        .buttonStyle(.plain)
-        .disabled(blocked != nil && !picked)
-        .accessibilityAddTraits(picked ? .isSelected : [])
-        .accessibilityIdentifier(id)
     }
 
     private func load() async {

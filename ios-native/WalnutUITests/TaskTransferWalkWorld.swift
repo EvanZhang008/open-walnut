@@ -13,7 +13,7 @@ final class TaskTransferWalkWorld {
         /// Refused at the POST itself: status, code, words.
         var refuse: (Int, String, String)?
     }
-    struct Job { let id: String; let task: String; let host: String; let engine: String; let mode: String; let start: Date; let plan: Plan; var session: String?; var cancelled = false }
+    struct Job { let id: String; let task: String; let host: String; let engine: String; let mode: String; let start: Date; let plan: Plan; let from: String; var session: String?; var cancelled = false }
     struct Session { let id: String; let task: String; var host: String; var engine: String; var rows: [[String: Any]]; var at: Date }
 
     private let lock = NSLock()
@@ -84,7 +84,7 @@ final class TaskTransferWalkWorld {
 
     private func state(_ i: Int) -> [String: Any]? {
         let j = jobs[i], t = Date().timeIntervalSince(j.start), p = j.plan
-        var s: [String: Any] = ["id": "sw-\(j.id)", "to": ["host": j.host, "engine": j.engine]]
+        var s: [String: Any] = ["id": "sw-\(j.id)", "to": ["host": j.host, "engine": j.engine], "from_session_id": j.from, "at": Self.iso(j.start)]
         if j.cancelled { s["state"] = "failed"; s["error"] = "cancelled"; return s }
         let summary = j.mode == "brief" ? p.summaryFor : 0
         if t < p.pendingFor { s["state"] = "pending"; return s }
@@ -127,7 +127,7 @@ final class TaskTransferWalkWorld {
         case ("GET", "tasks") where p.count == 2 && Self.titles[p[1]] != nil: return (200, ["task": task(p[1])])
         case ("GET", "sessions") where p.count == 1: return (200, ["sessions": sessions.reversed().map(row), "syncedAt": nowISO])
         case ("GET", "tasks") where p.count == 3 && p[2] == "sessions":
-            var a: [String: Any] = ["taskId": p[1], "sessions": sessions.filter { $0.task == p[1] }.map(row)]
+            var a: [String: Any] = ["taskId": p[1], "activeSessionId": latest(p[1]).id, "sessions": sessions.filter { $0.task == p[1] }.map(row)]
             if let i = jobs.lastIndex(where: { $0.task == p[1] }), let s = state(i) { a["engineSwitch"] = s }
             return (200, a)
         case ("GET", "tasks") where p.count == 3 && p[2] == "transfer-options":
@@ -148,7 +148,7 @@ final class TaskTransferWalkWorld {
             seq += 1
             let s = latest(p[1])
             let j = Job(id: "xf-\(seq)", task: p[1], host: json["host"] as? String ?? "__local__", engine: json["engine"] as? String ?? s.engine,
-                        mode: json["mode"] as? String ?? "brief", start: Date(), plan: plan_)
+                        mode: json["mode"] as? String ?? "brief", start: Date(), plan: plan_, from: s.id)
             jobs.append(j)
             return (202, ["transferId": j.id, "state": "running", "sourceTaskId": j.task, "startedAt": Int(Date().timeIntervalSince1970 * 1000)])
         case ("GET", "transfers") where p.count == 2:

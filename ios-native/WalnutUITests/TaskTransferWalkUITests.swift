@@ -59,6 +59,10 @@ final class TaskTransferWalkUITests: XCTestCase {
             rest(1)
         }
         if app.tab(.tasks).exists { app.tab(.tasks).tap() }
+        // A new session's chat is a page over the old one: Back leads to the chat with the board's key.
+        for _ in 0..<6 where !app.buttons["tasks.menu"].exists && !el("tasks.drawer.scrim").exists && app.navigationBars.buttons.firstMatch.isHittable {
+            app.navigationBars.buttons.firstMatch.tap(); rest(1)
+        }
         if !el("tasks.drawer.scrim").waitForExistence(timeout: 3), app.buttons["tasks.menu"].exists { app.buttons["tasks.menu"].tap() }
         _ = el("tasks.drawer.scrim").waitForExistence(timeout: 10)
     }
@@ -208,13 +212,19 @@ final class TaskTransferWalkUITests: XCTestCase {
         say("mac away: strip \(strip); box \(words)"); shot("mac-away-strip")
         if app.buttons["transfer.cancel"].exists { app.buttons["transfer.cancel"].tap(); rest(2) }
         say("after cancel: strip \(strip); box \(words)"); shot("mac-away-cancelled")
-        // No answer: how long does the person look at a spinner?
-        world.plan = .init(summaryFor: 60, answerAfter: 75)
+        // No answer, yet the server took it: the phone finds the move in the task's own record and follows it to its end.
+        world.plan = .init(summaryFor: 45, answerAfter: 75)
         openSheet(); pick("transfer.host.cloud"); let t = Date(); app.buttons["transfer.submit"].tap(); rest(5); shot("no-answer-5s")
         _ = pollUntil(timeout: 80) { self.app.alerts.firstMatch.exists || !self.app.navigationBars["Transfer"].exists }; rest(1)
         say(String(format: "no answer, after %.0f s: %@ strip %@", Date().timeIntervalSince(t), alertText(), strip)); shot("no-answer-end")
         if app.alerts.buttons["OK"].exists { app.alerts.buttons["OK"].tap() }
-        rest(1); shot("no-answer-after-ok")
+        rest(8); say("found: strip \(strip)"); shot("no-answer-found")
+        waitLanded(60)
+        if app.buttons["transfer.open"].exists { say("Open was offered"); app.buttons["transfer.open"].tap() }
+        rest(2); say("landed: \(whereAmI()); box \(words); moves asked for \(world.count("POST /api/v1/tasks/\(TaskTransferWalkWorld.one)/transfer"))"); shot("no-answer-landed")
+        // Back: the old chat says where the task goes on, and Open leads there.
+        app.navigationBars.buttons.firstMatch.tap(); rest(2); say("old chat: \(el("transfer.wentOn").exists ? el("transfer.wentOn").label : "says nothing")"); shot("old-chat")
+        if app.buttons["transfer.open"].exists { app.buttons["transfer.open"].tap(); rest(2); say("open: \(whereAmI())"); shot("old-chat-open") }
     }
 
     // 7. The sheet is closed while the server still thinks, then the server says no.
