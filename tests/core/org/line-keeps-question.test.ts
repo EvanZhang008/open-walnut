@@ -18,6 +18,7 @@ import { waitingOnCard } from '../../../src/core/org/asked-answer.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
 import { _forgetNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { requestsOf, standingAsk } from '../../../src/core/org/thread-requests.js'
 import { eachMessageRead } from '../../../src/core/org/reads-nothing.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
@@ -60,6 +61,16 @@ describe.each([['on', true], ['off', false]] as const)('threads_request_response
       expect([t.closed, waitingOnCard(t).map((w) => [w.ask, w.labels])], `after line ${i + 1}`).toEqual([undefined, [[ASK, PICKS]]])
       expect(t.latest).toBe(`The hinge is oiled ${i}`)
     }
+  })
+
+  it.each([['done'], ['answered']])('he wrote about something else on the card since: a line with state="%s" and no words still leaves it waiting', async (state) => {
+    await asks(id)
+    vi.setSystemTime(NOW - 35 * 60_000)
+    await store.fileThreadMessage(node, { text: 'And the hinge?', via: 'chat', at: ago(35), threadId: id } as never)
+    const waits = async () => { const t = await read(id); return requestsOf(t as never).flatMap((v) => standingAsk(v.replies, t as never) ?? []).map((r) => r.ask) }
+    expect(await waits(), 'it waits on').toEqual([ASK])
+    await ends(`<walnut-card thread="${id}" state="${state}" latest="The hinge is oiled"/>`, 39, 30)
+    expect(await waits()).toEqual([ASK])
   })
 
   it('the same line once he has answered takes nothing back and asks nothing', async () => {

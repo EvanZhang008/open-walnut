@@ -15,7 +15,8 @@ import { handedThisTurn } from './thread-handed-on.js';
 import { sawMessage, seenUpTo, type ReplySaw } from './reply-card-saw.js';
 import { closedByHim, opensForNews } from './thread-closed-by.js';
 import { threadTitleOf } from './request-titles.js';
-import { THREAD_REPLY_MAX, THREAD_TITLE_MAX, type ThreadsFile } from './threads-model.js';
+import { requestsOf, standingAsk } from './thread-requests.js';
+import { THREAD_REPLY_MAX, THREAD_TITLE_MAX, type OrgThread, type ThreadsFile } from './threads-model.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { opAskedThisTurn, opSummaryAsLatest, opWroteThisTurn, type StaysUp, saysWhatStands, type TurnBound } from './reply-card-op.js';
 import type { ReplyTurn } from './thread-question.js';
@@ -23,6 +24,9 @@ import type { ReplyTurn } from './thread-question.js';
 const cut = (s: string, max: number) => s.slice(0, cutEnd(s, max));
 
 type LineFields = Pick<StatusReport, 'threads' | 'thread_titles' | 'threads_seen'>;
+
+/** The card waits on him: it is in needs, or his words on something else moved it on and its question stands open. Pure. */
+const asksStill = (t: OrgThread): boolean => t.state === 'needs' || requestsOf(t as never).some((v) => !!standingAsk(v.replies, t as never));
 
 /**
  * The state lines as the status question's own fields, each with what the reply saw of its thread.
@@ -88,7 +92,7 @@ export function cardLines(file: ThreadsFile, cards: readonly CardTag[], saw: Rep
     const opLatest = opWrote && part.part ? opSummaryAsLatest(t) : undefined;
     // The decision this turn's op asked stays up: the line writes its latest alone. So does any other he has not answered, under a line with no
     // words: it says nothing he could read in the question's place. With threads_request_response the write itself leaves it open (undecided.ts).
-    const askedNow = opAskedThisTurn(t, op), bare = !askedNow && !eachMessageRead() && t.state === 'needs' && !part.part && !progress;
+    const askedNow = opAskedThisTurn(t, op), bare = !askedNow && !eachMessageRead() && !part.part && !progress && asksStill(t);
     if (askedNow || bare) { stays.push({ thread: t.id, ...(c.latest ? { latest: c.latest } : {}) }); refused.push(refusal.stands(t.id, askedNow)); }
     else if (opWrote && !part.part) {
       if (saysWhatStands(t, c.state!, progress)) opWon.push(t.id);
