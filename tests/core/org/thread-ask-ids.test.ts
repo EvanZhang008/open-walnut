@@ -175,8 +175,6 @@ describe('the step ask_ids, by name', () => {
     expect([split!.askId, asks(split!).map((r) => r.askId)]).toEqual(['ak-00000000bb', ['ak-00000000bb']])
     for (const node of ['beds-under', 'beds-held']) expect(asks((await stored(node))[0]!).map((r) => r.askId), node).toEqual([askId])
     expect((await runOneShape({ dryRun: true, step })).ask_ids?.given.count).toBe(0)
-    // The same step under its own mark, for an install where an older ask_ids left the cards of tasks kept local: it finds none left here.
-    expect((await runOneShape({ dryRun: true, step: 'ask_ids_again' })).ask_ids?.given.count).toBe(0)
     const back = await takeOneShapeBack('all', { step, dryRun: true })
     await takeOneShapeBack('all', { step, dryRunAt: back.at })
     expect(await stored('beds-k310')).toEqual(before)

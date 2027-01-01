@@ -39,9 +39,7 @@ export const SHAPES: readonly ShapeStep[] = [
   'question_words',
 ];
 /** Steps that landed with their dry run only and wait for the lead's nod before they go into SHAPES, each with why it waits. */
-export const AWAITING_NOD: Readonly<Partial<Record<ShapeStep, string>>> = {
-  ask_ids_again: 'the cards of tasks kept local that ask_ids left: its dry run numbers on his install go to the lead first',
-};
+export const AWAITING_NOD: Readonly<Partial<Record<ShapeStep, string>>> = {};
 
 /** One start's run of a step, in numbers and node ids only: what the lead or anyone reads afterwards in STATE. */
 interface Run {

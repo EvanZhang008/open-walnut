@@ -65,7 +65,6 @@
  *     { step: "ask_ids", dry_run: true }         decisions that wait stored with no id, and cards whose id is not their waiting question's;
  *                                                then with dry_run_at each card and the message that asks it have one id. A card with
  *                                                several waiting stays (`left`, several). By name alone
- *     { step: "ask_ids_again", dry_run: true }   the same once more: the cards of tasks kept local that ask_ids left before. By name alone
  *     { step: "last_word_id", dry_run: true }    the message each card's last word is; then with dry_run_at each card stores its id.
  *                                                Counts too the cards whose id and words no longer agree. By name alone
  *     { step: "question_words", dry_run: true }  the waiting questions whose message lacks words their card shows; then with dry_run_at each message has them.

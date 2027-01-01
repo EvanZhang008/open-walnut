@@ -41,7 +41,7 @@
  * - `copies_joined` is named alone too: a message kept in two copies that differ is stored as the one text its readers are given (thread-copies-joined.ts).
  * - `asks_filed` is named alone too: a decision only its card shows gets the message that asks it (thread-ask-said.ts).
  * - `message_ids` is named alone too: a first post's copy stored with no id gets the post's (thread-message-ids.ts).
- * - `ask_ids` is named alone too: a decision stored with no id gets one, on its card and its message, and a card whose id is not its waiting question's takes that one (thread-ask-ids.ts). `ask_ids_again` is the same step once more: the cards of tasks kept local that it left before take their ids.
+ * - `ask_ids` is named alone too: a decision stored with no id gets one, on its card and its message, and a card whose id is not its waiting question's takes that one (thread-ask-ids.ts).
  * - `merges_said` is named alone too: a merge made before each wrote its message gets it, at its own time and handled (thread-merges-said.ts).
  * - `follows_joined` is named alone too, and only counts: Requests on open cards now, and with every link an agent made one (thread-follows-joined.ts).
  * - `requests_untitled` is named alone too, and only counts: Requests on open cards with no title, and the AI's messages in none (thread-requests-untitled.ts).
@@ -613,7 +613,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('requests_untitled')) out.requests_untitled = await untitledOf(threads);
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
-  if (asked.includes('ask_ids') || asked.includes('ask_ids_again')) out.ask_ids = askIdsOf(threads);
+  if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
