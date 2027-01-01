@@ -10,7 +10,6 @@ import { DraftLanes, LANE_MAX_MS, openRecorderLane, testLaneMaxMs } from '@/util
 import { holdDictationMic, holdLiveTake } from '@/utils/dictation-live';
 import { blobToBase64 } from '@/utils/blob-base64';
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { useLeanCallback } from './useLeanCallback';
 import {
   transcribeAudio, draftTranscribe, saveRecording, retranscribeRecording, warmupStt,
   isAwayDraftFailure, isRetryableDraftFailure, sttFailureMessage, SttTranscribeError,
