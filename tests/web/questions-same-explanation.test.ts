@@ -171,8 +171,39 @@ describe('one question written again', () => {
     expect(stand(raw)).toEqual(['rp-000000000002', 'rp-000000000004'])
   })
 
-  it('a wording nothing was done to is not read, so it stands', () => {
-    expect(stand(beans({ last: 'pick', more: (i) => (i === 2 ? { acted: undefined } : {}) }))).toEqual(['rp-000000000003', 'rp-000000000004'])
+  // 2027-01-01: he had read none of them as the agent asked again, and no view said there was an older one: it came as a message once he had answered.
+  describe('older wordings nothing was done to, so he has not read them', () => {
+    const UNREAD = [['the first', [0]], ['the one before the newest', [2]], ['each of them', [0, 1, 2]]] as const
+    const untouched = (which: readonly number[], more: object = {}) => (i: number) => (which.includes(i) ? { acted: undefined, ...more } : {})
+    const open = (raw: OrgThread) => earlierAsksOf(raw).map((v) => [v.text, v.unread])
+    it.each(UNREAD)('%s: behind the one line as not read while the newest waits, no message of the card, its options once', (_, which) => {
+      // W1 stands whole in W2, which then says it.
+      const behindIt = which.includes(2) ? [[W2, true]] : [[W1, true]]
+      for (const more of [{}, { undecided: true, keptOpen: put(1) }]) {
+        const raw = beans({ more: untouched(which, more) }), page = drawn(raw)
+        expect([page.pieces.map((x) => x.p.text), open(raw)]).toEqual([[], behindIt])
+        expect((page.boxes.decision as { text?: string }).text).toBe(W3)
+      }
+    })
+    it.each(UNREAD)('%s: once he answered, behind the line of the one he answered, and nothing of it unread', (_, which) => {
+      const raw = beans({ last: 'pick', more: untouched(which) })
+      expect(stand(raw)).toEqual(['rp-000000000004'])
+      expect(behind(raw, 4)).toEqual([[`rp-00000000000${which.includes(2) ? 3 : 1}`, undefined]])
+    })
+    it('asked again under his next message, with nothing he wrote between: behind the line too', () => {
+      const raw = beans({ words: [W1, W3], more: untouched([0]) }) as unknown as { messages: Array<{ replies?: object[] }> }, [first, newest] = raw.messages[0]!.replies!
+      raw.messages = [{ ...raw.messages[0], replies: [first!] }, { ...raw.messages[0], id: 'tm-000000000002', at: at(2), req: 2, text: 'And the peas?', replies: [newest!] } as never]
+      expect(open(raw as never)).toEqual([[W1, true]])
+      expect(drawn(raw as never).pieces.map((x) => x.p.text)).toEqual([])
+    })
+    it('one that asks him still, by an id of its own, is a question beside it and no older wording', () => {
+      const raw = beans({ words: [W1, W3], more: (i) => (i ? {} : { acted: undefined, askId: 'ask-000000000009', undecided: true, keptOpen: put(1) }) })
+      expect([stand(raw), open(raw)]).toEqual([['rp-000000000001'], []])
+    })
+    it('one he acknowledged, or wrote on, is read: no line says it is not', () => {
+      expect(open(beans({ more: (i) => (i === 2 ? { acted: { at: put(3), how: 'ack' } } : {}) }))).toEqual([])
+      for (const more of [() => ({}), untouched([2])]) expect(open(beans({ wrote: { 2: 'Which bed?' }, more })).filter(([, unread]) => unread)).toEqual([])
+    })
   })
 
   it('a wording the agent took back as it asked again is one of them', () => {

@@ -1827,10 +1827,12 @@ its words, when a reply opens it more than once), at most 6, each a line of its 
   behind too when the very same question is put anew (`thread-requests-replies.ts` `putAnew`), whatever its id, for his words
   between give it a new one; under another question its words stay his to read. Where his own words came between two askings, the
   new words may only answer those, and no code can tell: the box then has one quiet line, "Earlier version", that opens what the
-  decision said before, whole; so it has where the earlier words answered him and he never read them. A draft its agent wrote
+  decision said before, whole; so it has where the earlier words answered him and he never read them, and where an older asking
+  was kept with nothing done to it, by him or by the store, on whichever message it stands: no message of the card says that one,
+  before his answer or after it. A draft its agent wrote
   anew by itself is replaced with no line (`src/core/org/ask-earlier.ts`, `web/src/components/org/EarlierVersions.tsx`;
-  the phone is served the same as `askEarlier`). Where those words answered him and he never read them, the line has the unread
-  dot, and they are stored as replaced, never as acknowledged. One he decided by a choice is no earlier version of the same
+  the phone is served the same as `askEarlier`). Where he never read those words, the line has the unread
+  dot, and the ones that answered him are stored as replaced, never as acknowledged. One he decided by a choice is no earlier version of the same
   question asked again later. A thread_update's `reply` replaces the same way, and holds 16,000 characters, stored whole.
   A line that asks another decision takes the first one's place in any turn, the one whose thread_update
   asked the first too (2026-12-27: that line yielded, its words were filed as a plain answer and he was never asked).

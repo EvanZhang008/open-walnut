@@ -7,7 +7,8 @@
  *
  * Only where he may miss them: his own words came between the two askings (then the new words may only answer those), or the
  * earlier ones answered him and he never read them. A draft its agent wrote anew by itself is replaced whole: a line that opens
- * nearly the same letter on a third of his open decisions is one more thing to read for nothing.
+ * nearly the same letter on a third of his open decisions is one more thing to read for nothing. That one the store ended as it was
+ * replaced; one nothing was done to, asked again before he had read it at all (2027-01-01), is behind the line, as not read.
  *
  * An earlier version is an asking of the same decision on the card: by its id, or, where his words between gave it a new one, by
  * the very same question. One he decided by a choice ends it: the same question after that is asked for the next time. Words that all
@@ -19,17 +20,21 @@
 import { sameDecisionId } from './ask-id-words.js';
 import { isDecisionAck } from './decision-ack.js';
 import { decisionSettled } from './decision-mark.js';
+import { asksNow } from './kept-served.js';
 import { answeredAsk } from './same-question.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
 import { sameQuestionText, standsIn } from './thread-text-stands.js';
 
-/** One earlier version: its words whole, when it was put and by which session, and whether it answered him too and he never read it. */
+/** One earlier version: its words whole, when it was put and by which session, and whether he never read it. */
 export interface EarlierAsk { id?: string; at: string; text: string; sid?: string; host?: string; unread?: true }
 type Card = { state?: string; closed?: unknown; askId?: string; opener?: unknown; messages?: unknown };
 
 /** The words `r` came with answered him, and no act of his read them: they left his to read only as the decision was put again. */
 const neverRead = (r: ThreadReply): boolean => r.from === 'answer' && (!r.acted || r.acted.how === 'legacy');
+
+/** `r` put a question, and nothing was ever done to it: no act of his, and no write of the agent's ended it. */
+const untouched = (r: ThreadReply): boolean => r.kind === 'ask' && !r.acted;
 
 /** Which question of its thread `r` is: its id, or its name and time on a thread from before messages had ids. */
 export const questionNameOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
@@ -52,8 +57,9 @@ type HisWords = Parameters<typeof answeredAsk>[0] & { at: string; text?: string;
 export interface Wordings { over: ReadonlyMap<string, string>; his: ReadonlySet<string> }
 /**
  * Which wordings of one question, put under one message, were only taken over by the next: over, with no answer and no words of his
- * on them while they were the newest (what he did after that is on the newer one). One that waits still, or that nothing was done
- * to, is none: he may not have read it. Told by ids and times alone: two ids with no `replaces` between them are two questions.
+ * on them while they were the newest (what he did after that is on the newer one). So is one nothing was done to: no message of the
+ * card says it, and the line under the newest one does (earlierAsksOf). One that asks him still, by an id of its own, is none, nor is one
+ * taken back unread. Told by ids and times alone: two ids with no `replaces` between them are two questions.
  */
 export function wordingsOn(t: object): Wordings {
   const { opener, messages } = t as { opener?: HisWords; messages?: readonly HisWords[] };
@@ -66,7 +72,7 @@ export function wordingsOn(t: object): Wordings {
       const then = (at: string): boolean => !later[0] || at < later[0].at;
       const acted = r.acted && (r.acted.how === 'choice' || r.acted.how === 'reply' || r.acted.how === 'reaction' || r.acted.ended) && then(r.acted.at);
       if (acted || words.some((w) => (!!r.id && w.replyTo?.id === r.id) || (sameDecisionId(answeredAsk(w), r.askId) && w.at >= r.at && then(w.at)))) his.add(questionNameOf(r));
-      else if (later.length && decisionSettled(r)) over.set(questionNameOf(r), questionNameOf(later.at(-1)!));
+      else if (later.length && (decisionSettled(r) || (untouched(r) && !asksNow(r, asks, t)))) over.set(questionNameOf(r), questionNameOf(later.at(-1)!));
     }
   }
   return { over, his };
@@ -85,19 +91,21 @@ export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
   const now = asks.filter((r) => r.kind === 'ask' && (of !== undefined ? questionNameOf(r) === of : !decisionSettled(r) && (!askId || r.askId === askId))).at(-1);
   const done = !!now && decisionSettled(now);
   if (!now || (closed && !done)) return [];
-  const { over } = wordingsOn(t), name = questionNameOf(now);
+  const { over, his: wrote } = wordingsOn(t), name = questionNameOf(now);
   const gone = (r: ThreadReply): boolean => over.get(questionNameOf(r)) === name;
-  const same = asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+  const one = (r: ThreadReply): boolean => gone(r) || (!!r.askId && r.askId === now.askId);
+  const same = asks.slice(0, asks.indexOf(now)).filter((r) => one(r) || sameQuestionText(r, now));
   const before = done ? same.filter(gone) : same;
+  const unread = (r: ThreadReply): boolean => neverRead(r) || (untouched(r) && one(r) && !wrote.has(questionNameOf(r)));
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));
   const out: EarlierAsk[] = [];
   for (const r of before.slice(before.map((x) => x.acted?.how).lastIndexOf('choice') + 1).reverse()) {
     const saidIn = (text: string): boolean => standsIn(r.text, text);
     const next = [...same, now].find((x) => x !== r && x.at > r.at);
     const spokeBetween = !!next && his.some((at) => at > r.at && at < next.at);
-    if (!spokeBetween && !neverRead(r)) continue;
+    if (!spokeBetween && !unread(r)) continue;
     if (!r.text.trim() || saidIn(now.text) || saidIn(now.ask ?? '') || out.some((v) => saidIn(v.text))) continue;
-    out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(!done && neverRead(r) ? { unread: true as const } : {}) });
+    out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(!done && unread(r) ? { unread: true as const } : {}) });
   }
   return out;
 }

@@ -4,13 +4,14 @@
  * that question's id, is kept there, and no later press takes it off. In the list, at 1568 and 390 px. Three questions asked under one message of
  * the user with one explanation, word for word, are three: each stands with its options and his answer after a load of the page, in the list, by
  * conversation and in the Card view. One question the task wrote again three times, as a thread of an older store keeps it, is one: its newest
- * wording alone stands, once answered and while it waits. Made-up data only; the Claude CLI alone is mocked.
+ * wording alone stands, once answered and while it waits; an older one he has not read is behind one quiet line of it till he answers. Made-up data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { chatForThread, nodeSays, removeTask, send, startNode } from './thread-reply-card-helpers'
@@ -231,4 +232,72 @@ for (const w of [1568, 390] as const) test(`${w}: one question the task wrote ag
   await look('list', 'pressed', [1, 3])
   await page.reload()
   for (const view of ['list', 'conversation'] as const) { await toView(pane, view); await look(view, 'after-a-load', [1, 3]) }
+})
+
+// 2027-01-01: asked again before he had read it at all, the older wording was on no view while the newest waited, and no line said there was one.
+const UNREAD = 'The bed by the gate gets the sun first, so it can go a week before the others.'
+/** One question put twice, with nothing done to the first wording: under one message of his, or each under one of two he had sent before. */
+const askedTwice = (n: number, apart: boolean) => {
+  const at = (min: number) => new Date(Date.now() - 3_600_000 + min * 60_000).toISOString(), askId = `ask-twice${n}`, no = (i: number) => `${n}`.padStart(11, '0') + i, options = BEANS.picks.slice(0, 2)
+  const replies = [UNREAD, WORDINGS[3]!].map((text, i) => ({ id: `rp-${no(i)}`, name: `A${i + 1}`, at: at(5 + i * 5), filedAt: at(5 + i * 5), kind: 'ask', from: 'ask', text, ask: BEANS.ask, askId, options, ...(i && !apart ? { replaces: 'A1' } : {}) }))
+  const his = (i: number, text: string, under: object[]) => ({ id: `tm-${no(i)}`, at: at(1 + i), text, via: 'chat', req: i + 1, replies: under })
+  return {
+    id: `th-${no(0)}`, title: `The bean beds ${n}`, titled: true, by: 'human', createdAt: at(0), updatedAt: at(10), tno: n, state: 'needs', reply: WORDINGS[3], replyAt: at(10), ask: BEANS.ask, askId, needsAt: at(10), options: options.map((label) => ({ label })), userKind: { kind: 'user_own', why: KIND.user_kind_why },
+    messages: apart ? [his(0, 'What about the beans?', [replies[0]!]), his(1, 'And the peas?', [replies[1]!])] : [his(0, 'What about the beans?', replies)],
+  }
+}
+for (const w of [1568, 390] as const) for (const light of [false, true]) test(`${w}${light ? ', lighter card' : ''}: an older wording he has not read is behind one quiet line in each view, and goes with his answer`, async ({ page, request }) => {
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Bean beds ${w} ${light} ${STAMP}`, source: 'local' })).task.id
+  made.push(node)
+  const sid = await startNode(request, node), { walnutHome } = await discoverBrowserFixture(PORT), cards = [0, 1, 2].map((i) => askedTwice(w * 100 + (light ? 50 : 0) + i, i === 1)), [pressed, apart, read] = cards.map((c) => c.id) as [string, string, string]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: cards }))
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true, threads_only: true })
+  await page.setViewportSize({ width: w, height: 1400 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: light }); await seedColumns(page, [sid]); await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  const lineOf = (root: Locator) => root.getByTestId('org-thread-versions-toggle').filter({ visible: true })
+  /** What `root` says: each wording, the one line with its dot, and the options he can press. */
+  const says = async (root: Locator) => {
+    const text = (await root.filter({ visible: true }).allInnerTexts()).join('\n'), times = (x: string) => text.split(x).length - 1
+    return { older: times(UNREAD), newest: times(WORDINGS[3]!), lines: await lineOf(root).count(), dots: await root.getByTestId('org-thread-versions-unread').filter({ visible: true }).count(), options: await root.getByTestId('org-answer-option').filter({ visible: true }).count(), acks: await root.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).count() }
+  }
+  const WAITS = { older: 0, newest: 1, lines: 1, dots: 1, options: 2, acks: 1 }
+  const still = (root: Locator, name: string) => root.filter({ visible: true }).first().screenshot({ path: `${SHOTS}/older-${w}-${light ? 'light' : 'page'}-${name}.png` })
+  const look = async (root: Locator, name: string) => {
+    await expect.poll(() => says(root), { timeout: 20_000, message: `${name}: the newest wording, its options once, and the one line` }).toEqual(WAITS).finally(() => still(root, name).catch(() => {}))
+    await lineOf(root).click()
+    await expect.poll(async () => (await says(root)).older, { message: `${name}: opened, the older words whole` }).toBe(1)
+    await still(root, `${name}-opened`)
+  }
+  for (const view of ['list', 'thread', 'conversation'] as const) {
+    if (light && w === 390 && view !== 'list') {
+      await pane.getByTestId('org-threads-view-time').click()
+      await pane.getByTestId('thread-time-way').first().click(); await page.getByTestId('thread-time-way-menu').getByText(view === 'thread' ? 'By thread' : 'By conversation').click()
+    } else await toView(pane, view)
+    await look(saidCards(pane, pressed, view), view)
+    await look(saidCards(pane, apart, view), `${view}-apart`)
+  }
+  await pane.getByTestId('org-threads-view-card').click()
+  const one = page.getByTestId('org-threads-card-thread').filter({ visible: true })
+  if (await one.count()) await one.click()
+  await look(page.getByTestId('one-card'), 'card')
+
+  await pane.getByTestId('org-threads-view-list').click()
+  for (const id of [pressed, apart]) await saidCards(pane, id, 'list').getByTestId('org-answer-option').filter({ visible: true, hasText: 'In June' }).click()
+  await saidCards(pane, read, 'list').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).click()
+  const waits = async () => Promise.all(cards.map(async ({ id }) => Object.values(((await (await request.get(`/api/v1/tasks/${node}/threads/${id}`)).json()).thread.status5.messages as Record<string, string>)).filter((x) => x === 'decide' || x === 'read').length))
+  await expect.poll(waits, { timeout: 20_000, message: 'nothing of it waits on him' }).toEqual([0, 0, 0])
+  await page.reload()
+  await expect(pane).toBeVisible({ timeout: 30_000 })
+  for (const id of [pressed, apart, read]) {
+    const root = saidCards(pane, id, 'list'), group = pane.locator('[data-testid="org-thread-group"][data-open="false"] [data-testid="org-thread-group-head"]').filter({ visible: true })
+    await expect(async () => {
+      if (!(await root.filter({ visible: true }).count())) await group.first().click({ timeout: 2_000 })
+      await expect(root.first()).toBeVisible({ timeout: 2_000 })
+    }).toPass({ timeout: 30_000 })
+    await unfold(root)
+    // Asked under two messages of his, each keeps the asking that answered it, with his pick.
+    await expect.poll(async () => { const { older, newest, dots, acks } = await says(root); return { older, newest, dots, acks } }, { message: 'after a load: the newest wording once, and nothing to read' }).toEqual({ older: id === apart ? 1 : 0, newest: 1, dots: 0, acks: 0 }).finally(() => still(root, `after-${[pressed, apart, read].indexOf(id)}`).catch(() => {}))
+  }
 })

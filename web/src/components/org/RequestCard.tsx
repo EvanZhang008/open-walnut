@@ -478,14 +478,15 @@ function Responses({ light, menus = true, b, x, handedTo, t, now, tasks, words: 
   const handed = own && handedTo && <div className="org-thread-box-handed"><HandedTo ids={handedTo} tasks={tasks} /></div>;
   const asked = to && (p.asks || gave) && <AskedHere t={t} b={b} p={p} to={to} gave={gave} onGave={(q, given) => onGave?.({ t: q, p, key, given })} />;
   if (own && !b.text && !b.live) return handed ? <Awaited>{handed}</Awaited> : null;
+  const older = p.askOf && <EarlierVersions versions={earlierAsksOf(t, p.askOf)} now={now} />;
   return <>
     {light ? light(x, <>
-      <div className="org-request-words"><LightOpening t={t} box={b.key} each={each} p={p} live={own && !!b.live}>{words}</LightOpening>{handed}</div>
+      <div className="org-request-words"><LightOpening t={t} box={b.key} each={each} p={p} live={own && !!b.live}>{words}</LightOpening>{older}{handed}</div>
       {asked}
     </>) : (
       <EachResponse t={t} each={each} leave={leave} read={read(x)} menu={menus} only={only(x)} apart={apart}
         when={<><span title={p.at ? fullTime(p.at) : undefined}>{own ? <LiveWhen t={t} live={!!b.live}>{p.at ? clock(p.at, now) : ''}</LiveWhen> : clock(p.at, now)}</span></>}>
-        <div className="org-request-words">{words}{p.askOf && <EarlierVersions versions={earlierAsksOf(t, p.askOf)} now={now} />}{handed}</div>
+        <div className="org-request-words">{words}{older}{handed}</div>
         {asked}
       </EachResponse>
     )}

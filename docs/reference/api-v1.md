@@ -2495,7 +2495,7 @@ a newer node never changes an older one's. A chosen one is stored on the task as
 - Additive, 2026-12-28: a thread whose decision was put again with other words carries
   `askEarlier: [{ id?, at, text, sid?, host?, unread? }]`, the newest first: what that decision said before, whole. A client
   draws one line under the decision's words that opens them ("Earlier version"), with its unread dot where one is `unread`
-  (it answered him too and he never read it). Absent with no earlier version, on a thread that asks nothing, and on an agent's
+  (he never read it: it answered him too, or it was asked again before anything was done to it). Absent with no earlier version, on a thread that asks nothing, and on an agent's
   read (`src/core/org/ask-earlier.ts`).
 - Additive, 2026-12-03: a
   reply to words he typed that he has not read keeps its thread for him whatever its state
