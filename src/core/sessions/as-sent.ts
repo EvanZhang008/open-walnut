@@ -13,13 +13,13 @@ import { parseHinted } from '../hints/hint-format.js';
 import { splitAttachmentHeaders } from '../../lib/attachment-headers.js';
 
 /** The attachment headers that lead `text` ('' for none). */
-function headersOf(text: string): string {
+export function headersOf(text: string): string {
   const words = splitAttachmentHeaders(text).text;
   return words !== text && text.endsWith(words) ? text.slice(0, text.length - words.length) : '';
 }
 
 /** `words` under `headers`; words of a picture sent alone still start their own paragraph. */
-function under(headers: string, words: string): string {
+export function underHeaders(headers: string, words: string): string {
   if (!headers || !words || headers.endsWith('\n\n')) return `${headers}${words}`;
   return `${headers}${headers.endsWith('\n') ? '\n' : '\n\n'}${words}`;
 }
@@ -32,13 +32,13 @@ function under(headers: string, words: string): string {
 export function asSentOf(message: string, composed: string | undefined): string {
   if (composed === undefined || composed === message) return message;
   const headers = headersOf(parseHinted(composed).text);
-  return headers ? under(headers, splitAttachmentHeaders(message).text) : message;
+  return headers ? underHeaders(headers, splitAttachmentHeaders(message).text) : message;
 }
 
 /** `previous` after its words were edited: an edit carries words alone, so what he attached stays. */
 export function asSentEdited(previous: string, edited: string): string {
-  if (edited.startsWith('/') || headersOf(edited)) return edited;
-  return under(headersOf(previous), edited);
+  if (headersOf(edited)) return edited;
+  return underHeaders(headersOf(previous), edited);
 }
 
 /** The words of a row as he typed them, or undefined for a row that kept none. */

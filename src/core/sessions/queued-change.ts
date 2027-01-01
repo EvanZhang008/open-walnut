@@ -51,10 +51,10 @@ export async function editQueued(sessionId: string, messageId: string, text: str
   const { editMessage, getQueue } = await import('../session-message-queue.js');
   const { endEditHold, queueOfEdited } = await import('./edit-hold.js');
   sessionId = await queueOfEdited(sessionId, messageId);
-  const { callerIsPerson, keptFor, PersonWordsKeptError } = await import('./person-row-guard.js');
+  const { callerIsPerson, keptFor, PersonWordsKeptError, rowEditorOf } = await import('./person-row-guard.js');
   const kept = keptFor((await getQueue(sessionId)).find((m) => m.id === messageId), caller, 'edit');
   if (kept) throw new PersonWordsKeptError(kept);
-  const ok = await editMessage(sessionId, messageId, text, { byAgent: !callerIsPerson(caller) });
+  const ok = await editMessage(sessionId, messageId, text, { by: rowEditorOf(caller) });
   // The edit its editor was open for: the message goes now, in the new words. An agent's edit ends no person's.
   if (ok && callerIsPerson(caller)) await endEditHold(messageId);
   return ok;

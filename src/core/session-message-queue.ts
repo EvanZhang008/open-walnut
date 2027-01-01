@@ -63,7 +63,7 @@ import { noteUserActivity } from './self-update/idle-gate.js';
 import { endQuietTurn, isHeldNotesRowId, isKeptQuietRowId, isQuietRowId, isRidingQuietRowId, noteQuietTurnDelivery, noteSessionSend as noteQuietTurnSend, quietTurnRow } from './sessions/quiet-turn.js';
 import { aiOnlyEnvelopes, hasAiOnly, withoutAiOnly } from '../lib/ai-only-envelope.js';
 import { forgetBriefsTold } from './sessions/app-brief.js';
-import { rewordedRow } from './sessions/queue-edit-frame.js';
+import { becomesCommand, rewordedRow, type RowEdit, type RowEditor } from './sessions/queue-edit-frame.js';
 import { assertDemoAdmission, demoAdmissionClosed, DemoAdmissionClosedError } from './sessions/demo-admission.js';
 import { noteTaskInput } from './sessions/task-input-clock.js';
 import { recordQueuedRow } from './sessions/delivery-ledger.js';
@@ -268,7 +268,7 @@ export async function enqueueMessage(
     // Its person edited it through the companion before it came: it goes in the new words, never the old.
     // What was made from his words (a letter's reply, a Board choice) was made from the new ones, and stays whole.
     reworded = opts?.relayTaken && !opts.relayComposed && opts.id ? rewordedTo(s, opts.id) : undefined;
-    if (reworded !== undefined) msg.message = rewordedRow(message, reworded);
+    if (reworded !== undefined) msg.message = rewordedRow(message, reworded, { typed: msg.sentBy === 'person' });
     s.queues[sessionId].push(msg);
     return { queueDepth: s.queues[sessionId].length, existing: null };
   };
@@ -1220,7 +1220,7 @@ export async function rewriteFrozenRows(sessionId: string, rows: ReadonlyArray<{
  * Returns false if message not found or already processing.
  */
 export async function editMessage(
-  sessionId: string, messageId: string, newText: string, opts?: { onlyUnsent?: boolean; /** The caller is not the person: the new words name their sender. */ byAgent?: boolean },
+  sessionId: string, messageId: string, newText: string, opts?: { onlyUnsent?: boolean; /** Who edits it, when not the person: the new words name their sender. */ by?: RowEditor },
 ): Promise<boolean> {
   let stored: string | undefined;
   let repaired: SentDictation | undefined;
@@ -1230,8 +1230,7 @@ export async function editMessage(
   // (sessions/stand-in-client.ts): framed, and it no longer answers the person's prompt.
   const { ambientStandIn } = await import('./sessions/stand-in-client.js');
   const automated = ambientStandIn();
-  if (automated) newText = frameAsWalnut(newText, automated.source, automated.label);
-  else if (opts?.byAgent) newText = frameAsWalnut(newText, 'api-agent');
+  const by: RowEditor | undefined = automated ? { source: automated.source, label: automated.label } : opts?.by;
   const ok = await mutateStore((s) => {
     const queue = s.queues[sessionId];
     if (!queue) return false;
@@ -1243,9 +1242,10 @@ export async function editMessage(
     // What Walnut wrote around the person's words stays, and the queue card shows only the words
     // (sessions/queue-edit-frame.ts rewordedRow).
     const priorMessage = msg.message;
-    if (newText.startsWith('/') && hasAiOnly(msg.message)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
-    msg.message = rewordedRow(msg.message, newText);
-    if (rewordedTo(s, messageId) !== undefined) noteReworded(s, messageId, newText);
+    const edit: RowEdit = { ...(by ? { by } : {}), typed: msg.sentBy === 'person' };
+    if (hasAiOnly(msg.message) && becomesCommand(msg.message, newText, edit)) droppedBrief = !handOnBrief(queue, msg, queue.indexOf(msg));
+    msg.message = rewordedRow(msg.message, newText, edit);
+    if (rewordedTo(s, messageId) !== undefined) noteReworded(s, messageId, by ? frameAsWalnut(newText, by.source, by.label) : newText);
     // Whose words go now decides how a hold's release sends them (send-sent-by.ts releasedRowSource,
     // cold-hold.ts coldSend.source). A stand-in's edit makes the row its own; anyone else's edit of
     // a stand-in's row takes that mark off, so their words never go out as a test run's.

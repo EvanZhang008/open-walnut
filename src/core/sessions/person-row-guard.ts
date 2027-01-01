@@ -17,6 +17,7 @@
  * leaves unsent are listed with their reasons in tests/core/org/person-row-takeback-guard.test.ts.
  */
 import { EventNames } from '../event-bus.js';
+import type { RowEditor } from './queue-edit-frame.js';
 import type { ExitNote } from '../session-queue-exits.js';
 
 /** Who asks, as changedBy (web/routes/changed-by.ts) words it ('human', 'task:<id>', 'agent ...'), and the door it came by. */
@@ -58,6 +59,13 @@ export function personsRow(row: { sentBy?: string } | null | undefined): boolean
 /** The caller is the person himself (changedBy's 'human'). */
 export function callerIsPerson(caller: RowCaller): boolean {
   return caller.by === 'human';
+}
+
+/** The caller as the editor of a row (queue-edit-frame.ts): undefined for the person, else an agent, by its task where it has one. */
+export function rowEditorOf(caller: RowCaller): RowEditor | undefined {
+  if (callerIsPerson(caller)) return undefined;
+  const taskId = /^task:(\S+)/.exec(caller.by)?.[1];
+  return { source: 'api-agent', ...(taskId ? { taskId } : {}) };
 }
 
 /**

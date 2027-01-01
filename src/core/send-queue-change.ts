@@ -22,7 +22,7 @@ import type { HostControlAnswer, LeadHost } from './leader/host-session-control.
 import { bankedSendFor, type QueuedSessionSend } from './send-queue.js';
 import { beginRowChange } from './send-queue-hand.js';
 import { markSendOutcome, readSendOutcome } from './send-outcomes.js';
-import { keptFor, callerIsPerson, PERSON_WORDS_KEPT, type RowCaller } from './sessions/person-row-guard.js';
+import { keptFor, callerIsPerson, PERSON_WORDS_KEPT, rowEditorOf, type RowCaller } from './sessions/person-row-guard.js';
 
 /** What the phone is told for a message it removed here before it ran. */
 export const REMOVED_BEFORE_SENT = 'Not sent: you removed it before it ran.';
@@ -54,16 +54,16 @@ export async function changeQueuedHere(sessionId: string, messageId: string, cha
 
 /**
  * A held row's new words, and whose they are: his own from now on where he rewrote an agent's row, else
- * named as an agent's again. The pictures an agent's envelope holds (cloud-images.ts withImagePaths) stay.
+ * an agent's still. What the envelope of an agent's row holds stays (sessions/queue-edit-frame.ts rewordedRow).
  */
-async function rewordedHeld(row: QueuedSessionSend, text: string, byPerson: boolean): Promise<Partial<QueuedSessionSend>> {
+async function rewordedHeld(row: QueuedSessionSend, text: string, caller: RowCaller): Promise<Partial<QueuedSessionSend>> {
   const { rewordedRow } = await import('./sessions/queue-edit-frame.js');
-  const { frameAsWalnut, wordsReadAsPerson } = await import('./sessions/send-frame.js');
+  const { wordsReadAsPerson } = await import('./sessions/send-frame.js');
+  if (row.person !== false) return { message: rewordedRow(row.message, text, { typed: true }) };
+  const by = rowEditorOf(caller);
+  const message = rewordedRow(row.message, text, by ? { by } : {});
   // An edit that kept the envelope kept whose words they are.
-  if (row.person !== false || !wordsReadAsPerson(text)) return { message: rewordedRow(row.message, text) };
-  const inside = /<walnut-message\b[^>]*>\n?([\s\S]*)<\/walnut-message>/.exec(row.message)?.[1];
-  const message = rewordedRow(inside ?? row.message, text);
-  return byPerson ? { message, person: true, standIn: undefined } : { message: frameAsWalnut(message, 'api-agent') };
+  return by || !wordsReadAsPerson(text) ? { message } : { message, person: true, standIn: undefined };
 }
 
 async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: RowCaller, host: LeadQueue | null): Promise<HostControlAnswer | null> {
@@ -93,7 +93,7 @@ async function changeHeld(row: QueuedSessionSend, change: QueueChange, caller: R
       await fsp.rm(file, { force: true });
       if (row.heldImages?.length) await (await import('./sessions/cloud-images.js')).removeHeldImages(row.opId, row.heldImages.length);
     } else {
-      await writeJsonFile(file, { ...row, ...await rewordedHeld(row, change.text, callerIsPerson(caller)) }, { durable: true });
+      await writeJsonFile(file, { ...row, ...await rewordedHeld(row, change.text, caller) }, { durable: true });
     }
     log.session.info('send-queue: a held send was changed by its person', { opId: row.opId, sessionId, messageId, change: 'remove' in change ? 'removed' : 'edited', elsewhere });
     return { status: 200, body: { ok: true, viaCompanion: true } };
