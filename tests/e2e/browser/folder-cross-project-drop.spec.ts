@@ -55,11 +55,16 @@ function row(page: Page, project: string, id: string): Locator {
 
 /**
  * Press a row, pass the activation distance, and release over `target`'s LEFT
- * part (the "group" zone; the right third means "make it a subtask"). The target
- * rect is measured before the drag, since dnd-kit decides on the static layout.
+ * part (the "group" zone; the right third means "make it a subtask"). As a person does, it presses
+ * the row once nothing lies over it (the last move's Undo stands at the window's foot for a while)
+ * and follows the target with the pointer while the list still moves it. In a pinned tier the cards
+ * part for the drop (`gap`): the place aimed at is where the target stood. Answers what was lit.
  */
-async function dragOnto(page: Page, from: Locator, target: Locator): Promise<string[]> {
+async function dragOnto(page: Page, from: Locator, target: Locator, gap = false): Promise<string[]> {
   await from.scrollIntoViewIfNeeded()
+  const width = (await from.boundingBox())?.width ?? 0
+  const height = (await from.boundingBox())?.height ?? 0
+  await from.hover({ position: { x: width * 0.3, y: height / 2 }, timeout: 20_000 })
   const fb = await from.boundingBox()
   const tb = await target.boundingBox()
   if (!fb || !tb) throw new Error('drag source or target not visible')
@@ -69,23 +74,21 @@ async function dragOnto(page: Page, from: Locator, target: Locator): Promise<str
   for (const [what, b] of [['source', fb], ['target', tb]] as const) {
     if (b.y < 0 || b.y + b.height > vh) throw new Error(`drag ${what} is off screen (y=${b.y}, viewport ${vh})`)
   }
+  const wanted = await target.evaluate((el) => el.getAttribute('data-task-id') ?? el.getAttribute('data-group-id') ?? '')
   const sx = fb.x + fb.width * 0.3
   const sy = fb.y + fb.height / 2
   await page.mouse.move(sx, sy)
   await page.mouse.down()
   await page.mouse.move(sx, sy + 10, { steps: 3 })
-  const tx = tb.x + tb.width * 0.25
-  const ty = tb.y + tb.height / 2
-  await page.mouse.move(tx, ty, { steps: 14 })
-  await page.waitForTimeout(350)
-  // What a user waits for before letting go: the row lit as the drop target.
-  // Like a user, nudge the pointer a little while nothing is lit yet.
+  // What a user waits for before letting go: the row lit as the drop target. Like a user, nudge the
+  // pointer a little over the row, where it stands now, until it is.
   const litNow = () => page.locator('.todo-panel-item-group-target, .task-group-chip-drop')
     .evaluateAll((els) => els.map((el) => el.getAttribute('data-task-id') ?? el.getAttribute('data-group-id') ?? '?'))
-  let lit = await litNow()
-  for (let i = 0; i < 6 && lit.length === 0; i++) {
-    await page.mouse.move(tx, ty + (i % 2 ? 2 : -2))
-    await page.waitForTimeout(250)
+  let lit: string[] = []
+  for (let i = 0; i < 8 && (gap ? lit.length === 0 : !lit.includes(wanted)); i++) {
+    const at = gap ? tb : (await target.boundingBox()) ?? tb
+    await page.mouse.move(at.x + at.width * 0.25, at.y + at.height / 2 + (i % 2 ? 2 : -2), { steps: i ? 2 : 14 })
+    await page.waitForTimeout(300)
     lit = await litNow()
   }
   await page.mouse.up()
@@ -118,8 +121,9 @@ async function seed() {
 }
 
 // Tall enough that the destination project and Inbox (always last) are on
-// screen together once every other project is folded (see openOnly).
-test.use({ viewport: { width: 1280, height: 1100 } })
+// screen together once every other project is folded (see openOnly), whatever
+// projects the specs before this one left on the shared server (38 px each).
+test.use({ viewport: { width: 1280, height: 2200 } })
 
 /** Open only `project` and Inbox in the list, so both fit on one screen. */
 async function openOnly(page: Page, project: string): Promise<void> {
@@ -253,7 +257,7 @@ test('pinned tier: an Inbox card joins another project’s folder at its gap; on
 
   // Onto the folder's card from below: the gap opens at the top of the folder, the
   // folder's row lights, and the card moves into that project and folder, first.
-  expect(await dragOnto(page, tierCard(page, first.id), tierCard(page, s.lead.id))).toEqual([s.folder])
+  expect(await dragOnto(page, tierCard(page, first.id), tierCard(page, s.lead.id), true)).toEqual([s.folder])
   await expect.poll(async () => serverTask(first.id), { timeout: 10_000 })
     .toMatchObject({ project: s.project, group_id: s.folder })
   await expect(tierCard(page, first.id)).toHaveAttribute('data-group-id', s.folder, { timeout: 10_000 })
@@ -264,7 +268,7 @@ test('pinned tier: an Inbox card joins another project’s folder at its gap; on
   await page.locator(TIER_SCOPE).first().screenshot({ path: `${SHOTS}/${test.info().project.name}-4-pinned-joined-folder.png` })
 
   // Onto a loose card of another project: nothing lights and no folder is made.
-  expect(await dragOnto(page, tierCard(page, second.id), tierCard(page, s.loose.id))).toEqual([])
+  expect(await dragOnto(page, tierCard(page, second.id), tierCard(page, s.loose.id), true)).toEqual([])
   await page.waitForTimeout(1000)
   expect((await serverTask(second.id)).group_id).toBeUndefined()
   expect((await serverTask(s.loose.id)).group_id).toBeUndefined()

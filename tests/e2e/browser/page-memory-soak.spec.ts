@@ -300,8 +300,10 @@ test('a compressed three hours of pushes keep the page\'s fetches, heap and DOM 
     const box = (await chat.boundingBox())!
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
     await page.mouse.wheel(0, -60)
-    // The key is the chat's only while no field has the focus (box-keys.ts): the search box had it.
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    // The key is the chat's only while no field has the focus (box-keys.ts). A press in the chat leaves
+    // the search box, as a person does; focus that code takes from it mid-typing comes back to it.
+    await page.mouse.click(box.x + 3, box.y + box.height / 2)
+    await expect(page.locator('.todo-search-input')).not.toBeFocused()
     await page.keyboard.press('Home')
     await expect.poll(chatRows, { message: 'chat rows drawn once the first one is asked for: the whole default window', timeout: 30_000 }).toBeGreaterThanOrEqual(rows)
     await drawnRows()
