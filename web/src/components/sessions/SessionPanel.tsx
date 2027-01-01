@@ -3307,7 +3307,9 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // The panel's own header: the kebab reads the count as it opens, so no tag draws the panel again.
   const artifactsShown = useExperimental('artifacts_shown');
   const ownTagCount = useRef(0);
-  const ownTagsFromMenu = useMemo<LabelsInMenu>(() => ({ anchor: () => (kebabSlot ?? panelRef.current?.querySelector('.session-panel-header'))?.querySelector<HTMLElement>('.task-kebab-btn') ?? null, handle: hostTagsOpener, onCount: (n) => { ownTagCount.current = n; } }), [kebabSlot]);
+  const ownTagsAnchor = useLeanCallback(() => (kebabSlot ?? panelRef.current?.querySelector('.session-panel-header'))?.querySelector<HTMLElement>('.task-kebab-btn') ?? null, [kebabSlot]);
+  const ownTagsCounted = useLeanCallback((n: number) => { ownTagCount.current = n; }, []);
+  const ownTagsFromMenu = useMemo<LabelsInMenu>(() => ({ anchor: ownTagsAnchor, handle: hostTagsOpener, onCount: ownTagsCounted }), [ownTagsAnchor, ownTagsCounted]);
   // The session's link tags (threads, docs, CRs), folded behind one control
   // (SessionHeaderLabels.tsx) and counted there.
   const headerTags = sessionTask
