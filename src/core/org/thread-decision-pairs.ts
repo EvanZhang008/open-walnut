@@ -25,31 +25,30 @@
  * of these proofs they stay, named with how far apart they are and what speaks against it (`lacks`).
  *
  * The decision stays: its id, time, place, choices, his pick and his read mark. It takes the longer of the two texts, and the numbers of
- * his messages the answer was to. Nothing else he sees may change, now or after the next ordinary write; only an answer that stood
- * unread beside its own decision is one less to read. Any other pair stays and is named with why. Pure.
+ * his messages the answer was to. Nothing else he sees may change, now or after the next ordinary write, and where the card and its Requests
+ * stand, what is unread and what waits are the same (`status_otherwise`). Any other pair stays and is named with why. Pure.
  */
 import { isCallId } from '../../lib/op-call-id.js';
 import { answerMark } from './answer-mark.js';
 import { askSaidKey } from './ask-in-words.js';
 import { sameDoor, sameEnd, twoTurns, type FromWrite } from './one-reply.js';
-import { isPointerThread, requestKey, requestsOf } from './thread-requests.js';
-import { unansweredOf, type Status5Thread } from './thread-status5.js';
+import { isPointerThread, requestKey } from './thread-requests.js';
 import { withIdsOf } from './thread-message-fields.js';
-import { opened, outlastsNextWrite, seenAlike, seesOf, type Sees } from './thread-step-check.js';
+import { opened, outlastsNextWrite, seenAlike, seesOf, standsOtherwise, type Sees } from './thread-step-check.js';
 import { standsIn } from './thread-text-stands.js';
 import { isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import { moreThan, namesIt, pressed, unread, type Placed, type ReadBy } from './thread-one-shape-once.js';
 
 export const PAIR_FOUND = ['write', 'moment', 'end', 'turn'] as const;
 export type PairFound = (typeof PAIR_FOUND)[number];
-export const PAIR_STAYS = ['other_words', 'unproven', 'first_post', 'another_node', 'no_number', 'named', 'holds_more', 'still_to_read', 'other_question', 'would_change', 'next_write'] as const;
+export const PAIR_STAYS = ['other_words', 'unproven', 'first_post', 'another_node', 'no_number', 'named', 'holds_more', 'still_to_read', 'other_question', 'status_otherwise', 'would_change', 'next_write'] as const;
 type Why = (typeof PAIR_STAYS)[number];
 /** What keeps the same words from being one turn's: more than a minute apart, two sessions, two writes, his words in between, no name of the call that put the decision. */
 type Lacks = 'time' | 'session' | 'write' | 'his_between' | 'call';
 interface Pair { /** The decision, and the answer beside it. */ decision: string; answer: string; found: PairFound }
 /** `holds`: the names of the fields the answer has and the decision has not, or otherwise. */
 interface Stays { decision: string; answer: string; found: PairFound | 'none'; why: Why; /** Seconds from the decision to the answer. */ apart?: number; lacks?: Lacks[]; holds?: string[] }
-export interface PairJoined extends Pair { /** The other is the same decision once more. */ again?: true; /** It waited for his choice too: the one that stays asks for both. */ waited?: true; /** Whose words are kept: the two were the same, or one held the other. */ words: 'same' | 'decision' | 'answer'; /** The answer stood unread beside its decision. */ unread: boolean; /** His other messages the decision names now. */ answers: number[] }
+export interface PairJoined extends Pair { /** The other is the same decision once more. */ again?: true; /** Whose words are kept: the two were the same, or one held the other. */ words: 'same' | 'decision' | 'answer'; /** His other messages the decision names now. */ answers: number[] }
 export interface DecisionPairs { made: Raw; done: PairJoined[]; joined: Joined[]; /** Characters kept once. */ characters: number; stays: Stays[] }
 
 const isAsk = (r: Placed['r']): boolean => r.kind === 'ask' || !!r.ask;
@@ -152,15 +151,15 @@ function joinTwo(t: Raw, d: Placed, a: Placed, heads: readonly Raw[], all: reado
 
   const [was, is] = [read(t), read(made)];
   if (!was || !is) return { why: 'would_change' };
-  let less = false, waited = false;
+  // Its card, a Request or what waits for him would stand otherwise, an answer unread beside its own decision too: nobody did anything there, so the two stay.
+  if (standsOtherwise(was, is, now).what.length) return { why: 'status_otherwise' };
   // A closed card as it is, and as his reopen would show it.
   for (const [x, y] of [[was, is], ...(was.closed ? [[opened(was), opened(is)]] : [])] as Array<[typeof was, typeof is]>) {
     const [before, after] = [seesOf(x, now), seesOf(y, now)], gone = before.words[String(a.r.id)] === 'read' ? 1 : 0;
     if (!seenAlike(withoutIt(before, String(a.r.id), gone, after), after, before.unread ? gone : 0)) return { why: 'would_change' };
     if (!outlastsNextWrite(x, y, now)) return { why: 'next_write' };
-    if (x === was) { less = gone === 1 && !was.closed; waited = before.words[String(a.r.id)] === 'decide' && !was.closed; }
   }
-  return { made, joined: { head: d.head.id, into: refOf(d.r), from: a.head.id, gone: refOf(a.r), unread: less }, done: { ...(again ? { again } : {}), ...(waited ? { waited } : {}), words: kept, unread: less, answers }, characters: a.r.text.length + (a.r.ask?.length ?? 0) + d.r.text.length - words.length };
+  return { made, joined: { head: d.head.id, into: refOf(d.r), from: a.head.id, gone: refOf(a.r), unread: false }, done: { ...(again ? { again } : {}), words: kept, answers }, characters: a.r.text.length + (a.r.ask?.length ?? 0) + d.r.text.length - words.length };
 }
 
 /** The pairs of one thread, each made one or named. */
@@ -203,22 +202,12 @@ export function decisionsHold(kept: Raw, made: Raw, done: readonly PairJoined[])
   });
 }
 
-/**
- * How many Requests of `is` say WIP and did not on `was` though a message in another Request answers them (ThreadRequestView.shared), no message of
- * his there is unanswered, and no question was put in them whose result may be still to come.
- */
-export function backToWip(was: Status5Thread | undefined, is: Status5Thread | undefined): number {
-  if (!was || !is) return 0;
-  const before = new Map(requestsOf(was).map((r) => [r.no === undefined ? r.messageIds[0] : requestKey(r.no, r.node), r.status])), owed = new Set(unansweredOf(is));
-  return requestsOf(is).filter((r) => r.status === 'working' && before.get(r.no === undefined ? r.messageIds[0] : requestKey(r.no, r.node)) !== 'working' && !!r.shared?.length && !r.replies.some((x) => x.kind === 'ask') && !r.messageIds.some((id) => owed.has(id))).length;
-}
-
 const times = (xs: readonly string[]): Record<string, number> => { const n: Record<string, number> = {}; for (const x of xs) n[x] = (n[x] ?? 0) + 1; return n; };
 const listed = <T>(xs: readonly T[]): { count: number; first: T[]; more: number } => ({ count: xs.length, first: xs.slice(0, 50), more: Math.max(0, xs.length - 50) });
 type On = { node: string; thread: string };
 export interface PairsReport {
-  /** Pairs that are one message after it: how many, on how many threads, by what told them, whose words stay, and how many stood unread beside their decision. */
-  joined: number; threads: number; /** Of those, one decision stored twice. */ again: number; found: Record<PairFound, number>; words: Record<PairJoined['words'], number>; unread: number;
+  /** Pairs that are one message after it: how many, on how many threads, by what told them, and whose words stay. */
+  joined: number; threads: number; /** Of those, one decision stored twice. */ again: number; found: Record<PairFound, number>; words: Record<PairJoined['words'], number>;
   /** Pairs that stay two, by why, and the first of them by id. */
   stay: number; why: Partial<Record<Why, number>>;
   pairs: { count: number; first: Array<On & PairJoined>; more: number }; stays: { count: number; first: Array<On & Stays>; more: number };
@@ -230,7 +219,7 @@ export function pairsReportOf<T extends On>(threads: ReadonlyArray<{ at: T; is: 
   const tally = <K extends string>(keys: readonly K[], of: (k: K) => number): Record<K, number> => Object.fromEntries(keys.map((k) => [k, of(k)])) as Record<K, number>;
   return {
     joined: done.length, again: done.filter((x) => x.again).length, threads: new Set(done.map((x) => `${x.node}/${x.thread}`)).size, found: tally(PAIR_FOUND, (k) => done.filter((x) => x.found === k).length),
-    words: tally(['same', 'decision', 'answer'], (k) => done.filter((x) => x.words === k).length), unread: done.filter((x) => x.unread).length,
+    words: tally(['same', 'decision', 'answer'], (k) => done.filter((x) => x.words === k).length),
     stay: stays.length, why: Object.fromEntries(PAIR_STAYS.map((k) => [k, stays.filter((x) => x.why === k).length]).filter(([, n]) => n)), pairs: listed(done), stays: listed(stays), holds: times(stays.flatMap((x) => x.holds ?? [])), lacks: times(stays.flatMap((x) => x.lacks ?? [])),
   };
 }

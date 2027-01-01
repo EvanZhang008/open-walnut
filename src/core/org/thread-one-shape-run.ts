@@ -167,6 +167,10 @@ export interface ShapeReport {
   unlike_nodes: string[];
   /** Nodes with a card a step left because its messages have no number yet, by id (thread-shapes.ts tries them again). */
   unnumbered_nodes: string[];
+  /** Cards a step left as they are because the card, a Request of it, what is unread or what waits for him would stand otherwise (thread-step-check.ts standsOtherwise), by id; `what`: how many for each. */
+  status_otherwise: Listed<ThreadRef & { step: ShapeStep; what: string }> & { what: Record<string, number> };
+  /** Requests whose word changed because something he has to read or choose, on the card in none of them before, is in one now: "wip to read" and so on (requestAlike). The card's own word and numbers are the same. */
+  into_request: Listed<ThreadRef & { step: ShapeStep; what: string }> & { what: Record<string, number> };
   before: ShapeCounts; after: ShapeCounts;
   not_adding_up: Listed<NotAdding>;
   /** Words and their decision made one (`reply`, with `gone` in it): all, and those whose words he had not read. */
@@ -203,8 +207,8 @@ export interface ShapeReport {
   one_request?: { joined: Array<ThreadRef & OneJoined>; waits_no_more: Array<ThreadRef & { message: string }>; refused: Array<Partial<ThreadRef> & { keep: string; join: string; why: string }> };
   /** The waiting questions `asked_time` put the time right of. */
   timed?: MessageRef[];
-  /** Replies `earlier_notes` cuts the copy of an older one from, how many of them he has not read, on how many threads; and those whose note stands nowhere else and stays. */
-  notes?: { cut: Listed<MessageRef>; unread: number; threads: number; left: Listed<MessageRef> };
+  /** Replies `earlier_notes` cuts the copy of an older one from, how many of them he has not read, on how many threads; those whose note stands nowhere else and stays; and those he has not read that keep it, for he may not have read the older one either. */
+  notes?: { cut: Listed<MessageRef>; unread: number; threads: number; left: Listed<MessageRef>; left_unread: Listed<MessageRef> };
   /** Messages `summary_reply` makes of a summary no message says: how many he has not read, on open and on closed threads; and the threads whose summary stays without one, and why. */
   summaries?: { put: Listed<MessageRef>; unread: number; unread_closed: number; open: number; closed: number; left: Listed<{ node: string; thread: string; why: string }> };
   /**
@@ -507,7 +511,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
       if (w && w.hash === was.hash && COUNTED.some((k) => w.before[k] !== was.before[k])) throw new ShapeRefused(409, 'counts_moved', `The numbers of ${n} moved with nothing written on it: nothing was written. Make a new dry run.`);
     }
   }
-  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, refused_nodes: [], unlike_nodes: [], unnumbered_nodes: [], before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
+  const out: ShapeReport = { dry_run: !!o.dryRun, at, ms: 0, backup: BEFORE_DIR, steps: [...asked], nodes: { all: nodes.length, to_write: 0, written: 0, done_before: 0, refused: 0, skipped: skipped.length }, refused_nodes: [], unlike_nodes: [], unnumbered_nodes: [], status_otherwise: { ...listed([]), what: {} }, into_request: { ...listed([]), what: {} }, before: NO_COUNTS, after: NO_COUNTS, not_adding_up: listed([]), no_reader: listed([]), skipped: listed(skipped),
     joined: listed([]), joined_unread: listed([]), stay_two: { ...listed([]), why: {} }, his_between: listed([]), short_after_long: listed([]), twice: { words: noTwice(), questions: noTwice() }, said_twice: 0, by_step: {} };
   let passed = 0;
   const noReader: ThreadRef[] = [], threads: Worked['made'] = [], faults: NotAdding[] = [];
@@ -553,6 +557,10 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, dry: { at, steps: asked, ...(skip ? { skip } : {}), nodes: counted, ...(givenFile ? { given: givenFile } : {}) } }); }
   tell(out, threads);
   Object.assign(out, found);
+  const otherwise = threads.flatMap(({ at: on, is }) => (is.otherwise ?? []).map(({ step, what }) => ({ ...on, step, what })));
+  out.status_otherwise = { ...listed(otherwise.map(({ what, ...x }) => ({ ...x, what: what.join(', ') }))), what: countOf(otherwise.flatMap((x) => x.what)) };
+  const into = threads.flatMap(({ at: on, is }) => (is.into ?? []).map((x) => ({ ...on, ...x })));
+  out.into_request = { ...listed(into), what: countOf(into.map((x) => x.what)) };
   if (byName === 'merged_replies') out.back = putIn(threads);
   if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   if (byName === 'questions') out.questions = questionsPut(threads);
@@ -604,7 +612,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
     const its = threads.flatMap(({ at: on, is }) => (is.notes ? [{ on, ...is.notes }] : [])), cut = its.flatMap(({ on, cut: xs }) => xs.map((x) => ({ ...on, ...x })));
     out.notes = {
       cut: listed(cut.map(({ unread: _u, ...x }) => x)), unread: cut.filter((x) => x.unread).length, threads: its.filter((x) => x.cut.length).length,
-      left: listed(its.flatMap(({ on, left }) => left.map((reply) => ({ ...on, reply })))),
+      left: listed(its.flatMap(({ on, left }) => left.map((reply) => ({ ...on, reply })))), left_unread: listed(its.flatMap(({ on, unread }) => unread.map((reply) => ({ ...on, reply })))),
     };
   }
   if (asked.includes('summary_reply')) {

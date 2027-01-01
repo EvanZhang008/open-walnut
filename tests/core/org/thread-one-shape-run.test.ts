@@ -449,7 +449,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       for (const [i, n] of ['bed-a', 'bed-b'].entries()) {
         const at = { at: ago(7), filedAt: ago(7), ...row }, first = ago(10), r = (k: number, over: Raw) => ({ name: `A${k}`, id: `rp-00000000c${i}0${k}`, n: k + 1, ...at, ...over })
         nodes[n].threads.push({ id: `th-00000000c${i}00`, title: 'The bed', state: 'needs', by: 'agent', createdAt: ago(9), updatedAt: ago(7), tno: 910 + i, needsAt: ago(7), ask: 'Bark?', askId: `ask-0000000c${i}00`, options: [{ label: 'Bark' }, { label: 'Straw' }], messages: [
-          { id: `tm-00000000c${i}01`, at: ago(12), text: 'Is it dry?', via: 'chat', n: 1, req: 910 + 2 * i, round: 'A', replies: [r(1, { kind: 'answer', from: 'answer', text: `${said} The barrow is free.`, write: 'row-0', msgId: 'row-0', at: first }), r(2, { kind: 'update', from: 'summary', text: said, write: 'row-0', msgId: 'row-0', at: first })] },
+          { id: `tm-00000000c${i}01`, at: ago(12), text: 'Is it dry?', via: 'chat', n: 1, req: 910 + 2 * i, round: 'A', replies: [r(1, { kind: 'answer', from: 'answer', text: `${said} The barrow is free.`, write: 'row-0', msgId: 'row-0', at: first }), r(2, { kind: 'update', from: 'summary', text: said, write: 'row-0', msgId: 'row-0', at: first, acted: { at: first, how: 'legacy' } })] },
           { id: `tm-00000000c${i}02`, at: ago(9), text: 'What goes on the bed?', via: 'chat', n: 9, req: 911 + 2 * i, round: 'A', replies: [r(3, { name: 'A1', kind: 'answer', from: 'answer', text: 'Both are here.' }), r(4, { name: 'A2', kind: 'ask', from: 'ask', text: 'Bark or straw for the long bed this winter?', ask: 'Bark?', options: ['Bark', 'Straw'], askId: `ask-0000000c${i}00` })] },
         ] })
       }
@@ -566,7 +566,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
           { id: `tm-00000000d${i}01`, at: ago(12), text: 'What goes on the bed?', via: 'chat', n: 1, req: 930 + i, round: 'A', replies: [
             r(1, { kind: 'working', from: 'summary', text: 'I look in the shed.', write: 'row-0', msgId: 'row-0' }), r(2, { kind: 'answer', from: 'answer', text: 'Both are here.' }),
             r(3, { kind: 'ask', from: 'ask', text: 'Bark or straw for the long bed this winter?', ask: 'Bark?', options: ['Bark', 'Straw'], askId: `ask-0000000d${i}00` }),
-            r(4, { kind: 'update', from: 'summary', text: said, write: 'row-2', msgId: 'row-2', ...early }), r(5, { kind: 'answer', from: 'answer', text: `${said} The barrow is free.`, write: 'row-2', msgId: 'row-2', ...early })] }] })
+            r(4, { kind: 'update', from: 'summary', text: said, write: 'row-2', msgId: 'row-2', ...early, acted: { at: early.at, how: 'legacy' } }), r(5, { kind: 'answer', from: 'answer', text: `${said} The barrow is free.`, write: 'row-2', msgId: 'row-2', ...early })] }] })
       }
       return nodes
     }

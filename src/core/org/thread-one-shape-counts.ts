@@ -87,6 +87,7 @@ async function cardsOf(nodes: readonly string[]): Promise<Record<string, Card>> 
 
 export interface Counts {
   tasks: number; cards: number; /** Of `cards`, those the server itself cannot read: no page draws them, and no step tells of them. */ unreadable: number;
+  /** Times a step left a card as it is because where it stands would be otherwise (thread-step-check.ts). */ status_otherwise: number;
   old_texts: { made: number; numbered: number; decisions: number; left: number }; copies_joined: { made: number; left: number };
   asks_filed: { made: number; left: number }; merges_said: { made: number; characters: number; marked: number; left: number };
   message_ids: { made: number; left: number; /** Messages still without an id: the next ordinary write of their card gives them one. */ unnamed: number };
@@ -106,7 +107,7 @@ const lastOf = ({ put, stay }: NonNullable<ShapeReport['last_word_id']>): Counts
 };
 
 const countsOf = (r: ShapeReport, tasks: number): Counts => ({
-  tasks, cards: r.before.threads, unreadable: r.no_reader.count,
+  tasks, cards: r.before.threads, unreadable: r.no_reader.count, status_otherwise: r.status_otherwise.count,
   old_texts: { made: r.texts!.put.count, numbered: r.texts!.numbered, decisions: r.texts!.decisions, left: r.texts!.left.count },
   copies_joined: { made: r.copies!.count, left: r.copies!.left.count },
   asks_filed: { made: r.asks!.put.count, left: r.asks!.left.count },

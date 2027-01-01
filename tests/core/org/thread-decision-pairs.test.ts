@@ -16,7 +16,6 @@ import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-
 import { inShape } from '../../../src/core/org/thread-one-shape-steps.js'
 import { answerMark } from '../../../src/core/org/answer-mark.js'
 import { askSaidKey } from '../../../src/core/org/ask-in-words.js'
-import { requestsOf } from '../../../src/core/org/thread-requests.js'
 import { storedReplies } from '../../../src/core/org/thread-one-shape.js'
 import { afterNextWrite, seesOf } from '../../../src/core/org/thread-step-check.js'
 import { normalizeThreads } from '../../../src/core/org/threads-model.js'
@@ -35,7 +34,7 @@ const said = (id: string, more: Raw = {}): Raw => ({ id, name: id === D ? 'A2' :
 const decision = (more: Raw = {}): Raw => said(D, { kind: 'ask', from: 'ask', at: at(60.02), ask: ASK, askId: 'ask-000000000001', options: ['Yes', 'No'], msgId: undefined, ...more })
 /** The decision was put by a thread_update, whose name is no chat message's. */
 const byCall = { write: 'oc-bed00000001', at: at(60) }, atEnd = { write: undefined, at: at(61), filedAt: at(61) }
-const his = (n: number, min: number, replies: Raw[], more: Raw = {}): Raw => ({ id: TM(n), at: at(min), text: `Question ${n} of his?`, via: 'chat', readsNothing: true, req: n, round: 'A', ...(replies.length ? { replies } : {}), ...more })
+const his = (n: number, min: number, replies: Raw[], more: Raw = {}): Raw => ({ id: TM(n), at: at(min), text: `Question ${n} of his?`, asks: `Bulbs ${n}`, via: 'chat', readsNothing: true, req: n, round: 'A', ...(replies.length ? { replies } : {}), ...more })
 const D2 = 'rp-0000000000d2', PRESSED = { acted: { ...pick.acted, at: at(60.3) } }, LEGACY = { acted: { at: at(60.03), how: 'legacy' } }, BARE = { sid: undefined, by: undefined, write: undefined }
 const older = () => ({ ...said('rp-0000000000a0', { ...ack, text: OTHER, at: at(5), write: 'msg-2', msgId: 'msg-2' }), name: 'A0' })
 /** The decision once more, an id of its own, a moment later in the store. */
@@ -46,8 +45,8 @@ const card = (messages: Raw[], more: Raw = {}): Raw => {
 }
 const two = (a: Raw = {}, d: Raw = {}, more: Raw = {}): Raw => card([his(1, 1, [said(A, a)]), his(2, 8, [decision(d)])], more)
 
-interface Case { t: () => Raw; /** What tells the two for one, whose words stay, and whether the answer stood unread. */ is?: [string, string, boolean]; why?: string; for?: number[]; /** What speaks against one turn, or the field that holds the pair back. */ but?: string[]; /** The decision that stays, where it is stored twice. */ stays?: string; /** The id it is known by, where that is the other's. */ id?: string }
-const CASES: Record<string, Case> = {
+interface Case { t: () => Raw; /** What tells the two for one, whose words stay, and whether the answer stands unread: then the two stay (EACH). */ is?: [string, string, boolean]; why?: string; for?: number[]; /** What speaks against one turn, or the field that holds the pair back. */ but?: string[]; /** The decision that stays, where it is stored twice. */ stays?: string; /** The id it is known by, where that is the other's. */ id?: string }
+const GIVEN: Record<string, Case> = {
   'a card line, the answer not read': { t: () => two(), is: ['write', 'same', true], for: [1] },
   'the same, the answer acknowledged': { t: () => two(ack), is: ['write', 'same', false], for: [1] },
   'the turn end filed both': { t: () => two({}, { from: 'answer', at: at(60), msgId: 'msg-9' }), is: ['write', 'same', true], for: [1] },
@@ -76,7 +75,7 @@ const CASES: Record<string, Case> = {
   // The id that something on the card names is the one that is kept.
   'the same, and his choice names the first': { t: () => card([his(1, 1, [decision(LEGACY), again({ ...BARE, ...pick })]), his(3, 60.2, [], { onQuestion: { askId: 'ask-000000000001', named: true } })]), is: ['moment', 'same', false], stays: D2, id: 'ask-000000000001' },
   'the same, and the report names the first': { t: () => card([his(1, 1, [decision(LEGACY), again({ ...BARE, ...pick })])], { reportAsk: { id: 'ask-000000000001', at: at(60.02), kind: 'decision', ask: ASK } }), is: ['moment', 'same', false], stays: D2, id: 'ask-000000000001' },
-  'the same, the card asks by the first, which was put aside': { t: () => card([his(1, 1, [decision(LEGACY), again(BARE)])], { askId: 'ask-000000000001', state: 'needs', ask: ASK, options: [{ label: 'Yes' }, { label: 'No' }], needsAt: at(60.02) }), why: 'would_change' },
+  'the same, the card asks by the first, which was put aside': { t: () => card([his(1, 1, [decision(LEGACY), again(BARE)])], { askId: 'ask-000000000001', state: 'needs', ask: ASK, options: [{ label: 'Yes' }, { label: 'No' }], needsAt: at(60.02) }), why: 'status_otherwise' },
   'the same, and two messages of his name one each': { t: () => card([his(1, 1, [decision(LEGACY), again({ ...BARE, ...pick })]), his(3, 60.2, [], { onQuestion: { askId: 'ask-000000000001', named: true } }), his(4, 60.4, [], { onQuestion: { askId: 'ask-000000000002', named: true } })]), why: 'named' },
   'the same decision twice, and he chose two things': { t: () => card([his(1, 1, [decision(pick), again({ ...BARE, acted: { ...pick.acted, pick: { id: 'o2', label: 'No' } } })])]), why: 'other_question' },
   'one write, two questions under the same words': { t: () => card([his(1, 1, [decision(LEGACY), again({ ...BARE, ...pick, ask: 'Clear it on Monday?' })])]), why: 'other_question' },
@@ -101,6 +100,9 @@ const CASES: Record<string, Case> = {
   'he asked again after the decision and had the same words': { t: () => card([his(2, 8, [decision({ ...byCall, ...pick })]), his(3, 60.9, [said(A, atEnd)])]), why: 'unproven', but: ['his_between'] },
   'two chat messages of two turns': { t: () => two({ write: 'msg-12', msgId: 'msg-12', at: at(75) }, { msgId: 'msg-9', ...pick }), why: 'unproven', but: ['time', 'write'] },
 }
+/** Each whose answer stands unread stays two, for it would be one less to read; and is one with the answer read. */
+const readOf = (t: Raw): Raw => ({ ...t, messages: t.messages.map((m: Raw) => ({ ...m, ...(m.replies ? { replies: m.replies.map((r: Raw) => (r.id === A ? { ...r, ...ack } : r)) } : {}) })) })
+const CASES: Record<string, Case> = Object.fromEntries(Object.entries(GIVEN).flatMap(([k, c]): Array<[string, Case]> => (c.is?.[2] ? [[k, { t: c.t, why: 'status_otherwise' }], [`${k}, and he has read the answer`, { ...c, t: () => readOf(c.t()), is: [c.is[0], c.is[1], false] }]] : [[k, c]])))
 const NAMES = Object.keys(CASES), th = (i: number) => `th-${String(i + 1).padStart(12, '0')}`
 const cards = (): Raw[] => NAMES.map((k, i) => ({ ...CASES[k]!.t(), id: th(i) }))
 const readOne = (t: Raw): Raw => normalizeThreads({ version: 1, taskId: N, threads: [t] }, N).threads[0]
@@ -126,11 +128,11 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await stored(), away = await stored(AWAY), before = Object.fromEntries((await readThreads(N)).threads.map((t) => [t.id, t]))
     const dry = await runOneShape({ dryRun: true, step, skip: [AWAY] }), got = dry.decision_pairs!
     expect(await stored(), 'a dry run writes nothing').toEqual(was)
-    const told = Object.fromEntries(NAMES.map((k, i) => { const p = got.pairs.first.find((x) => x.thread === th(i)), s = got.stays.first.find((x) => x.thread === th(i)); return [k, p ? { is: [p.found, p.words, p.unread], for: p.answers } : s ? { why: s.why, ...(CASES[k]!.but ? { but: (s.holds ?? [...(s.lacks ?? [])].sort()) } : {}) } : {}] }))
+    const told = Object.fromEntries(NAMES.map((k, i) => { const p = got.pairs.first.find((x) => x.thread === th(i)), s = got.stays.first.find((x) => x.thread === th(i)); return [k, p ? { is: [p.found, p.words, false], for: p.answers } : s ? { why: s.why, ...(CASES[k]!.but ? { but: (s.holds ?? [...(s.lacks ?? [])].sort()) } : {}) } : {}] }))
     expect(told).toEqual(Object.fromEntries(NAMES.map((k) => { const { is, why, for: f, but } = CASES[k]!; return [k, is ? { is, for: f ?? [] } : why ? { why, ...(but ? { but } : {}) } : {}] })))
-    const joins = NAMES.filter((k) => CASES[k]!.is), unread = joins.filter((k) => CASES[k]!.is![2])
-    expect([dry.steps, dry.not_adding_up.count, dry.left_out, got.joined, got.unread, got.stay]).toEqual([[step], 0, { named: 1, tasks: 1, threads: 0 }, joins.length, unread.length, NAMES.filter((k) => CASES[k]!.why).length])
-    expect(dry.before.unread - dry.after.unread).toBe(unread.length)
+    const joins = NAMES.filter((k) => CASES[k]!.is)
+    expect([dry.steps, dry.not_adding_up.count, dry.left_out, got.joined, got.stay]).toEqual([[step], 0, { named: 1, tasks: 1, threads: 0 }, joins.length, NAMES.filter((k) => CASES[k]!.why).length])
+    expect({ ...dry.after, messages: 0, characters: 0 }).toEqual({ ...dry.before, messages: 0, characters: 0 })
     expect(JSON.stringify(dry)).not.toMatch(/basket|frost|hedge|Friday|of his\?/i)
 
     const wrote = await runOneShape({ dryRunAt: dry.at, step })
@@ -151,12 +153,12 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
       expect(d, k).toMatchObject(rest)
       expect(e.for, k).toEqual(c.for)
       const [b, z] = [sees(before[th(i)], went), sees(read.find((t) => t.id === th(i)), went)]
-      expect(z, k).toEqual({ ...b, unread: b.unread - (c.is[2] ? 1 : 0), thread: c.is[2] && b.thread === 'read' ? z.thread : b.thread })
+      expect(z, k).toEqual(b)
     }
     // The next write on the node brings none of them back.
     await patchThread(N, th(NAMES.indexOf('another session said the same later')), { tldr: 'Bulbs, again' } as never, `task:${N}`)
     for (const [i, k] of NAMES.entries()) if (CASES[k]!.is) expect(replies((await stored()).find((t) => t.id === th(i))).filter((r) => r.text.includes(PART)), k).toHaveLength(1)
-    expect((await runOneShape({ dryRun: true, step, skip: [AWAY] })).decision_pairs).toMatchObject({ joined: 0, unread: 0, stay: got.stay })
+    expect((await runOneShape({ dryRun: true, step, skip: [AWAY] })).decision_pairs).toMatchObject({ joined: 0, stay: got.stay })
   })
 
   it('goes back to what was stored, to the letter; leaves out a card it is told to; and is never made without its name', async () => {
@@ -185,7 +187,7 @@ it('many made-up cards: every number adds up, each goes back, no word is lost, n
   let n = 7
   const rnd = () => ((n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), any = <X,>(xs: readonly X[]): X => xs[Math.floor(rnd() * xs.length)]!
   const TEXTS = [WORDS, WORDS, WORDS, PART, MORE, OTHER], ACTS = [{}, {}, ack, { acted: { at: at(60), how: 'told' }, told: true }, { acted: { at: at(75), how: 'done' } }], PICKS = [{}, {}, pick, { acted: { at: at(75), how: 'done' } }, ack]
-  const count = { joined: 0, unread: 0, longer: 0, elsewhere: 0 }, why = new Set<string>()
+  const count = { joined: 0, longer: 0 }, why = new Set<string>()
   for (let i = 0; i < 1500; i++) {
     const door = any([[{}, {}], [atEnd, byCall], [{ write: undefined, msgId: undefined }, { at: at(60), write: undefined }], [{ write: undefined }, { write: undefined }]] as const)
     const a = said(A, { ...door[0], text: any(TEXTS), ...any(ACTS), ...(rnd() < 0.2 ? { noAnswer: true } : {}) }), d = decision({ ...door[1], text: any(TEXTS), ...any(PICKS), ...(rnd() < 0.2 ? { for: [3] } : {}) })
@@ -198,25 +200,15 @@ it('many made-up cards: every number adds up, each goes back, no word is lost, n
     for (const s of p.stays) why.add(s.why)
     if (!p.done.length) { expect(x.changes, `card ${i}`).toBe(false); continue }
     const [was, is] = [readOne(kept), readOne(x.made)], [b, z] = [sees(was), sees(is)]
-    expect(z, `card ${i}`).toEqual({ ...b, unread: z.unread, thread: z.thread })
-    // On a closed card nothing is his to read, so none is counted as one less.
-    if (was.closed) expect(p.done.some((y) => y.unread), `card ${i}`).toBe(false)
-    else expect(b.unread - z.unread, `card ${i}`).toBe(p.done.filter((y) => y.unread).length)
-    if (b.unread === z.unread) expect(z.thread, `card ${i}`).toBe(b.thread)
-    // What went unread was in the decision when he acted on it, and nothing was added to it after.
-    for (const y of p.done) if (d.acted && !a.acted) expect([replies(x.made).find((r) => r.id === D).text === d.text, !['turn', 'end'].includes(y.found) || y.words === 'same'], `card ${i} what he had before him`).toEqual([true, true])
+    expect(z, `card ${i}`).toEqual(b)
+    expect({ ...x.after, messages: 0, characters: 0 }, `card ${i}`).toEqual({ ...x.before, messages: 0, characters: 0 })
     const texts = replies(x.made).map((r) => r.text)
     for (const r of replies(kept)) expect(texts.some((w) => w.includes(r.text)), `card ${i} ${r.id}`).toBe(true)
     // The next write files the answer a second time on none.
     expect(replies(afterNextWrite(is, Date.now())).filter((r) => !replies(is).some((o) => o.id === r.id) && r.text === a.text), `card ${i} after a write`).toEqual([])
     expect(inShape(x.made, readOne, Date.now(), [step], { named: new Set() }).changes, `card ${i} again`).toBe(false)
-    const work = (q: Raw) => requestsOf(q).filter((v) => v.status === 'working' && v.shared?.length && !v.replies.length).length
-    expect(work(is), `card ${i} answered elsewhere`).toBe(work(was))
-    count.elsewhere += requestsOf(is).filter((v) => v.status === 'done' && v.shared?.length && !v.replies.length).length
-    count.joined++; count.unread += p.done.filter((y) => y.unread).length; count.longer += p.done.filter((y) => y.words === 'answer').length
+    count.joined++; count.longer += p.done.filter((y) => y.words === 'answer').length
   }
-  // Its answer is the decision under another message now: it is done as it was, and the step says so where it is not.
-  expect(count.elsewhere).toBeGreaterThan(50)
-  expect(count.joined).toBeGreaterThan(300); expect(count.unread).toBeGreaterThan(100); expect(count.longer).toBeGreaterThan(30)
-  expect([...why]).toEqual(expect.arrayContaining(['other_words', 'still_to_read']))
+  expect(count.joined).toBeGreaterThan(200); expect(count.longer).toBeGreaterThan(20)
+  expect([...why]).toEqual(expect.arrayContaining(['other_words', 'still_to_read', 'status_otherwise']))
 })

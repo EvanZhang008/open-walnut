@@ -223,7 +223,8 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
     const dry = await call('POST', SHAPE, { dry_run: true, step, nodes: [task], ...(step === 'answered_by' ? { did_ask: [{ thread: th(8), message: 'tm-000000000948' }] } : {}) })
     expect([dry.status, dry.body.not_adding_up.count], dry.text).toEqual([200, 0])
     const wrote = await call('POST', SHAPE, { dry_run_at: dry.body.at, step, nodes: [task] })
-    expect([wrote.status, wrote.body.nodes.written, wrote.body[part]], wrote.text).toEqual([200, 1, dry.body[part]])
+    // The message of a decision only its card shows would be one less to read, so those two cards stay (thread-step-check.ts standsOtherwise).
+    expect([wrote.status, wrote.body.nodes.written, wrote.body[part], wrote.body.status_otherwise.first.map((x: Raw) => [x.thread, x.what])], wrote.text).toEqual([200, step === 'asks_filed' ? 0 : 1, dry.body[part], step === 'asks_filed' ? [5, 6].map((n) => [th(n), 'unread']) : []])
     writes.push(wrote.body.at); said.push(dry.text, wrote.text)
     // His "ok, thanks" with the mark off is words as any: it waits, and nothing else he sees moves.
     expect(await drawn(), step).toEqual(step !== 'answered_by' ? seen : { ...seen, [th(8)]: seen[th(8)]!.map((x: unknown, i: number) => (i === 5 ? ['tm-000000000948'] : x)) })
@@ -233,13 +234,13 @@ it('the repairs of old cards, beside a card that was moved, one that was merged 
   expect([now[th(2)]!.messages[0].answer.text, now[th(2)]!.messages[0].replies[0].text]).toEqual(Array(2).fill(now[th(2)]!.messages[0].replies[0].text))
   // A card that was moved away or merged away is a sign to where it went: it stays as it is.
   expect([now[th(3)], now[th(4)]]).toEqual([was[th(3)], was[th(4)]])
-  for (const n of [5, 6]) expect(now[th(n)]!.messages[0].replies.map((r: Raw) => [r.text, r.askId])).toEqual(expect.arrayContaining([[slot.text, undefined], [ASK, `wood-${n}`]]))
+  for (const n of [5, 6]) { const has = now[th(n)]!.messages[0].replies.map((r: Raw) => r.text); expect([has.includes(slot.text), has.includes(ASK)]).toEqual([true, false]) }
   // From before numbers: numbered as the next write would, its answer a message.
   expect(now[th(7)]).toMatchObject({ tno: expect.any(Number), messages: [{ req: expect.any(Number), round: 'A', replies: [{ name: 'A1', text: slot.text }] }] })
   // Marked as asking for nothing, and it does ask: the mark is off, and nothing else moved.
   const { asksNothing: _mark, ...asked } = was[th(8)]!.messages[0]
   expect(now[th(8)]).toEqual({ ...was[th(8)], messages: [asked] })
-  for (const [step, written] of [['answered_by', writes[3]], ['asks_filed', writes[2]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
+  for (const [step, written] of [['answered_by', writes[3]], ['copies_joined', writes[1]], ['old_texts', writes[0]]] as const) {
     const o = { restore: 'all', step, written }, dry = await call('POST', SHAPE, { ...o, dry_run: true })
     expect((await call('POST', SHAPE, { ...o, dry_run_at: dry.body.at })).status, dry.text).toBe(200)
   }
