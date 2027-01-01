@@ -952,6 +952,22 @@ describe('SessionStopCoordinator retries a stop the host did not confirm', () =>
     expect(h.ended.mock.calls).toEqual([['s1'], ['s2']])
   })
 
+  it('a late stop never goes on a link its own look brought up: that connect sends it, once the time away is read', async () => {
+    const h = makeHarness([makeRecord('s1')])
+    await h.build().request('s1', { by: 'human', why: 'asked' })
+    expect(h.read('s1').stopRequest?.state).toBe('pending')
+    const conn = replying([{ ok: true, stopped: true }])
+    const probe = vi.fn(async () => { h.setConnection('devbox', conn); return { reachable: true } as never })
+    const c = new SessionStopCoordinator({ ...h.deps, probe, lost: async (sid, request) => h.deps.save(sid, { stopRequest: request }) })
+    await c.flush('devbox')
+    expect(probe).toHaveBeenCalledTimes(1)
+    expect(conn.send).not.toHaveBeenCalled()
+    expect(h.read('s1').stopRequest?.state).toBe('pending')
+    await c.flush('devbox')
+    expect(conn.send).toHaveBeenCalledTimes(1)
+    expect(h.read('s1').stopRequest?.state).toBe('confirmed')
+  })
+
   it('a stop confirmed another way ends its retries without another send', async () => {
     const h = makeHarness([makeRecord('s1')])
     const conn = replying([{ ok: false, error: 'stop: process liveness is unknown; refusing to signal' }])

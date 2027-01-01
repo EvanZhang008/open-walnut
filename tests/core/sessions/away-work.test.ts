@@ -28,6 +28,13 @@ beforeEach(() => {
 })
 afterEach(() => { _resetAwayWorkForTesting(); vi.useRealTimers() })
 
+/** The companion stays silent while a stop waits `ms`, looked at every minute. */
+async function waits(ms: number): Promise<string[]> {
+  const said: string[] = []
+  for (let left = ms; left > 0; left -= 60_000) { vi.setSystemTime(Date.now() + 60_000); said.push(await readAwayWork('devbox'), String(await awayWorkLeft('devbox', 'orchard'))) }
+  return said
+}
+
 describe('what was done while this server was away', () => {
   it('is known once both journals are read, by one read for all that ask at once', async () => {
     expect(await Promise.all([readAwayWork('devbox'), readAwayWork('devbox')])).toEqual(['known', 'known'])
@@ -87,8 +94,7 @@ describe('what was done while this server was away', () => {
     vi.setSystemTime(Date.now() + 8 * 3_600_000)
     m.slept = 8 * 3_600_000
     expect(await readAwayWork('devbox')).toBe('unread')
-    vi.setSystemTime(Date.now() + COMPANION_SILENT_MAX_MS)
-    expect(await readAwayWork('devbox')).toBe('known')
+    expect((await waits(COMPANION_SILENT_MAX_MS)).slice(-2)).toEqual(['known', 'false'])
     expect(await awayWorkLeft('devbox', 'orchard')).toBe(false)
     // The host's own journal is never passed over.
     m.taken = false
@@ -98,5 +104,28 @@ describe('what was done while this server was away', () => {
     expect(await readAwayWork('devbox')).toBe('known')
     m.companion = false
     expect(await readAwayWork('devbox')).toBe('unread')
+  })
+
+  it('the wait of an earlier stop says nothing of a later one: that one waits its own bound', async () => {
+    m.companion = false
+    m.leftOn.add('companion')
+    expect((await waits(COMPANION_SILENT_MAX_MS + 60_000)).slice(-2)).toEqual(['known', 'false'])
+    // That stop went; a week on another waits, and the companion is silent in its first second.
+    vi.setSystemTime(Date.now() + 7 * 24 * 3_600_000)
+    expect(await readAwayWork('devbox')).toBe('unread')
+    expect(await awayWorkLeft('devbox', 'orchard')).toBe(true)
+  })
+
+  it('journals taken one after the other look at one host again at most every few seconds', async () => {
+    m.leftOn.add('devbox')
+    await awayWorkLeft('devbox', 'orchard')
+    for (let i = 0; i < 100; i++) {
+      journalDrained(['companion'], true)
+      await vi.advanceTimersByTimeAsync(100)
+      await awayWorkLeft('devbox', 'orchard')
+    }
+    // Ten seconds of them.
+    expect(m.flushed.filter((f) => f.startsWith('stops:')).length).toBeLessThanOrEqual(3)
+    expect(m.flushed.length).toBeGreaterThan(0)
   })
 })

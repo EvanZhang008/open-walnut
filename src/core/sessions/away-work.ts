@@ -29,15 +29,23 @@ const reading = new Map<string, Promise<AwayWork>>()
 const looks = new Map<string, ReturnType<typeof setTimeout>>()
 /** Hosts whose late stops are being sent now. */
 const sending = new Set<string>()
-/** What waits on the companion alone, and since when. */
-const companionOpenSince = new Map<string, number>()
+/** What waits on the companion alone: since when, and when it was asked about last. */
+const companionOpenSince = new Map<string, { since: number; asked: number }>()
+/** Asked about less often than this, it was no wait: what waits is looked at every AWAY_LOOK_AGAIN_MS, after one read of each journal. */
+const ONE_WAIT_MS = 5 * 60_000
+/** Two looks at one host are this far apart: a look's own read of the companion is a journal taken, for the other hosts too. */
+const LOOKS_APART_MS = 5_000
+/** When each host's late stops were looked at last. */
+const lookedAt = new Map<string, number>()
 
 /** The companion's part of `key` is still open; whether that is so for too long. */
 function companionTooLong(key: string): boolean {
   const now = Date.now()
-  const since = companionOpenSince.get(key)
-  if (since === undefined) { companionOpenSince.set(key, now); return false }
-  return awakeBetween(since, now) >= COMPANION_SILENT_MAX_MS
+  const open = companionOpenSince.get(key)
+  // A wait that is over, its stop sent or dropped, says nothing of a stop that waits now.
+  if (!open || awakeBetween(open.asked, now) > ONE_WAIT_MS) { companionOpenSince.set(key, { since: now, asked: now }); return false }
+  open.asked = now
+  return awakeBetween(open.since, now) >= COMPANION_SILENT_MAX_MS
 }
 
 /**
@@ -110,18 +118,24 @@ export async function noteWorkGiven(sid: string, at: number, clock: string | und
 /** Look at the late stops of `host` again after a while, if nothing does so before. */
 export function lookAgain(host: string): void {
   if (looks.has(host)) return
-  const timer = setTimeout(() => { looks.delete(host); void sendLateStops(host) }, AWAY_LOOK_AGAIN_MS)
+  lookIn(host, AWAY_LOOK_AGAIN_MS)
+}
+
+function lookIn(host: string, ms: number): void {
+  const timer = setTimeout(() => { looks.delete(host); void sendLateStops(host) }, ms)
   timer.unref?.()
   looks.set(host, timer)
 }
 
 /** A journal was taken (offline-handover.ts), known by `names`: what waited for it is looked at now. The companion's may have work of any host. */
 export function journalDrained(names: readonly string[], companion: boolean): void {
-  for (const [host, timer] of looks) {
+  for (const [host, timer] of [...looks]) {
     if (sending.has(host) || reading.has(host) || !(companion || names.includes(host))) continue
     clearTimeout(timer)
     looks.delete(host)
-    void sendLateStops(host)
+    const wait = (lookedAt.get(host) ?? 0) + LOOKS_APART_MS - Date.now()
+    if (wait > 0) lookIn(host, wait)
+    else void sendLateStops(host)
   }
 }
 
@@ -130,6 +144,7 @@ async function sendLateStops(host: string): Promise<void> {
   if (homeWritesStopped()) return
   if (sending.has(host)) { lookAgain(host); return }
   sending.add(host)
+  lookedAt.set(host, Date.now())
   try {
     const [{ sessionStops }, { flushTaskCompleteStops }] = await Promise.all([import('./session-stop.js'), import('./task-complete-stop.js')])
     await sessionStops.flush(host)
@@ -149,4 +164,5 @@ export function _resetAwayWorkForTesting(): void {
   reading.clear()
   sending.clear()
   companionOpenSince.clear()
+  lookedAt.clear()
 }
