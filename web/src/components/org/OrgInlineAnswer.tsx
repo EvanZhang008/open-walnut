@@ -37,6 +37,7 @@ import { optionWithin } from '../../../../src/core/org/thread-repick';
 import { optionWithWords } from './option-words';
 import { HeldField } from './stay-said';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
+import { useHeldWords } from './held-press';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
@@ -147,9 +148,9 @@ function WordsField({ placeholder, draftKey, onSend: sendWords, sessionId, taskI
   const of = useContext(AnswerThread), answered = useChoiceHeld(of?.id ?? '');
   const hold = useContext(AnswerHoldHeight) || answered;
   const mayHold = useHoldsPresses();
-  const onSend = withOption(useContext(AnswerFieldsContext), sendWords);
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   const card = useContext(AnswerCard), past = !!useContext(DecidedPick)?.past;
+  const onSend = withOption(useContext(AnswerFieldsContext), useHeldWords(past ? null : card, sendWords));
   useDecisionField(hold ? null : draftKey);
   const field = <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
   return of ? <HeldField t={of} draft={draftKey} field={field} untold={untold} /> : field;

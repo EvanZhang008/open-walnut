@@ -8,6 +8,7 @@
  */
 import { createContext, useContext } from 'react';
 import { holdPress } from '@/api/kept-writes';
+import type { WordsSend } from './answer-fields';
 
 /** The parts of a card are drawn in that view. */
 export const InCardView = createContext(false);
@@ -19,4 +20,10 @@ export const HOLD_MS = 10_000;
 export function useHeldPress(asked: { id: string; leavesHere?: true | undefined } | null | undefined): { /** In such a view. */ here: boolean; press: (go: () => void) => void } {
   const here = useContext(InCardView);
   return { here, press: (go) => { if (here && asked?.leavesHere) holdPress(asked.id, HOLD_MS); go(); } };
+}
+
+/** His own words to that question wait the same seconds: spoken, they are sent before he has read them. Inside withOption, for an option holds its own press. */
+export function useHeldWords(asked: Parameters<typeof useHeldPress>[0], send: WordsSend): WordsSend {
+  const { press } = useHeldPress(asked);
+  return (...a) => { let out!: ReturnType<WordsSend>; press(() => { out = send(...a); }); return out; };
 }

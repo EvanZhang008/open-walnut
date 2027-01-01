@@ -32,6 +32,9 @@ export interface AnswerFields {
   option: WordsSend | null;
 }
 
+/** On a composer whose mic is open and heard nothing: an option pressed beside it goes alone. */
+export const VOICE_EMPTY = 'data-voice-empty';
+
 export const AnswerFieldsContext = createContext<AnswerFields | null>(null);
 
 const make = (): AnswerFields => ({ fields: new Set(), option: null });
@@ -72,7 +75,7 @@ export function useAnswerField(box: RefObject<HTMLElement | null>, sendTestId: s
     const textarea = () => box.current?.querySelector('textarea');
     const field: Field = {
       // Its send key is on whenever there is something to send (words, a picture, a dictation still coming in).
-      holds: () => !!asks.current?.() && (!!textarea()?.value.trim() || key()?.disabled === false),
+      holds: () => !!asks.current?.() && (!!textarea()?.value.trim() || (key()?.disabled === false && !box.current?.hasAttribute(VOICE_EMPTY))),
       // Something in it cannot go (an upload that failed, said on it): nothing goes, and the user is taken to it.
       press: () => {
         const k = key(), to = textarea();

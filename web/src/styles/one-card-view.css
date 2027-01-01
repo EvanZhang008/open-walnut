@@ -108,12 +108,22 @@
   }
   .one-card [data-cap='enter']::after { content: '\21B5'; content: '\21B5' / ''; }
   .one-card [data-cap='0']::after { content: '0'; content: '0' / ''; }
+  .one-card [data-cap='v']::after { content: 'V'; content: 'V' / ''; }
+  .one-card .mic-btn-wrapper[data-cap]:has(> .mic-chevron-badge)::after { margin-inline-start: 12px; }
+  /* The menu of a take stays at the mic's own corner, not over the key drawn beside it. */
+  .one-card .mic-btn-wrapper[data-cap] > .mic-chevron-badge { right: 20px; }
+  .one-card .reply-open-keys[data-cap]::after { order: 1; margin-inline-start: 4px; }
+  .one-card .reply-open-keys[data-cap] > .reply-open-send { order: 2; }
+  /* On the lit key it would cover the arrow: it stands before it, where V stood, which keeps its room. */
+  .one-card .wn-input-send[data-cap] { position: relative; }
+  .one-card [data-cap='v'][data-cap-beside]::after { visibility: hidden; }
+  .one-card .wn-input-send[data-cap]::after { position: absolute; inset-inline-end: calc(100% + 4px); margin: 0; }
   .one-card [data-cap='z']::after { content: 'Z'; content: 'Z' / ''; }
   /* In the field itself, before its own keys, while it is empty; as he writes there, the key that brings him out. */
   .one-card :is(.reply-composer, .reply-open-plain.wn-input)[data-cap] { position: relative; }
-  .one-card .reply-open-plain.wn-input[data-cap]::after { position: absolute; top: calc(50% - 9px); right: 54px; margin: 0; }
-  .one-card .reply-composer[data-cap]:not([data-written])::after { position: absolute; top: calc(50% - 9px); right: 84px; margin: 0; pointer-events: none; }
-  @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } }
+  .one-card .reply-open-plain.wn-input[data-cap]::after { position: absolute; top: calc(50% - 9px); right: 84px; margin: 0; }
+  .one-card .reply-composer[data-cap]:not([data-written])::after { position: absolute; top: calc(50% - 9px); right: 88px; margin: 0; pointer-events: none; }
+  @media (max-width: 768px), (pointer: coarse) and (max-height: 500px) { .one-card .reply-composer[data-cap]:not([data-written])::after { right: 96px; } .one-card :is([data-cap='v'], .wn-input-send[data-cap])::after { display: none; } .one-card .mic-btn-wrapper[data-cap] > .mic-chevron-badge { right: -6px; } }
   .one-card .reply-composer[data-cap]:not([data-written]):focus-within::after { content: 'Esc'; content: 'Esc' / ''; }
   .one-card .reply-composer[data-cap][data-written]:not([data-answers-ask])::after { display: none; }
   /* Not over the field's word where the field is short. */

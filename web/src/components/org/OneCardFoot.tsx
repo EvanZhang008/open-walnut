@@ -55,6 +55,8 @@ function DidOne({ d, last, here, changed, onBack }: { d: Did; /** What the key Z
       <span className="one-card-did-words" title={[d.name, d.was.part, said].filter(Boolean).join(', ')}><b className="one-card-did-name">{d.name}</b>{said && <span className="one-card-did-what">{`\u00a0\u00b7 ${said}`}</span>}</span>
       {changed && until === null && waits && <span className="one-card-did-changed" data-testid="one-card-changed" title="Something was said on it since">Changed</span>}
       {until !== null && <span className="one-card-did-goes" data-testid="one-card-goes" {...(changed ? { 'data-changed': '', title: 'Something was said on it since' } : {})}>{`${changed ? 'Changed, sends' : 'sends'} in ${Math.max(1, Math.ceil((until - now) / 1000))} s`}</span>}
+      {/* The next card says it again with its Play and Discard (UnheardVoices): here, where nothing moves, the one press that mends it. */}
+      {voice === 'unheard' && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-did-retry" onClick={() => { const w = unheardWrites(d.thread).pop(); if (w) void retryUnheard(w.id)?.catch(() => undefined); }}>Try again</button>}
       {(!here || undo || waits || until !== null || word.startsWith(CHOSE_WORD)) && <button type="button" className="btn btn-sm btn-link" data-testid="one-card-back" {...(last ? { 'data-cap': 'z' } : {})} onClick={() => onBack(d)}>{undo || waits || until !== null ? 'Undo' : 'Back'}</button>}
     </div>
   );
@@ -75,14 +77,14 @@ function letGo(id: string): void {
 }
 
 /** Messages said and sent whose voice could not be made words: each stays, with its recording, till he hears it again or lets it go. */
-export function UnheardVoices({ nameOf, onOpen, only }: { /** Those said so far: a new one comes with the next card, for it would move what he reads. */ only?: ReadonlySet<string> | null; /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
+export function UnheardVoices({ nameOf, onOpen, only, here }: { /** The thread on show: one said there is told at once, for its field is empty. */ here?: string | undefined; /** Those said so far: a new one comes with the next card, for it would move what he reads. */ only?: ReadonlySet<string> | null; /** The thread's name; undefined: it is not one of this list. */ nameOf: (thread: string) => string | undefined; onOpen: (thread: string) => void }) {
   useSyncExternalStore(onKeptChange, unheardNow, unheardNow);
   // Let go of with the next card, or as he leaves: till then one press has it back.
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set()), going = useRef(gone);
   going.current = gone;
   useEffect(() => () => { for (const id of going.current) letGo(id); }, []);
   const drop = (id: string, on: boolean) => setGone((g) => { const next = new Set(g); if (on) next.add(id); else next.delete(id); return next; });
-  const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined && (!only || only.has(w.id)));
+  const all = unheardWrites().filter((w) => w.thread && nameOf(w.thread) !== undefined && (!only || only.has(w.id) || w.thread === here));
   return all.length === 0 ? null : (
     <ul className="one-card-unheard" data-testid="one-card-unheard">
       {all.map((w) => (

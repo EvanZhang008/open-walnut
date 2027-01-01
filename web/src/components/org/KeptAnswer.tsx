@@ -29,7 +29,7 @@ import { pickPlaceOn, usePickChange } from './pick-change';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
-import { GaveContext } from './held-press';
+import { GaveContext, useHeldWords } from './held-press';
 import { ACK_WORD, choseWord, REPLIED_WORD } from './stay-words';
 import { questionKey } from './one-card-still';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
@@ -86,7 +86,7 @@ function KeptAnswer({ t, live, to, onGave }: { t: OrgThread; live: OrgThread; to
     const go = () => to.answer({ ...box, ...(drewTo ? { drewTo } : {}) }, text, images, t.askId ? { ask: t.askId, ...(pick === undefined ? {} : { pick }) } : undefined);
     try { const r = acks ? await afterGrace(ackKey, go) : await go(); ok = r === true; if (acks && !ok && r !== UNDONE) setWhy('Not sent. Try again.'); if (ok && !acks) forgetBegun(draft); return ok; } finally { if (ok) setGave({ ...now, typed: typed && { ...typed, accepted: true } }); else { setGave(undefined); onGave(false); told?.(live.id, questionKey(t), null); standReady?.(null); } }
   };
-  const typed = withOption(fields, (text, images) => send(text, images));
+  const typed = withOption(fields, useHeldWords(t, (text, images) => send(text, images)));
   // Its own Acknowledge stands in the row of the message that asks it (EachResponse.tsx, thread-light-answer.tsx).
   const ackKey = `${t.id}:${box.re}:${box.replies?.join() ?? ''}`;
   // Once his answer is there, another option is his pick while the agent has written nothing since, as in the decision's own box: marked from his press, the one before it again when it did not go.

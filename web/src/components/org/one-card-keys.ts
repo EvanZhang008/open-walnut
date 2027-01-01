@@ -15,6 +15,8 @@ export interface CardKeys {
   options: readonly HTMLButtonElement[];
   /** Where 0 lets him write: a field, or the key that opens one. */
   words: HTMLElement | null;
+  /** The mic V works (card-voice.ts), of that field. */
+  voice?: HTMLElement | null;
 }
 
 const OPTIONS = '.org-answer-options';
@@ -57,7 +59,7 @@ export const unseenAbove = (body: Element): Element | null =>
   [...body.querySelectorAll(`[data-needs-him][${UNSEEN}]`)].find((el) => { const { top, height } = el.getBoundingClientRect(); return height > 0 && top < body.getBoundingClientRect().top + pinnedOver(body, el) - 4; }) ?? null;
 
 /** On the control a key acts on: its cap. On the options the numbers pick: those caps show. */
-const CAP = 'data-cap', PICKS = 'data-picks';
+const CAP = 'data-cap', CAP_BESIDE = 'data-cap-beside', PICKS = 'data-picks';
 
 /** Marks in `body` what each key does now; a write is made only where it differs. */
 export function markCardKeys(body: Element, k: CardKeys | null): void {
@@ -65,7 +67,12 @@ export function markCardKeys(body: Element, k: CardKeys | null): void {
   if (k?.enter) caps.set(k.enter.key, 'enter');
   // Not over the wider microphone of a field he speaks in.
   if (k?.words && !k.words.closest('.reply-composer')?.querySelector(MIC_AT_WORK)) caps.set(k.words.closest('.reply-composer') ?? k.words, '0');
+  if (k?.voice) caps.set(k.voice, 'v');
   for (const el of body.querySelectorAll(`[${CAP}]`)) if (!caps.has(el)) el.removeAttribute(CAP);
+  // The send key of the same field draws its cap where the mic's would stand.
+  const beside = k?.voice && k.enter?.key.matches('.wn-input-send') && k.voice.closest('.reply-composer, .answer-box')?.contains(k.enter.key) ? k.voice : null;
+  for (const el of body.querySelectorAll(`[${CAP_BESIDE}]`)) if (el !== beside) el.removeAttribute(CAP_BESIDE);
+  if (beside && !beside.hasAttribute(CAP_BESIDE)) beside.setAttribute(CAP_BESIDE, '');
   for (const [el, cap] of caps) if (el.getAttribute(CAP) !== cap) el.setAttribute(CAP, cap);
   const row = k?.options[0]?.closest(OPTIONS) ?? null;
   for (const el of body.querySelectorAll(`[${PICKS}]`)) if (el !== row) el.removeAttribute(PICKS);

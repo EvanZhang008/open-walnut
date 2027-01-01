@@ -12,6 +12,7 @@ import { askReplyDraftKey, boxDraftKey, cardDraftKey, decisionDraftKey } from '.
 import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
 import { DecidedPick, useDecisionField } from './card-field-slot';
+import { useHeldWords } from './held-press';
 import { keptQuestionOf } from './kept-question';
 import { decisionOf } from './card-field-target';
 import { forgetBegun, hadTo, noteBegun } from './words-begun';
@@ -410,7 +411,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
   const key = t.heldAsk && session ? askReplyDraftKey(session, t.heldAsk.id) : decisionDraftKey(t.id, decisionOf(t)), asked = useRef(key);
   if (!choiceHeld) asked.current = key;
   const draft = asked.current;
-  const typed = withOption(useContext(AnswerFieldsContext), async (text, images) => { const ok = await choice.reply(text, images, draft); if (ok) forgetBegun(draft); return ok; });
+  const typed = withOption(useContext(AnswerFieldsContext), useHeldWords(t, async (text, images) => { const ok = await choice.reply(text, images, draft); if (ok) forgetBegun(draft); return ok; }));
   const goesTo = otherOwner(t.owner, field?.owner);
   // One he answered, the thread past it (thread-decided.ts): what he did is said in its last row.
   const decided = useContext(DecidedPick), past = !!decided?.past;

@@ -6,7 +6,8 @@
  * Clicking it opens a dropdown with: retry models, vocabulary, copy audio path.
  */
 
-import { useState, useRef, useEffect, useCallback, useId } from 'react';
+import { useState, useRef, useEffect, useCallback, useContext, useId } from 'react';
+import { MicSeatsContext, type MicSeat } from '@/voice/mic-seats';
 import { holdDictationAt } from '@/utils/dictation-live';
 import { MicPopover, ownsMicControl } from '@/components/common/MicPopover';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
@@ -131,7 +132,7 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     ...(onTake ? { onTake } : {}),
     ...(language ? { language } : {}),
   };
-  const { isSupported, isRecording, isTranscribing, error, toggleRecording, retryWithModel, retryLast, lastDebugPath, hasLastRecording, level, micLive, micOpening, silenceWarning, draftNotice, discardRecording, finishRecording, handOff, isBusy } = useSpeechToText(sttOptions);
+  const { isSupported, isRecording, isTranscribing, error, toggleRecording, retryWithModel, retryLast, lastDebugPath, hasLastRecording, level, micLive, micOpening, silenceWarning, draftNotice, discardRecording, finishRecording, handOff, isBusy, isOpen, heard, sure } = useSpeechToText(sttOptions);
   // The final words (if any) are delivered before transcribing turns false, so a
   // box that listens here knows no more text is coming for this recording.
   const busyNow = isRecording || isTranscribing;
@@ -172,6 +173,17 @@ export function MicButton({ onTranscribe, onDraft, onRefine, onTake, controlRef,
     controlRef.current = { discard: discardRecording, finish: finishRecording, busy: isBusy, handOff };
     return () => { controlRef.current = null; };
   }, [controlRef, discardRecording, finishRecording, handOff, isBusy]);
+  // A view that works its fields' mics by keys of its own (voice/mic-seats.ts).
+  const seats = useContext(MicSeatsContext);
+  useEffect(() => {
+    if (!seats) return undefined;
+    const button = () => wrapperRef.current?.querySelector<HTMLElement>('.mic-btn');
+    // As his finger does it: the box hears of a take by the press (BoxMic).
+    const toggle = () => { button()?.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0 })); button()?.click(); };
+    const seat: MicSeat = { el: () => wrapperRef.current, busy: isBusy, open: isOpen, heard, sure, toggle, discard: () => { if (isBusy()) discardRecording(true); else if (isOpen()) void toggleRecording(); }, finish: () => finishRecording(!sure()) };
+    seats.add(seat);
+    return () => { seats.delete(seat); };
+  }, [seats, isBusy, isOpen, heard, sure, discardRecording, finishRecording, toggleRecording]);
   const sttStatus = useSttStatus();
   const navigate = useStableNavigate();
 

@@ -37,13 +37,15 @@ import { aroundTake,
   arrive, composingSaid, compositionEnded, compositionStarted, followEdit, landRefined, landWords, noDictation, takeSettled, waitsForComposition,
   type Arrival, type BoxFocus, type BoxWrite, type ComposerDictation,
 } from '@/utils/dictation-landing';
+import { caretOf } from '@/utils/caret-put';
 
 type Box = HTMLTextAreaElement | HTMLInputElement;
 type Caret = { from: number; to: number };
 
-/** The box as words find it. One that does not show the text is not read: the end of the text, and nobody in it. */
+/** The box as words find it. One that does not show the text, or whose caret nobody put where it is (utils/caret-put.ts), is not read: the end of the text, and nobody in it. */
 function boxNow(el: Box | null, text: string): BoxFocus {
-  if (!el || el.value !== text) return { text, from: text.length, to: text.length, focused: false };
+  const at = el && el.value === text ? caretOf(el) : null;
+  if (!el || el.value !== text || (!at && el.selectionEnd === 0)) return { text, from: text.length, to: text.length, focused: false };
   return { text, from: el.selectionStart ?? text.length, to: el.selectionEnd ?? text.length, focused: document.activeElement === el };
 }
 

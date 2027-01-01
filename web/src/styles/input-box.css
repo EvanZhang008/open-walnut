@@ -206,6 +206,7 @@
     margin-block: calc(-4px - var(--reach)) calc(4px - var(--reach));
     padding-block: calc(var(--reach) + 4px) calc(var(--reach) - 4px);
     padding-inline: var(--reach);
+    border-radius: 50% / 59% 59% 41% 41%; /* shape: a round fill inside that uneven room */
   }
   /* A chat card's field can be as narrow as two keys: there the keys reach to the box's very end, so a tap in the middle is on the
      words. In a Request the menu beside the field reaches over that end, and the keys keep their inset. */

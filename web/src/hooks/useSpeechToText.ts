@@ -5,6 +5,7 @@
  * for transcription via the configured STT engine.
  */
 
+import { CUT_WORD_MS, HeardYet } from '@/voice/heard-yet';
 import { DraftLanes, LANE_MAX_MS, openRecorderLane, testLaneMaxMs } from '@/utils/recorder-draft-lanes';
 import { holdDictationMic, holdLiveTake } from '@/utils/dictation-live';
 import { blobToBase64 } from '@/utils/blob-base64';
@@ -110,7 +111,8 @@ export interface UseSpeechToTextReturn {
    * the user has already acted on what they see (sending the message), so a
    * transcription landing afterwards would duplicate what they just sent.
    */
-  discardRecording: () => void;
+  /** `unsaid`: nothing was said in it, so a take with no sound is kept nowhere. */
+  discardRecording: (unsaid?: boolean) => void;
   /**
    * Stop a live recording (if any) and resolve once its words are in the
    * consumer's box: recording and transcribing are both over. Resolves at once
@@ -118,13 +120,20 @@ export interface UseSpeechToTextReturn {
    * recording ended on (its words, if any, are still delivered), for a send that
    * waited on it (useSendAfterDictation) to stay unsent.
    */
-  finishRecording: () => Promise<DictationOutcome>;
+  /** `unsure`: only its loudness says that something was said in it, so no words in it is no failure. */
+  finishRecording: (unsure?: boolean) => Promise<DictationOutcome>;
   /**
    * Stop a live recording (if any) and take the clip off this mic, for a message that goes before
    * its words are ready (voice/kept-voice.ts): no words land here any more, and no error shows.
    * Null when there is nothing to take, or no sound was recorded (the mic then says so itself).
    */
   handOff: () => Promise<HandedClip | null>;
+  /** Whether something was said in the take that runs (voice/heard-yet.ts); its words on their way: yes. Asked, never drawn. */
+  heard: () => boolean;
+  /** The mic is open, or being opened. */
+  isOpen: () => boolean;
+  /** Words of the running take were shown (voice/heard-yet.ts). */
+  sure: () => boolean;
   /** Recording, or its words still on their way. */
   isBusy: () => boolean;
 }
@@ -267,6 +276,10 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
   const sampleTimerRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   // The mic warning's state for this recording (mic-health.ts), and when the
   // recorder started, to tell at stop how much audio the capture delivered.
+  const heardRef = useRef(new HeardYet());
+  /** The take he ends with no words held no sound at all. */
+  const nothingRef = useRef(false);
+  const unsureRef = useRef(false);
   const micHealthRef = useRef<MicHealthState>(initialMicHealth());
   const recordStartedAtRef = useRef(0);
   // When the first live words showed in this take (0: none yet), for the take's timing line.
@@ -472,6 +485,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       // Best-effort: if AudioContext is unavailable, recording still works (just no meter).
       analyserAttachedRef.current = false;
       micHealthRef.current = initialMicHealth();
+      heardRef.current = new HeardYet();
+      unsureRef.current = false;
       setMicLive(false);
       timelineRef.current = [];
       recBytesRef.current = 0;
@@ -547,6 +562,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
               zero: rms <= DEAD_STREAM_RMS,
               recBytes: recBytesRef.current,
             });
+            heardRef.current.sample(performance.now(), rms);
             const tick = micHealthTick(micHealthRef.current, rms);
             if (tick.state.alive && !micHealthRef.current.alive) {
               setMicLive(true);
@@ -717,8 +733,10 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         // it outright left no Retry and no audio to debug a bad dictation with
         // (a slow-dictation report had no recording for exactly this reason).
         if (discarded) {
-          const sent = lastDraftRef.current ?? '';
+          const sent = lastDraftRef.current ?? '', nothing = nothingRef.current;
           lastDraftRef.current = null;
+          nothingRef.current = false;
+          if (nothing && !sent) { takeAhead?.drop(); return; }
           log.info('stt', `recording kept but not delivered — the text was already sent (${sent.length} chars)`);
           takeAhead?.drop();
           await persistRecording(sent);
@@ -808,7 +826,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
               // the clip again in its place.
               const shown = provisional ?? keepLastDraft();
               retryReplacesRef.current = shown;
-              setError(shown
+              if (shown || !unsureRef.current) setError(shown
                 ? 'The whole recording came back with no words; the preview is kept, not sent. Retry hears it again.'
                 : 'Transcription came back empty — the audio is kept, you can retry.');
             }
@@ -979,6 +997,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
           if (decision.action === 'preview-upload' && slice) {
             try {
               const { text } = await draftTranscribe(slice.base64, 'wav', languageRef.current, abort.signal);
+              if (mediaRecorderRef.current === recorder) heardRef.current.preview(audioTo, !!text || !!confirmedRef.current);
               // Only show while THIS recording is still live (a stale draft
               // landing after stop must not flash over the final result).
               if (isMountedRef.current && mediaRecorderRef.current === recorder) {
@@ -1018,6 +1037,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       // the recording holds); else the side capture; else the whole webm.
       // Null: nothing to draft this tick.
       let recDecodeFailures = 0;
+      // When the recorder last handed over a chunk, and till when the sound goes that the running preview was made of (voice/heard-yet.ts).
+      let chunkAt = 0, audioTo = 0;
       let slowDecodeLogged = false;
       const liveDraftSource = async (): Promise<PcmSource | 'webm' | null> => {
         const lanes = lanesRef.current;
@@ -1095,6 +1116,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
         draftAbortRef.current = abort;
         try {
           const { text } = await draftTranscribe(base64, draftFormat, languageRef.current, abort.signal);
+          if (mediaRecorderRef.current === recorder) heardRef.current.preview(audioTo, !!text);
           if (isMountedRef.current && mediaRecorderRef.current === recorder && text) {
             setIsDrafting(true);
             if (!firstWordsAtRef.current) firstWordsAtRef.current = Date.now();
@@ -1121,6 +1143,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
       // that starts with a pause (or whose repeat is still being read) would
       // otherwise wait a whole interval for its next try.
       let draftOnChunk = false;
+      recorder.addEventListener('dataavailable', () => { chunkAt = performance.now(); });
       recorder.addEventListener('dataavailable', () => {
         if (!draftOnChunk && lastDraftRef.current) return;
         draftOnChunk = false;
@@ -1135,6 +1158,7 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
           return;
         }
         draftBusyRef.current = true;
+        audioTo = chunkAt - CUT_WORD_MS;
         try {
           const source = await liveDraftSource();
           // Stopped while this tick decoded: the stop's whole-clip pass owns the
@@ -1248,7 +1272,20 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     return (!!recorder && recorder.state !== 'inactive') || busyRenderedRef.current;
   }, []);
 
-  const finishRecording = useCallback((): Promise<DictationOutcome> => {
+  const isOpen = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    return (openingRef.current && !cancelOpenRef.current) || (!!recorder && recorder.state !== 'inactive');
+  }, []);
+  const sure = useCallback(() => heardRef.current.sure(), []);
+  // A level nobody can read says nothing, so his words might be there.
+  const heard = useCallback(() => {
+    const recorder = mediaRecorderRef.current;
+    if (recorder && recorder.state !== 'inactive') return !analyserAttachedRef.current || heardRef.current.heard();
+    return !openingRef.current && busyRenderedRef.current && !discardedRef.current;
+  }, []);
+
+  const finishRecording = useCallback((unsure?: boolean): Promise<DictationOutcome> => {
+    unsureRef.current = unsure === true;
     const recorder = mediaRecorderRef.current;
     const live = !!recorder && recorder.state !== 'inactive';
     if (!live && !busyRenderedRef.current) return Promise.resolve({ error: null });
@@ -1285,7 +1322,9 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     return Promise.resolve(pass.clip);
   }, []);
 
-  const discardRecording = useCallback(() => {
+  const discardRecording = useCallback((unsaid?: boolean) => {
+    // A view that opens the mic by itself ends many takes of a still room: those fill no history.
+    nothingRef.current = unsaid === true && analyserAttachedRef.current && heardRef.current.silent();
     // A send waiting on these words must not go: the box moved on without them.
     const waiters = finishWaitersRef.current;
     finishWaitersRef.current = [];
@@ -1319,5 +1358,8 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     finishRecording,
     handOff,
     isBusy,
+    isOpen,
+    sure,
+    heard,
   };
 }

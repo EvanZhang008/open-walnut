@@ -199,6 +199,24 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await still(page, '5-back', w)
     await expect(thing(page).getByText('Not sent'), 'he took it back: nothing failed').toHaveCount(0)
     expect((await threadsOf(request, w)).find((t) => t.title === FAIR)?.state).toBe('needs')
+
+    // His own words to it wait the same seconds, and come back into their field.
+    const said = (await threadsOf(request, w)).find((t) => t.title === FAIR)!.messages.length, field = thing(page).locator('textarea:visible').last()
+    await at(page, 'one-card-body').focus()
+    await page.keyboard.press('0')
+    await expect(field).toBeFocused()
+    await page.keyboard.type('yes, both')
+    await page.keyboard.press('Enter')
+    await expect(thing(page)).not.toHaveAttribute('data-thing', was!)
+    await expect(at(page, 'one-card-goes')).toBeVisible()
+    await at(page, 'one-card-back').click()
+    await expect(thing(page)).toHaveAttribute('data-thing', was!)
+    await expect(field).toHaveValue('yes, both')
+    await still(page, '5-words-back', w)
+    const after = (await threadsOf(request, w)).find((t) => t.title === FAIR)!
+    expect([after.state, after.messages.length]).toEqual(['needs', said])
+    await field.fill('')
+    await page.keyboard.press('Escape')
   })
 
   test('Send while he speaks: the next one at once, his words land where he said them, and one not heard is kept', async ({ page, request }) => {
@@ -216,9 +234,12 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       await field.click()
       await page.keyboard.type(TYPED)
       engine.final = false
+      await page.evaluate(() => { (window as unknown as { __micOpen: { gain: number } }).__micOpen = { gain: 0.3 } })
       await thing(page).locator('.reply-composer:visible, .answer-box:visible').last().locator('.mic-btn').first().click()
       await expect(field).not.toHaveValue(TYPED, { timeout: 30_000 })
       engine.held = true
+      // The next card's own mic hears nobody.
+      await page.evaluate(() => { (window as unknown as { __micOpen: { gain: number } }).__micOpen = { gain: 0 } })
       await page.keyboard.press('Enter')
       await expect(thing(page), 'the next one is there while the engine still hears').not.toHaveAttribute('data-thing', was!)
       return was!
@@ -229,6 +250,10 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     engine.release()
     await expect.poll(async () => (await words(TOOLS)).at(-1)).toBe(`${TYPED} ${FULL}`)
     engine.fail = true
+    // The mic came on with the next card (card-voice.ts); the List and back ends that.
+    await at(page, 'org-threads-view-list').click()
+    await at(page, 'org-threads-view-card').click()
+    await expect(thing(page)).toBeVisible()
     const beds = await speak(BEDS)
     engine.release()
     // Said at once where he looks for what he did last; its line, with the ways on, comes with the next card and moves nothing before it.

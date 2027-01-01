@@ -36,6 +36,7 @@ import { MicButton, type MicControl } from '../common/MicButton';
 import { useSendAfterDictation, dictationWaitProps } from '@/hooks/useSendAfterDictation';
 import { claimDictation, forgetDictatedTakes, noteDictatedTake } from '@/utils/dictation-takes';
 import { SendsVoiceNow, markedText, textBack } from '@/voice/said-now';
+import { caretOf } from '@/utils/caret-put';
 import { NO_AUTOFILL_PROPS } from '@/utils/no-autofill';
 import { pasteRichTextAsMarkdown } from '@/utils/html-to-markdown';
 import { DRAFT_FLUSH_EVENT, noteDraftWrite, type DraftFlushDetail } from '@/utils/unsaved-work';
@@ -2148,8 +2149,8 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
   const landArrival = (arrival: Arrival): boolean => {
     const cur = liveText();
     const el = textareaRef.current;
-    // On an unfocused box `selectionStart` is the caret it last had, which is the right spot.
-    const box = { text: cur, from: el?.selectionStart ?? cur.length, to: el?.selectionEnd ?? cur.length, focused: !!el && document.activeElement === el };
+    // On an unfocused box that is the caret it last had, which is the right spot; where nobody put one, the end.
+    const at = caretOf(el), box = { text: cur, from: at?.from ?? cur.length, to: at?.to ?? cur.length, focused: !!el && document.activeElement === el };
     if (arrival.kind === 'refine') {
       const refined = landRefined(dictationRef.current, box, arrival.words, arrival.provisional);
       if (!refined) return false;

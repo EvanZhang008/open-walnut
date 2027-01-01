@@ -27,6 +27,7 @@ import { answersIn, saidWith } from './decision-answer';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { askName, asksOf, pieceNames, piecesOf, type Greyed, type Piece } from './request-pieces';
 import type { CardBox } from './thread-card-boxes-model';
+import { MIC_AT_WORK } from './stay-writing';
 import { filedAs, footIn, type SentInPlace } from './sent-in-place';
 import { answeredUnder, waitsOn } from './waits-on';
 
@@ -35,7 +36,7 @@ type Box = CardBox<OrgThreadMessage>;
  * Whether he reads in `part` or types there. The one card of the Card view (OneCardView.tsx) is always under the middle of its pane, so that says nothing of
  * what he reads: on one that is still his, the caret alone does. One he came back to with nothing left on it (no `data-his`) stays as it is till he steps on.
  */
-const readsIn = (part: HTMLElement): boolean => { const one = part.closest('.one-card-body'); return one ? !one.hasAttribute('data-his') || typesHere(part) : readsHere(part); };
+const readsIn = (part: HTMLElement): boolean => { const one = part.closest('.one-card-body'); return one ? !one.hasAttribute('data-his') || typesHere(part) || !!part.querySelector(MIC_AT_WORK) : readsHere(part); };
 /** How long what no press of his ended stands on after it asks nothing of him (ms). */
 export const STANDS_MS = 60_000;
 

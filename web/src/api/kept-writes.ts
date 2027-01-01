@@ -166,25 +166,29 @@ export function forgetRefusals(thread: string): void { for (const w of keptWrite
 let sendWords: ((body: Record<string, unknown>) => Promise<unknown>) | null = null;
 export function setKeptSender(send: (body: Record<string, unknown>) => Promise<unknown>): void { sendWords = send; }
 
+/** Its voice made words, which take the clip's place in the write. */
+async function hearIn(w: KeptWrite, told: KeptOpts): Promise<void> {
+  const voice = w.voice;
+  if (!voice) return;
+  const text = await hearVoice(voice, (id) => { voice.recordingId = id; store(w); }).catch((err: unknown) => {
+    // An engine that never ends is no server that is away: a few times, then he hears of it.
+    const slow = /time(d )?.?out/i.test(String(err)), tries = slow ? (w.slow = (w.slow ?? 0) + 1) : 0;
+    throw err instanceof VoiceUnheard ? err : tries >= SLOW_TRIES ? new VoiceUnheard(TOO_SLOW) : new NotYet(String(err));
+  });
+  w.body = withWords(w.body, voice, text);
+  delete w.voice;
+  store(w);
+  void dropVoice(voice);
+  told.onWords?.(text);
+}
+
 async function attempt(w: KeptWrite, told: KeptOpts): Promise<unknown> {
   if (w.needs) {
     const takes = await serverSays(w.needs);
     if (takes === null) throw new NotYet('Walnut did not say what it takes');
     if (!takes) throw new Error(SERVER_UPDATING);
   }
-  if (w.voice) {
-    const voice = w.voice;
-    const text = await hearVoice(voice, (id) => { voice.recordingId = id; store(w); }).catch((err: unknown) => {
-      // An engine that never ends is no server that is away: a few times, then he hears of it.
-      const slow = /time(d )?.?out/i.test(String(err)), tries = slow ? (w.slow = (w.slow ?? 0) + 1) : 0;
-      throw err instanceof VoiceUnheard ? err : tries >= SLOW_TRIES ? new VoiceUnheard(TOO_SLOW) : new NotYet(String(err));
-    });
-    w.body = withWords(w.body, voice, text);
-    delete w.voice;
-    store(w);
-    void dropVoice(voice);
-    told.onWords?.(text);
-  }
+  await hearIn(w, told);
   if (w.pictures) {
     const refs = await buildImageRefsPayload(w.pictures).catch((err: unknown) => { throw isTransientUploadError(err) ? new NotYet(String(err)) : err; });
     w.body = { ...w.body, ...refs };
@@ -307,9 +311,9 @@ export const wasTakenBack = (thread: string): boolean => tookBack.has(thread);
 const tookBack = new Set<string>();
 
 /** When what he sent on a thread last did not go, and why nothing says so elsewhere: the view that moved on with it brings it back. */
-const notSent = new Map<string, number>();
+const notSent = new Map<string, { at: number; id: string }>();
 /** Whether something he sent on `thread` since `at` (ms) did not go. */
-export const notSentSince = (thread: string, at: number): boolean => (notSent.get(thread) ?? 0) >= at;
+export const notSentSince = (thread: string, at: number): boolean => (notSent.get(thread)?.at ?? 0) >= at;
 
 async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
   let say: ReturnType<typeof setTimeout> | undefined;
@@ -324,7 +328,10 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
   };
   try {
     const hold = ownHold(w) ?? heldAgain(w);
+    // Heard while it waits: taken back, his words are what returns to the field.
+    const heard = heldFor(w) > 0 ? hearIn(w, opts).catch(() => undefined) : undefined;
     for (let left = heldFor(w); left > 0 && !hold?.back; left = heldFor(w)) await pause(left);
+    await heard;
     if (hold?.back) throw new TakenBack('Not sent: you took it back.');
     if (hold) { hold.went = true; changed(); }
     for (let i = 0; ; i++) {
@@ -363,13 +370,13 @@ async function carry(w: KeptWrite, opts: KeptOpts): Promise<unknown> {
 function start(w: KeptWrite, opts: KeptOpts, again = false): Promise<unknown> {
   listen();
   const run = carry(w, opts).then(
-    (answer) => { live.delete(w.id); forget(w.id); return answer; },
+    (answer) => { live.delete(w.id); if (w.thread && notSent.get(w.thread)?.id === w.id) notSent.delete(w.thread); forget(w.id); return answer; },
     (err: unknown) => {
       live.delete(w.id);
-      if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, Date.now());
+      if (w.thread && !(err instanceof TakenBack)) notSent.set(w.thread, { at: Date.now(), id: w.id });
       if (!(err instanceof TakenBack)) log.warn('kept-writes', 'not taken', { id: w.id, how: w.how, method: w.method, path: w.path, thread: w.thread, error: err instanceof Error ? err.message : String(err) });
-      // Said and not heard yet, whatever refused it, and one he tried again here: no box holds those words, so they stay.
-      if ((w.voice || again) && !(err instanceof TakenBack)) { w.unheard = { why: err instanceof Error ? err.message : String(err), at: new Date().toISOString() }; store(w); } else forget(w.id);
+      // Said and not heard yet, whatever refused it (his Undo too), and one he tried again here: no box holds those words, so they stay.
+      if (w.voice || again) { w.unheard = { why: err instanceof Error ? err.message : String(err), at: new Date().toISOString() }; store(w); } else forget(w.id);
       throw err;
     },
   );
@@ -441,6 +448,8 @@ export function retryUnheard(id: string, opts: KeptOpts = {}): Promise<unknown> 
   const w = read(KEPT_PREFIX + id);
   if (!w?.unheard || live.has(id)) return null;
   delete w.unheard;
+  // One that waited before it went waits as long again, with an Undo of its own (heldAgain).
+  if (w.hold && w.after) { w.after = new Date(Date.now() + Math.max(0, Date.parse(w.after) - Date.parse(w.at))).toISOString(); w.hold = mintOpId(); }
   // Its age counts from this press: what he does now is not three days late.
   w.at = new Date().toISOString();
   store(w);

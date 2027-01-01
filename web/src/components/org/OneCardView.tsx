@@ -58,7 +58,9 @@ import { SkippedCards, type CardGuard } from './OneCardGuard';
 import { newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { cardDraftKey, unsentInto, unsentOn } from './thread-box-draft';
+import { MicSeatsContext } from '@/voice/mic-seats';
 import { SendsVoiceNow } from '@/voice/said-now';
+import { useCardVoice } from './card-voice';
 import { claimHold, heldOver, heldPick, heldThreads, heldUntil, notSentSince, onKeptChange, takeBackHeld, unheardWrites, wordsOn, writesOn } from '@/api/kept-writes';
 import { pageShortcutBlocked } from '@/utils/page-shortcut';
 import { isImeKey } from '@/utils/ime-key';
@@ -232,6 +234,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const failed = did.filter((d) => !d.failed && notSentSince(d.thread, d.at));
     for (const d of failed) dealt.current.delete(d.id);
     if (failed.length) setDid((all) => all.map((d) => (failed.includes(d) ? { ...d, failed: true as const } : d)));
+    // Tried again, and it went.
+    if (did.some((d) => d.failed && !notSentSince(d.thread, d.at))) setDid((all) => all.map((d) => { if (!d.failed || notSentSince(d.thread, d.at)) return d; const { failed: _went, ...rest } = d; return rest; }));
     const held = new Set(dealt.current.keys());
     let q = failed.filter((d) => byId.has(d.id)).reduce((all, d) => comesBack(all, d.id), queue);
     q = takeIn(q, his, held);
@@ -437,8 +441,14 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const keysNow = (): CardKeys | null => {
     const body = bodyRef.current;
     // To change a pick, while he has its options before him: another question of the card has the numbers else.
-    return body && cur ? cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs)) : null;
+    if (!body || !cur) return null;
+    const keys = cardKeysOf(body, (repicks && decidedOptionsOf(body).some((b) => inSight(body, b))) || (backTo?.id === at && !now1?.needs)), voice = micRef.current?.micOf(keys.words) ?? null, says = micRef.current?.sendKey();
+    // He spoke: Enter sends that, whatever else it would press.
+    return { ...keys, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
   };
+  // Each card that comes to him, and each thing he does on one that stays (never a grey that ends by itself, nor what he did on his phone); one he came back to opens no mic.
+  const mine = did[did.length - 1], mic = useCardVoice({ body: useLeanCallback(() => bodyRef.current, []), turn: at && !elsewhere && backTo?.id !== at ? `${at} ${mine?.key ?? ''} ${mine?.at ?? ''}` : '', words: () => keysNow()?.words ?? null, again: () => (backTo?.id === at && !!backTo.hold && !backTo.word.startsWith(CHOSE_WORD) ? cardKeysOf(bodyRef.current!, false).words : null) }), micRef = useRef(mic);
+  micRef.current = mic;
   // His Enter before this one: the next of a fast row of them, which read answers or bring a long one on, never closes a question.
   const enterAt = useRef(-Infinity);
   // The question Enter would close now: since when, whether an Enter of his brought it or its end in sight, and whether one showed it to him since (lightUp).
@@ -452,16 +462,18 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       if (e.key === 'Escape' && body.contains(el) && !isImeKey(e.nativeEvent ?? (e as unknown as globalThis.KeyboardEvent))) { e.preventDefault(); e.stopPropagation(); body.focus({ preventScroll: true }); }
       return;
     }
-    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); step(e.key === 'ArrowRight' ? 1 : -1); return; }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); mic.leaving(() => step(e.key === 'ArrowRight' ? 1 : -1)); return; }
     if (e.key.toLowerCase() === 'z') {
-      if (lastDid) { e.preventDefault(); back(lastDid); }
+      if (lastDid) { e.preventDefault(); mic.leaving(() => back(lastDid)); }
       return;
     }
-    const digit = /^[0-9]$/.test(e.key), enter = e.key === 'Enter';
+    const digit = /^[0-9vV]$/.test(e.key), enter = e.key === 'Enter';
     if ((!digit && (!enter || el.closest(PRESSABLE))) || early(e)) return;
     if (enter) hadAtPress(body);
     if (!cur) { if (enter && rest(queue) > 0) { e.preventDefault(); setQueue(goOn); } return; }
     const keys = keysNow()!;
+    if (e.key.toLowerCase() === 'v') { if (!elsewhere || mic.now === 'open' || mic.now === 'said') { e.preventDefault(); mic.press(); } return; }
+    if (enter && mic.sendKey()) { e.preventDefault(); const { key, target, timeStamp } = e; mic.send(() => onKeyDown({ key, target, timeStamp, defaultPrevented: false, repeat: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault: NOTHING, stopPropagation: NOTHING })); return; }
     if (e.key === '0') {
       if (!keys.words) return;
       e.preventDefault();
@@ -469,7 +481,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       keys.words.focus();
       return;
     }
-    if (elsewhere) { if (enter) { e.preventDefault(); if (news1.length) showFresh(); else { step(1); dealtAt.current = inputPressedAt(e); } } return; }
+    if (elsewhere) { if (enter) { e.preventDefault(); if (news1.length) showFresh(); else mic.leaving(() => { step(1); dealtAt.current = inputPressedAt(e); }); } return; }
     if (digit) {
       if (newsFirst()) { e.preventDefault(); return; }
       const key = keys.options[Number(e.key) - 1];
@@ -509,7 +521,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   pressed.current = onKeyDown;
   useEffect(() => {
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (!/^([0-9zZ]|Enter|ArrowLeft|ArrowRight)$/.test(e.key) || e.target !== document.body || !pressedIn.current || pageShortcutBlocked(e)) return;
+      if (!/^([0-9zZvV]|Enter|ArrowLeft|ArrowRight)$/.test(e.key) || e.target !== document.body || !pressedIn.current || pageShortcutBlocked(e)) return;
       if (!onlyView(viewRef.current)) return;
       bodyRef.current?.focus({ preventScroll: true });
       pressed.current(e);
@@ -555,7 +567,15 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const early = (e: { timeStamp: number }) => { const at = inputPressedAt(e); if (at - dealtAt.current < SETTLE_MS) return true; pressedAt.current = at; toPick.current = forPick.current = null; return false; };
   // One closed or handled elsewhere that he still writes on keeps its field, and nothing else of it takes a press.
   const outOfUse = (e: { target: EventTarget }) => elsewhere && !(e.target as Element).closest('.wn-input, textarea, .reply-composer, .answer-box, .org-thread-reopen');
+  // Every press of the view but one on the field he speaks in: his words are in it before anything else happens.
+  const onPress = (e: ReactMouseEvent) => {
+    const hit = e.target as Element;
+    if (mic.pressing(hit, !outOfUse(e) && !!hit.closest(`.org-answer-options, ${READS_ALL}`))) { e.preventDefault(); e.stopPropagation(); }
+  };
   const onClickCapture = (e: ReactMouseEvent) => {
+    const hit = e.target as Element;
+    // The mic, or its field, opened with the card that came: no press of his.
+    if (!e.isTrusted && hit.closest('.mic-btn, .reply-open-plain')) return;
     // A press on the card's head, which folds a card of the List, hands the keys back: here the card is all there is.
     if (e.detail && (e.target as Element).closest('.org-thread-head') && !(e.target as Element).closest('button, a, input, textarea')) { e.preventDefault(); e.stopPropagation(); bodyRef.current?.focus({ preventScroll: true }); return; }
     // Another option of a decision he answered on a card that stays: the answer it stays for is unread still.
@@ -574,7 +594,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // So does one that goes out of use with the focus in it: the browser drops that focus after this draw, with no word of it.
   useLayoutEffect(() => { const on = document.activeElement; if ((pressedIn.current && on === document.body) || (on !== bodyRef.current && bodyRef.current?.contains(on) && on!.closest('[inert]'))) bodyRef.current!.focus({ preventScroll: true }); });
   // Stepped by the pointer, the keys are the card's; by the keyboard, the arrow's still.
-  const stepKey = (by: 1 | -1) => (e: ReactMouseEvent) => { step(by); if (e.detail) bodyRef.current?.focus({ preventScroll: true }); };
+  const stepKey = (by: 1 | -1) => (e: ReactMouseEvent) => { mic.leaving(() => step(by)); if (e.detail) bodyRef.current?.focus({ preventScroll: true }); };
   // What he sends from it: the next one comes at once, his words on their way.
   const onStood = useMemo(() => stoodFor(at, landed, sent), [at, sent]);
   const onGave = useLeanCallback((thread: string, ask: string, gave: Omit<Gave, 'ask'> | null) => {
@@ -655,7 +675,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', 'data-written', 'data-at-work', UNSEEN] });
     body.addEventListener('scroll', later, { passive: true });
     return () => { later.cancel(); ro?.disconnect(); mo.disconnect(); body.removeEventListener('scroll', later); };
-  }, [at, way, greys, now1, elsewhere, did.length, backTo, repicks]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
+  }, [at, way, greys, now1, elsewhere, did.length, backTo, repicks, mic.now]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
 
   // The threads he wrote on here, kept for a reload; what of them is in the line no more is named in the foot. What the foot says of such a
   // thread, or of a voice not heard, comes with the next card: a line more there moves what he reads.
@@ -672,7 +692,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
 
   const place = placeOf(queue), waits = rest(queue);
   return (
-    <div ref={viewRef} className="one-card" data-testid="one-card" data-way={way} data-back={backTo?.id === at && !now1?.needs ? '' : undefined} onKeyDown={onKeyDown} onClick={(e) => { const on = document.activeElement; if (on === document.body || (e.detail > 0 && on && e.currentTarget.contains(on) && on.matches('button:not([aria-haspopup])'))) bodyRef.current?.focus({ preventScroll: true }); }}>
+    <div ref={viewRef} className="one-card" data-testid="one-card" data-way={way} data-back={backTo?.id === at && !now1?.needs ? '' : undefined} onKeyDown={onKeyDown} onClickCapture={onPress} onClick={(e) => { const on = document.activeElement; if (on === document.body || (e.detail > 0 && on && e.currentTarget.contains(on) && on.matches('button:not([aria-haspopup])'))) bodyRef.current?.focus({ preventScroll: true }); }}>
       <div className="one-card-nav">
         <button type="button" className="btn btn-icon btn-sm" data-testid="one-card-prev" aria-label="Previous" title={'Previous (\u2190)'} disabled={!place || (place.of < 2 && !overHere)} onClick={stepKey(-1)}>{ICON_CHEVRON_LEFT}</button>
         <span className="one-card-pos" data-testid="one-card-pos" aria-live="polite">{place ? `${place.at} / ${place.of}` : ''}</span>
@@ -684,7 +704,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
           : above ? <button type="button" className="btn btn-sm" data-testid="one-card-above" {...(enterTo === 'above' ? { 'data-cap': 'enter' } : {})} onClick={toAbove}>Unread above {ICON_ARROW_UP}</button>
           : news1.length > 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-fresh" onClick={showFresh}>{elsewhere ? 'Changed meanwhile' : `${news1.length} new on this`} {'\u00b7'} Show</button> : wayKey}</span>
       </div>
-      <CardVisitContext.Provider value={onIt.current?.visit ?? null}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><GaveContext.Provider value={onGave}>
+      <CardVisitContext.Provider value={onIt.current?.visit ?? null}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><MicSeatsContext.Provider value={mic.seats}><GaveContext.Provider value={onGave}>
         <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" data-his={now1?.needs ? '' : undefined} {...{ [OWN_KEYS]: '' }} tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
           {cur ? (
             <ul key={cur.id} className={`org-thread-list${way === 'request' ? ' thread-time-list' : ''} one-card-list`} {...COVER_LIST_PROPS} data-testid="one-card-list" data-thing={cur.id} data-over={elsewhere ? '' : undefined} inert={elsewhere && !held && wroteOn !== at}>
@@ -699,12 +719,12 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
               : <EmptyState size="section" testId="one-card-empty" title={guard.skipped.length ? 'Nothing else needs you' : 'Nothing needs you'} action={{ label: 'Back to List', testId: 'one-card-to-list', onClick: toList }} />
           )}
         </div></div>
-      </GaveContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></CardVisitContext.Provider>
+      </GaveContext.Provider></MicSeatsContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></CardVisitContext.Provider>
       {/* His words were the answer, so its choices are off: said where he comes back to choose after all. */}
       {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
       {(longer || below) && <div ref={belowRef} className="one-card-below">{below && <button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button>}</div>}
       <SkippedCards guard={guard} onOpen={(id) => { const t = every.find((x) => x.id === id); if (t) toCard(t); }} />
-      <UnheardVoices key={`voices ${at}`} nameOf={nameOf} onOpen={open} only={says.current.unheard} />
+      <UnheardVoices key={`voices ${at}`} nameOf={nameOf} onOpen={open} only={says.current.unheard} here={backTo?.id === at ? cur?.t.id : undefined} />
       <LeftWords key={`left ${at}`} of={leftNow.filter((t) => says.current!.left.has(t.id))} onOpen={openLeft} />
       <OneCardDid key={at} did={foot} changed={changed} at={at} onBack={back} />
     </div>

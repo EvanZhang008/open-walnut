@@ -917,8 +917,6 @@ drawn as before. The older drawing leaves in one commit once this one is everybo
   fewer than two are left to read together that key is not there, nor any room for it: one that comes takes no width of the Reply field. On
   today's card, which draws an answer as it comes, the head says "1 new" of what came since the card was drawn (the same `NewsKey`), and a
   press goes to it. On the lighter card, once its head is over the view, the bar says it beside the card's name (`ThreadLightWhere.tsx`).
-  The phone goes by the rule below and sends the same field, on every look of its cards and in the chat (`OrgHadOnScreen.swift`,
-  `OrgHadOnScreenTests`).
   **His pick and his Reply go by the same record**, in the list, the Card view and the chat: what stood on his screen of that Request before
   his act is read with it and greys at once; what did not stays unread and keeps its key; another Request is not touched. The send says how
   far the card went and names what of it was not on his screen, in one field (`drewTo`, `src/core/org/box-ref.ts` `drewLess`; the page fills
@@ -2862,10 +2860,7 @@ project's leaders; on a VP the projects; on a leader the tasks below it. It read
   of cards that still need him, without what is hidden; the foot says how many are hidden.
 - **On the phone** (`OrgThreadPlaces.swift`, pure; `OrgThreadPlacesView.swift`): one Filter key at the top of
   the list opens the same places in a sheet. `OrgThreadPlaces.now` narrows the groups every view of the list
-  draws. Pending triage stays whole, and the thread his own words just went to stays in sight. The key of the Card view
-  (`threads_card_view`, the same switch as the web's)
-  stands at the right of the same row, and that view goes through the same threads: with nothing left there it says what
-  the list says, with the same way back, and another choice keeps what he did there and what still waits for its Undo.
+  draws. Pending triage stays whole, and the thread his own words just went to stays in sight.
 
 **Card** (2026-12-30, `threads_card_view`, off by default and on its own switch; `OneCardView.tsx`): one
 thing at a time, filling the pane. It draws the list's own parts (an item of By conversation, or a whole
@@ -2922,9 +2917,17 @@ List.
   from the keys drawn. What waits its ten seconds says "Changed" when an agent wrote on its thread meanwhile.
 - **A card that cannot be drawn takes no other with it** (`OneCardGuard.tsx`, around the view): the next one comes, and a line over
   the foot names it, with Open in List and Try again. What he wrote on it is in its field then.
+- **By voice** (`card-voice.ts`): V starts the mic of the field 0 goes to, its cap on that mic; V again ends the take, its words in
+  the field, and Enter sends them. It stays on: the next card, or the next question of this one, comes with its mic open, till he ends a take he said
+  nothing in. While he said nothing a number picks and Enter acknowledges, and the take is let go; once he spoke, Enter sends
+  that (`voice/heard-yet.ts` tells them apart, and counts what it cannot tell as spoken). Every press that leaves the card or ends
+  something on it waits for his words to be in the field; where they could not be made out it does not happen, and the mic says so
+  there, with Retry. A mic nobody speaks into closes after 2 minutes (our own number) and with the page out of sight, and comes
+  again by V alone; no mic opens as the view does.
 - **Send goes before the voice is words** (`voice/said-now.ts`): the message leaves with a mark in place of
   the words, the write keeps the recording (`voice/kept-voice.ts`), and the words are put in before anything
-  reaches the server. One that cannot be heard stands in the foot with Play, Try again and Discard.
+  reaches the server. One that waits for its Undo first is heard meanwhile: taken back, its words are in the field. One that
+  cannot be heard stands in the foot with Play, Try again and Discard.
 
 **Time** (2026-12-23, `threads_time_view`, off by default; `ThreadTimeList.tsx`,
 `thread-time-model.ts`). The same threads in one plain list, the newest content first, with no group,

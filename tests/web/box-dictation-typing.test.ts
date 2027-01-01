@@ -39,6 +39,7 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import { StandInBox } from './helpers/dictation-box'
 
 const { useBoxDictation } = await import('../../web/src/hooks/useBoxDictation')
+const { noteCaretPut } = await import('../../web/src/utils/caret-put')
 
 const HELLO = '\u4f60\u597d'
 const WORLD = '\u4e16\u754c'
@@ -319,6 +320,21 @@ describe('a plain box with someone typing in it while dictated words arrive', ()
     await act(async () => { setOwnerText('Other text') })
     await draft('why so')
     expect(ownerText).toBe('Other text why so')
+  })
+
+  it('a box drawn with words in it that nobody has been in: the words go behind them', async () => {
+    await open('golden', 0, { focused: false })
+    takeStarts()
+    await final('maroon')
+    expect(box.value).toBe('golden maroon')
+  })
+
+  it('where somebody put the caret at the start, the words go there', async () => {
+    await open('golden', 0)
+    noteCaretPut(box)
+    takeStarts()
+    await final('maroon')
+    expect(box.value).toBe('maroon golden')
   })
 
   it('kept: the final words and their refined ones in one task: the caret is behind the refined words', async () => {
