@@ -146,6 +146,9 @@ export function rowOf(rows: readonly OrgThread[], of: Pick<OrgThread, 'id' | 'ow
   return kept.find((t) => !t.closed) ?? same.find((t) => !t.closed) ?? kept[0];
 }
 
+/** He answered what the card `id` decides, or is through with all of it, by a press the list holds greyed. Pure. */
+export const gaveIn = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s && (s.whole || s.boxes.has(DECISION_BOX)); };
+
 /** Who took `t` out of the list: the writer of its merge, move, close or snooze; undefined while nothing on it says so. Pure. */
 export function takenBy(t: OrgThread, at: number): string | undefined {
   if (t.closed) return t.mergedInto?.by ?? t.movedTo?.by ?? t.closed.by;

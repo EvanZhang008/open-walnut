@@ -75,16 +75,18 @@ export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = 
 
 /**
  * `state` with the thread on show (`shown`; none while the top is folded, or `on` is false) as it stands before him on the card `root`. `later`: how many
- * of the things that came on it since wait on him. `stepOn`: he goes on to them.
+ * of the things that came on it since wait on him. `stepOn`: he goes on to them. `gave`: he answered the question `t` asks, by a press on this
+ * page. The thread itself may not say so yet (his answer on its way, its session's machine away), and what its node writes meanwhile was held
+ * back for a question he was through with, with no word of it, for as long as his pointer rested where he had pressed.
  */
-export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread | undefined>, on: boolean, root: () => Element | null | undefined): { state: OrgThreadsState; later: number; stepOn: () => void } {
+export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread | undefined>, on: boolean, root: () => Element | null | undefined, gave?: RefObject<(t: OrgThread) => boolean>): { state: OrgThreadsState; later: number; stepOn: () => void } {
   const rows = state.threads, had = useRef<Known | null>(null), last = useRef({ rows, out: rows }), moves = useRef(false), [turn, again] = useReducer((n: number) => n + 1, 0);
   const out = useMemo(() => {
     const at = on ? shown.current : undefined, t = at && rows?.find((x) => same(x, at));
     if (!t) { had.current = null; return rows; }
     const of = (all: typeof rows) => all?.find((x) => same(x, t)) ?? t;
     if (!had.current || !same(had.current.row, t)) had.current = knownOf(of(last.current.rows));
-    const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current, on: isOnCard(root()), writes: cardsWithWords([t.id]).size > 0 });
+    const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current || !!gave?.current(t), on: isOnCard(root()), writes: cardsWithWords([t.id]).size > 0 });
     return drawn === t ? rows : rows!.map((x) => (x === t ? drawn : x));
   }, [rows, on, shown, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `root`: where the card is, read then
   useLayoutEffect(() => { last.current = { rows, out }; moves.current = false; });

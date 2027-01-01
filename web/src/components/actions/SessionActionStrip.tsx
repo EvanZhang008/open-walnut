@@ -44,6 +44,7 @@ import { OPTIONS_BLOCK, fillTo, freeFrames, giveWay, holdOne, hasEndField, keepS
 import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
+import { gaveIn } from '@/components/org/ack-stay';
 import { useAckStay } from '@/components/org/useAckStay';
 import { stillHis } from '@/components/org/answer-held';
 import { useCameLater, useTopStays, waitsAs } from '@/components/org/top-stays';
@@ -719,8 +720,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // Under it, the thread on show stays as it stands, whatever comes on it, till he moves on (top-stays.ts).
   const onShow = useRef<OrgThread | undefined>(undefined), [hidden, setHidden] = useTopHidden();
   const topRef = useRef<HTMLElement | null>(null), onTop = () => document.querySelector('[data-testid="top-thread-float"]') ?? topRef.current;
-  const stays = useTopStays(useOrgThreads(task.id, true), onShow, !threadsOpen && !hidden, onTop);
+  const gave = useRef((_t: OrgThread): boolean => false), stays = useTopStays(useOrgThreads(task.id, true), onShow, !threadsOpen && !hidden, onTop, gave);
   const { state: threads, provide, greyed, refused } = useAckStay(stays.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true, answersHeld: true });
+  useLayoutEffect(() => { gave.current = (t) => gaveIn(greyed, t.id); });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
   // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).

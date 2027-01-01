@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
+import { NO_STAYS, gaveIn, type AckStays } from '../../web/src/components/org/ack-stay'
 import { asAsked, overOf } from '../../web/src/components/org/kept-question'
 import { knownOf } from '../../web/src/components/org/news-later'
 import { cameLater, hisMove, readShown, waitsAs } from '../../web/src/components/org/top-stays'
@@ -71,6 +72,19 @@ describe('the thread on show', () => {
   it('is the row itself while nothing came', () => {
     const now = { ...first, title: 'The long rose bed' } as OrgThread
     expect(read(first, now).drawn).toBe(now)
+  })
+})
+
+describe('his own answer on the page', () => {
+  const stays = (boxes: string[], whole = false) => ({ stays: new Map([['th-1', { row: first, boxes: new Set(boxes), whole }]]), deadline: null, presses: new Map() }) as unknown as AckStays
+  it('is known by his press on the decision, or on the whole card, never by one on another box', () => {
+    expect([stays(['decision']), stays([], true), stays(['rp-bark']), NO_STAYS].map((m) => gaveIn(m, 'th-1'))).toEqual([true, true, false, false])
+    expect(gaveIn(stays(['decision']), 'th-2')).toBe(false)
+  })
+  it('lets what the node writes next come, though the thread does not say yet that he answered', () => {
+    const now = asking(bark, [bark, news]), replies = (t: OrgThread) => (t.messages[0] as unknown as { replies: Array<{ name: string }> }).replies.map((r) => r.name)
+    expect(replies(read(first, now).drawn), 'his to answer still: it waits').toEqual(['bark'])
+    expect(replies(read(first, now, { moves: true }).drawn)).toEqual(['bark', 'news'])
   })
 })
 
