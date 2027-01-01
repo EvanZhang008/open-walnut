@@ -192,6 +192,12 @@ describe('switching a live Claude Code session to Antigravity', () => {
     await waitFor(() => prompts().length > before, 'the follow-up prompt')
     expect(prompts().at(-1)!.text).toContain('and one more thing')
     await waitFor(() => replyText(newSid).split('hello from mock-acp').length - 1 >= 2 && replyText(newSid).includes('and one more thing'), 'the follow-up reply')
+
+    // The old chat still has a box (a phone that went Back to it): what is sent there reaches the task's session.
+    const sent = await api('POST', `/api/v1/sessions/${sid}/messages`, { text: 'sent from the old chat' })
+    expect(sent.status, JSON.stringify(sent.json)).toBe(202)
+    await waitFor(() => prompts().some((p) => p.text.includes('sent from the old chat')), 'the words sent in the old chat')
+    await waitFor(() => replyText(newSid).includes('sent from the old chat'), 'their answer in the new session')
   }, 120_000)
 })
 
