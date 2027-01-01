@@ -12,7 +12,9 @@ import Foundation
 /// bar goes, where the page opens, how a long answer is cut. Pure, over the replies in the order the page draws them
 /// and the frames they were laid out at. What a reply asks is the server's word (`status5`), read by `OrgLightCard`.
 enum OrgLight {
-    static let experimentID = "threads_light_card"
+    /// What the server calls `threads_light_card` to a phone that draws this look right. It tells every phone `threads_light_card` is
+    /// off: the builds that read that name pin a heading over the middle of the page.
+    static let experimentID = "threads_light_card_phone"
 
     /// In force on cards drawn with their keys at the bottom.
     static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgKeysBelow.inForce(isOn) }

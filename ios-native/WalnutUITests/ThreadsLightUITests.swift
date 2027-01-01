@@ -398,6 +398,9 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     /// The heading under the bar is `title`'s: pinned, or the card's own title in its place.
     func headed(_ title: String, _ when: String) {
         let pinned = readOnce(el("org.threads.pinned"))?.label
+        if pinned != nil, let root = try? app.snapshot(), let bar = root.first(id: "org.threads.count")?.frame, let head = root.first(id: "org.threads.pinned")?.frame {
+            XCTAssertLessThan(head.minY, bar.maxY + 30, "\(when): the pinned heading lies over the page, not under the bar")
+        }
         XCTAssertEqual(pinned ?? topmost(["org.thread.title"])?.label, title, "\(when): the heading is another card's")
     }
 

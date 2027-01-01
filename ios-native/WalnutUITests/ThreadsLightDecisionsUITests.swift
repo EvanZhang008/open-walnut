@@ -6,7 +6,7 @@ extension ThreadsLightUITests {
 
     func testTwoDecisionsStandOnOneCardEachWithItsChoices() throws {
         let data = try Served("3"), card = try data.card("asks")
-        data.also = ["threads_light_card": true]
+        data.also = ["threads_light_card_phone": true]
         try open(data, on: card)
         shot("81-two-questions")
         XCTAssertTrue(count == "2 to decide", "it says \(count)")

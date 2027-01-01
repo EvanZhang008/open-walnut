@@ -802,6 +802,8 @@ bounded card above a chat. The root of a card in the list, of an item of By conv
 the chat then has the class `thread-light`, and its looks are the `web/src/styles/thread-light-*.css`
 sheets, one per part (card, decision, foot, bar, time, chat), each rule under that class. Off, a card is
 drawn as before. The older drawing leaves in one commit once this one is everybody's.
+A phone reads the switch as `threads_light_card_phone` (`GET /api/v1/config`, `src/web/routes/console-v1.ts`); there
+`threads_light_card` is always off, for the first builds with the phone's look pin a heading over its middle.
 
 - **Its head** (`thread-light-head.tsx`): the name, "N to decide" (a press goes to the first), and the latest
   line, a key that opens the rest under it (`thread-light-details.tsx`: the description, who asked, the parent

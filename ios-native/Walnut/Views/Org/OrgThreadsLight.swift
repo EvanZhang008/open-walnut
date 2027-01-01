@@ -133,7 +133,8 @@ extension OrgThreadsView {
             let watched = lightWatched()
             list
                 .background(OrgLightLook.page)
-                .overlay {
+                // At its top: the heading is as tall as its words, and centred it lay over the middle of what he reads.
+                .overlay(alignment: .top) {
                     OrgLightOver(page: lightPage, first: lightPage.order.first, shown: shown,
                                  watched: watched, onWatched: openWatched, onMoveWatched: { moveWatched(watched, from: $0, to: $1) }) { id in
                         if let t = all.first(where: { $0.id == id }), let c = lightPage.card(id) {

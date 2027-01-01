@@ -145,7 +145,7 @@ final class ChatThreadCardsUITests: XCTestCase {
                     "threads_modes": true, "threads_chat_cards": true, "threads_close_settled": true, "threads_done_group": true,
                     "threads_reply_is_card": true, "threads_reply_tag": true, "threads_one_matter": true,
                     "threads_card_boxes": true, "threads_box_input": true, "threads_ack_stays": true,
-                    "threads_light_card": state.light, "threads_keys_below": state.light,
+                    "threads_light_card_phone": state.light, "threads_keys_below": state.light,
                 ]], "sendCapabilities": ["thread-box-v1"]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow(on: state.on)], "syncedAt": Self.iso(0)])
