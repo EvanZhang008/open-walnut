@@ -67,6 +67,8 @@ struct StreamTurn {
     /// The person sent words while it was written: what the page writes below them, or a
     /// new turn, is the answer to them (`goesOn`).
     var endedBySend = false
+    /// The words of the page (or widget) it ended with, read after what it said before.
+    var page: String?
     /// Its end was read (or there was nothing more to read).
     var done = false
 }
@@ -293,7 +295,11 @@ extension VoiceModeController {
             return
         }
         var queue = turn.queue
-        let pieces = queue.next(text, final: final)
+        var pieces = queue.next(text, final: final)
+        if final, let page = pageItEndsWith(turn, fromRows: fromRows) {
+            turn.page = page
+            pieces.append(.init(text: page, language: SpokenText.language(of: page)))
+        }
         // A take nobody spoke into gives way; one with words holds the turn, and so do earphones taken out.
         if !pieces.isEmpty, notAloud || recorder.state == .recording && takeMayHoldWords {
             // What is left of it is kept for Replay.
@@ -319,6 +325,20 @@ extension VoiceModeController {
         turn.done = final
         streamTurn = turn
         speak(pieces, turn: turn.id, language: queue.language)
+    }
+
+    /// Words were said, and its last part is a page or a widget and nothing else: the words in that are the
+    /// answer, as when it is all there is (`SpokenText.words`).
+    private func pageItEndsWith(_ turn: StreamTurn, fromRows: Bool) -> String? {
+        let last = fromRows || latestLiveText.isEmpty ? answersOfTheTurn().last.map(known) : turn.seen
+        return last.flatMap(wordsOfAPage)
+    }
+
+    /// The words in `raw` when it is a page and nothing else that can be said.
+    private func wordsOfAPage(_ raw: String) -> String? {
+        let text = TimelineTurnMarker.strip(raw, listHidden: ServerClientSettings.shared.listHidden)
+        guard VoiceReadQueue.spokenLetters(text).isEmpty else { return nil }
+        return SpokenText.words(of: SpokenText.splitAtRule(text).head)
     }
 
     private func noteUnderTake(_ pieces: [VoiceReadQueue.Piece]) {
@@ -394,6 +414,7 @@ extension VoiceModeController {
            let index = latestRows.firstIndex(where: { $0.id == row.id }), index <= at { return false }
         let hidden = ServerClientSettings.shared.listHidden
         let words = VoiceReadQueue.spokenLetters(TimelineTurnMarker.strip(row.text, listHidden: hidden))
+        if words.isEmpty, let page = turn.page { return wordsOfAPage(known(row)) == page }
         guard words.count >= 8 else { return false }
         let seen = VoiceReadQueue.spokenLetters([turn.earlier, TimelineTurnMarker.strip(turn.seen, listHidden: hidden),
                                                  turn.finalText ?? ""].joined(separator: "\n"))

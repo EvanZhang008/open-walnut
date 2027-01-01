@@ -652,6 +652,30 @@ final class VoiceModeStreamingTests: XCTestCase {
         await waitUntil("both parts read") { r.speaker.said == ["Starting.", "Done with step one.", "Now step two."] }
     }
 
+    /// An answer that is only a page, after a first sentence and a tool call: the words in it are said after
+    /// that sentence, not over it, and once.
+    func testAPageAfterAFirstSentenceIsReadAfterIt() async {
+        let page = "<div class=\"card\">\n<b>The ferry leaves at nine</b>\n</div>"
+        let first = row("run-1", "assistant", "Let me look that up.")
+        for counted in [true, false] {
+            let r = rig()
+            defer { r.voice.shutDown() }
+            await sentOnce(r)
+            r.voice.observe(rows: [asked], streaming: true, liveText: "Let me look that up. ", turnEnds: 0)
+            await waitUntil("read") { r.speaker.said == ["Let me look that up."] }
+            if counted {
+                r.voice.observe(rows: [asked, first], streaming: true, liveText: page, turnEnds: 0)
+                r.voice.observe(rows: [asked, first, row("provisional-reply-1", "assistant", page)], streaming: false, turnEnds: 1)
+            }
+            r.voice.observe(rows: [asked, first, row("a1", "assistant", page)], streaming: false, turnEnds: counted ? 1 : 0)
+            await waitUntil("the page read") { r.speaker.said.count == 2 }
+            XCTAssertEqual(r.speaker.said.last, "The ferry leaves at nine.")
+            XCTAssertEqual(Set(r.speaker.ids).count, 1, "it was read over the first sentence")
+            try? await Task.sleep(for: .milliseconds(300))
+            XCTAssertEqual(r.speaker.said.count, 2, "\(r.speaker.said)")
+        }
+    }
+
     /// A woken agent's turn that ends from its rows is read from its own rows, not from
     /// the answer before it that ends with the same words.
     func testAWokenTurnFinishedFromRowsReadsOnlyItsOwnRows() async {
