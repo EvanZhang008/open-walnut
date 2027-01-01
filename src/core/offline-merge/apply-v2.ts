@@ -34,7 +34,7 @@ import { applyFields, closeTimeOf, entryBase, exactTask, opKeyOf, pairValidator,
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
-import { START_PRIMARY_KIND } from '../leader/primary-task.js';
+import { START_OWED_WORD, START_PRIMARY_KIND } from '../leader/primary-task.js';
 import { COMPANION_FIELDS_KIND, CREATES_SAY_NOT_LOCAL } from './companion-task-fields.js';
 import { aboveCreate } from './kept-with.js';
 
@@ -185,11 +185,12 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   if (closing && kinds.includes(LED_STATE_KIND)) kinds.push((await import('../approvals/led-asks.js')).LED_ASKS_CLOSING);
   // The companion's journal alone: this Mac merges the fields only the companion writes
   // (companion-task-fields.ts). A word, not a record kind; no host is told it. And it takes over a task of its
-  // own that the companion's machine started (leader/primary-task.ts asks before it starts one).
+  // own that the companion's machine started (leader/primary-task.ts asks before it starts one), and makes a
+  // start the companion still owes when it reads its journal (leader/start-kept.ts journalOwedStart).
   // A host hands a private or keyed create only to a Mac whose drain says it files it as such
   // (offline-journal-core.ts isKeyed). A word too, not a kind.
   if (journal !== COMPANION_HANDOVER_HOST) return journal === undefined ? kinds : [...kinds, KEYED_CREATES];
-  return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND, START_PRIMARY_KIND];
+  return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND, START_PRIMARY_KIND, START_OWED_WORD];
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus

@@ -36,6 +36,9 @@
  *   trust   the record carries what the ask's caller was: `unproven` (its host could not prove the
  *           session, lib/caller-unproven.ts), so the Mac's start meets the same start-mode ceiling as
  *           online, and `callerHost` (the companion's: the host whose session asked).
+ *   owed    a start the companion made on its own machine that got no answer before it went down, and that it
+ *           did not make since (leader/starts-owed.ts): `owed`, of whatever task, one of this Mac's own too, and
+ *           `person` when a person pressed it: then it starts as theirs, and its failure is a letter to them.
  *
  * Only a task the record's own writer made while away: its create was drained from that host's
  * journal (the ledger), or, for the companion, sent through its task queue (the create's
@@ -54,7 +57,7 @@ import type { JournalActorLike } from './journal-actor.js';
 import { COMPANION_HANDOVER_HOST as COMPANION_HOST } from '../companion-journal-drain.js';
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import {
-  START_WAIT_MS, _resetJournalsReadForTesting, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterUnread, ranElsewhere, readJournalSoon,
+  START_WAIT_MS, _resetJournalsReadForTesting, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterStartFailed, letterUnread, ranElsewhere, readJournalSoon,
 } from './journals-read.js';
 import { startingKept } from './companion-start-wait.js';
 
@@ -91,6 +94,9 @@ export interface AskedStart {
   unproven?: true;
   /** The host the asking session runs on, as the companion's gateway named it (a host's own record is its host). */
   callerHost?: string;
+  /** The companion's: a start it made itself that got no answer (leader/starts-owed.ts); `person`: a person pressed it. */
+  owed?: true;
+  person?: true;
   /** When it was asked (this Mac's clock), and kept here. */
   askedAt: number;
   keptAt: number;
@@ -240,6 +246,11 @@ const MAKE_IT = (id: string) => `Look for it first with task_get '{"id":"${id}"}
 /** The asker hears that the start it was promised did not happen, why, and what to do. */
 async function tellAsker(s: AskedStart, reason: string, next = START_IT(s.taskId)): Promise<void> {
   log.session.warn('asked starts: a start asked while away did not run', { taskId: s.taskId, host: s.hostKey, opId: s.opId, reason });
+  if (s.person) {
+    await letterStartFailed(START_ASKED_KIND, s.opId, s.taskId, `the start you pressed did not run: ${reason}`)
+      .catch((err: unknown) => log.session.warn('asked starts: the letter of a start that did not run was not sent', { taskId: s.taskId, error: err instanceof Error ? err.message : String(err) }));
+    return;
+  }
   if (s.actor?.kind !== 'session') return;
   const [{ tellCallers }, { buildWalnutMessage }] = await Promise.all([
     import('../sessions/caller-notice.js'), import('../peers/walnut-message-tag.js'),
@@ -284,7 +295,7 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
   }
   if (tooOld) { await tellAsker(s, tooOldWhy, START_IT(task.id)); return 'done'; }
   const { madeBy } = await import('./made-while-away.js');
-  if (!madeBy(s.hostKey, task)) {
+  if (!s.owed && !madeBy(s.hostKey, task)) {
     await tellAsker(s, `it was not made while your Mac was away by the machine that asked for its start (${s.hostKey}), so your Mac did not start it`);
     return 'done';
   }
@@ -302,7 +313,7 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     return 'done';
   }
   const [{ executeOp, outsideCallerScope }, { actorOptions }] = await Promise.all([import('../../ops/index.js'), import('./journal-actor.js')]);
-  const opts = await actorOptions(s.hostKey, s.actor);
+  const opts = await actorOptions(s.hostKey, s.person ? { kind: 'device', deviceId: '' } : s.actor);
   // A companion's record: the asking session's own host as its label, as its gateway named it (else as
   // this Mac knows the session). Its origin stays the companion's (host:companion): a name a record
   // carries never makes the start a call from this Mac itself (`__local__`, askerHostLabel).
@@ -413,7 +424,7 @@ export function startAskedStarts(): void {
 /** Apply one `start-asked` record (apply-v2.ts): kept, never run inside the drain. */
 export async function applyStartAsked(
   ctx: { hostKey: string; at: number; remap: Map<string, string>; result: { replayed: number; skipped: number } },
-  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike; unproven?: unknown; callerHost?: unknown },
+  record: { seq: number; opId?: string; rev?: number; taskId?: unknown; args?: unknown; actor?: JournalActorLike; unproven?: unknown; callerHost?: unknown; owed?: unknown; person?: unknown },
 ): Promise<void> {
   const { RefusedWrite } = await import('./patch-check.js');
   const { resolveTaskId } = await import('./apply-fields.js');
@@ -426,6 +437,8 @@ export async function applyStartAsked(
     ...(record.unproven === true ? { unproven: true as const } : {}),
     // Only the companion names the host of a session; a host's own record is its host's.
     ...(ctx.hostKey === COMPANION_HOST && askerHostLabel(record.callerHost) ? { callerHost: askerHostLabel(record.callerHost) } : {}),
+    // The companion's alone too: what it owes, and that a person pressed it.
+    ...(ctx.hostKey === COMPANION_HOST && record.owed === true ? { owed: true as const, ...(record.person === true ? { person: true as const } : {}) } : {}),
   });
   ctx.result.replayed++;
   log.session.info('offline handover: a start asked while away is kept; it runs after the drain', { host: ctx.hostKey, taskId, seq: record.seq, opId: record.opId, ...(replaced ? { replaced } : {}) });

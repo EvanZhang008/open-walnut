@@ -10,7 +10,9 @@
  *     middle finds the same task (`made`);
  *   - the start is checked before the task is made (`leader.start` with `check`), so a start refused for the
  *     machine, the folder, the mode or the engine leaves no task behind. One that breaks off after that
- *     leaves the task, which its answer names.
+ *     leaves the task, which its answer names;
+ *   - the start is owed from before the task is made (starts-owed.ts), so a companion that goes down after that
+ *     leaves no task whose start nobody makes.
  * tests/core/leader/start-doors-guard.test.ts lists every door a session starts through.
  */
 import crypto from 'node:crypto'
@@ -28,6 +30,7 @@ import { log } from '../../logging/index.js'
 import { STARTS_SESSIONS_EXPERIMENT, ownStarted, startsSessionsHere, taskStarted } from './own-started.js'
 import { madeWhileAway, startedAlreadyOf } from './start-kept.js'
 import { checkStartAs, pressIdOf, startAs, startAskerOf, type Said, type StartAsker } from './start-here.js'
+import { endOwed, oweStart, takeInHand } from './starts-owed.js'
 
 /** The lead of this machine comes up seconds after the companion does: a press meanwhile waits for it. */
 const LEAD_WAIT_MS = 8_000
@@ -97,19 +100,41 @@ export async function launchAs(asker: StartAsker, press: Press): Promise<PressAn
 }
 
 async function startNew(asker: StartAsker, press: Press, id: string, asked: Record<string, unknown>, earlier: Task | null): Promise<PressAnswer> {
+  const release = takeInHand(taskIdForKey(keyOf(id)))
+  try { return await startNewInHand(asker, press, id, asked, earlier) } finally { release() }
+}
+
+async function startNewInHand(asker: StartAsker, press: Press, id: string, asked: Record<string, unknown>, earlier: Task | null): Promise<PressAnswer> {
   let task = earlier
   if (!task) {
     const pending = { id: taskIdForKey(keyOf(id)), title: press.taskTitle?.trim() || press.message.trim().slice(0, 80), project: press.project || INBOX_PROJECT }
     const no = await checkStartAs(asker, { pending, body: asked, opId: id })
     if (no) return said(no)
   }
-  if (!task || !(await onItsWay(task.id))) task = await makeTask(asker, press, id)
-  const answer = await startAs(asker, { ref: task.id, body: asked, opId: id })
-    ?? refusalAnswer('unavailable', 'The session did not start.') as Said
+  if (!task || !(await onItsWay(task.id))) task = await makeOwedTask(asker, press, id, asked)
+  if (!task) return said(needsLeaderAnswer('start_not_noted', 'The cloud companion could not write to its disk. Nothing was started. Try again in a moment.') as Said)
+  let answer = await startAs(asker, { ref: task.id, body: asked, opId: id })
+  if (!answer) {
+    await endOwed(task.id, 'not started here', id)
+    answer = refusalAnswer('unavailable', 'The session did not start.') as Said
+  }
   if (answer.status < 300) return said(answer)
   // The task stays: what happened to its start is said, and which task it is.
   const error = answer.body.error as { message?: unknown } | undefined
   return said({ ...answer, body: { ...answer.body, taskId: task.id, error: { ...error, message: `${String(error?.message ?? '')} The task is saved: ${task.title} (${task.id}).` } } })
+}
+
+/** The task of this press with its start owed first, or null: that could not be written down, and no task was made. */
+async function makeOwedTask(asker: StartAsker, press: Press, id: string, body: Record<string, unknown>): Promise<Task | null> {
+  const taskId = taskIdForKey(keyOf(id))
+  try { await oweStart({ taskId, opId: id, body, by: asker, at: Date.now() }) } catch (err) {
+    log.leader.error('companion: could not write down the start of a press; it makes no task', { taskId, error: err instanceof Error ? err.message : String(err) })
+    return null
+  }
+  try { return await makeTask(asker, press, id) } catch (err) {
+    await endOwed(taskId, 'its task was not made', id)
+    throw err
+  }
 }
 
 /** The task of this press, made once: the same press makes no second one. */

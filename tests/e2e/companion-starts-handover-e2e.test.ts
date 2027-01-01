@@ -14,6 +14,9 @@
  *
  * And tasks the Mac made itself, started there from the phone, one of them after the companion restarted: the Mac, back and not yet able to read that
  * machine's journal, starts none by itself; one the person starts here all the same keeps both sessions.
+ *
+ * And a start that never reached that machine before the companion went down (its link carries nothing for a moment):
+ * it is made once, with its words, by the companion that restarted, or by the Mac when that is back first.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -46,6 +49,8 @@ let shut = ''
 const COMPANION_DOOR = '/bridge', MACHINE_DOOR = '/daemon-tunnel'
 /** The link of this machine's own process manager to the restarted companion comes later: until it does, the companion does not lead that machine again. */
 let ownLinkLate = false
+/** From a start the companion sends that process manager on, what it says gets lost on the way; the link looks open. */
+let ownLinkMute: '' | 'from a start on' | 'muted' = ''
 const sockets = new Set<net.Socket>()
 const macLeaves = () => { macAway = true; for (const s of sockets) s.destroy(); sockets.clear() }
 const macReturns = (without = '') => { shut = without; macAway = false }
@@ -126,7 +131,12 @@ beforeAll(async () => {
       up.write(opening)
       // A connection kept open brings its next call through the same door check.
       client.on('data', (more) => { if (ofMac && shut && more.includes(shut)) { client.destroy(); up.destroy() } else up.write(more) })
-      client.resume(); up.pipe(client)
+      client.resume()
+      up.on('data', (b: Buffer) => {
+        if (!ofMac && ownLinkMute === 'from a start on' && b.includes('"leader.start"')) ownLinkMute = 'muted'
+        if (ofMac || ownLinkMute !== 'muted' || !opening.includes(`GET ${COMPANION_DOOR}`)) client.write(b)
+      })
+      up.on('end', () => client.end())
       const end = () => { client.destroy(); up.destroy(); sockets.delete(client); sockets.delete(up) }
       for (const s of [client, up]) { s.on('error', end); s.on('close', end) }
     })
@@ -343,5 +353,43 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     await waitFor(async () => !holds(path.join(replica.daemonDirOf(), 'offline-host'), twice).length, 60_000, 'nothing left there')
     expect((await listSessions()).filter((s) => s.taskId === late).map((s) => s.claudeSessionId)).toEqual([c])
     for (const sid of [a, b, c]) await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
+  }, 900_000)
+
+  it.each(['the companion that restarted', 'the Mac, back before the companion leads'] as const)('a start cut off by a restart is made once, with its words, by %s', async (by) => {
+    const words = by.startsWith('the Mac') ? 'weeded' : 'raked'
+    ownLinkMute = ''; ownLinkLate = false; macReturns()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
+    macLeaves()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    const recorded = String((await phone('POST', '/api/v1/tasks', { title: `Row to be ${words}`, project: 'Dock' })).body.task?.id)
+    ownLinkMute = 'from a start on'
+    const op = `press-${words}`
+    const press = (p: string, body: unknown) => fetch(`http://127.0.0.1:${replica.port}${p}`, { method: 'POST', headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json', 'x-walnut-op-id': op }, body: JSON.stringify(body) }).then((r) => r.status, () => 0)
+    const cut = press(`/api/v1/tasks/${recorded}/start`, { message: `snapshot-clean-turn:${words}-row` })
+    const owes = (): string[] => { try { return (JSON.parse(fs.readFileSync(path.join(replica.box.data, 'cache', 'journal', 'starts-owed.json'), 'utf8')).starts as any[]).map((s) => s.taskId) } catch { return [] } }
+    await waitFor(() => owes().includes(recorded), 20_000, 'the start to be on the companion\'s disk')
+    ownLinkLate = by.startsWith('the Mac')
+    await replica.restart()
+    ownLinkMute = ''
+    expect(await cut, 'nobody was told it started').not.toBe(200)
+    if (by.startsWith('the Mac')) macReturns()
+    else {
+      await waitFor(leads, 120_000, 'the companion to lead again')
+      const sid = await waitFor(async () => ((await phone('GET', '/api/v1/sessions')).body.sessions as any[]).find((s) => s.task_id === recorded)?.id as string, 60_000, 'its session')
+      await waitFor(() => stream(sid).includes(`"result":"${words}-row"`), 60_000, 'its answer')
+      expect((await phone('POST', `/api/v1/tasks/${recorded}/start`, {})).body).toMatchObject({ existing_session_id: sid })
+      macReturns()
+    }
+    const sid = await waitFor(async () => (await getTask(recorded)).session_id, 180_000, 'the Mac to have the task with its session')
+    await waitFor(() => stream(sid).includes(`"result":"${words}-row"`), 90_000, 'its answer')
+    ownLinkLate = false
+    await waitFor(() => owes().length === 0 && !companionHolds(recorded).length, 120_000, 'nothing of it to be owed or held')
+    // A moment for a second one, which must never come.
+    await drainStartQueue()
+    await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
+    expect((await listSessions()).filter((s) => s.taskId === recorded).map((s) => [s.claudeSessionId, s.host])).toEqual([[sid, CLOUD_BOX_HOST_ALIAS]])
+    expect(count(stream(sid), '"subtype":"init"')).toBe(1)
+    expect(fs.readdirSync(path.dirname(replica.streamFile(sid))).filter((f) => f.endsWith('.jsonl') && fs.readFileSync(path.join(path.dirname(replica.streamFile(sid)), f), 'utf8').includes(`"result":"${words}-row"`))).toEqual([`${sid}.jsonl`])
+    await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
   }, 900_000)
 })

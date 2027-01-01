@@ -604,6 +604,17 @@ finds the same task by the press (`pressTakenAway`). A press with no id (the pho
 press each time. What only the Mac does (a workspace of its own, images, a voice session, a start question, an
 engine other than Claude Code) is `start_needs_mac`.
 
+**A start the companion made no answer to yet is owed** (`src/core/leader/starts-owed.ts`): the press with its words
+and its op id is on the companion's disk (`cache/journal/starts-owed.json`) before the start goes out, and before the
+task itself for a press that makes one. Only an answer ends it: a session, a start kept for the Mac, or a refusal that
+says nothing was started. So a restart in between leaves the debt, and it is paid once under the same op id
+(`starts-owed-pay.ts`), which makes it the same session: by the companion that restarted, once it leads its machine
+again, or by the Mac, when that reads the companion's journal first (the debt goes over as a `start-asked` record
+with `owed: true`, only to a Mac whose drain names `start-owed`; by then it holds the lead, so the companion's own
+start would be refused). A delete or a close of the task, or a session it got another way, ends the debt with
+nothing started. While one is owed, no other door starts that task. Tests:
+`tests/e2e/companion-starts-owed-e2e.test.ts`, and on real processes `tests/e2e/companion-starts-handover-e2e.test.ts`.
+
 **A task the Mac made itself starts there too, its first start alone** (`primary-task.ts`), where all of this holds; else
 the Mac is needed, with which of them it was:
 - the Mac says that it takes such a session (`task-start-primary` in its drains), else `mac_too_old`;

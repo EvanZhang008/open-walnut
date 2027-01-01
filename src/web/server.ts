@@ -3885,12 +3885,14 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     ])
     setGatewayRequestHandler((host, frame) => { void handleBackupGatewayFrame(host, frame).catch(() => { /* answered or timed out on the host */ }) })
     const backup = await startBackupLeader()
+    // A start that went out before a restart and has no answer is paid once (core/leader/starts-owed-pay.ts).
+    const owed = (await import('../core/leader/starts-owed-pay.js')).startPayingOwed()
     // A task write on this box holds its row against the primary's copy until the primary has it.
     const { startTaskReplicaLocalWrites } = await import('../core/replication/task-replica-store.js')
     const localWrites = startTaskReplicaLocalWrites()
     // A test push asked for "once the Mac is away" before a restart is watched for again (core/push/push-test.ts).
     const pushTest = await (await import('../core/push/push-test.js')).resumePendingPushTest()
-    leaderLoopHandle = { stop: () => { backup?.stop(); localWrites.stop(); pushTest.stop() } }
+    leaderLoopHandle = { stop: () => { backup?.stop(); owed.stop(); localWrites.stop(); pushTest.stop() } }
   } else if (bootPolicy('leader-heartbeat') && bootPolicy('replica-pushes')) {
     const { startLeaderHeartbeat, watchBackupLeaderSetting } = await import('../core/leader/primary-leader.js')
     const { startHostReplicaSync } = await import('../core/host-replica-sync.js')
@@ -5359,6 +5361,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
       const { dispatchTaskOp, startTaskQueueFlush, companionFieldWrites, noteKnownTaskRows } = await import('../core/task-queue.js')
       const { carriedReportOf } = await import('../core/offline-merge/carried-report.js')
       const { dropKeptStartForMac } = await import('../core/leader/start-kept.js')
+      const { endOwed } = await import('../core/leader/starts-owed.js')
       const { companionDeleteId } = await import('../core/task-deleted-id.js')
       bus.subscribe('task-outbox', (event) => {
         // Ops the apply path itself produced (import/apply) are event-silent, but
@@ -5382,6 +5385,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (event.name === EventNames.TASK_DELETED) {
           // Never a merge's victim: a plain delete there would drop its session links.
           const id = companionDeleteId(event)
+          if (id) void endOwed(id, 'the task was deleted')
           if (id) void dispatchTaskOp({ type: 'delete', id })
         } else if (event.name === EventNames.TASK_CREATED) {
           if (data.task) {
@@ -5411,6 +5415,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // also when its event does not name the report (a PATCH close ends a Partial unnamed): the Mac writes it
           // once the close stands.
           const closes = data.task.phase === 'COMPLETE' && (event.name === EventNames.TASK_COMPLETED || !touched || touched.includes('phase') || touched.includes('status'))
+          if (closes) void endOwed(data.task.id, 'the task was closed')
           if (closes) void dropKeptStartForMac(data.task.id)
           const report = closes ? carriedReportOf(data.task) : undefined
           void dispatchTaskOp({

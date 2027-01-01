@@ -12,6 +12,7 @@ import { log } from '../../logging/index.js';
 import { COMPANION_HANDOVER_HOST as COMPANION_HOST } from '../companion-journal-drain.js';
 import { CLOUD_BOX_HOST_ALIAS, cloudBoxRefusal } from '../hosts/cloud-box-host.js';
 import { companionConfigured } from './companion-read.js';
+import type { ConflictEntry } from './conflict-log.js';
 
 /** The longest a start waits for a machine that may have run its task: past it the start runs, and a letter names the machine. */
 export const START_WAIT_MS = 30 * 60_000;
@@ -96,12 +97,21 @@ export function readJournalSoon(host: string, taskId: string, none: () => void):
 }
 
 /** The user hears that a start ran though a machine that may have started the task was never read: once, in a letter of its own. */
-export async function letterUnread(recordKind: string, opId: string | undefined, taskId: string, hosts: readonly string[]): Promise<void> {
+export function letterUnread(recordKind: string, opId: string | undefined, taskId: string, hosts: readonly string[]): Promise<void> {
+  return letterOf({ kind: 'started-unread', recordKind, taskId, field: hosts.join(', ') }, opId);
+}
+
+/** The person hears that a start they pressed while this Mac was away did not run, and why. */
+export function letterStartFailed(recordKind: string, opId: string | undefined, taskId: string, reason: string): Promise<void> {
+  return letterOf({ kind: 'refused', recordKind, taskId, reason }, opId);
+}
+
+async function letterOf(entry: Omit<ConflictEntry, 'seq' | 'opId'>, opId: string | undefined): Promise<void> {
   const [{ ConflictLog }, { closeDrainLog, openDrainLog, sendConflictLetter }] = await Promise.all([import('./conflict-log.js'), import('./letter.js')]);
   const conflicts = new ConflictLog(COMPANION_HOST, WALNUT_HOME);
   openDrainLog(conflicts.drainId);
   try {
-    conflicts.addDurable([{ kind: 'started-unread', seq: 0, ...(opId ? { opId } : {}), recordKind, taskId, field: hosts.join(', ') }]);
+    conflicts.addDurable([{ ...entry, seq: 0, ...(opId ? { opId } : {}) }]);
     await sendConflictLetter(conflicts);
   } finally {
     closeDrainLog(conflicts.drainId);

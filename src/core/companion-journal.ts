@@ -730,6 +730,8 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
       }
     }
   }
+  // A start this box still owes goes with it (leader/starts-owed-pay.ts): the primary is here to make it.
+  await import('./leader/starts-owed-pay.js').then((m) => m.handOwedToPrimary()).catch((err: unknown) => log.session.warn('companion journal: the starts it owes were not handed over; they go with the next read', { error: err instanceof Error ? err.message : String(err) }))
   // Counted before the journal is read: a write that goes from the queue into the journal is seen in one of them.
   const taskQueue = await import('./task-queue.js').then((m) => m.undeliveredTaskOps()).catch(() => undefined)
   const out = journalOf().drain(COMPANION_JOURNAL_HOME, { kinds, batch: COMPANION_DRAIN_BATCH, ...(after !== undefined ? { after } : {}) })

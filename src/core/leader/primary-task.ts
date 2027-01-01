@@ -13,6 +13,8 @@ import { needsLeaderAnswer, type PortAnswer, type TaskRow } from '../../replica/
 
 /** The word the primary drains by when it takes a session of its own task from the companion's machine. */
 export const START_PRIMARY_KIND = 'task-start-primary'
+/** The word of a primary that makes a start the companion still owes (start-kept.ts journalOwedStart, offline-merge/asked-starts.ts `owed`). */
+export const START_OWED_WORD = 'start-owed'
 
 export async function primaryTaskRefusal(task: TaskRow): Promise<PortAnswer | null> {
   const no = (why: string, message: string): PortAnswer => needsLeaderAnswer(why, message)

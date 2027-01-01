@@ -20,9 +20,12 @@
 
 import { askedStartArgs, askerHostLabel } from '../../lib/asked-start-args.js'
 import type { AppendResult } from '../../providers/offline-journal-core.js'
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { hostStarted } from './host-started.js'
 import { markStart, ownStarted, startMarked, startsSessionsHere, taskStarted, type StartMark, type TaskStarted } from './own-started.js'
 import { sessionExistsWords } from '../sessions/one-session-per-task.js'
+import { START_OWED_WORD } from './primary-task.js'
+import { owedStart, type OwedStart } from './starts-owed.js'
 
 /** What the companion does start (start-here.ts), for a caller whose start is none of it. */
 export const STARTS_ONLY = 'starts sessions on its own machine only, for a session there or when you press Start on a task yourself'
@@ -67,6 +70,8 @@ export async function startedAlready(task: { id: string; title: string }): Promi
   // A host this companion leads may have started it by itself (host-started.ts): asked now, no kept start beside it.
   await hostStarted().now()
   const there = hostStarted().seen(task.id)
+  // One this companion still owes is made, by it or by the primary: none is kept beside it.
+  if (!there && await owedStart(task.id)) return startedAlreadyOf(task, { state: 'may_have_started' })
   return startedAlreadyOf(task, there ? { state: 'session', sid: there.claudeSessionId } : await taskStarted(task.id))
 }
 
@@ -152,6 +157,28 @@ export async function journalStartAsked(input: { opId?: string; taskId: string; 
   if (r?.ok) log.task.info('companion journal: saved a start for the Mac to run when it is back', { taskId: input.taskId, opId: r.opId, seq: r.seq, ...(r.duplicate ? { duplicate: true } : {}) })
   else if (r) log.task.error('companion journal: a start for the Mac was refused', { taskId: input.taskId, code: r.code, why: r.why, error: r.message })
   return r
+}
+
+/**
+ * A start this companion owes, handed to the primary that is back (starts-owed-pay.ts): a `start-asked` whoever
+ * asked for it, with the time it was asked. `owed`: it may be of a task of the primary's own, whose start went
+ * out here. True when the primary has it from now on.
+ */
+export async function journalOwedStart({ taskId, opId, body, by, at }: OwedStart): Promise<boolean> {
+  const [{ appendForMac, macDrains }, { log }] = await Promise.all([import('../companion-journal.js'), import('../../logging/index.js')])
+  if (!macDrains(START_OWED_WORD)) return false
+  keptHere.add(taskId)
+  const r = appendForMac({
+    kind: 'start-asked', taskId, args: askedStartArgs(body), owed: true,
+    ...(by.person ? { person: true } : { callerHost: CLOUD_BOX_HOST_ALIAS }), ...(by.unproven ? { unproven: true } : {}),
+  }, { opId, at, ...(by.sid ? { actor: { kind: 'session', sid: by.sid } } : {}) })
+  if (!r?.ok) {
+    keptHere.delete(taskId)
+    log.leader.error('companion journal: a start it owes could not be handed to the Mac; it is asked again', { taskId, opId, ...(r ? { code: r.code, error: r.message } : {}) })
+    return false
+  }
+  log.leader.info('companion journal: a start it owes goes to the Mac, which is back', { taskId, opId, seq: r.seq })
+  return true
 }
 
 /**

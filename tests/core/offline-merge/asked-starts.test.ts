@@ -78,7 +78,7 @@ vi.mock('../../../src/ops/index.js', () => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, runAskedStarts, startAskedStarts, type AskedStart,
+  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, applyStartAsked, askedStarts, keepAskedStart, runAskedStarts, startAskedStarts, type AskedStart,
 } from '../../../src/core/offline-merge/asked-starts.js'
 
 import { noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
@@ -313,6 +313,38 @@ describe('the Mac runs a start asked while away', () => {
     }
     await vi.waitFor(() => expect(h.calls).toHaveLength(1), { timeout: 5_000 })
     await vi.waitFor(() => expect(askedStarts()).toEqual([]), { timeout: 5_000 })
+  })
+})
+
+describe('a start the companion owes (a press whose answer never came there)', () => {
+  it('runs as the person who pressed it, also for a task of this Mac\'s own', async () => {
+    const id = madeTask('companion')
+    h.drained.clear() // not made by the companion
+    await keepAskedStart(ask(id, 'companion', { owed: true, person: true, actor: undefined }))
+    boxRead()
+    await runAskedStarts('test')
+    expect(h.calls).toMatchObject([{ name: 'task_start', args: { id, message: 'Do the marina work' } }])
+    expect(h.calls[0]!.opts.callerSid).toBeUndefined()
+    expect(h.calls[0]!.opts.callerHost).toBeUndefined()
+    expect(h.letters).toEqual([])
+  })
+
+  it('one that cannot run any more is told to the person, in a letter', async () => {
+    const id = madeTask('companion')
+    await keepAskedStart(ask(id, 'companion', { owed: true, person: true, actor: undefined, askedAt: Date.now() - MAX_ASK_AGE_MS - 60_000 }))
+    await runAskedStarts('test')
+    expect(h.calls).toEqual([])
+    expect(h.told).toEqual([])
+    expect(h.letters).toHaveLength(1)
+    expect(h.letters[0]!.markdown).toContain('the start you pressed did not run')
+  })
+
+  it('only the companion\'s journal says so: a host\'s record that claims it is as any other', async () => {
+    const id = madeTask('devbox')
+    await applyStartAsked({ hostKey: 'devbox', at: Date.now(), remap: new Map(), result: { replayed: 0, skipped: 0 } }, { seq: 1, opId: 'op-x', taskId: id, args: {}, owed: true, person: true })
+    expect(askedStarts()).toHaveLength(1)
+    expect(askedStarts()[0]!.owed).toBeUndefined()
+    expect(askedStarts()[0]!.person).toBeUndefined()
   })
 })
 

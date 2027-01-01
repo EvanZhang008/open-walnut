@@ -22,6 +22,9 @@
  *     held yet), nothing is started or kept, and the caller asks again (own-started.ts taskStarted), for as
  *     long as that machine is waited for: then the start is kept as with the switch off;
  *   - the same call asked again is the same session id, and another call finds the task's session.
+ *
+ * Every start is on this companion's disk from before it goes out until it has its answer (starts-owed.ts), so
+ * one cut off by a restart is paid once under its own op id (starts-owed-pay.ts), whatever door it came through.
  */
 import crypto from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
@@ -42,6 +45,7 @@ import {
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
 import { primaryTaskRefusal } from './primary-task.js'
 import { noteStartsMade } from './starts-mark.js'
+import { endOwed, endsDebt, oweStart, owedStart, takeInHand, type OwedStart } from './starts-owed.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
 
@@ -49,6 +53,8 @@ import { timeHex } from '../../lib/time-ordered-id.js'
 const LINK_WAIT_MS = 5_000
 /** How the person and a session elsewhere read this machine. */
 const MACHINE = 'the cloud companion\'s machine'
+/** A debt that ended while it was being paid: nothing starts, and nothing is kept. */
+const NOT_OWED = 'not_owed'
 
 type StartReply = { ok: true; reply: Record<string, unknown> } | Extract<ReplicaWriteResult, { kind: 'refused' }> & { ok: false; nothingStarted: boolean }
 
@@ -93,7 +99,11 @@ async function askStart(params: Record<string, unknown>, timeoutMs: number): Pro
 }
 
 /** Who asks, as the request was read: the person, or a session on this machine. */
-interface Asker { opId: string; person: boolean; unproven: boolean; callerHost?: string }
+interface Asker {
+  opId: string; person: boolean; unproven: boolean; callerHost?: string
+  /** The start as it is owed from now on; `paying`: it is owed already, and this call pays it. */
+  owes: OwedStart; paying?: boolean
+}
 type CompanionWrite = StartWrite & Asker
 
 /** The write a start makes here: `leader.start`, and a kept start in this companion's journal. */
@@ -110,9 +120,16 @@ function writeOf(asker: Asker): CompanionWrite {
         const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
         return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail }
       }
+      const debt = await owedStart(taskId)
+      if (asker.paying && debt?.opId !== asker.opId) return { kind: 'refused', code: NOT_OWED, message: 'its start is owed no more', detail: { nothingStarted: true } }
+      // Another start of it is on its way: the person's own takes its place, anyone else's waits for it.
+      if (debt && debt.opId !== asker.opId && !asker.person) return { kind: 'refused', code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
       const mark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
       if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
-      try { await noteStartsMade() } catch (err) {
+      try {
+        await noteStartsMade()
+        await oweStart(asker.owes)
+      } catch (err) {
         mark.drop()
         log.leader.error('companion: could not write down that it starts a session on this machine; it starts none', { taskId, error: err instanceof Error ? err.message : String(err) })
         return { kind: 'refused', code: 'needs_leader', message: 'the cloud companion could not write to its disk', detail: { why: 'start_not_noted', nothingStarted: true } }
@@ -234,7 +251,7 @@ const core = awayStartCore<CompanionWrite>({
   primaryTask: primaryTaskRefusal,
   keptAlready: keptForPrimary,
   sessionExists: (task) => sessionExistsWords(task).message,
-  keeps: (refused) => refused.code !== START_NOT_KNOWN_CODE && (refused.detail as { nothingStarted?: unknown } | undefined)?.nothingStarted === true,
+  keeps: (refused) => refused.code !== START_NOT_KNOWN_CODE && refused.code !== NOT_OWED && (refused.detail as { nothingStarted?: unknown } | undefined)?.nothingStarted === true,
   frame: async (text, actor, job) => (await import('../../replica/away-starts.js')).frameAsCaller(text, actor, findTask, job, callerRow),
   started: () => { void ownStarted().now() },
   log: (level, msg, data) => log.leader[level](msg.replace(/^replica: /, 'companion: '), data),
@@ -288,9 +305,22 @@ export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Pr
 export async function startAs(asker: StartAsker, { ref, body, opId: given }: { ref: string; body: Record<string, unknown>; opId?: string }): Promise<Said | null> {
   const task = await startsOnOwnMachine(ref)
   if (!task) return null
-  const answer = await core.start(...await coreAsk(asker, task.id, body, given))
-  if (answer.answered) return null
-  return toCaller(answer, task, asker.person)
+  const [w, ask] = await coreAsk(asker, task.id, body, given)
+  const release = takeInHand(task.id)
+  try {
+    const answer = await core.start(w, ask)
+    if (answer.answered || endsDebt({ status: answer.status, mayHaveStarted: mayHaveStarted(answer) })) await endOwed(task.id, 'answered', w.opId)
+    return answer.answered ? null : await toCaller(answer, task, asker.person)
+  } finally { release() }
+}
+
+const mayHaveStarted = (answer: Said): boolean => (answer.body.error as { code?: unknown } | undefined)?.code === MAY_HAVE_STARTED_CODE
+
+/** Pays a start this companion owes, as its asker's own call: what came of it, or null: not this companion's to start now. */
+export async function payHere({ taskId, opId, body, by }: OwedStart): Promise<Said | null> {
+  if (!(await startsOnOwnMachine(taskId))) return null
+  const answer = await core.start(...await coreAsk(by, taskId, body, opId, true))
+  return answer.answered ? null : answer
 }
 
 /** The start of a task that is not made yet, `asker`'s: null when it would run here, else why not. Nothing is written. */
@@ -300,12 +330,14 @@ export async function checkStartAs(asker: StartAsker, { pending, body, opId }: {
   return answer.answered || answer.status < 300 ? null : toCaller(answer, pending, asker.person)
 }
 
-async function coreAsk({ person, sid, unproven }: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined): Promise<[CompanionWrite, StartAsk]> {
+async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, paying = false): Promise<[CompanionWrite, StartAsk]> {
+  const { person, sid, unproven } = by
   const actor: WriteActor = sid ? { kind: 'session', sid } : { kind: 'device', deviceId: 'person' }
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
     : { kind: 'session', mode: (await ownStarted().now())?.modes[sid!] as SessionMode | undefined }
   const opId = given ?? `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
-  return [writeOf({ opId, person, unproven, ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
+  const owes: OwedStart = { taskId, opId, body, by, at: Date.now() }
+  return [writeOf({ opId, person, unproven, owes, ...(paying ? { paying } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
 }
 
 export type Said = Extract<PortAnswer, { answered: false }>
