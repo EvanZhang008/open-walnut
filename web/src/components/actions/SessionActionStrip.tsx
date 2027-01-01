@@ -37,7 +37,7 @@ import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
-import { OPTIONS_BLOCK, fillTo, giveWay, holdOne, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, caretIntoUnsent, holdsUnsent, withUnsent } from './top-give-way';
+import { OPTIONS_BLOCK, fillTo, freeFrames, giveWay, holdOne, hasEndField, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, caretIntoUnsent, holdsUnsent, withUnsent } from './top-give-way';
 import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
@@ -276,8 +276,8 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     const body = el?.parentElement;
     if (!el || !body) return;
     const header = headerOf(body);
-    // The card as it was last fitted: which one, in what room, how tall, whether it was cut there, and how tall its words stood.
-    let last: { card: string; ask: string; room: string; height: number; cut: boolean; said: number; whole: boolean; earlier: boolean; head: number; level: RoomLevel } | null = null;
+    // The card as it was last fitted: which one, whether it had a field of its own at its end, in what room, how tall, whether it was cut there, and how tall its words stood.
+    let last: { card: string; ask: string; foot: boolean; room: string; height: number; cut: boolean; said: number; whole: boolean; earlier: boolean; head: number; level: RoomLevel } | null = null;
     // Whether the earlier words of its decision stood open at the last fit.
     let earlierRead = false;
     // What the last fit went by, where one more would change nothing, and whether new words asked for the next one.
@@ -303,6 +303,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       const chat = body.querySelector<HTMLElement>('.session-history'), most = chat?.style.maxHeight ?? '';
       if (chat) chat.style.maxHeight = `${chat.getBoundingClientRect().height}px`;
       freeHeld(el);
+      freeFrames(el);
       el.style.maxHeight = '';
       el.removeAttribute('data-ask-cut');
       // What the tightest rooms go by (thread-card-boxes.css, top-thread.css): the question drawn under the
@@ -325,19 +326,21 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       el.toggleAttribute('data-whole', whole);
       // The line under his field (where his words go, one on its way) stands beside the card's tools, unless a key is there already (top-thread.css).
       el.toggleAttribute('data-note-beside', !el.querySelector('.top-thread-list > .org-thread > .org-thread-actions :is(.org-thread-foot-ack, .org-thread-ack-all, .org-thread-ack-all-room)'));
-      const same = last && last.card === card && last.room === room ? last : null, other = last?.card === card && last.ask !== ask;
-      const fitted = (level: () => RoomLevel): NonNullable<typeof last> => ({ level: level(), card, ask, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) });
+      // Its own field that stood beside the question is gone: the room it took is the question's, which is read from its start as a new one is.
+      const foot = hasEndField(el), anotherOne = !!last && (last.ask !== ask || (last.foot && !foot));
+      const same = last && last.card === card && last.room === room && !anotherOne ? last : null, other = last?.card === card && anotherOne;
+      const fitted = (level: () => RoomLevel): NonNullable<typeof last> => ({ level: level(), card, ask, foot, room, height: el.getBoundingClientRect().height, cut: cutShort(el), said: saidHeight(el), whole, earlier, head: headHeight(el) });
       // Another question is another card to fit, his caret in its field or not: at the level of the one he answered its field and keys stood past the card's edge, over the chat (2026-12-31).
-      if (same && same.ask === ask && (typingIn(el) || fieldTaken())) {
+      if (same && (typingIn(el) || fieldTaken())) {
         keepAsItStood(same, half);
         // His caret went with his words into a row this level has no room for: fitted anew, that row held at the card's end.
         if (el.hasAttribute('data-words-held') && !same.level.one) last = fitted(() => fitCard(h, half));
       }
       // Its options scrolled already: what comes onto the card (an answer, his own pick) leaves it, and every row of it, as it stood.
-      else if (same?.level.options !== undefined && same.cut && same.ask === ask && same.whole === whole && same.earlier === earlier) {
+      else if (same?.level.options !== undefined && same.cut && same.whole === whole && same.earlier === earlier) {
         keepAsItStood(same, half);
         fillTo(el, same.height);
-      } else if (same && earlier && same.ask === ask && same.whole === whole) {
+      } else if (same && earlier && same.whole === whole) {
         keepLevel(same.level, half);
         last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
       } else last = fitted(() => withUnsent(el, () => fitCard(h, half), holdsUnsent));

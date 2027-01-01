@@ -457,6 +457,13 @@ export function caretGoesWith(box: HTMLTextAreaElement | null, now = clock()): v
   if (box && typed?.box === box && box.ownerDocument.activeElement === box) typed = { ...typed, gone: now, start: box.selectionStart, end: box.selectionEnd };
 }
 
+/** His caret goes on in `box`, the field his next words are for now: his place from here on, as if he had typed in it. */
+export function caretGoesOnIn(box: HTMLTextAreaElement): void {
+  if (!canTakeCaret(box)) return;
+  box.focus({ preventScroll: true });
+  if (box.ownerDocument.activeElement === box) note(box, clock());
+}
+
 /** A composer just mounted: take the caret back when it replaces the box the person typed in. */
 export function caretBackOnMount(box: HTMLTextAreaElement | null, now = performance.now()): void {
   if (!box || box.disabled || !box.dataset.draftKey) return;

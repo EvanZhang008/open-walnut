@@ -48,7 +48,7 @@ interface CardFieldProps {
 }
 
 export function CardField(p: CardFieldProps) {
-  const draws = useFootField(p.t.id, p.slot.sent, p.asks ? decisionOf(asAsked(p.t)) : null, saysSame(useAtEnd(p.slot.slot), p.slot.slot.drawn.current ?? p.boxes.open));
+  const draws = useFootField(p.t.id, p.slot.slot, p.slot.sent, p.asks ? decisionOf(asAsked(p.t)) : null, saysSame(useAtEnd(p.slot.slot), p.slot.slot.drawn.current ?? p.boxes.open));
   useDecisionWordsBack(p.t.id, p.boxes.decision);
   return <><WordsAtEnd t={p.t} asks={p.asks} one={p.one} boxes={p.boxes} to={p.reply} />{draws && <Field {...p} />}</>;
 }

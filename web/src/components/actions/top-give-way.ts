@@ -32,6 +32,9 @@ const OPTION_LINE = 28;
 const inCard = (top: HTMLElement, block: string) => [...top.querySelectorAll<HTMLElement>(`.top-thread-list ${block}`)].filter((b) => b.offsetHeight > 0);
 const fieldOf = (top: HTMLElement) => [...top.querySelectorAll<HTMLElement>('.top-thread-list textarea')].filter((f) => f.offsetHeight > 0);
 
+/** Whether the card has a field of its own at its end, beside the one of a question it asks (org/card-foot-field.ts). */
+export const hasEndField = (top: HTMLElement): boolean => [...top.querySelectorAll('.top-thread-list textarea')].some((f) => !f.closest('.org-thread-box, .ask-card-answer, .org-thread-words-left'));
+
 /** The lines of his own field that come before the options beside it, while he types: past them it scrolls. */
 const FIELD_LINES = 2;
 /** The least of his own field while he types: the one line it has at rest, its keys beside it; or `lines` of them. */
@@ -154,6 +157,17 @@ function takeBack(top: HTMLElement, of: string): void {
   const card = top.querySelector<HTMLElement>(CARD);
   if (card) card.style.maxHeight = '';
   for (const b of top.querySelectorAll<HTMLElement>(`.top-thread-list :is(${of})`)) b.style.maxHeight = '';
+}
+
+/** A block of words while the card asks nothing, and the frame around the question once it does: one element all along. */
+const WORDS_OR_FRAME = '.top-thread-list :is(.org-thread-boxes-ground, .ask-card-detail)';
+/**
+ * Before a fit, a frame that was a block of words has none of the height those words were held to (keepSaid, giveWay): nothing takes it
+ * back from there, since it is no block of words any more. Left on, a few lines of room were all a question had at every level,
+ * and the card came down to one scroller with half the window free.
+ */
+export function freeFrames(top: HTMLElement): void {
+  for (const f of top.querySelectorAll<HTMLElement>(WORDS_OR_FRAME)) if (!f.matches(SAID_BLOCK)) f.style.maxHeight = f.style.minHeight = '';
 }
 
 /**

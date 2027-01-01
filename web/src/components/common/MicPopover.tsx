@@ -78,6 +78,11 @@ export function MicPopover({ anchor, owner, className, role, aboveField, onClose
   >{children}</div>, document.body);
 }
 
+/** A popover of a microphone in `field` is open: its menu, or its voice that could not be written down, with the key that tries again. */
+export function ownsOpenMicPopover(field: Element): boolean {
+  return Array.from(field.querySelectorAll<HTMLElement>('[data-mic-id]')).some((mic) => !!document.querySelector(`[data-mic-owner="${CSS.escape(mic.dataset.micId ?? '')}"]`));
+}
+
 export function ownsMicControl(field: Element | null | undefined, target: Node | null): boolean {
   if (!field || !target) return false;
   if (field.contains(target)) return true;

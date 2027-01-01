@@ -278,6 +278,97 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   expect(await outside(panel, h < 900), 'out of the card a second later').toEqual([])
 })
 
+// He answered, the agent replied, and his caret stands in the card's own field, where he may write on. A question comes: with nothing in that field it is
+// the question's own he is in, and the question stands in the card as for a caret elsewhere. With anything of his in it, it stays as it is.
+const AFTER = [[1568, 700], [1280, 700], [390, 844]] as const, REPLIED = 'Pine bark keeps the soil damp.'
+/** The card after his answer and the agent's reply to it, his caret in its own field; the rows of the chat under it, by where they stand. */
+async function answeredAndReplied(page: Page, request: APIRequestContext, n: string, size: readonly [number, number]) {
+  const task = await leadOf(request, n), { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15)], size)
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await fieldOf(card).click()
+  await page.keyboard.type(WORDS)
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => (await kept(request, task, n))[0], { timeout: 30_000 }).toEqual(['reply'])
+  await nodeSays(request, task, idOf(n), { state: 'answered', reply: REPLIED })
+  await expect(card).toContainText(REPLIED, { timeout: 30_000 })
+  const foot = card.getByPlaceholder('Anything else for this thread?')
+  await expect(foot).toBeFocused({ timeout: 30_000 })
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  const rows = () => panel.locator('.session-history [data-msg-index]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().top)))
+  return { task, panel, card, foot, rows, asks: () => nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' }) }
+}
+for (const [i, [w, h]] of AFTER.entries()) test(`above the chat, a question comes after the reply to his answer, the field he is in empty: it stands whole in the card and his caret is in its field, ${w} x ${h}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const { panel, card, foot, rows, asks } = await answeredAndReplied(page, request, `d${i}`, [w, h])
+  await framesDrawn(page, 4)
+  const stood = await rows()
+  await page.screenshot({ path: `${STILLS}/after-${w}x${h}-1-replied.png`, animations: 'disabled' })
+  await asks()
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/after-${w}x${h}-2-asked.png`, animations: 'disabled' })
+  // Every option is whole: the half has room for them.
+  expect.soft(await outside(panel, false), 'out of the card').toEqual([])
+  await expect.soft(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
+  await expect.soft(fieldOf(card)).toBeFocused()
+  await expect.soft(foot).toHaveCount(0)
+  expect.soft(await rows(), 'the chat under it').toEqual(stood)
+  const [room, tall] = await panel.getByTestId('session-top').evaluate((el) => [window.innerHeight / 2, el.getBoundingClientRect().height])
+  expect.soft(tall, 'half the window at most').toBeLessThanOrEqual(room!)
+  await page.keyboard.type(NEXT, { delay: 20 })
+  await expect(fieldOf(card), 'what he types answers what he sees').toHaveValue(NEXT)
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/after-${w}x${h}-3-typed.png`, animations: 'disabled' })
+})
+
+// Anything of his in the card's own field keeps it, his caret in it, beside the question; once it holds nothing he is in the question's field.
+const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+for (const [i, holds] of (['a word', 'letters an input method composes', 'a picture', 'a recording'] as const).entries()) test(`above the chat, a question comes while the card's own field holds ${holds}: he goes on there, and in the question's field once it is empty`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const voice = holds === 'a recording'
+  if (voice) await useSyntheticMic(page)
+  const engine = voice ? await stubEngine(page, '') : null, n = `c${i}`, size = AFTER[i % AFTER.length]!
+  const { task, panel, card, foot, asks } = await answeredAndReplied(page, request, n, size), ime = await page.context().newCDPSession(page)
+  const own = card.locator('.org-thread-follow').filter({ has: page.getByPlaceholder('Anything else for this thread?') }), mic = own.locator('.mic-btn'), answer = fieldOf(card)
+  if (holds === 'a word') await page.keyboard.type(MORE)
+  else if (holds === 'letters an input method composes') await ime.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 })
+  else if (holds === 'a picture') { await own.getByTestId('composer-file-input').first().setInputFiles({ name: 'bark.png', mimeType: 'image/png', buffer: DOT }); await expect(own.locator('.chat-attachment-list, img').first()).toBeVisible() }
+  else { await mic.click(); await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 }); await foot.focus() }
+  const words = await foot.inputValue()
+  await asks()
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
+  // Longer than the card asks itself whether the field still holds something (org/answer-held.ts LOOK_MS).
+  await framesDrawn(page, 90)
+  await page.screenshot({ path: `${STILLS}/holds-${i}-1-asked.png`, animations: 'disabled' })
+  await expect(foot, 'his caret where he writes').toBeFocused()
+  await expect(foot).toHaveValue(words)
+  await expect(foot).toBeInViewport({ ratio: 1 })
+  await expect(answer).toHaveValue('')
+  if (holds === 'a word') {
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === MORE.trim()).map((m) => m.answers), (await kept(request, task, n))[1]], { timeout: 30_000 }).toEqual([[undefined], ['waits']])
+  } else if (holds === 'letters an input method composes') await ime.send('Input.imeSetComposition', { text: '', selectionStart: 0, selectionEnd: 0 })
+  else if (holds === 'a picture') await own.getByRole('button', { name: /remove/i }).first().click()
+  else {
+    engine!.phase = 'recovered'
+    await mic.click()
+    await expect(foot, 'his spoken words, in the field he spoke into').toHaveValue(FULL, { timeout: 20_000 })
+    // The last of what he said is written in: nothing comes after he empties the field.
+    await expect(own.locator('[data-at-work]')).toHaveCount(0, { timeout: 20_000 })
+    await foot.press('ControlOrMeta+a')
+    await page.keyboard.press('Delete')
+  }
+  await expect(foot).toHaveCount(0, { timeout: 15_000 })
+  // A press on the picture's cross takes the caret out of the field: he comes back with a press of his own.
+  if (holds === 'a picture') await answer.click()
+  await expect(answer).toBeFocused()
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/holds-${i}-2-empty.png`, animations: 'disabled' })
+  expect(await outside(panel, false), 'out of the card').toEqual([])
+  await page.keyboard.type(NEXT, { delay: 20 })
+  await expect(answer).toHaveValue(NEXT)
+})
+
 // He read the first question to its end: the words and the options of the next one start at their top all the same.
 for (const [i, [w, h]] of ([[1568, 700], [390, 700]] as const).entries()) test(`above the chat, he scrolled the question he answers, and the next one is read from its start, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(300_000)
