@@ -219,27 +219,11 @@ taskV1Router.delete('/tasks/:id', async (req: Request, res: Response, next: Next
   try {
     const id = paramStr(req.params.id)
     const force = req.query.force === 'true' || (req.body ?? {}).force === true
-    const tm = await import('../../core/task-manager.js')
     try {
-      const result = await tm.deleteTask(id)
-      log.web.info('task deleted via api-v1', { taskId: id })
-      bus.emit(EventNames.TASK_DELETED, { id: result.task.id, task: result.task }, ['web-ui'], { source: 'api-v1' })
+      await (await import('./task-delete.js')).deleteTaskAsked(req, res, id, force, 'api-v1')
       res.status(204).end()
     } catch (err) {
-      if (err instanceof tm.ActiveSessionError && force) {
-        // Force mode: stop sessions and retry — same flow as the web route.
-        const { completeTaskSessions } = await import('../../core/session-tracker.js')
-        await completeTaskSessions(err.activeSessionIds, { why: 'task_deleted' })
-        for (const sid of err.activeSessionIds) {
-          try { await tm.clearSessionSlot(id, sid) } catch { /* best-effort */ }
-          try { await tm.clearSession(id, sid) } catch { /* best-effort */ }
-        }
-        const result = await tm.deleteTask(id)
-        log.web.info('task force-deleted via api-v1 (stopped sessions)', { taskId: id, stoppedSessions: err.activeSessionIds.length })
-        bus.emit(EventNames.TASK_DELETED, { id: result.task.id, task: result.task }, ['web-ui'], { source: 'api-v1' })
-        res.status(204).end()
-        return
-      }
+      const tm = await import('../../core/task-manager.js')
       if (err instanceof tm.ActiveSessionError) {
         sendError(res, 409, 'conflict',
           `Cannot delete task: has active sessions: ${err.activeSessionIds.join(', ')}`,

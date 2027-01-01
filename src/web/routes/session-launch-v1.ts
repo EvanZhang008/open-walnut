@@ -145,7 +145,7 @@ const BRIDGE_FLAP_FRESHNESS_MS = 30_000
  * onto the real response, which is how the honest 503 still reaches the client
  * when there is nothing better to say.
  */
-function captureJson(real: Response): {
+export function captureJson(real: Response): {
   res: Response
   status: () => number
   body: () => unknown

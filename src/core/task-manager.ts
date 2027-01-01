@@ -87,6 +87,7 @@ import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PA
 import { syncRulesFor } from './private-tasks/provider-rules.js';
 import { isPrivateTaskBlocked } from './private-tasks/sync-guard.js';
 import { isPermitRefusal, leaderPermitActive } from './leader/switch/doors.js';
+import { endedForDelete, sessionsForDelete } from './leader/delete-check.js';
 import { codedRefusalOf } from '../lib/coded-refusal.js';
 import { holdDurablyUntilDoorsOpen, KEEP_RETRY_MS, registerDeferredReplay } from './deferred-door-work.js';
 import type { IntegrationSync, RegisteredPlugin } from './integration-types.js';
@@ -7799,10 +7800,7 @@ async function sessionIdsProvenStopped(ids: string[]): Promise<Set<string>> {
     const { getSessionByClaudeId } = await import('./session-tracker.js');
     for (const id of new Set(ids)) {
       const record = await getSessionByClaudeId(id);
-      if (!record || record.archived
-        || record.process_status === 'stopped' || record.process_status === 'error') {
-        stopped.add(id);
-      }
+      if (!record || endedForDelete(record)) stopped.add(id);
     }
   } catch (err) {
     log.task.warn('delete guard: session store unreadable, linked sessions count as active', {
@@ -7819,11 +7817,17 @@ async function sessionIdsProvenStopped(ids: string[]): Promise<Set<string>> {
  * Throws ActiveSessionError if a linked session may still be running (see
  * sessionIdsProvenStopped: a stopped, errored or archived session does not block).
  * Fire-and-forget deletes from MS To-Do / external plugins if applicable.
+ *
+ * On a follower the sessions are the ones it knows of (leader/delete-check.ts): the same rule, the same refusal.
+ * `ended`: sessions known to have ended though a record here may not say so yet: stopped a moment ago by the caller
+ * (?force=true), or named by the companion that made this delete; answered back for the leader to be told.
+ * `byLeader`: the leader deleted it already, and this is its copy.
  */
-export async function deleteTask(idPrefix: string): Promise<{ task: Task }> {
-  let linkedIds: string[] = [];
-  try { linkedIds = slotSessionIds(await getTask(idPrefix)); } catch { /* the locked read below reports it */ }
-  const stoppedIds = await sessionIdsProvenStopped(linkedIds);
+export async function deleteTask(idPrefix: string, o: { ended?: readonly string[]; byLeader?: true } = {}): Promise<{ task: Task; ended?: string[] }> {
+  const here = await getTask(idPrefix).catch(() => null); // the locked read below reports it
+  const stoppedIds = await sessionIdsProvenStopped(here ? slotSessionIds(here) : []);
+  const known = here && !o.byLeader && isFollower() ? await sessionsForDelete(here.id) : { running: [], ended: [] };
+  const ended = [...new Set([...o.ended ?? [], ...known.ended])];
   const result = await withWriteLock(async () => {
   const store = await readStore();
   const matches = matchIdRef(store.tasks, idPrefix);
@@ -7840,7 +7844,7 @@ export async function deleteTask(idPrefix: string): Promise<{ task: Task }> {
   const task = matches[0];
 
   // Block deletion while a linked session may still be running
-  const activeIds = slotSessionIds(task).filter((id) => !stoppedIds.has(id));
+  const activeIds = [...new Set([...slotSessionIds(task).filter((id) => !stoppedIds.has(id)), ...known.running])].filter((id) => !ended.includes(id));
   if (activeIds.length > 0) {
     throw new ActiveSessionError(task.id, activeIds);
   }
@@ -7898,7 +7902,7 @@ export async function deleteTask(idPrefix: string): Promise<{ task: Task }> {
     });
   }
 
-  return result;
+  return ended.length ? { ...result, ended } : result;
 }
 
 /**

@@ -112,7 +112,8 @@ export type TaskOp =
       /** What a close said (additive, 2026-12-16; offline-merge/carried-report.ts): the Mac writes it once the close stands. */
       report?: import('./offline-merge/carried-report.js').CarriedReport;
     }
-  | { opId: string; type: 'delete'; at: string; id: string }
+  /** `ended`: the task's sessions the companion knows have ended, which the primary's records may not say yet. */
+  | { opId: string; type: 'delete'; at: string; id: string; ended?: string[] }
   /** Whole-project row reorder (additive). No per-row LWW clock — arrival
    *  order wins; flushTaskQueue's oldest-first sweep keeps it chronological. */
   | { opId: string; type: 'reorder'; at: string; project: string; taskIds: string[] }
@@ -350,9 +351,11 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
   }
 
   if (op.type === 'delete') {
+    const { companionTaskId } = await import('./offline-merge/companion-op.js');
+    const id = companionTaskId(op.id);
     try {
-      const { companionTaskId } = await import('./offline-merge/companion-op.js');
-      const { task } = await tm.deleteTask(companionTaskId(op.id));
+      const { stillEnded } = await import('./leader/delete-check.js');
+      const { task } = await tm.deleteTask(id, { ended: await stillEnded(op.ended ?? [], op.at) });
       const { bus, EventNames } = await import('./event-bus.js');
       // Notify UI + projection exporter (deleteTask itself is emit-silent).
       bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'cloud-outbox' });
@@ -366,6 +369,7 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
       if (!missing) {
         log.task.warn('task-op: delete not applied', { id: op.id, err: msg });
       }
+      if (err instanceof tm.ActiveSessionError) await (await import('./leader/delete-check.js')).sayDeleteNotDone(id, op.at);
       rememberOpId(op.opId);
       return { applied: false, reason: missing ? 'missing' : 'blocked' };
     }
@@ -791,7 +795,7 @@ export async function importProjectionOnCloud(): Promise<number> {
       const rowAt = Date.parse(row.updated_at);
       if (!Number.isFinite(rowAt) || projectionAt - rowAt < IMPORT_DELETE_SAFETY_MS) continue;
       try {
-        const { task } = await tm.deleteTask(row.id);
+        const { task } = await tm.deleteTask(row.id, { byLeader: true });
         const { bus, EventNames } = await import('./event-bus.js');
         bus.emit(EventNames.TASK_DELETED, { id: task.id, task }, ['web-ui'], { source: 'cloud-outbox' });
         log.task.info('task-outbox: projection reconcile removed a primary-deleted row', { id: row.id });

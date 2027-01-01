@@ -228,6 +228,23 @@ describe('applyTaskOp (primary apply core)', () => {
       opId: 'd2', type: 'delete', at: new Date().toISOString(), id: 'never-existed',
     })).toEqual({ applied: false, reason: 'missing' });
   });
+
+  it('a delete that meets a running session keeps the task, which says so; one that names the session as ended deletes it', async () => {
+    current = await load(false);
+    const { outbox, tm } = current;
+    const sessions = await import('../../src/core/session-tracker.js');
+    const { task } = await tm.addTask({ title: 'Bed of leeks', source: 'local' });
+    const sid = '7d0c6c1e-3a75-4b52-8a86-0c8b8a5f2b01';
+    await sessions.createSessionRecord(sid, task.id, '', undefined, { provider: 'sdk' });
+    await sessions.updateSessionRecord(sid, { process_status: 'running' });
+    await tm.linkSession(task.id, sid);
+    expect(await outbox.applyTaskOp({ opId: 'd3', type: 'delete', at: '2027-01-01T10:20:00.000Z', id: task.id })).toEqual({ applied: false, reason: 'blocked' });
+    expect((await tm.getTask(task.id)).note).toContain('A delete of this task, asked for at 10:20 UTC on 2027-01-01');
+    // It ran on after that word: the word is old, and the session stands.
+    expect(await outbox.applyTaskOp({ opId: 'd4', type: 'delete', at: '2027-01-01T10:20:00.000Z', id: task.id, ended: [sid] })).toEqual({ applied: false, reason: 'blocked' });
+    expect((await tm.getTask(task.id)).note!.match(/A delete of this task/g)).toHaveLength(1);
+    expect(await outbox.applyTaskOp({ opId: 'd5', type: 'delete', at: new Date(Date.now() + 1_000).toISOString(), id: task.id, ended: [sid] })).toEqual({ applied: true, reason: 'deleted' });
+  });
 });
 
 // ── CLOUD side: dispatch + fallback ladder ──────────────────────────────────
@@ -271,6 +288,17 @@ describe('dispatchTaskOp (cloud → primary RPC, with fallbacks)', () => {
     expect(op.type).toBe('update');
     expect(op.task.id).toBe('op-task-1');
     expect(await queue.queuedTaskOpCount()).toBe(1);
+  });
+
+  it('a delete the primary did not do, for a session runs there, is no delete here any more', async () => {
+    current = await load(true);
+    const { queue } = current;
+    relayReply = { ok: true, result: { applied: false, reason: 'blocked' } };
+    await queue.dispatchTaskOp({ type: 'delete', id: 'kept-1' });
+    expect(queue.hasDeleteTombstone('kept-1')).toBe(false);
+    relayReply = { ok: true, result: { applied: true, reason: 'deleted' } };
+    await queue.dispatchTaskOp({ type: 'delete', id: 'gone-2' });
+    expect(queue.hasDeleteTombstone('gone-2')).toBe(true);
   });
 
   it('needs_upgrade → DUAL fallback: queue file AND the legacy git outbox file', async () => {

@@ -178,6 +178,11 @@ export function createStartedReader(deps: StartedReaderDeps) {
     rows: async (inCopy: (sid: string) => boolean): Promise<SessionRecord[]> => (await standing(known, inCopy)).map((k) => k.row),
     /** The tasks made there that no copy here holds yet. */
     tasks: async (inCopy: (taskId: string) => boolean): Promise<MadeTask[]> => (await standing(made, inCopy)).map((k) => k.task),
+    /** Stopped with that machine no longer asked from here (the primary is back): what it told last is no longer so. */
+    ended: (sid: string): void => {
+      const k = known.get(sid)
+      if (k) known.set(sid, { ...k, row: { ...k.row, process_status: 'stopped' } })
+    },
     /** Past the last answer: a start or a write just changed it. */
     now: (): Promise<Started | null> => { last = null; return read() },
     /** A copy the companion holds names these now: once that machine is the primary's again they are the copy's alone, also when it lets them go. */

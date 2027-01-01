@@ -53,6 +53,7 @@ import { engineCaps } from '../agents/engine-registry.js'
 import { stopProvenance, type StopInitiator } from './stop-provenance.js'
 import { refuseProcessAction } from './replica-process-guard.js'
 import { execHostOf } from './session-row-owner.js'
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
 import { sessionCommandTarget } from './session-command-gate.js'
 
 /** Daemon capability that answers orphan stops with an ownership proof. */
@@ -238,6 +239,15 @@ export async function stopThroughOwner(
     })
     return 'unknown'
   }
+}
+
+/**
+ * A session the companion started on its machine and this server has no record of (its task was deleted, or its record
+ * given up): the phone lists it, so its stop ends it there. One that is gone already answers as stopped.
+ */
+export async function stopUnrecorded(sessionId: string, initiator: StopInitiator): Promise<{ status: 'terminated' | 'pending'; sessionId: string }> {
+  const out = await stopThroughOwner({ claudeSessionId: sessionId, host: CLOUD_BOX_HOST_ALIAS }, 'user', 'asked_with_no_record', {}, initiator)
+  return { status: out === 'stopped' ? 'terminated' : 'pending', sessionId }
 }
 
 /**

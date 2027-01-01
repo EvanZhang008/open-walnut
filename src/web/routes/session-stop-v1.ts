@@ -123,7 +123,10 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
     return
   }
   const fate: { notSent?: boolean } = {}
-  const reply = await driveControlRelay(res, 'terminate', sessionId, { force, by, person: by === 'human' }, undefined, fate)
+  // One this companion started on its own machine: the primary may have no record of it (its task was deleted meanwhile).
+  const { ownStarted, startedOnOwnMachine } = await import('../../core/leader/own-started.js')
+  const startedHere = await startedOnOwnMachine(sessionId)
+  const reply = await driveControlRelay(res, 'terminate', sessionId, { force, by, person: by === 'human', ...(startedHere ? { on_companion: true } : {}) }, undefined, fate)
   // No stop was recorded when the ask never reached a socket (the Mac off the
   // companion: gate r3, N3), when the primary refused it (cron_owner, not
   // found), or when nobody could take it (no primary behind the daemon, an
@@ -143,6 +146,7 @@ export async function cloudTerminate(res: Response, sessionId: string, force: bo
     // the session list still shows (cloud-stop-fence.ts).
     await noteStopAnswered(sessionId, stopAskedAt, result.stopRequest)
     if (await sendStopNotDone(res, sessionId, result)) return
+    if (startedHere) ownStarted().ended(sessionId)
     res.status(200).json(result)
     return
   }

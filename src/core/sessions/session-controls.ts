@@ -1325,7 +1325,8 @@ function parseTaskOpParams(p: Record<string, unknown>): import('../task-outbox.j
   if (raw.type === 'delete') {
     const id = typeof raw.id === 'string' ? raw.id.trim() : '';
     if (!id) throw new SessionControlError('delete op requires op.id', 400);
-    return { opId, type: 'delete', at, id };
+    const ended = Array.isArray(raw.ended) ? raw.ended.filter((x): x is string => typeof x === 'string' && x !== '') : [];
+    return { opId, type: 'delete', at, id, ...(ended.length ? { ended } : {}) };
   }
   // Order ops (additive 2026-08): a whole-list ordering, no per-row LWW clock.
   if (raw.type === 'reorder' || raw.type === 'reorder-pins') {
@@ -1467,7 +1468,11 @@ async function runControlRelay(action: string, sessionId: unknown, params: unkno
         const { terminateSession } = await import('./session-lifecycle.js');
         // A companion from before stops carried who asked says only whether a person did, or nothing.
         const by = askerFrom(p.by ?? (p.person === true ? 'human' : p.person === false ? 'agent' : undefined));
-        result = await terminateSession(sessionId, { force: p.force === true, by, why: 'asked' }) as unknown as Record<string, unknown>;
+        result = await terminateSession(sessionId, { force: p.force === true, by, why: 'asked' }).catch(async (err: unknown) => {
+          // No record here, and the companion lists it on its machine: that machine ends it (owner-stop.ts).
+          if (p.on_companion !== true || !(err instanceof SessionControlError) || err.statusCode !== 404) throw err;
+          return (await import('./owner-stop.js')).stopUnrecorded(sessionId, by === 'human' ? 'human' : 'automatic');
+        }) as unknown as Record<string, unknown>;
         break;
       }
       case 'restart': {

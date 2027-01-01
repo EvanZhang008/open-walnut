@@ -1874,28 +1874,9 @@ tasksRouter.delete('/:id', async (req: Request, res: Response, next: NextFunctio
     const force = req.query.force === 'true'
     unscheduleDeletes([id])
     try {
-      const result = await deleteTask(id)
-      log.web.info('task deleted via REST', { taskId: id })
-      bus.emit(EventNames.TASK_DELETED, { id: result.task.id, task: result.task }, ['web-ui'], { source: 'api' })
+      await (await import('./task-delete.js')).deleteTaskAsked(req, res, id, force, 'api')
       res.status(204).end()
     } catch (err) {
-      if (err instanceof ActiveSessionError && force) {
-        // Force mode: stop sessions and retry
-        const { completeTaskSessions } = await import('../../core/session-tracker.js')
-        const { clearSessionSlot, clearSession } = await import('../../core/task-manager.js')
-        await completeTaskSessions(err.activeSessionIds, { why: 'task_deleted' })
-        // Release every slot deleteTask guards: plan/exec AND the primary
-        // session_id, or the retry below throws the same ActiveSessionError.
-        for (const sid of err.activeSessionIds) {
-          try { await clearSessionSlot(id, sid) } catch { /* best-effort */ }
-          try { await clearSession(id, sid) } catch { /* best-effort */ }
-        }
-        const result = await deleteTask(id)
-        log.web.info('task force-deleted via REST (stopped sessions)', { taskId: id, stoppedSessions: err.activeSessionIds.length })
-        bus.emit(EventNames.TASK_DELETED, { id: result.task.id, task: result.task }, ['web-ui'], { source: 'api' })
-        res.status(204).end()
-        return
-      }
       if (err instanceof ActiveSessionError) {
         res.status(409).json({
           error: `Cannot delete task: has active sessions: ${err.activeSessionIds.join(', ')}`,

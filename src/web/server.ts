@@ -5373,6 +5373,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         if (event.source === 'cloud-outbox' || event.source === 'task-replica') return
         const data = event.data as {
           task?: import('../core/types.js').Task; id?: string
+          // task:deleted: its sessions that ended here, which the primary's records may not say yet (task-delete.ts).
+          ended?: string[]
           // Additive op-scoping extras some emitters attach (see task-queue.ts):
           // fields = Task keys the mutation actually set (scopes the primary-side
           // patch so replica-blind blobs are never wiped); appendNote = an
@@ -5389,7 +5391,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // Never a merge's victim: a plain delete there would drop its session links.
           const id = companionDeleteId(event)
           if (id) void owedTaskOver(id, 'deleted')
-          if (id) void dispatchTaskOp({ type: 'delete', id })
+          if (id) void dispatchTaskOp({ type: 'delete', id, ...(data.ended?.length ? { ended: data.ended } : {}) })
         } else if (event.name === EventNames.TASK_CREATED) {
           if (data.task) {
             noteKnownTaskRows([data.task])

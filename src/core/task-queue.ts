@@ -93,7 +93,7 @@ const FLUSH_BATCH_MAX = 100;
 export type TaskOpInput =
   | { type: 'create'; task: Task; callerSid?: string; makerUnknown?: boolean; humanTouchAt?: string }
   | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites; by?: TaskWriter; report?: CarriedReport }
-  | { type: 'delete'; id: string }
+  | { type: 'delete'; id: string; ended?: string[] }
   | { type: 'reorder'; project: string; taskIds: string[] }
   | { type: 'reorder-pins'; taskIds: string[] };
 
@@ -102,7 +102,7 @@ export function buildTaskOp(op: TaskOpInput): TaskOp {
   const at = new Date().toISOString();
   switch (op.type) {
     case 'delete':
-      return { opId, type: 'delete', at, id: op.id };
+      return { opId, type: 'delete', at, id: op.id, ...(op.ended?.length ? { ended: op.ended } : {}) };
     case 'reorder':
       return { opId, type: 'reorder', at, project: op.project, taskIds: op.taskIds };
     case 'reorder-pins':
@@ -434,6 +434,8 @@ async function sendOp(op: TaskOp, flush?: string): Promise<SendOutcome> {
       opId: op.opId, type: op.type,
       applied: reply.result.applied, reason: reply.result.reason,
     });
+    // It runs there, so the primary kept the task: the row is no longer deleted here, and its next copy brings it back.
+    if (op.type === 'delete' && reply.result.reason === 'blocked') deleteTombstones.delete(op.id);
     return 'applied';
   }
   if (reply.failure.kind === 'needs_upgrade') return 'needs_upgrade';

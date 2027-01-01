@@ -52,6 +52,19 @@ describe('a session the primary started itself right before it fell silent', () 
   })
 })
 
+describe('a session stopped once the primary leads that machine again', () => {
+  it('reads stopped at once: nobody here asks that machine any more', async () => {
+    pm.on = true
+    pm.sessions = [{ sid: 'run-1', taskId: 'mtaskrope-0003', state: 'working' }]
+    const r = reader()
+    expect((await r.rows(() => false)).map((x) => x.process_status)).toEqual(['running'])
+    pm.linked = null
+    r.ended('run-1')
+    r.ended('never-listed')
+    expect((await r.rows(() => false)).map((x) => [x.claudeSessionId, x.process_status])).toEqual([['run-1', 'stopped']])
+  })
+})
+
 describe('whether anybody is asked', () => {
   it('never started one, the switch off: nobody, whatever the machine is', async () => {
     for (const linked of [true, false, null]) {

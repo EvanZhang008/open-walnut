@@ -638,6 +638,15 @@ nothing started. Each debt is paid on its own. The rules for whoever would make 
   copy of, and "never started" of the others. A start past its time that a new one replaces is called off at the Mac first.
 - A `starts-owed.json` this version cannot read is kept beside it (`.unread-<time>`), never written over.
 
+**A task is not deleted from under its session, wherever the delete is asked** (`deleteTask`; on the companion the
+sessions are the ones it knows of, `src/core/leader/delete-check.ts`): refused 409 in the same words, with the Mac there or
+away. A start on its way, or a machine that has not said yet, refuses too (503, ask again). `force` stops the sessions
+first, through the host the companion leads or by the Mac, and one that does not stop keeps the task
+(`src/web/routes/task-delete.ts`). A delete made away that meets a session running on the Mac is not done: the task's note
+says so, and the companion shows the row again. A delete names the sessions that ended while the Mac was away, whose records
+there may still read live. A session the Mac has no record of is ended by the phone's stop (`owner-stop.ts` `stopUnrecorded`).
+E2E: `tests/e2e/companion-delete-live-session-e2e.test.ts`.
+
 Tests: `tests/core/offline-merge/asked-starts.test.ts`,
 `tests/e2e/companion-starts-owed-e2e.test.ts`, `tests/e2e/companion-start-words-said-e2e.test.ts`, every order of events
 in `tests/e2e/companion-start-words-e2e.test.ts` (`START_WORDS_SEEDS=<from>-<to>` for more), and on real processes
