@@ -29,7 +29,7 @@ test.beforeAll(async ({ request }) => {
     { ...thread(SHORT, 'Order the bulbs', [q(50, 'How many?', 'Forty of them.')], 42), ...watched },
     { ...thread(GONE, 'Fix the hose', [q(51, 'Is it cut?', 'In one place.')], 43), ...watched },
     { ...thread(BEANS, 'Stake the beans', [q(53, 'How tall?', 'Two metres.')], 45), ...watched },
-    { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', 'It hangs straight, and it shuts by itself now. The post was two fingers off, so I moved it and put a stone under it. The hinges are the old ones, cleaned and oiled, and the bolt slides with one finger. The gap at the bottom is as wide as a hand, so the snow does not hold it.')], 46), ...watched },
+    { ...thread(GATE, 'Hang the gate', [q(54, 'How is the gate?', PARA.repeat(13))], 46), ...watched },
     { ...thread(FENCE, 'Paint the fence', [q(55, 'How is the fence?', 'One coat is on.')], 47), ...watched },
     { ...thread(CANS, 'Fill the cans', [q(56, 'How many cans?', 'Two of them.')], 48), ...watched },
     { ...thread(TILES, 'Lay the tiles', [q(57, 'Which tiles?', 'The grey ones.')], 49), ...watched },
@@ -154,7 +154,7 @@ test('on a phone words under the pinned rows of their Request are not seen, and 
   await expect(words).toBeAttached()
   await framesDrawn(page, 20)
   await shot(page, 'read-10-covered')
-  expect(await clear(words), 'the row of keys of its Request lies over it').toBe(false)
+  expect(await clear(words), 'what is pinned under it lies over it').toBe(false)
   await close()
   await page.setViewportSize({ width: 2300, height: 950 })
   await expect(key(page, GATE), 'never seen').toHaveAttribute('data-news', '')

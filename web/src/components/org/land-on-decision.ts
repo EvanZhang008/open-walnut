@@ -141,8 +141,10 @@ const nameOver = (card: HTMLElement, el: Element): number => { const name = el.c
 
 /** A reply he half typed, open again with the card. */
 const DRAFT = '.org-thread-box-follow';
+/** That, or the closed field a Reply is begun in (open-reply.tsx). */
+const FIELD = `${DRAFT}, .reply-open`;
 /** Where one on the same Request as `el` ends: the message goes up to give it the room there is. */
-const draftEnd = (card: HTMLElement, el: Element): number => Math.max(-Infinity, ...[...card.querySelectorAll(DRAFT)].filter((draft) => draft.closest('[data-request]') === el.closest('[data-request]')).map((draft) => draft.getBoundingClientRect().bottom));
+const draftEnd = (card: HTMLElement, el: Element, field = DRAFT): number => Math.max(-Infinity, ...[...card.querySelectorAll(field)].filter((draft) => draft.closest('[data-request]') === el.closest('[data-request]')).map((draft) => draft.getBoundingClientRect().bottom));
 
 /** The first thing on a card of Requests that waits for him: a message to read, the agent's own post too, or a decision to make. */
 export const forHimIn = (card: HTMLElement): HTMLElement | null => card.querySelector<HTMLElement>(`.is-requests :is([data-needs-him], ${DECISION}:not([data-grey]), .org-thread-box:not(.is-request):has([data-testid="org-thread-entry-ack"]))`);
@@ -237,8 +239,9 @@ export function landOnDecision(box: HTMLElement, since?: string, had: ReadonlySe
     const top = decision.getBoundingClientRect().top, start = box.scrollTop + top - view.top - head - gap;
     let to: number;
     if (unread.length) {
-      // As far down as its last words need to be whole over what is pinned under them, never past the start of its first.
-      const last = unread[unread.length - 1]!, past = Math.max(endOf(last) + keysUnder(last), draftEnd(card, last)) - end;
+      // As far down as its last words need to be whole over what is pinned under them, with the field they are answered in (half of it in
+      // sight, the first Tab into it moved the card), never past the start of its first.
+      const last = unread[unread.length - 1]!, past = Math.max(endOf(last) + keysUnder(last), draftEnd(card, last, FIELD)) - end;
       // To a reply he half typed: his words are in sight, however long what they answer is.
       to = Math.max(0, !since && halfAnswered(card) === last ? box.scrollTop + past : Math.min(start, box.scrollTop + past));
     } else to = top < view.top + head - 1 || endOf(decision) > end + 1 || draftEnd(card, decision) > end + 1 || box.scrollTop > 0 ? start : 0;
