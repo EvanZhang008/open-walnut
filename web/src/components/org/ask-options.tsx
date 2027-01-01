@@ -1,13 +1,15 @@
 /** A choice's buttons, in a file of their own: the chat's cards draw them with no answer box, and no composer, behind them. */
 import { useContext, useLayoutEffect, useRef } from 'react';
 import type { ImageAttachment } from '@/api/chat';
+import type { OrgThread } from '@/api/org-threads';
 import { RECOMMENDED_WORD, shownOptionLabel } from '@/components/common/option-label';
 import { useExperimental } from '@/hooks/useExperimental';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { AnswerFieldsContext, pressOption } from './answer-fields';
 import { eachOption } from '../../../../src/core/org/thread-repick';
 import { AskedNoMore, DecidedPick } from './card-field-slot';
-import { AnswerCard } from './answer-card';
+import { AnswerCard, AnswerThread } from './answer-card';
+import { questionOfCard } from './kept-question';
 import { LightOption, useLightOptions } from './light-options';
 import { useHeldPress } from './held-press';
 import '@/styles/inline-answer.css';
@@ -21,7 +23,7 @@ import '@/components/common/option-label.css';
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled: taken, chosen: given, alone, onChange, changeOut, failed, of }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled: taken, chosen: given, alone, onChange, changeOut, failed, of, question }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
   /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
@@ -40,7 +42,9 @@ export function AskOptions({ options, recommended, onPick, testId, disabled: tak
   /** The one he pressed that did not go: said on its row's outline, so no option moves, and in sight on a card greyed by the pick (a line of its own could end up hidden there). */
   failed?: string | null;
   /** The question they answer, where it is not the card's own (AnswerCard): one whose answer leaves this machine waits there in the Card view, with an Undo (held-press.ts). */
-  of?: { id: string; leavesHere?: true | undefined };
+  of?: OrgThread;
+  /** That question by its name (kept-question.ts questionNameOf), where it is not the one the thread in `of`, AnswerCard or AnswerThread asks by itself. */
+  question?: string;
 }) {
   const oneCard = useExperimental('threads_one_card');
   const fields = useContext(AnswerFieldsContext), noMore = useContext(AskedNoMore), disabled = taken || noMore;
@@ -52,6 +56,8 @@ export function AskOptions({ options, recommended, onPick, testId, disabled: tak
   const isMine = (value: string): boolean => value === chosen || options.some((o) => o.value === value && each.includes(o.label));
   const change = chosen === undefined ? undefined : onChange;
   const card = useContext(AnswerCard), held = useHeldPress(alone ? null : change && changeOut ? { id: changeOut, leavesHere: true } : of ?? card);
+  // Which question they are, for that view: his keys and his words go by it (one-card-question.ts), never by what stands where.
+  const box = useContext(AnswerThread), asks = of ?? card ?? box, name = held.here && !alone ? question ?? (asks && questionOfCard(asks)) : undefined;
   // Drawn at the foot of that view, in a short pane only a few of them (styles/one-card-view.css).
   const pins = !held.here || alone ? undefined : options.length > 3 ? 'tall' : 'any';
   // A label that carries its own "(Recommended)" shows without it and is the recommended one,
@@ -87,7 +93,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled: tak
     return () => { part.removeAttribute('data-pins'); part.removeAttribute('data-takes-words'); };
   }, [pins, light, alone, held.here]);
   return (
-    <div className={`org-answer-options${light ? ' light-options' : ''}`} ref={row} data-testid={testId}>
+    <div className={`org-answer-options${light ? ' light-options' : ''}`} ref={row} {...(name ? { 'data-of-question': name } : {})} data-testid={testId}>
       {ordered.map((o, i) => (
         <button
           key={o.value}

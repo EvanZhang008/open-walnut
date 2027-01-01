@@ -79,7 +79,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
   hereNow.current = here; liveNow.current = live;
   const root = useRef<HTMLDivElement>(null), standReady = useContext(StandReadyContext);
   useLayoutEffect(() => { const from = here && sentFromIn(root.current); if (from) standReady?.(from); }, [here, standReady]);
-  const draft = decisionDraftKey(t.id, decisionOf(t)), { box, id } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
+  const draft = decisionDraftKey(t.id, decisionOf(t)), { box, id, name } = keptQuestionOf(t)!, options = t.options ?? [], recommended = options.find((o) => o.recommended)?.id;
   const [why, setWhy] = useState('');
   const send = async (text: string, images?: ImageAttachment[], pick?: string, words = text): Promise<boolean> => {
     // Another answer takes the place of an Acknowledge that has not gone yet.
@@ -117,7 +117,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
   return (
     <AnswerFieldsContext.Provider value={fields}>
       <div ref={root} className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-kept-answer" data-answered={gave ? '' : undefined}>
-        {options.length > 0 && <LightOptionsPlace><DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" of={t} disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
+        {options.length > 0 && <LightOptionsPlace><DecidedPick.Provider value={gave}><AskOptions testId="org-thread-options" of={t} question={name} disabled={!!gave} {...change} {...(recommended ? { recommended } : {})}
           options={options.map((o) => ({ value: o.id, label: o.label, ...(o.detail ? { title: o.detail } : {}) }))}
           onPick={(id, words, images) => { const { label } = options.find((o) => o.id === id)!; return send(optionWithWords(label, words), images, label, words).catch(() => false); }} /></DecidedPick.Provider></LightOptionsPlace>}
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={

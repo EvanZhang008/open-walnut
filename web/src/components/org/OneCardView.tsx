@@ -28,12 +28,14 @@ import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, choseWord } from './stay-words';
 import { AckStaysStoreContext, NO_LIST, useAckStaysList, useAckStaysNow, useAckStaysOf } from './ack-stay-store';
 import { ackWaits, decisionWaits, undoAck } from './ack-grace';
 import { voicesOnWay } from './voice-sent';
-import { ackFiled, didWord, LeftWords, OneCardDid, saysNow, UnheardVoices, type Did } from './OneCardFoot';
+import { ackFiled, didWord, LeftWords, OneCardDid, saysNow, UnheardVoices, type Did, type PressOn } from './OneCardFoot';
 import { GaveContext, InCardView, LeavesOpen } from './held-press';
+import { isOn, labelOf, leftByReply, optionsOn, pickedOn, questionAt, type OnQuestion } from './one-card-question';
 import { comesBack, dealtWith, goOn, openQueue, placeOf, rest, stepTo, takeIn, takenBack, type CardQueue, type QueuedThread } from './card-queue';
 import { useLightCard } from './light-card';
 import { keepNames, thingsOf, threadKey, type Shown } from './one-card-things';
-import { decidedOptionsOf, pressable, SWEEP_BOX_KEYS, SWEEP_CARD_KEYS, sweepOptionsOf } from './thread-sweep-frame';
+import { CAME_MS } from './just-came';
+import { decidedOptionsOf, pressable, SWEEP_ANSWER_KEYS, SWEEP_BOX_KEYS, SWEEP_CARD_KEYS, sweepOptionsOf } from './thread-sweep-frame';
 import { begunIn, cardKeysOf, markCardKeys, pinnedOver, unopenedIn, unseenAbove, type CardKeys } from './one-card-keys';
 import { CardVisitContext, stoodIn, type CardVisit } from './request-folds';
 import { TimeItem, factsOf, greyedIn, pressedAck } from './ThreadTimeList';
@@ -54,7 +56,6 @@ import { hadAtPress, keepUnread, newsUnseen, UNSEEN } from './had-on-screen';
 import { OWN_KEYS } from '@/utils/focus-unless-typing';
 import { besideBox, type AskedRow } from './kept-question';
 import type { SentInPlace } from './sent-in-place';
-import { standingQuestions } from '../../../../src/core/org/kept-served';
 import { CrashProbe } from '@/components/common/RegionErrorBoundary';
 import { SkippedCards, type CardGuard } from './OneCardGuard';
 import { newestAll, newestIn, newestOn, newestSaid, pinUnderWords, stoodFor, waitsStill, writesIn } from './one-card-still';
@@ -81,6 +82,10 @@ import { tellKeeperOf } from '@/hooks/scroll-jump';
 type CardPress = Pick<globalThis.KeyboardEvent, 'key' | 'target' | 'defaultPrevented' | 'repeat' | 'metaKey' | 'ctrlKey' | 'altKey' | 'timeStamp' | 'preventDefault' | 'stopPropagation'> & { nativeEvent?: globalThis.KeyboardEvent };
 /** How long the keys of a card his answer brought do nothing: the second of two quick presses was made for the one before. */
 const SETTLE_MS = 400;
+/** What he did on a card shows on it within this. */
+const ACTED_MS = 1500;
+/** A scroll within this of his wheel, finger or key is his. */
+const HAND_MS = 400;
 /** How long a line he opened by Back has to draw what it holds. */
 const UNFOLD_FRAMES = 60;
 /** What of an answer stands over its key before that key is pinned at the foot: the fade and one line whole. */
@@ -185,7 +190,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // it said he chose, whether he sent words from it, and which of its boxes and words his presses took so far.
   const landed = useRef<{ id: string; stay: Stay | undefined; newest: string; needed: boolean; word: string; sent: boolean; boxes: ReadonlySet<string>; /** The box of his last press that left it here. */ last?: string; words: number; /** How many of it asked him as his words went, till theirs is done with: 0 none. */ wrote: number; /** His answer to a question kept open beside its own, not said yet; those he gave here; and how many of them its words count. */ gave?: Gave; asked: ReadonlySet<string>; counted: ReadonlySet<string>; skip: number; /** The line of a question's box says his answer: what this page had sent on the thread as it came, for a count of it as words that comes later. */ boxed?: number; /** His words went from the Request's Reply, about a question he came back to: the others here are his still. */ besides?: boolean; /** The other option he pressed where his pick stood, till its line is there. */ chose?: { label: string; /** What this page had sent on the thread by then: its line comes once the pick is on its way, for a card that goes before that takes it along. */ sent: number; /** Its words are counted out already. */ skips: boolean }; /** He pressed a key of it that answers or reads. */ acts?: true } | null>(null);
   // His last press, and the one whose answer brought the next one; none once he steps himself.
-  const pressedAt = useRef(-Infinity), dealtAt = useRef(guard.anew ? performance.now() : -Infinity);
+  const pressedAt = useRef(-Infinity), /** And the question it was on. */ press = useRef<PressOn>({ of: undefined, at: 0 }), dealtAt = useRef(guard.anew ? performance.now() : -Infinity);
   const [, sent] = useReducer((n: number) => n + 1, 0);
   const at = queue.at, now1 = at ? byId.get(at) : undefined;
   // It asked him and does not any more, by no press of his: it stays as he saw it till he steps on.
@@ -281,7 +286,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       if (l.sent || through || (l.needed ? !x?.needs && pressed && !stands : spoke || (!!l.chose && (pressed || writesOn(t?.id) > l.chose.sent)) || (!!l.acts && !!word && word !== l.word))) {
         const y = x ?? cur!, id = q.at, hold = claimHold(y.t.id), justDid = didBox(stay, l.stay, stay?.boxes ?? NO_BOXES, l.boxes) ?? (stay && !stay.whole ? l.last : undefined), box = justDid ?? stay?.pending?.box ?? stay?.lastBox;
         const wrote = l.sent || spoke || (box ? !!stay?.followed?.has(box) : l.wrote > 0);
-        const one = { was: y, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ...(cur?.asks || (backTo?.id === id && backTo.asked) ? { asked: true as const } : {}), ack: gave ? WORDS : way === 'thread' ? (wrote ? undefined : box) : (wrote ? undefined : justDid) ?? ackOf(stays, y.c), had: l.word, ...(wrote && backTo?.id === id && !!l.word && word === l.word ? { say: 'Sent' } : {}), at: Date.now(), ...(hold ? { hold } : {}), ...(gave ? { say: gave.word, ...(gave.grace ? { grace: gave.grace } : {}) } : {}) };
+        const one = { was: y, press: press.current, key: id, id, thread: y.t.id, name: y.name, ...(wrote ? { sent: true as const } : {}), ...(cur?.asks || (backTo?.id === id && backTo.asked) ? { asked: true as const } : {}), ack: gave ? WORDS : way === 'thread' ? (wrote ? undefined : box) : (wrote ? undefined : justDid) ?? ackOf(stays, y.c), had: l.word, ...(wrote && backTo?.id === id && !!l.word && word === l.word ? { say: 'Sent' } : {}), at: Date.now(), ...(hold ? { hold } : {}), ...(gave ? { say: gave.word, ...(gave.grace ? { grace: gave.grace } : {}) } : {}) };
         dealt.current.set(id, { gone: !x?.needs, said: y.said });
         // The press that ended it may have been said as a part of it a draw before, while the rest still waited: one press, one line, or its Undo leaves the other.
         const part = `${id} ${one.ack ?? (box && stay?.followed?.has(box) ? box : WORDS)}`;
@@ -298,7 +303,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         const his = came && (way === 'thread' || !stay?.followed?.has(came)) ? came : l.chose && writesOn(x.t.id) > l.chose.sent ? DECISION_BOX : undefined;
         if (gave) {
           const hold = claimHold(x.t.id);
-          setDid((d) => [...d.filter((p) => p.key !== `${x.id} ${gave.ask}`), { was: x, key: `${x.id} ${gave.ask}`, id: x.id, part: true, thread: x.t.id, name: x.name, ack: WORDS, say: gave.word, word: gave.word, ...choseBefore(d, `${x.id} ${gave.ask}`), ...(gave.grace ? { grace: gave.grace } : {}), at: Date.now(), ...(hold ? { hold } : {}) }]);
+          setDid((d) => [...d.filter((p) => p.key !== `${x.id} ${gave.ask}`), { was: x, press: press.current, key: `${x.id} ${gave.ask}`, id: x.id, part: true, thread: x.t.id, name: x.name, ack: WORDS, say: gave.word, word: gave.word, ...choseBefore(d, `${x.id} ${gave.ask}`), ...(gave.grace ? { grace: gave.grace } : {}), at: Date.now(), ...(hold ? { hold } : {}) }]);
         } else if (spoke && !besides && !his && l.boxed !== undefined && writesOn(x.t.id) <= l.boxed + 1) {
           // His words to the question grey its box a draw before they are counted: that line says them.
           l.boxed = undefined;
@@ -306,7 +311,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
           const pick = his === DECISION_BOX && !!choseWordOf(stays, x.t.id, his)?.startsWith(CHOSE_WORD);
           l.boxed = his === DECISION_BOX && !spoke ? writesOn(x.t.id) : undefined;
           const hold = claimHold(x.t.id), wrote = (spoke && !pick) || !!stay?.followed?.has(his!);
-          const one = { was: x, key: `${x.id} ${his ?? WORDS}`, id: x.id, part: true as const, thread: x.t.id, name: x.name, ...(wrote ? { sent: true as const } : {}), ack: his ?? WORDS, at: Date.now(), ...(hold ? { hold } : {}) };
+          const one = { was: x, press: press.current, key: `${x.id} ${his ?? WORDS}`, id: x.id, part: true as const, thread: x.t.id, name: x.name, ...(wrote ? { sent: true as const } : {}), ack: his ?? WORDS, at: Date.now(), ...(hold ? { hold } : {}) };
           setDid((d) => [...d.filter((p) => p.key !== one.key && p.key !== `${x.id} ${WORDS}`), { ...(hold ? {} : heldAs(d, one.key)), ...named(one, stays, l) }]);
         } else if (left.length) {
           // His again (an Undo on the card itself), not only let go of after its minute.
@@ -328,7 +333,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const news1 = !fresh.length && cur && now1?.needs && landed.current?.id === at && (way === 'thread' ? newestOn(cur.t) : newestSaid(now1.c)) > landed.current.newest ? [now1] : fresh;
   // Words he is writing are never taken out of his hands.
   const [wroteOn, setWroteOn] = useState<string | null>(null);
-  const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; unfolding.current = null; setRepick(null); setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
+  const step = useLeanCallback((by: 1 | -1) => { dealtAt.current = -Infinity; unfolding.current = null; setOn(null); setQueue((q) => (overHere && (by === 1 || q.ids.length < 2) ? dealtWith(q) : stepTo(q, by))); }, [overHere]);
   // One he was through with that asks him again and stands here: what he did on it before is no last thing of its own.
   const foot = did.filter((d) => !!d.part || d.id !== at || !now1?.needs || !!d.hold), lastDid = foot[foot.length - 1];
   // What waits its ten seconds goes out as he left it: that something was said on it since, or that it was closed, is said beside its Undo.
@@ -336,11 +341,11 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // An Undo pressed before its press was filed is done once it is.
   const [owed, setOwed] = useState<Did | null>(null), can = useAckStaysOf((m) => !!owed && ackFiled(m, owed));
   useEffect(() => { if (owed && can) { setOwed(null); undo?.(owed.thread, owed.ack); } }, [owed, can, undo]);
-  // The card and the presses he asked to change his choice at: another press of his, or another card, ends it.
-  const [repick, setRepick] = useState<{ at: string | null; did: readonly Did[]; /** What he chose there, as the card says it. */ word?: string; /** It is not in his sight: a number is nobody's till it is, he steps on or answers another, or it would answer the other question. */ sought?: true } | null>(null), repicks = repick?.at === at && repick.did === did;
+  // The question he is on by his own act: back to what he chose, or an answer he took back.
+  const [onSet, setOn] = useState<OnQuestion | null>(null), onQ = isOn(onSet, at, did) ? onSet : null;
   // One he comes back to for what he chose there, which went: that comes in sight as soon as the card has it, till he presses something.
   const toPick = useRef<Did | null>(null), forPick = useRef<string | null>(null);
-  useEffect(() => { if (repick && repick.at !== at) setRepick(null); }, [at, repick]);
+  useEffect(() => { if (onSet && !onQ) setOn(null); }, [onSet, onQ]);
   /** What went by his press before on question `key`: an Undo of the newer one leads to it again. */
   const choseBefore = (all: readonly Did[], key: string): Pick<Did, 'before'> => { const p = all.find((x) => x.key === key), before = p && (p.failed || canUndo(p)) ? p.before : p; return before ? { before } : {}; };
   const canUndo = (d: Did) => (!!d.hold && heldUntil(d.hold) !== null) || (!!d.grace && ackWaits(d.grace)) || decisionWaits(d.thread, d.ack) || ackFiled(staysNow(), d) || (d.word === ACK_WORD && staysNow().stays.has(d.thread));
@@ -348,8 +353,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const showPick = (d: Did, atOnce = false): boolean => {
     const body = bodyRef.current, word = saysNow(staysNow(), d);
     if (!body || !word.startsWith(CHOSE_WORD)) return false;
-    const its = pickedOn(body, word);
-    if (its) { toSee(body, its, false, atOnce); setRepick({ at, did, word }); }
+    const its = pickedOn(body, { word, of: d.press?.of });
+    if (its) toSee(body, its, false, atOnce);
     return !!its;
   };
   /** His pick stands in a line that folded since: each line over it is opened, and no other. */
@@ -375,18 +380,21 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       if (!line && turned.size > 0) { tellKeeperOf(body); if (showPick(d, true)) return; }
     }
   };
+  // When he last scrolled it himself: by the wheel, a finger or a key of the browser's own.
+  const handAt = useRef(-Infinity), byHand = (key?: string) => { if (!key || /^(Page|Home|End|Arrow(Up|Down)| $)/.test(key)) handAt.current = performance.now(); };
+  /** Of an answer he took back, its question was brought in sight. */
+  const shownOn = useRef<OnQuestion | null>(null);
   const back = useLeanCallback((d: Did) => {
     // A part of the one on show: that part is his again, and he stays where he is.
     const here = d.part && d.id === at;
-    dealtAt.current = -Infinity;
+    dealtAt.current = handAt.current = -Infinity;
+    const said = saysNow(staysNow(), d), can = canUndo(d), chose = !can && said.startsWith(CHOSE_WORD), prior = can ? d.before : undefined, stood = prior ? saysNow(staysNow(), prior) : said;
+    // He is on that question from here on, whatever the card draws first (one-card-question.ts): what he chose there, or chose before this, or it asks him again.
+    setOn((can ? d.press?.of || stood.startsWith(CHOSE_WORD) : chose) ? { at: d.id, why: chose || (prior && stood.startsWith(CHOSE_WORD)) ? 'chose' : 'again', of: d.press?.of, word: stood, since: Date.now() } : null);
     // It went, and the card stays: what he chose comes in sight, and the numbers are its options'.
-    if (here && !canUndo(d)) {
-      if (!showPick(d)) { if (saysNow(staysNow(), d).startsWith(CHOSE_WORD)) setRepick({ at, did, sought: true }); void unfoldTo(d); }
-      return;
-    }
+    if (here && !can) { if (!showPick(d)) void unfoldTo(d); return; }
     // A part of another card that went is taken back by nothing: its line stays, and he is led to what he chose.
-    const chose = !canUndo(d) && saysNow(staysNow(), d).startsWith(CHOSE_WORD), went = !!d.part && chose;
-    const prior = canUndo(d) && d.before;
+    const went = !!d.part && chose;
     if (!went) setDid((all) => all.flatMap((x) => (x.key !== d.key ? [x] : prior ? [prior] : [])));
     // Taken back, what stood before is his choice again; only looked at again, the same option pressed anew is a new one.
     let undone = true;
@@ -398,7 +406,6 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     landed.current = drawn.current = null;
     toPick.current = chose ? d : null;
     forPick.current = chose ? d.id : null;
-    if (went) setRepick({ at: d.id, did, sought: true });
     visit.current = null;
     setBackTo(undone ? d : { ...d, had: undefined });
     setQueue((q) => takenBack(q, d.id));
@@ -472,7 +479,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     else if (came) takeFocus();
   }, [at, way]); // eslint-disable-line react-hooks/exhaustive-deps -- as another one comes, never as he acts on this one
   // Something of his further down: his press brings it in sight, so he never looks for it. What he pressed, and what stands around it: the key itself may go with the press.
-  const pressedOn = useRef<readonly Element[]>([]);
+  const pressedOn = useRef<readonly Element[]>([]), /** When he last did something on it: what he has left comes in sight for that alone. */ actedAt = useRef(-Infinity);
   const pickNow = cur && staysNow().stays.get(cur.t.id)?.word, pickWas = useRef<{ at: string | null; word?: string; n?: number }>({ at: null }), did1 = useAckStaysOf((m) => (cur ? m.stays.get(cur.t.id)?.boxes.size ?? 0 : 0));
   const left = cur && now1?.needs ? greys + (staysNow().stays.get(cur.t.id) ? `${pickNow ?? ''} ${did1} pressed` : '') : '';
   useEffect(() => {
@@ -481,7 +488,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const fewer = pickWas.current.at === at && did1 < (pickWas.current.n ?? 0);
     pickWas.current = { at, word: pickNow || undefined, n: did1 };
     // He came back to it for what he chose: that is what he sees.
-    if (!left.endsWith('pressed') || fewer || !body || forPick.current === at) return;
+    // Nor is what the server answers of it later: his pick goes out ten seconds on, and he reads somewhere else by then.
+    if (!left.endsWith('pressed') || fewer || !body || forPick.current === at || performance.now() - actedAt.current > ACTED_MS) return;
     // The next one down from where he pressed, as he reads, a question among them. Only with none left there, one above it, the unseen first.
     const shown = (el: Element) => el.getClientRects().length > 0, answers = [...body.querySelectorAll<HTMLElement>('[data-needs-him]')].filter(shown), asks = sweepOptionsOf(body, true).filter((b, i, all) => b.closest('.org-answer-options') !== all[i - 1]?.closest('.org-answer-options'));
     const from = pressedOn.current.find((el) => el.isConnected), after = (el: Element) => (from ? !!(from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) : el.getBoundingClientRect().top >= body.getBoundingClientRect().top + pinnedOver(body, el) - 4);
@@ -502,17 +510,22 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const word = did.filter((d) => d.thread === t.id && !d.failed).map((d) => saysNow(staysNow(), d)).filter((w) => w.startsWith(CHOSE_WORD)).pop(), last = did.filter((d) => d.thread === t.id).pop();
     return !heldThreads().has(t.id) && (keptWrites().some((w) => w.thread === t.id && !w.refused && !w.unheard) || (!!word && !!last && Date.now() - last.at < ANSWER_FILED_MS && !pickFiled(served.find((x) => threadKey(x) === threadKey(t)) ?? t, (label) => choseWord(label) === word)));
   };
-  const keysNow = (): CardKeys | null => {
+  const keysNow = (): (CardKeys & { /** He asked to change a choice that takes no other one now. */ stuck?: boolean }) | null => {
     const body = bodyRef.current;
-    // To change a pick, while he has its options before him: another question of the card has the numbers else.
+    // To change a pick: the numbers are that question's till he answers another or steps on.
     if (!body || !cur) return null;
-    const pick = repicks && repick.word ? pickedOn(body, repick.word) : undefined, his = pick ? decidedOptionsOf(body, pick) : [];
-    const keys = cardKeysOf(body, his.some((b) => inSight(body, b)) ? his : backTo?.id === at && !now1?.needs ? decidedOptionsOf(body, pick) : [], pickOut(cur.t), repicks && repick.sought), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
+    const his = onQ ? optionsOn(body, onQ) : [];
+    const out = pickOut(cur.t);
+    // An agent said more since, so that choice takes no other one: the numbers are nobody's then, or the next he presses answers the question beside it.
+    const stuck = onQ?.why === 'chose' && his.length > 0 && !out && !his.some(pressable);
+    // Its options keep the numbers where they are out of his sight too, brought there by a press for the news: a number leads back to them first.
+    const keys = cardKeysOf(body, his.length ? his : !onQ && backTo?.id === at && !now1?.needs ? decidedOptionsOf(body) : [], out, stuck ? 'fixed' : !!onQ && !his.length), says = micRef.current?.sendKey(), spoken = says?.closest('.reply-composer, .answer-box')?.querySelector<HTMLElement>('textarea'), voice = micRef.current?.micOf(spoken ?? keys.words) ?? null;
     // He spoke: Enter sends that, whatever else it would press, and V is the mic of that field.
-    return { ...keys, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
+    return { ...keys, stuck, voice, ...(says ? { enter: { key: says, of: says, closes: false } } : {}) };
   };
   // Each card that comes to him, and each thing he does on one that stays (never a grey that ends by itself, nor what he did on his phone); one he came back to opens no mic.
-  const mine = did[did.length - 1], mic = useCardVoice({ body: useLeanCallback(() => bodyRef.current, []), turn: at && !elsewhere && backTo?.id !== at ? `${at} ${mine?.key ?? ''} ${mine?.at ?? ''}` : '', words: () => keysNow()?.words ?? null }), micRef = useRef(mic);
+  const mine = did[did.length - 1];
+  const mic = useCardVoice({ body: useLeanCallback(() => bodyRef.current, []), turn: at && !elsewhere && backTo?.id !== at ? `${at} ${mine?.key ?? ''} ${mine?.at ?? ''}` : '', words: () => keysNow()?.words ?? null }), micRef = useRef(mic);
   micRef.current = mic;
   // His Enter before this one: the next of a fast row of them, which read answers or bring a long one on, never closes a question.
   const enterAt = useRef(-Infinity);
@@ -549,6 +562,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     if (elsewhere) { if (enter) { e.preventDefault(); if (news1.length) showFresh(); else mic.leaving(() => { step(1); dealtAt.current = inputPressedAt(e); }); } return; }
     if (digit) {
       const key = keys.options[Number(e.key) - 1];
+      // The second of two quick presses was for the question of the first, which answered it or only led him to what is new: the numbers are another's by now.
+      if (key && press.current.of !== undefined && Date.now() - press.current.at < CAME_MS && questionAt(key) !== press.current.of) { e.preventDefault(); return; }
+      if (key) press.current = { of: questionAt(key), at: Date.now() };
       if (newsFirst(key)) { e.preventDefault(); return; }
       // An option out of sight comes in sight, and that is all: he never picks what he does not see.
       if (key) { e.preventDefault(); if (!inSight(body, key)) toChoices(key); else key.click(); }
@@ -573,7 +589,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     // Never what he has not seen: a long one comes on by a page first, and is done with at its end.
     const more = x.of.getBoundingClientRect().bottom - body.getBoundingClientRect().bottom;
     const brings = () => { if (x.closes) Object.assign(closing.current, { at: at0, by: true, lit: false }); };
-    if (more > 8) { brings(); body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }
+    if (more > 8) { brings(); actedAt.current = -Infinity; body.scrollBy(0, Math.min(more + 8, body.clientHeight - 72)); return; }
     if (!inSight(body, x.key)) { brings(); toSee(body, x.of); return; }
     // One an Enter brought is shown by the next, once, and closed by the one after: never by a fast row, never dead at a calm pace.
     const c = closing.current;
@@ -643,6 +659,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const hit = e.target as Element;
     // The mic, or its field, opened with the card that came: no press of his.
     if (!e.isTrusted && hit.closest('.mic-btn, .reply-open-plain')) return;
+    press.current = { of: questionAt(hit), at: Date.now() };
     // A press on the card's head, which folds a card of the List, hands the keys back: here the card is all there is.
     if (e.detail && (e.target as Element).closest('.org-thread-head') && !(e.target as Element).closest('button, a, input, textarea')) { e.preventDefault(); e.stopPropagation(); bodyRef.current?.focus({ preventScroll: true }); return; }
     // Another option of a decision he answered on a card that stays: the answer it stays for is unread still.
@@ -655,9 +672,10 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     pressedIn.current = true; if (outOfUse(e) || early(e) || ((e.target as Element).closest(READS_ALL) && newsFirst((e.target as Element).closest('.org-answer-options')))) { e.preventDefault(); e.stopPropagation(); return; }
     // An option is his answer to that one question, whatever else came: it counts, and the new words, unread still, come in sight after it.
     pressedOn.current = ancestorsOf(e.target as Element, bodyRef.current);
+    if (row || (e.target as Element).closest(ANSWERS_IT)) actedAt.current = performance.now();
   };
   // A key held down is one press: it does not answer the next card.
-  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => { leaves.current = false; if (e.key === 'Enter' && !e.repeat && elsewhere && outOfUse(e)) { enterAt.current = inputPressedAt(e); e.preventDefault(); e.stopPropagation(); if (news1.length) showFresh(); else { step(1); dealtAt.current = inputPressedAt(e); } } else if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]') && (e.repeat || outOfUse(e) || early(e))) { e.preventDefault(); e.stopPropagation(); } else if (e.key === 'Enter') pressedAt.current = inputPressedAt(e); };
+  const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => { leaves.current = false; if (!(e.target as Element).closest('textarea, input, [contenteditable="true"]')) byHand(e.key); if (e.key === 'Enter') { press.current = { of: questionAt(e.target as Element), at: Date.now() }; if ((e.target as Element).matches('.org-thread-box-choices textarea')) actedAt.current = performance.now(); } if (e.key === 'Enter' && !e.repeat && elsewhere && outOfUse(e)) { enterAt.current = inputPressedAt(e); e.preventDefault(); e.stopPropagation(); if (news1.length) showFresh(); else { step(1); dealtAt.current = inputPressedAt(e); } } else if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]') && (e.repeat || outOfUse(e) || early(e))) { e.preventDefault(); e.stopPropagation(); } else if (e.key === 'Enter') pressedAt.current = inputPressedAt(e); };
   // Where he was last, by a press or by the focus. The key he pressed left the card with his press: his keys still act on what he sees.
   const pressedIn = useRef(false);
   useEffect(() => { const off = (e: Event) => { pressedIn.current = !!viewRef.current?.contains(e.target as Node); }; for (const on of ['pointerdown', 'focusin']) document.addEventListener(on, off, true); if (viewRef.current?.contains(document.activeElement)) pressedIn.current = true; return () => { for (const on of ['pointerdown', 'focusin']) document.removeEventListener(on, off, true); }; }, []);
@@ -666,14 +684,15 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // Stepped by the pointer, the keys are the card's; by the keyboard, the arrow's still.
   const stepKey = (by: 1 | -1) => (e: ReactMouseEvent) => { mic.leaving(() => step(by)); if (e.detail) bodyRef.current?.focus({ preventScroll: true }); };
   // What he sends from it: the next one comes at once, his words on their way.
-  const stood = useMemo(() => stoodFor(at, landed, sent), [at, sent]), onStood = useLeanCallback((thread: string, s: SentInPlace, on: boolean) => { const l = landed.current; if (on && l?.id === at && way === 'request' && s.leaves?.length) { l.besides = true; sent(); } else stood(thread, s, on); }, [stood, at, way]);
+  const stood = useMemo(() => stoodFor(at, landed, sent), [at, sent]), onStood = useLeanCallback((thread: string, s: SentInPlace, on: boolean) => { const l = landed.current; if (on) actedAt.current = performance.now(); if (on && l?.id === at && way === 'request' && s.leaves?.length) { l.besides = true; sent(); } else stood(thread, s, on); }, [stood, at, way]);
   // By the thread as it is now: what he looks at may be a picture of it, with the question he answered open in it still.
-  const leavesOpen = useLeanCallback((t: OrgThread): readonly string[] => (repicks && t.id === cur?.t.id ? standingQuestions(served.find((x) => threadKey(x) === threadKey(t)) ?? t).flatMap(({ r }) => r.id ?? []) : []), [repicks, cur, served]);
+  const leavesOpen = useLeanCallback((t: OrgThread): readonly string[] => leftByReply(served.find((x) => threadKey(x) === threadKey(t)) ?? t, onQ?.why === 'chose' && t.id === cur?.t.id), [onQ, cur, served]);
   const onGave = useLeanCallback((thread: string, ask: string, gave: Omit<Gave, 'ask'> | null) => {
     const l = landed.current;
     // It did not go, or he took it back: that question is his again. What of it is counted as his words on the thread is skipped there once.
     if (!gave) setDid((d) => d.filter((p) => !p.key.endsWith(` ${ask}`)));
     if (!l || drawn.current?.t.id !== thread) return;
+    if (gave) actedAt.current = performance.now();
     if (gave) { several.current.add(thread); l.gave = { ...gave, ask }; l.asked = new Set(l.asked).add(ask); if (gave.counts && !l.chose?.skips) { l.skip += 1; l.counted = new Set(l.counted).add(ask); } } else if (l.asked.has(ask)) { const less = (of: ReadonlySet<string>) => new Set([...of].filter((k) => k !== ask)); if (l.counted.has(ask)) l.skip = Math.max(0, l.skip - 1); l.asked = less(l.asked); l.counted = less(l.counted); }
     sent();
   }, []);
@@ -694,6 +713,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const [enterTo, setEnterTo] = useState<'above' | 'below' | null>(null);
   // The question he answered in words takes no choice (thread-repick.ts).
   const [off, setOff] = useState(false);
+  // So does the one he came back to change, once an agent said more on it (pick-change.ts).
+  const [stuck, setStuck] = useState(false);
   const toAbove = () => { const body = bodyRef.current, el = body && unseenAbove(body); if (el) { toSee(body, el, true); hadAtPress(body!, el); } };
   // How much of the pane his words have over what stays at its foot.
   const room = useRef(0);
@@ -703,18 +724,22 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const body = bodyRef.current, row = of ?? choices();
     if (body && !of && below === 'More') body.scrollBy(0, Math.max(80, room.current - 48));
     if (!body || !row || (!of && below === 'More')) return;
-    const all = (row.closest('.org-thread-box-choices') ?? row).getBoundingClientRect(), view = body.getBoundingClientRect(), fits = all.height <= view.height - 24, its = fits || !of ? all : row.getBoundingClientRect();
-    const by = fits && its.bottom > view.bottom ? its.bottom - view.bottom + 12 : its.top - view.top - 64;
+    const all = (row.closest('.org-thread-box-choices') ?? row).getBoundingClientRect(), view = body.getBoundingClientRect(), over = pinnedOver(body, row) + 12, fits = all.height <= view.height - over - 12, its = fits || !of ? all : row.getBoundingClientRect();
+    const by = fits && its.bottom > view.bottom ? its.bottom - view.bottom + 12 : its.top - view.top - Math.max(64, over);
     // More of them than the pane holds, and their first ones before him: the next of them.
     body.scrollBy(0, !of && !fits && by < 8 ? Math.max(80, view.height - 160) : by);
   };
   useLayoutEffect(() => {
     const body = bodyRef.current;
     if (body && elsewhere) markCardKeys(body, null);
-    if (!body || elsewhere) { setBelow(null); setAbove(false); setEnterTo(null); setOff(false); return undefined; }
+    if (!body || elsewhere) { setBelow(null); setAbove(false); setEnterTo(null); setOff(false); setStuck(false); return undefined; }
     // Read from what stands there now: its rows are drawn anew as he answers.
     const read = () => {
       if (toPick.current?.id === at && showPick(toPick.current, true)) toPick.current = null;
+      const its = onQ ? optionsOn(body, onQ) : [];
+      if (onQ?.why === 'again' && its[0] && shownOn.current !== onQ) { shownOn.current = onQ; if (!inSight(body, its[0])) toChoices(its[0]); }
+      // He scrolled to another question himself: he is on that one.
+      if (onQ && performance.now() - handAt.current < HAND_MS && !its.some((b) => inSight(body, b)) && sweepOptionsOf(body, true).some((b) => pressable(b) && inSight(body, b))) setOn(null);
       const end = body.getBoundingClientRect().bottom;
       pinUnderWords(body);
       const keys = keysNow(), enter = keys?.enter, shut = enter?.closes ? enter.of : null;
@@ -731,6 +756,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
       setAbove(!!up);
       setEnterTo(up ? 'above' : !k || !k.height ? null : k.top > end - 8 ? 'below' : null);
       const drawn = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options button')].filter((b) => b.getClientRects().length > 0);
+      setStuck(!!keys?.stuck);
       setOff(backTo?.id === at && drawn.length > 0 && !drawn.some(pressable));
       // One of them out of sight is enough: a question whose first choice alone shows reads as if it had but one.
       const last = row && [...row.closest('.org-answer-options')!.querySelectorAll('button')].filter((b) => b.getClientRects().length > 0).pop();
@@ -747,7 +773,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     mo.observe(body, { childList: true, subtree: true, attributes: true, attributeFilter: ['disabled', 'inert', 'data-ack-stay', 'data-ack-stay-box', 'data-written', 'data-at-work', UNSEEN] });
     body.addEventListener('scroll', later, { passive: true });
     return () => { later.cancel(); ro?.disconnect(); mo.disconnect(); body.removeEventListener('scroll', later); };
-  }, [at, way, greys, now1, elsewhere, did.length, backTo, repicks, repick, mic.now]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
+  }, [at, way, greys, now1, elsewhere, did.length, backTo, onQ, mic.now]); // eslint-disable-line react-hooks/exhaustive-deps -- `choices` reads what those drew
 
   // The threads he wrote on here, kept for a reload; what of them is in the line no more is named in the foot. What the foot says of such a
   // thread, or of a voice not heard, comes with the next card: a line more there moves what he reads.
@@ -763,7 +789,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   if (says.current?.at !== at || !at) says.current = { at, left: new Set(leftNow.map((t) => t.id)), unheard: new Set(unheard) };
   const inList = (w: { id: string; thread?: string }) => says.current!.unheard.has(w.id) || (backTo?.id === at && !!w.thread && w.thread === cur?.t.id);
 
-  const place = placeOf(queue), waits = rest(queue);
+  const place = placeOf(queue), waits = rest(queue), inWords = off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && !!backTo.asked && !now1?.needs;
   return (
     <div ref={viewRef} className="one-card" data-testid="one-card" data-way={way} data-back={backTo?.id === at && !now1?.needs ? '' : undefined} onKeyDown={onKeyDown} onClickCapture={onPress} onClick={(e) => { const on = document.activeElement; if (on === document.body || (e.detail > 0 && on && e.currentTarget.contains(on) && on.matches('button:not([aria-haspopup])'))) bodyRef.current?.focus({ preventScroll: true }); }}>
       <div className="one-card-nav">
@@ -778,7 +804,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
           : news1.length > 0 ? <button type="button" className="btn btn-sm" data-testid="one-card-fresh" onClick={showFresh}>{elsewhere ? 'Changed meanwhile' : `${news1.length} new on this`} {'\u00b7'} Show</button> : wayKey}</span>
       </div>
       <CardVisitContext.Provider value={onIt.current?.visit ?? null}><NewsLaterOf.Provider value={news}><InCardView.Provider value><SendsVoiceNow.Provider value><MicSeatsContext.Provider value={mic.seats}><LeavesOpen.Provider value={leavesOpen}><GaveContext.Provider value={onGave}>
-        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" data-his={now1?.needs ? '' : undefined} {...{ [OWN_KEYS]: '' }} tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
+        <div className="one-card-frame"><div ref={bodyRef} className="one-card-body" data-from-start="" data-his={now1?.needs ? '' : undefined} {...{ [OWN_KEYS]: '' }} tabIndex={-1} data-testid="one-card-body" onInput={begins} onFocusCapture={leaveField} onPointerDownCapture={() => { leaves.current = false; }} onWheel={() => byHand()} onTouchMove={() => byHand()} onClickCapture={onClickCapture} onKeyDownCapture={onKeyDownCapture}>
           {cur ? (
             <ul key={cur.id} className={`org-thread-list${way === 'request' ? ' thread-time-list' : ''} one-card-list`} {...COVER_LIST_PROPS} data-mic-bubble-clear="" data-testid="one-card-list" data-thing={cur.id} data-over={elsewhere ? '' : undefined} inert={elsewhere && !held && wroteOn !== at}>
               <CrashProbe region="one-card" ids={{ card: cur.id }} />
@@ -794,7 +820,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
         </div></div><HoldsHisField key={at ?? ''} body={bodyRef} />
       </GaveContext.Provider></LeavesOpen.Provider></MicSeatsContext.Provider></SendsVoiceNow.Provider></InCardView.Provider></NewsLaterOf.Provider></CardVisitContext.Provider>
       {/* His words were the answer, so its choices are off: said where he comes back to choose after all. */}
-      {off && backTo?.id === at && (backTo.sent || backTo.word === REPLIED_WORD) && backTo.asked && !now1?.needs && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
+      {stuck && !inWords && <p className="one-card-note" data-testid="one-card-note">This choice takes no other one now. To change it, name your choice in Reply.</p>}
+      {inWords && <p className="one-card-note" data-testid="one-card-note">You answered this in words. To choose after all, name your choice in Reply.</p>}
       {(longer || below) && <div ref={belowRef} className="one-card-below">{below && <button type="button" className="btn btn-sm" data-testid="one-card-below" {...(enterTo === 'below' ? { 'data-cap': 'enter' } : {})} onClick={() => toChoices()}>{below} below {ICON_ARROW_DOWN}</button>}</div>}
       <SkippedCards guard={guard} onOpen={(id) => { const t = every.find((x) => x.id === id); if (t) toCard(t); }} />
       <UnheardVoices key={`voices ${at}`} nameOf={nameOf} threadOf={threadOf} onOpen={open} shows={inList} />
@@ -813,6 +840,8 @@ const NOT_LEFT = 'iframe, textarea, input, select, [contenteditable="true"], [ro
 const lightUp = (el: Element): void => { el.setAttribute('data-lit', ''); setTimeout(() => el.removeAttribute('data-lit'), 600); };
 /** `view` is the one Card view in sight. */
 const onlyView = (view: Element | null): boolean => { const shown = [...document.querySelectorAll('.one-card')].filter((v) => v.getClientRects().length > 0); return shown.length === 1 && shown[0] === view; };
+/** What ends a question or reads an answer, its options aside. */
+const ANSWERS_IT = ['.wn-input-send', ...[...SWEEP_CARD_KEYS, ...SWEEP_BOX_KEYS, ...SWEEP_ANSWER_KEYS, 'org-thread-decision-ack'].map((id) => `[data-testid="${id}"]`)].join(', ');
 /** The keys that read more than one answer. */
 const READS_ALL = [...SWEEP_CARD_KEYS, ...SWEEP_BOX_KEYS].map((id) => `[data-testid="${id}"]`).join(', ');
 const inSight = (body: Element, el: Element): boolean => { const a = el.getBoundingClientRect(), b = body.getBoundingClientRect(); return a.top >= b.top + pinnedOver(body, el) - 2 && a.bottom <= b.bottom + 2; };
@@ -835,10 +864,6 @@ function named(one: Omit<Did, 'word'>, m: AckStays, l: { chose?: { label: string
   l.chose = undefined;
   return chose ? { ...rest, say: choseWord(chose), word: choseWord(chose) } : { ...one, word };
 }
-/** What an option is called: its detail and its marks stand in the same button (light-options.tsx, ask-options.tsx). */
-const labelOf = (b: Element): string => b.querySelector('.light-option-label')?.textContent ?? [...b.childNodes].filter((n) => n.nodeType === Node.TEXT_NODE).map((n) => n.textContent).join('');
-/** The option he chose, as the card says it (`word`), where it stands in `body`. */
-const pickedOn = (body: Element, word: string): HTMLButtonElement | undefined => { const picked = [...body.querySelectorAll<HTMLButtonElement>('.org-answer-options [data-chosen]')]; return picked.find((b) => word === choseWord(labelOf(b))) ?? (picked.length === 1 ? picked[0] : undefined); };
 /** `el` and each part of `body` it stands in, the nearest first. */
 function ancestorsOf(el: Element, body: Element | null): Element[] { const out: Element[] = []; for (let x: Element | null = el; x && x !== body; x = x.parentElement) out.push(x); return out; }
 /** Brings `el` in sight under the names pinned over it, where it is not or `always`. */

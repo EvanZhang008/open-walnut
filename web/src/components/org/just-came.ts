@@ -8,7 +8,9 @@
 import { useLayoutEffect, useRef } from 'react';
 import '@/styles/just-came.css';
 
-const HOLD_MS = 700, KEPT_MAX = 300;
+/** How long. The number keys of the Card view go by it too (OneCardView.tsx). */
+export const CAME_MS = 700;
+const KEPT_MAX = 300;
 /** What each place had on show last. */
 const last = new Map<string, { name: string; /** When it took the place of another; none: it was the first. */ at?: number }>();
 const ends = new WeakMap<Element, ReturnType<typeof setTimeout>>();
@@ -19,7 +21,7 @@ export const tookPlace = (was: string | undefined, name: string): boolean => was
 function hold(card: Element): void {
   clearTimeout(ends.get(card));
   card.setAttribute('data-just-came', '');
-  ends.set(card, setTimeout(() => card.removeAttribute('data-just-came'), HOLD_MS));
+  ends.set(card, setTimeout(() => card.removeAttribute('data-just-came'), CAME_MS));
 }
 
 /** Never held: his field's own keys, and an Undo, which answers nothing and has its own short time. */
@@ -42,7 +44,7 @@ export function useJustCame(place: string, name: string, root: () => Element | n
     if (!place || !name) return;
     const was = last.get(place), now = performance.now(), at = tookPlace(was?.name, name) ? now : was?.name === name ? was.at : undefined;
     // A second block of the same place (a row in two lists) draws it in the same moment.
-    const el = at !== undefined && now - at < HOLD_MS ? card.current() : null;
+    const el = at !== undefined && now - at < CAME_MS ? card.current() : null;
     last.delete(place);
     last.set(place, { name, ...(at !== undefined ? { at } : {}) });
     if (last.size > KEPT_MAX) last.delete(last.keys().next().value!);

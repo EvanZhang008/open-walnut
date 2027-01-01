@@ -7,6 +7,7 @@ import type { OrgThread } from '../../web/src/api/org-threads'
 import { asksAlone, asRequest, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
 import { requestHeads, runOfBox, runsOf } from '../../web/src/components/org/request-runs'
 import { asksNamed } from '../../web/src/components/org/request-stands'
+import { asksAt } from '../../web/src/components/org/kept-question'
 import { greyedIn } from '../../web/src/components/org/ThreadTimeList'
 import { status5Of } from '../../src/core/org/thread-status5'
 import { DECISION_BOX, type AckStays } from '../../web/src/components/org/ack-stay'
@@ -116,6 +117,16 @@ describe('By conversation', () => {
     const press = { stays: new Map([['th-1', { boxes: new Set([DECISION_BOX]), row: thread() }]]) } as unknown as AckStays
     const grey = (acted: boolean) => greyedIn(press, of(items(thread({ acted }), true), 'The boats')[0]!)
     expect([grey(true), grey(false)]).toEqual([true, false])
+  })
+  it('nor while an older or a newer question beside it waits, on a thread no message of his opened', () => {
+    const wood = reply('1', 5, { kind: 'ask', from: 'ask', text: 'Both float.', ask: 'Which wood?', askId: 'ak-1', options: ['Oak', 'Pine'], undecided: true, keptOpen: at(20) }), nails = reply('2', 20, { name: 'A2', kind: 'ask', from: 'ask', text: 'Both hold.', ask: 'Which nails?', askId: 'ak-2', options: ['Brass', 'Steel'] })
+    const t = { id: 'th-2', title: 'The raft', createdAt: at(0), updatedAt: at(20), state: 'needs', ask: 'Which nails?', askId: 'ak-2', needsAt: at(20), options: [{ id: 'o1', label: 'Brass' }], messages: [], opener: { id: 'rp-0', at: at(0), text: 'The raft came up.', from: 'node', req: 1, round: 'A', replies: [wood, nails] } } as unknown as OrgThread
+    // He answers either one, and the card goes on drawing it in the decision's box for a moment.
+    for (const row of [asksAt(t, wood as never, 'opener'), t]) {
+      const press = { stays: new Map([['th-2', { boxes: new Set([DECISION_BOX]), row }]]) } as unknown as AckStays, all = items(row, true)
+      expect(all.length).toBeGreaterThan(0)
+      for (const c of all.filter((x) => boxesIn(x).some((b) => b.kind === 'decision'))) expect(greyedIn(press, c)).toBe(false)
+    }
   })
 })
 

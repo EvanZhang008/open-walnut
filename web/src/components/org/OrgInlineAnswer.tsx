@@ -22,7 +22,7 @@ import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { apiGet } from '@/api/client';
 import { keepWrite } from '@/api/kept-writes';
-import { AnswerCard } from './answer-card';
+import { AnswerCard, AnswerThread } from './answer-card';
 import { answerLetter, humanReplyToLetter } from '@/api/human-inbox';
 import { respondToPermission, retrySession } from '@/api/sessions';
 import { Checkbox } from '@/components/controls';
@@ -129,9 +129,6 @@ const useDrewTo = (): ((draft?: string) => string | undefined) => {
   const card = useContext(AnswerCard);
   return (draft) => (card ? hadToAnswer(card, draft) : undefined);
 };
-
-/** The thread whose decision box draws the answer (thread-card-decision.tsx), as it asks him: his words stand in the field he sent them from (stay-said.tsx HeldField). None: a row with no such box. */
-export const AnswerThread = createContext<OrgThread | null>(null);
 
 /** A line in the user's own words: the chat's own composer (ReplyComposer), so @, / and pictures
  *  work as in the chat. Kept under `draftKey`, this box's own, until the answer is taken. */

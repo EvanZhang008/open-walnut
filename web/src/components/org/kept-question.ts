@@ -108,6 +108,13 @@ export function boxAskOf(t: OrgThread): string | null {
   return asksHim(t) ? t.askId ?? t.needsAt ?? '' : null;
 }
 
+/** A question with no stored message of its own while it waits is named by its card. */
+export const CARD_NAME = 'card ';
+/** The question the options of a card of `t` are, by the one name its stored message has before and after he answers it (questionNameOf); of a letter, a Board choice or a report not stored yet, the card's own. Pure. */
+export function questionOfCard(t: OrgThread): string {
+  const kept = (asAsked(t) as Asks).kept, its = kept || t.letter || t.choice ? undefined : askedUnder(t)?.r;
+  return kept?.name ?? (its ? questionNameOf(its) : `${CARD_NAME}${t.id}`);
+}
 const keyOf = (r: Pick<ThreadReply, 'name' | 'at'>): string => `${r.name} ${r.at}`;
 const repliesOn = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((h) => (h as { replies?: ThreadReply[] } | undefined)?.replies ?? []);
 /** When the question `t` asks him now was asked. One the card only holds (its task's own, of a status report) has its time beside it, and the thread's own times never say it. Pure. */

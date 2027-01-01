@@ -1090,6 +1090,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
       await expect.poll(() => said(taken), { timeout: 40_000 }).toContain('The small one')
       // The other one is his still: the numbers are its options'.
       await expect.poll(() => option('Zinc').evaluate((b) => b.closest('.org-answer-options')!.hasAttribute('data-picks'))).toBe(true)
+      // Not as the second of two quick presses, which answers nothing.
+      await framesDrawn(page, 60)
       await page.keyboard.press('1')
       await expect(name(taken)).toHaveCount(0)
       await page.keyboard.press('z')

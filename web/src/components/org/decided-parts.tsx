@@ -19,7 +19,7 @@ const NO_PICK = async () => false;
  * recommended one and the one he picked marked. While the agent has written nothing since (`chose.change`,
  * core/org/thread-repick.ts) another one is a key, and is his pick from that press on; after that they are greyed, and he writes instead.
  */
-export function DecidedOptions({ chose: { options, pick, change } }: { chose: Chose }) {
+export function DecidedOptions({ of, chose: { options, pick, change } }: { /** The question, by the name of its stored message (questionNameOf). */ of?: string | undefined; chose: Chose }) {
   const send = useContext(ChangePickContext), light = useLightCard();
   const recommended = options.find((c) => c.recommended)?.label;
   // Marked from his press; the thread says it itself once the server filed it. His last press counts (last-pick.ts), so it alone says how it went.
@@ -53,7 +53,7 @@ export function DecidedOptions({ chose: { options, pick, change } }: { chose: Ch
   };
   return (
     <div ref={rows} className={`org-decided-options${light ? ` ${LIGHT_CHOICES}` : ''}`}>
-      <LightOptionsPlace><AskOptions testId="org-thread-decided-options" options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(change?.goesOut ? { changeOut: change.goesOut } : {})} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} /></LightOptionsPlace>
+      <LightOptionsPlace><AskOptions testId="org-thread-decided-options" {...(of ? { question: of } : {})} options={options.map(({ label, detail }) => ({ value: label, label, ...(detail ? { title: detail } : {}) }))} {...(recommended ? { recommended } : {})} chosen={next ?? pick ?? ''} disabled onPick={NO_PICK} {...(change?.goesOut ? { changeOut: change.goesOut } : {})} {...(send && change ? { onChange: (label: string) => void press(label), failed } : {})} /></LightOptionsPlace>
     </div>
   );
 }

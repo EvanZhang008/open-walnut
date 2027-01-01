@@ -27,7 +27,7 @@ import { useLightCard } from './light-card';
 type Source = Parameters<typeof ThreadReplyDescription>[0]['source'];
 
 /** A row's words: the stored text, or the live words where the row is the answer being written (`live`: card-live-thread.ts LiveMark). */
-export function RowWords({ t, text, source, live, whole = false, his = false, decided, chose, over }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean; /** The question of a decision: over the words that asked it (request-decided.ts), on the lighter card between them and its choices, as every decision there is drawn. */ decided?: string; /** Its choices, under them, the one he picked marked. */ chose?: Chose; /** Why the agent asks it no more, under it. */ over?: string }) {
+export function RowWords({ t, text, source, live, whole = false, his = false, decided, chose, askOf, over }: { t: OrgThread; text: string; source: Source; live?: boolean; whole?: boolean; his?: boolean; /** The question of a decision: over the words that asked it (request-decided.ts), on the lighter card between them and its choices, as every decision there is drawn. */ decided?: string; /** Its choices, under them, the one he picked marked. */ chose?: Chose; /** That decision's stored message (questionNameOf). */ askOf?: string | undefined; /** Why the agent asks it no more, under it. */ over?: string }) {
   const light = useLightCard();
   // `whole`: an answer he has not read that is only the title, drawn whole (thread-message-rows.ts keepsTitle).
   const words = live ? <StreamWords t={t} /> : <ThreadReplyDescription text={text} title={whole ? null : t.title} source={source} />;
@@ -35,7 +35,7 @@ export function RowWords({ t, text, source, live, whole = false, his = false, de
   // The title over the card is that very question: said there, it is not said again under it. Any other words are drawn, however alike.
   const isTitle = (x: string | undefined): boolean => !!x && x === t.title;
   const asked = decided && !isTitle(decided) && <DecidedQuestion text={decided} />, again = !live && !whole && !!chose && isTitle(text);
-  if (decided || chose || over) return <>{!light && asked}{!again && words}{light && asked}{chose && <DecidedOptions chose={chose} />}{over && <TakenBack text={over} />}</>;
+  if (decided || chose || over) return <>{!light && asked}{!again && words}{light && asked}{chose && <DecidedOptions of={askOf} chose={chose} />}{over && <TakenBack text={over} />}</>;
   return his ? <HisOwnWords>{words}</HisOwnWords> : words;
 }
 

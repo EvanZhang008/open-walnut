@@ -28,10 +28,10 @@ const inView = (body: Element, el: Element): boolean => { const a = el.getBoundi
 /** A field takes his words: never one of a card greyed by his press, but its Reply does. */
 const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaElement).disabled && !el.closest('[inert]') && (el.matches('.reply-open-plain') || !!el.closest('.reply-open') || asksStill(el) || !el.closest('[data-ack-stay-box], .org-thread[data-ack-stay]'));
 
-/** `seeks`: what he chose is not in his sight yet, so the numbers are nobody's, and words go to a Request's Reply. `decided`: the options of the question he came back to this card to change his choice on. `out`: an answer of his on the thread is on its way still, so that pick takes no other one yet. */
-export function cardKeysOf(body: Element, decided: readonly HTMLButtonElement[], out = false, seeks = false): CardKeys {
+/** `seeks`: what he chose is not in his sight yet, so the numbers are nobody's, and words go to a Request's Reply; `fixed`: it is, and takes no other choice, so they go to the Reply of its own Request. `decided`: the options of the question he is on by his own act (one-card-question.ts). `out`: an answer of his on the thread is on its way still, so that pick takes no other one yet. */
+export function cardKeysOf(body: Element, decided: readonly HTMLButtonElement[], out = false, seeks: boolean | 'fixed' = false): CardKeys {
   // One he came back to whose pick can be changed no more leaves the numbers to a question that waits beside it; while it cannot be changed yet they are nobody's, or his next press would answer that one.
-  const all = decided.length > 0 && (out || decided.some(pressable)) ? decided : sweepOptionsOf(body, true);
+  const all = decided.length > 0 && (out || seeks === 'fixed' || decided.some(pressable)) ? decided : sweepOptionsOf(body, true);
   // Several questions on one thread: the numbers are those of the one he looks at.
   const near = all.find((b) => inView(body, b)) ?? all[0], row = near?.closest(OPTIONS);
   const of1 = row ? all.filter((b) => b.closest(OPTIONS) === row) : [], options = !seeks && of1.some(pressable) ? of1 : [];
@@ -40,9 +40,9 @@ export function cardKeysOf(body: Element, decided: readonly HTMLButtonElement[],
   // A long answer beside it he has not opened: there is still something to read, so no key closes the question.
   const close = read || many || unopenedLeft(body) ? undefined : acks.find((b) => pressable(b) && (shownKey(b) || (asksStill(b) && !insideAwayHome(b) && getComputedStyle(b).visibility !== 'hidden')));
   const enter = read ? { key: read.key, of: read.answer, closes: false } : many ? { key: many, of: many, closes: false } : close ? { key: close, of: close.closest(BOX) ?? close, closes: true } : null;
-  const of = row ?? enter?.of, from = seeks ? undefined : of?.closest(BOX) ?? of;
+  const of = row ?? enter?.of, from = seeks === true ? undefined : of?.closest(BOX) ?? of;
   // Back on what he chose, words are about that question or its Request: in the field of another they would answer and close that one.
-  const aside = seeks || (all === decided && decided.length > 0);
+  const aside = !!seeks || (all === decided && decided.length > 0);
   const fields = [...body.querySelectorAll<HTMLElement>(FIELDS)].filter((f) => takes(f) && (!aside || from?.contains(f) || f.matches('.reply-open-plain') || !!f.closest('.reply-open')));
   return { enter, options, words: fields.find((f) => from?.contains(f)) ?? (aside ? fields.find((f) => from?.parentElement?.closest('.org-thread-box')?.contains(f)) : undefined) ?? fields.find((f) => inView(body, f)) ?? fields.find((f) => f.getBoundingClientRect().top > body.getBoundingClientRect().top) ?? fields.at(-1) ?? null };
 }

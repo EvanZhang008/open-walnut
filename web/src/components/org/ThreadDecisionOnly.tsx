@@ -28,6 +28,8 @@ import { heldDecisionOf, wholeQuestion } from './thread-decision-words';
 import { useAckStaysFor, useAckStaysList } from './ack-stay-store';
 import { decidedStands } from './thread-decided';
 import { WordsAtEnd, sendsFrom, type BoxReplyTo } from './thread-box-reply';
+import { useCardFieldSlot } from './card-field-slot';
+import { standingOf } from './sent-in-place';
 import { ThreadCardId, useLeaveCard } from './useLeaveCard';
 import type { LightFootParts } from './thread-light-foot';
 import type { OrgThreadsState } from './useOrgThreads';
@@ -78,6 +80,8 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // Another option is still his pick by the thread as it is now (pick-change.ts).
   const pressed = !asksNone && stay?.whole && (stay.said || stay.gone) ? stay.row : null, t = useMemo(() => (pressed ? withMarked(withRepicks(pressed, live), live) : live), [pressed, live]);
   const leave = useLeaveCard(state, t.id);
+  // What he sent here stands where he wrote it, an answer to a question beside the decision too, so no box of it says those words again, as on a card (sent-in-place.ts).
+  const field = useCardFieldSlot(), to = useMemo(() => (reply ? { ...reply, standing: standingOf(field.sent, !!reply.stays) } : null), [reply, field.sent]);
   const oneCard = useExperimental('threads_one_card');
   const askThreads = useExperimental('ask_threads');
   const item = useAskItem(t, owner);
@@ -114,11 +118,11 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)) };
   return (
     <ChangePickContext.Provider value={own?.pick ?? null}><div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(plain.current ? { 'data-plain': '' } : {})} {...(greyed ? STAY_GREYED : {})}>
-      <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state}
+      <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} slot={to && field.slot}
         saidAbove={says ? drawn : said}
         // In a list each item is a part of its thread, and the list says which draws these.
         field={own && <WordsAtEnd t={t} asks={!!kind} boxes={null} to={own} />}
-        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: !!kind || !beside, ...(chatSid ? { chatSid } : {}), unfolded: !!beside, decisionAlone: !beside, ...(foot ? { foot } : {}), ...(reply ? { reply } : {}), ...(owner ? { node: owner.id } : {}) }} />
+        box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: !!kind || !beside, ...(chatSid ? { chatSid } : {}), unfolded: !!beside, decisionAlone: !beside, ...(foot ? { foot } : {}), ...(to ? { reply: to } : {}), ...(owner ? { node: owner.id } : {}) }} />
     </div></ChangePickContext.Provider>
   );
 }
