@@ -21,7 +21,7 @@ import {
   keepColumnKeys, recycleClosedColumn, replaceSessionColumn, restoreSessionColumn, settleColumnKeys, settleOpenedColumns, toggleLockSlot, trimUnlockedToMax, withDraftSlots,
   type SessionSlot,
 } from '../../web/src/pages/sessionColumns'
-import { NO_STAMPS, phoneShownIndex, stampOpened, stampStrip, type OpenStamps } from '../../web/src/pages/phone-shown-column'
+import { NO_STAMPS, phoneShownIndex, stampOpened, stampsAtLoad, stampStrip, type OpenStamps } from '../../web/src/pages/phone-shown-column'
 
 const WEB = path.resolve(__dirname, '../../web/src')
 const slot = (id: string, locked = false): SessionSlot => ({ id, locked })
@@ -131,6 +131,17 @@ describe('a phone shows the column opened last', () => {
     expect(p.shown).toBe('b')
     p.set(removeSessionColumn(p.cols, 'b'))
     expect(p.shown).toBe('pin')
+  })
+
+  it('a reload shows the column that was on screen from its first frame, wherever it stands on the strip', () => {
+    // The task on screen had been on the strip all along, at the right of a task opened after it: its place says nothing.
+    const cols = [slot('other'), slot('on-screen'), slot('pin', true)]
+    const shown = (before: string | null) => cols[phoneShownIndex(cols, stampsAtLoad(cols, before).at)]?.id
+    expect(shown('on-screen')).toBe('on-screen')
+    expect(shown('pin')).toBe('pin')
+    // Nothing kept, or a session that is on the strip no more: by place, as any saved layout.
+    expect(shown(null)).toBe('other')
+    expect(shown('gone')).toBe('other')
   })
 
   it('a column that comes back (an Undo, a wider window) is shown; one that settles or is trimmed moves nothing', () => {
@@ -305,7 +316,7 @@ describe('nothing picks the phone\'s column by its place', () => {
   })
 
   it('the page takes the phone\'s column from the rule, and the reload\'s restore asks what is on screen', () => {
-    expect(page).toMatch(/const phoneShown = usePhoneShownColumn\(sessionColumns\);\s*const mobileActiveIdx = phoneShown\.index;/)
+    expect(page).toMatch(/const phoneShown = usePhoneShownColumn\(sessionColumns, phoneSessionBefore\);\s*const mobileActiveIdx = phoneShown\.index;/)
     expect((page.match(/mobileActiveIdx\s*=[^=]/g) ?? []).length, 'one source for the phone\'s column').toBe(1)
     // Every panel drawn as the phone's layer is the column the rule picked.
     const layers = [...page.matchAll(/phoneLayer=\{([^}]*)\}/g)].map((m) => m[1]!.trim())

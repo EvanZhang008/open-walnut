@@ -30,7 +30,7 @@ import { homeColumnsField, isPhoneLayout, usePhoneLayout } from '@/hooks/usePhon
 import { releaseHomeTakeoff } from '@/components/org/org-side-columns';
 import { orgPlaceHref } from '@/components/org/org-place';
 import { isPhoneOverlayOpen } from '@/hooks/usePhoneOverlayHistory';
-import { deepLinkBaseUrl, usePhoneRestore } from '@/hooks/usePhoneRestore';
+import { deepLinkBaseUrl, phoneSessionBefore, usePhoneRestore } from '@/hooks/usePhoneRestore';
 import { useResizablePanel } from '@/hooks/useResizablePanel';
 import { useDragGesture } from '@/hooks/useDragGesture';
 import { yieldFullscreen } from '@/hooks/useFullscreen';
@@ -1126,7 +1126,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
 
   // On phones only ONE column is displayed (`.is-mobile-active`; every sibling is parked): the
   // one opened last, whatever its place on the strip (phone-shown-column.ts).
-  const phoneShown = usePhoneShownColumn(sessionColumns);
+  const phoneShown = usePhoneShownColumn(sessionColumns, phoneSessionBefore);
   const mobileActiveIdx = phoneShown.index;
   // The columns keep their order in the document and stand where layout puts them (flex `order`,
   // sessionColumns.ts columnDomOrder): a change of sides moves no element, so no scroll box in a

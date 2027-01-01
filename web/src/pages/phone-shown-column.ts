@@ -86,9 +86,19 @@ export interface PhoneShownColumn {
   shows: (id: string) => boolean;
 }
 
+/**
+ * The stamps of a strip a load brings back. Its places do not say which column was opened last when a click had
+ * opened one that was on the strip already, so the one a phone showed as the page went (`shownBefore`) is the one it
+ * shows again, from the first frame: the restore itself runs once the tasks are here (usePhoneRestore.ts), seconds later.
+ */
+export function stampsAtLoad(cols: readonly SessionSlot[], shownBefore: string | null): OpenStamps {
+  const s = stampStrip(NO_STAMPS, cols);
+  return shownBefore && cols.some((c) => c.id === shownBefore) ? stampOpened(s, shownBefore) : s;
+}
+
 /** The stamps of Home's strip, kept in step with it in the same render. */
-export function usePhoneShownColumn(cols: readonly SessionSlot[]): PhoneShownColumn {
-  const [held, setHeld] = useState(() => stampStrip(NO_STAMPS, cols));
+export function usePhoneShownColumn(cols: readonly SessionSlot[], shownBefore: () => string | null): PhoneShownColumn {
+  const [held, setHeld] = useState(() => stampsAtLoad(cols, shownBefore()));
   // The strip moved: stamp it while rendering (React draws again at once with the state set
   // here), so a column and its stamp reach the screen in one commit. A frame on the old column
   // would mount its panel and push its layer.

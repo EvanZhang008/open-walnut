@@ -88,6 +88,11 @@ export function readPhoneRestore(): PhoneRestoreRecord | null {
   try { return parsePhoneRestore(sessionStorage.getItem(PHONE_RESTORE_KEY), Date.now()); } catch { return null; }
 }
 
+/** The session a phone showed as the page went, until the restore below took its record. */
+export function phoneSessionBefore(): string | null {
+  return isPhoneLayout() ? readPhoneRestore()?.sessionId ?? null : null;
+}
+
 export function clearPhoneRestore(): void {
   try { sessionStorage.removeItem(PHONE_RESTORE_KEY); } catch { /* storage off */ }
 }
