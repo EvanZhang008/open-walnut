@@ -73,12 +73,12 @@ final class ThreadsCardUITests: ThreadStagesUITestCase {
         press("org.card.ack")
         XCTAssertTrue(says("org.card.empty", "Nothing needs you"), "the last one left no word that he is through")
         shot("05-nothing-left")
-        XCTAssertTrue(pollUntil(timeout: 20) { data.waits == (0, 0) }, "the server still waits for \(data.waits)")
-
+        // At once, before the result of his first choice comes as news: the way to the list sends what is still held.
         press("org.card.toList")
         XCTAssertTrue(el("org.card.empty").waitForNonExistence(timeout: 10), "the Card view stayed")
         XCTAssertTrue(el("org.threads.look").waitForExistence(timeout: 10), "the list did not come back")
         XCTAssertFalse(el("org.threads.count").exists, "it came back as the lighter page")
+        XCTAssertTrue(pollUntil(timeout: 20) { data.waits == (0, 0) }, "the server still waits for \(data.waits)")
     }
 
     /// From the lighter page's bar, and Acknowledge on a question: it closes with nothing chosen, and Undo gives it back.
