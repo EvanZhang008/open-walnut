@@ -154,6 +154,7 @@ export function TransferDialogHost() {
     const s = state;
     if (!s?.options?.source || !s.form || s.busy) return;
     const { taskId } = s;
+    const from = s.options.source.sessionId;
     const body = buildTransferBody(s.options.source, s.form);
     kept.current.delete(taskId);
     setState({ ...s, busy: true, error: null });
@@ -164,7 +165,9 @@ export function TransferDialogHost() {
       // The task's session opens: that is the result, so no toast says it (the UI standard's toast rule).
       // A task open, not a Locate: a hidden task panel stays hidden, and on the Org page the task
       // opens there, as every task opened on that page does (openTaskHere).
-      if (res.sessionId) openSessionOnHome(res.sessionId, navigate);
+      // It goes on in the column of the session it came from: a second column would push another task
+      // off the strip and leave the old one beside it.
+      if (res.sessionId) openSessionOnHome(res.sessionId, navigate, { inPlaceOf: from });
       else openTaskHere(res.taskId, navigate);
     }).catch((err) => {
       const message = errorText(err);

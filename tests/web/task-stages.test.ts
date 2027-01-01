@@ -100,6 +100,16 @@ describe('placeStages', () => {
 })
 
 describe('what the line says', () => {
+  it('all a session knew is the whole conversation only when it was given the whole itself', () => {
+    const entries = (first: string) => taskStages([
+      row('claude-1', 0), row('codex-1', 10, from('claude-1', 10, { carried: first })),
+      row('opencode-1', 20, from('codex-1', 20, { carried: 'whole' })), row('claude-2', 30, { active: true, ...from('opencode-1', 30, { carried: 'whole' }) }),
+    ]).slice(1).map((s) => s.entry.carried)
+    expect(entries('whole')).toEqual(['whole', 'whole', 'whole'])
+    expect(entries('summary')).toEqual(['summary', 'known', 'known'])
+    expect(carriedWords({ kind: 'started', at: at(1), carried: 'known' })).toBe('the last summary and what came after it went along')
+  })
+
   it('names what went along, never a count of turns for it', () => {
     const started = (over: object) => carriedWords({ kind: 'started', at: at(1), ...over })
     expect(started({ carried: 'whole' })).toBe('the whole conversation went along')

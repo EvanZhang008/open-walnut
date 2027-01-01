@@ -26,6 +26,7 @@ export const turnsText = (n: number): string => `${n} turn${n === 1 ? '' : 's'}`
 export function carriedWords(entry: StageEntry): string {
   if (entry.kind === 'resumed') return entry.missed ? `the ${turnsText(entry.missed)} it missed went along` : 'nothing was missed';
   if (entry.carried === 'whole') return 'the whole conversation went along';
+  if (entry.carried === 'known') return 'the last summary and what came after it went along';
   if (entry.carried === 'summary') return 'a summary of the conversation went along';
   if (entry.carried === 'part') return `only the newest part went along${entry.trimmed ? ` (${turnsText(entry.trimmed)} left out to fit)` : ''}`;
   return '';

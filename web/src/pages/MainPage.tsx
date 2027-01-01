@@ -83,7 +83,7 @@ import { jumpTo } from '@/hooks/scroll-jump';
 import { beginSessionOpen } from '@/utils/session-open-latency';
 import { primeSessionOpenHistory } from '@/api/session-open-prime';
 import { projectGroupKey } from '@/utils/project-display';
-import { discardDraft, writeDraft } from '@/utils/drafts';
+import { discardDraft, sessionDraftKey, writeDraft } from '@/utils/drafts';
 import { escapeWasConsumedByOthers } from '@/utils/escape-beep-guard';
 import { visibleInterval } from '@/utils/page-visibility';
 import { useContextInspector } from '@/hooks/useContextInspector';
@@ -124,6 +124,8 @@ import {
   pendingRegrow,
 } from './sessionColumns';
 import { usePhoneShownColumn } from './phone-shown-column';
+import { warmSessionOpen } from '@/api/session-open-prime';
+import { followDraft } from '@/utils/followed-draft';
 import { nextLine, useColumnCompleteClose } from './useColumnCompleteClose';
 import { columnOfTask, makeAdvance, type AdvanceInfo, type AdvanceResult } from './advance-after-complete';
 import { focusColumnComposer, focusTaskRow, noteKeyboardMove, personMovedSince, useHomeKeyboard } from './useHomeKeyboard';
@@ -1359,8 +1361,22 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
     // openSessionOnHome (utils/open-session.ts) — deep links (e.g. notification
     // cards) open the session as a home-page column instead of /sessions.
     const handleOpenSession = (e: Event) => {
-      const { sessionId } = (e as CustomEvent).detail as { sessionId?: string };
-      if (sessionId) openSessionOrToast(sessionId);
+      const { sessionId, inPlaceOf } = (e as CustomEvent).detail as { sessionId?: string; inPlaceOf?: string };
+      if (!sessionId) return;
+      // A session that goes on from one on the strip takes its column where it stands, once its
+      // conversation can be drawn, as that column's own panel does when it follows the task
+      // (EngineSwitch goOnTo): whichever of the two comes second finds nothing left to do.
+      const onStrip = (id: string) => sessionColumnsRef.current.some(c => c.id === id);
+      if (inPlaceOf && (onStrip(inPlaceOf) || onStrip(sessionId))) {
+        phoneShown.opened(onStrip(sessionId) ? sessionId : inPlaceOf);
+        if (!onStrip(sessionId)) void warmSessionOpen(sessionId).then(() => {
+          if (!onStrip(inPlaceOf) || onStrip(sessionId)) return;
+          followDraft(sessionDraftKey(inPlaceOf), sessionDraftKey(sessionId));
+          setSessionColumns(prev => replaceSessionColumn(prev, inPlaceOf, sessionId));
+        });
+        return;
+      }
+      openSessionOrToast(sessionId);
     };
     window.addEventListener('dock:activate-task', handleDockTask);
     window.addEventListener('dock:activate-chat', handleDockChat);

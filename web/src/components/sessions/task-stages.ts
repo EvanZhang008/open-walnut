@@ -15,8 +15,9 @@ export interface StageEntry {
   at: string;
   /** The session it took over from. */
   from?: { session_id: string; engine: string };
-  /** What of the conversation the session got: all of it, a summary, its newest part; null when not known. */
-  carried?: 'whole' | 'summary' | 'part' | null;
+  /** What of the conversation the session got: all of it, a summary, its newest part, or (`known`) all its predecessor
+   *  knew, which was itself less than the whole; null when not known. */
+  carried?: 'whole' | 'summary' | 'part' | 'known' | null;
   /** `resumed`: the turns it was told it had missed. */
   missed?: number;
   /** `started`: the oldest turns left out to fit. */
@@ -76,6 +77,14 @@ export function taskStages(rows: readonly TaskSessionRow[]): Stage[] {
       if (Number.isFinite(ms(r.at))) add(ms(r.at), { kind: 'resumed', at: r.at, from: r, missed: r.carried_turns, fromTurns: r.from_turns ?? null });
     }
   }
+  // All that a session knew is the whole conversation only when that session was given the whole too.
+  const byId = new Map(rows.map((r) => [r.session_id, r]));
+  const knewAll = (row: TaskSessionRow | undefined, hops = 0): boolean => {
+    const s = row?.switched_from;
+    if (!s || hops > rows.length) return true;
+    return s.carried === 'whole' ? knewAll(byId.get(s.session_id), hops + 1) : s.carried == null;
+  };
+  for (const { row, entry } of stages) if (entry.kind === 'started' && entry.carried === 'whole' && !knewAll(row)) entry.carried = 'known';
   stages.sort((a, b) => a.start - b.start);
   stages.forEach((stage, i) => {
     const next = stages[i + 1];

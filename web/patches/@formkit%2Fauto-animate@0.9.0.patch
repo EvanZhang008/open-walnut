@@ -1,5 +1,5 @@
 diff --git a/index.mjs b/index.mjs
-index 7ad811c..8e04f9d 100644
+index 7ad811c..340406a 100644
 --- a/index.mjs
 +++ b/index.mjs
 @@ -27,6 +27,8 @@ const mutationObservers = new WeakMap();
@@ -136,7 +136,53 @@ index 7ad811c..8e04f9d 100644
      setTimeout(() => {
          if (DEL in el)
              delete el[DEL];
-@@ -746,7 +823,11 @@ function autoAnimate(el, config = {}) {
+@@ -577,6 +654,24 @@ function remove(el) {
+     }
+     if (!isEnabled(el))
+         return cleanUp(el);
++    // The element is back in the document for its exit only, and nothing but the code below takes
++    // it out again: an exit that cannot start takes it out at once, or it stays on screen for good,
++    // dead to the page (React let go of it already).
++    try {
++        playExit(el, finalX, finalY);
++    }
++    catch (error) {
++        cleanUp(el);
++        throw error;
++    }
++}
++/**
++ * Plays the exit of an element that remove() put back in the document, then takes it out.
++ * @param el - Element being removed
++ * @param finalX - The final X scroll position
++ * @param finalY - The final Y scroll position
++ */
++function playExit(el, finalX, finalY) {
+     const [top, left, width, height] = deletePosition(el);
+     const optionsOrPlugin = getOptions(el);
+     const oldCoords = coords.get(el);
+@@ -626,6 +721,10 @@ function remove(el) {
+     animation.addEventListener("finish", () => cleanUp(el, styleReset), {
+         once: true,
+     });
++    // A cancelled exit (disable(), a second change) never finishes: it ends here the same way.
++    animation.addEventListener("cancel", () => DEL in el && cleanUp(el, styleReset), {
++        once: true,
++    });
+ }
+ /**
+  * If the element being removed is at the very bottom of the page, and the
+@@ -701,7 +800,8 @@ function deletePosition(el) {
+     const parentStyles = getComputedStyle(offsetParent);
+     const parentCoords = !animations.has(el) || ((_a = animations.get(el)) === null || _a === void 0 ? void 0 : _a.playState) === "finished"
+         ? getCoords(offsetParent)
+-        : coords.get(offsetParent);
++        // Only an animated parent and its children have coords on record: read any other one now.
++        : coords.get(offsetParent) || getCoords(offsetParent);
+     const top = Math.round(oldCoords.top - parentCoords.top) -
+         raw(parentStyles.borderTopWidth);
+     const left = Math.round(oldCoords.left - parentCoords.left) -
+@@ -746,7 +846,11 @@ function autoAnimate(el, config = {}) {
      const controller = Object.freeze({
          parent: el,
          enable: () => {

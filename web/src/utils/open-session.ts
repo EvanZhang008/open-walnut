@@ -16,6 +16,8 @@ export interface OpenSessionOptions {
   /** Open the panel's Inbox tab; with a letter id, on that letter. */
   inboxLetterId?: string;
   inboxTab?: boolean;
+  /** The session this one goes on from (a transfer): its column becomes this one's, where it stands. */
+  inPlaceOf?: string;
 }
 
 export function openSessionOnHome(
@@ -38,7 +40,7 @@ export function openSessionOnHome(
   // Both dispatches MUST stay synchronous in this tick; pushing either into a
   // microtask / rAF / flushSync splits the batch and lets the exit guard run
   // between them (pinned in tests/e2e/browser/fullscreen-yields-to-column-open.spec.ts).
-  window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId } }));
+  window.dispatchEvent(new CustomEvent('main:open-session', { detail: { sessionId, ...(opts?.inPlaceOf ? { inPlaceOf: opts.inPlaceOf } : {}) } }));
   // Park the tab request BEFORE the column mounts: the panel is what consumes it,
   // and it does not exist yet (session-inbox-link.ts explains the mailbox).
   //
