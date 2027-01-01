@@ -59,12 +59,18 @@ extension ChatCardsModel {
         return f
     }
 
-    /// `fact` without the sends that only say the choice its question says he took. Pure.
-    static func saysOnce(_ fact: ChatCardFact) -> ChatCardFact {
+    /// `fact` without the message that only says the choice its question says he took: his send, and the thread's own copy of it
+    /// till the server names it on the question (`saved`, the fact without what this phone adds). Pure.
+    static func saysOnce(_ fact: ChatCardFact, saved: ChatCardFact? = nil) -> ChatCardFact {
         var fact = fact
         for i in fact.answers.indices {
             guard let c = fact.answers[i].choice, c.word != nil, let label = c.options.first(where: { $0.id == c.picked })?.label else { continue }
-            fact.answers[i].after.removeAll { $0.isSent && $0.words == label }
+            fact.answers[i].after.removeAll { $0.isSent && $0.isBare && $0.words == label }
+            guard let was = saved?.answers.first(where: { $0.key == fact.answers[i].key }), was.choice?.picked == nil,
+                  let copy = fact.answers[i].after.firstIndex(where: { $0.isBare && $0.words == label }) else { continue }
+            // Only while no send of it was taken off just now: one press, one message.
+            if was.after.contains(where: { $0.isSent && $0.isBare && $0.words == label }) { continue }
+            fact.answers[i].after.remove(at: copy)
         }
         return fact
     }

@@ -15,6 +15,8 @@ extension ChatCardFact {
         var stage: String?
         /// A send of this phone that the thread does not hold yet.
         var isSent = false
+        /// Words alone, no picture with them.
+        var isBare = true
 
         /// It is the chat's own message `m` (`OrgLightChat.off`): by its send, else by its words, at the very same time or on this thread
         /// within a minute, which is what filing it takes at most. Pure.

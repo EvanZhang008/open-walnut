@@ -182,6 +182,28 @@ final class ChatCardPickTests: XCTestCase {
         XCTAssertEqual(after(ChatCardsModel.saysOnce(ChatCardsModel.picked(choice, on: fact))), ["Only for the header"])
     }
 
+    /// Its copy in the thread is no second bubble either, till the server names it on the question. What he says later in the
+    /// same words is his, and so is an option with a picture.
+    func testTheThreadsCopyOfAnOptionIsNoMessageOfHis() throws {
+        let t = try thread(asks: true, updated: later)
+        var saved = try XCTUnwrap(ChatCardsModel.facts([tiles], in: [t], byReply: false, now: Date(), sent: [tiles: []])[tiles])
+        let i = try XCTUnwrap(saved.answers.firstIndex { $0.choice != nil })
+        func said(_ id: String, _ words: String, bare: Bool = true) -> ChatCardFact.Said { .init(id: id, key: "", words: words, at: later, reactions: [], stage: nil, isSent: false, isBare: bare) }
+        saved.answers[i].after = [said("m-1", "Theme two"), said("m-2", "Only for the header"), said("m-3", "Theme two")]
+        var choice = try XCTUnwrap(saved.answers[i].choice)
+        choice.picked = "b"
+        choice.word = OrgAckStay.choseWord("Theme two")
+        func drawn(_ f: ChatCardFact) -> [String] { ChatCardsModel.saysOnce(ChatCardsModel.picked(choice, on: f), saved: f).answers[i].after.map(\.id) }
+        XCTAssertEqual(drawn(saved), ["m-2", "m-3"])
+        saved.answers[i].after[0] = said("m-1", "Theme two", bare: false)
+        saved.answers[i].after.removeLast()
+        XCTAssertEqual(drawn(saved), ["m-1", "m-2"])
+        // The server says the choice, and has his message on it: what is left is another one.
+        saved.answers[i].choice = choice
+        saved.answers[i].after = [said("m-3", "Theme two")]
+        XCTAssertEqual(drawn(saved), ["m-3"])
+    }
+
     func testAHeldSendIsFoundByItsDraftAndItsWords() {
         func record(_ id: String, _ text: String, _ key: String) -> HeldSessionSends.Record {
             .init(sessionId: "s", messageId: id, text: text, heldAt: Date(), origin: .thread(draftKey: key))

@@ -98,7 +98,9 @@ final class ChatCardsModel {
         }
         // So does the one he chose on, till it went.
         if !held.isEmpty { drawn = drawn.mapValues { Self.held($0, ackKey($0.threadId), held, undoable: &undoable) } }
-        if !sent.isEmpty { drawn = drawn.mapValues(Self.saysOnce) }
+        if !sent.isEmpty || !picks.isEmpty || !held.isEmpty {
+            drawn = Dictionary(uniqueKeysWithValues: drawn.map { ($0.key, Self.saysOnce($0.value, saved: facts?.cards[$0.key])) })
+        }
         let since = light ? through(Set(drawn.values), notes: notes) : [:]
         let cards = TimelineCards(taskId: taskId, facts: drawn, folded: folded, notes: notes, undoable: undoable, acksDecisions: takesAck,
                                   light: light, since: since, opened: opened, writing: writing)

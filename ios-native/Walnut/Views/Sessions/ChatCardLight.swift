@@ -43,7 +43,7 @@ struct ChatCardLighter {
 
     private static func said(_ m: OrgThreadMessage, _ sent: OrgThreadSent?) -> ChatCardFact.Said {
         .init(id: m.drawnAs ?? m.id, key: m.key ?? sent?.key ?? "", words: m.text.isEmpty ? "A picture" : m.text, at: m.at,
-              reactions: m.reactions?.list ?? [], stage: sent?.stage.word, isSent: sent != nil)
+              reactions: m.reactions?.list ?? [], stage: sent?.stage.word, isSent: sent != nil, isBare: m.images?.isEmpty != false)
     }
 
     /// `a`, which box `b` draws, with the rest of it.
