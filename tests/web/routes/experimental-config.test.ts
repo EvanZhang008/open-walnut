@@ -90,8 +90,18 @@ describe('experimental config writes', () => {
         await fs.rm(CONFIG_FILE, { force: true });
         await request(app()).put('/api/config').send({ user: { name: 'Ada' }, experimental }).expect(200);
         const v1 = (await request(app()).get('/api/v1/config')).body.config.experimental;
-        expect(await effective(), JSON.stringify(experimental)).toEqual(v1);
+        const { threads_light_card, ...rest } = await effective();
+        const { threads_light_card: shared, threads_light_card_phone: phone, ...v1Rest } = v1;
+        expect(v1Rest, JSON.stringify(experimental)).toEqual(rest);
+        expect([shared, phone]).toEqual([false, threads_light_card]);
       }
+    });
+
+    it('tells an installed phone that the new Threads look is off while it is on, and its real value under a name of its own', async () => {
+      await request(app()).put('/api/config').send({ experimental: { threads_light_card: true } }).expect(200);
+      const v1 = (await request(app()).get('/api/v1/config')).body.config.experimental;
+      expect([v1.threads_light_card, v1.threads_light_card_phone]).toEqual([false, true]);
+      expect((await effective()).threads_light_card).toBe(true);
     });
 
     it('keeps an unknown stored boolean, and a test run reads its own choice over the stored one', async () => {

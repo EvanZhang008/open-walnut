@@ -117,7 +117,7 @@ async function buildConfigProjection(res?: Response): Promise<Record<string, unk
     },
     // The experiments that are on or off by choice (additive, 2026-11-20): the phone shows what
     // an experiment changes only when it is on, as the web does. Booleans only.
-    experimental: experimentalFlagsOf(config),
+    experimental: experimentalForPhone(config),
   }
   return projection
 }
@@ -126,6 +126,17 @@ async function buildConfigProjection(res?: Response): Promise<Record<string, unk
 function experimentalFlagsOf(config: Parameters<typeof experimentalConfigView>[0]): Record<string, boolean> {
   // Resolved here, so a phone that reads only `flags[id] === true` follows "every experiment on" too.
   return effectiveExperimentalFlags(experimentalConfigView(config).experimental)
+}
+
+/** The phone's own name for threads_light_card: an app that can draw the new Threads look right reads this one. */
+const PHONE_LIGHT_CARD = 'threads_light_card_phone'
+/**
+ * The switches as the phone reads them. Build 430 follows threads_light_card itself and stops at the wrong places of that page, and an
+ * installed app cannot be changed from here: this read says that one is off, and its real value under PHONE_LIGHT_CARD.
+ */
+function experimentalForPhone(config: Parameters<typeof experimentalConfigView>[0]): Record<string, boolean> {
+  const flags = experimentalFlagsOf(config)
+  return { ...flags, threads_light_card: false, [PHONE_LIGHT_CARD]: flags.threads_light_card === true }
 }
 
 /** `config` with the companion's held config copy laid over it (top-level keys), else `config` as it is. */
