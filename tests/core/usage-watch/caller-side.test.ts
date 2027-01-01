@@ -74,6 +74,7 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
         expect(v.state, cls).toBe('failed')
         expect(r.notes.join('; '), cls).toContain('failures 13% over 5%')
         expect(r.newCodes, cls).toEqual([`c_${cls}`])
+        expect(v.summary, cls).toContain(`c_${cls} 3 times`)
       } else {
         expect(v.state, cls).toBe('passed')
         expect(r.failPct, cls).toBe(0)
@@ -81,7 +82,8 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
       }
       if (side === 'caller') {
         expect(r.callerSide, cls).toMatchObject({ calls: 3, pct: 13, newCodes: [`c_${cls}`] })
-        expect(v.summary, cls).toContain('(not failures: 3 ')
+        // The report has it; the words its reader is told do not (2027-01-01).
+        expect(v.summary, cls).toBe(`Passed: op:${op}: 23 uses`)
       } else {
         expect(r.callerSide, cls).toBeUndefined()
       }
@@ -97,11 +99,11 @@ describe('Walnut\'s own faults, apart from the caller\'s side', () => {
     calls('task_report_set', 'refused', 1, 'user_kind')
     const v = judge('task_report_set')
     expect(v.state).toBe('passed')
-    expect(v.summary).toContain('op:task_report_set: 23 uses (not failures: 5 with bad arguments, 3 refused by design, 34.8% of uses; new codes ')
+    expect(v.results[0]!.callerSide).toMatchObject({ badArgs: 5, refused: 3, pct: 34.8 })
     calls('task_report_set', 'error', 2, 'http_500', T0 + 2 * H)
     const after = judge('task_report_set')
     expect(after.state).toBe('failed')
-    expect(after.summary).toContain('failures 8% over 5%; new error code: http_500')
+    expect(after.summary).toContain('failures 8% over 5% (http_500 2 times); new error code: http_500 2 times')
   })
 
   // 2026-11-25, ab0209cd: its watches failed thread_create at 20.6% ("new error codes: bad_input,

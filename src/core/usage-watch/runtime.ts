@@ -12,7 +12,7 @@ import { wrongCallersLine } from './wrong-callers.js'
 import { eventsLine, leadFor, routeUsageAlarm, sendDueNotes, type RouteDeps } from './route.js'
 import { usageTargetOf } from '../health-monitor/usage-alarms.js'
 import type { RouteAlarmInput, RouteAlarmResult } from '../health-monitor/types.js'
-import { REJUDGE_UNKNOWN_MS, judgeWatch, listWatches, passedOnNoUse, putWatch, rejudgeEnded, type JudgeInputs, type Watch } from './watches.js'
+import { REJUDGE_UNKNOWN_MS, faultWords, judgeWatch, leastUses, listWatches, passedOnNoUse, putWatch, rejudgeEnded, type JudgeInputs, type TargetResult, type Watch } from './watches.js'
 import { unclaimed } from './reported.js'
 import { clause } from '../../utils/format.js'
 import { ALL_SETTINGS } from '../page-places.js'
@@ -196,24 +196,36 @@ export async function rejudgeEndedWatches(now = Date.now()): Promise<void> {
   }
 }
 
+type Judged = Pick<Watch, 'state' | 'result'> & Partial<Pick<Watch, 'checks'>>
+
 /**
- * A verdict nobody is woken for: too little use, with no failure at all and no new code of either side. There is
- * nothing to do about it, and each one told was a turn of its own (2026-12-27, the lead: 41 in three
- * days, each answered with "received"). The Real Use page and `usage_watch get` show it.
+ * The targets of a watch with too little use that failed by Walnut's own fault and had too few uses to
+ * judge by. A target with enough was judged: its failures were within its limit, as on a watch that passed.
  */
-export function nothingToTell(w: Pick<Watch, 'state' | 'result'>): boolean {
-  return w.state === 'too_little_use' && !(w.result ?? []).some((r) => (r.failPct ?? 0) > 0 || r.newCodes?.length || r.callerSide?.newCodes?.length)
+function unjudgedFaults(w: Judged): TargetResult[] {
+  return (w.result ?? []).filter((r) => r.faults && r.uses < leastUses(w.checks ?? {}, r.target))
+}
+
+/**
+ * A verdict nobody is woken for: too little use, and Walnut itself failed on nothing that was left
+ * unjudged. There is nothing to do about it, and each one told is a turn of its own. A refusal by design
+ * or a caller's wrong argument is no failure, however new its code (2026-12-27 to 2027-01-01: most of
+ * those told named a code such as self_send, and nothing was wrong). The Real Use page and
+ * `usage_watch get` show it.
+ */
+export function nothingToTell(w: Judged): boolean {
+  return w.state === 'too_little_use' && !unjudgedFaults(w).length
 }
 
 /**
  * What a verdict asks of its task. Too little use judged nothing: with nothing failed it names nothing to
  * fix, since the same targets again would end the same (2026-11-28: such verdicts told tasks to fix,
- * ship and arm again); a failure or a new code in it is still one to look at.
+ * ship and arm again); a failure of Walnut's own in it is still one to look at.
  */
-export function nextOfVerdict(w: Pick<Watch, 'state' | 'result'>): string {
+export function nextOfVerdict(w: Judged): string {
   if (w.state === 'passed') return 'Nothing to do.'
   if (nothingToTell(w)) return 'No failure was seen and nothing was judged: real use was too quiet. If the change still needs a verdict, arm a new watch on where its use goes (the op:<tool> that runs it, the page that calls it): usage_watch set says how much use each target had last week. Else nothing to do.'
-  if (w.state === 'too_little_use') return 'Real use was too quiet to judge, yet a call failed or answered with a new code: look at it (usage_watch {"action":"report","target":"<target>"}) and fix it when it is this change\'s.'
+  if (w.state === 'too_little_use') return `Real use was too quiet to judge, yet Walnut itself failed: ${unjudgedFaults(w).map((r) => `${r.target} ${faultWords(r.faults!)} in ${r.uses} use${r.uses === 1 ? '' : 's'}`).join(' · ')}. Fix it when it is this change's.`
   return 'Next: look at Settings › Diagnostics › Real Use (or usage_watch {"action":"report","target":"<target>"}), fix what it names, ship, and arm a new watch.'
 }
 

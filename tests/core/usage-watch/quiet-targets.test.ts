@@ -25,7 +25,7 @@ import { _resetUsageRecorderForTesting, flushUsage, recordHttp, recordOpCall } f
 import { closeUsageWatchStore, markAlive, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { TARGET_RE, getWatch, listWatches, newWatch, putWatch, quietTargets, type Watch, type WatchChecks } from '../../../src/core/usage-watch/watches.js'
 import { runUsageWatchAction } from '../../../src/core/usage-watch/actions.js'
-import { checkDueWatches, nextOfVerdict, routeDeps, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
+import { checkDueWatches, nextOfVerdict, nothingToTell, routeDeps, stopRealUse } from '../../../src/core/usage-watch/runtime.js'
 import { flushVisitsNow, recordVisits, setPageVisitsFileForTesting } from '../../../src/core/page-visits.js'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -194,16 +194,34 @@ describe('a verdict asks what it found', () => {
     return { w: getWatch(w.id)!, told }
   }
 
-  it('too little use wakes nobody; with a failure or a new code of either side it is told', async () => {
+  it('too little use wakes nobody, a new code of a refusal or of wrong arguments included; a failure of Walnut\'s own is told', async () => {
     const quiet = await ended(3, null)
     expect(quiet.w).toMatchObject({ state: 'too_little_use', told: 'kept on the Real Use page: too little use, nothing failed' })
     expect(quiet.told).toEqual([])
-    const refusal = await ended(3, { cls: 'refused', code: 'brand_new_rule' })
-    expect(refusal.w.state).toBe('too_little_use')
-    expect(refusal.told).toEqual([expect.stringMatching(/^lead: [\s\S]*new codes brand_new_rule/)])
+    // 2027-01-01: five such notes in ten hours woke the lead, each on a code like self_send.
+    for (const cls of ['refused', 'bad_args'] as const) {
+      const theirs = await ended(3, { cls, code: `brand_new_${cls}` })
+      expect(theirs.w, cls).toMatchObject({ state: 'too_little_use', result: [{ callerSide: { newCodes: expect.arrayContaining([`brand_new_${cls}`]) } }] })
+      expect(theirs.told, cls).toEqual([])
+    }
     const failure = await ended(3, { cls: 'error', code: 'internal' })
     expect(failure.w.state).toBe('failed')
-    expect(failure.told).toHaveLength(1)
+    expect(failure.told).toEqual([expect.stringContaining('op:skill_read: 12 uses, failures 8.3% over 5% (internal 1 time); new error code: internal 1 time')])
+  })
+
+  it('a note says nothing of refusals by design and wrong arguments: the watch keeps them', async () => {
+    const r = await ended(30, { cls: 'refused', code: 'brand_new_rule' })
+    expect(r.w).toMatchObject({ state: 'passed', result: [{ callerSide: { refused: 1, newCodes: ['brand_new_rule'] } }] })
+    const failed = await ended(3, { cls: 'error', code: 'internal' })
+    expect(failed.told).toHaveLength(1)
+    expect(failed.told[0]).not.toMatch(/refused|brand_new_rule/)
+  })
+
+  it('a failure within its limit, on a target with enough use, wakes nobody for a quiet target beside it', () => {
+    const judged = { target: 'op:task_create', uses: 151, ok: true, notes: [], failPct: 0.7, faults: { start_failed: 1 } }
+    const quiet = { target: 'op:task_move', uses: 15, ok: true, notes: [], failPct: 0 }
+    expect(nothingToTell({ state: 'too_little_use', checks: {}, result: [judged, quiet] })).toBe(true)
+    expect(nothingToTell({ state: 'too_little_use', checks: { min_uses: 200 }, result: [judged, quiet] })).toBe(false)
   })
 
   it('a failure under the rate it may have, of a code it had before, is told too: something did fail', async () => {
@@ -211,7 +229,7 @@ describe('a verdict asks what it found', () => {
     flushUsage(NOW - 2 * DAY + 60_000)
     const r = await ended(50, { cls: 'error', code: 'internal' }, { checks: { min_uses: 100 } })
     expect(r.w.state).toBe('too_little_use')
-    expect(r.told).toEqual([expect.stringMatching(/2% failed[\s\S]*a call failed or answered with a new code/)])
+    expect(r.told).toEqual([expect.stringMatching(/2% failed \(internal 1 time\)[\s\S]*Walnut itself failed: op:skill_read internal 1 time in 50 uses\./)])
   })
 
   it('too few uses with a tenth of the time unrecorded is Unknown, and told: nobody knows it was quiet', async () => {

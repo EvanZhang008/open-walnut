@@ -82,6 +82,8 @@ export interface TargetResult {
   failPct?: number
   p95Ms?: number
   newCodes?: string[]
+  /** Walnut's own failures no other watch's verdict told yet, by code (`no code`: one that gave none). Absent: none. */
+  faults?: Record<string, number>
   cut?: number
   /**
    * The caller's side, never a failure (agg.ts callerSide): calls refused for their arguments or by a
@@ -225,7 +227,7 @@ function asRouteUse(a: Agg): Agg {
  * A target's merged use over [since, until), with how many of its uses were its tools' calls. A row's
  * own faults and codes that another watch's verdict told are left out (`reported`, into `taken`).
  */
-function mergedWithTools(target: string, since: number, until: number, reported = NONE_REPORTED, taken = new TakenOut()): { agg: Agg; toolCalls: number; rows: ReadRow[] } {
+function mergedWithTools(target: string, since: number, until: number, reported = NONE_REPORTED, taken = new TakenOut()): { agg: Agg; toolCalls: number; rows: ReadRow[]; faults: Record<string, number> } {
   // A route target reads its tools' op rows too (targetCovers).
   const kind: UsageKind | undefined = target.startsWith('op:') ? 'op' : target.startsWith('route:') ? undefined : 'page'
   let out = emptyAgg()
@@ -238,16 +240,23 @@ function mergedWithTools(target: string, since: number, until: number, reported 
   // Only this target's rows are read (store.ts readHours): an op target names its one row a hour.
   const only = target.startsWith('op:') ? { name: target.slice(3) } : { covers: (k: UsageKind, name: string) => targetCovers(target, k, name) }
   const rows: ReadRow[] = []
+  const faults: Record<string, number> = {}
+  const fault = (code: string, n: number) => { if (n > 0) faults[code] = (faults[code] ?? 0) + n }
   for (const r of readHours(from, { ...(kind ? { kind } : {}), untilHour: until, ...only })) {
     const row = `${r.kind}:${r.name}`
     const { agg: left, taken: had } = withoutReported(r.agg, reported.get(rowKey(row, r.hour)), taken)
     rows.push({ row, hour: r.hour, agg: r.agg, taken: had })
     const tool = kind === undefined && r.kind === 'op'
     const agg = tool ? asRouteUse(left) : left
+    // A code another verdict told leaves its failures in the rate, not here: here is what is still to tell.
+    if (ownFaults(left) > 0) {
+      for (const [code, n] of Object.entries(left.ownCodes)) fault(code, n)
+      if (!had) fault('no code', ownFaults(r.agg) - Object.values(r.agg.ownCodes).reduce((a, n) => a + n, 0))
+    }
     if (tool) toolCalls += agg.calls
     out = mergeAgg(out, agg)
   }
-  return { agg: out, toolCalls, rows }
+  return { agg: out, toolCalls, rows, faults }
 }
 
 function mergedFor(target: string, since: number, until: number): Agg {
@@ -305,13 +314,13 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
   if (target.startsWith('page:')) return judgePageTarget(target, since, until, inputs)
   const c: typeof DEFAULT_CHECKS & WatchChecks = { ...DEFAULT_CHECKS, ...checks }
   const taken = new TakenOut()
-  const { agg, toolCalls, rows } = mergedWithTools(target, since, until, inputs.reported, taken)
+  const { agg, toolCalls, rows, faults } = mergedWithTools(target, since, until, inputs.reported, taken)
   const notes: string[] = []
   let held = 0
   // Only Walnut's own faults make the failure rate; the caller's side is reported apart (agg.ts).
   const pct = (n: number) => (agg.calls ? Math.round((n / agg.calls) * 1000) / 10 : 0)
   const failPct = pct(ownFaults(agg))
-  const out: TargetResult = { target, uses: agg.calls, ok: true, notes, failPct }
+  const out: TargetResult = { target, uses: agg.calls, ok: true, notes, failPct, ...(Object.keys(faults).length ? { faults } : {}) }
   const made = sessionCalls(agg)
   const caller = callerSide(made)
   // A route's 4xx answers stay out of both, as before: a route's caller side is its own client's.
@@ -340,7 +349,7 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     held = Math.max(0, agg.calls - toolCalls - timed)
   }
   const faultsFailed = agg.calls > 0 && failPct > c.max_fail_pct
-  if (faultsFailed) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%`)
+  if (faultsFailed) notes.push(`failures ${failPct}% over ${c.max_fail_pct}%${out.faults ? ` (${faultWords(out.faults)})` : ''}`)
   let freshTaken: string[] = []
   if (c.no_new_codes) {
     const before = mergedFor(target, since - 7 * 24 * HOUR_MS, since)
@@ -348,7 +357,7 @@ export function judgeTarget(target: string, checks: WatchChecks, since: number, 
     // target; a new refusal or argument code is the caller's side, and a host away is neither.
     const freshOf = (codes: Record<string, number> | undefined) => Object.keys(codes ?? {}).filter((k) => !(k in before.codes) && !k.startsWith('http_4') && k !== 'unreachable' && k !== ASLEEP_CODE)
     const fresh = freshOf(agg.ownCodes)
-    if (fresh.length) { out.newCodes = fresh.slice(0, 10); notes.push(`new error code${fresh.length === 1 ? '' : 's'}: ${fresh.slice(0, 5).join(', ')}`) }
+    if (fresh.length) { out.newCodes = fresh.slice(0, 10); notes.push(`new error code${fresh.length === 1 ? '' : 's'}: ${faultWords(Object.fromEntries(fresh.map((k) => [k, agg.ownCodes[k]!])))}`) }
     freshTaken = freshOf(Object.fromEntries([...taken.codes].map((k) => [k, 1])))
     const callerFresh = freshOf(agg.callerCodes)
     if (callerFresh.length && out.callerSide) out.callerSide.newCodes = callerFresh.slice(0, 10)
@@ -426,12 +435,9 @@ export function recordedShare(since: number, until: number, slept: (from: number
 
 export interface WatchVerdict { state: Exclude<WatchState, 'watching' | 'dropped'> | 'extended'; results: TargetResult[]; summary: string }
 
-/** The caller's side of a target, in the verdict's words: said, never counted as a failure. */
-export function callerLine(r: TargetResult): string {
-  const c = r.callerSide
-  if (!c) return ''
-  const parts = [c.badArgs ? `${c.badArgs} with bad arguments` : '', c.refused ? `${c.refused} refused by design` : ''].filter(Boolean).join(', ')
-  return ` (not failures: ${parts}, ${c.pct}% of ${c.of === undefined ? 'uses' : `the ${c.of} uses by sessions`}${c.newCodes?.length ? `; new codes ${c.newCodes.slice(0, 5).join(', ')}` : ''})`
+/** Failures by code with how often each came, the most frequent first: `start_failed 3 times, lost 1 time`. */
+export function faultWords(faults: Record<string, number>): string {
+  return Object.entries(faults).sort((a, b) => b[1] - a[1]).slice(0, 5).map(([code, n]) => `${code} ${n} time${n === 1 ? '' : 's'}`).join(', ')
 }
 
 /**
@@ -474,7 +480,11 @@ export async function quietTargets(targets: string[], checks: WatchChecks, span:
   return out
 }
 
-/** The verdict on a watch at its check time. */
+/**
+ * The verdict on a watch at its check time. Its summary is what its reader is told, so it names only
+ * Walnut's own failures: refusals by design and callers' wrong arguments (TargetResult.callerSide) are
+ * in the report, `usage_watch get` and the Real Use page.
+ */
 export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {}): WatchVerdict {
   const until = Math.min(now, w.checkAt)
   // What other watches' verdicts already told is theirs (reported.ts): only the told failed watches
@@ -484,7 +494,7 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
   const results = w.targets.map((t) => judgeTarget(t, w.checks, w.createdAt, until, { ...inputs, reported }))
   const failed = results.filter((r) => !r.ok)
   const short = results.filter((r) => r.uses < leastUses(w.checks, r.target))
-  const line = (r: TargetResult) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'}${r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}`
+  const line = (r: TargetResult) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'}${r.notes.length ? `, ${r.notes.join('; ')}` : ''}`
   if (failed.length) return { state: 'failed', results, summary: `Failed: ${failed.map(line).join(' · ')}` }
   const unrecorded = recordedShare(w.createdAt, until) < 0.9
   // Too few uses while the server recorded says nobody used it; with a tenth of the time missing, nobody knows.
@@ -494,7 +504,7 @@ export function judgeWatch(w: Watch, now = Date.now(), inputs: JudgeInputs = {})
     // A route no client called may be one only Walnut's tools call: those calls count under the tool's op.
     // (A tool whose op calls the route counts here; one that reaches it through steps of its own does not.)
     const opHint = (r: TargetResult) => (r.uses === 0 && r.target.startsWith('route:') && toolsCallingRoute(r.target.slice(6)).size === 0 ? ' (a Walnut tool that reaches this route through steps of its own counts under its op:<tool>, not here)' : '')
-    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.failPct ? `, ${r.failPct}% failed` : ''}${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${callerLine(r)}${opHint(r)}`).join(' · ')
+    const words = short.map((r) => `${r.target}: ${r.uses} use${r.uses === 1 ? '' : 's'} (needs ${leastUses(w.checks, r.target)})${r.faults ? `, ${r.failPct}% failed (${faultWords(r.faults)})` : ''}${r.uses === 0 && r.notes.length ? `, ${r.notes.join('; ')}` : ''}${opHint(r)}`).join(' · ')
     const head = none ? 'No use, cannot judge' : 'Too little use'
     return w.extended ? { state: 'too_little_use', results, summary: `${head}: ${words}` } : { state: 'extended', results, summary: `${head} so far, checked again: ${words}` }
   }

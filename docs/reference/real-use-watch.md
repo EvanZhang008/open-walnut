@@ -105,9 +105,12 @@ A tool's answers are held to the tool's own cap (`ops/answer.ts`), compared as e
 has no number of its own (a fixed one below a tool's cap would fail the tool on a right
 answer). `max_answer_chars` sets a stricter or wider one for a watch.
 At its check time each target is judged (Passed, Failed, Too little use, Unknown) and the verdict
-goes to the task, or to its lead when it is complete. One that ends Too little use with no failure and
-no new code tells nobody (`runtime.ts` `nothingToTell`): there is nothing to do about it, and the Real
-Use page and `usage_watch get` show it (a note would cost its reader a turn).
+goes to the task, or to its lead when it is complete. One that ends Too little use tells nobody
+(`runtime.ts` `nothingToTell`) unless Walnut itself failed (an error or a timeout no other verdict told)
+on a target with too few uses to judge: there is nothing to do about it, and a note would cost its
+reader a turn. Refusals by design and callers' wrong arguments are no failure, whatever their code:
+the report, `usage_watch get` and the Real Use page show them, a note never does. A note names each
+target that failed, the codes and how often each came.
 A failure is told once: a failed verdict that
 reached a task keeps the hours of what it failed on (a place's page errors, an op's or route's own
 faults when their rate failed it, its new codes), and another watch's verdict over the same hours

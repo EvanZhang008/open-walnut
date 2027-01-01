@@ -159,6 +159,10 @@ describe('a failure is told once, whatever kind of target watched it', () => {
     const second = judgeWatch(b, T0 + 6 * H)
     expect(second.state).toBe('passed')
     expect(second.summary).toContain('code internal not counted: watch uw-')
+    // Nor is it still to tell, though its share of the calls stays: a quiet watch wakes nobody for it.
+    expect(second.results[0]).toMatchObject({ failPct: 10 })
+    expect(second.results[0]!.faults).toBeUndefined()
+    expect(first.results[0]!.faults).toEqual({ internal: 1 })
     // A watch never takes out what its own verdict counted.
     expect(judgeWatch({ ...a, state: 'watching' }, T0 + 6 * H).state).toBe('failed')
   })

@@ -22,7 +22,7 @@ import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { closeUsageWatchStore, readEvents, readHours, readToolErrors, setUsageWatchFile } from '../../../src/core/usage-watch/store.js'
 import { emptyAgg, mergeAgg, sessionCalls, type Agg } from '../../../src/core/usage-watch/agg.js'
-import { callerLine, judgeTarget } from '../../../src/core/usage-watch/watches.js'
+import { judgeTarget } from '../../../src/core/usage-watch/watches.js'
 import { BAD_ARGS_CODE, NO_SESSION_BAD_ARGS, badArgShareSince, _resetUsageRecorderForTesting, flushUsage, recordToolError } from '../../../src/core/usage-watch/record.js'
 import { NO_SESSION_SID, badArgsKeptSettled, recordGatewayCall } from '../../../src/core/usage-watch/gateway-record.js'
 import { alarmLine } from '../../../src/core/usage-watch/runtime.js'
@@ -149,11 +149,10 @@ describe('how agents use a tool is read from the calls sessions made', () => {
     expect(row).toMatchObject({ calls: 57, bad_args: 26, refused: 25, caller_side: 2, no_session: { calls: 49, bad_args: 25, refused: 24 } })
     expect((await report()).caller_side).toEqual([{ name: 'thread_create', calls: 8, bad_args: 1, refused: 1, pct: 25 }])
     expect(readEvents({ since: 0, kind: 'op', name: 'thread_create', problems: [NO_SESSION_BAD_ARGS] })).toHaveLength(25)
-    // A watch's verdict says the sessions' part, and names no code only a script met.
+    // A watch's verdict keeps the sessions' part, and names no code only a script met.
     const verdict = judgeTarget('op:thread_create', {}, Date.now() - 3_600_000, Date.now() + 1)
     expect(verdict.callerSide).toMatchObject({ calls: 2, badArgs: 1, refused: 1, pct: 25, of: 8 })
     expect(verdict.callerSide!.newCodes).not.toContain('not_found')
-    expect(callerLine(verdict)).toContain('1 with bad arguments, 1 refused by design, 25% of the 8 uses by sessions')
   })
 
   it('agents that do call it wrong still ring, at their own share, and the note names their codes alone', async () => {
