@@ -105,10 +105,10 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
    drawn where it was and usable, the grey a layer around it (the task owner, 2026-12-18: after he
    acknowledges a card he can still reply to it). A box's own field: thread-card-boxes.css. Its weight passes
    org-threads.css's rule that hides each part of a greyed card's row. */
-.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live],
-.org-thread[data-ack-stay] .light-foot-next:not([data-stays]) > .org-thread-follow[data-stay-live] {
+.org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer) > :is(.org-thread-follow, .org-answer-words, .org-thread-reopen, .org-thread-no-session)[data-stay-live] {
   visibility: visible;
 }
+.org-thread[data-ack-stay] .light-foot-next:not([data-stays]) > .org-thread-follow[data-stay-live] { visibility: visible; }
 /* A greyed box hides only the keys "Acknowledged" stands for in their row, at that row's height: its own
    Acknowledge and its menu (in a list's card they give their room to the label too: "A box's foot",
    below), and the choices of a decision box greyed alone, where its label is drawn. Its time, its words
