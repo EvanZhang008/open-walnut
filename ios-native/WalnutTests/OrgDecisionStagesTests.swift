@@ -261,6 +261,7 @@ final class OrgDecisionStagesTests: XCTestCase {
         XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-mugfip","named":true}"#), ["tm-aaaa02"], "an answer to another question")
         XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5","named":true}"#), ["tm-aaaa01", "tm-aaaa02"])
         XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"},"pressedReply":true"#), ["tm-aaaa01", "tm-aaaa02"])
+        XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"},"picked":true"#), ["tm-aaaa01", "tm-aaaa02"], "a pressed option")
         XCTAssertEqual(try over(#","onQuestion":{"askId":"ask-73w5m5"},"took":{"askId":"ask-73w5m5"}"#), ["tm-aaaa02"], "the question the card asked by then is none he named")
         XCTAssertEqual(try over(#","re":"opener","reReplies":["A2"]"#, #","reReplies":["A2"]"#), ["tm-aaaa01", "tm-aaaa02"])
     }

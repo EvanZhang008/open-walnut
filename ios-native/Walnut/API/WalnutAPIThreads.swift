@@ -133,12 +133,14 @@ struct OrgThreadMessage: Codable, Equatable, Identifiable {
     struct Answers: Codable, Equatable { var ask_id: String? = nil }
     /// `replyTo` is the reply he wrote it on, not one the server took it for.
     var pressedReply: Bool? = nil
+    /// He pressed an option: an answer to the question the card asked, also where his send named none.
+    var picked: Bool? = nil
     /// The question his words answer, by whichever of them says it (server same-question.ts answeredAsk). Words typed at the foot
     /// of a card, naming none, are no question's answer.
     var asked: String? {
         if let id = answers?.ask_id ?? repick?.askId { return id }
         guard let on = onQuestion else { return took?.askId }
-        return on.named == true || pressedReply == true ? on.askId : nil
+        return on.named == true || pressedReply == true || picked == true ? on.askId : nil
     }
     struct Repick: Codable, Equatable { let was: String; let options: [String]; var askId: String? = nil }
     /// The emoji the node put on it in place of a written answer (additive): drawn under his words, never a state.
