@@ -1,3 +1,4 @@
-/* A question that took the place of another, in its first moment on the screen (components/org/just-came.ts): its answers let a press through to the card, which drops it. */
-[data-just-came] :is(.ask-card-answer, .org-thread-box-choices, .action-needed-approval) :is(button, a):not(.org-answer-words *, .thread-ack-stay-key, [data-testid="thread-ack-stay-undo"], [data-testid="org-decision-ack-undo"]),
-[data-just-came] :is([data-testid="org-thread-decision-ack"], .org-thread-entry-ack, [data-testid="org-thread-ack"]):not([data-testid="thread-ack-stay-undo"]) { pointer-events: none; }
+/* A question that took the place of another, in its first moment on the screen (components/org/just-came.ts): its answers let a press through to the card, which drops it.
+   Said on the boxes that hold the answers and inherited by their keys: a rule on the keys themselves would be tried on every button of the page. */
+[data-just-came] :is(.ask-card-answer, .org-thread-box-choices, .action-needed-approval, .org-thread-entry-ack, [data-testid="org-thread-decision-ack"], [data-testid="org-thread-ack"]) { pointer-events: none; }
+[data-just-came] :is(.org-answer-words, .thread-ack-stay-key, [data-testid="thread-ack-stay-undo"], [data-testid="org-decision-ack-undo"]) { pointer-events: auto; }
