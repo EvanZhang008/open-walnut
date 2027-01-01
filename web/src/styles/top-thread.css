@@ -161,12 +161,20 @@
 .session-top[data-one] .top-thread-list > .org-thread { overflow-y: auto; overscroll-behavior: contain; }
 .session-top[data-one] .top-thread-list :is(.org-thread-title, .org-thread-decision-question, .ask-card-question, .org-thread-summary, .org-thread-entries, .org-thread-boxes-ground, .ask-card-detail, .org-thread-decision-words) { flex: none; max-height: none !important; min-height: 0 !important; overflow: visible !important; }
 .session-top[data-one] .top-thread-list .org-thread[data-state="needs"] .org-thread-title { display: block; white-space: normal; }
-.session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions) { position: sticky; bottom: var(--one-end, 0px); z-index: 1; background: var(--one-ground, var(--card-bg)) !important; box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)) !important; }
-/* Greyed by his answer they stand on that ground, solid still: everything in a greyed card is drawn on the card's own (thread-ack-stay.css), and the words under them showed through. */
+/* Its title, then its question, give their lines so that his choices stand in the window with no scroll (actions/top-give-way.ts holdOne). */
+.session-top[data-one] .top-thread-list .org-thread .org-thread-title { max-height: var(--one-title, none) !important; overflow: hidden auto !important; overscroll-behavior: auto; scrollbar-width: none; }
+.session-top[data-one] .top-thread-list .org-thread :is(.org-thread-decision-question, .ask-card-question) { max-height: var(--one-ask, none) !important; overflow: hidden auto !important; overscroll-behavior: auto; scrollbar-width: none; }
+.session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions) { position: sticky; bottom: var(--one-end, 0px); z-index: 1; }
+/* The ground they stand on is a layer of its own behind each: for as long as his Undo stands a greyed card hides the row of its keys (thread-ack-stay.css), and a hidden
+   row paints no ground of its own, so the words showed through it (2026-12-31, 800 x 600). */
+.session-top[data-words-held] .top-thread-list .org-thread-words-left::before,
+.session-top[data-one] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer, .org-thread-held-ask > .ask-card > .ask-card-answer, .org-thread > .org-thread-ask, .org-thread > .org-thread-follow, .org-thread > .org-thread-actions)::before { content: '' !important; display: block; position: absolute; inset: calc(0px - var(--one-lead, 0px)) 0 0; width: auto; height: auto; z-index: -1; visibility: visible; pointer-events: none; background: var(--one-ground, var(--card-bg)); box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)); }
+/* Greyed by his answer they stand on that card's ground, solid still. */
 .session-top[data-one] .top-thread-list :is([data-ack-stay], [data-ack-stay-box]) { --one-ground: var(--ack-stay-ground); }
 /* He writes on in the field of an older question (data-words-held, actions/top-give-way.ts withUnsent): that one is held there, and the question's own scrolls under it. */
 .session-top[data-words-held] .top-thread-list .org-thread-words-left { position: sticky; bottom: var(--one-end, 0px); background: var(--one-ground, var(--card-bg)); box-shadow: 0 16px 0 var(--one-ground, var(--card-bg)); }
 .session-top[data-one][data-words-held] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer) { position: static; z-index: auto; box-shadow: none; }
+.session-top[data-one][data-words-held] .top-thread-list :is(.org-thread-box-choices, .org-thread.is-popped > .ask-card > .ask-card-answer)::before { content: none !important; }
 /* Its two rows leave the question a line at least: the title over it goes, and where the words go is said in one line. */
 .session-top[data-words-held][data-asks] .top-thread-list .org-thread-head,
 /* Of several such fields the one he writes in: the others would take the question's room, and the bar has the key to them (TopThread.tsx). */

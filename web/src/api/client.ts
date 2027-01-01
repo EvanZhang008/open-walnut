@@ -1,3 +1,4 @@
+import { noteAskedAt } from './task-heard';
 import { getDeviceToken, renewSignIn } from './device-token';
 import { noteAuthRefusal } from './unpaired';
 import { isLongPollPath, sameRead, type SameReadDeps } from './same-read-turn';
@@ -800,6 +801,7 @@ async function attemptRequest<T>(method: string, path: string, body?: unknown, e
     throw new ApiError(res.status, `Response body is not valid JSON (${(jsonErr as Error).message ?? 'parse error'})`);
   }
   noteAnswer(method, res, readAt);
+  noteAskedAt(data, t0);
   const jsonMs = Math.round(performance.now() - jsonT0);
   // Log slow requests (>500ms wall or >100ms JSON parse). `elapsed` is WALL
   // time (request issued → our callback ran) — on a blocked main thread it

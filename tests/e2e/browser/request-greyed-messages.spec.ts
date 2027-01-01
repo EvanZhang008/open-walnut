@@ -23,6 +23,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { looksAtEach } from './thread-look-helpers'
 import { pinPageFlags } from './page-flags'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
@@ -157,11 +158,6 @@ async function openCard(page: Page, s: Size, n: number): Promise<Locator> {
 }
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
 const still = async (page: Page, name: string, s: Size) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
-/** He looks at each answer of Request `n` he has not had on his screen: "Acknowledge all" is there for what he has seen (had-on-screen.ts). */
-async function looksAt(card: Locator, n: number): Promise<void> {
-  const unseen = cardN(card, n).locator('[data-not-on-screen]')
-  await expect(async () => { if (await unseen.count()) { await unseen.first().evaluate((el) => el.scrollIntoView({ block: 'center' })); expect(await unseen.count()).toBe(0) } }).toPass({ timeout: 30_000 })
-}
 const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
 
 const place = (card: Locator) => card.evaluate((el) => [...el.querySelectorAll('.org-request-title, .org-thread-bubble, .org-request-words, .org-request-foot, .org-thread-entry-meta')].map((x) => Math.round(x.getBoundingClientRect().top * 2) / 2))
@@ -230,11 +226,11 @@ for (const s of SIZES) {
   test(`a greyed Request's name has its own ground, and the names leave room for the words (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s, 2)
     // That Request alone.
-    await looksAt(card, 2)
+    await looksAtEach(cardN(card, 2))
     await cardN(card, 2).getByRole('button', { name: /^Acknowledge all/ }).click()
     await expect(cardN(card, 2)).toHaveAttribute('data-ack-stay-box', /.*/)
     expect(await grounds(card), 'one Request greyed').toEqual([1, 1])
-    await looksAt(card, 1)
+    await looksAtEach(cardN(card, 1))
     await cardN(card, 1).getByRole('button', { name: /^Acknowledge all/ }).click()
     await expect(card).toHaveAttribute('data-ack-stay', /.*/)
     for (const scheme of ['light', 'dark'] as const) {
@@ -265,7 +261,7 @@ for (const s of SIZES) {
     const its = card.getByTestId('org-request-response').filter({ hasText: news })
     await expect(its.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), 'the news is his to read').toHaveCount(1)
     await expect(card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), 'and the decision has its own').toHaveCount(2)
-    await looksAt(card, 1)
+    await looksAtEach(cardN(card, 1))
     await card.getByTestId('org-thread-options').getByRole('button', { name: 'Wait until Monday' }).click()
     await expect(card.locator('[data-chosen="true"]')).toHaveText('Wait until Monday')
     const row = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; state: string; status5?: { messages: Record<string, string> } }> }).threads.find((t) => t.id === id))

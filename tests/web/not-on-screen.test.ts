@@ -94,6 +94,8 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { heardOn } = await import('../../web/src/components/org/thread-drawn-now')
 const { KEY_WAITS, SIGHT, newsUnseen, onScreen } = await import('../../web/src/components/org/had-on-screen')
 const { hadTo } = await import('../../web/src/components/org/words-begun')
+const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { draftKeysChanged, writeDraft } = await import('../../web/src/utils/drafts')
 SIGHT.ms = 4
 const { LongAnswersOf, useLongAnswers } = await import('../../web/src/components/org/long-answer')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
@@ -138,6 +140,7 @@ beforeEach(async () => {
   putsBack = null
   paints = true
   went = []
+  failures = new Map()
   rows = []
   gate = Promise.resolve()
   round++
@@ -154,6 +157,8 @@ afterEach(async () => { await clear(); for (const k of Object.keys(flags)) delet
 
 const served = async (): Promise<Served> => (await store.readThreads(NODE)).threads.map((t) => ({ ...t, drawn_to: drawnTo(t as never), status5: status5Of(t as never, Date.now()) }))[0] as never
 let writes: Promise<unknown>[] = []
+/** His writes that did not go, by thread. */
+let failures: ReadonlyMap<string, object> = new Map()
 const update = (_id: string, patch: object, _card?: string, opts?: { saved?: (t: unknown) => void; skipped?: (s: unknown[]) => void }) => {
   const w = (async () => {
     const skipped: unknown[] = []
@@ -196,7 +201,7 @@ function Drawn({ t: given }: { t: Served }) {
   const t = act?.on === given ? heardOn(given, undefined, act.words, act.at, undefined, undefined, undefined, act.drewTo) as Served : given
   const leave = (_id: string, _how: string, words = '', _card?: string, _pictures?: number, drewTo?: string) => { setAct({ on: given, words, at: new Date().toISOString(), ...(drewTo ? { drewTo } : {}) }); return () => {} }
   useLayoutEffect(() => { putsBack?.() })
-  const page = { threads: [t], error: null, update, split: async () => true, heard: () => {}, leave } as never
+  const page = { threads: [t], error: null, failureOf: (id: string) => failures.get(id) ?? null, update, split: async () => true, heard: () => {}, leave } as never
   const list = useAckStay(page, NODE, { every: true, placeTillInput: true })
   const drawn = list.state.threads!.map((x: Thread) => (view === 'a task below' ? { ...x, owner: { task_id: 'task-beds-1', title: 'Beds' } } as never : x))
   if (view === 'in the chat') return list.provide(createElement(InChat, { state: page }))
@@ -554,6 +559,62 @@ for (const [look, set] of Object.entries(LOOKS)) {
     expect([...drewNot(hadTo(await served() as never))]).toEqual([])
   })
 }
+
+// ── He answers here, and then picks in another window ──
+const TYPED = 'Neither, use willow'
+for (const where of ['list', 'by conversation'] as const) for (const beside of [false, true]) for (const words of [TYPED, 'Larch\nonly at the front']) for (const anew of [false, true]) {
+  it(`${where}${beside ? ', another answer still his to read' : ''}: he typed ${JSON.stringify(words)} and picked Oak in another window${anew ? ', where the question stood answered' : ''}: the first card says Oak, and what he typed once`, async () => {
+    view = where
+    fields.clear()
+    inView.add(ASK)
+    if (!beside) inView.add(PEAR)
+    await put([ask(1, [reply(1, PEAR, 20), asks(2, 10) as never])], DECIDES(10))
+    await draw()
+    await act(async () => { await [...fields.entries()].find(([key]) => key.includes('decision'))![1](words) })
+    await settle()
+    await draw()
+    const flat = words.replace('\n', ' '), times = (w: string) => said(host).split(w).length - 1
+    const chosen = () => [...host.querySelectorAll('[data-chosen], .is-chosen')].map(said)
+    expect([chosen(), times(flat), times('Chose Oak')]).toEqual([[], 1, 0])
+    // What he has not had on his screen is named there as here.
+    const had = { drewTo: reach() }, box = anew ? await boxFields({ threadId: ID, box: { re: 'tm-0000000000b1', replies: ['A2'], ...had } } as never) : { press: threadPressOf(pressWire({ ask: 'stakes', pick: 'Oak', ...had } as never)) }
+    await store.fileThreadMessage(NODE, { text: 'Oak', at: new Date(Date.now() + 1000).toISOString(), via: 'follow-up', threadId: ID, sid: 'sess-garden-1', ...box } as never)
+    await draw()
+    expect(await unread()).toEqual(beside ? [PEAR] : [])
+    expect(chosen(), 'marked where he answered').toEqual(['Oak'])
+    expect(host.querySelector('[data-testid="thread-stay-said-words"]'), 'no longer his answer').toBeNull()
+    expect(times('Chose Oak')).toBeGreaterThan(0)
+    expect(times(flat), 'what he typed is a message of his').toBe(1)
+  })
+}
+
+// ── His press as words stand in the field ──
+it.each(['taken', 'refused'] as const)('with words in the field and a second answer in, his press on the card\'s own key is said beside the field (%s), and no key comes in there', async (how) => {
+  inView.add(PEAR).add(PLUM).add(QUINCE)
+  // The card has a key of its own over two Requests, and a decision that waits keeps it live: each Request says what was read in it.
+  const trees = (...more: Array<ReturnType<typeof reply>>) => put([ask(1, [reply(3, QUINCE, 15), { ...asks(4, 10), name: 'A2' } as never]), ask(2, [reply(1, PEAR, 8), ...more])], DECIDES(10))
+  await trees()
+  await draw()
+  const second = () => host.querySelector('[data-request][data-n="2"]')!, row = () => second().querySelector('.org-thread-box-end')!, key = () => row().querySelector('[data-testid="org-thread-entry-ack"]')
+  await act(async () => { writeDraft(boxReplyDraftKey(ID, second().getAttribute('data-entry')!), 'And the gate?'); draftKeysChanged() })
+  await clear()
+  await draw()
+  await trees(reply(2, PLUM, 2))
+  await draw()
+  expect([second().querySelectorAll('textarea').length, key()], 'his words stand in it, and no key comes in').toEqual([1, null])
+  if (how === 'refused') {
+    failures = new Map([[ID, { how: 'ack', why: 'Not saved. Try again.', box: second().getAttribute('data-ack-id')! }]])
+    await draw()
+    expect(said(row())).toContain('Not saved. Try again.')
+  } else {
+    await press(host.querySelector('[data-testid="org-thread-ack-all"]'))
+    expect(await unread()).toEqual([WHY])
+    // Its Undo comes as the page hears that the press is filed.
+    await vi.waitFor(async () => { await settle(); expect([...row().querySelectorAll('button')].map(said)).toContain('Undo') }, { timeout: 20_000 })
+  }
+  expect(key()).toBeNull()
+})
+
 const asksIt = () => ({ state: 'needs', ask: ASK, options: OPTS.map((o) => o.label), latest: ASK })
 const inChat = (text: string) => [...host.querySelectorAll('[data-testid="chat-thread-card"]')].find((c) => said(c).includes(text))!
 const grey = (card: Element) => card.hasAttribute('data-ack-stay-box')

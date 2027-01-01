@@ -21,6 +21,8 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import type { ImageAttachment } from '@/api/chat';
 import { flat } from '../../../../src/core/org/thread-card-boxes';
 import { saidUnder } from '../../../../src/core/org/merge-wrote';
+import { answeredAsk } from '../../../../src/core/org/same-question';
+import { personsReply } from '../../../../src/core/org/thread-answer-facts';
 import { optionAndWords } from './option-words';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { isLocalWords, localId } from './thread-drawn-now';
@@ -39,8 +41,8 @@ export interface SentInPlace {
   readonly had: ReadonlySet<string>;
   /** The message he replied to, and the replies there his send names, by name and by id (box-ref.ts BoxRef). */
   readonly re?: string; readonly replies?: readonly string[]; readonly reply?: string; readonly drewTo?: string;
-  /** The question it answers. */
-  readonly asked?: string;
+  /** The question it answers, and that question's own id, where it has one. */
+  readonly asked?: string; readonly askId?: string;
   /** The pictures its place draws, and how many it says went with the words. */
   readonly images?: readonly ImageAttachment[]; readonly count: number;
   /** Pictures went with it which its place does not draw (one line of text): their box is drawn as soon as it is there. */
@@ -64,7 +66,7 @@ export interface SentInPlace {
 }
 
 export const NONE_SAID: ReadonlySet<SentInPlace> = new Set();
-type Said = Pick<OrgThreadMessage, 'id' | 'text'> & Partial<Pick<OrgThreadMessage, 'at' | 're' | 'delivery'>>;
+type Said = Pick<OrgThreadMessage, 'id' | 'text'> & Partial<Pick<OrgThreadMessage, 'at' | 're' | 'delivery'>> & Parameters<typeof answeredAsk>[0];
 interface Sends { cards: number; all: SentInPlace[] }
 /** Every send of each thread on the page, in the order he made them. */
 const sends = new Map<string, Sends>();
@@ -80,19 +82,26 @@ export function useSends(thread: string): void {
 }
 
 /** He sends `words` on `t`: its record. */
-export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; replies?: readonly string[] | undefined; drewTo?: string | undefined; reply?: string | undefined; run?: string; asked?: string }): SentInPlace {
-  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, replies, reply, drewTo, run, asked } = how, { all } = of(t.id ?? '');
+export function sentNow(t: { id?: string; messages?: ReadonlyArray<{ id: string }> }, words: string, how: { from: SentFrom; height?: number; pictures?: boolean; images?: readonly ImageAttachment[] | undefined; count?: number; re?: string | undefined; replies?: readonly string[] | undefined; drewTo?: string | undefined; reply?: string | undefined; run?: string; asked?: string; askId?: string | undefined }): SentInPlace {
+  const { from, height = 0, pictures = false, images, count = images?.length ?? 0, re, replies, reply, drewTo, run, asked, askId } = how, { all } = of(t.id ?? '');
   let at = new Date().toISOString();
   while (all.some((s) => s.at === at)) at = new Date(Date.parse(at) + 1).toISOString();
   const key = localId(at);
-  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(replies ? { replies } : {}), ...(reply ? { reply } : {}), ...(drewTo ? { drewTo } : {}), ...(run ? { run } : {}), ...(asked ? { asked } : {}) };
+  const s: SentInPlace = { key, thread: t.id ?? '', from, words, at, had: new Set((t.messages ?? []).map((m) => m.id)), height, pictures, count, state: 'waiting', ids: new Set([key]), ...(images?.length ? { images } : {}), ...(re ? { re } : {}), ...(replies ? { replies } : {}), ...(reply ? { reply } : {}), ...(drewTo ? { drewTo } : {}), ...(run ? { run } : {}), ...(asked ? { asked } : {}), ...(askId ? { askId } : {}) };
   all.push(s);
   return s;
 }
 
-/** The record of his answer `words` to the question `asked`: the one it has, drawn anew too. */
-export const answerNow = (t: Parameters<typeof sentNow>[0], words: string, asked: string, pictures: boolean): SentInPlace =>
-  of(t.id ?? '').all.find((s) => s.from === 'answer' && s.asked === asked && s.words === words) ?? sentNow(t, words, { from: 'answer', asked, pictures });
+/**
+ * The record of his answer `words` to the question `asked`: the one it has, drawn anew too. One the server never took (`waiting`),
+ * to the same question, is over as he answers again: refused, his words were in the field again, and the message
+ * stored now would be known as that one, his new words said by their field and by a box.
+ */
+export function answerNow(t: Parameters<typeof sentNow>[0], words: string, asked: string, pictures: boolean, askId?: string): SentInPlace {
+  const mine = of(t.id ?? '').all.filter((s) => s.from === 'answer'), had = mine.find((s) => s.asked === asked && s.words === words);
+  for (const s of mine) if (s !== had && s.state === 'waiting' && !s.filed && (askId && s.askId ? s.askId === askId : s.asked === asked)) settle(s, 'failed');
+  return had ?? sentNow(t, words, { from: 'answer', asked, pictures, askId });
+}
 
 /** What became of it. One that did not go is no message of any card: his words are in the field again. */
 export function settle(s: SentInPlace, state: 'taken' | 'failed'): void {
@@ -108,6 +117,12 @@ export const saysWords = (m: Pick<OrgThreadMessage, 'text'>, words: string, opti
   return same(m.text) || (option && !!words.trim() && same(optionAndWords(m.text).words));
 };
 
+/** `m` can be what `s` was filed as: an answer by the question both name, for it is kept in another form where a task asked ("Answer to ..."); else by its words. Pure. */
+const canBe = (s: SentInPlace, m: Said): boolean => {
+  const asked = s.askId && answeredAsk(m);
+  return asked ? asked === s.askId : saysWords(m, s.words, s.from === 'answer');
+};
+
 /**
  * THE ONE PLACE that says which send of his message `m` of `thread` is: paired as it is first asked, for good. Of several with
  * its words it is the one that replied to the message `m` replies to, else the first he made with no message yet. The list's own
@@ -116,8 +131,8 @@ export const saysWords = (m: Pick<OrgThreadMessage, 'text'>, words: string, opti
 export function sendOf(thread: string, m: Said): SentInPlace | undefined {
   const all = sends.get(thread)?.all ?? [];
   const known = all.find((s) => s.ids.has(m.id));
-  if (known || !all.length || (m.delivery?.by && m.delivery.by !== 'human')) return known;
-  const guess = isLocalWords(m), could = all.filter((s) => !s.had.has(m.id) && saysWords(m, s.words, s.from === 'answer'));
+  if (known || !all.length || !personsReply(m)) return known;
+  const guess = isLocalWords(m), could = all.filter((s) => !s.had.has(m.id) && canBe(s, m));
   const free = could.filter((s) => (guess ? s.ids.size === 1 : !s.filed));
   const s = free.find((x) => x.re !== undefined && x.re === m.re) ?? free[0] ?? (guess ? could[could.length - 1] : undefined);
   if (!s) return undefined;

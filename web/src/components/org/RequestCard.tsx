@@ -55,7 +55,7 @@ import { useChatBeside } from './thread-chat-beside';
 import { fromThreads } from './thread-merged-show';
 import { bodyWithoutTitle } from './thread-tldr';
 import { HandedTo } from './thread-handed-to';
-import { CardWriteFailure } from './thread-write-failure';
+import { CardWriteFailure, failureHere } from './thread-write-failure';
 import { markUnread, type CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-requests.css';
@@ -321,11 +321,17 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // Fewer than two to read together: each has its own key in its row, and this one is not there, nor any
   // room for it: the field beside it keeps its width as one comes under his reading.
   const together = `Acknowledge all ${some ? takes.length : left.length}`, waitsForSight = some && !readsSeveral(takes.length);
-  const ackKey = (key || (cardRead && mark)) && (label || (!done && !waitsForSight)) ? <>
+  const ackRow = (button: boolean) => (key || (cardRead && mark)) && (label || (!done && !waitsForSight)) ? <>
     <CardWriteFailure failure={leave.failure} box={mark!.id} />
     {label}
-    {!done && !waitsForSight && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), some ? acks.at(-1)!.id : mark!.id)}>{left.length > 1 ? together : 'Acknowledge'}</button>}
-  </> : null;
+    {button && !done && !waitsForSight && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), some ? acks.at(-1)!.id : mark!.id)}>{left.length > 1 ? together : 'Acknowledge'}</button>}
+  </> : null, ackKey = ackRow(true);
+  // The key beside its field in the last row. None comes in there while words of his stand in the field: it takes the field's width, and what he writes
+  // wrapped anew under his caret and took all below it down a line (2026-12-31, 390 px: 20 px). Each answer has its own key all the while.
+  // That button alone: what his own press left there, its Undo or the line that it did not go, is said at once, with words in the field too.
+  const footKey = all.some(inRow) ? null : ackKey, stoodBeside = useRef<boolean | null>(null);
+  if (!reply.writes || stoodBeside.current === null) stoodBeside.current = !!footKey;
+  const besideField = stoodBeside.current || !footKey ? footKey : label || failureHere(leave.failure, mark!.id) ? ackRow(false) : null;
   // What stands right under an answer or a decision in sight has a line over it.
   const seen = things.filter((x) => shows(x.id)), follows = new Set(seen.flatMap((x, i) => (!x.his && i > 0 && !seen[i - 1]!.his ? [x.id] : [])));
   // Its own field stands in the last row, but where a decision's stands right over it: what is in the line of what is handled is drawn as that line.
@@ -384,10 +390,10 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         <div className="org-thread-entry-meta" data-replies={reply.key ? '' : undefined}>
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{plainWip}{last.shared ? 'one reply to this and another thread' : ''}</span>
-          <span className="org-thread-box-end" data-with-ack={ackKey && !all.some(inRow) ? '' : undefined}>
+          <span className="org-thread-box-end" data-with-ack={besideField ? '' : undefined}>
             {ownKey}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
-            {all.some(inRow) ? null : ackKey}
+            {besideField}
             {((beside && his.messages.length > 0) || snooze || onUnread) && <CardBoxMenu live={!!onUnread} label={h.n ? 'More for this request' : 'More for this message'} onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} onUnread={onUnread} />}
           </span>
         </div></>}

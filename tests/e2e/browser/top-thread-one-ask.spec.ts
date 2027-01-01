@@ -22,6 +22,8 @@
  *      unfolded, through a sweep of window heights at 1512 wide (each room level and the steps
  *      between them) and on a phone. The check finds the lines on the live page
  *      (text-overlap-check.ts), so a line added to a card later is held to it too.
+ *   5. Answered in the Threads view: the strip never asks it again while the task's status still lists it
+ *      (it stood there a second or two, with nothing picked), and what he typed stands once.
  * Real: the fixture server, a mock CLI session, the threads routes, the report route, the status sync.
  * TOP_ASK_DATA=<json> plays a real thread (its title, summary, his words, the ask, the flags and the
  * window size of the user's own); PROOF_VIDEO_DIR=<dir> records it (proof-video.ts).
@@ -34,6 +36,7 @@ import { isolateUiPrefs } from './todo-panel-helpers'
 import { startProofVideo } from './proof-video'
 import { PHONE } from './phone-helpers'
 import { expectNoTextOverlap } from './text-overlap-check'
+import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { serverFlags } from './server-flags'
 import { choiceOptions } from '../../helpers/choice-card'
 
@@ -369,4 +372,43 @@ test.describe('on a phone', () => {
     await top.screenshot({ path: `${SHOTS}/6-stacks-phone.png` })
     expect(errors).toEqual([])
   })
+})
+
+test('answered in the Threads view: nothing above the chat asks it again, and what he typed stands once', async ({ page, request }) => {
+  await setFlags(request, { top_thread: true })
+  await page.setViewportSize({ width: 1512, height: 900 })
+  await isolateUiPrefs(page)
+  await pinPageFlags(page, dailyPageFlags()) // as in daily use: what he answered stays on its card while he looks
+  await seedColumns(page, [sid])
+  await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('session-threads-pane')
+  await expect(panel).toBeVisible({ timeout: 30_000 })
+  await panel.getByTestId('session-threads-chip').click()
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`), field = card.getByPlaceholder(/Reply to this decision/), typed = `The first one, for a week ${STAMP}`
+  await expect(field).toBeVisible({ timeout: 30_000 })
+  const above = panel.getByTestId('session-top').locator(`[data-testid="action-item"][data-item-id="${askId}"]`)
+  await expect(above).toHaveCount(0)
+  await field.click()
+  await page.keyboard.type(typed)
+  // Every frame from his Enter on, for it was there a second or two: what asks it above the chat, and how often his sentence is drawn in the pane.
+  await page.evaluate(([ask, words]) => {
+    const seen = { asked: 0, said: 0, frames: 0 }, drawn = (e: Element) => e.getClientRects().length > 0 && getComputedStyle(e).visibility !== 'hidden' && !e.closest('[aria-hidden="true"]')
+    const own = (e: Element) => [...e.childNodes].filter((n) => n.nodeType === 3).map((n) => n.textContent).join('').trim()
+    const look = () => {
+      seen.frames++
+      seen.asked = Math.max(seen.asked, [...document.querySelectorAll(`[data-testid="session-top"] [data-item-id="${ask}"]`)].filter(drawn).length)
+      seen.said = Math.max(seen.said, [...document.querySelectorAll('[data-testid="session-threads-pane"] *')].filter((e) => own(e).endsWith(words!) && drawn(e)).length)
+      requestAnimationFrame(look)
+    }
+    ;(window as unknown as { __seen: typeof seen }).__seen = seen
+    requestAnimationFrame(look)
+  }, [askId, typed])
+  await page.keyboard.press('Enter')
+  await expect(pane.getByTestId('thread-stay-said-words')).toHaveText(typed, { timeout: 15_000 })
+  // The server has filed it and the task asks it no more.
+  await expect.poll(() => askIdOf(request), { timeout: 60_000 }).not.toBe(askId)
+  await expect(card.getByTestId('thread-stay-sent')).toHaveText('Sent', { timeout: 15_000 })
+  const seen = await page.evaluate(() => (window as unknown as { __seen: { asked: number; said: number; frames: number } }).__seen)
+  expect(seen.frames).toBeGreaterThan(5)
+  expect(seen, 'above the chat, and in the pane').toMatchObject({ asked: 0, said: 1 })
 })

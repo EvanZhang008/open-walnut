@@ -19,6 +19,7 @@ import { pageRests, runNowOrWhenShown } from '@/utils/page-rests';
 import { afterPaint } from '@/utils/after-paint';
 import { paintedBeforeWrite } from '@/utils/write-after-paint';
 import { pageNow, isAfter } from './page-clock';
+import { answeredHere } from './answered-asks-here';
 import { letGoOf } from './ack-stay-release';
 import { foldsWithFirstRead } from './fold-as-he-leaves';
 import { hearCardsRead, resetCardsReadForTest } from './cards-read';
@@ -467,6 +468,9 @@ export function useThreadsSource(taskId: string | undefined, enabled: boolean): 
   return useMemo(() => threadsSource(taskId, enabled), [taskId, enabled]);
 }
 
+/** How long a read is waited for that holds an answer of his (answers). */
+const ANSWER_FILED_MS = 60_000;
+
 export function useOrgThreads(taskId: string | undefined, enabled: boolean): OrgThreadsState {
   // The store's writes only, never its rows: an open chat keeps this hook mounted, and the full
   // context changes on every task write (TaskStoreActions).
@@ -651,6 +655,17 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, load]);
 
+  const answers = useLeanCallback((threadId: string, words?: string, box?: HeardBox): ((ok: boolean) => void) => {
+    const row = () => (taskId ? drawnOf(taskId, true)?.find((t) => t.id === threadId) : undefined), was = row(), at = new Date().toISOString();
+    const here = was && answeredHere(tasks?.get(was.owner?.task_id ?? taskId!), was, box ? repliedOn(was, words ?? '', at, box) : heardOn(was, undefined, words, at), words);
+    if (!here) return () => {};
+    // Once a read holds his answer: a question it left open on the card is asked again everywhere.
+    return (ok) => {
+      if (!ok) { here.back(); return; }
+      const end = (): void => { off(); clearTimeout(late); }, off = subscribe(() => { if (here.check(row())) end(); }), late = setTimeout(end, ANSWER_FILED_MS);
+    };
+  }, [taskId, tasks]);
+
   const heard = useLeanCallback((threadId: string, saved?: OrgThread, words?: string, box?: HeardBox, drewTo?: string): void => {
     if (!taskId) return;
     const node = nodeOf(taskId);
@@ -717,5 +732,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
   // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
-  return useMemo(() => ({ threads, error, update, takeBack, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp]);
+  return useMemo(() => ({ threads, error, update, takeBack, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

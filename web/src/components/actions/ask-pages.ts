@@ -11,12 +11,18 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import type { ActionItem } from '@open-walnut/user-status';
+import { onTasksHeard } from '@/api/task-heard';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 
 /** One ask answered from here: the item as it was, what was said, its place among the pages, and
  *  the other asks shown with it (it stays only beside one of them: a later ask starts afresh).
- *  `gone`: the status has dropped it since, so the same id coming back is a new ask. */
-export interface AnsweredAsk { item: ActionItem; said?: string; index: number; peers: readonly string[]; gone?: boolean }
+ *  `gone`: the status has dropped it since, so the same id coming back is a new ask; who saw it leave, see `AsksBy`. `onCard`: on the thread card that held it.
+ *  `press`: his answer's own number, the same however the mark is rewritten; `knownAt`: when this was last learnt (his press, then the status that
+ *  dropped it, performance.now): a read asked for before that tells nothing of it. */
+export interface AnsweredAsk { item: ActionItem; said?: string; index: number; peers: readonly string[]; gone?: AsksBy; onCard?: true; press?: number; knownAt?: number }
+/** Whose word a task's asks are: a status as it was `heard`, or the rows as `drawn`. A drawing can come after a newer status and still
+ *  hold the older rows: an ask in it is back only when a drawing had seen it leave. */
+export type AsksBy = 'heard' | 'drawn';
 /** The page shown: its ask, and where it was (a page that left gives its place to the next). */
 export interface AskPageAt { id: string; index: number }
 interface Kept { at?: AskPageAt; answered: Readonly<Record<string, AnsweredAsk>> }
@@ -30,14 +36,15 @@ const askedAnew = (was: ActionItem, now: ActionItem): boolean =>
 
 /** A mark that no longer holds: its id is asked again (back after the status dropped it, asked anew,
  *  or the same id reworded). That ask is a new one, open. */
-function stale(mark: AnsweredAsk, now: ActionItem | undefined): boolean {
-  return !!now && (!!mark.gone || askedAnew(mark.item, now) || now.summary !== mark.item.summary || (now.detail ?? '') !== (mark.item.detail ?? ''));
+function stale(mark: AnsweredAsk, now: ActionItem | undefined, by: AsksBy): boolean {
+  const back = by === 'heard' ? !!mark.gone : mark.gone === 'drawn';
+  return !!now && (back || askedAnew(mark.item, now) || now.summary !== mark.item.summary || (now.detail ?? '') !== (mark.item.detail ?? ''));
 }
 
 /** The marks that still hold for these items. */
-export function liveMarks(items: readonly ActionItem[], answered: Readonly<Record<string, AnsweredAsk>>): Record<string, AnsweredAsk> {
+export function liveMarks(items: readonly ActionItem[], answered: Readonly<Record<string, AnsweredAsk>>, by: AsksBy = 'drawn'): Record<string, AnsweredAsk> {
   const byId = new Map(items.map((i) => [i.id, i]));
-  return Object.fromEntries(Object.entries(answered).filter(([id, a]) => !stale(a, byId.get(id))));
+  return Object.fromEntries(Object.entries(answered).filter(([id, a]) => !stale(a, byId.get(id), by)));
 }
 
 /** The pages: the task's asks in their order, with the ones answered here kept at their place.
@@ -83,6 +90,10 @@ export function openPageFrom(pages: readonly ActionItem[], answered: Readonly<Re
   return -1;
 }
 
+let presses = 0;
+/** His answer, now. */
+const pressed = (): Required<Pick<AnsweredAsk, 'press' | 'knownAt'>> => ({ press: ++presses, knownAt: performance.now() });
+
 const KEPT_MAX = 300;
 const NONE: Kept = { answered: {} };
 const kept = new Map<string, Kept>();
@@ -98,21 +109,24 @@ function keep(taskId: string, next: Kept): void {
 /**
  * Keep a task's record true to its status, `all` its asks now: a mark whose ask was dropped learns it is gone (so the same id asked
  * again is new), and a mark that no longer holds is dropped for good. Told by the block that draws the asks and by every status the
- * page hears (hooks/useTasks.ts): a task that asks nothing has no block, and an answer taken back before the task read it would
+ * page hears, an event or a read (api/task-heard.ts), with when it was asked for (`asOf`): a task that asks nothing has no block, and an answer taken back before the task read it would
  * bring the question back as answered until a reload.
  */
-export function noteAsksNow(taskId: string, all: readonly ActionItem[]): void {
+export function noteAsksNow(taskId: string, all: readonly ActionItem[], by: AsksBy = 'heard', asOf: number = performance.now()): void {
   const cur = kept.get(taskId);
   if (!cur) return;
   const open = new Set(all.map((i) => i.id));
-  const live = liveMarks(all, cur.answered);
+  const known = Object.fromEntries(Object.entries(cur.answered).filter(([, a]) => asOf < (a.knownAt ?? -Infinity)));
+  const live = { ...liveMarks(all, cur.answered, by), ...known };
   let changed = Object.keys(live).length !== Object.keys(cur.answered).length;
   const next: Record<string, AnsweredAsk> = {};
   for (const [id, a] of Object.entries(live)) {
-    if (!open.has(id) && !a.gone) { next[id] = { ...a, gone: true }; changed = true; } else next[id] = a;
+    if (!known[id] && !open.has(id) && a.gone !== 'drawn' && a.gone !== by) { next[id] = { ...a, gone: by, ...(by === 'heard' ? { knownAt: asOf } : {}) }; changed = true; } else next[id] = a;
   }
   if (changed) keep(taskId, { ...cur, answered: next });
 }
+
+onTasksHeard((taskId, asks, asOf) => noteAsksNow(taskId, asks, 'heard', asOf));
 
 /** What is marked answered for a task now (its block reads it; tests too). */
 export const answeredMarksOf = (taskId: string): Readonly<Record<string, AnsweredAsk>> => (kept.get(taskId) ?? NONE).answered;
@@ -130,14 +144,21 @@ export function markAskAnswered(taskId: string, item: ActionItem, all: readonly 
   const cur = kept.get(taskId) ?? NONE;
   const ids = all.map((i) => i.id);
   const index = Math.max(ids.indexOf(item.id), 0);
-  const mark: AnsweredAsk = { item, index, peers: ids.filter((id) => id !== item.id), ...(said?.trim() ? { said: said.trim() } : {}) };
+  const mark: AnsweredAsk = { item, index, onCard: true, ...pressed(), peers: ids.filter((id) => id !== item.id), ...(said?.trim() ? { said: said.trim() } : {}) };
   keep(taskId, { at: { id: item.id, index }, answered: { ...cur.answered, [item.id]: mark } });
   return () => {
     const now = kept.get(taskId);
-    if (!now || now.answered[item.id] !== mark) return;
+    if (!now || now.answered[item.id]?.press !== mark.press) return;
     const { [item.id]: _gone, ...rest } = now.answered;
     keep(taskId, { ...now, answered: rest });
   };
+}
+
+/** Whether an ask of the task still asks him, for a place beside its thread's cards (the strip above a chat): one he answered on such a card stands there, and is no page here. */
+export function useAsksStill(taskId: string, all: readonly ActionItem[]): (item: ActionItem) => boolean {
+  const read = () => kept.get(taskId) ?? NONE;
+  const marks = liveMarks(all, useSyncExternalStore(hear, read, read).answered);
+  return (item) => !marks[item.id]?.onCard;
 }
 
 export interface AskPages {
@@ -165,7 +186,7 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
   const now: Kept = { ...stored, answered: marks };
   const pages = pagesOf(items, marks, accepts);
   const ids = all.map((i) => `${i.id}\t${i.summary}\t${i.since ?? ''}\t${i.hold ?? ''}`).join('\n');
-  useEffect(() => noteAsksNow(taskId, all), [taskId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => noteAsksNow(taskId, all, 'drawn'), [taskId, ids]); // eslint-disable-line react-hooks/exhaustive-deps
   const index = pageIndex(pages.map((p) => p.id), now.at);
   const write = (next: Kept) => keep(taskId, next);
   // Stable, and each call reads the latest render's pages and place (useLeanCallback).
@@ -182,7 +203,7 @@ export function useAskPages(taskId: string, all: readonly ActionItem[], accepts:
   const answer = useLeanCallback((item: ActionItem, said?: string) => {
     const i = Math.max(pages.findIndex((p) => p.id === item.id), 0);
     const peers = pages.map((p) => p.id).filter((id) => id !== item.id);
-    write({ at: { id: item.id, index: i }, answered: { ...now.answered, [item.id]: { item, index: i, peers, ...(said?.trim() ? { said: said.trim() } : {}) } } });
+    write({ at: { id: item.id, index: i }, answered: { ...now.answered, [item.id]: { item, index: i, peers, ...pressed(), ...(said?.trim() ? { said: said.trim() } : {}) } } });
   }, []);
   const reopen = useLeanCallback((id: string) => {
     // A send that fails late, while another page is shown, never changes the page: it says

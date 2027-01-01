@@ -216,6 +216,27 @@ describe('a Request of a thread', () => {
     made.mockRestore()
     expect([count(host, '[data-testid="org-thread"]'), composers]).toEqual([200, 0])
   }, 120_000)
+  it('gets no key for all beside it while words of his stand in it, and has it once they are gone', async () => {
+    const more = (n: number) => { const m = said(2, 60, 'Is bed two weeded?', 'Weeded to the fence.'); return { messages: [said(1, 90, 'Is bed one dry?', 'It is dry.'), { ...m, replies: ['Weeded to the fence.', 'And the path is swept.'].slice(0, n).map((text, i) => ({ ...m.replies[0]!, id: `rp-0a0b0c0d0f0${i}`, name: `A${i + 1}`, at: at(55 - i), filedAt: at(55 - i), text })) }] } }
+    const ALL = '.org-thread-entry-meta [data-testid="org-thread-entry-ack"]', OWN = '[data-testid="org-response-ack"]'
+    await drawThread(beds(more(1)))
+    await fire(request(2).querySelector(PLAIN)!, 'click')
+    await type(request(2), 'Weed the path too')
+    await drawThread(beds(more(2)))
+    expect([count(request(2), ALL), count(request(2), OWN)], 'each answer has its own').toEqual([0, 2])
+    await type(request(2), '')
+    await act(async () => { vi.advanceTimersByTime(1000) })
+    await drawThread(beds(more(2)))
+    expect(request(2).querySelector(ALL)?.textContent).toBe('Acknowledge all 2')
+  })
+  it('has it with the words he left in it as the page is drawn', async () => {
+    await drawThread(beds())
+    const key = request(2).getAttribute('data-entry')!, m = said(2, 60, 'Is bed two weeded?', 'Weeded to the fence.')
+    await act2(() => writeDraft(boxReplyDraftKey(ID, key), 'Weed the path too'))
+    await act(async () => { root!.render(null) })
+    await drawThread(beds({ messages: [said(1, 90, 'Is bed one dry?', 'It is dry.'), { ...m, replies: [m.replies[0]!, { ...m.replies[0]!, id: 'rp-0a0b0c0d0f01', name: 'A2', at: at(54), filedAt: at(54), text: 'And the path is swept.' }] }] }))
+    expect(count(request(2), '.org-thread-entry-meta [data-testid="org-thread-entry-ack"]')).toBe(1)
+  })
   it('has the words he began in it as it is drawn, and takes no caret for them', async () => {
     await drawThread(beds())
     const key = request(2).getAttribute('data-entry')!

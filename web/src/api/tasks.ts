@@ -1,4 +1,5 @@
 import { ApiError, apiGet, apiPost, apiPatch, apiPut, apiDelete } from './client';
+import { askedAt, tasksHeard } from './task-heard';
 import { forThisWindow } from './test-run';
 import { computeContentHashClient } from '@/utils/content-hash';
 import type { Task, DashboardData, QuickTaskParse } from '@open-walnut/core';
@@ -8,9 +9,10 @@ import {
 } from '@/stores/session-status-store';
 import { hydrateSessionStatuses, hydrateTaskSessionStatuses, openTaskSessionIds } from './sessions';
 
-async function seedTask<T extends Task>(answer: T): Promise<T> {
+async function seedTask<T extends Task>(res: { task: T }): Promise<T> {
   // A test run's task is ordinary work in its own test window (./test-run.ts).
-  const task = forThisWindow(answer);
+  const task = forThisWindow(res.task);
+  if (task) tasksHeard([task], askedAt(res));
   seedTaskSessionStatuses(task, 'rest:task');
   await hydrateTaskSessionStatuses([task]);
   return task;
@@ -28,8 +30,9 @@ async function seedTask<T extends Task>(answer: T): Promise<T> {
  * an unversioned seed never overrides a versioned one, so the order in which
  * the seed, the hydration and WS events land cannot move a status backwards.
  */
-function seedTasks<T extends Task>(answer: T[]): T[] {
-  const tasks = answer.map((t) => forThisWindow(t));
+function seedTasks<T extends Task>(res: { tasks: T[] }): T[] {
+  const tasks = res.tasks.map((t) => forThisWindow(t));
+  tasksHeard(tasks, askedAt(res));
   sessionStatusStore.seedTaskList(tasks, 'rest:task-list');
   hydrateListInBackground(openTaskSessionIds(tasks));
   return tasks;
@@ -298,7 +301,7 @@ export async function fetchTaskList(opts?: { recentCompletedDays?: number; onDis
   if (!Array.isArray(res?.tasks)) {
     throw new ApiError(200, 'Task list response is malformed');
   }
-  return { tasks: seedTasks(res.tasks), completedHidden: typeof res.completedHidden === 'number' ? res.completedHidden : 0 };
+  return { tasks: seedTasks(res), completedHidden: typeof res.completedHidden === 'number' ? res.completedHidden : 0 };
 }
 
 export async function fetchTasks(opts?: { slim?: boolean; minimal?: boolean; onDispatch?: () => void }): Promise<Task[]> {
@@ -324,7 +327,7 @@ export async function fetchTasks(opts?: { slim?: boolean; minimal?: boolean; onD
   if (!Array.isArray(res?.tasks)) {
     throw new ApiError(200, 'Task list response is malformed');
   }
-  return seedTasks(res.tasks);
+  return seedTasks(res);
 }
 
 /**
@@ -340,7 +343,7 @@ export async function fetchTasksByIds(ids: readonly string[]): Promise<Task[]> {
   if (!Array.isArray(res?.tasks)) {
     throw new ApiError(200, 'Task list response is malformed');
   }
-  return seedTasks(res.tasks);
+  return seedTasks(res);
 }
 
 /** One projected row from /api/tasks/bulk. `error` replaces the fields. */
@@ -379,12 +382,12 @@ export async function fetchTasksBulk(
 
 export async function fetchEnrichedTasks(): Promise<Task[]> {
   const res = await apiGet<{ tasks: Task[] }>('/api/tasks/enriched');
-  return seedTasks(res.tasks);
+  return seedTasks(res);
 }
 
 export async function fetchTask(id: string): Promise<TaskDetail> {
   const res = await apiGet<{ task: TaskDetail }>(`/api/tasks/${id}`);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 /**
@@ -396,7 +399,7 @@ export async function createTask(input: CreateTaskInput, clientRequestId?: strin
   const res = await apiPost<{ task: Task }>('/api/tasks', clientRequestId
     ? { ...input, client_request_id: clientRequestId }
     : input);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 /** A retried user action's op id (write-retry.ts): every attempt carries the same one. */
@@ -404,22 +407,22 @@ export interface WriteOpts { opId?: string }
 
 export async function updateTask(id: string, updates: UpdateTaskInput, opts?: WriteOpts): Promise<Task> {
   const res = await apiPatch<{ task: Task }>(`/api/tasks/${id}`, updates, opts);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export async function completeTask(id: string): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${id}/complete`);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export async function toggleCompleteTask(id: string, opts?: WriteOpts): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${id}/toggle-complete`, undefined, opts);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export async function addNote(id: string, content: string): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${id}/notes`, { content });
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 /**
@@ -429,7 +432,7 @@ export async function addNote(id: string, content: string): Promise<Task> {
  */
 async function saveTaskText(id: string, field: 'note' | 'description' | 'summary', content: string, expectedHash: string | undefined): Promise<{ contentHash: string }> {
   const res = await apiPut<{ task: Task; contentHash?: string }>(`/api/tasks/${id}/${field}`, { content, expectedHash });
-  await seedTask(res.task);
+  await seedTask(res);
   return { contentHash: res.contentHash ?? computeContentHashClient(content) };
 }
 export const updateNote = (id: string, content: string, expectedHash: string | undefined) => saveTaskText(id, 'note', content, expectedHash);
@@ -438,12 +441,12 @@ export const updateSummary = (id: string, content: string, expectedHash: string 
 
 export async function addSubtask(id: string, title: string): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${id}/subtasks`, { title });
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export async function toggleSubtask(taskId: string, subtaskId: string): Promise<Task> {
   const res = await apiPost<{ task: Task }>(`/api/tasks/${taskId}/subtasks/${subtaskId}/toggle`);
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export function deleteTask(taskId: string, opts?: { force?: boolean } & WriteOpts): Promise<void> {
@@ -514,6 +517,7 @@ export async function fetchDashboard(): Promise<DashboardData> {
     ...dashboard.today_tasks,
     ...dashboard.recent_tasks,
   ];
+  tasksHeard(tasks, askedAt(dashboard));
   sessionStatusStore.seedTaskList(tasks, 'rest:dashboard');
   await hydrateSessionStatuses(openTaskSessionIds(tasks));
   return dashboard;
@@ -586,7 +590,7 @@ export async function removeTag(taskId: string, tag: string): Promise<Task> {
 
 export async function setDependsOn(taskId: string, dependsOn: string[]): Promise<Task> {
   const res = await apiPut<{ task: Task }>(`/api/tasks/${taskId}/depends-on`, { depends_on: dependsOn });
-  return seedTask(res.task);
+  return seedTask(res);
 }
 
 export async function addDependency(taskId: string, depId: string): Promise<Task> {

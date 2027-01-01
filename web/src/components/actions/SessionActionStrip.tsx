@@ -31,12 +31,13 @@ import { isBoolean, usePageView } from '@/utils/view-memory';
 import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
+import { useAsksStill } from './ask-pages';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
 import { CHAT_IN_VIEW, ChatBeside } from '@/components/org/thread-chat-beside';
 import { DECISION_WORDS_BLOCK, TOP_WORD_BLOCKS_SELECTOR } from '@/components/org/top-word-blocks';
-import { OPTIONS_BLOCK, fillTo, giveWay, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, caretIntoUnsent, holdsUnsent, withUnsent } from './top-give-way';
+import { OPTIONS_BLOCK, fillTo, giveWay, holdOne, keepSaid, keepScrolls, lacksOf, markAsked, markMore, readsEarlier, readsWhole, saidHeight, seatAck, caretIntoUnsent, holdsUnsent, withUnsent } from './top-give-way';
 import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
@@ -341,6 +342,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
         last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
       } else last = fitted(() => withUnsent(el, () => fitCard(h, half), holdsUnsent));
       keepHeld(el);
+      holdOne(el);
       back(opened, other);
       seatAck(el);
       // A strip or a card that asks, coming in before the next fit, reads the room this one ended at.
@@ -697,7 +699,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // again: a hidden top under the same question in the strip would show one question twice.
   const all = task.user_status?.actions ?? [];
   // What he snoozed leaves the top of his chat until its time (stripItems; its row keeps it greyed).
-  const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at) : [];
+  // One he answered on a card of this page left its thread's list at once, and the task's status drops it later: never asked again here meanwhile.
+  const asksStill = useAsksStill(task.id, all);
+  const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at).filter(asksStill) : [];
   // Threads being worked on keep the top's one line even with none for him.
   const topShown = list.length > 0 && !threadsOpen;
   const shown = items.length > 0 || topShown;
@@ -720,7 +724,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
     <div className="session-top" data-testid="session-top" ref={room}>
       {items.length > 0 && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
-        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
+        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
       {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} live={answering.live} onStepOn={answering.stepOn} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
         {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
     </div>

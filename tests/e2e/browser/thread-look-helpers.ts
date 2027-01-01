@@ -139,6 +139,26 @@ export const paintOf = (page: Page, name: string) => page.evaluate((name) => {
   return c
 }, name)
 
+/**
+ * He looks at each answer in `el` he has not had on his screen: "Acknowledge all" is there for what he has seen (had-on-screen.ts). The middle of a short
+ * list is behind the names pinned at its top, so he scrolls on a little till the words stand clear.
+ */
+export async function looksAtEach(el: Locator): Promise<void> {
+  const unseen = el.locator('[data-not-on-screen]'), OFF = [0, 80, 40, -80]
+  let look = 0
+  await expect(async () => {
+    const n = await unseen.count()
+    if (!n) return
+    await unseen.first().evaluate((x, off) => {
+      x.scrollIntoView({ block: 'center' })
+      let list = x.parentElement
+      while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
+      if (list) list.scrollTop -= off
+    }, OFF[look++ % OFF.length]!)
+    await expect(unseen).not.toHaveCount(n, { timeout: 1_500 })
+    expect(await unseen.count()).toBe(0)
+  }).toPass({ timeout: 30_000 })
+}
 /** A still of `target` (the part of it in the window, at most 1280 wide, `pad` px around it). */
 export async function shot(page: Page, target: Locator, name: string, pad = 8): Promise<void> {
   if (!SHOTS) return

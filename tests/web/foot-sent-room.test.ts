@@ -5,7 +5,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
 
-const { fieldStays, roomOver, sentFrom, underRow, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
+const { fieldStays, keepField, replyStays, roomOver, sentFrom, underRow, unreadInSight, seesMessage } = await import('../../web/src/components/org/foot-sent')
 let doc: Document
 beforeAll(() => {
   const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
@@ -49,6 +49,19 @@ describe('how far the list goes up for a sentence of his', () => {
     Object.defineProperty(head, 'offsetHeight', { value: 89 }); Object.defineProperty(head, 'offsetWidth', { value: 300 })
     card.append(ul.querySelector('li')!)
     expect(roomOverUnread(ul)).toBe(260 - (100 + 36 + 89))
+  })
+  // "Acknowledge all 2" stands at a Request's foot and reads the two messages in it: the Request, name and all, was taken for one message he had not
+  // read, and at 2504 px the field he typed in under it came down 52 px though both messages had room to spare.
+  it('a Request whose foot has the key for all: the messages in it count, not the Request round them', () => {
+    const ul = list([260, true], [330, true]) as HTMLElement, entry = doc.createElement('li')
+    entry.setAttribute('data-testid', 'org-thread-entry')
+    entry.getBoundingClientRect = () => ({ top: 160, bottom: 420 }) as DOMRect
+    entry.append(...Array.from(ul.children))
+    entry.insertAdjacentHTML('beforeend', '<div class="org-thread-entry-meta"><button data-testid="org-thread-entry-ack"></button></div>')
+    ul.append(entry)
+    expect(roomOverUnread(ul)).toBe(260 - 120)
+    for (const key of Array.from(entry.querySelectorAll('[data-testid="org-response-ack"]'))) key.remove()
+    expect(roomOverUnread(ul), 'its one key reads all of it: it is the message').toBe(160 - 120)
   })
   // The card's name stays pinned over its words, and a Request's title under it: what is behind them he does not see.
   it.each([
@@ -98,6 +111,36 @@ describe('how much of a Request is behind its last row, pinned at the end of the
     ['as far as the shade: nothing yet', 512, 0],
     ['the shade would be on his sentence: all of it', 514, 18],
   ] as const)('%s', (_name, bottom, under) => { expect(request(200, bottom, true, '<div data-under="26px"></div><span class="org-thread-box-last"></span>')).toBe(under) })
+})
+
+describe('the end of what he sent from a Request whose last row is pinned over it', () => {
+  /**
+   * The words begin at 120; the row is pinned with its end at 496. At his press it is `tall`, for a field of so many lines, and `under` of the Request
+   * is behind and under it; his sentence is 200 px. Gives how far the list goes up.
+   */
+  const sends = (tall: number, under: number): number => {
+    const ul = list() as HTMLElement, REST = 46
+    ul.innerHTML = '<section data-request="tm-1"><div class="org-thread-entry-meta" data-pinned></div></section>'
+    const el = ul.querySelector('section')!, row = el.querySelector('div')!
+    let high = tall, end = 496 + under
+    ul.scrollTop = 1000
+    for (const [k, v] of [['scrollHeight', 9000], ['clientHeight', 400]] as const) Object.defineProperty(ul, k, { value: v })
+    Object.defineProperty(row, 'offsetHeight', { get: () => high })
+    row.getBoundingClientRect = () => ({ top: 496 - high, bottom: 496 }) as DOMRect
+    el.getBoundingClientRect = () => ({ top: -900, bottom: end - (ul.scrollTop - 1000) }) as DOMRect
+    const at = replyStays(el)
+    end += 200 - (tall - REST)
+    high = REST
+    keepField(at)
+    return ul.scrollTop - 1000
+  }
+  it.each([
+    ['one line, the row at its own place: by his sentence', 46, 0, 200],
+    ['one line, a little of it behind the row: that comes up too', 46, 64, 264],
+    // The field was all but 10 px of what he saw; one line high again it leaves 330, and 40 of what stood behind it are hidden.
+    ['six lines of a field over most of the view: his sentence ends over the row', 366, 360, 200 - 320 + 360],
+    ['more behind the row than he has in sight: nothing he reads goes up for it', 46, 400, 200],
+  ] as const)('%s', (_name, tall, under, up) => { expect(sends(tall, under)).toBe(up) })
 })
 
 describe('the field that comes in for his next words after an answer in a decision\'s own field', () => {

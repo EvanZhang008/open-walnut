@@ -36,6 +36,7 @@ import { flat, readsWithOf, type CardBox, type CardBoxes } from './thread-card-b
 import { isLocalWords } from './thread-drawn-now';
 import { asksAlone, homeOf, saidBefore } from './light-request';
 import { filedAs, type SentInPlace } from './sent-in-place';
+import { saidByAnswer } from './picked-since';
 
 export type TimeWay = 'thread' | 'conversation';
 export const isTimeWay = (v: unknown): v is TimeWay => v === 'thread' || v === 'conversation';
@@ -310,7 +311,7 @@ export function withAnswered(list: readonly Conversation[], was: Map<string, Con
       beside.add(c.id);
       // Nothing under them: those the decision has, and his answer to it, stand there already; what he wrote since stands here.
       if (boxesIn(said).every((b) => !b.text?.trim() && !b.live)) {
-        const his = c.t.messages.find((m) => !d.had!.has(m.id))?.id;
+        const his = saidByAnswer(d.t, d.had!, c.t);
         const left = withBoxes(said, (b) => { const messages = b.messages.filter((m) => m.id !== his && !d.b!.messages.some((x) => x.id === m.id)); return messages.length ? { ...b, messages } : null; });
         if (!left) { beside.delete(c.id); return []; }
         return [{ ...left, id: `${c.id}${SAID}`, at: lastSaid(left) }];
@@ -341,7 +342,7 @@ export interface Stood { thread: string; s: SentInPlace }
 export function withoutStanding(list: readonly Conversation[], stood: readonly Stood[], answered: ReadonlyMap<string, Conversation>): readonly Conversation[] {
   const kept = [...answered.values()];
   if (!stood.length && !kept.length) return list;
-  const answer = (t: OrgThread, m: OrgThreadMessage) => kept.some((k) => k.t.id === t.id && t.messages.find((x) => !k.had!.has(x.id))?.id === m.id);
+  const answer = (t: OrgThread, m: OrgThreadMessage) => kept.some((k) => k.t.id === t.id && saidByAnswer(k.t, k.had!, t) === m.id);
   const stands = (t: OrgThread, m: OrgThreadMessage) => answer(t, m) || stood.some((x) => x.thread === t.id && !x.s.pictures && filedAs(x.s, m));
   return list.flatMap((c) => {
     if (!c.b) return [c];

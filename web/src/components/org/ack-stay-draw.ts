@@ -11,11 +11,12 @@ import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { keepEqual } from '@/utils/keep-equal';
 import { answerTakenBack, asAsked, asksHim, withGave, type AskedRow } from './kept-question';
 import type { StayHold } from './thread-moves';
-import { REPLIED_WORD } from './stay-words';
+import { REPLIED_WORD, choseWord } from './stay-words';
 import { cameForHim, leftOnPress } from './thread-pressed';
 import { withRepicks } from './pick-change';
+import { pickedSince } from './picked-since';
 import { endOf, freshMinutes, inOrderOf, lastEnd } from './ack-stay-ends';
-import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
+import { ACK_STAY_MS, DECISION_BOX, NO_STAYS, ackedNow, cardGreyed, choseSince, gaveOf, greyedAgain, greyedOn, greysSome, hisDoing, newerForHim, placeAfterUndo, placeOf, placeOnly, placeWithReads, readBase, refuseChoice, readOf, rowOf, undoAnswered, undoAtOnce, undoRefused, undoStay, withSummaryOf, type AckStays, type FiledPress, type Stay } from './ack-stay';
 
 /** `id` is no longer greyed, its card and its boxes: news on it. The others keep their minutes. Pure. */
 export function dropStay(m: AckStays, id: string): AckStays {
@@ -78,9 +79,11 @@ export function settleStays(m: AckStays, live: readonly OrgThread[] | null, list
     // words are that stay's (2026-12-24: his Reply to one answer, his words filed, greyed the whole card "Replied" with another
     // answer unread, its Acknowledge gone).
     if (hisActSince(s, row)) {
+      // His pick on the question he answered here, made in another window, is what the card says now.
+      const chose = pickedSince(s.row, row), word = chose ? choseWord(chose.text) : s.word;
       if (!every || !needs || s.gone) edit().delete(id);
-      else if (!s.whole && partLeft(row, s)) edit().set(id, withHisWords(s, row));
-      else regrey(id, greyedAgain(row, s, s.word ?? REPLIED_WORD));
+      else if (!s.whole && partLeft(row, s)) edit().set(id, chose && s.said ? choseSince(row, s, word) : withHisWords(s, row));
+      else regrey(id, greyedAgain(row, s, word ?? REPLIED_WORD));
       continue;
     }
     // Only its place is held (news ended its grey): it stays till his next input (letPlacesGo), drawn live, its newest row kept for when the list lets it go.

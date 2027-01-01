@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
 import { withFootSent } from '../../web/src/components/org/foot-sent'
-import { asSaid, boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
+import { answerNow, asSaid, boxesBesideSent, filedAs, pairSends, sendOf, sentNow, settle } from '../../web/src/components/org/sent-in-place'
 import type { CardBox, CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 
 type Box = CardBox<OrgThreadMessage>
@@ -120,5 +120,37 @@ describe('what his words from a Reply read', () => {
     expect(withFootSent(filed, [s])).toBe(filed)
     // Taken to another card later, it is read here by the server's word alone.
     expect(withFootSent(t, [s])).toBe(t)
+  })
+})
+
+describe('his answer to a question, whatever form it is kept in', () => {
+  const answered = (id: string, askId: string, text: string) => ({ ...message(id, text), via: 'follow-up', onQuestion: { askId, named: true } }) as OrgThreadMessage
+  it('is told by the question it answers: one to a task\'s own question is kept as "Answer to ..."', () => {
+    const t = { id: 'th-00000000000b', messages: [] }, s = answerNow(t, 'The oak, by the wall', 'tree', false, 'ask-1')
+    expect(filedAs(s, answered('m1', 'ask-2', 'The oak, by the wall')), 'the same words to another question').toBe(false)
+    expect(filedAs(s, answered('m2', 'ask-1', 'Answer to "Which tree goes by the gate?": The oak, by the wall'))).toBe(true)
+    expect(filedAs(s, answered('m3', 'ask-1', 'And a stake for it.')), 'what he writes on with').toBe(false)
+    expect(s.filed).toBe('m2')
+  })
+  // The server refuses it, he edits it in the field and sends it again: the message is what he sent last, whichever way it is told.
+  it.each(['ask-1', undefined])('one that did not go is over as he answers again (question id: %s)', (askId) => {
+    const t = { id: `th-00000000001${askId ? 0 : 1}`, messages: [] }, refused = answerNow(t, 'The oak', 'tree', false, askId), again = answerNow(t, 'The oak, by the wall', 'tree', false, askId)
+    const m = askId ? answered('m1', askId, 'Answer to "Which tree?": The oak, by the wall') : message('m1', 'The oak, by the wall')
+    expect(sendOf(t.id, m)).toBe(again)
+    expect([refused.filed, again.filed]).toEqual([undefined, 'm1'])
+  })
+  it('one drawn anew is the same send, and one the server took, its message still to come, stands beside the next', () => {
+    const t = { id: 'th-000000000012', messages: [] }, first = answerNow(t, 'The oak', 'tree', false, 'ask-1')
+    expect(answerNow(t, 'The oak', 'tree', false, 'ask-1')).toBe(first)
+    settle(first, 'taken')
+    const next = answerNow(t, 'The ash', 'tree again', false, 'ask-1')
+    expect([sendOf(t.id, answered('m1', 'ask-1', 'The oak')), sendOf(t.id, answered('m2', 'ask-1', 'The ash'))]).toEqual([first, next])
+  })
+  it('a message of an agent that names the question is none of his', () => {
+    const t = { id: 'th-000000000013', messages: [] }, s = answerNow(t, 'The oak', 'tree', false, 'ask-1'), by = (who: string, id: string) => ({ ...answered(id, 'ask-1', 'The oak'), delivery: { state: 'pending', by: who } }) as unknown as OrgThreadMessage
+    expect([sendOf(t.id, by('task:garden', 'm1')), sendOf(t.id, by('human', 'm2'))]).toEqual([undefined, s])
+  })
+  it('one that names no question is told by its words', () => {
+    expect(filedAs(answerNow({ id: 'th-00000000000c', messages: [] }, 'The ash', 'tree', false, 'ask-1'), message('m4', 'The ash'))).toBe(true)
   })
 })

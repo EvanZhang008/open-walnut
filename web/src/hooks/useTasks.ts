@@ -24,7 +24,7 @@ import { markFirstScreen } from '@/utils/after-first-screen';
 import { isPluginOnlyTask } from '@open-walnut/org-tree';
 import type { UserStatus } from '@open-walnut/user-status';
 import { PREDICTION_MS, overPrediction, predictedForPhase, predictedForStart, statusKey, type PredictOptions, type StatusPrediction } from './status-prediction';
-import { noteAsksNow } from '@/components/actions/ask-pages';
+import { tasksHeard } from '@/api/task-heard';
 import { forThisWindow } from '@/api/test-run';
 import { randomId } from '@/utils/random-id';
 import { typingBeganAt, typingNow } from '@/utils/typing-now';
@@ -576,6 +576,9 @@ function patchHeld(t: Task, patch: Partial<Task>): boolean {
 
 /** A row as its ring draws it: done or not. */
 const rowDone = (t: Task) => t.status === 'done';
+
+/** A task an event brought, as this window has it; what it asks him is told first, whatever becomes of the event (api/task-heard.ts). */
+const heardHere = (raw: Task): Task => { const task = forThisWindow(raw); tasksHeard([task]); return task; };
 
 const withoutHidden = (list: Task[], hidden: ReadonlySet<string>) => (hidden.size === 0 ? list : list.filter((t) => !hidden.has(t.id)));
 
@@ -1182,7 +1185,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   useEvent('task:created', (data) => {
     const { task: raw, clientRequestId } = data as { task: Task; clientRequestId?: string };
     // A test run's task is ordinary work in its own test window (api/test-run.ts).
-    const task = forThisWindow(raw);
+    const task = heardHere(raw);
     // Skip tasks with missing or empty titles (e.g. from sync race conditions)
     if (!task.title || task.title.trim() === '') return;
     // A plugin's own task belongs to that plugin's view, never this store (the list
@@ -1232,10 +1235,8 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   useEvent('task:updated', (data) => {
     wsEventCounts.current.updated++;
     const { task: raw, fields } = data as { task?: Task; fields?: string[] };
-    const task = raw && drawn(forThisWindow(raw));
+    const task = raw && drawn(heardHere(raw));
     if (!task) { log.info('tasks', 'ws task:updated bulk → refetch (debounced)'); scrollLog('drag-trace-ws-updated-bulk-refetch'); scheduleBulkRefetch(); return; }
-    // What he answered here is gone from it, or asked again: known also while no block draws the task's asks.
-    if (task.user_status) noteAsksNow(task.id, task.user_status.actions ?? []);
     // Kept to a plugin's own view (now or since this write): out of the store.
     if (isPluginOnlyTask(task)) { dropPluginOnly(task.id); return; }
     if (consumeEcho(`move:${task.id}`)) { scrollLog('drag-trace-ws-updated-echo-move', { id: task.id.slice(0,12) }); takeServerOwned(task, fields); return; }
@@ -1278,7 +1279,7 @@ export function useTasks(filter?: tasksApi.TaskQuery): UseTasksReturn {
   useEvent('task:completed', (data) => {
     wsEventCounts.current.completed++;
     const { task: raw } = data as { task?: Task };
-    const task = raw && drawn(forThisWindow(raw));
+    const task = raw && drawn(heardHere(raw));
     if (!task) { log.info('tasks', 'ws task:completed bulk → refetch (debounced)'); scheduleBulkRefetch(); return; }
     if (consumeEcho(`complete:${task.id}`)) { takeServerOwned(task); return; }
     setTasksFromServer((prev) => {

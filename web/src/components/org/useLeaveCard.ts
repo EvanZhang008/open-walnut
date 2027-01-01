@@ -88,6 +88,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
     words: async (how, words, send, ...[pictures, drewTo]) => {
       // His own close (threads_close_motion, leave-motion.ts): never held for a card under the pointer.
       const undo = noteOwnLeave(threadId, motion);
+      const went = state.answers?.(threadId, words);
       const settle = on ? state.leave!(threadId, how, words, card, pictures, drewTo) : null;
       // Off: a list that holds its cards greys this one for the stay all the same (useAckStay.tsx hold).
       const held = settle ? undefined : state.hold?.(threadId, how, words, pictures, drewTo);
@@ -102,6 +103,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       if (settle) settle(ok, saved, typeof r === 'boolean' ? undefined : r.why);
       // Off: a reply on a card waiting on him was drawn once it went; a plain Follow up waited for the server.
       else if (ok && how !== 'follow-up') state.heard(threadId, saved, words, undefined, drewTo);
+      went?.(ok);
       return ok;
     },
     patch: (patch, box, saved) => patchCard(state, threadId, patch, motion, card, box, saved, owner),
@@ -109,10 +111,10 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       // Before the send: it empties the field and disables a clicked Send (ack-stay-focus.ts BoxPress).
       const dropPress = state.boxPress?.(threadId, box);
       // His answer reads the rest of its Request at his press, as one to the thread's own decision does (2026-12-29: they said "Needs you" for 1 to 2 s more).
-      const undrawn = box.answers ? state.answering?.(threadId, words, box) : undefined;
+      const went = box.answers ? state.answers?.(threadId, words, box) : undefined, undrawn = box.answers ? state.answering?.(threadId, words, box) : undefined;
       // A refusal that says why goes on to the box's "Not sent" line (thread-follow-up-send.ts FollowUpRefused).
-      const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) { dropPress?.(); undrawn?.(); throw e; } return false; });
-      if (!ok) { dropPress?.(); undrawn?.(); return false; }
+      const ok = await send().catch((e: unknown) => { if (e instanceof FollowUpRefused) { dropPress?.(); undrawn?.(); went?.(false); throw e; } return false; });
+      if (!ok) { dropPress?.(); undrawn?.(); went?.(false); return false; }
       if (box.seen) {
         // The same motion his Acknowledge of this box makes (patch above): the card's close when it was its last box, else that box's.
         const row = state.threads?.find((t) => t.id === threadId);
@@ -122,16 +124,18 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       }
       state.heard(threadId, undefined, words, box);
       undrawn?.();
+      went?.(true);
       return true;
     },
     answer: (said, drewTo, pressed) => {
       noteOwnLeave(threadId, motion);
+      const went = state.answers?.(threadId, said);
       if (!on) {
         const held = state.hold?.(threadId, 'answer', said, 0, drewTo, pressed);
-        return held ? (f) => held(!f, f?.undone ? UNDONE : undefined) : noSettle;
+        return held || went ? (f) => { held?.(!f, f?.undone ? UNDONE : undefined); went?.(!f); } : noSettle;
       }
       const settle = state.leave!(threadId, 'answer', said ?? '', card, 0, drewTo, pressed);
-      return (f) => settle(!f, undefined, f?.undone ? UNDONE : f?.message);
+      return (f) => { settle(!f, undefined, f?.undone ? UNDONE : f?.message); went?.(!f); };
     },
     approval: (how, approvalId, others) => {
       return state.approved?.(threadId, how, approvalId, others);

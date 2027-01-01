@@ -297,6 +297,13 @@ describe('what he sent from here', () => {
     expect(says(withoutStanding(list(waits), [{ thread: 'pond', s }], new Map()))).toEqual(['m1']);
     expect(says(withoutStanding(list(answered), [{ thread: 'pond', s }], new Map()))).toEqual(['m2', 'm1']);
   });
+  it('an agent\'s message filed before his answer to a decision is an item, and his answer, which the decision says, none', () => {
+    const asks = thread('pump', [said('m1', 60, 'Which pump?', 'Two will do.')], { state: 'needs', needsAt: ago(5), askId: 'a1', ask: 'The small one?' });
+    const agents = { ...said('m2', 3, 'The shop closes at six'), delivery: { state: 'pending', by: 'task:shop' } }, mine = said('m3', 1, 'Yes, the small one');
+    const now = { ...asks, state: 'working', messages: [...asks.messages, agents, mine] } as unknown as OrgThread, was = new Map([['pump:ask', { t: asks, had: new Set(['m1']) } as unknown as Conversation]]);
+    expect(says(withoutStanding(list(now), [], was)).join()).toContain('m2');
+    expect(says(withoutStanding(list(now), [], was)).join()).not.toContain('m3');
+  });
   it('goes from an item that still waits, whose older words stay', () => {
     const two = { ...before, messages: [said('m0', 5, 'And the pump?'), his] } as unknown as OrgThread;
     expect(says(list(two))).toEqual(['m0,m2']);

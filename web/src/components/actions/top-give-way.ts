@@ -239,6 +239,60 @@ export function giveWay(top: HTMLElement, cap: number, { words, options, exact =
   return !short && heightOf(top) <= cap + 0.5 && top.scrollHeight - top.clientHeight <= 1 && (!framed || pastCard(top) <= 1);
 }
 
+/** The last block of words in `card` whose lines `y` runs through, never one of the rows held at its end. */
+function blockAt(card: HTMLElement, held: readonly HTMLElement[], y: number): HTMLElement | null {
+  let found: HTMLElement | null = null;
+  for (let at: HTMLElement | null = card; at;) {
+    const next: HTMLElement | undefined = [...at.children].find((c): c is HTMLElement => {
+      if (!(c instanceof HTMLElement) || held.includes(c)) return false;
+      const r = c.getBoundingClientRect(), cs = getComputedStyle(c);
+      return r.top < y && r.bottom > y && cs.display !== 'inline' && cs.position !== 'absolute' && cs.position !== 'sticky';
+    });
+    if (next) found = next;
+    at = next ?? null;
+  }
+  return found;
+}
+
+/**
+ * The card that is one scroller, once it is fitted: his choices stand whole in it with no scroll of his, whatever the length of what is
+ * over them. They can stand no higher than the frame they are in, so a long title over that frame gives its lines first (800 letters of it filled the card,
+ * three lines pushed the field off the line of its key: 2026-12-31, 800 x 600), then the question in it: whole lines, the rest a scroll away under
+ * its ellipsis (markAsked). `--one-lead`: how far the ground of the first held row reaches up, over the part of a line it would cut.
+ */
+export function holdOne(top: HTMLElement): void {
+  const card = top.querySelector<HTMLElement>(CARD);
+  if (!card) return;
+  for (const v of ['--one-title', '--one-ask']) card.style.removeProperty(v);
+  for (const k of card.querySelectorAll<HTMLElement>(HELD_AT_END)) k.style.removeProperty('--one-lead');
+  const rows = top.hasAttribute('data-one') ? heldRows(top) : [];
+  if (!rows.length) return;
+  const y0 = card.scrollTop, inner = () => card.getBoundingClientRect().top + card.clientTop;
+  card.scrollTop = 0;
+  const linesOf = (el: HTMLElement) => { const cs = getComputedStyle(el); return parseFloat(cs.lineHeight) || parseFloat(cs.fontSize) * 1.5 || 20; };
+  const hold = (el: HTMLElement | undefined, name: string, room: number) => {
+    if (!el || heightOf(el) <= room + 0.5) return;
+    const line = linesOf(el);
+    card.style.setProperty(name, `${Math.max(1, Math.floor((room + 0.5) / line)) * line}px`);
+  };
+  const shown = (of: string) => [...card.querySelectorAll<HTMLElement>(of)].find((el) => el.offsetHeight > 0);
+  // He opened the question whole: all of it is what he reads, the choices a scroll away.
+  if (!readsWhole(top)) {
+    const end = inner() + card.clientHeight - (parseFloat(getComputedStyle(card).getPropertyValue('--one-end')) || 0) - (parseFloat(getComputedStyle(card).paddingBottom) || 0);
+    const title = shown('.org-thread-title'), low = Math.max(...rows.map((k) => k.getBoundingClientRect().bottom)) - end;
+    if (title && low > 0.5) hold(title, '--one-title', heightOf(title) - low);
+    const ask = shown('.org-thread-decision-question, .ask-card-question');
+    if (ask) hold(ask, '--one-ask', Math.min(...rows.map((k) => k.getBoundingClientRect().top)) - ask.getBoundingClientRect().top);
+  }
+  const topOf = (k: HTMLElement) => k.getBoundingClientRect().top, first = rows.reduce((a, k) => (topOf(k) < topOf(a) ? k : a)), from = topOf(first), cut = blockAt(card, rows, from);
+  if (cut) {
+    const line = linesOf(cut), into = (from - cut.getBoundingClientRect().top - (parseFloat(getComputedStyle(cut).paddingTop) || 0)) % line;
+    // Within the line's own leading nothing of its letters is cut.
+    if (into > 0.5 && line - into > 2) first.style.setProperty('--one-lead', `${into}px`);
+  }
+  card.scrollTop = y0;
+}
+
 /**
  * Where the room folds a decision's last row, its Acknowledge stands in the line of his field (thread-card-boxes.css data-ack-key):
  * told how tall that field stands and how far its foot is from the box's and from its own row's, so the key is on its middle

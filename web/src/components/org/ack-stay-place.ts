@@ -203,6 +203,16 @@ export function greyedAgain(row: OrgThread, s: Stay, word: string | undefined = 
   return { row, base: readBase(row), filed: s.filed, done: false, whole: true, boxes: NO_BOXES, kept: true, ...decidedOn(s), ...gaveOf(s, row), ...(word ? { word } : {}), ...(s.folded ? { folded: true } : {}), ...(s.snoozed ? { snoozed: s.snoozed } : {}), ...wordsOwed(row, s), ...(s.ownClose ? { ownClose: true as const } : {}) };
 }
 
+/**
+ * A card whose decision alone his answer greyed, once he picked another answer to it in another window: that box stays greyed, what else is his on the
+ * card stays live, and the card is drawn from `row`, no longer as at his press, or what he had typed would be nowhere on it: the greyed box
+ * says his pick from then on (thread-decided.ts). Pure.
+ */
+export function choseSince(row: OrgThread, s: Stay, word: string | undefined): Stay {
+  const { said: _said, sent: _sent, pressWords: _words, ...rest } = s;
+  return { ...rest, row, base: readBase(row), kept: true, ...decidedOn(s), ...(word ? { word } : {}), ...wordsOwed(row, s) };
+}
+
 /** His words sent from the card `id` while a stay holds it, with no grey of their own (something else on it still waits for him): they are that stay's press, no act that ends it. Pure. */
 export function pressWordsOn(m: AckStays, id: string, words?: string): AckStays {
   const s = m.stays.get(id);

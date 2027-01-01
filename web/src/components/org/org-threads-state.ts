@@ -27,6 +27,11 @@ export interface OrgThreadsState {
    */
   heard: (threadId: string, saved?: OrgThread, words?: string, box?: HeardBox, drewTo?: string) => void;
   /**
+   * He answers what this thread asks him, told at his press, before the send goes: every other place of this page that draws the
+   * question has it answered from then on (answered-asks-here.ts). `box`: a question kept open, in its own field. Returns what became of it.
+   */
+  answers?: (threadId: string, words?: string, box?: HeardBox) => (ok: boolean) => void;
+  /**
    * His press on a box's own Send (threads_box_input), told before its send goes: a list that holds
    * his presses reads that box and the card then (useAckStay.tsx). Returns what lets the record go
    * when the send fails.

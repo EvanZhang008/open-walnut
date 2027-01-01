@@ -24,7 +24,8 @@ import { StayInRow } from './message-keys';
 import { useChoiceHeld } from './useAckStay';
 import type { OrgThread } from '@/api/org-threads';
 import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext } from './card-field-slot';
-import { answerNow } from './sent-in-place';
+import { asAsked } from './kept-question';
+import { answerNow, settle, type SentInPlace } from './sent-in-place';
 import { decisionOf } from './card-field-target';
 import { DECISION_BOX, boxGreyed, cardGreyed } from './ack-stay';
 import { useAckStaysFor } from './ack-stay-store';
@@ -88,6 +89,18 @@ function heldPlace(box: HTMLElement | null, at: FieldAtPress | null): { said: CS
   };
 }
 
+/**
+ * How the words he sent sit in a room lower than they are: the space over and under them goes first, so two lines stand whole in a field
+ * that was one line tall at his press (2026-12-31, 390 px: the upper half of his second line); more lines than that end with a whole one,
+ * and "Show all" opens the rest. None where they fit as they are.
+ */
+function linesIn(el: HTMLElement | null): CSSProperties | null {
+  if (!el || el.scrollHeight <= el.clientHeight + 1) return null;
+  const cs = getComputedStyle(el), top = parseFloat(cs.paddingTop) || 0, line = parseFloat(cs.lineHeight) || 20, room = el.clientHeight;
+  const words = el.scrollHeight - top - (parseFloat(cs.paddingBottom) || 0), pad = (room - words) / 2;
+  return pad >= -0.5 ? { paddingTop: Math.max(0, pad), paddingBottom: Math.max(0, pad) } : { height: top + Math.max(1, Math.floor((room - top) / line)) * line, paddingBottom: 0 };
+}
+
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
@@ -110,14 +123,17 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   // Words begun in the field when an option is picked are not sent: they wait in their row, and it says they did not go.
   const unsent = useUnsentWords(draft, useLightCard() && held && !words && !untold);
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
-  const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0;
+  const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0, taken = !!words?.accepted;
   const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);
+  const record = useRef<SentInPlace | null>(null);
   useLayoutEffect(() => {
     if (!slot || !told) return undefined;
-    const s = answerNow(t, told, asked, had > 0);
+    const s = answerNow(t, told, asked, had > 0, asAsked(t as OrgThread).askId);
+    record.current = s;
     slot.sent(s, true);
     return () => slot.sent(s, false);
   }, [slot, told, had, asked]); // eslint-disable-line react-hooks/exhaustive-deps -- `t`: the messages the thread had as he sent them
+  useLayoutEffect(() => { if (told && taken && record.current) settle(record.current, 'taken'); }, [slot, told, asked, taken]);
   const box = useRef<HTMLDivElement>(null);
   // How much taller he made the held box, to read all he wrote; the field is his again: its own height.
   const room = useRef<Room>({}), whole = useSentWhole(held && words ? room.current : null), said = whole.ref;
@@ -128,6 +144,9 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   const read = useLeanCallback((): void => { if (!held) atPress.current = fieldAtPress(box.current) ?? atPress.current; }, [held]);
   const [place, setPlace] = useState<ReturnType<typeof heldPlace>>(null);
   useLayoutEffect(() => { setPlace(held ? heldPlace(box.current, words ? atPress.current : null) : null); if (!held) atPress.current = null; }, [held]);
+  const [lines, setLines] = useState<CSSProperties | null>(null), says = words ? `${ownWords(words)} ${words.pictures}` : '';
+  useLayoutEffect(() => { setLines(null); }, [place, says]);
+  useLayoutEffect(() => { if (place && says && !lines && !more) setLines(linesIn(said.current)); }, [place, says, lines, more, said]);
   // He picked, and the row under it says so (`data-empty`): the field itself stays in sight, greyed, its own word in it, with
   // nothing drawn over it (thread-stay-field.css): its word drawn here too would stand twice, one over the other.
   // One tree held or not (its wrappers laid out as nothing while live: thread-stay-field.css), so the
@@ -139,7 +158,7 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       {unsent && <span className="light-not-sent" data-testid="thread-stay-not-sent">{NOT_SENT_WORD}</span>}
       <div className={`thread-stay-over ${alone && words && ownWords(words) ? 'is-bubble' : 'wn-input is-line'}`} data-testid="thread-stay-box">
-        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more && typeof place.said.height === 'number' ? { ...place.said, height: place.said.height + more } : place.said, 'data-placed': '' } : {})}>
+        <div ref={said} className="thread-stay-said" data-testid={words ? 'thread-stay-said' : undefined} {...whole.attrs} {...(place ? { style: more ? { ...place.said, ...(typeof place.said.height === 'number' ? { height: place.said.height + more } : {}) } : { ...place.said, ...lines }, 'data-placed': '', ...(lines && !more ? { 'data-lines': '' } : {}) } : {})}>
           {words && ownWords(words) && <span data-testid="thread-stay-said-words">{ownWords(words)}</span>}
           {words && words.pictures > 0 && <span className="thread-stay-said-pictures" data-testid="thread-stay-said-pictures">{picturesWord(words.pictures)}</span>}
         </div>

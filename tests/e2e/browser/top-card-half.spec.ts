@@ -30,7 +30,10 @@
  *  16. Every decision has its Acknowledge in sight in every room, in one line with its field where the room folds the box's last row. A real
  *      press on each option, on Send and on Acknowledge does what it says, Threads on and off, and a letter beside it still waits.
  *  17. With the eye of watched threads beside its name, a title whole in sight says of none of its words that there is more, and a cut one does.
- *  18. Where the card scrolls as one, the rows held at its end stand solid over its words once he answered too.
+ *  18. Where the card scrolls as one, the rows held at its end stand solid over its words once he answered too, by what is painted.
+ *  19. In every room the first option, the field and Acknowledge stand in the card with no scroll, each clear of the others, however long the title or the
+ *      question over them: that is held to whole lines and says there is more, and no line of words is cut through.
+ *  20. Words he sent stand in his field in whole lines: two lines all of them, more with Show all.
  * Every page runs the switches of daily use (page-flags.ts dailyPageFlags).
  * Real: the fixture server, a mock CLI session, the threads routes. TOP_HALF_SHOTS=<dir> writes pictures.
  */
@@ -85,6 +88,8 @@ const SIZES = {
 const ZOOMED = { width: 1024, height: 560 }
 /** A card whose question is its title, with no question drawn under it. */
 const TITLED = 'th-00000000d007'
+/** One whose question is a title of about 800 characters. */
+const TITLE_800 = 'th-00000000d022'
 /** Decisions with a long answer over their options: its length in characters. */
 const LONG_ANSWER = { 'th-00000000d008': 3_800, 'th-00000000d009': 16_000 } as const
 /** A long answer on a card that asks nothing: Reply and Acknowledge are its keys. */
@@ -140,6 +145,7 @@ test.beforeAll(async ({ request }) => {
     asked(TITLED, 7, `Which of the two ways do we take to bring the compost and the gravel down to the lower beds before the rain sets in, given the soft ground by the pond, the narrow gate and the hired truck ${STAMP}?`, null, WHY.repeat(6),
       ['By the lane', 'Over the lawn', 'Through the yard', 'By hand', 'Wait for frost'].map((l, k) => option(k, l, `Way ${k + 1}, half a day`))),
     asked(LONG_ASK, 20, `Front of the house ${STAMP}`, ASK_400, `${WHY.repeat(6)}${LAST_LINE}`, ['By the lane', 'Over the lawn', 'Through the yard', 'By hand', 'Wait for frost'].map((l, k) => option(k, l, `Way ${k + 1}, half a day`))),
+    asked(TITLE_800, 22, `${'Which of the many ways do we take to bring the compost, the gravel and the long larch boards down to the lower beds before the rain sets in, given the soft ground by the pond and the narrow gate? '.repeat(4).trim()} ${STAMP}?`, null, WHY.repeat(2), ['By the lane', 'Over the lawn'].map((l, k) => option(k, l))),
     ...Object.entries(LONG_ANSWER).map(([id, chars], k) => asked(id, 8 + k, `Garden report of ${chars} letters ${STAMP}`, 'Which part do we start with?',
       `${Array.from({ length: Math.ceil(chars / WHY.length) }, (_v, n) => `${n + 1}. ${WHY}`).join('\n\n').slice(0, chars - LAST_LINE.length - 2)}\n\n${LAST_LINE}`,
       ['The hedge', 'The path', 'The gate', 'The beds', 'The pond'].map((l, n) => option(n, l, `Part ${n + 1}`)))),
@@ -256,7 +262,7 @@ async function openTop(page: Page, size: Size, boxed: boolean, more: readonly st
 /** Page to `id` with the card's own arrows, then turn to the chat: the card stands at its own height. */
 async function pageTo(page: Page, panel: Locator, top: Locator, id: string): Promise<void> {
   for (const dir of ['top-thread-next', 'top-thread-prev'] as const) {
-    for (let i = 0; i < 12 && (await top.getAttribute('data-thread-id')) !== id; i++) {
+    for (let i = 0; i < 20 && (await top.getAttribute('data-thread-id')) !== id; i++) {
       const step = top.getByTestId(dir)
       if (await step.isDisabled()) break
       const pos = (await top.getByTestId('top-thread-pos').textContent()) ?? ''
@@ -1350,24 +1356,129 @@ for (const size of ['wide', 'small', 'phone'] as const) test(`${size}: a title w
   }
 })
 
-for (const how of ['Acknowledge', 'a pick'] as const) test(`small: answered by ${how} a long question lies under its options and keys, never through them`, async ({ page }) => {
+/** How many px differ between two pictures of one place. */
+async function differ(page: Page, one: Buffer, other: Buffer): Promise<number> {
+  return page.evaluate(async ([a, b]) => {
+    const px = async (src: string) => { const i = new Image(); i.src = `data:image/png;base64,${src}`; await i.decode(); const c = Object.assign(document.createElement('canvas'), { width: i.width, height: i.height }).getContext('2d')!; c.drawImage(i, 0, 0); return c.getImageData(0, 0, i.width, i.height).data }
+    const [x, y] = [await px(a!), await px(b!)]
+    let n = 0
+    for (let k = 0; k < x.length; k += 4) if (Math.abs(x[k]! - y[k]!) + Math.abs(x[k + 1]! - y[k + 1]!) + Math.abs(x[k + 2]! - y[k + 2]!) > 6) n++
+    return n
+  }, [one.toString('base64'), other.toString('base64')])
+}
+
+/** How many px of the card's field change once its row is drawn over everything: none, or something lies on it. */
+async function overField(page: Page, top: Locator): Promise<number> {
+  const row = top.locator('.top-thread-list .org-thread-box-choices').filter({ visible: true }).first(), box = (await row.locator('.wn-input').filter({ visible: true }).first().boundingBox())!
+  const shot = () => page.screenshot({ clip: { x: box.x + 20, y: box.y, width: 120, height: box.height }, animations: 'disabled', caret: 'hide' })
+  const asIs = await shot()
+  const raised = await page.addStyleTag({ content: '.top-thread-list .org-thread-box-choices { z-index: 99 !important; }' })
+  const onTop = await shot()
+  await raised.evaluate((s) => (s as unknown as HTMLStyleElement).remove())
+  return differ(page, asIs, onTop)
+}
+
+for (const size of ['small', 'short', 'phone'] as const) for (const looks of ['plain', 'his'] as const) test(`${size}, ${looks} looks: a title of 800 letters, one of three lines and a long question leave the choices in sight, and no line is cut through`, async ({ page }) => {
+  const { panel, top } = await openTop(page, size, true, looks === 'his' ? HIS : [])
+  // Cards no case before it answers: one he answered is off the list.
+  for (const id of [TITLE_800, TITLED, LONG_ASK]) {
+    await pageTo(page, panel, top, id)
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/choices-${size}-${looks}-${id.slice(-3)}.png` })
+    const name = `${size} ${looks} ${id}`, l = await look(panel)
+    expect.soft(l.height, `${name}: at most half`).toBeLessThanOrEqual(l.seen / 2 + 1)
+    const s = await top.locator('.top-thread-list > .org-thread').evaluate((card) => {
+      const seen = (sel: string) => [...card.querySelectorAll<HTMLElement>(sel)].find((e) => e.offsetHeight > 0)
+      const r = (e: Element) => e.getBoundingClientRect(), c = r(card), block = seen('.org-answer-options')!, option = seen('.org-answer-options [data-testid="org-answer-option"]')!, field = seen('.wn-input')!, ack = seen('[data-testid="org-thread-decision-ack"]')!
+      const row = seen('.org-thread-box-choices')!, lead = card.closest('[data-one]') ? parseFloat(getComputedStyle(row).getPropertyValue('--one-lead')) || 0 : 0
+      const optionEnd = Math.min(r(option).bottom, r(block).bottom), rowTop = r(row).top - lead
+      // The lines of the words over the held rows that their ground cuts through, by how much of each shows.
+      const cut: string[] = []
+      if (card.closest('[data-one]')) for (const w of card.querySelectorAll<HTMLElement>('.org-thread-title-words, .org-thread-title, .org-thread-decision-question, .org-thread-decision-words')) {
+        const own = getComputedStyle(w).overflowY === 'visible' ? Infinity : r(w).bottom, all = document.createRange()
+        all.selectNodeContents(w)
+        for (const q of all.getClientRects()) { const end = Math.min(own, rowTop); if (q.height > 8 && q.height < 40 && q.top + 4 < end && q.bottom - 4 > end) cut.push(`${w.className}: ${Math.round(end - q.top)} of ${Math.round(q.height)}`) }
+      }
+      return { option: Math.round(optionEnd - r(option).top), over: Math.round(c.top - r(option).top), field: Math.round(c.bottom - r(field).bottom), ack: Math.round(c.bottom - r(ack).bottom), apart: Math.round(r(ack).top - optionEnd), beside: r(ack).left >= r(option).right, line: Math.round(Math.abs((r(ack).top + r(ack).bottom - r(field).top - r(field).bottom) / 2)), cut }
+    })
+    console.log(`[top-half] choices ${name}: ${l.room} ${l.height}/${l.seen} ${JSON.stringify(s)}`)
+    expect.soft(s.option, `${name}: the first option shows its words`).toBeGreaterThanOrEqual(26)
+    expect.soft(s.over, `${name}: from its top`).toBeLessThanOrEqual(0)
+    expect.soft(Math.min(s.field, s.ack), `${name}: the field and Acknowledge are in the card`).toBeGreaterThanOrEqual(0)
+    expect.soft(s.beside || s.apart >= 0, `${name}: Acknowledge is clear of the option (${s.apart} px)`).toBe(true)
+    expect.soft(s.cut, `${name}: no line is cut through`).toEqual([])
+    await cutSaysSo(top, name)
+    expect.soft(await overField(page, top), `${name}: nothing is painted over the field`).toBe(0)
+  }
+})
+
+for (const single of [true, false]) test(`phone: words of two lines he sent on a ${single ? 'single choice' : 'tick list'} stand whole in his field, more of them end in a whole line and Show all`, async ({ page, request }) => {
+  const { fixtureRoot } = await discoverBrowserFixture(TEST_PORT)
+  for (const [n, words] of ['Crocuses, but only by the path', `Crocuses first. ${WHY}`].entries()) {
+    const his = await bulbs(request, fixtureRoot, `Bulbs sent ${single} ${n} ${STAMP}`, { on: true, single })
+    const { panel, top } = await openTop(page, 'phone', true, [...HIS, 'ask_threads', 'action_needed_everywhere'], his)
+    const field = top.locator('.top-thread-list textarea').filter({ visible: true }).first()
+    await field.click()
+    await page.keyboard.type(words)
+    await page.keyboard.press('Enter')
+    await expect(top.getByTestId('thread-stay-sent').filter({ visible: true }).first()).toHaveText('Sent', { timeout: 30_000 })
+    await settled(panel)
+    if (SHOTS) await panel.screenshot({ path: `${SHOTS}/sent-${single ? 'single' : 'ticks'}-${n}.png` })
+    const said = top.getByTestId('thread-stay-said').filter({ visible: true }).first()
+    const lines = await said.evaluate((el) => {
+      const r = document.createRange(), box = el.getBoundingClientRect()
+      r.selectNodeContents(el)
+      const tops = [...new Map([...r.getClientRects()].map((q) => [Math.round(q.top), q])).values()]
+      return { all: tops.length, whole: tops.filter((q) => q.bottom <= box.bottom + 1 && q.top >= box.top - 1).length, cut: tops.filter((q) => q.top + 3 < box.bottom && q.bottom > box.bottom + 1).length }
+    })
+    console.log(`[top-half] sent ${single} ${n}: ${JSON.stringify(lines)}`)
+    expect.soft(lines.cut, 'no line is cut through').toBe(0)
+    const all = top.getByRole('button', { name: 'Show all', exact: true }).and(page.getByTestId('org-sent-whole'))
+    if (n === 0) { expect.soft(lines, 'both lines').toMatchObject({ all: 2, whole: 2 }); await expect.soft(all).toHaveCount(0) }
+    else {
+      expect.soft(lines.all).toBeGreaterThan(2)
+      await expect(all, 'the rest is a press away').toBeInViewport({ ratio: 0.99 })
+      await all.click()
+      await expect.poll(() => said.evaluate((el) => el.scrollHeight - el.clientHeight), 'and then whole').toBeLessThanOrEqual(1)
+    }
+  }
+})
+
+/** How many px of the rows held at the end of the card that is one scroller change when the words under them are not drawn: none, or they show through. */
+async function through(page: Page, card: Locator): Promise<number> {
+  const row = card.locator('.org-thread-box-choices').first()
+  expect(await row.evaluate((r) => getComputedStyle(r).position), 'its answer row is held').toBe('sticky')
+  const box = (await row.boundingBox())!, clip = { x: box.x, y: box.y, width: box.width, height: box.height }
+  // Never the ring of the key he pressed, or a caret: they come and go by themselves.
+  await page.mouse.move(2, 2)
+  const shot = () => page.screenshot({ clip, animations: 'disabled', caret: 'hide' })
+  const withThem = await shot()
+  const off = await page.addStyleTag({ content: '.top-thread-list :is(.org-thread-decision-question, .org-thread-decision-words) { opacity: 0 !important; }' })
+  const without = await shot()
+  await off.evaluate((s) => (s as unknown as HTMLStyleElement).remove())
+  return differ(page, withThem, without)
+}
+
+/** The question of a task's own report is a card greyed whole by his Acknowledge, its answer row hidden till Undo goes; the others grey their box. A card of its own each. */
+const ANSWERED_SMALL = [['Acknowledge', 'a choice in a report'], ['Acknowledge', 'a tick list in a report'], ['Acknowledge', LONG_ASK], ['a pick', 'th-00000000d008']] as const
+for (const [how, mine] of ANSWERED_SMALL) test(`small: answered by ${how} the words of ${mine} lie under its options and keys, never through them, while Undo stands and after`, async ({ page, request }) => {
+  const report = !mine.startsWith('th-')
+  const his = report ? await bulbs(request, (await discoverBrowserFixture(TEST_PORT)).fixtureRoot, `Bulbs of ${mine} ${STAMP}`, { on: true, single: mine === 'a choice in a report' }) : lead
   // With Clear all on the card he answered stays on show.
-  const { panel, top } = await openTop(page, 'small', true, ['threads_ack_clear'])
-  const id = how === 'a pick' ? 'th-00000000d008' : LONG_ASK, card = top.locator(`[data-testid="org-thread"][data-thread-id="${id}"]`)
-  await pageTo(page, panel, top, id)
+  const { panel, top } = await openTop(page, 'small', true, ['threads_ack_clear', ...(report ? ['ask_threads', 'action_needed_everywhere'] : [])], his)
+  const card = report ? top.getByTestId('org-thread').first() : top.locator(`[data-testid="org-thread"][data-thread-id="${mine}"]`)
+  if (report) await settled(panel)
+  else await pageTo(page, panel, top, mine)
   await expect(panel.getByTestId('session-top'), 'the card scrolls as one').toHaveAttribute('data-one', '')
-  /** The rows held at the card's end over its words, and the ground each stands on. */
-  const held = () => card.locator('.org-thread-box-choices').evaluateAll((rows) => rows.filter((r) => getComputedStyle(r).position === 'sticky').map((r) => {
-    const ground = getComputedStyle(r).backgroundColor, words = [...r.closest('.org-thread')!.querySelectorAll('.org-thread-decision-question, .org-thread-decision-words')].some((w) => w.getBoundingClientRect().bottom > r.getBoundingClientRect().top + 4)
-    return { over: words, solid: !/transparent|, 0\)|\/ 0\)/.test(ground) }
-  }))
   const tall = (await look(panel)).height
-  expect(await held()).toEqual([{ over: true, solid: true }])
+  expect(await through(page, card), 'before he answers').toBe(0)
   if (how === 'Acknowledge') await card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()
   else await card.getByTestId('org-answer-option').first().click()
   await expect(card.getByText(how === 'Acknowledge' ? 'Acknowledged' : /^Chose /).filter({ visible: true }).first()).toBeVisible()
+  const undo = card.getByRole('button', { name: 'Undo', exact: true })
+  if (how === 'Acknowledge') await expect(undo).toBeVisible()
   await settled(panel)
-  if (SHOTS) await panel.screenshot({ path: `${SHOTS}/small-answered-${how === 'a pick' ? 'pick' : 'ack'}.png` })
-  expect((await held()).map((r) => r.solid), 'as solid as before').toEqual([true])
+  if (SHOTS) await panel.screenshot({ path: `${SHOTS}/small-answered-${mine.replaceAll(' ', '-')}.png` })
+  expect(await through(page, card), 'just answered').toBe(0)
+  if (how === 'Acknowledge') { await expect(undo).toHaveCount(0, { timeout: 30_000 }); expect(await through(page, card), 'his Undo gone').toBe(0) }
   expect(Math.abs((await look(panel)).height - tall)).toBeLessThanOrEqual(1)
 })

@@ -84,14 +84,18 @@ function wordsTop(list: HTMLElement, message: Element): number {
 export function unreadInSight(list: HTMLElement): Element[] {
   const { bottom } = list.getBoundingClientRect(), all = new Set<Element>();
   for (const key of Array.from(list.querySelectorAll(UNREAD))) { const message = key.closest(MESSAGE); if (message) all.add(message); }
+  // The key at a Request's foot reads the messages in it: each of those is one, never the Request round them, whose name goes off the top first.
+  for (const message of [...all]) if ([...all].some((x) => x !== message && message.contains(x))) all.delete(message);
   return [...all].filter((message) => { const at = message.getBoundingClientRect().top; return at >= wordsTop(list, message) && at < bottom; });
 }
 /** How far `list` may go up with none of `these` leaving its top. */
 export const roomOver = (list: HTMLElement, these: readonly Element[]): number =>
   Math.min(Infinity, ...these.filter((x) => x.isConnected).map((x) => Math.max(0, x.getBoundingClientRect().top - wordsTop(list, x))));
 
-/** What stays on the screen as his sentence comes in over the field he types in: `el` where `was` says, and the messages he has not read (`unread`) under the list's top. `line`: the line of `el` at the middle of the view, which he may be reading. */
-export interface FieldStays { el: Element; was: Place | null; unread: readonly Element[]; line?: Line | null }
+/** What stays on the screen as his sentence comes in over the field he types in: `el` where `was` says, and the messages he has not read (`unread`) under the list's top. `line`: the line of `el` at the middle of the view, which he may be reading. `row`: its last row as it stood pinned over it at his press. */
+export interface FieldStays { el: Element; was: Place | null; unread: readonly Element[]; line?: Line | null; row?: RowOver | null }
+/** The last row of a Request pinned over it: how much of the Request is behind and under it (`under`), and how tall the row is. */
+interface RowOver { under: number; tall: number }
 interface Line { node: Node; offset: number; top: number }
 const lineAtMiddle = (list: Element, el: Element): Line | null => {
   const r = list.getBoundingClientRect(), mid = r.top + r.height / 2;
@@ -105,33 +109,51 @@ const tookDown = (list: Element, { line, was }: FieldStays): number => {
 /** Once his sentence is drawn: the list goes up by its height. The one way for the card's own field and for a Reply's (thread-box-reply.tsx). */
 export function keepField(at: FieldStays | null): void {
   const list = at?.was && at.el.isConnected ? scrollerOf(at.el) : null, stood = list?.scrollTop;
+  if (list && at!.row) at = { ...at!, was: { ...at!.was!, top: at!.was!.top - broughtUp(list, at!.el, at!.row) } };
   if (at?.was && at.el.isConnected) keepAt(at.el, at.was, (list) => Math.max(roomOver(list, at.unread) + tookDown(list, at), underRow(list, at.el)));
   // The list's keeper goes on from there: it let go for this scroll, and what is drawn before the next frame moved him by all of its height.
   if (list && list.scrollTop !== stood) holdInBox(list, { el: at!.el });
 }
+const lastRow = (el: Element) => el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
+/** The last row of `el` pinned over it; null at its own place. */
+function rowOver(el: Element): RowOver | null {
+  const row = lastRow(el);
+  if (!row || !pinnedHeight(row)) return null;
+  const box = getComputedStyle(el), px = (v: string) => Number.parseFloat(v) || 0;
+  const under = el.getBoundingClientRect().bottom - px(box.paddingBottom) - px(box.borderBottomWidth) - px(getComputedStyle(row).marginBottom) - row.getBoundingClientRect().bottom;
+  const words = el.querySelector(':scope > .org-thread-box-last')?.previousElementSibling;
+  const room = words ? px(getComputedStyle(words).paddingBottom) - px(getComputedStyle(row, '::before').height) : 0;
+  return under > Math.max(1, room) ? { under, tall: row.offsetHeight } : null;
+}
+/** How much of `el` he has in sight over its last row. */
+const inSight = (list: HTMLElement, el: Element): number => lastRow(el)!.getBoundingClientRect().top - wordsTop(list, el);
 /**
  * How much of `el` is behind and under its last row, pinned at the list's end: his next sentence comes in there. 0 with the row at its own place,
  * and with more of it than he has in sight: the words before him would all go for it. 0 too while only the room under the last words is there, less
  * the shade over the row: no word of his is covered, so nothing has to move for it.
  */
 export function underRow(list: HTMLElement, el: Element): number {
-  const row = el.querySelector<HTMLElement>(':scope > .org-thread-entry-meta');
-  if (!row || !pinnedHeight(row)) return 0;
-  const at = row.getBoundingClientRect(), box = getComputedStyle(el), px = (v: string) => Number.parseFloat(v) || 0;
-  const under = el.getBoundingClientRect().bottom - px(box.paddingBottom) - px(box.borderBottomWidth) - px(getComputedStyle(row).marginBottom) - at.bottom;
-  const words = el.querySelector(':scope > .org-thread-box-last')?.previousElementSibling;
-  const room = words ? px(getComputedStyle(words).paddingBottom) - px(getComputedStyle(row, '::before').height) : 0;
-  return under > Math.max(1, room) && under < at.top - wordsTop(list, el) ? under : 0;
+  const over = rowOver(el);
+  return over && over.under < inSight(list, el) ? over.under : 0;
+}
+/**
+ * The same of the row as it stood at his press (`was`), once his sentence is drawn: a field of several lines is one line high again, so what stood
+ * behind those lines is in sight and counts on neither side (2026-12-31, 390 px: six lines of a field left 10 px of the words over it, and the end
+ * of what he sent stayed 100 px behind the row).
+ */
+function broughtUp(list: HTMLElement, el: Element, was: RowOver): number {
+  const row = lastRow(el);
+  return row && was.under - Math.max(0, was.tall - row.offsetHeight) < inSight(list, el) ? was.under : 0;
 }
 /**
  * The same for the field of a Reply in `el`, a Request or a decision: the end of `el` stays, and the field, its last row,
  * with it (2026-12-26: it came back lower by his sentence, behind the card's pinned last row, and he typed the next one unseen).
  * What he has not read in `el` itself he replies to now, so it may go up with the rest.
- * With that end under the view the row stands pinned over it, and his sentence would come in behind the row: the end comes up to it (underRow).
+ * With that end under the view the row stands pinned over it, and his sentence would come in behind the row: the end comes up to it (broughtUp).
  */
 export function replyStays(el: Element | null | undefined): FieldStays | null {
   const list = el && scrollerOf(el);
-  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom - underRow(list, el)), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)), line: lineAtMiddle(list, el) } : null;
+  return list ? { el, was: { ...placeInList(el, el.getBoundingClientRect().bottom), end: true }, unread: unreadInSight(list).filter((x) => !el.contains(x)), line: lineAtMiddle(list, el), row: rowOver(el) } : null;
 }
 
 /** The field he sent from, and how far down its message it stands: found there once the field is drawn no more. */

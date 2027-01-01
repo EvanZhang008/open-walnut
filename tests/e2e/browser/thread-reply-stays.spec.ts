@@ -341,11 +341,16 @@ for (const { theme, k, words, lines } of REPLY_WALKS) {
     await expect(card.getByText(SENT_WORD, { exact: true }), 'the result said once').toHaveCount(1)
     // His words in the text box the field had at his press, from his first line on: what does not fit goes on under Show all.
     const held = await said.evaluate((el) => { const c = el.closest('[data-testid="org-thread"]')!.getBoundingClientRect(); const r = el.getBoundingClientRect(); return { left: r.left - c.left, top: r.top - c.top, width: r.width, height: r.height, scrollTop: el.scrollTop } })
-    for (const k of ['left', 'top', 'width', 'height'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
+    for (const k of ['left', 'top', 'width'] as const) expect(Math.abs(held[k] - atPress[k]), `his words' ${k} as at his press (${atPress[k]}, now ${held[k]})`).toBeLessThanOrEqual(1)
+    // Longer than the field: they end with a whole line, so less than a line of that height is left empty under them (stay-said.tsx linesIn).
+    const ends = await said.evaluate((el) => { const cs = getComputedStyle(el), line = parseFloat(cs.lineHeight) || 20; return { on: el.hasAttribute('data-lines'), line, part: (el.getBoundingClientRect().height - parseFloat(cs.paddingTop)) % line } })
+    expect(atPress.height - held.height, `his words' height, never more than at his press (${atPress.height}, now ${held.height})`).toBeGreaterThanOrEqual(-1)
+    expect(atPress.height - held.height, `his words' height, less than a line under it (${atPress.height}, now ${held.height})`).toBeLessThan(ends.on ? ends.line : 1.01)
     expect(held.scrollTop, 'his first line is the first one shown').toBe(0)
     const cut = await said.evaluate((el) => el.scrollHeight > el.clientHeight + 1)
     await expect(card.getByTestId('org-sent-whole'), 'the key to the rest, where there is more').toHaveCount(cut ? 1 : 0)
-    if (cut) expect(await said.evaluate((el) => getComputedStyle(el).maskImage), 'it fades at its end, never at its start').toMatch(/^linear-gradient\(rgb\(0, 0, 0\) calc\(100% - 28px\)/)
+    if (cut && ends.on) expect(Math.min(ends.part, ends.line - ends.part), 'the last line shown is whole').toBeLessThan(0.6)
+    else if (cut) expect(await said.evaluate((el) => getComputedStyle(el).maskImage), 'it fades at its end, never at its start').toMatch(/^linear-gradient\(rgb\(0, 0, 0\) calc\(100% - 28px\)/)
     expect(await wordsCovered(said), 'nothing lies over his words').toEqual([])
     expect(await card.getByTestId('org-sent-whole').evaluateAll((els) => els.filter((el) => { const r = el.getBoundingClientRect(), foot = el.parentElement!.getBoundingClientRect(); return r.left < foot.left - 0.5 || r.right > foot.right + 0.5 }).length), 'the key whole').toBe(0)
     // D: the options drawn, greyed and inert, none marked after typed words.

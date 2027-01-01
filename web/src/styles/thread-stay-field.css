@@ -56,6 +56,9 @@
 }
 .thread-stay-said-pictures { display: block; font-size: var(--font-size-sm); }
 .thread-stay-foot:has(> .org-sent-whole) { flex-direction: column; align-items: flex-end; gap: 0; }
+/* In a field one line tall the two of them stand in its height: "Sent", as tall as the send key it stands for, pushed "Show all" out over the field's top edge, cut off (2026-12-31, 390 px). */
+.thread-stay-over:has(> [data-lines]) > .thread-stay-foot:has(> .org-sent-whole) { justify-content: center; min-height: var(--input-key, 28px); margin-block: 0; }
+.thread-stay-over > [data-lines] ~ .thread-stay-foot > .org-sent-whole ~ .thread-stay-sent.thread-stay-sent { height: auto; min-height: 0; line-height: 16px; }
 /* In the room the keys had beside his words, never over them (2026-12-27: it lay on the ends of his lines, its chevron cut). A phone's
    44 px keys leave room for the 12 px his words stand off the left edge; two 28 px keys leave none to spare. */
 .thread-stay-foot > .org-sent-whole.org-sent-whole { margin: 0; padding-inline: 0 max(0px, calc(var(--input-key, 28px) - 32px)); gap: 0; }

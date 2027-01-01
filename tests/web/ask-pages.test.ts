@@ -8,11 +8,16 @@
  *   - its arrows have names, and the place is said through one live line that stays
  *   - an answered page stays, marked, until no open ask is left; a later ask starts afresh
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
+import { tasksHeard } from '../../web/src/api/task-heard';
+import { fetchTask, fetchTaskList, fetchTasksByIds } from '../../web/src/api/tasks';
 import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, noteAsksNow, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
+
+afterEach(() => { vi.unstubAllGlobals(); });
 
 const WEB = join(__dirname, '../../web/src/components/actions');
 const read = (f: string) => readFileSync(join(WEB, f), 'utf8');
@@ -59,12 +64,12 @@ describe('ask pages', () => {
     const mark = answered(a, 0, ['b'], 'Publish');
     expect(Object.keys(liveMarks([a, b], { a: mark }))).toEqual(['a']);
     // Still gone from the status: kept.
-    expect(Object.keys(liveMarks([b], { a: { ...mark, gone: true } }))).toEqual(['a']);
+    expect(Object.keys(liveMarks([b], { a: { ...mark, gone: 'drawn' } }))).toEqual(['a']);
     // The same id with new words.
     expect(liveMarks([{ ...a, summary: 'Publish it on Monday?' }, b], { a: mark })).toEqual({});
     expect(liveMarks([{ ...a, detail: 'Now with the photos.' } as ActionItem, b], { a: mark })).toEqual({});
     // The same id back after the status dropped it.
-    expect(liveMarks([a, b], { a: { ...mark, gone: true } })).toEqual({});
+    expect(liveMarks([a, b], { a: { ...mark, gone: 'drawn' } })).toEqual({});
     // A single ask reworded: the block shows it open, never an all-answered nothing.
     const reworded = [{ ...a, summary: 'Publish it on Monday?' }];
     expect(anyOpen(pagesOf(reworded, liveMarks(reworded, { a: mark })), liveMarks(reworded, { a: mark }))).toBe(true);
@@ -127,8 +132,62 @@ describe('an ask answered on its thread card is answered in the task\'s block to
     noteAsksNow('task-bean4', []);
     noteAsksNow('task-bean4', [ask]);
     expect(open('task-bean4', [ask])).toBe(true);
-    // Every status the page hears says so, whether or not a block draws the task.
-    expect(readFileSync(join(WEB, '../../hooks/useTasks.ts'), 'utf8')).toMatch(/if \(task\.user_status\) noteAsksNow\(task\.id, task\.user_status\.actions \?\? \[\]\);/);
+  });
+
+  it('a status heard before the rows are drawn anew: the older rows still hold the ask, and it stays answered', () => {
+    const at = (rows: ActionItem[]) => { noteAsksNow('task-bean5', rows, 'drawn'); return open('task-bean5', rows); };
+    markAskAnswered('task-bean5', ask, [ask], 'This week');
+    noteAsksNow('task-bean5', []);
+    expect(open('task-bean5', [ask]), 'drawn from the older rows').toBe(false);
+    expect(at([ask]), 'and once that drawing is told').toBe(false);
+    // The rows caught up, and then hold it again: asked again.
+    at([]);
+    expect(at([ask])).toBe(true);
+  });
+
+  // 2026-12-31: an event is missed while the link is down, and the question asked again in the same words stayed answered for hours.
+  it('dropped, then asked again while the link was down: the read after it says so, the full list or one by its id', async () => {
+    for (const [i, read] of [() => fetchTaskList(), () => fetchTasksByIds(['t']), () => fetchTask('t')].entries()) {
+      const id = `task-missed${i}`, row = { id, title: 'Beans', user_status: { state: 'needs', actions: [ask] } };
+      markAskAnswered(id, ask, [ask], 'This week');
+      tasksHeard([{ id, user_status: { state: 'waiting', actions: [] } } as unknown as Task]);
+      expect(open(id, [ask])).toBe(false);
+      vi.stubGlobal('fetch', async (url: string) => new Response(JSON.stringify(String(url).includes('/api/tasks/') ? { task: row } : { tasks: [row] }), { status: 200, headers: { 'content-type': 'application/json' } }));
+      await read();
+      expect(open(id, [ask])).toBe(true);
+    }
+  });
+
+  it('a read asked for before he answered, or before the status dropped it, brings nothing back', () => {
+    const before = performance.now() - 5;
+    markAskAnswered('task-late', ask, [ask], 'This week');
+    noteAsksNow('task-late', [], 'heard', before);
+    expect(answeredMarksOf('task-late')['ask-seed01']?.gone, 'from before he was asked').toBeUndefined();
+    noteAsksNow('task-late', []);
+    noteAsksNow('task-late', [ask], 'heard', before);
+    expect(open('task-late', [ask])).toBe(false);
+    noteAsksNow('task-late', [ask]);
+    expect(open('task-late', [ask])).toBe(true);
+  });
+
+  it('every status an event brings is told there too, before anything else is made of the event', () => {
+    const hook = readFileSync(join(WEB, '../../hooks/useTasks.ts'), 'utf8');
+    expect(hook).toMatch(/const heardHere = [\s\S]{0,120}tasksHeard\(\[task\]\)/);
+    // The import, and the one function every handler of an event goes through.
+    expect(hook.match(/\bforThisWindow\b/g)).toHaveLength(2);
+    expect(hook.match(/\bheardHere\(raw\)/g)).toHaveLength(3);
+  });
+
+  it('his answer taken back takes its mark off, whatever a status said of it meanwhile, and never a later answer\'s', () => {
+    const undo = markAskAnswered('task-undo', ask, [ask], 'This week');
+    noteAsksNow('task-undo', []);
+    undo();
+    expect(answeredMarksOf('task-undo')).toEqual({});
+    const older = markAskAnswered('task-undo', ask, [ask], 'This week');
+    markAskAnswered('task-undo', ask, [ask], 'Next week');
+    noteAsksNow('task-undo', []);
+    older();
+    expect(answeredMarksOf('task-undo')['ask-seed01']?.said).toBe('Next week');
   });
 
   it('the thread card answers a held ask through that mark', () => {

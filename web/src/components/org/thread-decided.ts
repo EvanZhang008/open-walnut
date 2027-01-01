@@ -19,16 +19,20 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { draftHash } from '@/utils/drafts';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { answeredAsk } from '../../../../src/core/org/same-question';
+import { personsReply } from '../../../../src/core/org/thread-answer-facts';
+import type { OnQuestion } from '../../../../src/core/org/thread-message-types';
 import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { DECISION_BOX, answersDecision, type Stay } from './ack-stay';
 import type { AckStaysStore } from './ack-stay-store';
 import { besideDecided } from './beside-decided';
 import { besidePick } from './decision-answer';
 import { answerTakenBack, asAsked, asksHim, questionNameOf } from './kept-question';
+import { askIdsOf, pickedSince } from './picked-since';
 import { eachOf } from './request-each';
 import { without } from './request-more-answers';
 import { ownPart } from './request-runs';
-import { ownWords, typedIn, type StaySent } from './stay-sent';
+import { typedIn, type StaySent } from './stay-sent';
+import { choseWord } from './stay-words';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import type { DecisionParts } from './thread-decision-box';
 
@@ -83,14 +87,12 @@ const askedThen = (d: Decided): ThreadReply[] => openAsks(d.row);
 /** The ids the server says its status by. */
 export const asksOf = (d: Decided): string[] => askedThen(d).flatMap((r) => r.id ?? []);
 
-/** The ids his answer to the picture `d` names its question by. */
-const idsOf = (d: Decided): (string | undefined)[] => [asAsked(d.row).askId, d.row.ask_id, d.row.heldAsk?.id];
 /**
  * The reply of `t` that keeps the question of the picture `d`, by name, where the thread had none at his press. Put again in the same words a question
  * has the same id: the first one filed since is his, a later one is another question.
  */
 function askedAs(d: Decided, t: OrgThread): string | undefined {
-  const had = new Set(asksIn(d.row).map(questionNameOf)), ids = idsOf(d);
+  const had = new Set(asksIn(d.row).map(questionNameOf)), ids = askIdsOf(d.row);
   const its = asksIn(t).filter((r) => !!r.askId && ids.includes(r.askId) && !had.has(questionNameOf(r))).sort((a, b) => a.at.localeCompare(b.at))[0];
   return its && questionNameOf(its);
 }
@@ -109,11 +111,28 @@ function saysIt(d: Decided, text: string): boolean {
 /** The words box `b` of the card draws, its own and those beside them. */
 const wordsOf = (b: Box): string[] => [b.text, ...(b.more ?? []).map((r) => r.text)].map((w) => flat(ownPart(w ?? ''))).filter(Boolean);
 
-/** His message `m` is the answer the picture `d` says he gave: the option he picked, marked there, and what he typed, whole. One with pictures says more. */
-function answerIn(d: Decided, m: OrgThreadMessage): boolean {
-  const id = answeredAsk(m);
-  if (!id || !idsOf(d).includes(id) || m.images?.length || !(d.pick || d.typed)) return false;
-  return flat(besidePick(m.text, d.pick)) === flat(d.typed ? ownWords(d.typed) : '');
+/** He pressed an option with the message `m`: his own words, though they name one, are none. */
+const pressedOne = (m: OrgThreadMessage): boolean => { const { repick, onQuestion } = m as { repick?: unknown; onQuestion?: OnQuestion }; return !!repick || onQuestion?.pick !== undefined; };
+
+/**
+ * His message `m` is the answer the picture `d` says he gave: the first one since his press that answers its question, by the ids, or a later pick there
+ * (`repick`); with an option marked in the picture, one that picks it, with none, none he pressed. A person's alone: an agent's that names the question is not
+ * his. Never by comparing what he typed: the answer to a task's own question is kept in the
+ * form the session reads ("Answer to ..."). What he writes on with is a message of its own, and one with pictures says more.
+ */
+function answerIn(d: Decided, m: OrgThreadMessage, t: OrgThread): boolean {
+  if (m.images?.length || !(d.pick || d.typed)) return false;
+  const ids = askIdsOf(d.row), had = new Set((d.row.messages ?? []).map((x) => x.id));
+  const its = (x: OrgThreadMessage): boolean => { const id = answeredAsk(x); return !!id && ids.includes(id) && !had.has(x.id) && personsReply(x) && !x.delivery?.withdrawn && (d.pick ? besidePick(x.text, d.pick) !== x.text : !pressedOne(x)); };
+  return its(m) && (!!(m as { repick?: unknown }).repick || t.messages.find(its)?.id === m.id);
+}
+
+/** The picture `d` with what he chose last on its question, where he picked in another window since (picked-since.ts); itself where his answer stands. */
+function asChosen(d: Decided, t: OrgThread): Decided {
+  const sent = pickedSince(d.row, t);
+  if (!sent || sent.text === d.pick) return d;
+  const { typed: _typed, ...rest } = d, typed = typedIn(sent);
+  return { ...rest, pick: sent.text, word: choseWord(sent.text), ...(typed ? { typed } : {}) };
 }
 
 /**
@@ -129,7 +148,7 @@ function lessPicture(d: Decided, b: Box, t: OrgThread): Box | null {
   // once either had changed since his press. The words beside it have no name.
   // A task's own question (its status report's) is no reply of the thread at his press: by the id it was asked by, once the thread keeps it (askedAs).
   const name = d.box.askOf ?? askedAs(d, t), again = (w: { text?: string; at?: string; askOf?: string }): boolean => (!!w.askOf && w.askOf === name) || !!w.text?.trim() && !(w.at && w.at > d.until) && !d.said.has(flat(ownPart(w.text))) && saysIt(d, w.text);
-  const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m)).map((m) => m.id);
+  const more = b.more?.filter((r) => !again(r)), his = b.messages.filter((m) => answerIn(d, m, t)).map((m) => m.id);
   const was = d.bare.get(b.key), own = !b.live && again(b);
   // The card of his answer, and of what came on it, is the question's (decision-answer.ts), which is the picture now: they stand under that, never in the Request over it.
   const apart = !!b.card && (his.length > 0 || !b.messages.length);
@@ -187,7 +206,8 @@ export function placeDecided(store: AckStaysStore, card: string, t: OrgThread, s
   }
   // Refused: the thread asks him that same question, and nothing of his answers it.
   const asks = !said && asksHim(t) && !t.closed ? questionOf(t) : null;
-  const shown = kept.filter((d) => questionOf(d.row) !== asks && (d === now || !over(d)));
+  // One his press still holds says what the stay does.
+  const shown = kept.filter((d) => questionOf(d.row) !== asks && (d === now || !over(d))).map((d) => (d === now ? d : asChosen(d, t)));
   const open = drawn.find((b) => b.kind === 'decision' && !now);
   let out: Placed[] = drawn.flatMap((b) => besideDecided(b, shown, t)).flatMap((b) => (b.kind !== 'decision' ? [{ place: b.key, b }] : now ? [] : [{ place: place(shown.length), b }]));
   for (const d of shown) {

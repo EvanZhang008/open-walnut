@@ -3,6 +3,7 @@ import { cardView } from '@open-walnut/thread-view'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { NO_STAYS, type Stay } from '../../web/src/components/org/ack-stay'
 import type { AckStaysStore } from '../../web/src/components/org/ack-stay-store'
+import { standingIn } from '../../web/src/components/org/decision-answer'
 import { boxesAsking } from '../../web/src/components/org/kept-question'
 import { requestBoxes } from '../../web/src/components/org/request-one-answer'
 import { boxesInTimeOrder } from '../../web/src/components/org/thread-card-boxes-model'
@@ -47,7 +48,7 @@ function drawn(shape: Shape, opts: NonNullable<Parameters<typeof row>[2]> = {}):
   for (const step of ['asked', 'answered', 'replied'] as const) {
     const t = step === 'asked' ? asked : row(shape, step, opts), boxes = boxesOf(t)
     const stay = step === 'asked' ? undefined : { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: step === 'answered' || undefined, ...(opts.typed ? { word: 'Replied', sent: { text: TYPED, pictures: 0 } } : { word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } }) } as unknown as Stay
-    const placed = placeDecided(s, 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), earlier = besidePictures(placed, boxes.earlier)
+    const placed = placeDecided(s, 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), earlier = besidePictures(placed, boxes.earlier, t)
     before = { placed, earlier, parts }
     const words = (b: (typeof earlier)[number]) => [...say(b.text), ...(b.more ?? []).flatMap((r) => say(r.text)), ...b.messages.map((m) => `his: ${m.text}`)].join(', ') || 'nothing'
     out[step] = [...placed.map((x) => (x.b.kind === 'decision' ? `[${words(x.b)}]` : `${words(x.b)}${x.b.ack ? ' (to read)' : ''}`)), ...earlier.map((b) => `behind: ${words(b)}`)]
@@ -103,11 +104,12 @@ describe('the question he answered is on the card once while he looks', () => {
       expect(said.sort(), shape).toEqual(shape === 'own' ? ['reply', 'why'] : ['news', 'reply', 'why'])
     }
   })
-  it('what came on his own answer stands by itself under the box, never in the Request over it', () => {
+  // The answer to a task's own question is kept in the form the session reads: it is told by what it answers, never by its words.
+  it.each([TYPED, `Answer to "${Q}": ${TYPED}`])('what came on his own answer stands by itself under the box, never in the Request over it (kept as %s)', (text) => {
     const asked = row('apart', 'asked'), parts = { question: Q, description: asked.reply! }, before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
     const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Replied', sent: { text: TYPED, pictures: 0 } } as unknown as Stay
-    const his = row('apart', 'replied', { typed: true }).messages[0]!, box = { key: 'tm-1', ackId: 'tm-1', kind: 'answer', messages: [his], text: REPLY, at: at(40), ack: null, card: 'opener' } as const
-    const [, came] = placeDecided(store(), 'card-1', row('apart', 'replied', { typed: true }), stay, [{ ...box, messages: [his] }], parts, before)
+    const t = row('apart', 'replied', { typed: true }), his = { ...t.messages[0]!, text }, box = { key: 'tm-1', ackId: 'tm-1', kind: 'answer', messages: [his], text: REPLY, at: at(40), ack: null, card: 'opener' } as const
+    const [, came] = placeDecided(store(), 'card-1', { ...t, messages: [his] }, stay, [{ ...box, messages: [his] }], parts, before)
     expect(came!.b).toMatchObject({ text: REPLY, inDecision: ['tm-1'] })
     expect(came!.b.card).toBeUndefined()
   })
@@ -126,6 +128,31 @@ describe('the question he answered is on the card once while he looks', () => {
       expect(placed.filter((x) => x.decided), `${step}: which stands`).toHaveLength(1)
       expect(all.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.text?.includes(REPLY)), `${step}: and the reply`).toHaveLength(step === 'replied' ? 1 : 0)
     }
+  })
+  // His answer to a task's own question is kept in the form the session reads ("Answer to ..."), so his words are told by what the message answers.
+  it.each(['answered', 'replied'] as const)('what he typed for the question of a report stands in that box alone (%s)', (step) => {
+    const whole = row('apart', 'asked', { typed: true }) as unknown as Record<string, any>, bed = { id: 'tm-0', at: at(5), text: 'Dig the beds.', via: 'follow-up', by: 'human', req: 1, n: 1, replies: [] as unknown[] }
+    const asked = { ...whole, opener: undefined, messages: [bed], heldAsk: { id: 'ask-1', ask: Q, more: WHY, was: 'working', at: at(19) } } as unknown as OrgThread
+    const after = row('apart', step, { typed: true }) as unknown as Record<string, any>, ask = after.opener.replies.find((r: { kind: string }) => r.kind === 'ask'), his = { ...after.messages[0], text: `Answer to "${Q}": ${TYPED}`, reactsTo: undefined, req: 2 }
+    const reply = after.opener.replies.filter((r: { id: string }) => r.id === 'rp-3'), t = { ...after, opener: undefined, messages: [{ ...bed, replies: [ask] }, { ...his, replies: reply }] } as unknown as OrgThread
+    const parts = { question: Q, description: WHY }, stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, word: 'Replied', sent: { text: TYPED, pictures: 0 } } as unknown as Stay
+    const before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+    const boxes = boxesOf(t), placed = placeDecided(store(), 'card-1', t, stay, boxesInTimeOrder(boxes), parts, before), beside = [...placed.map((x) => x.b), ...besidePictures(placed, boxes.earlier, t)].filter((b) => b.kind !== 'decision')
+    expect(placed.filter((x) => x.decided), 'the box he typed in').toHaveLength(1)
+    expect(beside.flatMap((b) => standingIn(b).map((m) => m.id)).filter((id) => id === 'tm-1'), 'his words beside it').toEqual([])
+    expect(beside.flatMap((b) => [b, ...(b.more ?? [])]).filter((x) => x.text?.includes(REPLY)), 'and what came on them').toHaveLength(step === 'replied' ? 1 : 0)
+    // What he writes on with under the same question is a message of its own.
+    const on = { ...t, messages: [...t.messages, { ...his, id: 'tm-2', at: at(45), text: 'And two rows of garlic.', req: 3 }] } as unknown as OrgThread, more = boxesOf(on), next = placeDecided(store(), 'card-1', on, stay, boxesInTimeOrder(more), parts, before)
+    expect([...next.map((x) => x.b), ...besidePictures(next, more.earlier, on)].flatMap((b) => standingIn(b).map((m) => m.id)).filter((id) => id !== 'tm-0')).toEqual(['tm-2'])
+  })
+  // Between his press and his own message: only a person's is his answer (sent-in-place.ts sendOf asks the same).
+  it.each([true, false])('an agent\'s message that names the question is not taken for his answer (typed: %s)', (typed) => {
+    const asked = row('apart', 'asked', { typed }), parts = { question: Q, description: asked.reply! }, before: LastDrawn = { placed: boxesInTimeOrder(boxesOf(asked)).map((b) => ({ place: b.key, b })), parts }
+    const stay = { row: asked, base: '', filed: true, done: false, whole: true, boxes: new Set(), said: true, ...(typed ? { word: 'Replied', sent: { text: TYPED, pictures: 0 } } : { word: 'Chose South bed', sent: { text: 'South bed', pictures: 0, pick: true } }) } as unknown as Stay
+    const t = row('apart', 'answered', { typed }), his = t.messages[0]!, agents = { ...his, id: 'tm-0', at: at(29), by: 'task:y', delivery: { state: 'pending', by: 'task:y' } } as unknown as OrgThread['messages'][number], messages = [agents, his]
+    const box = { key: 'tm-0', ackId: 'tm-0', kind: 'waiting', messages, at: at(29), ack: null } as const
+    const placed = placeDecided(store(), 'card-1', { ...t, messages }, stay, [box], parts, before)
+    expect(placed.filter((x) => !x.decided).flatMap((x) => standingIn(x.b)).map((m) => m.id)).toEqual(['tm-0'])
   })
   it('put again in the same words and answered elsewhere while the box stands: that one is another question, and stands too', () => {
     const s = store(), whole = row('apart', 'asked') as unknown as Record<string, any>
