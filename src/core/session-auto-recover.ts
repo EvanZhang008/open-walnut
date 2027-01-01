@@ -1009,7 +1009,8 @@ export class SessionAutoRecover {
         if (loss.releasedIds?.length) await this.deps.parkQueued(sid, loss.releasedIds, notStartedReason(`the task moved to ${task?.phase ?? 'nothing'}`)).catch(() => [])
         return
       }
-      if (loss.waitingHost) {
+      const held = loss.waitingHost
+      if (held) {
         // Its resume is still in the session's queue, put back when the host's
         // daemon could not take it; the daemon's reconnect delivers it. Nothing
         // is sent again and no attempt is spent while it waits.
@@ -1018,8 +1019,8 @@ export class SessionAutoRecover {
           if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) {
             // A resume that goes out after the hand-back would start work the user now owns.
             // (A start death's line is the user's own, never dropped: it stays queued for the host.)
-            if (loss.waitingHost.messageId && loss.cause !== 'start_died') await this.deps.dropMessage(sid, loss.waitingHost.messageId)
-            await this.giveUp(rec, `${hostName(rec)} could not take the resume within ${Math.round(this.waitCap(loss) / 3_600_000)} h of the restart (last error: ${loss.waitingHost.error})`)
+            if (held.messageId && loss.cause !== 'start_died') await this.deps.dropMessage(sid, held.messageId)
+            await this.giveUp(rec, `${hostName(rec)} could not take the resume within ${Math.round(this.waitCap(loss) / 3_600_000)} h of the restart (last error: ${held.error})`)
             return
           }
           this.requeue(item, HOST_WAIT_RECHECK_MS)
