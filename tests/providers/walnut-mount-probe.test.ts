@@ -15,6 +15,7 @@ let dir: string
 beforeAll(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), "mount probe's "))
   fs.mkdirSync(path.join(dir, 'bin'))
+  fs.writeFileSync(path.join(dir, 'agent-gateway.sock'), '')
   fs.writeFileSync(path.join(dir, 'bin', 'walnut'), `#!/bin/sh
 read -r line
 echo starting >&2
@@ -37,6 +38,11 @@ describe('the Walnut server started beside a session', () => {
   it('one that ends without an answer, prints something else or answers an error does not start', () => {
     expect(answersInitialize(run({ MUTE: '1' }))).toBe(false)
     for (const out of ['', 'walnut: no such command\n', '{"jsonrpc":"2.0","id":1,"error":{"code":-32603}}\n', '{"id":2,"result":{}}\n', 'null\n']) expect(answersInitialize(`walnut-start-check\n${out}`), out).toBe(false)
+  })
+
+  it('a dir without the daemon\'s socket (a demo keeps it elsewhere) says nothing of the server', () => {
+    const out = spawnSync('sh', ['-s'], { input: mountProbeScript(hostWalnutMcpServer(), path.join(dir, 'elsewhere'), 's-rake'), encoding: 'utf-8' }).stdout
+    expect(answersInitialize(out)).toBe(null)
   })
 
   it('a shell that printed or ended before the server was started says nothing of the server', () => {

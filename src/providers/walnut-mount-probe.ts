@@ -21,10 +21,14 @@ const INITIALIZE = JSON.stringify({
 /** Printed before the server starts: without it nothing was tried there (a shell that ended first, a refused script). */
 const BEGUN = 'walnut-start-check'
 
-/** The script: the server's own command with the session's environment for it, one line in, the first line out. */
+/**
+ * The script: the server's own command with the session's environment for it, one line in, the first line out.
+ * Nothing is tried where the daemon keeps its socket elsewhere (a demo's short dir, daemon-standalone.ts
+ * GATEWAY_SOCK_PATH): what would fail there says nothing of the session's server.
+ */
 export function mountProbeScript(server: SessionMcpServer, daemonDir: string, sid: string): string {
   const env = { WALNUT_AGENT_SOCKET: `${daemonDir}/agent-gateway.sock`, WALNUT_SESSION_ID: sid, ...(server.env ?? {}) }
-  return `echo ${BEGUN}\nprintf '%s\\n' ${shellQuote(INITIALIZE)} | env ${[...Object.entries(env).map(([k, v]) => `${k}=${v}`), server.command, ...(server.args ?? [])].map(shellQuote).join(' ')} 2>/dev/null | head -n 1\n`
+  return `[ -e ${shellQuote(env.WALNUT_AGENT_SOCKET)} ] || exit 0\necho ${BEGUN}\nprintf '%s\\n' ${shellQuote(INITIALIZE)} | env ${[...Object.entries(env).map(([k, v]) => `${k}=${v}`), server.command, ...(server.args ?? [])].map(shellQuote).join(' ')} 2>/dev/null | head -n 1\n`
 }
 
 /** Whether the server answered the initialize; null when it was never started. */
