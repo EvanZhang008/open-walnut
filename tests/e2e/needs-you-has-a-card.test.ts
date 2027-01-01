@@ -575,7 +575,7 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     expect(n((r) => r.for_a_question_closed.its_question)).toBe(3)
     expect([n((r) => r.for_a_question_closed.user), n((r) => r.for_a_question_closed.rule), n((r) => r.for_a_question_closed.session)]).toEqual([1, 1, 1])
     expect([n((r) => r.answered_after_the_user), n((r) => r.acts.none ?? 0)]).toEqual([3, 3])
-    expect(is.older_holds).toContain('still kept')
+    expect(is.older_holds).toContain('only the cards still in sight')
     expect(is.threads.filter((x) => [a.id, b.id, p.id].includes(x.task)).map((x) => x.thread).sort()).toEqual([A, B, P].sort())
     const text = JSON.stringify(is)
     for (const words of [LEFT.slice(0, 20), TREE.ask, 'Apple']) expect(text).not.toContain(words)
