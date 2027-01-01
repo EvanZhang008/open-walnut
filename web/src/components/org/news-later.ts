@@ -6,7 +6,7 @@
  *
  * Only the drawing waits. The lists, the bar and the tab count the thread itself, so what waits is unread there as ever; no press on
  * the card names it, for the card holds no box of it. useNewsLater.ts says when he sees a card and what lets go of it. Beside
- * replaced-words-later.ts, which holds the words a report replaced. Pure but for the clock of a status.
+ * replaced-words-later.ts, which holds the words a report replaced. The card above a chat is drawn by it too, whatever its look (top-stays.ts). Pure but for the clock of a status.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
@@ -59,8 +59,10 @@ export function knownOf(t: OrgThread): Known {
 /** The questions of `t` that wait on him: by the reply's key, or by the ask of a thread that keeps no reply for it. */
 const askingOf = (t: OrgThread, now: number): Map<string, string> => new Map(statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (messageStatus(x.item, now) !== 'decide' ? [] : [x.reply ? [keyOf(x.reply.r), x.reply.r.at] as const : [`ask ${t.askId ?? t.ask ?? ''}`, t.needsAt ?? ''] as const])));
 
+/** The replies of `t`, by key. */
+export const repliesOf = (t: OrgThread): Map<string, ThreadReply> => new Map(holdersOf(t).flatMap(([, h]) => (h.replies ?? []).map((r) => [keyOf(r), r] as const)));
 /** The replies of `t` that wait on him, by key. */
-const hisOf = (t: OrgThread, now: number): Set<string> => new Set(statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply && needsHim5(messageStatus(x.item, now)) ? [keyOf(x.reply.r)] : [])));
+export const waitingOf = (t: OrgThread, now: number): Set<string> => new Set(statusItemsOf(t as unknown as Status5Thread).flatMap((x) => (x.reply && needsHim5(messageStatus(x.item, now)) ? [keyOf(x.reply.r)] : [])));
 
 /** Those questions themselves. */
 const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { const asks = askingOf(t, now); return new Map(asks.size ? holdersOf(t).flatMap(([, h]) => (h.replies ?? []).filter((r) => asks.has(keyOf(r))).map((r) => [keyOf(r), r] as const)) : []); };
@@ -85,7 +87,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, his: true, decides: !!asking && (asking.has(k) || (r.kind === 'ask' && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) }); came = true; } else had.seen.add(k);
   }
   if (!had.waits.size) letAll(had, t); else {
-    const his = hisOf(t, now);
+    const his = waitingOf(t, now);
     for (const [k, w] of had.waits) had.waits.set(k, { ...w, his: w.decides || his.has(k) });
     had.asked = before;
     if (!came) for (const k of ASKS) if (!same(t[k], had.row[k])) had.as[k] = t[k];

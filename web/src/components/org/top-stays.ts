@@ -1,0 +1,116 @@
+/**
+ * What is on show above a chat stays while he is on it (on-card.ts: his pointer, his caret, his words), until HE moves on
+ * (2027-01-01, QA: the agent's second question took the place of the first, its options where the others were, and a press already on
+ * its way was stored as the answer to a question he had never read). He moves on by his answer, his Acknowledge, his snooze, his ×,
+ * the bar's arrows, its key to what waits, or by leaving the card or the chat. What comes meanwhile only adds to the count in the
+ * bar, and comes forward by itself then; what he sees goes on, his words and his caret in its field. With nothing on show that waits
+ * on him, or nobody on the card, what comes is drawn at once.
+ *
+ * The thread on show is drawn by the one model of it (news-later.ts, the lighter card's "1 new"): without the replies that came since,
+ * and with what it asked before them. Its question ended meanwhile (the agent named the one that takes its place) stands as it stood
+ * and says so, its options greyed (kept-question.ts `over`): the next one in its place would take the press all the same.
+ * A task's asks that no thread holds: actions/ask-pages.ts, the same rule for the page on show.
+ */
+import { useLayoutEffect, useMemo, useReducer, useRef, type RefObject } from 'react';
+import type { OrgThread } from '@/api/org-threads';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { hisOwnAct } from '../../../../src/core/org/thread-requests';
+import { endedWord } from './decision-ended';
+import { asAsked, asksHim, type AskedRow } from './kept-question';
+import { ANY, drawnOf, knownOf, readOn, repliesOf, showWaits, waitingOf, type Known } from './news-later';
+import { isOnCard, useLeftCard } from './on-card';
+import type { OrgThreadsState } from './org-threads-state';
+import { cardsWithWords } from './stay-writing';
+
+const same = (a: OrgThread, b: OrgThread): boolean => a.id === b.id && a.owner?.task_id === b.owner?.task_id;
+
+/** What waits on him on `t`, as one name: the same for as long as he did nothing to it. Empty: nothing. Pure. */
+export const waitsAs = (t: OrgThread, now: number = Date.now()): string => [...waitingOf(t, now), ...(asksHim(t) ? [asAsked(t).askId ?? asAsked(t).ask ?? ''] : [])].join('\n');
+
+/** Between `was`, as he sees it, and `now` he acted on it, here or elsewhere: he wrote on the thread, or answered, read or put aside what waited on him. Pure. */
+export function hisMove(was: OrgThread, now: OrgThread, at: number = Date.now()): boolean {
+  const had = new Set(was.messages.map((m) => m.id)), his = waitingOf(was, at);
+  return now.ackedAt !== was.ackedAt || now.messages.some((m) => !had.has(m.id)) || [...repliesOf(now)].some(([k, r]) => his.has(k) && (hisOwnAct(r.acted?.how) || !!r.snoozed));
+}
+
+/** One and the same question: by its id, or by its words where one of them was stored before questions had ids. */
+const sameAsk = (a: { askId?: string; ask?: string }, b: { askId?: string; ask?: string }): boolean => (a.askId && b.askId ? a.askId === b.askId : !!a.ask && a.ask === b.ask);
+
+const FIELDS = new WeakMap<OrgThread, OrgThread>();
+/** `drawn`, answered in the field `was` had: the same object for the same one. */
+function inField(drawn: OrgThread, was: OrgThread): OrgThread {
+  let out = FIELDS.get(drawn);
+  if (!out) FIELDS.set(drawn, out = { ...drawn, heldAsk: was.heldAsk, stands: true } as AskedRow);
+  return out;
+}
+
+const STANDS = new WeakMap<OrgThread, OrgThread>();
+/** The thread as its card above the chat draws it. `was`, its last drawing: the ask of its task it held then, which a new question of that task may have taken from it. */
+function standsAs(had: Known, was: OrgThread): OrgThread {
+  const drawn = drawnOf(had), at = asAsked(drawn).needsAt;
+  if (!had.waits.size) return drawn;
+  let out = STANDS.get(drawn);
+  if (!out) {
+    const over = asksHim(drawn) && (had.over.has(ANY) || (!!at && had.over.has(at)));
+    STANDS.set(drawn, out = { ...drawn, heldAsk: was.heldAsk, stands: true, ...(over ? { over: endedWord({ how: 'history', ...([...had.waits.values()].some((w) => w.decides) ? { newer: true } : {}) }) } : {}) } as AskedRow);
+  }
+  return out;
+}
+
+/**
+ * The next reading `now` of the thread on show, drawn as `was` and known as `had`: what came waits, until his own move, while he is on
+ * the card (`on`) and something of it waits on him, or words of his stand on it (`writes`). Changes `had`.
+ */
+export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = false, on = true, writes = false } = {}): OrgThread {
+  const waited = writes || had.waits.size > 0 || (on && !!waitsAs(was));
+  readOn(had, now, () => waited);
+  // The question on show in new words, with the same choices, is no other one: it is read where it stands.
+  const at = asAsked(was);
+  showWaits(had, ({ decides, reply }) => decides && sameAsk(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
+  if (had.waits.size && (moves || hisMove(was, now))) showWaits(had);
+  const drawn = standsAs(had, was);
+  // Its task's question, asked by the thread itself since: the same one, in another field. His is the one he is in.
+  return (on || writes) && !moves && was.heldAsk && !drawn.heldAsk && !had.waits.size && asksHim(drawn) && sameAsk(at, asAsked(drawn)) && !hisMove(was, now) ? inField(drawn, was) : drawn;
+}
+
+/**
+ * `state` with the thread on show (`shown`; none while the top is folded, or `on` is false) as it stands before him on the card `root`. `later`: how many
+ * of the things that came on it since wait on him. `stepOn`: he goes on to them.
+ */
+export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread | undefined>, on: boolean, root: () => Element | null | undefined): { state: OrgThreadsState; later: number; stepOn: () => void } {
+  const rows = state.threads, had = useRef<Known | null>(null), last = useRef({ rows, out: rows }), moves = useRef(false), [turn, again] = useReducer((n: number) => n + 1, 0);
+  const out = useMemo(() => {
+    const at = on ? shown.current : undefined, t = at && rows?.find((x) => same(x, at));
+    if (!t) { had.current = null; return rows; }
+    const of = (all: typeof rows) => all?.find((x) => same(x, t)) ?? t;
+    if (!had.current || !same(had.current.row, t)) had.current = knownOf(of(last.current.rows));
+    const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current, on: isOnCard(root()), writes: cardsWithWords([t.id]).size > 0 });
+    return drawn === t ? rows : rows!.map((x) => (x === t ? drawn : x));
+  }, [rows, on, shown, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `root`: where the card is, read then
+  useLayoutEffect(() => { last.current = { rows, out }; moves.current = false; });
+  // Another thread came on show: the one before it has nothing held back any more.
+  useLayoutEffect(() => { if (out !== rows && had.current && !(shown.current && same(had.current.row, shown.current))) { had.current = null; again(); } });
+  const stepOn = useLeanCallback(() => { moves.current = true; again(); }, []);
+  useLeftCard(out !== rows, root, stepOn);
+  const later = out === rows ? 0 : [...had.current?.waits.values() ?? []].filter((w) => w.his || w.decides).length;
+  return { state: useMemo(() => (out === rows ? state : { ...state, threads: out }), [state, out, rows]), later, stepOn };
+}
+
+/**
+ * Two cards may stand above a chat: the thread, and what the task asks with no thread. One that comes while the other is on show
+ * pushes it from under his hand, so it waits behind a key on that one (`late`) until he moved on from it or left it (`root`), or pressed the key (`letIn`).
+ * `strip`, `card`: what each has on show, as one name; none: it has nothing. `ready` false: not read yet, so nothing came.
+ */
+export function useCameLater(strip: string | undefined, card: string | undefined, ready: boolean, root: () => Element | null | undefined): { late: 'strip' | 'card' | undefined; letIn: () => void } {
+  const last = useRef<{ strip: string | undefined; card: string | undefined } | null>(null), [, again] = useReducer((n: number) => n + 1, 0), was = last.current;
+  const held = useRef(false), came = cameLater(was, { strip, card }), late = came && (held.current || isOnCard(root())) ? came : undefined;
+  useLayoutEffect(() => { held.current = !!late; if (ready) last.current = { strip: late === 'strip' ? undefined : strip, card: late === 'card' ? undefined : card }; });
+  const letIn = useLeanCallback(() => { last.current = null; held.current = false; again(); }, []);
+  useLeftCard(!!late, root, letIn);
+  return { late, letIn };
+}
+/** Which of the two came while the other stood as it stands. Pure. */
+export function cameLater(was: { strip: string | undefined; card: string | undefined } | null, now: { strip: string | undefined; card: string | undefined }): 'strip' | 'card' | undefined {
+  if (!was || !now.strip || !now.card) return undefined;
+  return !was.strip && was.card === now.card ? 'strip' : !was.card && was.strip === now.strip ? 'card' : undefined;
+}

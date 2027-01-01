@@ -32,8 +32,8 @@ export interface KeptQuestion {
   of?: string;
 }
 type Asked = Pick<OrgThread, 'state' | 'ask' | 'needsAt' | 'options' | 'askId' | 'letter' | 'choice'> & { kept: KeptQuestion };
-/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). `gave`: the questions of it he answered on another card, still drawn where they asked him (withGave). `noBox`: each question of it is drawn in its Request, none in the decision's box (question-seats.ts). */
-export type AskedRow = OrgThread & { asked?: Asked; gave?: Gave; noBox?: true };
+/** `asked`: what it asked at his press, while his answer holds it (heldAsAsked). `gave`: the questions of it he answered on another card, still drawn where they asked him (withGave). `noBox`: each question of it is drawn in its Request, none in the decision's box (question-seats.ts). `over`: it asks him no more, and stands as it stood till he moves on (top-stays.ts): what it says then. `stands`: something came on it since, and it is drawn as it stood. */
+export type AskedRow = OrgThread & { asked?: Asked; gave?: Gave; noBox?: true; over?: string; stands?: true };
 type Asks = AskedRow & Partial<Asked>;
 
 const READ = new WeakMap<OrgThread, Asks>();
@@ -87,6 +87,11 @@ export const inRequestsAlone = (t: OrgThread): OrgThread => ({ ...t, noBox: true
 /** The decision's box of `t` draws a question it keeps while `t` waits on him with its own, which stands beside it. Pure. */
 export const asksOwnBeside = (t: OrgThread): boolean => t.state === 'needs' && !!keptQuestionOf(t);
 export const isBoxless = (t: object): boolean => !!(t as Partial<AskedRow>).noBox;
+
+/** Such a `t` is drawn as it stood before what came on it since. Pure. */
+export const standsOn = (t: object): boolean => !!(t as Partial<AskedRow>).stands || overOf(t) !== null;
+/** What the question of such a `t` says of itself, asked no more; none: it asks him still. Pure. */
+export const overOf = (t: object): string | null => (t as Partial<AskedRow>).over ?? null;
 
 export { questionNameOf };
 

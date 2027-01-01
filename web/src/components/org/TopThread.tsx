@@ -26,6 +26,8 @@ import { threadFollowUp } from './thread-follow-up-send';
 import { useSessionSend } from '@/hooks/useSessionSend';
 import { isBoolean, usePageView } from '@/utils/view-memory';
 import { ThreadItem } from './OrgThreads';
+import { useJustCame } from './just-came';
+import { waitsAs } from './top-stays';
 import { useNamedTasks } from './useNamedTasks';
 import { useLeaveMotion } from './useLeaveMotion';
 import { askThreadFocus, setTopThreads, useFocusedThread } from './thread-focus';
@@ -43,7 +45,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT } from '@/components/common/Icons';
 import { NoticeClose } from '@/components/common/NoticeClose';
 import { TOP_WORD_BLOCKS_SELECTOR, wordsUnderHeldRow } from './top-word-blocks';
-import { asksHim, besideBox, leftWith } from './kept-question';
+import { asksHim, besideBox, leftWith, overOf } from './kept-question';
 import { WaitsKey, waitsWords } from './WaitsKey';
 import { CardTextFolds, hisWords } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
@@ -148,8 +150,8 @@ interface TopThreadProps {
   list: readonly OrgThread[]; at: number;
   /** useTopCursor over `list`. */
   cursor: TopCursor;
-  /** The row on show as the server has it now, while it is drawn as it was for the answer he writes (answer-held.ts); none: it is the same. */
-  live?: (id: string) => OrgThread | undefined;
+  /** How many things that came on the thread on show since wait on him: it is drawn as it stood till he moves on (top-stays.ts). */
+  later?: number;
   /** He goes on to what waits beside the question he answers. */
   onStepOn?: () => void;
   /** What he just answered on another card, or that it was not sent (top-onward.tsx). */
@@ -160,6 +162,8 @@ interface TopThreadProps {
   decisions?: readonly ActionItem[];
   /** The bar's key to the strip's items, drawn where the room has none for the strip itself (SessionActionStrip StripKey). */
   stripKey?: ReactNode;
+  /** That key stands at every size: what it names came while this card was on show (top-stays.ts useCameLater). */
+  stripLate?: boolean;
   /** The strip's items stand in the card's place by his press on that key: the top is its one line, and Show brings it back. */
   onUnfold?: () => void;
 }
@@ -173,7 +177,7 @@ export function TopThread(props: TopThreadProps) {
   return <SessionCardStream sessionId={props.sessionId}><TopThreadCard {...props} /></SessionCardStream>;
 }
 
-function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onStepOn, note, undelivered = [], decisions = [], stripKey, onUnfold }: TopThreadProps) {
+function TopThreadCard({ task, sessionId, threads, list, at, cursor, later = 0, onStepOn, note, undelivered = [], decisions = [], stripKey, stripLate = false, onUnfold }: TopThreadProps) {
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const [keptFolded, setHidden] = usePageView(TOP_HIDDEN_VIEW.page, TOP_HIDDEN_VIEW.name, false, isBoolean);
   const folded = keptFolded || !!onUnfold;
@@ -207,6 +211,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onSte
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
   const { clipped, unsent } = useClippedWords(rootRef, hidden || row || !t ? undefined : `${t.id}:${t.updatedAt}`);
+  useJustCame(`top:${task.id}`, !hidden && t ? waitsAs(t) : '', () => rootRef.current);
   const undrawn = useDecisionOut(rootRef, form === 'card' && !!t && !t.closed && asksHim(t));
   // Nothing for him: no top.
   if (!t) return null;
@@ -235,7 +240,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onSte
   // The card here draws one decision: any other it keeps open (kept-question.ts besideBox) was said nowhere (2026-12-29: two cards
   // merged, the older question still his to answer). A press opens the card whole, at that question.
   // So does what a close left him beside its question: the card here has no room to say it.
-  const beside = besideBox(live?.(t.id) ?? t, true).length, left = leftWith(t, task.user_status?.actions), more = beside + (undrawn ? 1 : 0) + left.length;
+  const beside = besideBox(t, true).length + later, left = leftWith(t, task.user_status?.actions), more = beside + (undrawn ? 1 : 0) + left.length;
   // Beside the key to this card's own, which says what waits, it says only where the rest is: at a phone's width both stand whole.
   const first = (elsewhere[0] ?? 0) + 1, one = elsewhere.length === 1;
   const elsewhereWords = elsewhere.length === 0 ? null
@@ -287,7 +292,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onSte
   const choices = decidesHere(t) ? t.options?.length ?? 0 : 0;
   return (
     <div ref={rootRef} className="top-thread" data-testid="top-thread" data-threads-node={task.id} data-form="card" data-count={n} data-thread-id={t.id} {...(whole ? { 'data-whole': 'true' } : {})}>
-      <div className="top-thread-bar">
+      <div className={`top-thread-bar${stripLate ? ' is-over' : ''}`}>
         {pager()}
         {/* "1 / N" says what "N more" does: beside a decision this card does not show, two counts of "more" would read as one. */}
         {more > 0 ? null : counts}
@@ -309,6 +314,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, live, onSte
       <CardTextFolds.Provider value>
       <ul {...missedMark} className="org-thread-list top-thread-list" {...COVER_LIST_PROPS} data-testid="top-thread-list">{card(false)}</ul>
       </CardTextFolds.Provider>
+      <TopOver t={t} />
     </div>
   );
 }
@@ -329,6 +335,12 @@ function TopPager({ i, n, step, short = false }: { i: number; n: number; step: (
       <button type="button" className="btn btn-icon btn-sm top-thread-step" data-testid="top-thread-next" {...named('Next thread')} disabled={i === n - 1} onClick={() => step(i + 1)}>{ICON_CHEVRON_RIGHT}</button>
     </>
   );
+}
+
+/** What the question on show says once it is asked no more, where the room has no line of its own for it on the card (top-thread.css): at the card's edge, so nothing moves. */
+export function TopOver({ t }: { t: OrgThread }) {
+  const over = overOf(t);
+  return over ? <div className="top-thread-came is-over-word"><div className="top-came-line"><span role="status" data-testid="top-thread-over">{over}</span></div></div> : null;
 }
 
 /** "N more": the bar's and the row's, one. */

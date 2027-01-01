@@ -21,7 +21,8 @@
  * title bar (`variant="strip"`, experiment action_needed_everywhere), so an opened session still
  * shows what it needs.
  */
-import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { memo, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { useMinuteValue } from '@/utils/minute-clock';
 import type { Task } from '@open-walnut/core';
 import { ACTION_KIND_LABELS, withoutLeftToo, type ActionItem, type ActionKind } from '@open-walnut/user-status';
@@ -45,11 +46,15 @@ import { useOverlayLayer } from '@/hooks/useOverlayLayer';
 import { AskCardFrame, LeftToo } from './AskCard';
 import { AskFoldLine, FOLD_WORDS, asksNothingNew, foldIds, useAskFold } from './AskFold';
 import { AskPager, usePageGestures } from './AskPager';
+import { WaitsKey, waitsWords } from '@/components/org/WaitsKey';
 import { AckedWord } from '@/components/org/decision-ack-key';
+import { NO_LONGER_ASKED } from '@/components/org/decision-ended';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
-import { questionOf, anyOpen, openPageFrom, useAskPages, type AnsweredAsk } from './ask-pages';
-import { WordsLeft, useAskedOf, useHeldAsk, useWordsLeft } from './ask-words';
-import { AskedContext } from '@/components/org/card-field-slot';
+import { questionOf, anyOpen, openPageFrom, movesOn, standOn, standsNoMore, useAskPages, type AnsweredAsk } from './ask-pages';
+import { WordsLeft, useAskedOf, useWordsLeft } from './ask-words';
+import { isOnCard, useLeftCard } from '@/components/org/on-card';
+import { AskedContext, AskedNoMore } from '@/components/org/card-field-slot';
+import { useJustCame } from '@/components/org/just-came';
 import './action-needed.css';
 import { MenuCaret } from '@/components/controls';
 import { ICON_ARROW_DOWN, ICON_CHECK } from '@/components/common/Icons';
@@ -209,7 +214,9 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   const itemId = props?.item.id;
   useEffect(() => { if (live && itemId) setSeen((s) => (s?.a === live ? s : { id: itemId, a: live })); }, [live, itemId]);
   if (!props) return null;
-  const { task, item, onAnswer = () => settled, failure, below, thread, greys, questionAbove, background, answered, pager, tools } = props;
+  const { task, item: given, onAnswer = () => settled, failure, below, thread, greys, questionAbove, background, answered: mark, pager, tools } = props;
+  // Asked no more, and still before him (ask-pages.ts): its words name it, or they would be read as his answer to the one the task asks now (sessions/hold-box.ts).
+  const over = !!mark?.over, answered = over ? undefined : mark, item = over && !given.hold ? { ...given, hold: questionOf(given) } : given;
   const label = ACTION_KIND_LABELS[item.kind];
   const words = item.kind === 'approval'
     ? approvalAskWords(live ?? (seen?.id === item.id ? seen.a : undefined), item)
@@ -227,7 +234,7 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
     });
   };
   let answer: ReactNode = null;
-  const snooze = answered ? null : until
+  const snooze = answered ? null : over ? <span inert><SnoozeButton label={label} onPick={write} /></span> : until
     ? <button type="button" className="btn btn-sm action-needed-snooze" data-testid="action-unsnooze" onClick={() => write(null)}>Unsnooze</button>
     : <SnoozeButton label={label} onPick={write} />;
   if (answered) {
@@ -247,6 +254,8 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
       <OrgInlineAnswer alert={alertOfItem(task, item)} task={task} summary={item.summary} onAnswer={(_task, said, drewTo, pressed) => onAnswer(item.id, said, drewTo, pressed)} failure={failure} {...(item.sessionId ? { sessionId: item.sessionId } : {})} {...(thread ? { thread } : {})} {...(greys ? { greys } : {})} />
     );
   }
+  // One tree, over or not: his field, his caret and a recording in it live through it.
+  if (!answered) answer = <NoMore on={over}>{ANSWERS[item.kind] === 'prompt' || ANSWERS[item.kind] === 'approval' ? <div className="ask-card-keys" inert={over}>{answer}</div> : answer}</NoMore>;
   // A live prompt's own card says its question: the card would say it twice.
   const says = !!answered || !!until || (below && !answerHere) || ANSWERS[item.kind] !== 'prompt';
   const source = taskTextSource(task, 'needs');
@@ -272,6 +281,12 @@ export function useAskCardParts(props: AskCardProps | null): AskCardParts | null
   return p;
 }
 
+/** What is in it answers nothing while `on`, or while the card around it says so (a thread's decision, thread-decision-box.tsx). */
+function NoMore({ on, children }: { on: boolean; children: ReactNode }) {
+  const around = useContext(AskedNoMore);
+  return <AskedNoMore.Provider value={on || around}>{children}</AskedNoMore.Provider>;
+}
+
 /** One thing a task asks of the user, as the one ask card (AskCard.tsx): what it asks, a line of
  *  why, the box to type in and its buttons, Snooze last. `onAnswer` marks it answered the moment an
  *  answer goes (the block's own pages); alone it waits for the status to drop it. */
@@ -281,7 +296,7 @@ export const AskCard = memo(function AskCard(props: AskCardProps) {
   return (
     <AskCardFrame
       testId="action-item"
-      className={`action-needed-item${answered ? ' is-answered' : p.snoozed ? ' is-snoozed' : ''}`}
+      className={`action-needed-item${answered?.over ? ' is-over' : answered ? ' is-answered' : p.snoozed ? ' is-snoozed' : ''}`}
       data={p.data} question={p.question} detail={p.detail} status={<>{p.status}{p.whileWaits}</>} answer={p.controls} tools={p.tools}
       {...(onClose ? { onClose, closeLabel, closeTestId } : {})}
     />
@@ -292,7 +307,7 @@ export const AskCard = memo(function AskCard(props: AskCardProps) {
  *  click opens the task: a click inside never reaches it), 'card' (a Threads card) or 'strip' (under
  *  a session's title bar, where that session's own live prompt points at its card below). Every
  *  variant shows one ask at a time, the same pages. */
-export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', sessionId, accepts, onHide }: {
+export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', sessionId, accepts, onHide, beside }: {
   task: Task; variant?: 'row' | 'strip' | 'card'; sessionId?: string;
   /** The strip only: its card's ×, which folds it to one line above the chat, because a tall
    *  question card can cover much of a small screen. */
@@ -300,8 +315,10 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   /** Only the task's items this place shows (the strip above a top thread leaves out the ones that
    *  are threads); answered pages kept from another place obey it too. */
   accepts?: (item: ActionItem) => boolean;
+  /** What else waits on him in the place around it, which is not in sight while this card stands: how many, and his press to it. */
+  beside?: { count: number; title: string; onShow: () => void };
 }) {
-  const book = useAskPages(task.id, task.user_status?.actions ?? [], accepts);
+  const block = useRef({}).current, all = task.user_status?.actions ?? [], book = useAskPages(task.id, all, accepts, block);
   const [failures, setFailures] = useState<Record<string, AnswerFailure>>({});
   // The focus never falls out of the block with a card that goes (a page turned, an answer that
   // turns its button into the "Answered" line, a page the status dropped): it lands on an arrow,
@@ -323,8 +340,7 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   }, []);
   const { pages, index } = book;
   const count = pages.length;
-  // The one he writes in stays (ask-words.tsx), and the words for one the task asks no more stand under the card.
-  const shown = useHeldAsk(holder, pages, pages[index], { answered: (id) => !!book.answered[id], stepped: book.at === pages[index]?.id, stay: book.show });
+  const shown = pages[index];
   const words = useWordsLeft(holder, task.id, task.user_status?.actions ?? [], shown), asked = useAskedOf(task.id, shown);
   const go = (delta: number, from?: 'prev' | 'next') => { if (book.go(delta) && from) refocus.current = from; };
   const gestures = usePageGestures(count, (delta) => go(delta, delta < 0 ? 'prev' : 'next'));
@@ -347,19 +363,41 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
   // (AskFold.tsx): paging from the line stays folded, a new ask opens it. The strip's × folds the
   // whole strip instead (onHide, SessionActionStrip.tsx).
   const fold = useAskFold('action-asks', strip ? '' : task.id, foldIds(pages.filter((p) => !book.answered[p.id]).map((p) => p.id)), asksNothingNew);
-  if (!count || !anyOpen(pages, book.answered) || task.phase === 'COMPLETE') return null;
+  const card = () => holder.current?.closest('.session-top') ?? holder.current?.parentElement, onIt = useLeanCallback((since?: number) => isOnCard(card(), since), []);
+  const overNow = !!shown && !!book.answered[shown.id]?.over, open = anyOpen(pages, book.answered);
+  const drawn = task.phase !== 'COMPLETE' && (open || overNow);
+  // What he looks at stays till he moves on (ask-pages.ts).
+  const stands = drawn && !fold.folded && !!shown && !shown.snoozedUntil && !book.answered[shown.id];
+  useLayoutEffect(() => { if (stands) standOn(task.id, block, shown!, all, onIt); else if (!drawn || fold.folded) standsNoMore(task.id, block); });
+  useLayoutEffect(() => () => standsNoMore(task.id, block), [task.id, block]);
+  useJustCame(`${strip ? 'top' : 'row'}:${task.id}`, stands ? `${questionOf(shown!)} ${(shown!.options ?? []).map((o) => o.label).join(' ')}` : '', () => holder.current);
+  // He left the card: what waits comes forward.
+  const before = overNow || (stands && index > 0 && !book.chose), heldBack = drawn && !fold.folded && (before || (!!beside && !book.answered[shown!.id]));
+  useLeftCard(before, card, (since) => movesOn(task.id, questionOf(shown!), since));
+  // While it holds something back its rows stay as they stood: what came is said at its edge (below), never by a line or a key in it.
+  const paged = useRef(false);
+  useLayoutEffect(() => { if (!heldBack) paged.current = count > 1; });
+  if (!drawn) return null;
   const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
   const item = shown!;
   // A send that failed on a page he left: the place says so until he goes back to it.
   const unsent = pages.filter((p) => p.id !== item.id && failures[p.id] && !book.answered[p.id]).length;
   // On a page answered here the others that wait on him are said in words, one press away.
   const awake = (p: ActionItem): boolean => !p.snoozedUntil;
-  const onward = book.answered[item.id] ? pages[openPageFrom(pages, book.answered, index, awake)] : undefined;
-  const waiting = onward && {
-    count: pages.filter((p) => !book.answered[p.id] && awake(p)).length, title: onward.summary,
+  const onward = book.answered[item.id] && !overNow ? pages[openPageFrom(pages, book.answered, index, awake)] : undefined;
+  const waiting = onward ? {
+    count: pages.filter((p) => !book.answered[p.id] && awake(p)).length + (beside?.count ?? 0), title: onward.summary,
     onShow: () => { refocus.current = 'next'; book.show(onward.id); },
-  };
-  const pager = count > 1 ? <AskPager index={index} count={count} unsent={unsent} {...(waiting ? { waiting } : {})} onGo={go} /> : undefined;
+  } : undefined;
+  const others = heldBack ? pages.filter((p) => p.id !== item.id && !book.answered[p.id] && awake(p)) : [], more = others.length + (beside?.count ?? 0);
+  const edge = heldBack && (overNow || more > 0) ? (
+    <div className="top-thread-came"><div className="top-came-line">
+      {overNow && <span role="status" data-testid="action-over">{NO_LONGER_ASKED}</span>}
+      {more > 0 && <WaitsKey words={waitsWords(more)} title={others[0]?.summary ?? beside!.title} testId="action-page-waits"
+        onShow={() => { refocus.current = 'next'; if (before) movesOn(task.id, questionOf(item)); if (!before || !others.length) beside?.onShow(); }} />}
+    </div></div>
+  ) : null, top = strip ? holder.current?.closest('.session-top:not(:has(> .top-thread))') : null;
+  const pager = (heldBack ? paged.current : count > 1) || waiting ? <AskPager index={index} count={count} unsent={unsent} {...(waiting ? { waiting } : {})} onGo={go} /> : undefined;
   return (
     // On a row a click, a key or a drag inside answers here: it never opens or drags the row.
     // Escape still goes on, to the file viewer a path in its words opened (keepKeysInside).
@@ -388,6 +426,8 @@ export const ActionNeeded = memo(function ActionNeeded({ task, variant = 'row', 
         )}
         {!fold.folded && <WordsLeft task={task} sessionId={sessionId} {...words} />}
       </div>
+      {/* The strip above a chat scrolls inside itself: there it hangs on the room around it, in sight wherever that is scrolled to. Over a thread's card it stays in its own end. */}
+      {edge && (top ? createPortal(edge, top) : edge)}
     </div>
   );
 });

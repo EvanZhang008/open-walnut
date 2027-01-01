@@ -227,10 +227,20 @@
 /* The strip's items where the strip has no room (snug and tighter, above): the bar says how many wait and brings them
    (SessionActionStrip StripKey). A card with no bar of its own has one for this alone, its × at the end of that row. */
 .session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar:not(.is-over) .is-strip-key,
-.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar.is-strip-bar:not(.is-over) { display: none; }
+.session-top:not([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-bar.is-strip-bar { display: none; }
 .top-thread-bar.is-strip-bar { min-height: 24px; padding: 0 26px 0 8px; }
-.session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .thread-ask-card.has-strip-bar > .thread-ask-card-close,
-.session-top > .thread-ask-card.is-over > .thread-ask-card-close { top: 0; }
+.session-top:is([data-room="snug"], [data-room="lean"], [data-room="min"], [data-room="box"]) > .thread-ask-card.has-strip-bar > .thread-ask-card-close { top: 0; }
+/* What came while he is on a card that shows something else: a key over the card's lower edge and what is under it, so no row of either moves.
+   A box of no height, whose layout is its own: what hangs out of it is no height the card lacks (actions/top-give-way.ts). */
+.top-thread-came { position: absolute; z-index: 1; bottom: 0; left: 12px; right: 12px; height: 0; contain: layout; }
+:is(.session-top, .action-needed):has(> .top-thread-came) { position: relative; }
+.top-came-line { position: absolute; top: -10px; left: 0; max-width: 100%; display: flex; align-items: center; gap: 8px; min-height: 24px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg); color: var(--fg-muted); font-size: var(--font-size-sm); white-space: nowrap; }
+.top-came-line > .top-thread-elsewhere { margin-left: 0; min-width: 0; }
+.action-needed.is-strip > .top-thread-came > .top-came-line { top: auto; bottom: 4px; }
+/* That the question on show is asked no more, where the room left its own line out (thread-card-boxes.css). */
+.top-thread:has(> .top-thread-came) { position: relative; }
+.top-thread-came.is-over-word > .top-came-line { left: auto; right: 0; }
+.session-top:not([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-came.is-over-word { display: none; }
 .top-thread-bar.is-strip-bar > .top-thread-elsewhere:first-child { margin-left: 0; }
 .top-thread-bar > .top-thread-elsewhere { flex: 0 1 auto; min-width: 0; }
 .top-thread-bar > .top-thread-elsewhere > .top-thread-elsewhere-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

@@ -1,6 +1,6 @@
 /**
- * The card above a chat stays on the question he answers while another one comes beside it (web/src/components/org/answer-held.ts).
- * In a browser, on a real session: tests/e2e/browser/thread-decision-next-question.spec.ts.
+ * A card he writes on stays when another's write would take it (web/src/components/org/answer-held.ts). In a browser, on a real
+ * session: tests/e2e/browser/report-question-next-threads.spec.ts. The card above a chat, words on it or none: top-stays.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +9,7 @@ vi.hoisted(() => {
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: { getItem: (k: string) => m.get(k) ?? null, setItem: (k: string, v: string) => { m.set(k, String(v)) }, removeItem: (k: string) => { m.delete(k) }, clear: () => m.clear(), key: (i: number) => [...m.keys()][i] ?? null, get length() { return m.size } } })
 })
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { answerRows, answersNow, asksOther, writtenRows } from '../../web/src/components/org/answer-held'
+import { answersNow, writtenRows } from '../../web/src/components/org/answer-held'
 import { foldedItems } from '../../web/src/components/actions/SessionActionStrip'
 import { askReplyDraftKey, boxReplyDraftKey, keepAsked } from '../../web/src/components/org/thread-box-draft'
 import { goneBetween } from '../../web/src/components/org/gone-stay'
@@ -20,29 +20,9 @@ const thread = (id: string, own: ReturnType<typeof ask>, replies: object[], more
   id, title: 'The rose bed', state: 'needs', ask: own.ask, askId: own.askId, needsAt: own.at, options: [{ id: '1', label: 'Yes' }, { id: '2', label: 'No' }],
   createdAt: own.at, updatedAt: own.at, messages: [{ id: 'm1', from: 'human', at: '2026-01-05T09:00:00.000Z', text: 'How is the bed?', replies }], ...more,
 }) as unknown as OrgThread
-const bark = ask('bark', 'Pine bark or oak bark?', 1), dig = ask('dig', 'May I dig out the old bed?', 5), open = { undecided: true, keptOpen: true }
-const first = thread('th-1', bark, [bark]), both = thread('th-1', dig, [{ ...bark, ...open }, dig])
+const bark = ask('bark', 'Pine bark or oak bark?', 1), dig = ask('dig', 'May I dig out the old bed?', 5)
+const first = thread('th-1', bark, [bark]), both = thread('th-1', dig, [{ ...bark, undecided: true, keptOpen: true }, dig])
 const yes = () => true
-
-describe('the row of a question he answers', () => {
-  it('stays as drawn while another one comes beside it', () => {
-    const other = thread('th-2', dig, [dig])
-    expect(asksOther(first, both)).toBe(true)
-    expect(answerRows([both, other], [first, other], yes)).toEqual([first, other])
-    expect(answerRows([both], [first], yes)![0]).toBe(first)
-  })
-  it('is the live one, in the same list, when he does not answer it', () => {
-    const rows = [both]
-    expect(answerRows(rows, [first], () => false)).toBe(rows)
-    expect(answerRows(rows, null, yes)).toBe(rows)
-  })
-  it.each([
-    ['he answered it', thread('th-1', dig, [{ ...bark, ...open, acted: { how: 'reply', ended: true, at: dig.at } }, dig])],
-    ['the other one took its place', thread('th-1', dig, [bark, dig])],
-    ['the thread closed', thread('th-1', dig, [{ ...bark, ...open }, dig], { closed: { at: dig.at } })],
-    ['the same question was written again', thread('th-1', bark, [{ ...bark, text: 'About the bark, with prices' }])],
-  ])('is the live one once %s', (_what, now) => { const rows = [now]; expect(answerRows(rows, [first], yes)).toBe(rows) })
-})
 
 describe('the card he writes on', () => {
   const other = thread('th-2', dig, [dig]), over = { closed: { how: 'dropped', at: dig.at, by: 'agent', why: 'The task asks you something else now.' }, by: 'agent', updatedAt: dig.at }
@@ -79,7 +59,6 @@ describe('the question of a task\'s report, answered in another field since', ()
   it('stays as drawn while he answers it: the thread asks it by itself, as the report asks another one', () => {
     const rows = [first, other]
     expect(writtenRows(rows, [asked], no, yes)).toEqual([asked, other])
-    expect(answerRows(rows, [asked], yes)).toEqual([asked, other])
     expect(writtenRows(rows, [asked], yes, no), 'words for something else on the thread').toBe(rows)
   })
   it('stays too with the next one of the report beside it on the same thread, and says so', () => {

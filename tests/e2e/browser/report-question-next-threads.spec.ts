@@ -6,6 +6,7 @@
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
+import { holdApprovalsLock } from './approvals-lock'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
@@ -288,4 +289,47 @@ for (const [w, h] of SIZES) for (const where of WHERE) test(`sent from the card 
   await expect(root.getByTestId('ask-words-left')).toHaveCount(0)
   // What he answered asks him no more.
   if (where !== 'card') await expect(cardOf(root, where, id).getByTestId('org-answer-option').and(root.locator(':enabled'))).toHaveCount(0)
+})
+
+// His mouse rests on an option of the card above the chat, words on it or none: whatever comes waits behind a key, and comes forward as he leaves.
+const away = (page: Page, sid: string) => panelOf(page, sid).locator('.session-history').first().hover()
+for (const [w, h] of SIZES) for (const beside of [true, false]) test(`his mouse rests on an option as the report asks another question ${beside ? 'beside it' : 'in its place'}: the card stays, and the new one comes as he leaves: strip, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id } = await asked(page, request, [w, h], 'strip'), card = cardOf(root, 'strip', id), option = card.getByTestId('org-answer-option').nth(1)
+  await option.hover({ timeout: 60_000 })
+  const stood = await option.boundingBox()
+  await moveOn(request, { task, sid }, beside)
+  await expect(root.getByTestId('action-strip-key')).toContainText('1 more waits on you', { timeout: 30_000 })
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await still(page, `rests-${beside ? 'beside' : 'over'}-${w}`)
+  await expect(card).toContainText(FIRST.ask)
+  expect(await option.boundingBox(), 'the option under his mouse').toEqual(stood)
+  await page.mouse.down(); await page.mouse.up()
+  if (beside) {
+    await expect.poll(() => says(request, sid), { timeout: 60_000 }).toContain('Oak')
+    expect(await asksNow(request, task)).toContain(SECOND.ask)
+  } else {
+    await page.keyboard.press('Shift', { delay: 1_000 })
+    await expect(option).toBeDisabled()
+    await away(page, sid)
+  }
+  await expect(root).toContainText(SECOND.ask, { timeout: 30_000 })
+  if (!beside) expect(await says(request, sid)).not.toContain('Oak')
+  expect(await asksNow(request, task)).toEqual([SECOND.ask])
+})
+test.describe('with an approval', () => {
+  holdApprovalsLock('test')
+  for (const where of ['top', 'strip'] as const) test(`an approval comes while his mouse rests on an option: nothing moves, a key says it waits, and it is there as he leaves: ${where}`, async ({ page, request }) => {
+    const { sid, root, id } = await asked(page, request, SIZES[0], where), option = cardOf(root, where, id).getByTestId('org-answer-option').nth(1)
+    await option.hover({ timeout: 60_000 })
+    const stood = await option.boundingBox()
+    const put = await request.post('/api/v1/approvals', { headers: { 'x-walnut-caller-sid': sid }, data: { what: `Turn on the sprinkler ${STAMP}`, cwd: '/tmp', command: 'sprinkler-test.sh' } })
+    expect(put.ok(), await put.text()).toBe(true)
+    await expect(root.getByTestId('action-strip-key')).toContainText('1 more waits on you', { timeout: 60_000 })
+    await page.keyboard.press('Shift', { delay: 1_500 })
+    await still(page, `approval-${where}`)
+    expect(await option.boundingBox(), 'the option under his mouse').toEqual(stood)
+    await expect(root).not.toContainText('Turn on the sprinkler')
+    await away(page, sid)
+    await expect(root).toContainText('Turn on the sprinkler', { timeout: 10_000 })
+  })
 })

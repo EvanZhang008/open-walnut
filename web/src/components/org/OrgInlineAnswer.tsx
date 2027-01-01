@@ -29,7 +29,7 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { DecidedPick, DecisionDraft, useKeptKey } from './card-field-slot';
+import { AskedNoMore, DecidedPick, DecisionDraft, useKeptKey } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
@@ -365,7 +365,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   const threadId = thread?.id;
   const { send } = useSessionSend(sessionId);
   const ack = useAskAck({ alert, greys, ...(threadId ? { threadId } : {}) }), waitsOnHim = useAskWaits();
-  const fields = useContext(AnswerFieldsContext);
+  const fields = useContext(AnswerFieldsContext), noMore = useContext(AskedNoMore);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
   const options: AskOption[] = formOptions(alert.form);
   // A failed session: its probe says so, or the task's status names the failure as its ask.
@@ -423,6 +423,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
             <label key={o.id} className={`org-answer-check${picked.has(o.id) ? ' is-on' : ''}`} data-testid="org-answer-check" data-value={o.id}>
               <Checkbox
                 checked={picked.has(o.id)}
+                disabled={noMore}
                 onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; })}
               /><span className="option-label" {...(o.recommended || shownOptionLabel(o.label).recommended ? { 'data-recommended': 'true' } : {})}>{shownOptionLabel(o.label).text}</span>
             </label>
@@ -431,7 +432,7 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
             type="button"
             className="btn btn-sm btn-primary"
             data-testid="org-answer-send-picked"
-            disabled={!picked.size}
+            disabled={!picked.size || noMore}
             onClick={() => { const on = options.filter((o) => picked.has(o.id)), said = on.map((o) => o.label).join(', '); pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: on.map((o) => o.id), words }), images, words, said)); }}
           >Send{picked.size ? ` ${picked.size}` : ''}</button>
         </div>

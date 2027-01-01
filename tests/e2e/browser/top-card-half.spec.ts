@@ -729,6 +729,8 @@ test('a new question on the card is fitted anew, and one he is typing under keep
   await pageTo(page, panel, top, CARDS.long)
   const before = await look(panel)
   expect([before.room, before.scrolls]).toEqual(['lean', true])
+  // His pointer on the card holds it as it stands (org/on-card.ts).
+  await panel.locator('.session-history').first().hover()
   await nodeSays(request, lead.task, CARDS.long, { ask: 'Which day suits the well?', reply: 'Two days are free. The pump is here on both.', options: ['Tuesday', 'Thursday'] })
   await expect(top.locator('.top-thread-list')).toContainText('Which day suits the well?')
   await settled(panel)
@@ -744,17 +746,21 @@ test('a new question on the card is fitted anew, and one he is typing under keep
   await field.click()
   await page.keyboard.type('Plan 2, I think')
   await nodeSays(request, lead.task, CARDS.many, { ask: 'Which week do we plant?', reply: 'Both weeks are dry.', options: ['The first', 'The second'] })
-  await expect(top.locator('.top-thread-list')).toContainText('Which week do we plant?')
+  // It waits: the card, its field and his caret stay as they stand, the key in sight.
+  await expect(top.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
   await settled(panel)
   const typed = await look(panel)
-  // No room for one more field beside the question's own: the card is one scroller, and the field he writes in is the one held at its end.
-  expect([many.room, typed.room, typed.faults]).toEqual(['lean', 'lean+one', []])
+  // The question he writes under is over, so it has no Acknowledge.
+  expect([many.room, typed.room, typed.faults]).toEqual(['lean', 'lean', ['no Acknowledge']])
   expect(typed.height).toBeLessThanOrEqual(many.height + 1)
-  // What he typed is for the question before it, and stands in a field of its own, his caret with it: in sight, and no answer to the new one.
-  const left = top.locator('.org-thread-words-left textarea')
-  await expect(left).toHaveValue('Plan 2, I think')
-  await expect(left).toBeFocused()
-  await expect(left).toBeInViewport({ ratio: 1 })
+  await expect(top.getByTestId('top-thread-more-asked')).toBeInViewport({ ratio: 1 })
+  await expect(field).toHaveValue('Plan 2, I think')
+  await expect(field).toBeFocused()
+  // He goes on to it: what he typed is for the question before it, and is no answer to the new one.
+  await top.getByTestId('top-thread-hide').click()
+  await top.getByTestId('top-thread-show').click()
+  await expect(top.locator('.top-thread-list')).toContainText('Which week do we plant?')
+  await settled(panel)
   await expect(top.getByText('Which week do we plant?')).toBeInViewport({ ratio: 1 })
   await expect(top.locator('.org-thread-box-choices textarea')).toHaveValue('')
 })

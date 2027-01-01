@@ -14,7 +14,7 @@ import { useContext, useMemo, useRef, type ReactNode, type Ref } from 'react';
 import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { ACK_WORD } from './stay-words';
 import { AnswerPlaceholder } from './OrgInlineAnswer';
-import { DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
+import { AskedNoMore, DecidedPick, DecidedTyped, type DecidedWith } from './card-field-slot';
 import type { StaySent } from './stay-sent';
 import { useLightCard } from './light-card';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
@@ -67,7 +67,7 @@ export const THIS_DECISION = "This thread's decision";
 /** What an answered decision is to all that looks for one to answer. */
 const PAST: Record<`data-${string}`, string> = { 'data-kind': 'decided', 'data-entry': 'decided' };
 /** `decided`: an answered one, and what with (thread-decided.ts); the thread `past` it, no decision to answer, to the user or to what looks for one. */
-export function DecisionBox({ root, saidAt, askedAgain = null, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** When it was put to the user (land-on-decision.ts newsIn). */ saidAt?: string; /** It asks the user no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
+export function DecisionBox({ root, saidAt, askedAgain = null, writesOn = false, parts, description: given, lead, label, stay, status: given5, reply, menu: own, when, decided }: { root?: Ref<HTMLLIElement>; /** When it was put to the user (land-on-decision.ts newsIn). */ saidAt?: string; /** It asks the user no more, for something that waits behind "1 new" (news-later.ts): what it says then. It stands as it stood, and nothing in it answers. */ askedAgain?: string | null; /** His words in its field go on all the same (top-stays.ts). */ writesOn?: boolean; decided?: DecidedWith & { typed?: StaySent }; parts: DecisionParts; description?: ReactNode; lead?: ReactNode; label?: string | null; stay?: DecisionStay; status?: ReactNode; when?: ReactNode; reply?: { key: ReactNode; field: ReactNode }; menu?: ReactNode }) {
   const [ack, placeAck] = useAckSeat();
   // Its own Acknowledge (decision-ack-key.tsx): what answers in it says what the key does, and takes it away once answered.
   const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : ack?.acked ? <span className="org-answer-acked" role="status">{ACK_WORD}</span> : given5;
@@ -106,7 +106,7 @@ export function DecisionBox({ root, saidAt, askedAgain = null, parts, descriptio
           {light && words}
           {question && <div className="org-thread-decision-question" data-testid="org-thread-decision-question">{question}</div>}
           {!light && words}
-          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<DecisionAckPlace.Provider value={placeAck}><StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></DecisionAckPlace.Provider></div>}
+          {controls && <div className={`ask-card-answer org-thread-box-choices${light ? ` ${LIGHT_CHOICES}` : ''}`} data-testid="org-thread-decision-answer" inert={!!askedAgain && !writesOn}><AskedNoMore.Provider value={!!askedAgain}>{!inRow && !parts.stayInField && (lost ? <LostChoice lost={lost} /> : stay?.label)}<DecisionAckPlace.Provider value={placeAck}><StayInRow.Provider value={inRow}><DecidedPick.Provider value={answered}><DecidedTyped.Provider value={decided?.typed}>{controls}</DecidedTyped.Provider></DecidedPick.Provider></StayInRow.Provider></DecisionAckPlace.Provider></AskedNoMore.Provider></div>}
           {parts.status}
           {parts.whileWaits}
         </LightOptionsPlace></AnswerPlaceholder.Provider>

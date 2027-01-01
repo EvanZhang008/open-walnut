@@ -1,15 +1,8 @@
 /**
- * The card above a chat draws one question, and stays on the one he answers. Another question the agent puts meanwhile, on
- * the same thread, took its place: the options and the field he was writing in went from under him (2026-12-31). While that
- * question still waits on him, and its field has his caret, words he has not sent or a dictation, the thread's row stays as it
- * was drawn; the bar says that another one waits (TopThread.tsx). It lets go once he answered, once he emptied the field and
- * left it, or as he steps on with the bar's keys. A question over on a thread that asks another one by now holds nothing: his
- * words stand under the new one, his caret with them (thread-box-reply.tsx WordsAtEnd).
- * The Threads page needs none of that: its cards draw every question that waits, each with its own field.
- *
  * Wherever it is drawn, two writes of others leave him the card he writes on (useWrittenHeld): one that takes the thread from him
  * altogether, its question over with it (a task's report asks something else), and one after which the same question is answered in
  * another field (the report's question is the thread's own since), for that question alone.
+ * The card above a chat stays whatever he does on it, till he moves on: top-stays.ts.
  */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { ActionItem } from '@open-walnut/user-status';
@@ -21,7 +14,8 @@ import { snoozedNow } from '@open-walnut/thread-view';
 import { isAnswerToAsk } from '../../../../src/core/org/same-question';
 import { decisionOf } from './card-field-target';
 import { goneBetween } from './gone-stay';
-import { asAsked, asksHim, besideBox } from './kept-question';
+import { asAsked, asksHim, besideBox, standsOn } from './kept-question';
+import { hisMove } from './top-stays';
 import { cardsWithWords, cardsWriting } from './stay-writing';
 import { askedDrafts, repliesToAsk, unsentOn } from './thread-box-draft';
 import type { OrgThreadsState } from './org-threads-state';
@@ -35,19 +29,6 @@ const sameRow = (a: OrgThread, b: OrgThread): boolean => a.id === b.id && a.owne
 export function asksOther(was: OrgThread, now: OrgThread): boolean {
   const his = asAsked(was);
   return !!his.askId && asAsked(now).askId !== his.askId && besideBox(now, true).some(({ r }) => r.askId === his.askId);
-}
-
-/** `rows`, each one he answers (`answers`, asked of the row as last drawn) as it was drawn while its question waits beside another, or in another field (askedByOther). `rows` itself with none. Pure. */
-export function answerRows(rows: OrgThread[] | null, drawn: readonly OrgThread[] | null, answers: (was: OrgThread) => boolean): OrgThread[] | null {
-  if (!rows || !drawn) return rows;
-  let held = false;
-  const out = rows.map((t) => {
-    const was = drawn.find((d) => sameRow(d, t));
-    if (!was || was === t || !(asksOther(was, t) || askedByOther(was, t)) || !answers(was)) return t;
-    held = true;
-    return was;
-  });
-  return held ? out : rows;
 }
 
 /** Words of his stand in the field `f`, or his caret or a dictation is in it. */
@@ -116,12 +97,12 @@ export const askItemOf = (id: string | undefined, owner: Pick<Task, 'user_status
 /**
  * The item `t` is answered by (askItemOf), and the one it was drawn with while its task asks something else and he still writes on it: the
  * answer form is that item's, so without it another form took its place, a new field in which letters an input method composes and a
- * recording were cut short.
+ * recording were cut short. So too while its card stays above a chat (top-stays.ts): its options stand where they stood.
  */
 export function useAskItem(t: OrgThread, owner: Task | undefined): ActionItem | undefined {
   const last = useRef<ActionItem | undefined>(undefined), id = t.heldAsk?.id, now = askItemOf(id, owner);
   const over = !now && !!last.current && last.current.id === id && !owner?.user_status?.actions?.some((i) => i.id === id);
-  const item = over && answersNow(t) ? last.current : now;
+  const item = over && (standsOn(t) || answersNow(t)) ? last.current : now;
   useLayoutEffect(() => { last.current = item; }, [item]);
   return item;
 }
@@ -151,21 +132,12 @@ function useRowsHeld(rows: OrgThread[] | null, place: string, hold: (rows: OrgTh
  * task's report, over as the report asks another one, went grey with his caret in its field, and the next keys went nowhere. It is let go once
  * his words went, or he emptied the field and left it, and then leaves as any card does (gone-stay.ts). One rule for every list that greys
  * (useAckStay.tsx), as Card has it for the one on show (OneCardView.tsx `held`). `seen`: the card is drawn for him to read.
- * `answers` false: what it is given holds the question he answers itself, and lets it go as he steps on (useAnswerHeld).
+ * `answers` false: what it is given holds the question he answers itself, and lets it go as he moves on (top-stays.ts). `stays`: it is the
+ * one on show above a chat and he is on it, so it is held with no words of his too, till his own move (top-stays.ts hisMove).
  */
-export function useWrittenHeld(state: OrgThreadsState, place: string, seen: (t: OrgThread) => boolean, answers = true): OrgThreadsState {
+export function useWrittenHeld(state: OrgThreadsState, place: string, seen: (t: OrgThread) => boolean, answers = true, stays?: () => boolean): OrgThreadsState {
   const held = useRef<ReadonlySet<OrgThread>>(new Set());
-  const { out } = useRowsHeld(state.threads, place, (rows, drawn) => writtenRows(rows, drawn, (was) => seen(was) && stillHis(was, held.current.has(was)), (was) => answers && seen(was) && answersNow(was)));
+  const { out } = useRowsHeld(state.threads, place, (rows, drawn) => writtenRows(rows, drawn, (was) => seen(was) && ((!!stays?.() && !hisMove(was, rows?.find((t) => t.id === was.id) ?? was)) || stillHis(was, held.current.has(was))), (was) => answers && seen(was) && answersNow(was)));
   useLayoutEffect(() => { held.current = new Set(out === state.threads ? [] : out?.filter((t) => !state.threads?.includes(t))); }, [out, state.threads]);
   return useMemo(() => (out === state.threads ? state : { ...state, threads: out }), [state, out]);
-}
-
-/** `state` with the row he answers held (above). `live`: such a row as the server has it now, by its thread. `stepOn`: he goes on to what waits. */
-export function useAnswerHeld(state: OrgThreadsState): { state: OrgThreadsState; live: (id: string) => OrgThread | undefined; stepOn: () => void } {
-  const rows = state.threads, on = useRef(false);
-  const { out, looks, look } = useRowsHeld(rows, '', (now, drawn) => answerRows(now, drawn, (was) => !on.current && answersNow(was)));
-  useLayoutEffect(() => { on.current = false; }, [out, looks]);
-  const stepOn = useLeanCallback(() => { on.current = true; look(); }, []);
-  const live = useLeanCallback((id: string) => (out === rows ? undefined : rows?.find((t) => t.id === id && !out?.includes(t))), [out, rows]);
-  return { state: useMemo(() => (out === rows ? state : { ...state, threads: out }), [state, out, rows]), live, stepOn };
 }

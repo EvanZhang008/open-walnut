@@ -50,6 +50,10 @@ export const BACKGROUND_PASSES = {
     // just before a press can run inside it (not seen yet).
     reads: 'a chat\'s window growth step, which reads its place (reader-row.ts placeIn)',
   },
+  'card left': {
+    files: ['web/src/components/org/on-card.ts'],
+    reads: 'whether he is still on a card that holds back what came (drawn, under his pointer), every 400 ms while it does',
+  },
   'layer release': {
     files: ['web/src/components/sessions/release-offscreen-layers.ts'],
     reads: 'planning a pass over a chat\'s rows, each batch it takes out, and the reader\'s place held after one comes back',

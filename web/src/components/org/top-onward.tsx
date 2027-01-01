@@ -13,7 +13,7 @@
  * greyed would need a press of its own to pass, every time. The bar says what he chose, and a press on that goes
  * back, until he pages. A card with something left for him to read stays (useAckStay greys only its
  * decision). An answer the server refused brings its card back, whichever of his answers it was, and says
- * so; while he writes on the card on show, that card stays and the bar says it.
+ * so; while he is on the card on show (on-card.ts), that card stays and the bar says it, till he left it.
  *
  * Held by the top's own component (SessionActionStrip SessionTop), so opening and closing the Threads view
  * forgets none of it.
@@ -21,9 +21,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
+import { useLeanCallback } from '@/hooks/useLeanCallback';
 import type { AckStays } from './ack-stay';
 import { releasedAt } from './ack-stay-release';
-import { cardsWriting } from './stay-writing';
+import { isOnCard, useLeftCard } from './on-card';
 import { REPLIED_WORD } from './stay-words';
 import type { TopCursor } from './TopThread';
 import { onwardOnceAnswered, withKeptOnShow, type KeptOnShow } from './top-thread-model';
@@ -32,8 +33,16 @@ import { onwardOnceAnswered, withKeptOnShow, type KeptOnShow } from './top-threa
 export interface OnwardNote { id: string; word: string; refused?: true; /** It counts several of his answers: no one card's name says which. */ several?: true }
 export const NOT_SENT_NOTE = 'Your answer was not sent';
 
-/** `refused`: his answers the server did not take, in order (useAckStay). */
-export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCursor, greyed: AckStays, refused: readonly string[]): { note: OnwardNote | null; clear: () => void } {
+/** Brings the card of an answer that did not go: at once, or, while he is on the one on show (`root`), when he left that; not once he moved on by himself. */
+export function useBring(cursor: TopCursor, root: () => Element | null | undefined): (id: string) => void {
+  const [owed, setOwed] = useState<string | null>(null), shown = cursor.t?.id;
+  useEffect(() => setOwed(null), [shown]);
+  useLeftCard(!!owed, root, () => { setOwed(null); cursor.show(owed!); });
+  return useLeanCallback((id: string) => { if (shown && shown !== id && isOnCard(root())) setOwed(id); else cursor.show(id); }, []);
+}
+
+/** `refused`: his answers the server did not take, in order (useAckStay). `bring`: useBring. */
+export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCursor, greyed: AckStays, refused: readonly string[], bring: (id: string) => void): { note: OnwardNote | null; clear: () => void } {
   const [note, setNote] = useState<OnwardNote | null>(null);
   // His Clear all is how a greyed card leaves (the switch useAckStay offers that key by): the answered card stays on show.
   const tillClear = useExperimental('threads_ack_clear');
@@ -63,7 +72,7 @@ export function useOnwardOnceAnswered(list: readonly OrgThread[], cursor: TopCur
     const id = back[0];
     if (id === undefined) return;
     setNote({ id, word: back.length > 1 ? `${back.length} of your answers were not sent` : NOT_SENT_NOTE, refused: true, ...(back.length > 1 ? { several: true } : {}) });
-    if (!t || !cardsWriting([t.id]).size) cursor.show(id);
+    bring(id);
   }, [refused]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each refusal, on the card on show then
   return { note, clear: () => setNote((n) => (unread(n) ? n : null)) };
 }
@@ -94,15 +103,15 @@ export function useKeptOnShow(list: OrgThread[], all: readonly OrgThread[] | nul
 
 /**
  * An answer that did not reach the agent brings its card back, once: Walnut's own next tries that fail again do
- * not, only one he pressed Retry on. Never from under a card he has open or writes on: there the row says it, and
+ * not, only one he pressed Retry on. Never from under a card he has open or is on (useBring): there the row says it, and
  * a press on that goes to it. Answers the same answers, each Retry of his heard.
  */
-export function useShowUndelivered<U extends { queueId: string; threadId: string; retry?: () => void; sending?: true }>(undelivered: readonly U[], cursor: TopCursor, cardOpen: boolean): readonly U[] {
+export function useShowUndelivered<U extends { queueId: string; threadId: string; retry?: () => void; sending?: true }>(undelivered: readonly U[], cardOpen: boolean, bring: (id: string) => void): readonly U[] {
   const told = useRef(new Set<string>());
   useEffect(() => {
     const fresh = undelivered.find((u) => !u.sending && !told.current.has(u.queueId));
     for (const u of undelivered) if (!u.sending) told.current.add(u.queueId);
-    if (fresh && !cardOpen && (!cursor.t || !cardsWriting([cursor.t.id]).size)) cursor.show(fresh.threadId);
+    if (fresh && !cardOpen) bring(fresh.threadId);
   }, [undelivered]); // eslint-disable-line react-hooks/exhaustive-deps -- once for each, on the card on show then
   return useMemo(() => undelivered.map((u) => (u.retry ? { ...u, retry: () => { told.current.delete(u.queueId); u.retry!(); } } : u)), [undelivered]);
 }

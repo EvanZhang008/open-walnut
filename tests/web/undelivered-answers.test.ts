@@ -60,7 +60,7 @@ describe('its card comes back above the chat', () => {
     Object.assign(globalThis as object, { window: dom.window, document: dom.document, Node: dom.window.Node, IS_REACT_ACT_ENVIRONMENT: true })
     const show = vi.fn()
     let here: readonly { retry?: () => void }[] = []
-    const Top = ({ u, open }: { u: never[]; open: boolean }) => { here = useShowUndelivered(u, { i: 0, t: undefined, step: () => {}, show }, open); return null }
+    const Top = ({ u, open }: { u: never[]; open: boolean }) => { here = useShowUndelivered(u, open, show); return null }
     const root = createRoot(document.getElementById('r')!)
     const draw = (u: object[], open = false) => act(async () => { root.render(createElement(Top as never, { u, open } as never)) })
     const one = undeliveredOf([failed('qm-1', { thread: { id: 'th-a' } })], keys), other = undeliveredOf([failed('qm-2', { thread: { id: 'th-b' } })], keys)

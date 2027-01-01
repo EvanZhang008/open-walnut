@@ -82,7 +82,7 @@ import { boxElements, elementOf, withStayPictures } from './thread-box-pictures'
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxReplyDraftKey, moveReply, replyStands } from './thread-box-draft';
 import { unsentIn } from './unsent-in';
-import { asAsked, boxesAsking } from './kept-question';
+import { asAsked, boxesAsking, overOf } from './kept-question';
 import { CardFieldSlotContext } from './card-field-slot';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { boxFootOf, boxesInTimeOrder, compactCountsOf, compactLineOf, decisionUnder, doneLineOf, readsWithOf, earlierName, earlierNew, earlierNewTitle, loadEarlierName, readByCard, timeLineOf, type CardBox, type CardBoxes } from './thread-card-boxes-model';
@@ -237,7 +237,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   // Words under one the thread is past are a reply here, never the answer to a question asked since.
   const under = useMemo(() => decisionUnder(live, t), [live, t]);
   // None while it waits on him: his own answer is the last of its options.
-  const answered = !!useChoiceHeld(t.id) || !!at?.decided, again = useAskedAgain(t.id, b.at), askedAgain = answered ? null : again;
+  const answered = !!useChoiceHeld(t.id) || !!at?.decided, stands = overOf(t), later = useAskedAgain(t.id, b.at), again = stands ?? later, askedAgain = answered ? null : again;
   // Its words are the question's, whatever the thread asks next. Those of an earlier version, kept by the box, are drawn in it as it waits and are its own from his press on.
   const asks = useRef('');
   if (!answered || !asks.current) asks.current = replyKeyOf(live);
@@ -263,7 +263,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   const pickTo = useContext(ChangePickContext), picked = at?.decided?.pick, to = picked && pickTo ? pickPlaceOn(live, t) : null;
   // `when`: the time the decision was put to him (`at`), or its task's report said more under it since (`saidAt`), never his message's it answers (`asked`: 2026-12-24).
   // One tree, answered or not: his words in its Reply and his focus in them outlive the moment the thread moves on.
-  return <>{over}<DecisionBox root={root} saidAt={b.saidAt ?? b.at ?? undefined} askedAgain={askedAgain} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu || toChat ? <CardBoxMenu label="More for this decision" onShow={toChat} snooze={snooze} off={snooze || toChat ? null : hadMenu} {...(toChat ? { live: true } : {})} /> : null} parts={answered || gone ? { ...put, whileWaits: undefined } : put} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) || (light && !answered && snooze?.waits) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked), 0, hadTo(t)), ...(to.goesOut ? { goesOut: to.goesOut } : {}) } : {}) }} /></>;
+  return <>{over}<DecisionBox root={root} saidAt={b.saidAt ?? b.at ?? undefined} askedAgain={askedAgain} writesOn={!!stands} reply={{ ...taken, key: answered ? taken.key : taken.key && REPLY_ROOM, field: answered || taken.keeps ? taken.field : null }} menu={snooze || hadMenu || toChat ? <CardBoxMenu label="More for this decision" onShow={toChat} snooze={snooze} off={snooze || toChat ? null : hadMenu} {...(toChat ? { live: true } : {})} /> : null} parts={answered || gone ? { ...put, whileWaits: undefined } : put} description={description} lead={over ? null : answers ? <>{lead}{answers}</> : lead} label={says || heads ? null : DECISION_HEAD} when={!(b.saidAt ?? b.at) || (light && !answered && snooze?.waits) ? undefined : light ? <LightTime at={b.saidAt ?? b.at} now={now} /> : clock(b.saidAt ?? b.at, now)} status={status} stay={stay} decided={at?.decided && { past: !!decided, typed: at.decided.typed, ...(at.decided.pick ? { pick: at.decided.pick } : {}), ...(to ? { change: (label) => leave.words('choice', label, () => pickTo!(to, label, picked), 0, hadTo(t)), ...(to.goesOut ? { goesOut: to.goesOut } : {}) } : {}) }} /></>;
 }
 
 

@@ -189,6 +189,10 @@ test('an answer the server refuses brings its card back and says so, though he w
   await refuseMockRpc(page, 'session:send', 'down', 1_500)
   await top.getByTestId('org-answer-option').filter({ hasText: 'Tomorrow at nine' }).click()
   await expect(top).toHaveAttribute('data-thread-id', PLAIN, { timeout: 5_000 })
+  // His mouse rests on that card: it stays, the bar says it. Once he left it the other one is back.
+  await expect(top.getByTestId('top-thread-answered')).toContainText('not sent', { timeout: 20_000 })
+  await expect(top).toHaveAttribute('data-thread-id', PLAIN)
+  await hist.hover()
   await expect(top).toHaveAttribute('data-thread-id', LETTER, { timeout: 20_000 })
   await expect(top.getByTestId('top-thread-answered')).toHaveText('Your answer was not sent')
   await expect(top.getByTestId('org-answer-option').filter({ hasText: 'Tomorrow at nine' })).toBeEnabled()
@@ -246,6 +250,8 @@ test('every decision above a chat can be acknowledged without choosing, in every
   const to = async (id: string) => {
     if ((await top.getAttribute('data-thread-id')) !== id) await top.getByTestId(id === LETTER ? 'top-thread-prev' : 'top-thread-next').click()
     await expect(top).toHaveAttribute('data-thread-id', id)
+    // A question that took the place of another takes no press for a moment (just-came.ts).
+    await expect(top).not.toHaveAttribute('data-just-came')
     await hist.dispatchEvent('wheel')
     await settled(room)
   }

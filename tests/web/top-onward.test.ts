@@ -24,11 +24,14 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 /** The switches on in a test: cards that stay, and (set per group below) the Clear all key. */
 const flagsOn = new Set<string>(['threads_ack_stays'])
 vi.mock('../../web/src/hooks/useExperimental', () => ({ useExperimentalFlags: () => ({}), useExperimental: (id: string) => flagsOn.has(id), experimentalOn: () => true }))
-const writing = new Set<string>()
-vi.mock('../../web/src/components/org/stay-writing', async (own) => ({ ...(await own<object>()), cardsWriting: (ids: Iterable<string>) => new Set([...ids].filter((id) => writing.has(id))) }))
+/** The card he is on: his pointer, his caret or his words (org/on-card.ts). */
+const on = new Set<string>()
+/** What the top does once he left the card on show; none: it holds nothing back. */
+let leaves: (() => void) | undefined
+vi.mock('../../web/src/components/org/on-card', () => ({ isOnCard: () => on.size > 0, useLeftCard: (holds: boolean, _root: unknown, left: () => void) => { leaves = holds ? left : undefined } }))
 
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
-const { NOT_SENT_NOTE, useOnwardOnceAnswered } = await import('../../web/src/components/org/top-onward')
+const { NOT_SENT_NOTE, useBring, useOnwardOnceAnswered } = await import('../../web/src/components/org/top-onward')
 type State = import('../../web/src/components/org/useOrgThreads').OrgThreadsState
 type Thread = import('../../web/src/api/org-threads').OrgThread
 
@@ -51,7 +54,8 @@ function Top({ threads }: { threads: Thread[] }) {
   const list = state.threads ?? []
   const [at, setAt] = useState<string>(A)
   const i = list.findIndex((t) => t.id === at)
-  const { note, clear } = useOnwardOnceAnswered(list, { i, t: list[i], step: (to: number) => setAt(list[to]!.id), show: setAt } as never, greyed, refused)
+  const cursor = { i, t: list[i], step: (to: number) => setAt(list[to]!.id), show: setAt } as never
+  const { note, clear } = useOnwardOnceAnswered(list, cursor, greyed, refused, useBring(cursor, () => null))
   now = { state, at: list[i]?.id, note, stays: greyed.stays, refused, go: (to) => { clear(); setAt(list[to]!.id) } }
   return provide(createElement('div', null)) as never
 }
@@ -69,7 +73,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   vi.useFakeTimers({ now: T0 })
-  writing.clear()
+  on.clear()
   flagsOn.delete('threads_ack_clear')
   const host = document.createElement('div')
   document.body.appendChild(host)
@@ -179,10 +183,22 @@ describe('his answer above a chat, with no Hide all key', () => {
     expect(now.note?.word).toBe(NOT_SENT_NOTE)
   })
 
-  it('while he writes on the card on show he stays, and it stays said over his next answer until he goes there', async () => {
+  it('while he is on the card on show that one stays, and the refused one comes once he left it', async () => {
     await draw([row(A), row(B), row(C)])
     const told = await choose(A)
-    writing.add(B)
+    on.add(B)
+    await told(false)
+    expect(now.at).toBe(B)
+    expect(now.note).toMatchObject({ id: A, word: NOT_SENT_NOTE })
+    await act(async () => { leaves!() })
+    expect(now.at).toBe(A)
+    expect(leaves).toBeUndefined()
+  })
+
+  it('while he is on the card on show he stays, and it stays said over his next answer until he goes there', async () => {
+    await draw([row(A), row(B), row(C)])
+    const told = await choose(A)
+    on.add(B)
     await told(false)
     expect(now.at).toBe(B)
     expect(now.note).toMatchObject({ id: A, word: NOT_SENT_NOTE })

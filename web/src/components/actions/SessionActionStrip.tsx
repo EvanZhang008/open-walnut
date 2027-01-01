@@ -10,7 +10,8 @@
  */
 import { memo, useContext, useMemo, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
-import type { ActionItem } from '@open-walnut/user-status';
+import type { OrgThread } from '@/api/org-threads';
+import { heldAskThreadOf, type ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
@@ -18,7 +19,7 @@ import { ThreadAskCard, useHeldAskThread, type HeldAskShown } from '@/components
 import { WaitsKey, waitsWords } from '@/components/org/WaitsKey';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
 import { useReplyOnShow } from '@/components/org/thread-reply-held';
-import { useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
+import { useBring, useKeptOnShow, useOnwardOnceAnswered, useShowUndelivered } from '@/components/org/top-onward';
 import { useCardOver } from '@/components/org/card-over-chat';
 import { ROWS_HELD_EVENT } from '@/components/sessions/line-anchor';
 import { undeliveredNote, withUndelivered, type UndeliveredAnswer } from '@/components/org/undelivered-answers';
@@ -32,8 +33,8 @@ import { useNow } from '@/components/approvals/ApprovalPrompts';
 import { ActionNeeded } from './ActionNeeded';
 import { WordsLeft, useThreadAskWords, useWordsLeft } from './ask-words';
 import { AskFoldLine, FOLD_WORDS } from './AskFold';
-import { useAsksStill } from './ask-pages';
 import { overOnCard } from '@/components/org/answered-asks-here';
+import { askStanding, questionOf, useAskOver, useAsksStill } from './ask-pages';
 import { frameLater } from '@/utils/frame-later';
 import { whenRoomGoes } from '@/components/org/leave-handover';
 import { motionMode } from '@/utils/motion';
@@ -44,7 +45,8 @@ import { headerOf, topRooms } from './top-half';
 import { writes, writtenOn, type Written } from './top-written';
 import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/components/org/top-card-rows';
 import { useAckStay } from '@/components/org/useAckStay';
-import { useAnswerHeld } from '@/components/org/answer-held';
+import { stillHis } from '@/components/org/answer-held';
+import { useCameLater, useTopStays, waitsAs } from '@/components/org/top-stays';
 import { LeftWords } from '@/components/org/OneCardFoot';
 import { useOpenThread } from '@/components/org/open-thread';
 import { askThreadFocus } from '@/components/org/thread-focus';
@@ -120,6 +122,12 @@ function StripKey({ items, onShow }: { items: readonly ActionItem[]; onShow: () 
   return <WaitsKey words={waitsWords(items.length)} testId="action-strip-key" className="is-strip-key" title={items.length === 1 ? items[0]!.summary : 'Show what else waits on you here'} onShow={onShow} />;
 }
 
+/** What the strip has on show, as one name: the ask that stands there, else the first it would draw. */
+const stripName = (taskId: string, items: readonly ActionItem[], over: ActionItem | undefined): string | undefined => {
+  const first = over ?? items[0];
+  return askStanding(taskId, over ? [over, ...items] : items) ?? (first && questionOf(first));
+};
+
 /**
  * The strip of a task with no Threads on top: its items, none he snoozed until its time (the clock
  * brings it back). Its ask a thread holds (experiment ask_threads) is that thread's card, once, and
@@ -128,17 +136,23 @@ function StripKey({ items, onShow }: { items: readonly ActionItem[]; onShow: () 
 function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
   const now = useNow(30_000);
   const [hidden, setHidden] = useTopHidden();
-  const held = useHeldAskThread(task);
+  const going = useRef<(() => void) | null>(null), at = useRef<HTMLDivElement | null>(null), onTop = () => at.current;
+  const held = useHeldAskThread(task, onTop);
   const awake = (task.user_status?.actions ?? []).filter((it) => awakeAt(it, now));
   // Its thread's card is fitted as the first thread of a chat with Threads is; the items alone keep to their third, scrolling.
-  const going = useRef<(() => void) | null>(null);
   const room = useTopRoom(!!held && !hidden, false, false, going);
+  useLayoutEffect(() => { at.current = room.current; });
   // Words for a question over since stand under what it asks now, as under the item's own card: with no Threads there is no other place to open them in.
   const all = task.user_status?.actions ?? [];
   useThreadAskWords(task.id, held);
   const words = useWordsLeft(room, task.id, all, held?.it ?? all.find((it) => it.kind === 'ask'));
   const rest = held ? awake.filter((it) => it.id !== held.item) : awake;
-  const turn = useStripTurn(task.id, held && !hidden ? rest.length : 0);
+  const turn = useStripTurn(task.id, held && !hidden ? rest.length : 0), over = useAskOver(task.id, all);
+  // What came while the other stood waits behind a key on it (top-stays.ts). Its own thread's card read later than the ask is none that came.
+  const { late, letIn } = useCameLater(hidden || (!rest.length && !over) ? undefined : stripName(task.id, rest, over), hidden ? undefined : held?.id, !heldAskThreadOf(task.user_status) || !!held, onTop);
+  const keyed = !!held?.over || late === 'strip';
+  // Through with the card, unless words of his stand on it: then it is one line under what waits.
+  const onward = () => { if (held?.over && !stillHis(held.t, true)) { letIn(); held.went(); } else turn.take(); };
   if (!awake.length && !held && !words.left.length) return null;
   // The same room as the top of a chat with Threads (top-thread.css .session-top).
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
@@ -148,9 +162,9 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
       {hidden
         ? <StripLine task={task} items={foldedItems(awake, held)} onShow={() => setHidden(false)} />
         : (<>
-          {!turn.on && <>{held && <ThreadAskCard task={task} held={held} onClose={() => setHidden(true)} {...(rest.length ? { bar: <StripKey items={rest} onShow={turn.take} /> } : {})} />}</>}
+          {!turn.on && <>{held && late !== 'card' && <ThreadAskCard task={task} held={held} onClose={() => setHidden(true)} barStays={keyed} {...(rest.length ? { bar: <StripKey items={rest} onShow={onward} /> } : {})} />}</>}
           {/* Beside a card he still writes on, though the task asks something else, that is one key over it: a card of its own took the room from his field. */}
-          {rest.length > 0 && (!held?.over || turn.on) && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} />}
+          {(rest.length > 0 || (!!over && late === 'card')) && (!keyed || turn.on) && <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => awakeAt(it, now) && it.id !== held?.item} onHide={() => setHidden(true)} {...(late === 'card' ? { beside: { count: 1, title: held!.it.summary, onShow: letIn } } : {})} />}
           {held && turn.on && <StripLine task={task} items={[held.it]} onShow={turn.back} />}
         </>)}
       {/* The items' own block says them where it is drawn. */}
@@ -702,14 +716,15 @@ const floats = new WeakMap<HTMLElement, HTMLElement>();
 function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered }: { task: Task; sessionId: string; actions: boolean; threadsOpen: boolean; float: boolean; undelivered: readonly UndeliveredAnswer[] }) {
   // His Acknowledge of the card above the chat greys it in place for the stay, as in a Threads list
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
-  // Under it, the row of a question he answers stays as drawn while another one comes beside it (answer-held.ts).
-  const answering = useAnswerHeld(useOrgThreads(task.id, true));
-  const { state: threads, provide, greyed, refused } = useAckStay(answering.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true, answersHeld: true });
+  // Under it, the thread on show stays as it stands, whatever comes on it, till he moves on (top-stays.ts).
+  const onShow = useRef<OrgThread | undefined>(undefined), [hidden, setHidden] = useTopHidden();
+  const topRef = useRef<HTMLElement | null>(null), onTop = () => document.querySelector('[data-testid="top-thread-float"]') ?? topRef.current;
+  const stays = useTopStays(useOrgThreads(task.id, true), onShow, !threadsOpen && !hidden, onTop);
+  const { state: threads, provide, greyed, refused } = useAckStay(stays.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true, answersHeld: true });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
   // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).
   // So does one he is replying on (thread-reply-held.ts).
-  const topRef = useRef<HTMLElement | null>(null);
   const shownAt = useRef(-1);
   const given = useMemo(() => withUndelivered(forHim, threads.threads, undelivered), [forHim, threads.threads, undelivered]);
   const { list, follow } = useKeptOnShow(useReplyOnShow(topRef, given, threads.threads, shownAt, threads), threads.threads, greyed);
@@ -723,32 +738,36 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // One he answered on a card of this page left its thread's list at once, and the task's status drops it later: never asked again here meanwhile.
   const unmarked = useAsksStill(task.id, all), rows = threads.threads, asksStill = (it: ActionItem): boolean => unmarked(it) && !(rows && overOnCard(it, rows));
   const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at).filter(asksStill) : [];
+  const over = useAskOver(task.id, all);
   // Threads being worked on keep the top's one line even with none for him.
   const topShown = list.length > 0 && !threadsOpen;
   // Words he stepped on from, on a card closed since: said under the card that came in its place (words-not-sent.tsx).
   const left = useLeftUnsent(threadsOpen ? null : threads.threads, task.id, paged.t?.id), openThread = useOpenThread(), host = useContext(ReplyThreadContext);
   const shown = items.length > 0 || topShown || left.length > 0;
-  const [hidden, setHidden] = useTopHidden();
+  // What came while the other stood waits behind a key on it; an ask over by itself stands while something else waits, or the card would take its place.
+  const standing = topShown && !!over, strip = items.length > 0 || standing;
+  const { late, letIn } = useCameLater(strip && !hidden ? stripName(task.id, items, over) : undefined, topShown && !hidden && paged.t ? `${paged.t.id} ${greyed.stays.has(paged.t.id) ? '' : waitsAs(paged.t)}` : undefined, !!threads.threads, onTop);
+  const besideStrip = late === 'card' || standing ? { count: late === 'card' ? list.length : 1, title: paged.t?.title ?? '', onShow: letIn } : undefined;
   const turn = useStripTurn(task.id, topShown && !hidden ? items.length : 0);
   const going = useRef<(() => void) | null>(null);
   const room = useTopRoom(shown, float, useExperimental('threads_close_motion'), going);
   useRowsStayAsItGoes(room, shown, going);
-  useLayoutEffect(() => { topRef.current = room.current; shownAt.current = paged.i; });
+  useLayoutEffect(() => { topRef.current = room.current; shownAt.current = paged.i; onShow.current = topShown && !hidden && late !== 'card' ? paged.t : undefined; });
   // Paging changes the card and nothing under it: the top keeps the height it had (top-held-height.ts).
   const moves: TopCursor = { ...paged, step: (to) => { if (room.current) holdHeight(room.current); paged.step(to); } };
-  const { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused);
-  const undeliveredHere = useShowUndelivered(undelivered, moves, useCardOver(sessionId));
-  const cursor: TopCursor = { ...moves, step: (to) => { clear(); answering.stepOn(); moves.step(to); } };
+  const bring = useBring(moves, onTop), { note, clear } = useOnwardOnceAnswered(list, moves, greyed, refused, bring);
+  const undeliveredHere = useShowUndelivered(undelivered, useCardOver(sessionId), bring);
+  const cursor: TopCursor = { ...moves, step: (to) => { clear(); stays.stepOn(); moves.step(to); } };
   // Nothing to show draws nothing: an empty first child would still move the chat under the glass header.
   if (!shown) return null;
   // Above the chat: a thread card's bubble shows its message there (thread-chat-beside.ts).
   return (
     <ChatBeside.Provider value={CHAT_IN_VIEW}>
     <div className="session-top" data-testid="session-top" ref={room}>
-      {items.length > 0 && (hidden
+      {strip && (late !== 'strip' || turn.on) && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
-        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} />)}
-      {topShown && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} live={answering.live} onStepOn={answering.stepOn} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
+        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} {...(besideStrip ? { beside: besideStrip } : {})} />)}
+      {topShown && late !== 'card' && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} later={stays.later} onStepOn={stays.stepOn} stripLate={late === 'strip'} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
         {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
       {left.length > 0 && <LeftWords key={paged.t?.id ?? ''} of={left} onOpen={(t) => { if (host?.chat === task.id) { askThreadFocus(task.id, t.id); host.showOwn(); } else openThread(task.id, t.id); }} />}
     </div>

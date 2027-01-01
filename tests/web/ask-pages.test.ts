@@ -15,7 +15,7 @@ import type { Task } from '@open-walnut/core';
 import type { ActionItem } from '@open-walnut/user-status';
 import { tasksHeard } from '../../web/src/api/task-heard';
 import { fetchTask, fetchTaskList, fetchTasksByIds } from '../../web/src/api/tasks';
-import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, noteAsksNow, pageIndex, pagesOf, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
+import { answeredMarksOf, anyOpen, liveMarks, markAskAnswered, movesOn, noteAsksNow, pageIndex, pagesOf, standOn, standsNoMore, type AnsweredAsk } from '../../web/src/components/actions/ask-pages';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
@@ -202,7 +202,7 @@ describe('the block shows one ask at a time', () => {
   const body = /export const ActionNeeded = memo\(function ActionNeeded[\s\S]*$/.exec(block)?.[0] ?? '';
 
   it('draws one AskCard, from its pages, with no list and no "N more"', () => {
-    expect(body).toMatch(/useAskPages\(task\.id, task\.user_status\?\.actions \?\? \[\], accepts\)/);
+    expect(body).toMatch(/all = task\.user_status\?\.actions \?\? \[\], book = useAskPages\(task\.id, all, accepts, block\)/);
     expect(body.match(/<AskCard\b/g)).toHaveLength(1);
     expect(body).not.toMatch(/\.map\([^)]*\)\s*=>\s*\(?\s*<AskCard\b/);
     expect(block).not.toMatch(/action-needed-more|STRIP_LINES|restShown/);
@@ -367,5 +367,94 @@ describe('the phone\'s cards take the button family', () => {
     const line = /\} else \{\s*\/\/ Its options or key first[\s\S]*?tools\(item, index: index, count: count\)/.exec(ask)?.[0] ?? '';
     expect(line.indexOf('answer(item)')).toBeGreaterThan(-1);
     expect(line.indexOf('answer(item)')).toBeLessThan(line.indexOf('wordsBox(item)'));
+  });
+});
+
+describe('the page on show stays till he moves on', () => {
+  const row = {}, strip = {}, [a, b, c] = [item('a'), item('b'), item('c')], marks = (task: string) => Object.entries(answeredMarksOf(task)).map(([id, m]) => [id, !!m.over]);
+  it('one the task asks no more is marked over, in its place, beside the one that came', () => {
+    standOn('t-over', row, a, [a]);
+    noteAsksNow('t-over', [b]);
+    expect(marks('t-over')).toEqual([['a', true]]);
+    const pages = pagesOf([b], answeredMarksOf('t-over'));
+    expect(pages.map((p) => p.id)).toEqual(['a', 'b']);
+    expect(anyOpen(pages, answeredMarksOf('t-over'))).toBe(true);
+    // A list still on the older rows, which hold it, brings it back to nobody.
+    noteAsksNow('t-over', [a, b], 'drawn');
+    expect(marks('t-over')).toEqual([['a', true]]);
+    // Asked again by the server, it is open.
+    noteAsksNow('t-over', [a, b]);
+    expect(marks('t-over')).toEqual([]);
+  });
+  it('one that comes beside it, his own answer, and the same question under another id leave no such mark', () => {
+    standOn('t-beside', row, b, [b]);
+    noteAsksNow('t-beside', [a, b, c]);
+    expect(marks('t-beside')).toEqual([]);
+    markAskAnswered('t-beside', b, [a, b, c]);
+    noteAsksNow('t-beside', [a, c]);
+    expect(marks('t-beside')).toEqual([['b', false]]);
+    const [by, under] = [{ ...a, id: 'x1', decision: 'q' }, { ...a, id: 'x2', decision: 'q' }];
+    standOn('t-same', row, by, [by]);
+    noteAsksNow('t-same', [b, under]);
+    expect(marks('t-same')).toEqual([]);
+  });
+  it('with nobody on the card what came is next at once', () => {
+    standOn('t-off', row, a, [a], () => false);
+    noteAsksNow('t-off', [b]);
+    expect(marks('t-off')).toEqual([]);
+  });
+  it('the mark goes as he leaves', () => {
+    standOn('t-left', row, a, [a]);
+    noteAsksNow('t-left', [b]);
+    standsNoMore('t-left', row);
+    expect(marks('t-left')).toEqual([]);
+    noteAsksNow('t-left', [c]);
+    expect(marks('t-left')).toEqual([]);
+  });
+  it('two blocks of one task: he is on the card if either says so, and each takes back only its own', () => {
+    for (const [one, other] of [[true, false], [false, true]]) {
+      const task = `t-two-${one}`;
+      standOn(task, row, a, [a], () => one!);
+      standOn(task, strip, a, [a], () => other!);
+      noteAsksNow(task, [b]);
+      expect(marks(task)).toEqual([['a', true]]);
+      // The row folded: the strip still shows it.
+      standsNoMore(task, row);
+      expect(marks(task)).toEqual([['a', true]]);
+      standsNoMore(task, strip);
+      expect(marks(task)).toEqual([]);
+    }
+  });
+  it('left on one block is not left while he is on the other', () => {
+    let on = true;
+    standOn('t-move', row, a, [a], () => false);
+    standOn('t-move', strip, a, [a], () => on);
+    noteAsksNow('t-move', [b]);
+    movesOn('t-move', 'a', 5);
+    expect(marks('t-move')).toEqual([['a', true]]);
+    on = false;
+    movesOn('t-move', 'a', 5);
+    expect(marks('t-move')).toEqual([]);
+  });
+  it('the same id with other words or choices is another question under his hand', () => {
+    const opts = (...l: string[]) => l.map((label) => ({ id: label, label })) as never;
+    const was = { ...a, options: opts('Pine', 'Oak') };
+    for (const [n, now] of [{ ...was, options: opts('Oak', 'Neither') }, { ...was, summary: 'Which bark, and how much?' }].entries()) {
+      const task = `t-other-${n}`;
+      standOn(task, row, was, [was]);
+      noteAsksNow(task, [now]);
+      const held = Object.values(answeredMarksOf(task));
+      expect(held.map((m) => [m.over, m.item.summary, m.item.options])).toEqual([[true, was.summary, was.options]]);
+      expect(pagesOf([now], answeredMarksOf(task)).map((p) => p.options)).toEqual([was.options, now.options]);
+      // Rows still on the older status bring it back to nobody; asked again as he read it, it is open.
+      noteAsksNow(task, [was], 'drawn');
+      expect(Object.values(answeredMarksOf(task)).map((m) => m.over)).toEqual([true]);
+      noteAsksNow(task, [was]);
+      expect(answeredMarksOf(task)).toEqual({});
+      // With nobody on it the new one is drawn at once.
+      standOn(`${task}-off`, row, was, [was], () => false);
+      noteAsksNow(`${task}-off`, [now]);
+      expect(answeredMarksOf(`${task}-off`)).toEqual({});
+    }
   });
 });

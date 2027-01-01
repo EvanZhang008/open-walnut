@@ -6,6 +6,7 @@
 .org-thread-entry { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 /* A node entry's head: who wrote it, where it came from. */
 .org-thread-entry-head { font-size: var(--font-size-xs); color: var(--fg-muted); }
+.org-thread-box-label > .thread-light-word { min-width: 0; margin-inline-end: 8px; text-align: start; }
 /* Who answered and when, and its own Acknowledge: one quiet line under the answer. */
 .org-thread-entry-meta { display: flex; align-items: center; gap: 8px; min-height: 24px; font-size: var(--font-size-xs); color: var(--fg-muted); font-variant-numeric: tabular-nums; }
 .org-thread-entry-by { min-width: 0; }

@@ -8,6 +8,7 @@
 import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { undoAck, useAckWaits } from './ack-grace';
+import { AskedNoMore } from './card-field-slot';
 import { MESSAGE_KEYS } from './message-keys';
 import { useLightCard } from './light-card';
 import { Seat } from './message-seat';
@@ -39,7 +40,7 @@ export function DecisionSeat({ seat: { press, undo } }: { seat: AckSeat }): Reac
  * where the place it stands in has no greyed card to say it. `acked`: he closed it here, so it says so.
  */
 export function DecisionAckKey({ onAck, waits = '', acked = false }: { onAck: (() => void) | null; waits?: string; acked?: boolean }): ReactNode {
-  const on = useExperimental('threads_request_response'), place = useContext(DecisionAckPlace);
+  const on = useExperimental('threads_request_response'), place = useContext(DecisionAckPlace), noMore = useContext(AskedNoMore);
   const latest = useRef(onAck), can = on && !!onAck, undo = useAckWaits(waits), said = acked || undo;
   latest.current = onAck;
   useLayoutEffect(() => {
@@ -49,7 +50,7 @@ export function DecisionAckKey({ onAck, waits = '', acked = false }: { onAck: ((
   }, [place, can, said, undo, waits]);
   if (place) return null;
   if (said) return <div className="org-answer-ack"><AckedWord id={waits} /></div>;
-  return can ? <div className="org-answer-ack"><DecisionSeat seat={{ press: onAck! }} /></div> : null;
+  return can ? <div className="org-answer-ack" inert={noMore}><DecisionSeat seat={{ press: onAck! }} /></div> : null;
 }
 
 /** What an ask with no greyed card says of his press: Acknowledged, and Undo while it can be taken back. */

@@ -1,0 +1,85 @@
+/**
+ * What is on show above a chat stays until he moves on (web/src/components/org/top-stays.ts). In a browser, with his pointer, a finger and
+ * his words on it: tests/e2e/browser/thread-decision-next-question.spec.ts.
+ */
+import { describe, expect, it } from 'vitest'
+import type { OrgThread } from '../../web/src/api/org-threads'
+import { asAsked, overOf } from '../../web/src/components/org/kept-question'
+import { knownOf } from '../../web/src/components/org/news-later'
+import { cameLater, hisMove, readShown, waitsAs } from '../../web/src/components/org/top-stays'
+
+const at = (min: number) => `2026-01-05T10:${String(min).padStart(2, '0')}:00.000Z`
+const reply = (name: string, kind: string, min: number, text: string, more: object = {}) => ({ name, id: `rp-${name}`, kind, from: kind, at: at(min), filedAt: at(min), placed: true, text, ...more })
+const ask = (name: string, min: number, q: string, more: object = {}) => reply(name, 'ask', min, `About ${q}`, { ask: q, askId: `ask-${name}`, options: ['Yes', 'No'], ...more })
+const thread = (replies: object[], more: object = {}) => ({
+  id: 'th-1', title: 'The rose bed', state: 'answered', createdAt: at(0), updatedAt: at(1),
+  messages: [{ id: 'tm-1', from: 'human', at: at(0), text: 'How is the bed?', req: 1, round: 'A', readsNothing: true, replies }], ...more,
+}) as unknown as OrgThread
+const asking = (q: ReturnType<typeof ask> & { ask?: string; askId?: string }, replies: object[], more: object = {}) => thread(replies, { state: 'needs', ask: q.ask, askId: q.askId, needsAt: q.at, options: [{ id: '1', label: 'Yes' }, { id: '2', label: 'No' }], ...more })
+const bark = ask('bark', 2, 'Pine bark or oak bark?'), dig = ask('dig', 5, 'May I dig out the old bed?'), news = reply('news', 'answer', 5, 'The bed is dug.')
+const open = { undecided: true, keptOpen: at(2) }, first = asking(bark, [bark]), both = asking(dig, [{ ...bark, ...open }, dig])
+const read = (was: OrgThread, now: OrgThread, how = {}) => { const had = knownOf(was); return { had, drawn: readShown(had, was, now, how) } }
+const shows = (t: OrgThread) => [asAsked(t).ask, overOf(t)]
+
+describe('the thread on show', () => {
+  it('goes on asking its question when another one comes beside it, which waits', () => {
+    const { had, drawn } = read(first, both)
+    expect(shows(drawn)).toEqual([bark.ask, null])
+    expect([...had.waits.values()].map((w) => [w.reply.name, w.decides])).toEqual([['dig', true]])
+    // And once more, as the next reading of the same thread comes.
+    expect(shows(readShown(had, drawn, { ...both, title: 'The long rose bed' }))).toEqual([bark.ask, null])
+  })
+  it('stands as it stood, and says so, when another one took its place', () => {
+    const now = asking(dig, [{ ...bark, acted: { how: 'legacy', at: at(5) } }, dig])
+    expect(shows(read(first, now).drawn)).toEqual([bark.ask, 'Replaced by a newer question'])
+  })
+  it('keeps its question under an answer that comes, and its unread answer under a question', () => {
+    expect(shows(read(first, asking(bark, [{ ...bark, ...open }, news])).drawn)).toEqual([bark.ask, null])
+    const answer = reply('first', 'answer', 2, 'The bed is raked.')
+    expect(shows(read(thread([answer]), asking(dig, [answer, dig])).drawn)).toEqual([undefined, null])
+  })
+  it('draws its own question in new words where it stands, and holds it with other choices', () => {
+    const more = (options: string[]) => { const again = ask('bark2', 5, bark.ask, { askId: bark.askId, options, text: 'The price came in.' }); return { ...asking(again, [{ ...bark, acted: { how: 'legacy', at: at(5) } }, again]), options: options.map((label, i) => ({ id: `${i + 1}`, label })) } as OrgThread }
+    const said = more(['Yes', 'No'])
+    expect(read(first, said).drawn).toBe(said)
+    expect(shows(read(first, more(['Yes', 'No', 'Later'])).drawn)).toEqual([bark.ask, 'Replaced by a newer question'])
+  })
+  it('keeps the field of its task\'s question as the thread asks the same one by itself', () => {
+    const task = { ...first, heldAsk: { id: bark.askId, ask: bark.ask, at: bark.at } } as unknown as OrgThread, { had, drawn } = read(task, first)
+    expect(drawn.heldAsk).toEqual(task.heldAsk)
+    expect(readShown(had, drawn, first), 'the same row at the next look').toBe(drawn)
+    expect(readShown(had, drawn, first, { moves: true })).toBe(first)
+    expect(read(task, first, { on: false }).drawn).toBe(first)
+  })
+  it('is the live one once he moved on', () => {
+    expect(shows(read(first, both, { moves: true }).drawn)[0]).toBe(dig.ask)
+    // Nobody is on the card: it comes at once.
+    expect(read(first, both, { on: false }).drawn).toBe(both)
+    const answered = asking(dig, [{ ...bark, acted: { how: 'choice', at: at(5), pick: { label: 'Yes' } } }, dig])
+    expect(read(first, answered).drawn).toBe(answered)
+    // Words of his on the thread, wherever he wrote them.
+    const wrote = { ...both, messages: [...both.messages, { id: 'tm-2', from: 'human', at: at(6), text: 'The pine one', replies: [] }] } as unknown as OrgThread
+    expect(read(first, wrote).drawn).toBe(wrote)
+    expect(hisMove(first, both)).toBe(false)
+  })
+  it('with nothing that waits on him lets what comes in, but for the words he writes there', () => {
+    const through = thread([{ ...bark, acted: { how: 'choice', at: at(3), pick: { label: 'Yes' } } }]), now = asking(dig, [{ ...bark, acted: { how: 'choice', at: at(3), pick: { label: 'Yes' } } }, dig])
+    expect(waitsAs(through)).toBe('')
+    expect(shows(read(through, now).drawn)[0]).toBe(dig.ask)
+    expect(shows(read(through, now, { writes: true }).drawn)[0]).toBe(undefined)
+  })
+  it('is the row itself while nothing came', () => {
+    const now = { ...first, title: 'The long rose bed' } as OrgThread
+    expect(read(first, now).drawn).toBe(now)
+  })
+})
+
+describe('two cards above the chat', () => {
+  it.each([
+    ['an approval comes over the thread he reads', { strip: undefined, card: 'th-1 bark' }, { strip: 'ap-1', card: 'th-1 bark' }, 'strip'],
+    ['a thread comes under the approval he reads', { strip: 'ap-1', card: undefined }, { strip: 'ap-1', card: 'th-1 bark' }, 'card'],
+    ['he moved on from the one on show', { strip: undefined, card: 'th-1 bark' }, { strip: 'ap-1', card: 'th-2 dig' }, undefined],
+    ['both stood', { strip: 'ap-1', card: 'th-1 bark' }, { strip: 'ap-2', card: 'th-1 bark' }, undefined],
+    ['the page is drawn first', null, { strip: 'ap-1', card: 'th-1 bark' }, undefined],
+  ] as const)('%s', (_what, was, now, late) => expect(cameLater(was, now)).toBe(late))
+})

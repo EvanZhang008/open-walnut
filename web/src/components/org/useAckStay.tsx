@@ -149,7 +149,7 @@ export interface AckStayList {
  * and its grey stays as he left it.
  * `answeredAs`: holds the cards he answered in a place no press here tells of (answered-in-chat-stay.ts), before the list's own ways. One function for the page's life.
  * `noClock`: no minute runs and no ring is drawn: a card inside a chat stays greyed till he leaves the chat, as the words round it do.
- * `answersHeld`: the rows come with the question he answers held already (answer-held.ts useAnswerHeld).
+ * `answersHeld`: the rows come with the question he answers held already (top-stays.ts).
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
 export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; answersHeld?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; noClock?: boolean; onward?: FocusOnward }

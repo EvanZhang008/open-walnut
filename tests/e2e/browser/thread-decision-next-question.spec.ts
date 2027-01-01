@@ -149,8 +149,14 @@ for (const { view, w, h, n } of CASES) test(`his words for one question never an
   }
 })
 
-// The card above a chat stands in a bounded room, down to that of a short window. The question changes while he writes: the new one and its
-// field are in sight, and his words with them, or, where there is no room for one more field, a key in the bar that opens the card with them.
+// The card above a chat stands in a bounded room, down to that of a short window. The question is replaced while he writes: his card stays, says
+// so, and the new one waits behind the bar's key. He folds the card and opens it: the new one and its field are in sight, his words with them, or,
+// where there is no room for one more field, a key in the bar that opens the card with them.
+/** He moves on from the card on show: folded, and opened again. */
+async function foldAndShow(page: Page): Promise<void> {
+  await page.getByTestId('top-thread-hide').click()
+  await page.getByTestId('top-thread-show').click()
+}
 const ROOMS = [[1568, 995, true], [1280, 640, false], [390, 844, true], [390, 560, false]] as const
 for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the question is replaced as he types: his words are in sight or one press away, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(300_000)
@@ -166,20 +172,31 @@ for (const [i, [w, h, roomy]] of ROOMS.entries()) test(`above the chat, the ques
   await page.keyboard.type(WORDS)
   // Another question alone leaves the first waiting (the test below): this one takes its place, by its id.
   await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, supersedes: [`ask-${n}-${FIRST.options[0]}`] })
-  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
-  await expect(decision).toHaveValue('')
-  // He types on: his caret is with his words, and the new question gets none of them.
+  const waits = page.getByTestId('top-thread-more-asked')
+  await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+  // He types on, in the field he is in, under the question he answers.
   await page.keyboard.type(MORE, { delay: 20 })
-  await expect(left.locator('textarea')).toHaveValue(WORDS + MORE)
-  await expect(left.locator('textarea')).toBeFocused()
+  await framesDrawn(page, 4)
+  await page.screenshot({ path: `${STILLS}/replaced-${w}x${h}.png`, animations: 'disabled' })
+  await expect(decision).toHaveValue(WORDS + MORE)
+  await expect(decision).toBeFocused()
+  await expect(decision).toBeInViewport({ ratio: 1 })
+  await expect(waits).toBeInViewport({ ratio: 1 })
+  await expect(card).toContainText(FIRST.ask)
+  await expect(card).not.toContainText(SECOND.ask)
+  for (const o of await card.getByTestId('org-answer-option').all()) await expect(o).toBeDisabled()
+  // He goes on: the new question, and his words for the old one under it.
+  await foldAndShow(page)
+  await expect(card).toContainText(SECOND.ask)
   await expect(decision).toHaveValue('')
+  await expect(left.locator('textarea')).toHaveValue(WORDS + MORE)
   // In sight as it stands, with no scroll of his: what is at a third of each is that thing itself.
   const seen = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(), on = document.elementFromPoint(r.x + r.width / 3, r.y + r.height / 2); return !!on && (el.contains(on) || on.contains(el)) && r.height > 0 && on.closest('.session-top') !== null })
   const question = card.getByText(SECOND.ask).filter({ visible: true }).first()
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/live-${w}x${h}.png`, animations: 'disabled' })
-  expect([await seen(question), await seen(left.locator('textarea'))], 'the new question, and the words he writes').toEqual([true, true])
-  if (roomy) { await expect(left).toContainText('no longer open'); expect(await seen(decision), 'its field').toBe(true); return expect(key).toHaveCount(0) }
+  expect(await seen(question), 'the new question').toBe(true)
+  if (roomy) { expect(await seen(left.locator('textarea')), 'his words').toBe(true); await expect(left).toContainText('no longer open'); expect(await seen(decision), 'its field').toBe(true); return expect(key).toHaveCount(0) }
   // Elsewhere, he has the question and its field, and a key to his words.
   await mainComposer(page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)).click()
   await expect(key).toBeVisible()
@@ -224,6 +241,8 @@ const outside = (panel: Locator, scrolls: boolean) => panel.getByTestId('session
   options.slice(0, low ? 1 : undefined).forEach((o, i) => say(`option ${i + 1}`, o, Math.min(edge, cut)))
   return out
 }, scrolls)
+/** He is through with the card: his caret in the chat's own field, his pointer there too. */
+const leaves = async (page: Page, panel: Locator): Promise<void> => { await mainComposer(panel).click() }
 const fieldOf = (card: Locator) => card.locator('.org-thread-box-choices textarea')
 const reads = (at: Locator) => at.evaluate((el) => { const r = el.getBoundingClientRect(); return [r.x, r.y, r.width].map(Math.round) })
 
@@ -278,8 +297,8 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
   expect(await outside(panel, h < 900), 'out of the card a second later').toEqual([])
 })
 
-// He answered, the agent replied, and his caret stands in the card's own field, where he may write on. A question comes: with nothing in that field it is
-// the question's own he is in, and the question stands in the card as for a caret elsewhere. With anything of his in it, it stays as it is.
+// He answered, the agent replied, and his caret stands in the card's own field, where he may write on. A question comes: the answer he reads stays,
+// and the question waits behind the bar's key. It comes forward by itself once he left the card, and stands whole in it.
 const AFTER = [[1568, 700], [1280, 700], [390, 844]] as const, REPLIED = 'Pine bark keeps the soil damp.'
 /** The card after his answer and the agent's reply to it, his caret in its own field; the rows of the chat under it, by where they stand. */
 async function answeredAndReplied(page: Page, request: APIRequestContext, n: string, size: readonly [number, number]) {
@@ -289,6 +308,8 @@ async function answeredAndReplied(page: Page, request: APIRequestContext, n: str
   await page.keyboard.type(WORDS)
   await page.keyboard.press('Enter')
   await expect.poll(async () => (await kept(request, task, n))[0], { timeout: 30_000 }).toEqual(['reply'])
+  // His words are on the thread too: a reply before them answers none of them.
+  await expect.poll(async () => JSON.stringify(((await stored(request, task, idOf(n))) as unknown as { messages: Array<{ text?: string }> }).messages.map((m) => m.text)), { timeout: 30_000 }).toContain(WORDS)
   await nodeSays(request, task, idOf(n), { state: 'answered', reply: REPLIED })
   await expect(card).toContainText(REPLIED, { timeout: 30_000 })
   const foot = card.getByPlaceholder('Anything else for this thread?')
@@ -297,33 +318,44 @@ async function answeredAndReplied(page: Page, request: APIRequestContext, n: str
   const rows = () => panel.locator('.session-history [data-msg-index]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().top)))
   return { task, panel, card, foot, rows, asks: () => nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' }) }
 }
-for (const [i, [w, h]] of AFTER.entries()) test(`above the chat, a question comes after the reply to his answer, the field he is in empty: it stands whole in the card and his caret is in its field, ${w} x ${h}`, async ({ page, request }) => {
+for (const [i, [w, h]] of AFTER.entries()) test(`above the chat, a question comes after the reply to his answer, his caret in the card: it waits, and stands whole once he left, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(300_000)
   const { panel, card, foot, rows, asks } = await answeredAndReplied(page, request, `d${i}`, [w, h])
   await framesDrawn(page, 4)
   const stood = await rows()
   await page.screenshot({ path: `${STILLS}/after-${w}x${h}-1-replied.png`, animations: 'disabled' })
   await asks()
-  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
+  const waits = panel.getByTestId('top-thread-more-asked')
+  await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+  // Longer than the card asks itself whether he is on it (org/on-card.ts LOOK_MS).
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await page.screenshot({ path: `${STILLS}/after-${w}x${h}-2-waits.png`, animations: 'disabled' })
+  await expect(waits).toBeInViewport({ ratio: 1 })
+  await expect(card).toContainText(REPLIED)
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(0)
+  await expect(foot).toBeFocused()
+  expect.soft(await rows(), 'the chat under it').toEqual(stood)
+  await leaves(page, panel)
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 10_000 })
+  await expect(waits).toHaveCount(0)
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/after-${w}x${h}-2-asked.png`, animations: 'disabled' })
   // Every option is whole: the half has room for them.
   expect.soft(await outside(panel, false), 'out of the card').toEqual([])
   await expect.soft(card.getByText(SECOND.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
-  await expect.soft(fieldOf(card)).toBeFocused()
   await expect.soft(foot).toHaveCount(0)
-  expect.soft(await rows(), 'the chat under it').toEqual(stood)
   const [room, tall] = await panel.getByTestId('session-top').evaluate((el) => [window.innerHeight / 2, el.getBoundingClientRect().height])
   expect.soft(tall, 'half the window at most').toBeLessThanOrEqual(room!)
+  await fieldOf(card).click()
   await page.keyboard.type(NEXT, { delay: 20 })
   await expect(fieldOf(card), 'what he types answers what he sees').toHaveValue(NEXT)
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/after-${w}x${h}-3-typed.png`, animations: 'disabled' })
 })
 
-// Anything of his in the card's own field keeps it, his caret in it, beside the question; once it holds nothing he is in the question's field.
+// Anything of his in the card's own field keeps the card as it is, his caret in it; the question comes once he sent it, or emptied the field and left.
 const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
-for (const [i, holds] of (['a word', 'letters an input method composes', 'a picture', 'a recording'] as const).entries()) test(`above the chat, a question comes while the card's own field holds ${holds}: he goes on there, and in the question's field once it is empty`, async ({ page, request }) => {
+for (const [i, holds] of (['a word', 'letters an input method composes', 'a picture', 'a recording'] as const).entries()) test(`above the chat, a question comes while the card's own field holds ${holds}: he goes on there, and the question comes once he is through`, async ({ page, request }) => {
   test.setTimeout(300_000)
   const voice = holds === 'a recording'
   if (voice) await useSyntheticMic(page)
@@ -336,14 +368,14 @@ for (const [i, holds] of (['a word', 'letters an input method composes', 'a pict
   else { await mic.click(); await expect(mic).toHaveClass(/mic-recording/, { timeout: 15_000 }); await foot.focus() }
   const words = await foot.inputValue()
   await asks()
-  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 30_000 })
-  // Longer than the card asks itself whether the field still holds something (org/answer-held.ts LOOK_MS).
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  // Longer than the card asks itself whether he is on it (org/on-card.ts LOOK_MS).
   await framesDrawn(page, 90)
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(0)
   await page.screenshot({ path: `${STILLS}/holds-${i}-1-asked.png`, animations: 'disabled' })
   await expect(foot, 'his caret where he writes').toBeFocused()
   await expect(foot).toHaveValue(words)
   await expect(foot).toBeInViewport({ ratio: 1 })
-  await expect(answer).toHaveValue('')
   if (holds === 'a word') {
     await page.keyboard.press('Enter')
     await expect.poll(async () => [(await stored(request, task, idOf(n)))?.messages.filter((m) => m.text === MORE.trim()).map((m) => m.answers), (await kept(request, task, n))[1]], { timeout: 30_000 }).toEqual([[undefined], ['waits']])
@@ -358,10 +390,11 @@ for (const [i, holds] of (['a word', 'letters an input method composes', 'a pict
     await foot.press('ControlOrMeta+a')
     await page.keyboard.press('Delete')
   }
-  await expect(foot).toHaveCount(0, { timeout: 15_000 })
-  // A press on the picture's cross takes the caret out of the field: he comes back with a press of his own.
-  if (holds === 'a picture') await answer.click()
-  await expect(answer).toBeFocused()
+  if (holds !== 'a word') await leaves(page, panel)
+  await expect(card.getByTestId('org-answer-option')).toHaveCount(2, { timeout: 15_000 })
+  await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
+  await expect(answer).toHaveValue('')
+  await answer.click()
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/holds-${i}-2-empty.png`, animations: 'disabled' })
   expect(await outside(panel, false), 'out of the card').toEqual([])
@@ -425,26 +458,31 @@ for (const over of [false, true]) for (const [i, [w, h]] of ([[390, 560], [1568,
   await field.click()
   await page.keyboard.type(WORDS)
   await says(SECOND, askOf(FIRST))
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  await foldAndShow(page)
   await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
   await field.click()
   await page.keyboard.type(B)
   await page.keyboard.press('Shift', { delay: 2_500 })
   const second = ((await stored(request, task, idOf(n))) as unknown as { askId?: string }).askId
   await says(THIRD, over ? second : undefined)
-  if (over) await expect(card).toContainText(THIRD.ask, { timeout: 30_000 }); else await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
   await page.keyboard.type(MORE, { delay: 20 })
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/third-${over ? 'over' : 'beside'}-${w}.png`, animations: 'disabled' })
   const his = page.locator('textarea:focus')
   await expect(his, 'all he typed, in the field his caret is in').toHaveValue(B + MORE)
   await expect(his).toBeInViewport({ ratio: 1 })
-  // The question that came is in sight all the while, and the older words are in sight or one press away.
+  // His card stands, whichever way the third one came; once he goes on, the older words are in sight or one press away.
+  await expect(card).toContainText(SECOND.ask)
+  await expect(field).toHaveValue(B + MORE)
   if (over) {
+    await foldAndShow(page)
     await expect(field).toHaveValue('')
     await expect(card.getByText(THIRD.ask).filter({ visible: true }).first()).toBeInViewport({ ratio: 1 })
     const top = panel.getByTestId('top-thread'), drawn = () => card.locator('.org-thread-words-left textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))
-    if (h > 900) await expect.poll(drawn).toEqual([WORDS, B + MORE]); else { await expect.poll(drawn).toEqual([B + MORE]); await expect(top.getByTestId('top-thread-unsent')).toBeVisible() }
-  } else { await expect(card).toContainText(SECOND.ask); await expect(field).toHaveValue(B + MORE) }
+    if (h > 900) await expect.poll(async () => (await drawn()).sort()).toEqual([WORDS, B + MORE].sort()); else await expect(top.getByTestId('top-thread-unsent')).toBeVisible()
+  }
 })
 
 test('above the chat, a dictation into his answer holds the card, his caret elsewhere and no word written yet', async ({ page, request }) => {
@@ -460,7 +498,7 @@ test('above the chat, a dictation into his answer holds the card, his caret else
   await mainComposer(panel).click()
   await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
   await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
-  // Longer than the card asks itself whether he is through (org/answer-held.ts LOOK_MS).
+  // Longer than the card asks itself whether he is on it (org/on-card.ts LOOK_MS).
   await page.keyboard.press('Shift', { delay: 1_500 })
   await expect(card).toContainText(FIRST.ask)
   await expect(card).not.toContainText(SECOND.ask)
@@ -507,6 +545,122 @@ for (const by of ['the arrows to another thread and back', 'the key that says on
     await expect.poll(() => whole.locator('textarea').filter({ visible: true }).evaluateAll((all) => all.map((x) => (x as HTMLTextAreaElement).value))).toContain(WORDS)
   }
   await page.screenshot({ path: `${STILLS}/stepped-${n}.png`, animations: 'disabled' })
+})
+
+// 2027-01-01, QA on the live page: his mouse rested on an option, another question took the card's place, and his press, 36 to 303 ms after the
+// change, was stored as the answer to the question he had never read. The mouse is never moved here between the change and the press.
+/** The question on show with his mouse resting on its second option. */
+async function rests(page: Page, request: APIRequestContext, n: string, size: readonly [number, number], replies: object = {}) {
+  const task = await leadOf(request, n), { panel, card } = await aboveChat(page, request, task, [asking(n, FIRST, 15, replies)], size), option = card.getByTestId('org-answer-option').nth(1)
+  await expect(card).toContainText(FIRST.ask, { timeout: 60_000 })
+  await framesDrawn(page, 4)
+  const r = (await option.boundingBox())!, at = [r.x + Math.min(60, r.width / 2), r.y + r.height / 2] as const
+  await page.mouse.move(...at)
+  await framesDrawn(page, 4)
+  const asks = (more: object = {}) => nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...more })
+  const under = () => page.evaluate(([x, y]) => (document.elementFromPoint(x!, y!)?.closest('button') as HTMLElement | null)?.innerText.trim() ?? '', at)
+  return { task, panel, card, option, asks, under, waits: panel.getByTestId('top-thread-more-asked'), press: async () => { await page.mouse.down(); await page.mouse.up() } }
+}
+for (const [s, [w, h]] of SIZES.entries()) for (const [d, ms] of [36, 104, 303].entries()) test(`above the chat, his mouse rests on an option as another question comes, and he presses ${ms} ms after: it answers the one he reads, ${w}`, async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const n = `a${s}${d}`, { task, card, asks, under, waits, press } = await rests(page, request, n, [w, h]), stood = await under()
+  await asks()
+  await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+  await new Promise((go) => setTimeout(go, ms))
+  await press()
+  await expect.poll(() => kept(request, task, n), { timeout: 30_000 }).toEqual([['choice'], ['waits']])
+  expect(stood).toContain(FIRST.options[1])
+  const first = (await stored(request, task, idOf(n))) as unknown as { messages: Array<{ replies?: Array<{ ask?: string; acted?: { pick?: { label: string } } }> }> }
+  expect(first.messages.flatMap((m) => m.replies ?? []).find((r) => r.ask === FIRST.ask)?.acted?.pick?.label).toBe(FIRST.options[1])
+  // Only then the other one comes forward, by itself.
+  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  await expect(waits).toHaveCount(0)
+})
+for (const [s, [w, h]] of SIZES.entries()) test(`above the chat, his mouse rests on a question that another one replaces: it stands, takes no press, and the new one comes as he leaves, ${w}`, async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const n = `b${s}`, { task, panel, card, option, asks, under, waits, press } = await rests(page, request, n, [w, h]), stood = await under()
+  await asks({ supersedes: [`ask-${n}-${FIRST.options[0]}`] })
+  await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+  await expect(waits).toBeInViewport({ ratio: 1 })
+  // The same words under his mouse, and they take no press.
+  expect(await under()).toBe(stood)
+  await press()
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await page.screenshot({ path: `${STILLS}/rests-over-${w}.png`, animations: 'disabled' })
+  await expect(option).toBeDisabled()
+  await expect(card).toContainText(FIRST.ask)
+  // Said once, in sight, in a room that leaves the card's own line of it out too.
+  await expect(panel.getByTestId('session-top').getByText('Replaced by a newer question').filter({ visible: true })).toHaveCount(1)
+  await expect(card).not.toContainText(SECOND.ask)
+  expect((await kept(request, task, n))[1]).toEqual(['waits'])
+  await leaves(page, panel)
+  await expect(card).toContainText(SECOND.ask, { timeout: 10_000 })
+  await expect(card.getByTestId('org-answer-option').first()).toBeEnabled()
+  await expect(waits).toHaveCount(0)
+})
+for (const [s, [w, h]] of SIZES.entries()) test(`above the chat, the second press of a double click never answers the question that came meanwhile, ${w}`, async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const n = `d${s}`, { task, panel, asks, press } = await rests(page, request, n, [w, h])
+  await press()
+  await expect.poll(async () => (await kept(request, task, n))[0], { timeout: 30_000 }).toEqual(['choice'])
+  await asks()
+  const at = await (await page.waitForFunction(({ id, words }) => {
+    const c = document.querySelector(`.main-page-session-column .session-panel[data-session-id="${id}"] [data-testid="top-thread"]`)
+    const b = c?.textContent?.includes(words) ? [...c.querySelectorAll('[data-testid="org-answer-option"]:not(:disabled)')][1]?.getBoundingClientRect() : undefined
+    return b && b.width ? [b.x + b.width / 2, b.y + b.height / 2] : null
+  }, { id: await panel.getAttribute('data-session-id'), words: SECOND.ask }, { polling: 'raf', timeout: 30_000 })).jsonValue() as [number, number]
+  await page.mouse.click(at[0], at[1])
+  await page.mouse.click(at[0], at[1], { delay: 30 })
+  await page.screenshot({ path: `${STILLS}/double-${w}.png`, animations: 'disabled' })
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  expect((await kept(request, task, n))[1]).toEqual(['waits'])
+  await page.mouse.click(at[0], at[1])
+  await expect.poll(async () => (await kept(request, task, n))[1], { timeout: 30_000 }).toEqual(['choice'])
+})
+test('above the chat, nobody is on the card as another question comes: it is there at once; his mouse on it, it comes as he takes it away', async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const { panel, card, asks, waits } = await rests(page, request, 'b7', SIZES[0])
+  await asks()
+  await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+  await leaves(page, panel)
+  await expect(card).toContainText(SECOND.ask, { timeout: 10_000 })
+  // Nobody on it now: a third one.
+  await asks({ ask: 'Shall I mulch it?', reply: 'The nights get cold.', options: ['Mulch it', 'Wait'] })
+  await expect(card).toContainText('Shall I mulch it?', { timeout: 30_000 })
+  await expect(waits).toContainText('more wait on you')
+})
+test('above the chat, he reads an answer, his mouse on its Acknowledge, as a question comes: his press reads the answer alone', async ({ page, request }) => {
+  test.setTimeout(180_000)
+  const n = 'b8', task = await leadOf(request, n), answer = { name: 'A1', id: `rp-0000c3${n}0010`, at: at(15), filedAt: at(15), placed: true, kind: 'answer', from: 'answer', text: REPLIED }
+  const { card, panel } = await aboveChat(page, request, task, [asking(n, FIRST, 15, { state: 'answered', ask: undefined, askId: undefined, options: undefined, needsAt: undefined, reply: REPLIED, messages: [{ id: `tm-0000c3${n}0001`, at: at(50), text: 'what keeps the soil damp', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [answer] }] })], SIZES[0])
+  const ack = card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first()
+  await ack.hover({ timeout: 60_000 })
+  await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' })
+  await expect(panel.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
+  await page.mouse.down(); await page.mouse.up()
+  await expect.poll(async () => ((await stored(request, task, idOf(n))) as unknown as { messages: Array<{ replies?: Array<{ kind: string; acted?: { how: string } }> }> }).messages.flatMap((m) => m.replies ?? []).map((r) => [r.kind, r.acted?.how ?? 'waits']), { timeout: 30_000 }).toEqual([['answer', 'ack'], ['ask', 'waits']])
+  await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+})
+test.describe('by touch', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } })
+  test('above the chat, his finger comes down on an option just as another question came: it answers the one he reads', async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const n = 'b9', { task, card, option, asks, waits } = await rests(page, request, n, [390, 844])
+    expect(await page.evaluate(() => matchMedia('(hover: none)').matches)).toBe(true)
+    await asks()
+    await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+    await option.tap()
+    await expect.poll(() => kept(request, task, n), { timeout: 30_000 }).toEqual([['choice'], ['waits']])
+    await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })
+  })
+  test('above the chat, a touch on something else lets the question that waits come', async ({ page, request }) => {
+    test.setTimeout(180_000)
+    const { card, panel, asks, waits } = await rests(page, request, 'b6', [390, 844])
+    await asks()
+    await expect(waits).toContainText('1 more waits on you', { timeout: 30_000 })
+    await mainComposer(panel).tap()
+    await expect(card).toContainText(SECOND.ask, { timeout: 10_000 })
+  })
 })
 
 // Its cards draw each question that waits, in a field of its own: the one he answers goes on in the same words.

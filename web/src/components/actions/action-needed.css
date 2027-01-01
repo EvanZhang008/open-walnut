@@ -40,3 +40,6 @@
   .app-shell-navigation .status-card-also-working { font-size: var(--font-size-sm); }
   .app-shell-navigation .ask-pager { font-size: var(--font-size-md); }
 }
+
+/* The keys of a live prompt or an approval, inert once it is over under his hand (ActionNeeded.tsx): they stand as they stood. */
+.ask-card-keys { display: contents; }

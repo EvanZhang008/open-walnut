@@ -6,7 +6,7 @@ import { useExperimental } from '@/hooks/useExperimental';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { AnswerFieldsContext, pressOption } from './answer-fields';
 import { eachOption } from '../../../../src/core/org/thread-repick';
-import { DecidedPick } from './card-field-slot';
+import { AskedNoMore, DecidedPick } from './card-field-slot';
 import { AnswerCard } from './answer-card';
 import { LightOption, useLightOptions } from './light-options';
 import { useHeldPress } from './held-press';
@@ -21,7 +21,7 @@ import '@/components/common/option-label.css';
  * the answer. With threads_one_card off (core/org/one-card.ts) the buttons read as before it: in
  * their own order, the recommended one only highlighted.
  */
-export function AskOptions({ options, recommended, onPick, testId, disabled, chosen: given, alone, onChange, changeOut, failed, of }: {
+export function AskOptions({ options, recommended, onPick, testId, disabled: taken, chosen: given, alone, onChange, changeOut, failed, of }: {
   options: ReadonlyArray<{ value: string; label: string; title?: string }>;
   recommended?: string;
   /** The pick, with the words and pictures he left for this decision (answer-fields.tsx). */
@@ -43,7 +43,7 @@ export function AskOptions({ options, recommended, onPick, testId, disabled, cho
   of?: { id: string; leavesHere?: true | undefined };
 }) {
   const oneCard = useExperimental('threads_one_card');
-  const fields = useContext(AnswerFieldsContext);
+  const fields = useContext(AnswerFieldsContext), noMore = useContext(AskedNoMore), disabled = taken || noMore;
   // Of a decision he answered, from his press on (thread-decided.ts), every kind alike: none takes a press, the one he picked marked.
   const decided = useContext(DecidedPick);
   const chosen = given ?? (decided && !alone ? options.find((o) => o.label === decided.pick)?.value ?? '' : undefined);

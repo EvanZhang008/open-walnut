@@ -17,10 +17,10 @@ export function AskPager({ index, count, unsent = 0, waiting, onGo }: { index: n
   return (
     <span className="ask-pager" data-testid="action-pager">
       {waiting && <WaitsKey words={waitsWords(waiting.count)} title={waiting.title} testId="action-page-waits" className="is-page-key" onShow={waiting.onShow} />}
-      <button type="button" className="btn btn-icon btn-sm ask-pager-btn" data-testid="action-page-prev" aria-label="Previous decision" disabled={index <= 0} onClick={() => onGo(-1, 'prev')}>{ICON_CHEVRON_LEFT}</button>
+      {count > 1 && <><button type="button" className="btn btn-icon btn-sm ask-pager-btn" data-testid="action-page-prev" aria-label="Previous decision" disabled={index <= 0} onClick={() => onGo(-1, 'prev')}>{ICON_CHEVRON_LEFT}</button>
       <span className="ask-pager-at" data-testid="action-page-at" aria-hidden="true">{index + 1}/{count}</span>
       {unsent > 0 && <span className="ask-pager-unsent" data-testid="action-page-unsent" aria-hidden="true">· {unsent} not sent</span>}
-      <button type="button" className="btn btn-icon btn-sm ask-pager-btn" data-testid="action-page-next" aria-label="Next decision" disabled={index >= count - 1} onClick={() => onGo(1, 'next')}>{ICON_CHEVRON_RIGHT}</button>
+      <button type="button" className="btn btn-icon btn-sm ask-pager-btn" data-testid="action-page-next" aria-label="Next decision" disabled={index >= count - 1} onClick={() => onGo(1, 'next')}>{ICON_CHEVRON_RIGHT}</button></>}
     </span>
   );
 }
