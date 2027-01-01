@@ -13,6 +13,7 @@ let base = ''
 const writes: string[] = []
 const reads: string[] = []
 
+test.afterAll(() => { server.closeAllConnections(); server.close() })
 test.beforeAll(async () => {
   server = createServer((req, res) => {
     const line = `${req.method} ${req.url}`
@@ -24,7 +25,6 @@ test.beforeAll(async () => {
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done))
   base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
 })
-test.afterAll(() => { server.closeAllConnections(); server.close() })
 
 test('no write of the page reaches the server as its fakes go, and its reads do', async ({ page }) => {
   let held = 0

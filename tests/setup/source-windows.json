@@ -28,7 +28,6 @@
  "core/org/line-words-guard.test.ts": 1,
  "core/org/person-row-takeback-guard.test.ts": 1,
  "core/org/reply-whole-readers-guard.test.ts": 1,
- "core/org/thread-box-follow-up.test.ts": 3,
  "core/org/thread-follow-up-paths-guard.test.ts": 9,
  "core/org/thread-followup-joins-doors-guard.test.ts": 5,
  "core/org/thread-id-now-guard.test.ts": 1,

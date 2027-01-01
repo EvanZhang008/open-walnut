@@ -19,7 +19,7 @@ export async function queuedTargetWords(taskId: string): Promise<{ words: string
     ? `no room on ${queued.host === '__local__' ? thisMachine() : await hostDisplayNameFor(queued.host)} (${clause(queued.reason)})` : clause(queued.reason);
   return {
     queued,
-    words: `Task "${task.title}" (${task.id}) has not started yet, so your message was not delivered. ${waits}: ${why}. `
+    words: `Task "${task.title}" (${task.id}) has not started yet, so your message was not delivered. ${waits}: ${clause(why)}. `
       + `Walnut starts it by itself; send this again once task_get shows it running.${task.start_queue.wait_for_slot ? ` ${FIXES_HOST_HINT}` : ''}`,
   };
 }

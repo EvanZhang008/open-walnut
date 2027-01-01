@@ -40,7 +40,7 @@ export function withoutReceiptWords(text: string): ReceiptCut {
     const tag = s.closed ? tagText(lines, s) : '', id = OPEN.exec(tag)?.[1];
     if (!id || !REACT.test(tag) || NAMED.test(tag) || !blank(s.end + 1, opened[n + 1]?.start ?? lines.length)) return;
     if (opened[n + 1] && namedIn(lines, opened[n + 1]!) === id) return;
-    lines.splice(s.start, s.end - s.start + 1, tag.trim().replace(OPEN, ` thread="${id}"`), ...new Array<string>(s.end - s.start).fill(''));
+    lines.splice(s.start, s.end - s.start + 1, tag.trim().replace(OPEN, () => ` thread="${id}"`), ...new Array<string>(s.end - s.start).fill(''));
   });
   const spans = cardSpans(lines), only = new Set(reactsOf(spans, (s) => tagText(lines, s)).alone);
   const notes: ReceiptCut['notes'] = [];

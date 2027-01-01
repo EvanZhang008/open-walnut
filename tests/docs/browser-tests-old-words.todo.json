@@ -15,7 +15,7 @@
   "tests/e2e/browser/remote-hosts-every-button-fleet.ts": 2,
   "tests/e2e/browser/remote-hosts-every-button.spec.ts": 2,
   "tests/e2e/browser/routine-trigger.spec.ts": 1,
-  "tests/e2e/browser/session-path-selector-hosts.spec.ts": 3,
+  "tests/e2e/browser/session-path-selector-hosts.spec.ts": 2,
   "tests/e2e/browser/session-provenance-card.spec.ts": 1,
   "tests/e2e/browser/settings-claude-code-import.spec.ts": 2,
   "tests/e2e/browser/subagent-interleave.spec.ts": 1,

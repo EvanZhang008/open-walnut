@@ -564,6 +564,8 @@ const UNREAD_ARGS = new Map<string, { args: string[]; reason: string }>([
 
 /** Conditional writes judged since CHECKED was last counted whose functions change nothing: the site, and why it is one. */
 const JUDGED_CLEAN = new Map<string, string>([
+  ['src/core/pods/sessions-back.ts > bringBack', 'both patches are the loss mark alone, no status: a session brought back after its machine was lost, built from the row as it is in the write; their predicates only read that mark and whether its CLI is up, and a null answer means the mark is another loss\'s or its turn is not told yet'],
+  ['src/core/sessions/task-complete-stop.ts > oweUntilAwayWorkKnown', 'the patch is the stop still owed to the host, no status; its predicate only asks that it is not owed already, and a null answer means it is'],
   ['src/core/sessions/kept-session-patch.ts > patchKeptSession', 'the patch is the note alone, no status, so a person\'s end stands; its predicate only compares the note with the one the text was settled against, and a lost race is read from the write\'s answer and settled again'],
   ['src/core/sessions/session-binding.ts > bindHere', 'the patch is the binding alone (lane, task, project), no status; its predicate only compares who judges the row and where it runs with the row its caller read, and a row that changed hands is read from the write\'s answer and bound once more on the row as it is'],
   ['src/core/sessions/session-binding.ts > bindOnHost > onCopy', 'the same comparison on the leader\'s copy of a row its host judges; a null answer ends the bind before the host is asked, or leaves the copy as the host\'s next record says'],
@@ -586,8 +588,10 @@ const JUDGED_CLEAN = new Map<string, string>([
  *  100: his inputs are stamped, and taken back, each with a patch and a predicate read, one site each in JUDGED_CLEAN
  *  (sessions/person-input-stamp.ts).
  *  106: what one input of his speaks to is noted on it, a patch and a predicate that always holds (inputSpeaksTo there).
+ *  112: the loss of a machine is marked as told and as gone on with, and a stop is owed until what was done away is
+ *  known, each a patch and a predicate (pods/sessions-back.ts, sessions/task-complete-stop.ts).
  *  107: the mode a start came to is saved, a patch and a predicate read, one site in JUDGED_CLEAN (settleLaunchMode). */
-const CHECKED = 108 + JUDGED_CLEAN.size
+const CHECKED = 112 + JUDGED_CLEAN.size
 
 /** An argument as written, through `x as T`, `x satisfies T` and parentheses. */
 const unwrap = (e: ts.Expression): ts.Expression => {

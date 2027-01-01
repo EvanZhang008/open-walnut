@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { sourceGoes } from '../../../src/core/sessions/resume-pace.js'
 import { FIX_SEND_SOURCE } from '../../../src/core/health-monitor/fix-task.js'
+import { callsNamed } from '../../helpers/source-calls.js'
 
 const ROOT = path.resolve(import.meta.dirname, '..', '..', '..')
 const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8')
@@ -49,14 +50,17 @@ const SOURCES: Record<string, { way: 'goes' | 'gated'; why: string }> = {
 }
 
 function sendSources(): Map<string, string[]> {
-  const pat = /EventNames\.SESSION_SEND,[\s\S]{0,900}?\[\s*['"]session-runner['"]\s*\]\s*,\s*\{\s*source(?:\s*:\s*([^,}\n]+))?\s*[,}]/g
+  const pat = /\[\s*['"]session-runner['"]\s*\]\s*,\s*\{\s*source(?:\s*:\s*([^,}\n]+))?\s*[,}]/
   const found = new Map<string, string[]>()
   for (const file of sourceFiles(path.join(ROOT, 'src'))) {
     const text = fs.readFileSync(file, 'utf8')
     const name = path.relative(ROOT, file).split(path.sep).join('/')
     const emits = text.split('EventNames.SESSION_SEND,').length - 1
     if (!emits) continue
-    const got = [...text.matchAll(pat)].map((m) => (m[1] ?? 'source').trim())
+    const got = callsNamed(text, ['emit'], file).filter((call) => call.includes('EventNames.SESSION_SEND,')).flatMap((call) => {
+      const m = pat.exec(call)
+      return m ? [(m[1] ?? 'source').trim()] : []
+    })
     expect(got.length, `${name}: every SESSION_SEND emit names its source right after ['session-runner']`).toBe(emits)
     for (const g of got) found.set(g, [...(found.get(g) ?? []), name])
   }

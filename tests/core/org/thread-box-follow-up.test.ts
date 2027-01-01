@@ -10,6 +10,7 @@
  * lost or refused: tests/core/org/thread-box-lost-guard.test.ts. Invented garden data.
  */
 import { describe, expect, it } from 'vitest'
+import { callsNamed } from '../../helpers/source-calls'
 import { emptyThreads, fileMessage, mergeThreads, normalizeThreads, setAnswers, splitThreadMessage, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { cardView, listedForHim } from '../../../src/core/org/thread-view.js'
 import { ackAnswersOn } from '../../../src/core/org/thread-answer-ack.js'
@@ -319,15 +320,16 @@ describe('a box send on a card waiting on his decision', () => {
     const path = await import('node:path')
     const ROOT = path.resolve(__dirname, '../../..')
     expect(await answerFollowUp({ taskId: 'mtask-garden-0001', threadId: 'th-0a1b2c3d4e5f', text: 'How deep?', person: true, box: { re: 'tm-0a1b2c3d4e5f' } })).toBeNull()
-    for (const [f, re] of [
-      ['src/web/routes/session-chat.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ box: namedBox \} : \{\}\)/],
-      ['src/web/routes/session-send-v1.ts', /answerFollowUp\(\{[\s\S]{0,300}\.\.\.\(namedBox \? \{ box: namedBox \} : \{\}\)/],
-      ['src/core/org/delivered-send-filing.ts', /answerFollowUp\(\{[\s\S]{0,200}input\.box \? \{ box: input\.box \}/],
-      ['src/providers/daemon-connection.ts', /await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/],
-    ] as const) expect(fs.readFileSync(path.join(ROOT, f), 'utf8'), f).toMatch(re)
+    const source = (f: string) => fs.readFileSync(path.join(ROOT, f), 'utf8')
+    for (const [f, box] of [
+      ['src/web/routes/session-chat.ts', '...(namedBox ? { box: namedBox } : {})'],
+      ['src/web/routes/session-send-v1.ts', '...(namedBox ? { box: namedBox } : {})'],
+      ['src/core/org/delivered-send-filing.ts', 'input.box ? { box: input.box }'],
+    ] as const) expect(callsNamed(source(f), ['answerFollowUp'], f).some((call) => call.includes(box)), f).toBe(true)
+    expect(source('src/providers/daemon-connection.ts')).toMatch(/await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/)
     // Every caller of answerFollowUp is one of these (a new one fails until it passes the box on). held-send.ts names no box:
     // it asks only for a send with none, or one whose place gives way to the question's id, and only finds an answer on record.
-    expect(fs.readFileSync(path.join(ROOT, 'src/web/routes/session-chat.ts'), 'utf8')).toMatch(/lateSendAnswersAnother\(\{[\s\S]{0,250}box: namedBox/)
+    expect(callsNamed(source('src/web/routes/session-chat.ts'), ['lateSendAnswersAnother']).some((call) => call.includes('box: namedBox'))).toBe(true)
     expect(fs.readFileSync(path.join(ROOT, 'src/core/org/held-send.ts'), 'utf8')).toMatch(/\(send\.box && !idOverPlace\([^\n]*answersAnother\([^\n]*return false;\n\s*return !\(await answerFollowUp/)
     const callers: string[] = []
     const walk = (d: string) => { for (const e of fs.readdirSync(path.join(ROOT, d), { withFileTypes: true })) { const p = `${d}/${e.name}`; if (e.isDirectory()) walk(p); else if (/\.ts$/.test(e.name) && /answerFollowUp\(\{/.test(fs.readFileSync(path.join(ROOT, p), 'utf8'))) callers.push(p) } }
