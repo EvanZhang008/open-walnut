@@ -35,7 +35,7 @@ export const SETTINGS_ROUTES = {
   '/api/stt': { file: 'stt.ts', reads: 'here', why: 'the speech engine installed on this machine' },
   '/api/expose': { file: 'expose.ts', reads: 'here', why: 'the public address of this machine' },
   'PUT /api/companion-build': { file: 'companion-build.ts', reads: 'here', why: 'the companion\'s updates, set from the primary' },
-  '/api/test-host': { file: 'test-host-fixture.ts', reads: 'here', why: 'test servers alone' },
+  '/api/test-host': { file: 'test-host-fixture.ts', reads: 'here', why: 'made-up machines for the tests alone' },
 } as const satisfies Record<string, { file: string; reads: 'here' | 'primary'; why: string; refuses?: 'itself' }>
 
 /** The routes that ask the rule below. */

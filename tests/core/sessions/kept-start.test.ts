@@ -66,7 +66,7 @@ describe('no launch setting is left out', () => {
   /** Settings of a start that are not kept, each with why. A new one is decided here or in kept-start.ts. */
   const NOT_KEPT: Record<string, string> = {
     taskIdPrefix: 'the task', requestedAt: 'this ask', message: 'the retry\'s own, else the task\'s description', firstLineUuid: 'this ask', idle: 'an engine switch\'s',
-    podFrom: 'a pod is asked for by Task.pod', userRequest: 'the user\'s words for one start', expectReply: 'the asker\'s', replyTimeoutSecs: 'the asker\'s', handsOn: 'the asker\'s',
+    builtMessage: 'the message as it was first built, this ask\'s', podFrom: 'a pod is asked for by Task.pod', userRequest: 'the user\'s words for one start', expectReply: 'the asker\'s', replyTimeoutSecs: 'the asker\'s', handsOn: 'the asker\'s',
     callerSid: 'who asks', callerJob: 'who asks', callerProgram: 'who asks', callerUnproven: 'who asks', startAttemptId: 'a confirmed plan\'s', source: 'who asks',
     awaitStart: 'how the call answers', answerWithinMs: 'how the call answers', ownMove: 'a move\'s', forkedFromSessionId: 'a move\'s', codexPreset: 'a move\'s',
     subagentModel: 'a move\'s', forkCut: 'a move\'s', byPerson: 'who asks', fixesHost: 'kept as Task.relief', queuedAt: 'the queue\'s',
