@@ -417,6 +417,12 @@ struct TaskBoardRow: View {
                     .scaleEffect(0.6)
                     .accessibilityIdentifier("board.resolving.\(row.id)")
                     .accessibilityLabel("Opening the session")
+            } else if let id = row.task?.id, TaskTransfers.shared.runs[id].map({ !$0.stage.ended }) == true {
+                ProgressView()
+                    .controlSize(.small)
+                    .scaleEffect(0.6)
+                    .accessibilityIdentifier("board.moving.\(row.id)")
+                    .accessibilityLabel("Moving")
             } else if let dot {
                 Circle()
                     .strokeBorder(Theme.danger, lineWidth: 1.5)

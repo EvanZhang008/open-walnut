@@ -17,7 +17,7 @@ import UIKit
 struct SessionPageMenu: View, Equatable {
     enum Choice {
         case task, instructions, onlyChat, leaveThreadsOnly, threads, threadsOff
-        case controls, transfer, queue, plan, changes, files
+        case controls, transfer, earlier, queue, plan, changes, files
         case restart, retry, rename(String), archive, info, terminate
     }
 
@@ -30,6 +30,8 @@ struct SessionPageMenu: View, Equatable {
     let taskId: String?
     let hasInstructions: Bool
     let threads: Threads?
+    /// It was moved here from another session, which is still there to be read.
+    let hasEarlier: Bool
     let canRetry: Bool
     let copies: [SessionCopyItem]
     let title: String
@@ -38,7 +40,7 @@ struct SessionPageMenu: View, Equatable {
 
     static func == (a: Self, b: Self) -> Bool {
         a.taskId == b.taskId && a.hasInstructions == b.hasInstructions && a.threads == b.threads
-            && a.canRetry == b.canRetry && a.copies == b.copies && a.title == b.title
+            && a.hasEarlier == b.hasEarlier && a.canRetry == b.canRetry && a.copies == b.copies && a.title == b.title
     }
 
     var body: some View {
@@ -67,6 +69,7 @@ struct SessionPageMenu: View, Equatable {
             row("Browse Files", "folder", "session.files", .files)
             Divider()
             Menu {
+                if hasEarlier { row("Earlier Chat", "clock.arrow.circlepath", "session.earlier", .earlier) }
                 row("Restart", "arrow.clockwise", "session.restart", .restart)
                 if canRetry { row("Retry", "arrow.uturn.forward", "session.retry", .retry) }
                 row("Rename", "pencil", "session.rename", .rename(title))

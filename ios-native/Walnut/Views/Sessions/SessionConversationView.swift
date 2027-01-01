@@ -27,6 +27,7 @@ struct SessionConversationView: View {
     @Environment(\.orgPagePlace) private var orgPagePlace
     /// The host pushed a page over this one (`composerCovered`).
     @Environment(\.composerCovered) private var coveredByHost
+    @Environment(\.sessionPlace) private var place
     @Environment(\.scenePhase) private var scenePhase
 
     /// Optional on purpose: WalnutTests host this page without the app
@@ -322,7 +323,7 @@ struct SessionConversationView: View {
             if let voiceMode {
                 // The queue stays in view while the voice bar holds the composer's seat.
                 VStack(spacing: 0) {
-                    TaskTransferStrip(session: session) { forkedSession = $0 }
+                    TaskTransferStrip(session: session, openSession: openMoved)
                     queueStrip
                     VoiceModeBar(
                         voice: voiceMode, activity: store.activity, working: store.streaming, compacting: store.compacting,
@@ -389,7 +390,7 @@ struct SessionConversationView: View {
         .modifier(TaskTransferPage(
             session: session, showTransfer: $showTransfer,
             busy: anySheetShown || keyboardUp || voiceMode != nil || store.readsEarlier, sheetUp: anySheetShown,
-            openSession: { forkedSession = $0 }
+            openSession: openMoved
         ))
         .panel(isPresented: $showNote) {
             SessionNoteSheet(sessionId: session.id)
@@ -476,6 +477,8 @@ struct SessionConversationView: View {
         // this one (the enclosing stack already knows WalnutSession pages).
         .navigationDestination(item: $forkedSession) { forked in
             SessionConversationView(session: forked)
+                .environment(\.sessionPlace, nil)
+                .environment(\.sessionUnder, session.id)
         }
         // Rename, Terminate's confirmation and the cron_owner force ladder, in their own
         // modifier: one more modifier on this chain is past what the type checker solves.
@@ -608,7 +611,7 @@ struct SessionConversationView: View {
     /// What sits above the composer: the queued messages, then the saved ones nearest the box.
     private var accessoryStack: some View {
         VStack(spacing: 0) {
-            TaskTransferStrip(session: session) { forkedSession = $0 }
+            TaskTransferStrip(session: session, openSession: openMoved)
             queueStrip
             SavedMessagesStrip(
                 model: saved, sendWords: { text, claim in await store.sendSaved(text, claim: claim) },
@@ -879,6 +882,7 @@ struct SessionConversationView: View {
             taskId: session.taskId,
             hasInstructions: role == "main" || role == "lead",
             threads: threadsOnlyActive ? .only(chatShown: onlyChatShown) : threadsTask != nil ? .beside(kept: threadsKept) : nil,
+            hasEarlier: TaskTransfers.shared.earlier(than: session.id) != nil,
             canRetry: SessionStatus(store.processStatus) == .error || SessionStatus(store.processStatus) == .stopped,
             copies: SessionCopyItem.items(sessionId: session.id, cwd: copyCwd),
             title: session.title ?? session.rowTitle,
@@ -886,6 +890,20 @@ struct SessionConversationView: View {
         )
         .equatable()
         .disabled(lifecycle.acting)
+    }
+
+    /// The task's new session takes this page's place where it can, else it is a page on top. An earlier chat is
+    /// always on top: Back leads to where the task is.
+    private func openMoved(_ next: WalnutSession) {
+        if let place, TaskTransfers.shared.earlier(than: session.id)?.from != next.id { place.open(next) } else { forkedSession = next }
+    }
+
+    private func openEarlier() {
+        guard let id = TaskTransfers.shared.earlier(than: session.id)?.from else { return }
+        Task {
+            guard let chat = await tasksStore?.resolveSession(id: id, task: linkedTask ?? fetchedTask) else { return }
+            forkedSession = chat
+        }
     }
 
     private func pickFromMenu(_ choice: SessionPageMenu.Choice) {
@@ -898,6 +916,7 @@ struct SessionConversationView: View {
         case .threadsOff: Task { await turnThreads(on: false) }
         case .controls: showControls = true
         case .transfer: showTransfer = true
+        case .earlier: openEarlier()
         case .queue: showQueue = true
         case .plan: showPlan = true
         case .changes: filesPage = .changes; showFiles = true
@@ -1085,7 +1104,7 @@ struct SessionConversationView: View {
         case .stopped: status = "Ended"
         case .unknown: status = ""
         }
-        let host = session.isLocal ? "Mac" : session.host
+        let host = TransferOptions.shownName(session.isLocal ? "__local__" : session.host)
         var parts = status.isEmpty ? [host] : [status, host]
         if let model = session.model, !model.isEmpty {
             parts.append(WalnutSession.shortModelName(model))

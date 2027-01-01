@@ -31,6 +31,8 @@ struct TasksTabView: View {
     @State private var draftReturnsToBoard = false
     @State private var draftReturnTask: Task<Void, Never>?
     @State private var draftTabBarHidden = false
+    /// Where a moved task's new session opens: on this page, in the old one's place.
+    @State private var place = SessionPlace()
     /// New task on an email (`ContentActionButtons`): its words go into the draft.
     @State private var contentLink = ContentActionLink.shared
 
@@ -170,6 +172,8 @@ struct TasksTabView: View {
                 // restore and every return to this tab put it on screen, and recorded it
                 // moved the restored session above what was opened after it.
                 .environment(\.recordsSessionOpen, false)
+                .environment(\.sessionPlace, place)
+                .onAppear { place.open = { show($0) } }
                 // Its Org pages are kept apart from the Chat tab's (`OrgPagePlace`).
                 .environment(\.orgPagePlace, .tasks)
                 // The tab bar steps aside while the drawer is out; this keeps the
@@ -180,6 +184,13 @@ struct TasksTabView: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { drawerButton }
                 }
+        } else if !restored, ViewMemory.readId("tasks", "session") != nil {
+            // The history is not read yet: "No session open" would say the place is lost.
+            Color.clear
+                .navigationTitle("Tasks")
+                .navigationBarTitleDisplayMode(.inline)
+                .ownBar()
+                .toolbar { ToolbarItem(placement: .topBarLeading) { drawerButton } }
         } else {
             TasksNoSessionPage(
                 openBoard: { drawer.setOpen(true) },

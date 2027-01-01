@@ -172,6 +172,39 @@ final class TaskTransferTests: XCTestCase {
         XCTAssertFalse(try found("done", from: "s-2", active: "s-3").1, "the task went on without it: nothing is asked again")
     }
 
+    func testEachChatOfAMoveLeadsToTheOther() {
+        typealias Link = TaskTransfers.Link
+        var links = TaskTransfers.linked([], Link(from: "a", to: "b", place: "Dev box"))
+        links = TaskTransfers.linked(links, Link(from: "b", to: "c", place: nil))
+        XCTAssertEqual(links.map(\.to), ["b", "c"])
+        // Back to the first session: it leads on to nowhere, and the last one leads to it.
+        links = TaskTransfers.linked(links, Link(from: "c", to: "a", place: nil))
+        XCTAssertNil(links.first { $0.from == "a" })
+        XCTAssertEqual(links.last, Link(from: "c", to: "a", place: nil))
+    }
+
+    func testARefusalSaysWhatToDo() {
+        func server(_ status: Int, _ code: String, _ words: String) -> APIError {
+            .server(status: status, code: code, message: words, serverHash: nil, serverContent: nil)
+        }
+        XCTAssertTrue(TaskTransfers.why(APIError.network(underlying: URLError(.notConnectedToInternet))).contains("nothing was moved"))
+        XCTAssertFalse(TaskTransfers.why(server(500, "http_error", "Internal Server Error")).contains("Internal"))
+        XCTAssertTrue(TaskTransfers.why(server(501, "not_supported_cloud", "Runs on your Mac only")).contains("Your Mac is not connected"))
+        XCTAssertEqual(TaskTransfers.why(server(409, "host_offline", "Dev box is not connected now.")), "Dev box is not connected now.")
+    }
+
+    func testPicksAreKeptOnlyWhileTheyStillHold() throws {
+        let options = try options(#", "defaultMode": "brief""#)
+        var pick = TransferPick(try XCTUnwrap(options.source))
+        pick.host = "devbox"
+        XCTAssertTrue(pick.holds(in: options))
+        XCTAssertEqual(pick.says(options), "Dev box, starts from a summary")
+        pick.mode = "carry"
+        XCTAssertEqual(pick.says(options), "Dev box, carries the conversation")
+        pick.host = "gone"
+        XCTAssertFalse(pick.holds(in: options))
+    }
+
     func testAnotherMoveOfTheTaskIsNotTakenForThisOne() throws {
         let json = #"{"engineSwitch":{"id":"sw-1","state":"switching","step":"writing_summary","to":{"engine":"claude","host":"cloud"}}}"#
         let now = try XCTUnwrap(JSONDecoder().decode(TaskSwitchAnswer.self, from: Data(json.utf8)).engineSwitch)

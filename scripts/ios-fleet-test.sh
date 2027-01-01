@@ -34,6 +34,7 @@
 # Usage:
 #   scripts/ios-fleet-test.sh [options] unit [-- XCODEBUILD ARGS]     # WalnutTests
 #   scripts/ios-fleet-test.sh [options] ui [-- RUN-UI-TESTS ARGS]     # WalnutUITests (paired runner)
+#                    (with --github, +small-phone as the first of them takes the smallest iPhone there is)
 #   scripts/ios-fleet-test.sh [options] build [-- XCODEBUILD ARGS]    # build-for-testing only
 #   scripts/ios-fleet-test.sh [options] run -- COMMAND...             # any command in ios-native,
 #                                                                     # with WALNUT_SIM_UDID set

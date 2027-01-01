@@ -30,6 +30,13 @@ struct TaskTransferSheet: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("transfer.oldServer")
                 } else if let options, let pick {
+                    if let moving, !sending {
+                        Section {
+                            Text("This task is already on its way. " + moving.words)
+                                .foregroundStyle(.secondary)
+                                .accessibilityIdentifier("transfer.already")
+                        }
+                    }
                     if macAway {
                         Section {
                             Text("Your Mac is not answering. This phone keeps the move and starts it once your Mac is back and Walnut is open here.")
@@ -57,7 +64,7 @@ struct TaskTransferSheet: View {
                         Text("Start")
                     } footer: {
                         Text(pick.shownMode(options) == "brief"
-                             ? "Its session writes a summary first, which can take a few minutes. When it cannot, Walnut carries the conversation if it fits."
+                             ? "This session writes a summary for the new one first, which can take a few minutes. When it cannot, the new one gets the conversation if it fits."
                              : "The new session gets the whole conversation when it fits, or else a summary.")
                     }
                 } else if options != nil {
@@ -70,6 +77,18 @@ struct TaskTransferSheet: View {
                 }
             }
             .disabled(sending)
+            // With many hosts how the conversation goes is further down than the button that starts it.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if let options, let pick, !blocked {
+                    Text(pick.says(options))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 10)
+                        .background(.bar)
+                        .accessibilityIdentifier("transfer.says")
+                }
+            }
             .navigationTitle("Transfer")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -83,7 +102,10 @@ struct TaskTransferSheet: View {
                 }
             }
             .task { await load() }
-            .onDisappear { open = false }
+            .onDisappear {
+                open = false
+                if !sending, moving == nil { TaskTransfers.shared.picks[taskId] = pick }
+            }
             .alert("Not transferred", isPresented: Binding(get: { refusal != nil }, set: { if !$0 { refusal = nil } })) {
                 Button("OK", role: .cancel) {}
             } message: {
@@ -92,7 +114,13 @@ struct TaskTransferSheet: View {
         }
     }
 
+    /// One move of a task at a time: the server would join a second one to it.
+    private var moving: TaskTransfers.Run? {
+        TaskTransfers.shared.runs[taskId].flatMap { $0.stage.ended ? nil : $0 }
+    }
+
     private var blocked: Bool {
+        if moving != nil { return true }
         guard let options, options.defaultMode != nil, let pick else { return true }
         return pick.blocker(options) != nil
     }
@@ -108,7 +136,7 @@ struct TaskTransferSheet: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(TransferRowStyle())
             .disabled(blocked != nil && !picked)
             .accessibilityAddTraits(picked ? .isSelected : [])
             .accessibilityHint(blocked ?? "")
@@ -122,9 +150,9 @@ struct TaskTransferSheet: View {
         loadError = nil
         do {
             let read = try await api.transferOptions(taskId: taskId)
-            _ = DurableStore.save(read, key: TaskTransfers.optionsKey)
+            read.keep()
             options = read
-            if pick == nil { pick = read.source.map(TransferPick.init) }
+            if pick == nil { pick = TaskTransfers.shared.picks[taskId].flatMap { $0.holds(in: read) ? $0 : nil } ?? read.source.map(TransferPick.init) }
         } catch let error as APIError where error.isCancelled {
             return
         } catch {
@@ -135,7 +163,7 @@ struct TaskTransferSheet: View {
                 if pick == nil { pick = away.source.map(TransferPick.init) }
                 return
             }
-            loadError = SessionControlsSheet.friendlyControlError(error)
+            loadError = "The choices could not be read. Check that your Mac and this phone are online, then try again."
         }
     }
 
@@ -146,14 +174,22 @@ struct TaskTransferSheet: View {
         defer { sending = false }
         do {
             try await TaskTransfers.shared.start(taskId: taskId, body: pick.body, place: pick.place(options), from: sessionId)
+            TaskTransfers.shared.picks[taskId] = nil
             if calledOff { return await TaskTransfers.shared.cancel(taskId: taskId) }
             AppLog.info("transfer", "task transfer started", ["taskId": taskId, "engine": pick.engine, "host": pick.host])
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             dismiss()
         } catch {
             AppLog.info("transfer", "task transfer refused", ["taskId": taskId])
-            let why = SessionControlsSheet.friendlyControlError(error)
+            let why = TaskTransfers.why(error)
             if open { refusal = why } else if !calledOff { TaskTransfers.shared.refused(taskId: taskId, place: pick.place(options), why: why) }
         }
+    }
+}
+
+/// A plain row that keeps its words as they are while it cannot be picked: the system's fades them past reading.
+private struct TransferRowStyle: ButtonStyle { // ui-standard-ok: a form's own row, no key drawn
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.5 : 1)
     }
 }

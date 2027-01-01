@@ -80,7 +80,9 @@ final class TaskTransferUITests: XCTestCase {
         // A page nobody types on opens it by itself, with Open there for a moment before it does.
         if !progress.waitForNonExistence(timeout: 5), open.exists { open.tap() }
         XCTAssertTrue(progress.waitForNonExistence(timeout: 15), "the new session did not open")
-        // The new session is a page over the old one: Back leads to the old chat.
+        // The new session took the old one's place: the board's key is there, and the earlier chat is a tap away.
+        XCTAssertTrue(app.buttons["tasks.menu"].waitForExistence(timeout: 15), "no way to the board from the new chat")
+        XCTAssertTrue(app.buttons["transfer.earlier"].waitForExistence(timeout: 5), "no way to the earlier chat")
         XCTAssertTrue(app.buttons["session.menu"].waitForExistence(timeout: 15), "no chat after the move")
         let held = NSPredicate(format: "value CONTAINS %@", words)
         XCTAssertTrue(app.descendants(matching: .any).matching(identifier: "chat.composer").matching(held).firstMatch.waitForExistence(timeout: 10),

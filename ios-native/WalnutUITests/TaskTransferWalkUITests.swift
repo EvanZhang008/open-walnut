@@ -11,6 +11,7 @@ final class TaskTransferWalkUITests: XCTestCase {
     private var app: XCUIApplication!
     private var n = 0
     private var arguments: [String] = []
+    private static let dark = ["-walnut.debug.dark", "YES"]
 
     override func setUpWithError() throws {
         continueAfterFailure = true
@@ -120,7 +121,8 @@ final class TaskTransferWalkUITests: XCTestCase {
         hideKeyboard(); shot("keyboard-down"); say("strip: \(strip); box: \(words)")
         waitLanded(60); say("landed; box now: \(words); \(whereAmI())"); shot("landed")
         rest(3); shot("landed-2")
-        // Back to the old chat, and to the board and in again.
+        // The earlier chat and back, and to the board and in again.
+        if app.buttons["transfer.earlier"].exists { app.buttons["transfer.earlier"].tap() }; rest(3); say("earlier chat: box \(words)"); shot("earlier-chat")
         app.navigationBars.buttons.firstMatch.tap(); rest(2); say("after Back: box \(words)"); shot("after-back")
         openTask(TaskTransferWalkWorld.one); rest(2); say("opened from the board: box \(words)"); shot("from-board")
         write("Second words"); rest(1); app.buttons["chat.send"].firstMatch.tap(); rest(3); shot("sent-second")
@@ -222,8 +224,8 @@ final class TaskTransferWalkUITests: XCTestCase {
         waitLanded(60)
         if app.buttons["transfer.open"].exists { say("Open was offered"); app.buttons["transfer.open"].tap() }
         rest(2); say("landed: \(whereAmI()); box \(words); moves asked for \(world.count("POST /api/v1/tasks/\(TaskTransferWalkWorld.one)/transfer"))"); shot("no-answer-landed")
-        // Back: the old chat says where the task goes on, and Open leads there.
-        app.navigationBars.buttons.firstMatch.tap(); rest(2); say("old chat: \(el("transfer.wentOn").exists ? el("transfer.wentOn").label : "says nothing")"); shot("old-chat")
+        // The old chat is a tap away, says where the task goes on, and Open leads back there.
+        if app.buttons["transfer.earlier"].exists { app.buttons["transfer.earlier"].tap() }; rest(3); say("old chat: \(el("transfer.wentOn").exists ? el("transfer.wentOn").label : "says nothing")"); shot("old-chat")
         if app.buttons["transfer.open"].exists { app.buttons["transfer.open"].tap(); rest(2); say("open: \(whereAmI())"); shot("old-chat-open") }
     }
 
@@ -269,10 +271,9 @@ final class TaskTransferWalkUITests: XCTestCase {
 
     // 9. The largest text, dark.
     @MainActor func test09LargestDark() {
-        XCUIDevice.shared.appearance = .dark
         world.many = true
         world.plan = .init(summaryFor: 12, movingFor: 8)
-        launch(["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        launch(Self.dark + ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
         openTask(TaskTransferWalkWorld.one); shot("chat"); app.buttons["session.menu"].firstMatch.tap(); rest(1); shot("menu")
         _ = revealInList(app, app.buttons["session.transfer"])
         app.buttons["session.transfer"].tap(); rest(2); shot("sheet")
@@ -312,7 +313,8 @@ final class TaskTransferWalkUITests: XCTestCase {
         app.buttons["session.transfer"].tap(); rest(2); shot("medium")
         pick("transfer.host.studio"); rest(1); shot("host-picked"); app.swipeUp(); rest(1); shot("bottom")
         app.swipeDown(); app.swipeDown(); rest(1); shot("top-again")
-        XCUIDevice.shared.appearance = .dark; rest(2); shot("dark"); app.swipeUp(); rest(1); shot("dark-bottom")
+        // Dark by the app's own argument: the device's switch leaves it light on a GitHub runner.
+        app.terminate(); launch(Self.dark); openTask(TaskTransferWalkWorld.one); shot("dark-chat"); openSheet(); rest(1); shot("dark"); app.swipeUp(); rest(1); shot("dark-bottom")
         pick("transfer.mode.brief"); shot("summary-only"); say("only the summary picked, submit \(app.buttons["transfer.submit"].isEnabled)")
     }
 
@@ -326,6 +328,7 @@ final class TaskTransferWalkUITests: XCTestCase {
             if app.buttons["transfer.open"].exists { say("Open was offered"); app.buttons["transfer.open"].tap(); rest(2) }
             say("move \(i + 1): box \(words); \(whereAmI())"); shot("move-\(i + 1)")
         }
-        for i in 1...5 { app.navigationBars.buttons.firstMatch.tap(); rest(1.5); say("Back \(i): box \(words)"); if i == 1 || i == 5 { shot("back-\(i)") } }
+        // Every chat leads to the one before it, and Back to where the task is.
+        for i in 1...3 where app.buttons["transfer.earlier"].exists { app.buttons["transfer.earlier"].tap(); rest(3); say("earlier \(i): box \(words); \(whereAmI())"); if i == 1 { shot("earlier") } }
     }
 }

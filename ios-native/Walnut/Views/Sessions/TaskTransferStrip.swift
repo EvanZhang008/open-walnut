@@ -7,6 +7,8 @@ struct TaskTransferStrip: View {
     let openSession: (WalnutSession) -> Void
 
     @Environment(TasksStore.self) private var tasksStore: TasksStore?
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.sessionUnder) private var sessionUnder
     @State private var cancelling = false
 
     private var run: TaskTransfers.Run? { session.taskId.flatMap { TaskTransfers.shared.runs[$0] } }
@@ -21,8 +23,11 @@ struct TaskTransferStrip: View {
                 }
                 words(run.words, "transfer.progress")
                 if case .landed(let id) = run.stage {
-                    open(id) { TaskTransfers.shared.opens(taskId: taskId, sessionId: id) }
-                    NoticeCloseButton("transfer.strip.close") { TaskTransfers.shared.clear(taskId: taskId) }
+                    // The page opens the new chat itself within a moment: no button to reach for before it does.
+                    if run.offersOpen {
+                        open(id, "Open", "transfer.open") { TaskTransfers.shared.opens(taskId: taskId, sessionId: id) }
+                        NoticeCloseButton("transfer.strip.close") { TaskTransfers.shared.clear(taskId: taskId) }
+                    }
                 } else if run.canCancel {
                     Button("Cancel") {
                         cancelling = true
@@ -36,12 +41,19 @@ struct TaskTransferStrip: View {
                     .accessibilityIdentifier("transfer.cancel")
                 }
             }
-        } else if let next = TaskTransfers.shared.wentOn[session.id] {
-            // Back from the new chat, this one looks the same: it says where the task goes on.
+        } else if let next = TaskTransfers.shared.next(of: session.id) {
+            // An earlier chat looks the same: it says where the task goes on.
             card {
                 words("This task goes on in its new session", "transfer.wentOn")
-                open(next) {}
-                NoticeCloseButton("transfer.wentOn.close") { TaskTransfers.shared.forgetNext(of: session.id) }
+                open(next, "Open", "transfer.open") {}
+                NoticeCloseButton("transfer.wentOn.close") { TaskTransfers.shared.closeLine(of: session.id) }
+            }
+        } else if let move = TaskTransfers.shared.arrival(of: session.id) {
+            card {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.tint)
+                words(move.place.map { "Moved to \($0)" } ?? "A new session", "transfer.arrived")
+                open(move.from, "Earlier Chat", "transfer.earlier") {}
+                NoticeCloseButton("transfer.arrived.close") { TaskTransfers.shared.seen(session.id) }
             }
         }
     }
@@ -53,8 +65,10 @@ struct TaskTransferStrip: View {
             .accessibilityIdentifier(id)
     }
 
-    private func open(_ id: String, first: @escaping () -> Void) -> some View {
-        Button("Open") {
+    private func open(_ id: String, _ title: String, _ identifier: String, first: @escaping () -> Void) -> some View {
+        Button(title) {
+            // The page under this one is that chat.
+            if sessionUnder == id { return dismiss() }
             Task {
                 guard let next = await tasksStore?.resolveSession(id: id, task: session.taskId.flatMap { tasksStore?.taskRows.row($0) }) else { return }
                 first()
@@ -62,7 +76,7 @@ struct TaskTransferStrip: View {
             }
         }
         .walnutTouchTarget()
-        .accessibilityIdentifier("transfer.open")
+        .accessibilityIdentifier(identifier)
     }
 
     private func card<V: View>(@ViewBuilder _ content: () -> V) -> some View {
@@ -118,7 +132,10 @@ struct TaskTransferPage: ViewModifier {
                 }
             }
             .onAppear { onScreen = true }
-            .onDisappear { onScreen = false }
+            .onDisappear {
+                onScreen = false
+                TaskTransfers.shared.seen(session.id)
+            }
             .onChange(of: busy, initial: true) { _, now in busyNow = now }
             .task(id: LandingKey(stage: stage, sheetUp: showTransfer)) { await landed() }
             .alert("The transfer did not finish", isPresented: Binding(get: { failure != nil }, set: { if !$0 { clear() } })) {
@@ -136,10 +153,28 @@ struct TaskTransferPage: ViewModifier {
     private func landed() async {
         guard let taskId = session.taskId, case .landed(let id) = stage else { return }
         if id == session.id { TaskTransfers.shared.opens(taskId: taskId, sessionId: id); return }
+        // Its own sheet is closing: this runs again once it is gone.
+        if showTransfer { return }
         guard onScreen, !busy,
               let next = await tasksStore?.resolveSession(id: id, task: tasksStore?.taskRows.row(taskId)),
-              onScreen, !busyNow, stage == .landed(sessionId: id) else { return }
+              onScreen, !busyNow, stage == .landed(sessionId: id) else {
+            if stage == .landed(sessionId: id) { TaskTransfers.shared.offerOpen(taskId: taskId) }
+            return
+        }
         TaskTransfers.shared.opens(taskId: taskId, sessionId: id)
         openSession(next)
     }
+}
+
+/// The Tasks tab's own page: a task's new session takes the old one's place there, so the board's key stays.
+@MainActor
+final class SessionPlace {
+    var open: (WalnutSession) -> Void = { _ in }
+}
+
+extension EnvironmentValues {
+    /// Set on a page another session can take the place of. Elsewhere the new session is a page on top.
+    @Entry var sessionPlace: SessionPlace?
+    /// The session whose page this one lies over.
+    @Entry var sessionUnder: String?
 }

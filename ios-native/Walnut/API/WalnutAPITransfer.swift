@@ -43,6 +43,19 @@ struct TransferOptions: Codable, Equatable {
     }
 
     static let sameEngine = ""
+
+    /// A host's own name, from the choices read last (kept in memory: a page's title asks at each pass).
+    @MainActor static func shownName(_ alias: String) -> String {
+        if names == nil { names = Dictionary((DurableStore.load(TransferOptions.self, key: TaskTransfers.optionsKey)?.hosts ?? []).map { ($0.alias, $0.name) }, uniquingKeysWith: { a, _ in a }) }
+        return names?[alias] ?? (alias == "__local__" ? "Mac" : alias)
+    }
+    @MainActor private static var names: [String: String]?
+    /// Keeps the choices just read, for the names above and for a Mac that is away.
+    @MainActor func keep() {
+        _ = DurableStore.save(self, key: TaskTransfers.optionsKey)
+        Self.forgetNames()
+    }
+    @MainActor static func forgetNames() { names = nil }
 }
 
 /// The sheet's picks. `mode` nil: the person picked no way, so none is sent and the server's default applies.
@@ -50,8 +63,11 @@ struct TransferPick: Equatable {
     var engine: String
     var host: String
     var mode: String?
+    /// Where the task ran as they were made.
+    let start: TransferOptions.Source
 
     init(_ source: TransferOptions.Source) {
+        start = source
         engine = source.engine
         host = source.host
     }
@@ -73,8 +89,19 @@ struct TransferPick: Equatable {
         return machine.map { "\(harness) on \($0)" } ?? harness
     }
 
+    /// Picks made before are kept while the task still runs where it did and both are still offered.
+    func holds(in options: TransferOptions) -> Bool {
+        options.source == start && options.engines.contains { $0.id == engine } && options.hosts.contains { $0.alias == host }
+    }
+
+    /// What Transfer does, in one line.
+    func says(_ options: TransferOptions) -> String {
+        let way = shownMode(options) == "brief" ? "starts from a summary" : "carries the conversation"
+        return (place(options) ?? "A new session here") + ", " + way
+    }
+
     var body: TransferBody {
-        TransferBody(engine: engine == TransferOptions.sameEngine ? nil : engine, host: host, mode: mode, wait_ms: 8000)
+        TransferBody(engine: engine == TransferOptions.sameEngine ? nil : engine, host: host, mode: mode, wait_ms: 1500)
     }
 }
 
@@ -142,12 +169,12 @@ struct TaskPlaced: Decodable { let state: String }
 
 extension WalnutAPI {
     func transferOptions(taskId: String) async throws -> TransferOptions {
-        try await get("/tasks/\(escape(taskId))/transfer-options")
+        try await send("GET", "/tasks/\(escape(taskId))/transfer-options", body: nil as [String: String]?, timeout: 10)
     }
 
     /// Answers within a few seconds, a refusal included; a longer move goes on at the server (`transferJob`).
     func transferTask(taskId: String, body: TransferBody) async throws -> TransferJob {
-        try await send("POST", "/tasks/\(escape(taskId))/transfer", body: body, timeout: 20)
+        try await send("POST", "/tasks/\(escape(taskId))/transfer", body: body, timeout: 10)
     }
 
     func transferJob(id: String) async throws -> TransferJob {

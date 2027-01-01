@@ -139,7 +139,7 @@ final class TaskTransferWalkWorld {
             if many_ {
                 hosts += [["alias": "attic-server-with-a-long-name.example.net"], ["alias": "studio", "label": "Studio Mac"], ["alias": "loft", "label": "Loft"], ["alias": "pi", "label": "Raspberry Pi in the hall"]]
                 engines += [["id": "gemini", "displayName": "Gemini CLI"], ["id": "custom", "displayName": "My own harness"]]
-                blocked = hosts.dropFirst().map { ["engine": "custom", "host": $0["alias"]!, "blockedReason": "My own harness runs on this machine only: its adapter command is this machine's config"] }
+                blocked = [["engine": "codex", "host": "buildbox", "blockedReason": "Codex is not installed on Build box"]] + hosts.dropFirst().map { ["engine": "custom", "host": $0["alias"]!, "blockedReason": "My own harness runs on this machine only: its adapter command is this machine's config"] }
             }
             return (200, ["taskId": p[1], "source": ["sessionId": s.id, "engine": s.engine, "host": s.host.isEmpty ? "__local__" : s.host, "cwd": "/work/home"],
                           "engines": engines, "hosts": hosts, "options": blocked, "defaultMode": "brief"] as [String: Any])

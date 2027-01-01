@@ -47,10 +47,7 @@ struct TaskStartHostRow: View {
     }
 
     /// The host's own name, from the choices read last.
-    private static func name(_ alias: String) -> String {
-        DurableStore.load(TransferOptions.self, key: TaskTransfers.optionsKey)?.hosts.first { $0.alias == alias }?.name
-            ?? (alias == "__local__" ? "Mac" : alias)
-    }
+    private static func name(_ alias: String) -> String { TransferOptions.shownName(alias) }
 }
 
 private struct TaskStartHostSheet: View {
@@ -109,7 +106,7 @@ private struct TaskStartHostSheet: View {
         loadError = nil
         do {
             let read = try await api.transferOptions(taskId: taskId)
-            _ = DurableStore.save(read, key: TaskTransfers.optionsKey)
+            read.keep()
             hosts = read.hosts
         } catch let error as APIError where error.isCancelled {
             return

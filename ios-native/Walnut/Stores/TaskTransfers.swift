@@ -31,6 +31,8 @@ final class TaskTransfers {
         var stage: Stage = .moving
         /// What came of a Cancel that did not take the move back.
         var cancelNote: String?
+        /// It landed and its page stays where it is: the line offers the new chat.
+        var offersOpen = false
 
         var words: String {
             guard let cancelNote, !stage.ended else { return stageWords }
@@ -42,7 +44,7 @@ final class TaskTransfers {
             case .moving: return place.map { "Moving to \($0)…" } ?? "Starting a new session…"
             case .waitingForMac: return place.map { "Moves to \($0) when your Mac is back" } ?? "Starts a new session when your Mac is back"
             case .waitingForTurn: return place.map { "Moves to \($0) when this turn ends" } ?? "Starts a new session when this turn ends"
-            case .writingSummary: return "Writing a summary for the new session…"
+            case .writingSummary: return "Writing a summary first…"
             case .landed: return place.map { "Moved to \($0)" } ?? "The new session is ready"
             case .failed(let why): return why
             }
@@ -76,14 +78,22 @@ final class TaskTransfers {
 
     nonisolated static let recordsKey = "task-transfers"
     nonisolated static let optionsKey = "transfer-options-last"
+    nonisolated static let linksKey = "task-transfer-links"
     /// A day, as the companion holds a message: a move he no longer expects never starts.
     nonisolated static let keptFor: TimeInterval = 86_400
     nonisolated static let expired = "Your Mac was away for more than a day, so this task did not move. Transfer it again if you still want to."
     nonisolated static let unknownEnd = "How this move ended could not be read. Open the task from the board to see where it runs."
 
     private(set) var runs: [String: Run] = [:]
-    /// A session this phone opened the new one of, and that new one: the old chat says it goes on there.
-    private(set) var wentOn: [String: String] = [:]
+    /// A session this phone opened the new one of, and that new one: each chat leads to the other.
+    struct Link: Codable, Equatable { let from: String; let to: String; var place: String? }
+    private(set) var links: [Link] = DurableStore.load([Link].self, key: TaskTransfers.linksKey) ?? []
+    /// New chats this phone just opened: each says so until its line is closed or its page is left.
+    private var arrived: Set<String> = []
+    /// Old chats whose line about the new one was closed.
+    private var linesClosed: Set<String> = []
+    /// What was picked on a sheet that was closed without Transfer, by task.
+    @ObservationIgnored var picks: [String: TransferPick] = [:]
     /// The record each task is followed for; one replaced, cancelled or erased writes nothing more.
     private var active: [String: String] = [:]
     /// Cancelled before the Mac's answer was read: one it took after all is taken back.
@@ -128,15 +138,31 @@ final class TaskTransfers {
     func opens(taskId: String, sessionId: String, drafts: ComposerDrafts = .shared) {
         if let from = runs[taskId]?.from, from != sessionId {
             drafts.moves("session:\(from)", into: "session:\(sessionId)")
-            wentOn[from] = sessionId
+            links = Self.linked(links, Link(from: from, to: sessionId, place: runs[taskId]?.place))
+            arrived.insert(sessionId)
+            linesClosed.subtract([from, sessionId])
+            _ = DurableStore.save(links, key: Self.linksKey)
         }
-        // A move back to an earlier session goes on in that one.
-        wentOn[sessionId] = nil
         clear(taskId: taskId)
     }
 
-    /// The old chat's line was closed.
-    func forgetNext(of sessionId: String) { wentOn[sessionId] = nil }
+    /// The newest 50. A move back to an earlier session goes on in that one, so it leads nowhere any more.
+    nonisolated static func linked(_ links: [Link], _ new: Link) -> [Link] {
+        Array((links.filter { $0.from != new.from && $0.from != new.to && $0.to != new.to } + [new]).suffix(50))
+    }
+
+    /// Where this chat's task goes on.
+    func next(of sessionId: String) -> String? {
+        linesClosed.contains(sessionId) ? nil : links.last { $0.from == sessionId }?.to
+    }
+    /// The move that made this chat, while it is news; `earlier` always.
+    func arrival(of sessionId: String) -> Link? { arrived.contains(sessionId) ? earlier(than: sessionId) : nil }
+    func earlier(than sessionId: String) -> Link? { links.last { $0.to == sessionId } }
+    func closeLine(of sessionId: String) { linesClosed.insert(sessionId) }
+    func seen(_ sessionId: String) { if arrived.contains(sessionId) { arrived.remove(sessionId) } }
+
+    /// Its page is not the one on screen, or someone types, reads or talks there.
+    func offerOpen(taskId: String) { if runs[taskId]?.offersOpen == false { runs[taskId]?.offersOpen = true } }
 
     /// He saw how it ended, or it is not wanted any more.
     func clear(taskId: String) {
@@ -191,7 +217,11 @@ final class TaskTransfers {
         pairing += 1
         active = [:]
         runs = [:]
-        wentOn = [:]
+        links = []
+        arrived = []
+        picks = [:]
+        TransferOptions.forgetNames()
+        DurableStore.remove(key: Self.linksKey)
         DurableStore.remove(key: Self.recordsKey)
     }
 
@@ -254,7 +284,7 @@ final class TaskTransfers {
                 } else if Self.answerLost(error) {
                     return lookFor(one)
                 } else {
-                    return settle(one, .failed(Self.readAgain(after: error) ? Self.unknownEnd : error.localizedDescription))
+                    return settle(one, .failed(Self.readAgain(after: error) ? Self.unknownEnd : Self.why(error)))
                 }
             }
         }
@@ -317,7 +347,7 @@ final class TaskTransfers {
                 return accepted(one, job)
             } catch {
                 guard active[one.taskId] == one.id else { return }
-                guard Self.readAgain(after: error) else { return settle(one, .failed(error.localizedDescription)) }
+                guard Self.readAgain(after: error) else { return settle(one, .failed(Self.why(error))) }
                 guard isFresh(one) else { return settle(one, .failed(Self.unknownEnd)) }
                 failures += 1
                 try? await Task.sleep(for: .seconds(min(15, 2 * failures)))
@@ -418,7 +448,7 @@ final class TaskTransfers {
                     jobOver = true
                     continue
                 }
-                guard Self.readAgain(after: error) else { return settle(one, .failed(error.localizedDescription)) }
+                guard Self.readAgain(after: error) else { return settle(one, .failed(Self.why(error))) }
                 failures += 1
                 try? await Task.sleep(for: .seconds(min(15, 2 * failures)))
             }
@@ -432,6 +462,18 @@ final class TaskTransfers {
         if let to = target.host, to != asked.host { host = to == "__local__" ? "Mac" : to }
         guard let engine = target.engine, let askedEngine = asked.engine, engine != askedEngine else { return host }
         return host.map { "\(engine) on \($0)" } ?? engine
+    }
+
+    /// Why the server would not move it, in words that say what to do. Its own sentence, when it has one.
+    nonisolated static func why(_ error: Error) -> String {
+        if neverSent(error) { return "Walnut could not be reached, so nothing was moved. Try again when this phone is online." }
+        guard let error = error as? APIError else { return error.localizedDescription }
+        if error.isLeaderUnreachableForNow { return BridgeOfflineCopy.message(error) }
+        if error.isLeaderUnreachable { return "Your Mac is not connected now, so nothing was moved. Try again once it is on." }
+        if case .server(let status, "http_error", _, _, _) = error, status >= 500 {
+            return "Walnut could not start this move, so the task stays where it is. Try again in a minute."
+        }
+        return error.localizedDescription
     }
 
     private func show(_ one: Record, _ stage: Stage) {

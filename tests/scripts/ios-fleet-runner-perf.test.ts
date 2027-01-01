@@ -74,6 +74,21 @@ describe('remote-run.sh --runner and the perf gates', () => {
     expect(['1:ui:1', '0:ui:1', '1:ui:0', '1:unit:1'].map(may)).toEqual(['1', 'no', 'no', 'no'])
   })
 
+  it('+small-phone makes the smallest phone the runtime has, and any other run the newest plain one', () => {
+    const from = src.indexOf("python3 -c '", src.indexOf('read -r RUNTIME DEVTYPE')) + "python3 -c '".length
+    const code = src.slice(from, src.indexOf(`' "$SMALL")`, from))
+    const type = (name: string) => ({ name, productFamily: 'iPhone', identifier: name.replaceAll(' ', '-') })
+    const pick = (small: string, names: string[]) => {
+      const list = { runtimes: [{ platform: 'iOS', isAvailable: true, version: '27.2', identifier: 'iOS-27-2', supportedDeviceTypes: names.map(type) }] }
+      return spawnSync('python3', ['-c', code, small], { input: JSON.stringify(list), encoding: 'utf8' }).stdout.trim().split(' ')[1]
+    }
+    const all = ['iPhone 17', 'iPhone 18 Pro', 'iPhone 13 mini', 'iPhone SE (3rd generation)', 'iPhone 17e']
+    expect(pick('0', all)).toBe('iPhone-18-Pro')
+    expect(pick('1', all)).toBe('iPhone-SE-(3rd-generation)')
+    expect(pick('1', ['iPhone 17', 'iPhone 17e', 'iPhone 18 Pro'])).toBe('iPhone-17e')
+    expect(pick('1', ['iPhone 17'])).toBe('iPhone-17')
+  })
+
   it('the unit run passes them to xcodebuild before the caller\'s arguments', () => {
     expect(src).toContain('-only-testing:WalnutTests ${RUNNER_SKIP[@]+"${RUNNER_SKIP[@]}"} "$@" & ;;')
     // SIM_LIB is this script's own checkout, resolved before the run goes into the sources.

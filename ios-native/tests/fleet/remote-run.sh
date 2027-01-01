@@ -76,6 +76,8 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
+# First in a GitHub run's arguments: the smallest phone there is, for how a page looks on one. A Mac keeps its own simulator.
+SMALL=0; if [ "${1:-}" = +small-phone ]; then shift; [ "$RUNNER" = 0 ] || SMALL=1; fi
 case $MIN_IDLE in ''|*[!0-9]*) echo "remote-run: --min-idle takes a whole percent" >&2; exit 64 ;; esac
 
 # The login shell host_exec runs this from reads the Mac owner's profile, which may name
@@ -298,7 +300,12 @@ def order(r):
     plain = any(rank(t)[0] >= 0 for t in types(r))
     return (plain, tuple(int(x) for x in r["version"].split(".")))
 rt = max(rts, key=order)
-print(rt["identifier"], (types(rt) or rt["supportedDeviceTypes"])[-1]["identifier"])') \
+# The smallest screen first: an SE, then a mini, then the plain small one of a year (iPhone 17e).
+def small(t):
+    n = t["name"]
+    return 3 if n.startswith("iPhone SE") else 2 if n.endswith(" mini") else 1 if re.match(r"iPhone \d+e$", n) else 0
+at = max((t for t in types(rt) if small(t)), key=small, default=None) if sys.argv[1:] == ["1"] else None
+print(rt["identifier"], (at or (types(rt) or rt["supportedDeviceTypes"])[-1])["identifier"])' "$SMALL") \
       || refuse 69 "no iOS simulator runtime on this Mac (Xcode > Settings > Components)" missing
     UDID=$(/usr/bin/xcrun simctl create "$SIM_NAME" "$DEVTYPE" "$RUNTIME") || refuse 69 "could not create the test simulator" missing
     printf '%s\n' "$UDID" > "$SIM_FILE"
