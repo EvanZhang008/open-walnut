@@ -32,7 +32,7 @@
     "src/core/org/answer-said.ts#answerSaid sameWords",
     "src/core/org/answered-in-turn.ts#answeredInTurn standsIn",
     "src/core/org/answered-twins.ts#asksWhatHeSaid offersMore",
-    "src/core/org/ask-earlier.ts#earlierAsksOf sameQuestionText",
+    "src/core/org/ask-earlier.ts#putBefore sameQuestionText",
     "src/core/org/ask-earlier.ts#earlierAsksOf standsIn",
     "src/core/org/ask-explained.ts#explainAnswered saysElse",
     "src/core/org/ask-explained.ts#saidOn standsIn",

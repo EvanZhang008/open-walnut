@@ -52,14 +52,34 @@ export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[], ask
   return all;
 }
 
+/** Every question ever put on the card, the oldest first. */
+const askedOn = ({ opener, messages }: Card): ThreadReply[] => [opener, ...(Array.isArray(messages) ? messages : [])]
+  .flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
+  .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
+
+/** Of `asks`, what was put before `now` as the same question: by its id, by a wording taken over by it (`gone`), or in the very same words. */
+const putBefore = (now: ThreadReply, asks: readonly ThreadReply[], gone: (r: ThreadReply) => boolean): ThreadReply[] =>
+  asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+
+/** One he decided by a choice ends the versions before it. */
+const sinceChoice = (rs: ThreadReply[]): ThreadReply[] => rs.slice(rs.map((x) => x.acted?.how).lastIndexOf('choice') + 1);
+
 type HisWords = Parameters<typeof answeredAsk>[0] & { at: string; text?: string; replyTo?: { id: string }; delivery?: { withdrawn?: boolean }; replies?: ThreadReply[] };
 /** The questions of a card by questionNameOf: those only taken over by a newer wording, each with the newest one, and those he answered or wrote on. */
 export interface Wordings { over: ReadonlyMap<string, string>; his: ReadonlySet<string> }
+/** Whether the line under `now` comes to `r`, which nothing was done to (earlierAsksOf opens it by the same two rules). */
+const lineComesTo = (r: ThreadReply, now: ThreadReply, t: Card): boolean => {
+  if (decisionSettled(now)) return true;
+  const asks = askedOn(t), named = (x: ThreadReply) => (y: ThreadReply): boolean => questionNameOf(y) === questionNameOf(x), it = asks.find(named(now));
+  return !t.closed && !!it && sinceChoice(putBefore(it, asks, named(r))).some(named(r));
+};
+
 /**
  * Which wordings of one question, put under one message, were only taken over by the next: over, with no answer and no words of his
  * on them while they were the newest (what he did after that is on the newer one). So is one nothing was done to: no message of the
  * card says it, and the line under the newest one does (earlierAsksOf). One that asks him still, by an id of its own, is none, nor is one
- * taken back unread. Told by ids and times alone: two ids with no `replaces` between them are two questions.
+ * taken back unread; nor is one that line does not come to, on a card that closed with the question open or before one he chose: it stays
+ * a message, or no place would say it. Told by ids and times alone: two ids with no `replaces` between them are two questions.
  */
 export function wordingsOn(t: object): Wordings {
   const { opener, messages } = t as { opener?: HisWords; messages?: readonly HisWords[] };
@@ -72,7 +92,7 @@ export function wordingsOn(t: object): Wordings {
       const then = (at: string): boolean => !later[0] || at < later[0].at;
       const acted = r.acted && (r.acted.how === 'choice' || r.acted.how === 'reply' || r.acted.how === 'reaction' || r.acted.ended) && then(r.acted.at);
       if (acted || words.some((w) => (!!r.id && w.replyTo?.id === r.id) || (sameDecisionId(answeredAsk(w), r.askId) && w.at >= r.at && then(w.at)))) his.add(questionNameOf(r));
-      else if (later.length && (decisionSettled(r) || (untouched(r) && !asksNow(r, asks, t)))) over.set(questionNameOf(r), questionNameOf(later.at(-1)!));
+      else if (later.length && (decisionSettled(r) || (untouched(r) && !asksNow(r, asks, t) && lineComesTo(r, later.at(-1)!, t as Card)))) over.set(questionNameOf(r), questionNameOf(later.at(-1)!));
     }
   }
   return { over, his };
@@ -84,22 +104,21 @@ export function wordingsOn(t: object): Wordings {
  * line then opens only what no message of the card says, and none of it as unread: he is through with that question.
  */
 export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
-  const { state, closed, askId, opener, messages } = t as Card;
+  const { state, closed, askId, messages } = t as Card;
   if ((state !== 'needs' && of === undefined) || (closed && of === undefined) || !Array.isArray(messages)) return [];
-  const asks = [opener, ...messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
-    .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
+  const asks = askedOn(t as Card);
   const now = asks.filter((r) => r.kind === 'ask' && (of !== undefined ? questionNameOf(r) === of : !decisionSettled(r) && (!askId || r.askId === askId))).at(-1);
   const done = !!now && decisionSettled(now);
   if (!now || (closed && !done)) return [];
   const { over, his: wrote } = wordingsOn(t), name = questionNameOf(now);
   const gone = (r: ThreadReply): boolean => over.get(questionNameOf(r)) === name;
   const one = (r: ThreadReply): boolean => gone(r) || (!!r.askId && r.askId === now.askId);
-  const same = asks.slice(0, asks.indexOf(now)).filter((r) => one(r) || sameQuestionText(r, now));
+  const same = putBefore(now, asks, gone);
   const before = done ? same.filter(gone) : same;
   const unread = (r: ThreadReply): boolean => neverRead(r) || (untouched(r) && one(r) && !wrote.has(questionNameOf(r)));
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));
   const out: EarlierAsk[] = [];
-  for (const r of before.slice(before.map((x) => x.acted?.how).lastIndexOf('choice') + 1).reverse()) {
+  for (const r of sinceChoice(before).reverse()) {
     const saidIn = (text: string): boolean => standsIn(r.text, text);
     const next = [...same, now].find((x) => x !== r && x.at > r.at);
     const spokeBetween = !!next && his.some((at) => at > r.at && at < next.at);

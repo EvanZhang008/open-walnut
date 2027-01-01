@@ -200,6 +200,14 @@ describe('one question written again', () => {
       const raw = beans({ words: [W1, W3], more: (i) => (i ? {} : { acted: undefined, askId: 'ask-000000000009', undecided: true, keptOpen: put(1) }) })
       expect([stand(raw), open(raw)]).toEqual([['rp-000000000001'], []])
     })
+    it.each([
+      ['its card closed with the newest still open', (raw: OrgThread) => ({ ...raw, state: 'answered', closed: { at: at(9), how: 'acked' } }) as never, {}],
+      ['he chose the next wording, and it was asked once more', (raw: OrgThread) => raw, { acted: { at: put(1), how: 'choice' } }],
+    ] as const)('one the line does not come to stays a message of the card: %s', (_, then, next) => {
+      const raw = then(beans({ words: [W1, 'Which bed has the sun?', W3], more: (i) => (i === 0 ? { acted: undefined } : i === 1 ? next : {}) }))
+      expect(stand(raw)).toContain('rp-000000000001')
+      expect(open(raw)).toEqual([])
+    })
     it('one he acknowledged, or wrote on, is read: no line says it is not', () => {
       expect(open(beans({ more: (i) => (i === 2 ? { acted: { at: put(3), how: 'ack' } } : {}) }))).toEqual([])
       for (const more of [() => ({}), untouched([2])]) expect(open(beans({ wrote: { 2: 'Which bed?' }, more })).filter(([, unread]) => unread)).toEqual([])
