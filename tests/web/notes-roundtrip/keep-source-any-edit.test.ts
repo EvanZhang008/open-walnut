@@ -237,7 +237,6 @@ describe('any edit of any note', () => {
         const r = random(seed);
         const note = noteOf(r);
         const { front, source, blocks } = note;
-        if (where === 'in the rendered view' && note.eol === '\r\n') continue;
         const ed = open(source);
         // Somewhere in the text of the note: one text block, and the source block and line it is from.
         const blockOf = (word: string) => blocks.findIndex((b) => b.text.match(new RegExp(WORD, 'g'))?.includes(word));

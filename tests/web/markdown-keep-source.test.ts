@@ -45,6 +45,14 @@ describe('keepUntouchedSource', () => {
     expect(kept.endsWith('\n')).toBe(true);
   });
 
+  it('a file with CRLF line ends keeps them, and one with both kinds keeps each where it was', () => {
+    const current = normalized.replace('only with a test.', 'only with a test. Checked by hand.').replace('- two', '- two\n- three');
+    const typed = (source: string): string => source.replace('only with a test.', 'only with a test. Checked by hand.').replace(/- two(\r?\n)/, (line, end: string) => `${line}- three${end}`);
+    for (const source of [original.replaceAll('\n', '\r\n'), original.replaceAll('\n', '\r\n').replace('# Ledger\r\n', '# Ledger\n')]) {
+      expect(keepUntouchedSource(source, normalized, current)).toBe(typed(source));
+    }
+  });
+
   it('a file the serializer leaves alone is written as the editor has it', () => {
     expect(keepUntouchedSource('a\n', 'a\n', 'a b\n')).toBe('a b\n');
   });
