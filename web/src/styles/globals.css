@@ -414,6 +414,11 @@ button {
   background: none;
 }
 
+/* An alert's words are often written by a server or a tool (a path, an address, an id): a word
+   of any length breaks inside the line, never past it. A line its own rule keeps on one row
+   still cuts there. Guard: tests/web/alert-words-wrap-guard.test.ts */
+[role="alert"] { overflow-wrap: anywhere; }
+
 /* Every field's look (input, textarea, select: corner, fill, edge, focus, placeholder) is in
    styles/input-box.css, "Fields", beside the message box it matches. */
 
