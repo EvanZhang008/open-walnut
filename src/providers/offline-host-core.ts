@@ -2286,7 +2286,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
   /** What this host can say of a task's run: its own processes, or that the copy names no session of it. One that runs elsewhere is not known here. */
   function runStateHere(home: string, task: OfflineSliceTask): 'running' | 'stopped' | 'not_started' | 'unknown' {
     const here = sessionsHere(home).filter((s) => s.taskId === task.id || s.sid === task.session_id)
-    if (here.some((s) => deps.isLive(s.sid) || deps.engineLive?.(s.sid))) return 'running'
+    if (here.some((s) => liveHere(home, s.sid))) return 'running'
     // An ACP session's process is its server's own: this host's list says nothing of it.
     if (here.length) return here.some((s) => s.acp) ? 'unknown' : 'stopped'
     return task.session_id ? 'unknown' : 'not_started'

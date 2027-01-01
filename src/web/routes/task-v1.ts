@@ -548,7 +548,7 @@ taskV1Router.put('/tasks/:id/report', async (req: Request, res: Response, next: 
 
 /** A start of a task that has its session, in a person's words; null for a session or a script, which hears how to send. */
 function existsToPerson(err: { head?: string }, req: Request): string | null {
-  return err.head && !callerSidOrOutside(req) ? `${err.head} ${SESSION_EXISTS_PERSON}` : null
+  return err.head && !wordsCallerSid(req) ? `${err.head} ${SESSION_EXISTS_PERSON}` : null
 }
 
 taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: NextFunction) => {
