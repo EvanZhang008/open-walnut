@@ -4,22 +4,25 @@
  * agent is told so (unnamed-answer.ts whichText) and says it with that line, never by writing the answer again. The reply then names both (`for`), so
  * it is drawn once, where it stands.
  *
- * Only where one of those named has an answer and another, asked before it, waits: what was said before he asked is no answer to it. Else the line is
+ * Only a line that says nothing else of them does it: one with a title, an emoji or owed="yes" is about where the matter stands, and one with a single
+ * number, or none, marks and moves nothing. Its state says only what it says: work goes on, or is done. And only where one of those named has words of
+ * the agent that stand as its answer and another, asked before they were said, waits: what was said before he asked is no answer to it. Else the line is
  * one whose words the turn said before it (reply-card-earlier.ts). Pure but for the time.
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { replyPartText } from './reply-part.js';
 import { withNumbers } from './request-by-id.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
-import { isAnswerToHim, isPointerThread, isTold, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
+import { isPointerThread, isTold, requestKey, splitRequestKey, type ThreadReply } from './thread-requests.js';
 import { requestAt } from './thread-requests-said.js';
 import { reachedAt } from './thread-reply-standing.js';
 import type { OrgThread } from './threads-model.js';
 import { namedAlone, waitsOnceBack, type WaitingRequest } from './unnamed-answer.js';
 
-/** The numbers line `c`, one of no words, names where it says so on `t`; else none. */
+/** The numbers line `c`, one of no words, title or emoji that owes nothing, names where it says so on `t`; else none. */
 export function namesToo(t: OrgThread | undefined, c: CardTag): number[] | undefined {
-  const nos = t && withNumbers(t, c).continues;
+  if (!t || c.merge || c.state === 'needs' || replyPartText(c.part) || c.emoji || c.owed || c.requestTitle !== undefined) return undefined;
+  const nos = withNumbers(t, c).continues;
   return nos && nos.length > 1 && withAnswerToo(t, nos) ? nos : undefined;
 }
 
@@ -34,7 +37,7 @@ export function namedStillWaits(t: OrgThread, c: CardTag): WaitingRequest[] {
 export function withAnswerToo(t: OrgThread, nos: readonly number[], at = new Date().toISOString()): OrgThread | null {
   if (t.closed || isPointerThread(t)) return null;
   const e = new Edit(t), keys = [...new Set(nos.flatMap((n) => requestAt(e, n)?.key ?? []))];
-  const stands = (r: ThreadReply): boolean => isAnswerToHim(r) && r.kind !== 'ask' && !r.noAnswer && !isTold(r);
+  const stands = (r: ThreadReply): boolean => r.kind !== 'ask' && !r.noAnswer && !isTold(r);
   const said = keys.flatMap((key) => (e.head(key)?.replies() ?? []).filter(stands).map((r) => ({ key, r }))).reduce<{ key: string; r: ThreadReply } | undefined>((a, b) => (a && a.r.at > b.r.at ? a : b), undefined);
   if (!said) return null;
   const node = splitRequestKey(said.key).node, its = (t.messages as readonly Msg[]).filter((m) => m.req !== undefined && !m.reactsTo && (m.reqNode ?? '') === (node ?? '') && keys.includes(requestKey(m.req, m.reqNode)));

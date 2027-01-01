@@ -189,12 +189,13 @@ function saidOfRequests(on: readonly TurnPiece[]): Partial<CardTag> {
  *    to the answer to an older question, such words would leave his newest with none).
  *  - One that says again what a named line said goes with that line.
  *  - A decision holds the words that name none, as one message that says it all and asks; never an answer that names its Request.
- *  - Words another of his messages came after (CardTag `asked`) are apart from what was said once that one was read.
+ *  - Words another of his messages came after (CardTag `asked`) are apart from what was said once that one was read, and words with the
+ *    answer still owed (`owed`) from those that answer.
  * A close and a merge's words are never taken apart: they are the line's own, which is the turn's last. Pure.
  */
 function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): TurnPiece[][] | null {
   const decides = (p: TurnPiece) => p.c.state === 'needs';
-  if (!on.some((p) => namesRequest(p.c) || p.c.asked !== undefined) || !on.every((p, i) => ownPiece(p) && (i === on.length - 1 || !closesNow(p.c)))) return null;
+  if (!on.some((p) => namesRequest(p.c) || p.c.asked !== undefined || (p.c.owed && on.length > 1)) || !on.every((p, i) => ownPiece(p) && (i === on.length - 1 || !closesNow(p.c)))) return null;
   const asked = t && !t.movedTo && endedAt ? new Edit(t).askedBy(endedAt) : undefined, newest = asked ? JSON.stringify({ key: asked }) : '';
   const same = (a: string, b: string) => a === b || (!!newest && ((!a && b === newest) || (!b && a === newest)));
   type Group = { key: string; on: TurnPiece[]; corrects?: true };
@@ -202,7 +203,7 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
   for (const p of on) {
     // Each correction is a message of its own, and so is what is said of its Request after it, in the order they were said
     // (2026-12-27: two corrections were joined into one that said both). The same words twice are one.
-    const given = !!p.c.replaces || (!t && !!p.c.byId?.replaces), place = placeKey(p.c, t, endedAt), by = p.c.asked === undefined ? '' : `@${p.c.asked}`, key = (given ? withoutReplaces(p.c, place, t) : place) + by;
+    const given = !!p.c.replaces || (!t && !!p.c.byId?.replaces), place = placeKey(p.c, t, endedAt), by = (p.c.asked === undefined ? '' : `@${p.c.asked}`) + (p.c.owed ? '~' : ''), key = (given ? withoutReplaces(p.c, place, t) : place) + by;
     const newestOf = groups.filter((g) => same(g.key, key)).at(-1);
     // On a card not known here a Request may go by its number and by its message: no words join any said before a correction.
     const open = t ? groups : groups.slice(groups.map((g) => !!g.corrects).lastIndexOf(true) + 1);
@@ -225,16 +226,25 @@ function byRequest(on: readonly TurnPiece[], t: OrgThread | undefined, endedAt?:
 /** The pieces of one thread its own line holds (`every`: all of the turn's there, in order): the last group's, the others standing beside it (CardTag `also`). Pure. */
 export const ownPieces = (every: readonly TurnPiece[], t: OrgThread | undefined, endedAt?: string): readonly TurnPiece[] => byRequest(every, t, endedAt)?.at(-1) ?? every;
 
+/** `groups` with the turn's answer last, where words with the answer still owed came after it and the card's `line` owes none: the answer is that line's own, and the owed words stand beside it. Pure. */
+function answerLast(groups: TurnPiece[][] | null, line: CardTag | undefined): TurnPiece[][] | null {
+  const its = line?.owed || groups?.at(-1)?.some((p) => isItsAnswer(p.c)) ? undefined : groups?.filter((g) => g.some((p) => isItsAnswer(p.c))).at(-1);
+  return its ? [...groups!.filter((g) => g !== its), its] : groups;
+}
+
 /** `c`, which says nothing of a Request, with the title an earlier line there gave his newest message's: a decision under it is in that Request too. */
 function withRequest(c: CardTag, on: readonly TurnPiece[]): CardTag {
   const said = c.request === undefined ? on.filter((p) => ownPiece(p) && p.c.request !== undefined).at(-1)?.c : undefined;
   return said ? { ...c, request: said.request, ...(said.requestTitle ? { requestTitle: said.requestTitle } : {}), ...(said.requestAbout ? { requestAbout: said.requestAbout } : {}) } : c;
 }
 
+/** Whether words of a line may be the answer a later line of its card with no words speaks for: not where another message of his came after them, nor where their own line says the answer is owed. Pure. */
+export const isItsAnswer = (c: Pick<CardTag, 'asked' | 'owed'>): boolean => c.asked === undefined && !c.owed;
+
 /** The turn's answer for one Request, beside the line written: its words with what their lines say of them. */
 function besideLine(on: readonly TurnPiece[]): CardTag {
   const { c } = on.at(-1)!;
-  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...(c.nothing ? { nothing: true as const } : {}), ...(c.elsewhere ? { elsewhere: true as const } : {}), ...(c.asked !== undefined ? { asked: c.asked } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
+  return { thread: c.thread, state: c.state, ...(c.update ? { update: true as const } : {}), ...(c.nothing ? { nothing: true as const } : {}), ...(c.elsewhere ? { elsewhere: true as const } : {}), ...(c.asked !== undefined ? { asked: c.asked } : {}), ...(c.owed ? { owed: true as const } : {}), ...saysOfAll(c, on), ...saidOfRequests(on), ...joined(on) };
 }
 
 /** The line written on the thread, with the place its words (`on`) name and the turn's other answers there. What it says of his newest message itself comes first. */
@@ -287,12 +297,12 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
   }
   const pieces = turnPieces(after, lines, cards, merged);
   for (const to of new Set(pieces.map((p) => p.to))) {
-    const every = pieces.filter((p) => p.to === to), groups = byRequest(every, after.threads.find((t) => t.id === to), endedAt);
+    const line = (stated: boolean) => cards.findIndex((c) => !c.merge && c.thread === to && !!c.state === stated);
+    const [k, bare] = line(true) >= 0 ? [line(true), line(false)] : [line(false), -1];
+    const every = pieces.filter((p) => p.to === to), groups = answerLast(byRequest(every, after.threads.find((t) => t.id === to), endedAt), out[k]);
     const on = groups?.at(-1) ?? every;
     const own = on.filter(ownPiece);
     const others = on.filter((p) => !ownPiece(p));
-    const line = (stated: boolean) => cards.findIndex((c) => !c.merge && c.thread === to && !!c.state === stated);
-    const [k, bare] = line(true) >= 0 ? [line(true), line(false)] : [line(false), -1];
     if (out[k] && !groups) out[k] = withRequest(out[k]!, on);
     const into = out[k] && groups ? withPlace(out[k]!, on, groups.slice(0, -1)) : out[k];
     if (into && closesNow(into)) {
@@ -300,14 +310,15 @@ export function cardsWithWords(after: ThreadsFile, cards: readonly CardTag[], li
       out[k] = closing(out[k]!, groups ?? (own.length ? [own] : []));
       continue;
     }
-    // Said before his newest message came, which this line of no words read: they stand beside it, for what he had asked by then.
-    if (into && groups && on.every((p) => p.c.asked !== undefined)) { out[k] = { ...out[k]!, also: groups.map(besideLine) }; continue; }
+    // Said before his newest message came, or with the answer still owed, and this later line has no words: they stand beside it, and are none of its answer.
+    if (into && (on.every((p) => p.c.asked !== undefined) ? groups : !into.owed && on.every((p) => !isItsAnswer(p.c)))) { out[k] = { ...out[k]!, also: (groups ?? on.map((p) => [p])).map(besideLine) }; continue; }
     const left = on.map(leftState).find(Boolean);
     const carried = left ? { carriedState: left } : {};
     const asks = into?.part?.trim() || own.find((p) => saysTheDecision(after.threads.find((t) => t.id === to), p.c))?.text;
     if (into && takesTurnWords({ ...into, part: asks })) {
-      const { turnTotal: _t, ...rest } = into;
-      out[k] = { ...rest, ...saysOfAll(into, on), ...joined(on), ...(into.state ? {} : carried) };
+      // Whether words answer is said by the line they stand above, not by the card's last one.
+      const { turnTotal: _t, owed: _o, ...rest } = into;
+      out[k] = { ...rest, ...(on.at(-1)!.c.owed ? { owed: true as const } : {}), ...saysOfAll(into, on), ...joined(on), ...(into.state ? {} : carried) };
     } else if (into || others.length) {
       if (into && groups) { out[k] = { ...out[k]!, also: groups.map(besideLine) }; continue; }
       const words: CardTag = { thread: to, ...joined(on), ...carried };

@@ -83,6 +83,11 @@ function ownWords(reads: CardRead[]): CardRead[] {
   return reads;
 }
 
+/** What the session is told of a second decision, or close on his words, of one card in one message. */
+const TWO_ENDS = 'two lines of one reply say how ';
+/** Whether `error` tells of such a line: what it asks or says is on no card, so it is told of a message that is not the turn's last too. Pure. */
+export const endsTwice = (error: string): boolean => error.startsWith(TWO_ENDS);
+
 /** A line that says how its card stands after the message: a decision, or a close on his words. */
 const ends = (c: CardTag): boolean => !c.merge && !c.rides && (c.state === 'needs' || closesNow(c));
 
@@ -102,7 +107,7 @@ function decidedLast(reads: CardRead[]): CardRead[] {
   if (!early.length) return reads;
   for (const r of reads) r.cards = r.cards.filter((c) => !early.includes(c));
   const kept = early.filter((c) => first.get(c.thread) === c);
-  for (const c of early) if (!kept.includes(c)) errors.push(`two lines of one reply say how ${c.thread} ends, a decision or a close on his words each: the first was read, the later one was not${pieceOf(c) ? '; the words above it went on no card: give them again above another line' : ''}`);
+  for (const c of early) if (!kept.includes(c)) errors.push(`${TWO_ENDS}${c.thread} ends, a decision or a close on his words each: the first was read, the later one was not${pieceOf(c) ? '; the words above it went on no card: give them again above another line' : ''}`);
   const { carry } = reads.at(-1)!;
   return [...reads, { text: '', cards: kept, errors, unread: [], unnamed: [], tagged: true, ...(carry ? { carry, outside: '' } : {}) }];
 }

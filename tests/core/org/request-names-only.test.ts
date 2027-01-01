@@ -87,7 +87,7 @@ describe('a line that names an older message of his', () => {
       expect((await said()).slice(1)).toEqual([[...(hedge === 'left' ? [] : ['It is cut.']), 'Cut it lower.'], []])
       expect(await waits()).toEqual([3])
       // One line, told once, with the form that names both: nothing to write again.
-      expect(told).toEqual([`${id}: these words went to #${m!.req}; #${roof!.req} (${roof!.id}) waits for an answer. If they answer it too, end with a line there of no words: request="#${m!.req} #${roof!.req}".`])
+      expect(told).toEqual([`${id}: these words went to #${m!.req}; #${roof!.req} (${roof!.id}) waits for an answer. If they answer it too, end with a line there of no words: state="done" request="#${m!.req} #${roof!.req}".`])
       expect(told[0]!.length).toBeLessThan(250)
       if (titled) expect((await inRequests())[1]).toEqual(['Cut the hedge', [2, 3]])
     }
@@ -127,7 +127,7 @@ describe('two older ones the agent passed over in one turn', () => {
     const told = await turn(['It is seen to.', `state="done" request="#${m[named]!.req}"`])
     expect((await said())[named]).toEqual(['It is seen to.'])
     expect(await waits()).toEqual([other + 1])
-    expect(told).toEqual([`${id}: these words went to #${m[named]!.req}; #${m[other]!.req} (${m[other]!.id}) waits for an answer. If they answer it too, end with a line there of no words: request="#${m[named]!.req} #${m[other]!.req}".`])
+    expect(told).toEqual([`${id}: these words went to #${m[named]!.req}; #${m[other]!.req} (${m[other]!.id}) waits for an answer. If they answer it too, end with a line there of no words: state="done" request="#${m[named]!.req} #${m[other]!.req}".`])
     // And the line it is told of answers it.
     expect(await turn(['', `state="done" request="#${m[named]!.req} #${m[other]!.req}"`])).toEqual([])
     expect([(await said()).flat().length, await waits()]).toEqual([2, []])

@@ -305,8 +305,8 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
       notes.set(latest, [...(notes.get(latest) ?? []), ...replacedWords(before, (words === prev && own ? own : words) ?? '', stored)]);
     }
     const put = !!words?.trim() && (t.reply !== base.reply || words !== prev) && !(carried && onlyCarried(words, carried));
-    // The words it wrote before: the line names now which they answer, or says them again for one of his that waits.
-    const named = !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, spoke && !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
+    // The words it wrote before, said again: the line names now which they answer. A line of no words moves none and says nothing anew.
+    const named = spoke && !!words && !put && !!place && namesNow(e, { at, text: words, kind: 'answer', from: 'summary', named: true, ...(t.reply_sid ? { sid: t.reply_sid } : {}) }, place, !!was && said?.kind === 'answer' && stillWaiting(was).some((w) => w.req !== undefined && requestKey(w.req, w.node) === place.key));
     if (said?.stored) e.says.push(said.stored);
     if (said?.stored && put) marksCard(e, said.stored);
     if (words && !(said?.stored && put) && (put || named || (spoke && isResultNow(e, words, said, place?.key ?? latest)))) {
@@ -353,7 +353,8 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
     const head = e.head(key);
     const post = e.opener?.req !== undefined && requestKey(e.opener.req, e.opener.reqNode) === key ? e.opener : undefined;
     if (head) for (const words of new Set(notes.get(key) ?? [])) fileOlder(e, key, words, evs[0]!.at, at, were);
-    if (head) for (const ev of coalesce(evs)) {
+    if (head) for (const one of coalesce(evs)) {
+      const ev = said?.owed && one.now && one.kind !== 'ask' ? answersNone(one) : one;
       const beside = ev.kind === 'ask' ? staysBeside(e, ev, before) : undefined;
       const asked = post && head.replies().find((r) => r.kind === 'ask' && oneMessage(post, r));
       const name = fileOne(e.head(key)!, e.round(key, FIRST_ROUND), ev, at, saidOn, hisNow, post, beside, (r) => answersWithAsk(e, key, r));
@@ -362,7 +363,7 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
       if (now?.wordedAt === at) e.replaceOpener({ ...e.opener!, text: now.text });
       if (ev.card) marksCard(e, { key, name });
       if (ev.now) e.says.push({ key, name });
-      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], byLine: !!ev.named && !said?.kept });
+      if (ev.now && !isTold(ev) && ev.acted?.how !== 'reply') filed.push({ key, name, keys: ev.noAnswer ? [] : [key, ...(ev.for ?? []).map((n) => requestKey(n, splitRequestKey(key).node))], byLine: !!ev.named && !said?.kept });
       if (beside) { saidAgain(e, key, name); askedHere(e, key, ev, at, beside, before); }
     }
   }
@@ -370,8 +371,12 @@ export function fileReplies(e: Edit, stood: OrgThread | undefined, madeHere: boo
   const apart = filed.some((f) => f.byLine);
   if (before) namedAlone(e, before as unknown as RequestThread, filed, at);
   if (before && filed.length) keepAsWaited(e, before as unknown as RequestThread, at, readTo, apart);
-  return tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept, apart }, at, asked?.began);
+  // The agent says itself that his question is owed: it is told of none.
+  return said?.owed ? undefined : tellWaiting(e, was, filed, { none, again, unheard, named: !!place && !none && !said?.kept, apart }, at, asked?.began);
 }
+
+/** `ev` as words he reads while his question goes on waiting: they stand where they were said and answer no message. */
+export const answersNone = ({ for: _for, ...ev }: Filing): Filing => ({ ...ev, noAnswer: true });
 
 /** The words this write puts on the card are that message's (ThreadReply.onCard). */
 function marksCard(e: Edit, at: StoredAt): void {
@@ -402,7 +407,7 @@ export function askedOver(t: RequestThread): WaitingSaid | null {
 }
 
 /** What the agent is told once its words are filed (WaitingSaid), noted on the replies that say them: a Request that waits is told of once, but words that answer none each time. */
-export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean; apart?: boolean }, at: string, began: string | undefined): WaitingSaid | null | undefined {
+export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: ReadonlyArray<{ key: string; name: string; named?: boolean }>, is: { none: boolean; again: boolean; unheard?: boolean; named?: boolean; apart?: boolean; state?: string | undefined }, at: string, began: string | undefined): WaitingSaid | null | undefined {
   if (!was || (!filed.length && !is.again && !is.unheard) || e.t.closed) return undefined;
   const now = e.t as unknown as RequestThread, which = stillWaiting(now, '', is.apart);
   if (!which.length) return null;
@@ -416,7 +421,7 @@ export function tellWaiting(e: Edit, was: RequestThread | undefined, filed: Read
   if (is.unheard) return askedOver(now);
   if (is.none) return { which, how: 'none' };
   if (is.again) return { which, how: 'again' };
-  return fresh.length ? { which: fresh, how: { on: [...on].map(Number) } } : undefined;
+  return fresh.length ? { which: fresh, how: { on: [...on].map(Number), state: is.state ?? e.t.state } } : undefined;
 }
 
 /**
@@ -783,7 +788,8 @@ function answerWith(e: Edit, was: { key: string; r: ThreadReply }, text: string,
   }
   // One answer to several of his requests is one reply, under the last, and says which others it answers.
   const left = splitRequestKey(was.key), alone = stood && !was.r.noAnswer && (left.node ?? '') === (last.reqNode ?? '') && !from.replies().some((r) => r.name !== was.r.name && !isTold(r));
-  const others = [...new Set([...(was.r.for ?? []), ...(alone ? [left.req] : []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
+  // Words that answer none, as their line said (owed="yes"), name none.
+  const others = was.r.noAnswer && !stood ? [] : [...new Set([...(was.r.for ?? []), ...(alone ? [left.req] : []), ...on.filter((m) => (m.reqNode ?? '') === (last.reqNode ?? '')).map((m) => m.req!)])].filter((no) => no !== last.req);
   const { noAnswer: _none, ...ask } = was.r;
   // Asked before he wrote what it answers now, it is asked now (askToItsPlace).
   const reply = !stood ? was.r : { ...ask, ...(ask.at < last.at ? { at } : {}) };

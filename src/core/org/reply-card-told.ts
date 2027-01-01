@@ -36,7 +36,7 @@
 import { decisionNote } from './card-line-note.js';
 import { log } from '../../logging/index.js';
 import { WORDS_ON_NO_CARD, type CardRead, type CardTag } from '../../lib/card-tag.js';
-import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js';
+import { LATER_WORDS_ON_NO_CARD } from '../../lib/card-merge-line.js'; import { endsTwice } from '../../lib/card-turn-blocks.js';
 import { partRefusal } from './reply-card-part.js';
 import type { PartFault } from '../../lib/card-tag-types.js';
 import { closeKey, needsKey } from './reply-card-decision.js';
@@ -181,7 +181,7 @@ export const refusal = {
   /** Words of the turn no line has, beside lines that have none (reply-card-earlier.ts `bare`): once, by id. `his`: his messages that wait on those cards. */
   noWords: (threads: readonly string[], his: readonly string[]): LineRefusal => {
     const many = threads.length > 1, none = `${threads.join(' and ')}: ${many ? 'these lines have' : 'this line has'} no words, so`;
-    const reason = his.length ? `${none} he still waits there: what you wrote is in the chat only, or older than his last message. Write his answer right above that card's line.` : `${none} what you wrote is in the chat only, not on the card. If it is his answer, write it right above that card's line.`;
+    const reason = his.length ? `${none} he still waits there: what you wrote is in the chat only, or older than his last message. Write his answer right above that card's line; where he only told you something, react="\u{1f44d}" on that line is enough.` : `${none} what you wrote is in the chat only, not on the card. If it is his answer, write it right above that card's line.`;
     return { kind: 'said', thread: threads[0]!, key: `no-words:${threads.join(',')}`, reason, rideApart: 'words', notice: true, more: true, ...(his.length ? { decision: true as const, bare: true as const, over: his } : {}) };
   },
   /** The line's words="..." ended no decision (answer-said.ts, whose one line says why and what to do): the line itself is written. */
@@ -258,13 +258,13 @@ export const threadIn = (error: string): string | undefined => /\bth-[0-9a-f]{6,
 /**
  * What a turn's reads tell (reply-card.ts applyReplyCards): the last message's lines that could not be read and its
  * placeholders where a thread id belongs, as the Stop check reads them; and an earlier message's line whose words went
- * on no card (WORDS_ON_NO_CARD; a later plain line's, LATER_WORDS_ON_NO_CARD), which no check reads there (review
- * answer-once r2, M1), each once. Pure.
+ * on no card (WORDS_ON_NO_CARD; a later plain line's, LATER_WORDS_ON_NO_CARD; a card's second decision, endsTwice), which no check
+ * reads there (review answer-once r2, M1), each once. Pure.
  */
 export function readRefusals(reads: readonly Pick<CardRead, 'errors' | 'unread' | 'unnamed'>[]): LineRefusal[] {
   const last = reads[reads.length - 1];
   if (!last) return [];
-  const lostWords = (e: string): boolean => e.endsWith(WORDS_ON_NO_CARD) || e.endsWith(LATER_WORDS_ON_NO_CARD);
+  const lostWords = (e: string): boolean => e.endsWith(WORDS_ON_NO_CARD) || e.endsWith(LATER_WORDS_ON_NO_CARD) || endsTwice(e);
   const of = (r: Pick<CardRead, 'unread'>, e: string): LineRefusal => { const u = r.unread.find((x) => x.error === e); return { ...refusal.unread(e, u?.thread ?? threadIn(e)), ...(u?.needs ? { asks: true as const } : {}), ...(lostWords(e) ? { more: true as const } : {}) }; };
   const lost = reads.slice(0, -1).flatMap((r) => r.errors.filter((e) => lostWords(e) && !last.errors.includes(e)).map((e) => of(r, e)));
   return [...last.errors.map((e) => of(last, e)), ...[...new Set(last.unnamed)].map(refusal.unnamed), ...lost.filter((x, i) => lost.findIndex((y) => y.key === x.key) === i)];

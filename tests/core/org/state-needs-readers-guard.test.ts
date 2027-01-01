@@ -33,6 +33,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/reflection/day-words.ts': [1, 'task'],
   'src/core/org/answered-in-turn.ts': [2, 'line'],
   'src/core/org/answered-twins.ts': [1, 'judge'],
+  'src/core/org/answers-too.ts': [1, 'line'],
   // A report that only asked keeps no state once its question ended.
   'src/core/sessions/decision-twins.ts': [1, 'judge'],
   'src/core/ask-repeat.ts': [3, 'task'],

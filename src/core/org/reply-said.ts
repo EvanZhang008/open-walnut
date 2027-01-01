@@ -55,6 +55,8 @@ export interface SaidLine extends ReplySays {
   op?: true;
   /** The words of a thread_update whose request names a Request (request-call.ts replyPlace): `reqs` is where they stand, and they answer no message but that. */
   placed?: true;
+  /** What he asked still waits (owed="yes"): the words are his to read, and answer no message. */
+  owed?: true;
   /** The write gives no kind of its own: the rule's stands (thread-requests-replies.ts kindSaid). */
   ruled?: true;
   /** What was read of his messages before the turn whose end writes this line began (thread-question.ts ReplyTurn `after`), when known. */
@@ -81,7 +83,7 @@ const SAYS_OF_STATE: Readonly<Record<string, ReplySays>> = { working: NEWS, wait
 export function saidOfLine(c: CardTag): SaidLine | null {
   const says: ReplySays | undefined = onlyTold(c) ? TOLD : c.state ? SAYS_OF_STATE[c.state] : undefined;
   if (!says || c.merge) return null;
-  return { thread: c.thread, ...(c.elsewhere && says.kind === 'answer' ? NEWS : says), ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.state === 'needs' && c.also?.length ? { alone: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
+  return { thread: c.thread, ...(c.elsewhere && says.kind === 'answer' ? NEWS : says), ...(c.state === 'done' ? { done: true as const } : {}), ...(c.continues?.length ? { reqs: [...c.continues] } : {}), ...(c.kept ? { kept: true as const } : {}), ...(c.owed ? { owed: true as const } : {}), ...(c.state === 'needs' && c.also?.length ? { alone: true as const } : {}), ...(c.replaces ? { replaces: { ...c.replaces } } : {}) };
 }
 
 /** The lines' words, one per thread (the last line naming one wins). Pure. */

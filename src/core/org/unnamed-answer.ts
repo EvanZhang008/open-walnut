@@ -216,13 +216,15 @@ export function stillWaiting(t: RequestThread, told = '', apart = false): Waitin
 }
 
 /** What a write says of the Requests that wait: its words answer none of them (`none`), ask him again over them (`asked`), went under those (`on`), or stood there before and were not filed again (`again`). */
-export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | { on: number[] } }
+export interface WaitingSaid { which: WaitingRequest[]; how: 'none' | 'asked' | 'again' | { on: number[]; /** How the card stands: a line that says more of them says the same. */ state?: string | undefined } }
 
 /** The most Requests a line names; the rest are counted. */
 const NAMED_MAX = 3;
 /** How the agent names a Request, on the line above which its answer stands: by his message's id, which is no other's (request-by-id.ts), else its number. */
 export const nameIt = (w: { req?: number; id?: string }): string => `request="${w.id ?? `#${w.req}`}"`;
 const all = (nos: readonly WaitingRequest[]): string => nos.slice(0, NAMED_MAX).map((w) => (w.id ? `#${w.req} (${w.id})` : `#${w.req}`)).join(', ') + (nos.length > NAMED_MAX ? ` and ${nos.length - NAMED_MAX} more` : '');
+/** How a line says the state a card is in. A decision goes on waiting for him beside one at work. */
+const stateWord = (state: string | undefined): string => (state === 'waiting' || state === 'pending' ? 'snoozed' : state === 'working' || state === 'needs' ? 'wip' : 'done');
 /**
  * What the write's answer says of the Requests that wait, and the way out, which holds for each and for both: a line's
  * request with the id of the one the words answer. It gives no line to copy: only the agent knows which. 190 to 225 bytes with a thread id, 23 more for each Request over two. Pure.
@@ -238,7 +240,7 @@ export function whichText(thread: string, { which, how }: WaitingSaid): string {
   // Of one number, only the message's id tells which waits: the words are said over it.
   if (which.some((w) => w.req !== undefined && !w.node && how.on.includes(w.req))) return `${thread}: these words answer what he asked before; ${wait} for an answer. If they answer it too, ${name}`;
   const [w] = which, too = which.length > 1 ? '<its number>' : w!.node || w!.req === undefined ? w!.id : `#${w!.req}`;
-  return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: request="#${how.on[0]} ${too}".`;
+  return `${thread}: these words went to ${all(how.on.map((req) => ({ req })))}; ${wait} for an answer. If they answer ${which.length > 1 ? 'one' : 'it'} too, end with a line there of no words: state="${stateWord(how.state)}" request="#${how.on[0]} ${too}".`;
 }
 
 /** The same as the turn's end tells it (thread-requests-said.ts SaidRefusal). */

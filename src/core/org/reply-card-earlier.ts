@@ -38,6 +38,7 @@
  */
 import type { CardTag } from '../../lib/card-tag.js';
 import { namesToo } from './answers-too.js';
+import { isItsAnswer } from './turn-words.js';
 import { cardReadNow } from './card-read-now.js';
 import { readTurnBlocks } from '../../lib/card-turn-blocks.js';
 import { endsOnWords, namesRequest, textAfterLastLine, textOutside, turnOpensCards, turnWordsOf } from '../../lib/card-turn.js';
@@ -52,7 +53,7 @@ import { waitsOnceBack } from './unnamed-answer.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 
 /** A card that carries no words: no part, no summary (an older-rule line keeps its summary as its words), and none of the turn's answers beside it (CardTag `also`) but those said before his newest message came. Pure. */
-const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim() && !c.also?.some((x) => x.asked === undefined);
+const wordless = (c: CardTag): boolean => !replyPartText(c.part) && !c.summary?.trim() && !c.also?.some(isItsAnswer);
 
 /** A line that ends its matter, so an answer goes with it. No close on his words, which needs none, nor one with an emoji: that line says itself what his message gets. Pure. */
 const ends = (c: CardTag): boolean => endsOnWords(c) && !closesNow(c) && !c.emoji;

@@ -147,6 +147,27 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       expect(told).toContain(a)
     })
 
+    it.each([['none', ''], ['one', 'A'], ['both', 'A B']])('words over a line at work with owed="yes" are his to read, and both questions go on waiting: it names %s', async (_name, names) => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 24, a)
+      const [one, two] = (await card(a)).messages.map((m) => `#${m.req}`), request = names && `request="${names.replace('A', one!).replace('B', two!)}"`
+      expect(await turn([block(a, 'It opens here. The large sample is not read yet.', `state="wip" owed="yes" ${request}`)], [2])).toBe('')
+      expect([waits(await card(a)), status5Of(await card(a) as never, Date.now()).thread]).toEqual([['Does the small sample file load?', 'Which sample column is empty?'], 'read'])
+      await turn([block(a, ANSWER, `state="done" request="${one} ${two}"`)], [0])
+      expect([waits(await card(a)), Object.values(under(await card(a))).flat()]).toEqual([[], expect.arrayContaining(['It opens here. The large sample is not read yet.', ANSWER])])
+    })
+
+    it.each([['at work', 'state="wip"', 'A'], ['with a wider title', 'state="wip" title="Both sample files"', 'A'], ['with an emoji', `state="done" ${THUMB}`, 'A B'], ['done, with a title', 'state="done" title="Both sample files"', 'A B'], ['done, naming the later one alone', 'state="done"', 'B']])('a line of no words moves no reply, gives it no other time and answers nothing: %s', async (_name, attrs, names) => {
+      const a = await asks('Does the small sample file load?', 25)
+      await asks('Which sample column is empty?', 24, a)
+      const [one, two] = (await card(a)).messages.map((m) => `#${m.req}`)
+      await turn([block(a, 'The small sample opens.', 'state="wip" needs="nothing"')], [2])
+      const replies = async () => (await card(a)).messages.map((m) => m.replies ?? []), before = await replies()
+      await turn([line(a, `${attrs} request="${names.replace('A', one!).replace('B', two!)}"`)], [0])
+      expect(await replies()).toEqual(before)
+      expect(waits(await card(a))).toEqual(['Does the small sample file load?', 'Which sample column is empty?'])
+    })
+
     it('with an emoji and no owed the words are an answer, and stay', async () => {
       const a = await asks('Does the small sample file load?', 10)
       await turn([block(a, ANSWER, `state="done" ${THUMB}`)], [2])
@@ -185,6 +206,13 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       expect(under(t)[Q1]!.join()).toContain(ANSWER)
     })
 
+    it('a second decision line for one card, in a message that is not the turn\'s last, is told: its question is on no card', async () => {
+      const a = await asks(Q1, 25), second = PICK.replace('Which sample layout?', 'Which sample colour?')
+      const told = await turn([`${block(a, 'Two layouts load.', PICK)}\n\n${block(a, 'Two colours load.', second)}`, 'The files are saved.'], [20, 2])
+      expect((await card(a)).ask).toBe('Which sample layout?')
+      expect(told).toContain(`two lines of one reply say how ${a} ends`)
+    })
+
     it('inside one Request, words after his next message answer it', async () => {
       const a = await asks(Q1, 25)
       await goesOn(a, Q2, 10)
@@ -212,6 +240,60 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
       const told = await turn([PROGRESS, line(a, `${attrs} ${THUMB}`)], [20, 2])
       expect(words(await card(a))).toEqual([])
       expect(told).not.toContain(PROGRESS)
+    })
+
+    it.each([['none', ''], ['the older', 'A']])('words over an owed line are no answer of a later done line with no words: the card stays at work, both go on waiting and the agent is told. The owed line names %s', async (_name, names) => {
+      const a = await asks(Q1, 25)
+      await asks(Q2, 24, a)
+      const request = names && `request="#${(await card(a)).messages[0]!.req}"`
+      const told = await turn([block(a, 'Half the facts are here.', `state="wip" owed="yes" ${request}`), line(a, 'state="done"')], [20, 2])
+      const t = await card(a), replies = t.messages.flatMap((m) => m.replies ?? []) as Array<{ text: string; noAnswer?: true }>
+      expect([waits(t), t.state, replies.map((r) => [r.text, r.noAnswer])]).toEqual([[Q1, Q2], 'working', [['Half the facts are here.', true]]])
+      expect(told.split('\n').filter((x) => x.includes('no words'))).toHaveLength(1)
+    })
+
+    it('owed words and then the answer, in one turn: both stand, and the answer ends the wait', async () => {
+      const a = await asks(Q1, 25)
+      expect(await turn([block(a, 'Half the facts are here.', 'state="wip" owed="yes"'), block(a, ANSWER, 'state="done"')], [20, 2])).toBe('')
+      expect([waits(await card(a)), under(await card(a))]).toEqual([[], { [Q1]: ['Half the facts are here.', ANSWER] }])
+    })
+
+    it.each([['one question', false], ['two questions', true]])('an answer, then owed words, then a done line with none: no latest= is a reply, and whoever still waits is told of: %s', async (_name, more) => {
+      const a = await asks(Q1, 25)
+      if (more) await asks(Q2, 24, a)
+      const told = await turn([block(a, ANSWER, 'state="wip"'), block(a, 'Half the facts are here.', 'state="wip" owed="yes"'), line(a, 'state="done"')], [20, 15, 2])
+      const t = await card(a), replies = t.messages.flatMap((m) => m.replies ?? []) as Array<{ text: string; noAnswer?: true }>
+      expect(replies.map((r) => [r.text, r.noAnswer]).sort()).toEqual([['Half the facts are here.', true], [ANSWER, undefined]].sort())
+      if (waits(t).length) expect(told).toContain('waits for an answer')
+      expect(waits(t)).not.toContain(more ? Q2 : Q1)
+    })
+
+    it('an answer that names one question, owed words that name the other, then a done line with none: the other waits, and the agent is told', async () => {
+      const a = await asks(Q1, 25)
+      await asks(Q2, 24, a)
+      const [one, two] = (await card(a)).messages.map((m) => `#${m.req}`)
+      const told = await turn([block(a, ANSWER, `state="done" request="${two}"`), block(a, 'Half the facts are here.', `state="wip" owed="yes" request="${one}"`), line(a, 'state="done"')], [20, 15, 2])
+      expect(waits(await card(a))).toEqual([Q1])
+      expect(told).toContain(one)
+    })
+
+    it('owed words and then a decision with none: the question stands, and the words are marked as no answer', async () => {
+      const a = await asks(Q1, 25)
+      await turn([block(a, 'Half the facts are here.', 'state="wip" owed="yes"'), line(a, PICK)], [20, 2])
+      const t = await card(a), replies = t.messages.flatMap((m) => m.replies ?? []) as Array<{ text: string; kind: string; noAnswer?: true }>
+      expect(t.ask).toBe('Which sample layout?')
+      expect(replies.filter((r) => r.text.includes('Half the facts')).map((r) => [r.kind, r.noAnswer])).toEqual([['update', true]])
+    })
+
+    it.each([['at work', 'state="wip"', 'working'], ['done', 'state="done"', 'answered']])('a line of no words that names two questions: the reply that stands under one answers the other too, and stays where and when it was: %s', async (_name, attrs, state) => {
+      const a = await asks(Q1, 25)
+      await asks(Q2, 24, a)
+      const [one, two] = (await card(a)).messages.map((m) => `#${m.req}`)
+      const told = await turn([block(a, ANSWER, `state="wip" request="${two}"`)], [2])
+      expect(told).toContain(`end with a line there of no words: state="wip" request="${two} ${one}"`)
+      const reply = async () => (await card(a)).messages.flatMap((m, i) => ((m.replies ?? []) as unknown as Array<{ text: string; at: string; filedAt: string }>).map((r) => [i, r.text, r.at, r.filedAt])), before = await reply()
+      expect(await turn([line(a, `${attrs} request="${two} ${one}"`)], [0])).toBe('')
+      expect([await reply(), waits(await card(a)), (await card(a)).state]).toEqual([before, [], state])
     })
 
     it('an answer said mid-work under <walnut-answer> is on the card of the done line, not the plain words after it', async () => {

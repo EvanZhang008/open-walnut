@@ -72,9 +72,7 @@ async function run(name: string, own: boolean, pick: (k: number) => number): Pro
       const word = (more: Partial<Said>): string => { const x = `w${said.size + 1}x said`; said.set(x, { turn: t, msg, ...more }); return x }
       const plain = !lines || pick(3) === 0
       for (let i = 0; i < lines; i++) {
-        const card = there[pick(there.length)]!, drawn = LINES[pick(LINES.length)]!, block = pick(2) === 0
-        // One message puts one decision on a card: a second is refused, whatever its words.
-        const attrs = drawn === PICK && parts.some((x) => x.includes(`thread="${card}" needs`)) ? 'state="done"' : drawn.replace('NR', String(++asks))
+        const card = there[pick(there.length)]!, attrs = LINES[pick(LINES.length)]!.replace('NR', String(++asks)), block = pick(2) === 0
         const line = `<walnut-card thread="${card}" ${attrs} latest="Garden: looked at"/>`
         if (/done|needs/.test(attrs)) ends.add(card)
         // Plain words right above a message's first line that opens no block are that line's words.

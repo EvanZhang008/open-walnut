@@ -15,7 +15,7 @@ import { saidOfLine, type StoredAt } from './reply-said.js';
 import { asksAnswer, waitsForAnswer } from './thread-answer-facts.js';
 import { answerMark, FIRST_ROUND, isPointerThread, isTold, requestKey, splitRequestKey, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, unreadByNode } from './thread-requests-edit.js';
-import { fileOne, kindSaid, storedOnce, tellWaiting, unnamedPlace, type Filing } from './thread-requests-replies.js';
+import { answersNone, fileOne, kindSaid, storedOnce, tellWaiting, unnamedPlace, type Filing } from './thread-requests-replies.js';
 import { keyOf, requestHomes, validateSaid, type RequestHomes, type SaidRefusal } from './thread-requests-said.js';
 import type { ThreadMessage } from './thread-message-types.js';
 import { reachedAt } from './thread-reply-standing.js';
@@ -98,11 +98,12 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
     const { replaces, for: others = beside.length ? beside : undefined } = place ?? {};
     // A correction, and what is said after it, goes into no words before it.
     const alone = !!c.replaces || lines.slice(0, lines.indexOf(c)).some((x) => !!x.replaces);
-    const words: Filing = {
+    const given: Filing = {
       at: w.at, text, ...(alone ? { alone } : {}), ...kindSaid(said, { kind: 'answer' }, w.at), from: 'answer', now: true, ...(sid ? { sid, ...(write ? { write } : {}) } : {}),
       ...(place && !replaces ? { named: true as const } : {}), ...(others ? { for: others } : {}), ...(replaces ? { replaces, corrects: true as const } : {}),
     };
-    if (stands?.which.length) { none = true; if (c === own) ownNone = true; }
+    const words = c.owed ? answersNone(given) : given;
+    if (stands?.which.length && !c.owed) { none = true; if (c === own) ownNone = true; }
     // One that names its Request takes there the same words, said before with no name.
     const [key, ev] = stands || (c.asked !== undefined && !place) ? unnamedPlace(e, words, stands?.to ?? [], undefined, newest!) : place && !also.length ? storedOnce(e, words, [place.key]) : [place?.key ?? newest!, words];
     const head = e.head(key), { node } = splitRequestKey(key);
@@ -126,7 +127,7 @@ export function withAlso(t: OrgThread, also: readonly CardTag[], own: CardTag | 
   namedAlone(e, was as unknown as RequestThread, filed, w.filedAt);
   const byLine = filed.some((f) => f.byLine);
   keepAsWaited(e, was as unknown as RequestThread, w.filedAt, w.readTo, byLine);
-  const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine }, w.filedAt, undefined) : null;
+  const waits = read.late || (none && also.length) ? tellWaiting(e, was as unknown as RequestThread, filed, { none, again: false, apart: byLine, state: own?.state }, w.filedAt, undefined) : null;
   if (waits) refused.push(waitsSaid(t.id, waits));
   // What he wrote after goes back where it was.
   const now = new Map(e.t.messages.map((m) => [m.id, m]));
