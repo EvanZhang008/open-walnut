@@ -99,7 +99,7 @@ const CALL_SITES: Record<string, Record<string, [Way, number]>> = {
   'src/core/session-channel/host-boot.ts': { acpState: ['host-side', 1], status: ['host-side', 2] },
   'src/core/session-health-monitor.ts': { getState: ['gated', 1] },
   'src/core/session-reconcile.ts': { getState: ['gated', 1] },
-  'src/core/sessions/auto-recover-env.ts': { acpState: ['gated', 1], 'cron.supervision': ['gated', 1], getState: ['gated', 1] },
+  'src/core/sessions/auto-recover-env.ts': { acpState: ['gated', 1], 'cron.supervision': ['gated', 1], getState: ['gated', 2] },
   'src/core/sessions/cancel-pending-start.ts': { cancelPendingStart: ['gated', 1] },
   'src/core/sessions/host-work.ts': { getState: ['gated', 1] },
   'src/core/sessions/owner-stop.ts': { acpStop: ['gated', 1], stop: ['gated', 2] },
