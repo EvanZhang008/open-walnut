@@ -2810,6 +2810,8 @@ are applied to the running session. A new task carrying the conversation is
   `detail`, and a step for an agent is `hint`. `keep_source` is ignored. A second POST for a task whose transfer is
   running joins that job. The writes here answer `501 not_supported_cloud` on the
   companion.
+- A running answer carries `checking: true` while the target is still asked whether it is there and runs the engine
+  (the task shows no switch yet).
 - `GET /api/v1/transfers/:id?wait_ms=` → the same three answers; `404
   transfer_not_found` after an hour or a server restart (check the task instead).
 - `GET /api/v1/hosts/:host/profile` → `200 { profile, summary }`: what Walnut

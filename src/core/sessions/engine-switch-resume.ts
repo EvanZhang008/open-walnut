@@ -160,6 +160,50 @@ function bareStartAfter(lost: SessionRecord, rows: readonly SessionRecord[]): Se
     .sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''))[0];
 }
 
+/** One stretch of the task on a session, from its takeover until that session's next one (`until`, none: no end). */
+interface Stretch { rec: SessionRecord; from: number; until: number }
+
+/**
+ * The stretches after the task last left `prev`, in order, from the takeovers every session keeps. The links between
+ * sessions (`supersededBy`) name only the last one each was left for: a session taken up again in between stands once
+ * there, and what ran on the engine it came back from stood nowhere. Null when they do not lead from `prev` to
+ * `active` one after the other (a start no switch made, more takeovers than are kept).
+ */
+export function stretchesAfter(prev: SessionRecord, active: SessionRecord, rows: readonly SessionRecord[]): Stretch[] | null {
+  const all = rows.flatMap((rec) => [rec.engineSwitch, ...(rec.resumedBySwitch?.earlier ?? []), rec.resumedBySwitch]
+    .flatMap((t) => (t && Number.isFinite(Date.parse(t.at)) ? [{ rec, left: t.fromSessionId, at: Date.parse(t.at) }] : [])))
+    .sort((a, b) => a.at - b.at);
+  const first = all.map((t) => t.left).lastIndexOf(prev.claudeSessionId);
+  if (first < 0) return null;
+  const seq = all.slice(first);
+  if (seq.some((t, i) => i > 0 && t.left !== seq[i - 1].rec.claudeSessionId) || seq[seq.length - 1].rec.claudeSessionId !== active.claudeSessionId) return null;
+  return seq.map((t, i) => ({
+    rec: t.rec, from: t.at, until: seq.slice(i + 1).find((n) => n.rec.claudeSessionId === t.rec.claudeSessionId)?.at ?? Infinity,
+  }));
+}
+
+/** A takeover is written within this of the first row after it: two clocks, and a record written beside the send. */
+const TAKEOVER_SLACK_MS = 1000;
+
+/** The rows `ctx` got in `stretch`, by their times. Null when they are not all there, or a row's time is not known. */
+function stretchRows(ctx: ActiveContext, stretch: Stretch): SessionHistoryMessage[] | null {
+  if (ctx.missing) return null;
+  const own: SessionHistoryMessage[] = [];
+  let at = NaN;
+  let compacted = ctx.compacted;
+  for (const m of ctx.messages) {
+    const said = Date.parse(m.timestamp ?? '');
+    if (Number.isFinite(said)) at = said;
+    if (m.role === 'system' && m.systemVariant === 'compact') compacted = true;
+    if (Number.isNaN(at)) { if (m.role === 'system') continue; return null; }
+    if (at < stretch.from - TAKEOVER_SLACK_MS) { compacted = false; continue; }
+    if (at >= stretch.until - TAKEOVER_SLACK_MS) break;
+    own.push(m);
+  }
+  // Compacted since the takeover: the stretch, or its start, is in a summary now.
+  return compacted ? null : own;
+}
+
 export async function planResume(args: {
   active: SessionRecord;
   activeCtx: ActiveContext;
@@ -217,9 +261,16 @@ export async function planResume(args: {
 
   const parts: string[] = [];
   let missedTurns = 0;
-  for (const link of links) {
-    const ctx = link.rec.claudeSessionId === active.claudeSessionId ? activeCtx : await readActiveContext(link.rec);
-    const own = ownPart(ctx, link.resumed);
+  // A session taken up again since, from another one than this chain shows: each stretch is read where it ran.
+  const again = links.some((l) => !l.resumed && !!l.rec.resumedBySwitch);
+  const stretches = again ? stretchesAfter(prev, active, rows) : links.map((l) => ({ ...l, from: 0, until: Infinity }));
+  if (!stretches) return { reason: 'the sessions after it do not follow one another' };
+  const read = new Map<string, ActiveContext>([[active.claudeSessionId, activeCtx]]);
+  for (const link of stretches) {
+    const id = link.rec.claudeSessionId;
+    const ctx = read.get(id) ?? await readActiveContext(link.rec);
+    read.set(id, ctx);
+    const own = 'resumed' in link ? ownPart(ctx, !!link.resumed) : stretchRows(ctx, link);
     if (!own) return { reason: `the own turns of a later session on ${engineCaps(link.rec.engine).displayName} cannot be read whole (compacted since it took over)` };
     const r = await renderOwnTurns(own);
     if (r.text.trim()) parts.push(`## On ${engineCaps(link.rec.engine).displayName}\n\n${r.text}`);

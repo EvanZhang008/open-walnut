@@ -780,6 +780,51 @@ describe('engine switch inside a task', () => {
     expect(edges.starts).toHaveLength(1);
   });
 
+  /** What a session holds once the switch's message, and the answer to it, are in: at the clock's own time, as a transcript says it. */
+  const saidNow = async (id: string, text: string, carried = 'what came before') => {
+    edges.history[id] = [...(edges.history[id] ?? []),
+      { role: 'user', text, timestamp: new Date().toISOString(), hints: [{ kind: 'engine-switch', text: carried }] },
+      { role: 'assistant', text: `Answer to ${text}`, timestamp: new Date().toISOString() }];
+  };
+  /** One switch, with a message the session it goes to takes at once (no runner here), some seconds after the last. */
+  const goNow = async (taskId: string, engine: string, message: string) => {
+    vi.setSystemTime(Date.now() + 10_000);
+    const r = await requestEngineSwitch({ taskId, engine, message, source: 'ui' });
+    const given = (await getStore()).queues[r.sessionId!]?.find((m) => m.message.includes(message))?.message ?? '';
+    await mutateStore((st) => { st.queues = {}; }, false, true);
+    vi.setSystemTime(Date.now() + 2_000);
+    return { ...r, given };
+  };
+
+  it('an engine left and come back to between two others hides none of them from the one before', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { taskId, sid } = await taskOn('claude');
+      const codex = (await goNow(taskId, 'codex', 'Count the red pots.')).sessionId!;
+      await saidNow(codex, 'Count the red pots.');
+      const pi = (await goNow(taskId, 'pi', 'Count the blue pots.')).sessionId!;
+      await saidNow(pi, 'Count the blue pots.');
+      expect((await goNow(taskId, 'codex', 'Count the green pots.')).sessionId).toBe(codex);
+      await saidNow(codex, 'Count the green pots.', 'the blue pots');
+      const back = await goNow(taskId, 'claude', 'How many of each?');
+      expect(back).toMatchObject({ sessionId: sid, resumed: true, carriedTurns: 3 });
+      const { given } = back;
+      const order = ['Count the red pots.', 'Answer to Count the blue pots.', 'Answer to Count the green pots.'].map((w) => given.indexOf(w));
+      expect(order.every((n) => n >= 0) && order[0] < order[1] && order[1] < order[2], given).toBe(true);
+      await saidNow(sid, 'How many of each?', given);
+
+      // Round again: only what ran since, the same engine twice in it once more.
+      await goNow(taskId, 'codex', 'Count the white pots.'); await saidNow(codex, 'Count the white pots.');
+      const grey = (await goNow(taskId, 'pi', 'Count the grey pots.')).sessionId!; await saidNow(grey, 'Count the grey pots.');
+      await goNow(taskId, 'codex', 'Count the black pots.'); // left before it took the message
+      const again = await goNow(taskId, 'claude', 'And now?');
+      expect(again).toMatchObject({ sessionId: sid, resumed: true, carriedTurns: 2 });
+      expect(again.given).toContain('Answer to Count the white pots.');
+      expect(again.given).toContain('Answer to Count the grey pots.');
+      expect(again.given).not.toContain('red pots');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('the task\'s sessions say when each stretch on an engine ran, how many turns it had, and what went along', async () => {
     const { taskId, sid } = await taskOn('claude');
     edges.history[sid] = [

@@ -21,6 +21,18 @@ export function waitsForNextSession(reason: string | undefined): boolean {
   return !!reason && /^Held (until its task's new session is ready|while its task moves to another host)\b/.test(reason);
 }
 
+/** Longer than an engine takes to load its conversation again; past it the wait line says why (QUEUED_WHY_AFTER_MS). */
+const WOKEN_FOR_MS = 60_000;
+
+/**
+ * A message sent as its task came to this session (`tookOverAt`): what it waits for is the engine, which starts and loads
+ * the conversation first. A bare "Queued" for those seconds said of a task that had moved that nothing happened.
+ */
+export function wokenFor(timestamp: string | undefined, tookOverAt: string | undefined): boolean {
+  const since = Date.parse(timestamp ?? '') - Date.parse(tookOverAt ?? '');
+  return Math.abs(since) <= WOKEN_FOR_MS;
+}
+
 export interface WaitLineInput {
   status: string;
   /** The enqueue time (the server's clock once the send answered). */

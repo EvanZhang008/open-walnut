@@ -204,7 +204,7 @@ import type {
 } from '@/types/session';
 import { useEngineCatalog } from '@/hooks/useEngineCatalog';
 import { fitRows } from '@/components/common/fit-rows';
-import { waitsForNextSession } from './queued-wait';
+import { waitsForNextSession, wokenFor } from './queued-wait';
 import { endEditHold, useEditHold } from '@/hooks/queued-edit-hold';
 import { editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
@@ -7297,7 +7297,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         <DeliveryMetaLine status={threadLineOn && m.thread && m.status === 'delivered' ? undefined : m.status} timestamp={m.timestamp} turnRunning={isStreaming} forNextSession={forNextSession} onRetry={() => onRetryFailed?.(m.queueId)} />
         {m.status === 'received' && (
           <>
-            <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : 'Queued'}</div>
+            <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : !isStreaming && !m.heldReason && !heldIds.has(m.queueId) && wokenFor(m.timestamp, earlierSessionsAt) ? `Starting ${assistantLabel}…` : 'Queued'}</div>
             {!m.changing && (
               <div className="session-msg-queued-actions">
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingId(m.queueId)}>Edit</button>

@@ -96,7 +96,7 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
 })
 
 /** One answer shape for POST and GET: 200 the result, the job's error status, or 202 still running. */
-function sendJob(res: Response, job: TransferJob): void {
+async function sendJob(res: Response, job: TransferJob): Promise<void> {
   if (job.state === 'done') { res.json({ transferId: job.id, state: job.state, ...job.result }); return }
   if (job.state === 'unconfirmed') {
     res.json({ transferId: job.id, state: job.state, sourceTaskId: job.taskId, taskId: job.newTaskId, ...(job.error ? { error: job.error.message } : {}) })
@@ -106,7 +106,11 @@ function sendJob(res: Response, job: TransferJob): void {
     res.status(job.error?.status ?? 500).json({ ...(job.error?.detail ?? {}), transferId: job.id, state: job.state, error: job.error?.message, code: job.error?.code })
     return
   }
-  res.status(202).json({ transferId: job.id, state: job.state, sourceTaskId: job.taskId, startedAt: job.startedAt })
+  const [{ getTask }, { stillChecking }] = await Promise.all([import('../../core/task-manager.js'), import('../../core/transfer/transfer-jobs.js')])
+  const checking = stillChecking(job, await getTask(job.taskId).catch(() => null))
+  // It ended meanwhile.
+  if (job.state !== 'running') return sendJob(res, job)
+  res.status(202).json({ transferId: job.id, state: job.state, sourceTaskId: job.taskId, startedAt: job.startedAt, ...(checking ? { checking: true as const } : {}) })
 }
 
 /**
@@ -166,7 +170,7 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
         })
       })
     }
-    sendJob(res, job)
+    await sendJob(res, job)
   } catch (err) {
     log.web.warn('transfer failed', { taskId: req.params.id, error: err instanceof Error ? err.message : String(err) })
     sendError(res, err, next)
@@ -178,7 +182,7 @@ transferV1Router.get('/transfers/:id', async (req: Request, res: Response, next:
     const jobs = await import('../../core/transfer/transfer-jobs.js')
     const job = jobs.getTransferJob(String(req.params.id)) ?? await jobs.unconfirmedTransferJob(String(req.params.id))
     if (!job) { res.status(404).json({ error: 'No such transfer on this server (it finished over an hour ago, or the server restarted); check the task instead', code: 'transfer_not_found' }); return }
-    sendJob(res, await jobs.waitForTransferJob(job, waitMs(req.query.wait_ms, 0)))
+    await sendJob(res, await jobs.waitForTransferJob(job, waitMs(req.query.wait_ms, 0)))
   } catch (err) { next(err) }
 })
 

@@ -21,9 +21,10 @@ vi.mock('@/hooks/useWebSocket', async () => {
   } }
 })
 const answers: Array<() => unknown> = []
+let first: object
 vi.mock('@/api/client', async (orig) => ({
   ...(await orig<object>()),
-  apiPost: async () => ({ state: 'running', transferId: 'xf-1' }),
+  apiPost: async () => first,
   apiGet: async () => answers.shift()!(),
 }))
 
@@ -36,7 +37,7 @@ const { EngineSwitchLine } = await import('../../web/src/components/sessions/Eng
 const { ApiError } = await import('../../web/src/api/client')
 const { transferTask } = await import('../../web/src/api/transfer')
 const { deliveryMeta } = await import('../../web/src/components/sessions/delivery-meta')
-const { waitsForNextSession } = await import('../../web/src/components/sessions/queued-wait')
+const { waitsForNextSession, wokenFor } = await import('../../web/src/components/sessions/queued-wait')
 const { beingDialed } = await import('../../web/src/components/transfer/hosts-asked')
 const { MOVE_HELD_REASON, SWITCH_HELD_REASON, EDIT_HELD_REASON, COLD_HOLD_REASON } = await import('../../src/core/relay-fates')
 
@@ -84,7 +85,7 @@ describe('where a transferred task stands', () => {
 })
 
 describe('the watch of a transfer', () => {
-  beforeEach(() => { vi.useFakeTimers(); answers.length = 0 })
+  beforeEach(() => { vi.useFakeTimers(); answers.length = 0; first = { state: 'running', transferId: 'xf-1' } })
   afterEach(() => { vi.useRealTimers() })
 
   it('goes on through a Walnut that does not answer, and hears the result', async () => {
@@ -94,6 +95,16 @@ describe('the watch of a transfer', () => {
     await vi.advanceTimersByTimeAsync(7_000)
     expect(await end).toMatchObject({ sessionId: 's-2' })
     expect(taken).toHaveBeenCalledTimes(1)
+  })
+
+  it('is taken only once the task shows it: a target still being asked keeps the window, where a refusal is read', async () => {
+    answers.push(() => ({ state: 'running', transferId: 'xf-1', checking: true }), () => { throw new TypeError('Failed to fetch') }, () => { throw new ApiError('Attic cannot be reached now.', 502) })
+    first = { state: 'running', transferId: 'xf-1', checking: true }
+    const taken = vi.fn()
+    const end = transferTask('t-1', {}, taken).catch((e: unknown) => e)
+    await vi.advanceTimersByTimeAsync(7_000)
+    expect(await end).toBeInstanceOf(ApiError)
+    expect(taken).not.toHaveBeenCalled()
   })
 
   it('ends with the answer of a Walnut that no longer knows it', async () => {
@@ -157,6 +168,17 @@ describe('one short text under a message that waits for the next session', () =>
     expect([SWITCH_HELD_REASON, MOVE_HELD_REASON].map(waitsForNextSession)).toEqual([true, true])
     expect([EDIT_HELD_REASON, COLD_HOLD_REASON, undefined].map(waitsForNextSession)).toEqual([false, false, false])
     expect(deliveryMeta({ status: 'received', turnRunning: false, ageMs: 60_000, forNextSession: true })?.text).toBe('Queued')
+  })
+})
+
+describe('a message that waits for the engine its task just came back to', () => {
+  it('is one sent around the takeover, not a later one, nor one of a session no switch brought', () => {
+    const at = '2026-10-20T10:00:00.000Z'
+    expect(wokenFor('2026-10-20T10:00:01.000Z', at)).toBe(true)
+    expect(wokenFor('2026-10-20T09:59:40.000Z', at)).toBe(true)
+    expect(wokenFor('2026-10-20T10:05:00.000Z', at)).toBe(false)
+    expect(wokenFor('2026-10-20T10:00:01.000Z', undefined)).toBe(false)
+    expect(wokenFor(undefined, at)).toBe(false)
   })
 })
 

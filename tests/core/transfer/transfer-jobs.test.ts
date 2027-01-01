@@ -4,7 +4,7 @@ const st = vi.hoisted(() => ({ tasks: [] as Array<Record<string, unknown>>, read
 vi.mock('../../../src/core/task-manager.js', () => ({ listTasks: async () => { st.reads++; return st.tasks; } }));
 
 import {
-  getTransferJob, startTransferJob, unconfirmedTransferJob, waitForTransferJob, _resetTransferJobsForTesting, MAX_WAIT_MS,
+  getTransferJob, startTransferJob, stillChecking, unconfirmedTransferJob, waitForTransferJob, _resetTransferJobsForTesting, MAX_WAIT_MS,
 } from '../../../src/core/transfer/transfer-jobs.js';
 import { TransferError } from '../../../src/core/transfer/planner.js';
 import type { TransferResult } from '../../../src/core/transfer/transfer.js';
@@ -116,5 +116,18 @@ describe('a transfer no job holds any more', () => {
     const reads = st.reads;
     expect(await unconfirmedTransferJob('../etc')).toBeUndefined();
     expect(st.reads).toBe(reads);
+  });
+});
+
+describe('a running transfer its task does not show yet', () => {
+  it('is checking until a switch asked for since it began stands on the task, running or waiting', () => {
+    const job = { state: 'running' as const, startedAt: '2026-10-20T10:00:00.000Z' };
+    const on = (task: object) => stillChecking(job, task as never);
+    expect(on({})).toBe(true);
+    expect(on({ engine_switch: { at: '2026-10-20T09:00:00.000Z' } })).toBe(true); // the switch before it
+    expect(on({ engine_switch: { at: '2026-10-20T10:00:03.000Z' } })).toBe(false);
+    expect(on({ engine_switch: { at: '2026-10-20T09:00:00.000Z' }, engine_picks: [{ at: '2026-10-20T10:00:03.000Z' }] })).toBe(false);
+    expect(stillChecking({ ...job, state: 'error' }, {} as never)).toBe(false);
+    expect(stillChecking(job, null)).toBe(false);
   });
 });

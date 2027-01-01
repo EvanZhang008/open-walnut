@@ -13,6 +13,7 @@
  */
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
+import type { Task } from '../types.js';
 import type { TransferRequest } from './planner.js';
 import type { TransferResult } from './transfer.js';
 
@@ -89,6 +90,16 @@ export function startTransferJob(
     log.session.warn('transfer job failed', { transferId: job.id, taskId: job.taskId, error: raw, code: job.error.code });
   }).finally(() => { job.finishedAt = new Date().toISOString(); }));
   return job;
+}
+
+/**
+ * A running transfer its task does not show yet: it still asks the target whether it is there and runs the engine, and no
+ * switch of it stands on the task. A page that closed its window on "running" left the person nothing to read meanwhile.
+ */
+export function stillChecking(job: Pick<TransferJob, 'state' | 'startedAt'>, task: Pick<Task, 'engine_switch' | 'engine_picks'> | null): boolean {
+  if (job.state !== 'running' || !task) return false;
+  const asked = [task.engine_switch?.at, ...(task.engine_picks ?? []).map((p) => p.at)];
+  return !asked.some((at) => !!at && Date.parse(at) >= Date.parse(job.startedAt));
 }
 
 export function getTransferJob(id: string): TransferJob | undefined {

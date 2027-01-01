@@ -106,25 +106,29 @@ const POLL_EVERY_MS = 2_000;
 /** Give up watching (the transfer keeps running on the server) after this long. */
 export const TRANSFER_TIMEOUT_MS = 15 * 60_000;
 
-type TransferAnswer = (TransferResult & { state?: 'done' }) | { state: 'running'; transferId: string };
+type TransferAnswer = (TransferResult & { state?: 'done' }) | { state: 'running'; transferId: string; checking?: boolean };
 
-/** `onTaken`: Walnut took it and works on it, so the line over the task's message box tells the rest. */
+/**
+ * `onTaken`: Walnut took it and works on it, so the line over the task's message box tells the rest. Not while it still
+ * asks the target whether it is there (`checking`): that line says nothing yet, and a refusal belongs in the window.
+ */
 export async function transferTask(taskId: string, body: TransferBody, onTaken?: () => void): Promise<TransferResult> {
   // A refused transfer is a designed answer (409 engine_host_unsupported, 400 bad_cwd).
   const quiet = { quietStatuses: [400, 404, 409] };
   let answer = await apiPost<TransferAnswer>(`/api/v1/tasks/${encodeURIComponent(taskId)}/transfer`,
     { ...body, wait_ms: POST_WAIT_MS }, { timeoutMs: POST_WAIT_MS + 15_000, ...quiet });
   const deadline = Date.now() + TRANSFER_TIMEOUT_MS;
-  if (answer.state === 'running') onTaken?.();
+  let told = false;
   while (answer.state === 'running') {
+    if (!told && !answer.checking) { told = true; onTaken?.(); }
     if (Date.now() > deadline) throw new DOMException('transfer still running', 'TimeoutError');
     await new Promise((r) => setTimeout(r, POLL_EVERY_MS));
-    const { transferId } = answer;
+    const { transferId, checking } = answer;
     answer = await apiGet<TransferAnswer>(`/api/v1/transfers/${encodeURIComponent(transferId)}`, undefined, { timeoutMs: 15_000, ...quiet })
       .catch((err: unknown) => {
         if (err instanceof ApiError) throw err;
         // No answer (Walnut is restarting, the link dropped): asked again. The job is still there, or Walnut says it is not.
-        return { state: 'running' as const, transferId };
+        return { state: 'running' as const, transferId, checking };
       });
   }
   return answer as TransferResult;
