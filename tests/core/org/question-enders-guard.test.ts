@@ -37,6 +37,7 @@ const ENDERS: Readonly<Record<string, How>> = {
   'org/thread-requests-replies.ts#wasAsked': 'defines',
   'org/thread-requests-write.ts#keepDecisions': 'words',
   'org/thread-requests-write.ts#keepWords': 'carries',
+  'org/thread-requests-write.ts#fileAskOver': 'agent',
   'org/thread-requests-write.ts#actOnAsk': 'press',
   'org/thread-requests-write.ts#actOnAskReply': 'press',
   'org/thread-return.ts#endedReportAsk': 'defines',
