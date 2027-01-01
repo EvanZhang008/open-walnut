@@ -292,12 +292,10 @@ test('a quick note switch and a Passwords lock never lose what was typed', async
   // The kept edit saves once Passwords is unlocked again (the sheet asks for the master password,
   // unless this computer shares an unlock), and Show puts it all back.
   const sheet = page.getByTestId('pw-unlock-sheet')
-  for (let i = 0; i < 3; i++) {
-    if (await sheet.isVisible().catch(() => false)) await unlockInSheet(page)
-    if (await shown.isVisible().catch(() => false)) break
-    await page.getByTestId('locked-note-show').click()
-    await sheet.or(shown).first().waitFor({ timeout: 15_000 })
-  }
+  await page.getByTestId('locked-note-show').click()
+  await sheet.or(shown).first().waitFor({ timeout: 15_000 })
+  // The same Show goes on once unlocked: its button reads "Opening…" and then goes, so no second click.
+  if (await sheet.isVisible()) await unlockInSheet(page)
   await expect(shown).toContainText('Before lock.', { timeout: 15_000 })
   await expect(shown).toContainText('Fast words.')
   await expect.poll(() => sealedText(request, token), { timeout: 20_000 }).toMatch(/Fast words\. Before lock\./)
