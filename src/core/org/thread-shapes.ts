@@ -11,6 +11,8 @@
  *    on through every step, so one task that cannot be written holds back no other.
  *  - A card whose messages have no number yet can take no message of a step: its node is left for that step alone, and tried again
  *    at the next start. The steps after it go on there, for a card beside it may have its numbers.
+ *  - A card is changed only where it, each of its Requests, what is unread and what waits for him stand as before; any other stays as it
+ *    is for good, and is counted (`kept_status`).
  *  - What is done is kept in STATE with the step's time, the nodes left and each run's numbers and node ids (no word of a
  *    card), so a start cut short goes on, a step done is never made twice, and what a run did can be read afterwards. A 409 of a run under way (one by hand, or the copies being packed) is no failure: the next start tries.
  *  - A step lands with its dry run only, by hand (thread-one-shape-v1.ts). It goes into SHAPES in a commit of its own once the lead
@@ -56,7 +58,7 @@ export const AWAITING_NOD: Readonly<Partial<Record<ShapeStep, string>>> = {};
 interface Run {
   at: string; nodes: number; to_write: number; written: number; refused: string[];
   /** Written, read back otherwise than written, and so taken back (`back`), or left as written when that failed too. */
-  unlike: string[]; back: string[]; before: ShapeCounts; after: ShapeCounts;
+  unlike: string[]; back: string[]; /** Cards left as they are, for where they or a Request of theirs stand would be otherwise. */ kept_status?: number; before: ShapeCounts; after: ShapeCounts;
 }
 interface Made { at: string; left?: string[]; /** The last runs, oldest first. */ runs?: Run[] }
 interface State { version: 1; made: Partial<Record<ShapeStep, Made>> }
@@ -103,7 +105,7 @@ export async function makeShapes(): Promise<ShapesDone> {
       const unnumbered = [...new Set(wrote.unnumbered_nodes)].sort(), again = [...new Set([...refused, ...back, ...passed])];
       const left = [...new Set([...again, ...unnumbered])].sort();
       const written = (wrote.dry_run ? 0 : wrote.nodes.written) - back.length;
-      const run: Run = { at: wrote.at, nodes: dry.nodes.all, to_write: dry.nodes.to_write, written, refused, unlike, back, before: wrote.before, after: wrote.after };
+      const run: Run = { at: wrote.at, nodes: dry.nodes.all, to_write: dry.nodes.to_write, written, refused, unlike, back, ...(wrote.status_otherwise.count ? { kept_status: wrote.status_otherwise.count } : {}), before: wrote.before, after: wrote.after };
       state.made[step] = { at: wrote.at, ...(left.length ? { left } : {}), runs: runsKept([...(was?.runs ?? []), run]) };
       await writeJsonFile(stateFile(), state, { durable: true });
       out.push({ step, written, refused: again.length - passed.length, left: left.length });

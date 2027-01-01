@@ -33,11 +33,15 @@ const make = (raw: Raw) => {
 const ack = { acted: { at: at(9), how: 'ack' } }, legacy = { acted: { at: at(5), how: 'legacy' } }
 
 describe('words said twice, by two doors a moment apart', () => {
-  it('two he has both to read leave the fuller one to read, as it was stored, found by the id of its copy too', () => {
-    const { replies, joined, before, after } = make(thread([his(0, [full(), copy()])]))
+  it('the fuller one stays to read, as it was stored, found by the id of its copy too', () => {
+    const { replies, joined, before, after } = make(thread([his(0, [full(), copy(legacy)])]))
     expect(replies).toEqual([full({ tookIds: [copy().id] })])
-    expect(joined).toEqual([{ head: 'tm-0000000000a0', into: full().id, from: 'tm-0000000000a0', gone: copy().id, unread: true }])
-    expect([before.unread, after.unread, before.characters - after.characters]).toEqual([2, 1, PART.length])
+    expect(joined).toEqual([{ head: 'tm-0000000000a0', into: full().id, from: 'tm-0000000000a0', gone: copy().id, unread: false }])
+    expect([before.unread, after.unread, before.characters - after.characters]).toEqual([1, 1, PART.length])
+  })
+  it('two he has both to read stay two: what he has to read is the same after it', () => {
+    const { joined, why, changes, after } = make(thread([his(0, [full(), copy()])]))
+    expect([joined, why, changes, after.unread]).toEqual([[], ['it would change what he has to do'], false, 2])
   })
   it.each<[string, Raw, Raw, string]>([
     ['the copy he never had to press on goes', full(), copy(legacy), 'rp-0000000000a1'],
@@ -52,12 +56,12 @@ describe('words said twice, by two doors a moment apart', () => {
     expect([replies.map((r) => r.id), joined.map((j) => j.unread)]).toEqual([[stays], [false]])
     expect({ ...after, messages: 0, characters: 0 }).toEqual({ ...before, messages: 0, characters: 0 })
   })
-  it('he handled the fuller one: the copy still unread is handled with it, and counted', () => {
-    const { replies, joined, before, after } = make(thread([his(0, [full(ack), copy()])]))
-    expect([replies, joined.map((j) => j.unread), before.unread, after.unread]).toEqual([[full({ ...ack, tookIds: [copy().id] })], [true], 1, 0])
+  it('he handled the fuller one and not its copy: the copy stays his to read', () => {
+    const { joined, why, after } = make(thread([his(0, [full(ack), copy()])]))
+    expect([joined, why, after.unread]).toEqual([[], ['it would change what he has to do'], 1])
   })
   it('of the same text under two messages of his, the one under the later message stays: both are answered', () => {
-    const one = { at: at(5), filedAt: at(5) }, { joined, before, after } = make(thread([his(0, [copy({ ...one, placed: true })]), his(1, [copy({ ...one, at: at(5), name: 'A3', id: 'rp-0000000000a3', placed: true })])]))
+    const one = { at: at(5), filedAt: at(5) }, { joined, before, after } = make(thread([his(0, [copy({ ...one, ...legacy, placed: true })]), his(1, [copy({ ...one, at: at(5), name: 'A3', id: 'rp-0000000000a3', placed: true })])]))
     expect(joined.map((j) => [j.from, j.head])).toEqual([['tm-0000000000a0', 'tm-0000000000a1']])
     expect(after.unanswered).toBe(before.unanswered)
   })
@@ -66,13 +70,13 @@ describe('words said twice, by two doors a moment apart', () => {
     const x = make(thread([his(0, [], said), his(1, [], said), his(2, [], { ...said, req: 2 }), his(3, [], { text: PART })], { opener: { by: 'human', text: FULL, at: at(0), replies: [hers] } }))
     expect([x.joined, x.two, x.changes]).toEqual([[], [], false])
     // Beside words of the node that say the same: those are one with each other, never with his.
-    const both = make(thread([his(0, [], said), his(1, [copy(), full()], said)]))
+    const both = make(thread([his(0, [], said), his(1, [copy(legacy), full()], said)]))
     expect([both.joined.length, both.made.messages!.map((m: Raw) => m.text)]).toEqual([1, [FULL, FULL]])
     const alone = make(thread([his(0, [], said), his(1, [full()], said)]))
     expect([alone.joined, alone.two]).toEqual([[], []])
   })
   it('three that say one thing leave one, and each comes back where it stood', () => {
-    const { replies, joined } = make(thread([his(0, [copy({ name: 'A0', id: 'rp-0000000000a0', text: 'Twine is on order.' }), full(), copy()])]))
+    const { replies, joined } = make(thread([his(0, [copy({ name: 'A0', id: 'rp-0000000000a0', text: 'Twine is on order.', ...legacy }), full(), copy(legacy)])]))
     expect([replies.map((r) => r.id), joined.map((j) => j.into)]).toEqual([[full().id], [full().id, full().id]])
   })
   it('one decision stored twice is one, with its choices', () => {
@@ -152,7 +156,7 @@ describe('two that stay two, each with why', () => {
 })
 
 it('a text that is not in the message that stays is told', () => {
-  const kept = thread([his(0, [full(), copy()])]), { made, joined } = make(kept)
+  const kept = thread([his(0, [full(), copy(legacy)])]), { made, joined } = make(kept)
   expect(copiesStand(kept, made, joined)).toBe(true)
   const lost = structuredClone(kept)
   lost.messages[0].replies[1].text = 'The gate still hangs.'
@@ -167,7 +171,7 @@ it('made-up threads of every shape, some of their words stored twice: every numb
   // A decision stored with no id gets one by a step that joins nothing either: thread-ask-ids.test.ts.
   const MADE = SHAPE_STEPS.filter((s) => s !== 'old_texts' && s !== 'copies_joined' && s !== 'decision_pairs' && s !== 'last_word_id' && s !== 'ask_ids' && s !== 'question_words' && s !== 'in_request')
   const rnd = seeded(41), pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!
-  let joined = 0, unread = 0, n = 0
+  let joined = 0, n = 0
   const why = new Set<string>()
   for (let i = 0; i < 400; i++) {
     const raw = JSON.parse(JSON.stringify(madeUpThread(rnd, i, i % 4 === 0))) as Raw
@@ -185,7 +189,7 @@ it('made-up threads of every shape, some of their words stored twice: every numb
     const early = inShape(raw, read, MADE_UP_NOW, MADE.slice(0, 2), { named: namedOn([raw]) }), last = inShape(early.made, read, MADE_UP_NOW, ['said_once'], { named: namedOn([raw]) })
     expect(last.made).toEqual(x.made)
     expect(takenBack(last.made, early.made, last.made, last.joined).thread, `thread ${i} back`).toEqual(early.made)
-    expect(countThread(x.made, read(x.made), MADE_UP_NOW).unread).toBe(early.after.unread - last.joined.filter((j) => j.unread).length)
+    expect(countThread(x.made, read(x.made), MADE_UP_NOW).unread).toBe(early.after.unread)
     const all = inShape(x.made, read, MADE_UP_NOW, MADE, { named: namedOn([x.made]) })
     expect(all.changes, `thread ${i} a second time`).toBe(!!all.summary?.put)
     // The summary's message may hold a read message's words whole: the next run joins those two, he is asked nothing new, and then it is over.
@@ -193,10 +197,9 @@ it('made-up threads of every shape, some of their words stored twice: every numb
     expect(next.joined.filter((j) => j.unread), `thread ${i} a third time`).toEqual([])
     expect(next.after.unread).toBe(all.after.unread)
     expect(inShape(next.made, read, MADE_UP_NOW, MADE, { named: namedOn([next.made]) }).changes, `thread ${i} a fourth time`).toBe(false)
-    joined += last.joined.length; unread += last.joined.filter((j) => j.unread).length
+    joined += last.joined.length
     for (const t of last.two) why.add(t.why)
   }
-  expect(joined).toBeGreaterThan(60)
-  expect(unread).toBeGreaterThan(5)
+  expect(joined).toBeGreaterThan(40)
   expect(why.size).toBeGreaterThan(2)
 })

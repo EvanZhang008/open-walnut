@@ -3,18 +3,19 @@
  *
  * `said_once`: a message of the node whose words another one of the same Request says whole is one said twice, by the one
  * rule (thread-said-twice.ts): the other is the same text or came later, and nothing of his stands between.
- * The fuller one stays as it is stored, to the letter, and with it whether he has read it: an unread copy of words he
- * handled is handled, and two he had both to read leave one (`unread` counts each message he has less to read). All that
- * stay two are named with why. His own messages, and the first post, are never taken for a copy.
+ * The fuller one stays as it is stored, to the letter, and with it whether he has read it. Two of which one going would change what he
+ * has to read or to do, or where the card or a Request stands (thread-step-check.ts standsOtherwise), stay two: two he has both to read
+ * are two he has to read. All that stay two are named with why. His own messages, and the first post, are never taken for a copy.
  *
  * Of a question put twice the one he acted on stays, else the one filed last, and only when it holds the other's choices.
  */
 import { norm, standsIn } from './thread-text-stands.js';
 import { hisOwnAct, isTold, type ThreadReply } from './thread-requests.js';
 import { withIdsOf } from './thread-message-fields.js';
+import { standsOtherwise } from './thread-step-check.js';
 import { wasQuestion } from './thread-requests-replies.js';
 import { hisTimes, saidTwice } from './thread-said-twice.js';
-import { countThread, isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
+import { isRaw, refOf, repliesIn, same, withHeads, type Joined, type Raw } from './thread-one-shape.js';
 import type { OrgThread } from './threads-model.js';
 
 export type ReadBy = (kept: unknown) => OrgThread | undefined;
@@ -44,7 +45,6 @@ export const namesIt = ({ head, r }: Placed, stays: Placed, all: readonly Placed
   || all.some((x) => x.r !== stays.r && x.r !== r && ((x.r.replaces === r.name && requestOf(x.head) === requestOf(head)) || (x.r.acted?.in === r.at && stays.r.at !== r.at)))
   || (isStr(r.id) && named.has(r.id));
 
-const OWED = ['decisions', 'unanswered'] as const;
 
 export const SAID_TWICE = ['one is the first post', 'they came by different merges', 'his_between', 'short_after_long', 'another message names the copy', 'the copy holds more than its words', 'it would change what he has to do'] as const;
 type Why = (typeof SAID_TWICE)[number];
@@ -81,7 +81,7 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
   const list = all.filter((x) => !only || only.has(x.r.id)).sort(order);
   const gone = new Set<Raw>();
   const without = (r: Raw): Raw => withHeads(out.made, (h) => (Array.isArray(h.replies) ? { ...h, replies: h.replies.filter((x: unknown) => x !== r) } : h));
-  let t: ReturnType<ReadBy>, counts: ReturnType<typeof countThread> | undefined;
+  let t: ReturnType<ReadBy>;
   // It took over an earlier asking of its own words: nothing more than the words again.
   const tookItself = (c: Listed): boolean => all.some((x) => x.r !== c.r && x.r.name === c.r.replaces && requestOf(x.head) === requestOf(c.head) && isAsk(x.r) && standsIn(x.r.text, c.r.text));
   list.forEach((copy, i) => {
@@ -109,13 +109,13 @@ export function saidOnce(kept: Raw, read: ReadBy, now: number, named: ReadonlySe
     if (!stays) { two(why(holders.find((x) => x.r.from !== 'opener') ?? holders[0]!)!); return; }
     t ??= read(kept);
     if (!t) return;
-    counts ??= countThread(kept, t, now);
     const its = refOf(stays.r);
     const made = withHeads(without(copy.r), (h) => (h.id === stays.head.id && Array.isArray(h.replies) ? { ...h, replies: h.replies.map((r: unknown) => (isRaw(r) && refOf(r) === its ? withIdsOf(r, [copy.r]) : r)) } : h));
-    const is = read(made), then = countThread(made, is, now), fewer = counts.unread - then.unread;
-    if (!is || OWED.some((k) => then[k] !== counts![k]) || (fewer !== 0 && !(fewer === 1 && unread(copy.r)))) { two('it would change what he has to do'); return; }
-    out.made = made; counts = then; gone.add(copy.r);
-    out.joined.push({ head: stays.head.id, into: refOf(stays.r), from: copy.head.id, gone: refOf(copy.r), unread: fewer === 1, ...(isAsk(copy.r) ? { question: true as const } : {}) });
+    // Of two named in a list (`only`) the list itself may take one he has to read.
+    const is = read(made), what = is ? standsOtherwise(t, is, now).what : [];
+    if (!is || what.some((k) => !only || k !== 'card' && k !== 'request' && k !== 'unread')) { two('it would change what he has to do'); return; }
+    out.made = made; t = is; gone.add(copy.r);
+    out.joined.push({ head: stays.head.id, into: refOf(stays.r), from: copy.head.id, gone: refOf(copy.r), unread: what.includes('unread'), ...(isAsk(copy.r) ? { question: true as const } : {}) });
     out.twice += copy.r.text.length + (copy.r.ask?.length ?? 0);
   });
   return out;

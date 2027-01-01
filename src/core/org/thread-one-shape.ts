@@ -11,7 +11,7 @@
  * What the user has to read stays the same, to the message: the migrated words only tell, so they must not turn up as
  * unread. A thread adds up when every number but `working` and every other stored field is as it was.
  */
-import { requestsOf, type RequestThread } from './thread-requests.js';
+import { requestsStand } from './requests-stand.js';
 import { messageStatus, statusItemsOf, type Status5Thread } from './thread-status5.js';
 import type { OrgThread } from './threads-model.js';
 
@@ -42,7 +42,7 @@ export function countThread(kept: unknown, t: OrgThread | undefined, now: number
   return {
     threads: 1, messages: heads.length + replies.length, characters: texts.reduce<number>((n, x) => n + (typeof x === 'string' ? x.length : 0), 0),
     unread: said('read'), decisions: said('decide'), unanswered: items.filter((x) => 'owed' in x && !!x.owed).length,
-    requests_wip: !t || t.closed ? 0 : requestsOf(t as unknown as RequestThread).filter((r) => r.status === 'working').length,
+    requests_wip: !t || t.closed ? 0 : requestsStand(t, now).filter((r) => r.says === 'wip').length,
     working: replies.filter((r) => r.kind === 'working').length,
   };
 }

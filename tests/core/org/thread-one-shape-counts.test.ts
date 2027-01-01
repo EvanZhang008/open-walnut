@@ -113,7 +113,10 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
   it('changes the tasks named alone, as its dry run said, and says how many', async () => {
     const was = await everything(), { dry, wrote } = await both(), is = await everything()
     expect(dry.body).toMatchObject({ counts_only: true, ok: true, dry_run: true, counts: { tasks: 2, cards: 62, unreadable: 0 } })
-    for (const step of ['old_texts', 'copies_joined', 'asks_filed', 'merges_said', 'message_ids', 'last_word_id']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
+    // The message of a decision only its card shows would be one less to read: that card stays as it is (thread-step-check.ts standsOtherwise).
+    expect(dry.body.counts).toMatchObject({ asks_filed: { made: 0, left: 0 }, status_otherwise: expect.any(Number) })
+    expect(dry.body.counts.status_otherwise).toBeGreaterThan(0)
+    for (const step of ['old_texts', 'copies_joined', 'merges_said', 'message_ids', 'last_word_id']) expect(dry.body.counts[step].made, step).toBeGreaterThan(0)
     const { requests_untitled: _bare, ...told } = dry.body
     expect(wrote.body).toEqual({ ...told, dry_run: false, at: expect.any(String), written_on: 0 })
     expect([is[OTHER], is[A] === was[A]]).toEqual([was[OTHER], false])
@@ -198,7 +201,17 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     ['closed', 901, (t) => ({ ...t, closed: { how: 'acked', at: at(998), by: 'human' } })],
     ['put_aside', 901, (t) => ({ ...t, snoozed: { until: at(9_000_000), at: at(998), by: 'human' } })],
   ]
-  it.each(HARM)('says it in the dry run when a step would change %s, and nothing is written', async (what, n, f) => {
+  // What the run itself asks of every step first: that one card stays as it is, and is counted.
+  const LEFT = ['unread', 'decisions', 'closed', 'put_aside'], BY_RUN = HARM.filter(([what]) => LEFT.includes(what)), BY_COUNTS = HARM.filter(([what]) => !LEFT.includes(what))
+  it.each(BY_RUN)('leaves the one card a step would change %s of, and counts it', async (_what, n, f) => {
+    const clean = (await counts({ dry_run: true })).body.counts.status_otherwise
+    harm.on = { id: th(n), f }
+    const was = (await stored(B)).find((t) => t.id === th(n)), dry = await counts({ dry_run: true }), wrote = await counts({ dry_run_at: dry.body.at })
+    expect([dry.body.ok, dry.body.counts.status_otherwise, wrote.body.ok]).toEqual([true, clean + 1, true])
+    expect((await stored(B)).find((t) => t.id === th(n))!.messages[0].replies).toEqual(was!.messages[0].replies)
+    onlyCounts()
+  })
+  it.each(BY_COUNTS)('says it in the dry run when a step would change %s, and nothing is written', async (what, n, f) => {
     const was = await everything()
     harm.on = { id: th(n), f }
     const dry = await counts({ dry_run: true })
@@ -212,7 +225,7 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await everything(), dry = await counts({ dry_run: true })
     let wrote = false
     _atNodeWriteForTesting(async (side, node) => { if (side === 'after' && node === A) { wrote = true; harm.on = { id: th(n), f } } })
-    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ counts_only: true, ok: false, failed: what, taken_back: true, written_on: 0 })
+    expect((await counts({ dry_run_at: dry.body.at })).body).toEqual({ counts_only: true, ok: false, failed: LEFT.includes(what) ? 'counts' : what, taken_back: true, written_on: 0 })
     expect(wrote).toBe(true)
     expect(await everything()).toEqual(was)
     onlyCounts()

@@ -39,10 +39,10 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
   const stored = async (): Promise<Raw> => (((await storedThreads('bed-a')).stored as Raw).threads as Raw[])[0]!
 
   it('a dry run counts, the write cuts the copies alone, what he has not read stays so, and it goes back', async () => {
-    await put([thread([reply(2, OLD, { acted: { at: at(5), how: 'ack' } }), reply(3, note(MID, OLD)), reply(4, note(NEW, MID, OLD)), reply(5, note('All done.', 'Words that stand nowhere else on it.'))])])
+    await put([thread([reply(2, OLD, { acted: { at: at(5), how: 'ack', by: 'human' } }), reply(3, note(MID, OLD)), reply(4, note(NEW, MID, OLD)), reply(5, note('All done.', 'Words that stand nowhere else on it.'))])])
     const was = await stored(), plan = await runOneShape({ dryRun: true, step: 'earlier_notes' })
     expect([plan.steps, plan.not_adding_up.count, plan.nodes.to_write]).toEqual([['earlier_notes'], 0, 1])
-    expect(plan.notes).toEqual({ cut: { count: 2, first: [3, 4].map((n) => ({ node: 'bed-a', thread: T, reply: id(n) })), more: 0 }, unread: 2, threads: 1, left: { count: 1, first: [{ node: 'bed-a', thread: T, reply: id(5) }], more: 0 } })
+    expect(plan.notes).toEqual({ cut: { count: 2, first: [3, 4].map((n) => ({ node: 'bed-a', thread: T, reply: id(n) })), more: 0 }, unread: 2, threads: 1, left: { count: 1, first: [{ node: 'bed-a', thread: T, reply: id(5) }], more: 0 }, left_unread: { count: 0, first: [], more: 0 } })
     expect(JSON.stringify(plan)).not.toMatch(/fence|gate|wire|nowhere else on it/i)
     expect(await stored()).toEqual(was)
     const wrote = await runOneShape({ dryRun: false, dryRunAt: plan.at, step: 'earlier_notes' }), is = await stored()
@@ -71,9 +71,26 @@ describe('what is a copy', () => {
   it.each([
     ['a note written as one line', [reply(2, OLD), reply(3, note(MID, OLD.replace(/\s+/g, ' ')))], [MID, 1, 0]],
     ['a note of two messages, one after the other', [reply(2, MID), reply(3, NEW), reply(4, note('Done.', `${MID}\n\n${NEW}`))], ['Done.', 1, 0]],
-    ['the first post', [reply(3, note(MID, 'The fence is old.'))], [MID, 1, 0], { opener: { id: id(1), from: 'node', at: at(0), text: 'The fence is old.', replies: [] } }],
+    ['the first post', [reply(3, note(MID, 'The fence is old.'))], [MID, 1, 0], { opener: { id: id(1), by: 'human', from: 'node', at: at(0), text: 'The fence is old.', replies: [] } }],
     ['two notes, one of them nowhere else', [reply(2, MID), reply(3, note(NEW, MID, 'The hinge is rusty.'))], [note(NEW, 'The hinge is rusty.'), 1, 1]],
   ] as const)('%s', (_what, replies, want, more = {}) => { expect(cut(replies as never, more)).toEqual(want) })
+
+  // A write marked the older one done as the newer took its place: nobody read it, and the newer one is his to read.
+  it.each([
+    ['the older one went as the newer took its place, and he has not read the newer one', { how: 'done', in: at(3) }, undefined, 0],
+    ['the same, and he has read the newer one', { how: 'done', in: at(3) }, { how: 'ack' }, 1],
+    ['he acknowledged the older one himself', { how: 'ack', by: 'human' }, undefined, 1],
+    ['an agent may have acknowledged the older one', { how: 'ack' }, undefined, 0],
+    ['he wrote after the older one', { how: 'reply' }, undefined, 1],
+    ['the older one was marked read by an old rule', { how: 'legacy' }, undefined, 0],
+  ] as const)('%s', (_what, older, newer, goes) => {
+    const n = notesCut(thread([reply(2, OLD, { acted: { at: at(3), ...older } }), reply(3, note(MID, OLD), newer ? { acted: { at: at(9), ...newer } } : {})]))
+    expect([n.cut.length, n.unread, n.left, texts(n.made)]).toEqual([goes, goes ? [] : [id(3)], [], [OLD, goes ? MID : note(MID, OLD)]])
+  })
+  it('the first post of the agent, which has no message of its own to say he read it: a newer one he has not read keeps it', () => {
+    const on = (more: Raw) => notesCut(thread([reply(3, note(MID, 'The fence is old.'), more)], { opener: { id: id(1), from: 'node', at: at(0), text: 'The fence is old.', replies: [] } }))
+    expect([on({}).unread, on({}).cut.length, on({ acted: { at: at(9), how: 'ack' } }).cut.length]).toEqual([[id(3)], 0, 1])
+  })
 
   it.each([
     ['a note cut to its first words by the room it had', [reply(2, OLD), reply(3, note(MID, `${OLD.slice(0, 60)}\u2026`))]],

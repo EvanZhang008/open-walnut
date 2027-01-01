@@ -117,7 +117,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/thread-return.ts': 'owedSinceAsk: his words since a decision have their answer before the node asks again',
     'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
     'src/core/org/request-records.ts': 'recordsNow: which of his messages an older card says wait, as its Requests are first kept',
-    'src/core/org/thread-decision-pairs.ts': 'backToWip: the check of a step, that no Request he has his answer to comes back to WIP by it',
+    'src/core/org/thread-step-check.ts': 'standsOf: the check of every step, that the same questions of his are owed an answer after it',
     'src/core/org/thread-summary-said.ts': 'seesOwed: the check of a step, that the same questions of his are owed an answer after it',
     'src/core/org/threads-model.ts': 'mergeThreads: two cards made one never read done while a question of his on either waits',
     'src/core/org/message-reactions.ts': 'withReactions: an emoji that settled none of his messages still waiting is told, never taken as their answer',
