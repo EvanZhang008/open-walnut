@@ -22,9 +22,13 @@
 @property --session-top-room { syntax: '*'; inherits: false; }
 @property --session-top-extra { syntax: '*'; inherits: false; }
 .session-top {
-  flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0;
-  max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); min-height: 0;
+  flex: none; display: flex; flex-direction: column; gap: 4px; margin: 0 8px; min-width: 0; min-height: 0;
 }
+/* Everything folded to its line (the strip's, the top's): the lines take what they need, a line each,
+   never a share smaller than them (on a phone with its keyboard up, a third of a few lines can be
+   less than two lines, and the second would run over the chat, which would then take its taps). So the share is for a top with
+   something open; said as "none open" (a negated :has()), every part that came or went anywhere styled its parent again in WebKit. */
+.session-top:has(> :not(.is-hidden)) { max-height: calc(var(--session-top-room, calc(100% / 3)) + var(--session-top-extra, 0px)); }
 /* Paging, while the top keeps its height (actions/top-held-height.ts): the card stands as it was fitted,
    and one taller than that height lies over the chat. */
 .session-top[data-held] { position: relative; z-index: 1; }
@@ -213,10 +217,6 @@
 .session-top .top-thread-list .ask-card > .ask-card-detail:has(> .org-thread-boxes-ground.has-decision) {
   flex: none; max-height: none; overflow: visible; -webkit-mask-image: none; mask-image: none;
 }
-/* Everything folded to its line (the strip's, the top's): the lines take what they need, a line each,
-   never a share smaller than them (on a phone with its keyboard up, a third of a few lines can be
-   less than two lines, and the second would run over the chat, which would then take its taps). */
-.session-top:not(:has(> :not(.is-hidden))) { max-height: none; }
 /* Min and box keep the bar whole, its arrows, its key to the choices and its ×: the user can page on,
    answer and fold the card however little room is left. The keys stay in the bar, not in the card's
    corner, which has no place for the arrows on a phone. */

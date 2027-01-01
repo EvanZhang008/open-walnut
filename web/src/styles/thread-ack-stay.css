@@ -181,7 +181,7 @@ html .wn-notice.wn-notice.is-stay.is-stay { background: var(--ack-stay-ground); 
    It moves with the row. A card's
    row holding "Acknowledge n replies" (or its kept room) is placed by org-threads.css alone: it sticks
    at the list's edge and is the label's containing block already, so the stay never sets its position. */
-:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label),
+:is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-actions, .ask-card-answer):not(:has(> .org-thread-ack-all)):has(> .thread-ack-stay-label),
 :is(.org-thread[data-ack-stay], [data-ack-stay-box]) :is(.org-thread-box-end, .org-thread-entry-meta, .org-thread-entry-ackline):has(> .thread-ack-stay-label) {
   position: relative;
 }

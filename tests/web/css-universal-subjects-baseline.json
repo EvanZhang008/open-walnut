@@ -251,7 +251,6 @@
   ],
   "styles/page-head.css": [
     ".app-shell.app-shell-navigation .page-search-row > :has(input)",
-    ".app-shell.app-shell-navigation .page-search-row > :not(:has(input))",
     ":where(.app-shell.app-shell-navigation .page-search-row) > :has(input)"
   ],
   "styles/panel-notice.css": [

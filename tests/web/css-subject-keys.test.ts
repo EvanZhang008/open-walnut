@@ -446,7 +446,7 @@ describe('the forms the strict reader takes, each written out for the judges', (
  * the tree holds at that moment: a rename leaves this number as it is, and an addition has to raise
  * it here, where it is read.
  */
-const UNIVERSAL_SUBJECTS = 248
+const UNIVERSAL_SUBJECTS = 247
 
 describe('selectors the browser tries on every element', () => {
   // As the build ships them: a build that does not rewrite ships every list subject as written.

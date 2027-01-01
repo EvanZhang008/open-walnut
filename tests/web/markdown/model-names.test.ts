@@ -231,7 +231,7 @@ const UNKEYED_HAS: Record<string, string> = {
     "his own message's pictures, folded to one line; it changes that message only",
   "web/src/styles/globals.css: .model-picker-rail:has(:focus-visible)":
     "the model picker's own rail (no rendered output inside it)",
-  "web/src/styles/globals.css: .fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock:not(:has(:active)":
+  "web/src/styles/globals.css: .fv-wysiwyg-editor > .editor-mic-dock:has(:active)":
     "the editor's microphone dock (no rendered output inside it)",
   "web/src/styles/globals.css: .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])))":
     "the session body's own direct children (the timeline, the thread stack): rendered output sits deeper",
@@ -255,13 +255,11 @@ const UNKEYED_HAS: Record<string, string> = {
     "a code frame's own <pre>, inside the reply's box; it styles that frame only",
   "web/src/styles/router-settings.css: .org-router-value:has(> input:not([type]):first-child)":
     "a router setting's own field (no rendered output inside it)",
-  "web/src/styles/top-thread.css: .session-top:not(:has(> :not(.is-hidden))":
+  "web/src/styles/top-thread.css: .session-top:has(> :not(.is-hidden))":
     "the thread strip's own children (a fixed list of app parts)",
   "web/src/styles/page-head.css: .app-shell.app-shell-navigation .page-search-row >:has(input)":
     "a page's search row (no rendered output inside it)",
   "web/src/styles/page-head.css: :where(.app-shell.app-shell-navigation .page-search-row) >:has(input)":
-    "a page's search row (no rendered output inside it)",
-  "web/src/styles/page-head.css: .app-shell.app-shell-navigation .page-search-row > :not(:has(input)":
     "a page's search row (no rendered output inside it)",
   "web/src/styles/chat-reading.css: :root .session-panel-body:has(> :first-child:not(.session-history, .thread-stack-off, :where(.thread-stack[data-thread-bare]), :where(.session-top[data-float]), :where([data-kept-anchor])))":
     "the session body's own direct children (the timeline, the thread stack): rendered output sits deeper",

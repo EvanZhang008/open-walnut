@@ -133,7 +133,7 @@ describe('the card button of a card drawn as boxes', () => {
         if (!/(^|;|\s)position\s*:/.test(m[2]!)) continue
         for (const sel of splitSelectors(m[1]!.trim())) {
           if (!/\.(org-thread-actions|ask-card-answer)\b/.test(subjectOf(sel))) continue
-          if (sel === STICKY_ROW || sel.includes(':not(:has(.org-thread-ack-all))')) continue
+          if (sel === STICKY_ROW || sel.includes(':not(:has(> .org-thread-ack-all))')) continue
           // The card with its keys at the bottom places its own last row, the key's or not, in one sheet.
           if (f.endsWith('/thread-keys-below.css') && sel.includes('.is-keys-below')) continue
           // The bounded card above a chat with its least room places every last row it has, the key's too, by what it measured (top-give-way.ts, land-on-decision.ts).
@@ -142,7 +142,7 @@ describe('the card button of a card drawn as boxes', () => {
         }
       }
     }
-    expect(loose, 'these position a card\'s actions row and can take the card button\'s row: add :not(:has(.org-thread-ack-all))').toEqual([])
-    expect(read('web/src/styles/thread-ack-stay.css'), 'the stay\'s label row').toContain(':is(.org-thread-actions, .ask-card-answer):not(:has(.org-thread-ack-all)):has(> .thread-ack-stay-label)')
+    expect(loose, 'these position a card\'s actions row and can take the card button\'s row: add :not(:has(> .org-thread-ack-all))').toEqual([])
+    expect(read('web/src/styles/thread-ack-stay.css'), 'the stay\'s label row').toContain(':is(.org-thread-actions, .ask-card-answer):not(:has(> .org-thread-ack-all)):has(> .thread-ack-stay-label)')
   })
 })

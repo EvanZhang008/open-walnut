@@ -19367,9 +19367,8 @@ a.file-link:hover {
 /* Also kept while a press is on it (`:active`) or one of its menus is open: in WebKit a press on a
    button takes no focus, so the editor blurred, the dock hid under the pointer and the click on the
    chevron or a Retry item was lost (2026-11-10 review). */
-.fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock:not(:has(.mic-recording, .mic-transcribing, .mic-error-bubble, .mic-retry-dropdown, .mic-history-menu, :active)) {
-  display: none;
-}
+.fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock { display: none; }
+.fv-wysiwyg-editor > .editor-mic-dock:has(.mic-recording, .mic-transcribing, .mic-error-bubble, .mic-retry-dropdown, .mic-history-menu, :active) { display: block; }
 .fv-source-editor {
   flex: 1 1 auto;
   /* A concrete floor so the editor is usable even if an ancestor has no
@@ -22903,13 +22902,14 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
      trap a CSS-promoted fullscreen dock card (.open-walnut-fullscreen), so
      the material switches off while a card is fullscreen (the overlay covers
      the dock then anyway). */
-  .focus-dock:not(:has(.open-walnut-fullscreen)) {
+  .focus-dock {
     /* Upgraded to the G4 milky recipe (readability-first) for consistency
        with the other scroll-under surfaces. */
     background: var(--glass-g4-bg);
     -webkit-backdrop-filter: var(--glass-g4-blur);
     backdrop-filter: var(--glass-g4-blur);
   }
+  .focus-dock:has(.open-walnut-fullscreen) { background: var(--bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
   /* Image lightbox backdrop — slight blur under the dark scrim. */
   .lightbox-overlay {

@@ -134,7 +134,9 @@ describe('a press under the last line', () => {
 describe('the editor\'s dictation mic in the file view', () => {
   it('shows only while the reader writes in the editor, records, or has a problem', () => {
     const css = src('styles/globals.css');
-    const rule = /\.fv-wysiwyg-editor:not\(:focus-within\) > \.editor-mic-dock:not\(:has\(([^)]*)\)\) \{\s*display: none;/.exec(css);
+    expect(css).toContain('.fv-wysiwyg-editor:not(:focus-within) > .editor-mic-dock { display: none; }');
+    // After it, at the same weight: what keeps the dock in sight.
+    const rule = /\.fv-wysiwyg-editor:not\(:focus-within\) > \.editor-mic-dock \{[^}]*\}\s*\.fv-wysiwyg-editor > \.editor-mic-dock:has\(([^)]*)\) \{\s*display: block;/.exec(css);
     expect(rule).toBeTruthy();
     const kept = rule![1].split(',').map((x) => x.trim());
     expect(kept).toEqual(expect.arrayContaining(['.mic-recording', '.mic-transcribing', '.mic-error-bubble']));

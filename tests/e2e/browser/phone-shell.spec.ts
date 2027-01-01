@@ -416,6 +416,8 @@ test('a page whose head is a search keeps one row under the bar: 8 px down, 16 p
       .filter((k) => k.w > 0)
     return {
       inRow: true, above, keys, gaps,
+      // What stands beside the field keeps its width: the field alone gives.
+      gives: [...row.children].filter((e) => !e.matches('input') && !e.querySelector('input') && getComputedStyle(e).flexShrink !== '0').map((e) => String(e.className)),
       top: Math.round(f.top - bar),
       left: Math.round(Math.min(...kids.map((r) => r.left))),
       // Less a scroller's scrollbar gutter around it: Chromium keeps one (6 px on Memory) where a
@@ -436,6 +438,7 @@ test('a page whose head is a search keeps one row under the bar: 8 px down, 16 p
     expect(m.inRow, `${name}: its search is not in .page-search-row`).toBe(true)
     if (!m.inRow) return
     expect(m.above, `${name}: keys above the search`).toEqual([])
+    expect(m.gives, `${name}: a part beside the field that shrinks`).toEqual([])
     expect(Math.abs(m.top! - 8), `${name}: field ${m.top} px under the bar`).toBeLessThanOrEqual(1)
     expect(Math.abs(m.left! - 16), `${name}: row ${m.left} px from the left`).toBeLessThanOrEqual(1)
     expect(Math.abs(m.right! - 16), `${name}: row ${m.right} px from the right`).toBeLessThanOrEqual(1)

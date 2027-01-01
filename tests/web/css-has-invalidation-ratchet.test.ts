@@ -67,6 +67,12 @@
  *    page, 550 to 1300 ms (0 to 1 ms without the rule; 2026-12-19, the heavy fixture page in
  *    Playwright WebKit on a busy host). Negated on the styled element (`.box:not(:has(.row))`) it
  *    styles every ancestor of the row again (9 to 14 ms a card; plain there, nothing measurable).
+ *    That also took presses from him. A Threads list is a size container: styled again, it is laid out once without
+ *    what just came in, and a list read at its end is scrolled up by that height. `.page-search-row > :not(:has(input))`, a rule of
+ *    another page, did it as an empty Reply closed on his press: the card went 58 px down between the press and its release, and his
+ *    pick counted as none (list-end-keeps-place.spec.ts, words-after-pick.spec.ts, in WebKit). `.top:not(:has(> :not(.x)))` did the
+ *    same to the parent of ANY element, its argument naming none. So of the negated ones the app has none: style
+ *    everything first and let a plain `:has()` take it back, or ask about a named child (`:not(:has(> .row))`).
  *    When the rows are React's, let React say it with a class (web/src/hooks/useRowPresence.ts);
  *    or an attribute (web/src/components/org/threads-empty-mark.ts); else keep a plain `:has()` on the
  *    styled element and hand the answer down a custom property. The ones the app still has are counted per file
@@ -402,7 +408,7 @@ describe('no combinator inside :is(), :where() or :not() inside :has() (WebKit w
 type HasPlace = 'styled' | 'parent' | 'ancestor' | 'sibling';
 /** What one complex selector of a `:has()` argument reaches: one compound right under the anchor, deeper, or past a sibling. */
 type HasReach = 'child' | 'descendant' | 'sibling';
-interface HasUse { place: HasPlace; reach: HasReach; negated: boolean }
+interface HasUse { place: HasPlace; reach: HasReach; negated: boolean; /** What it reaches is named by nothing but a `:not()`: any element. */ any: boolean }
 
 /** Is the text at `at` inside a `:not(...)` of this compound? */
 function insideNot(compound: string, at: number): boolean {
@@ -420,6 +426,13 @@ function reachOf(complex: string): HasReach {
   return lead === '>' && parts.length === 1 ? 'child' : 'descendant';
 }
 
+/** Does the last compound of this argument name no class, id, attribute or tag of its own? */
+function namesNone(complex: string): boolean {
+  let last = compounds(complex.replace(/^\s*[>+~]/, '')).at(-1) ?? '';
+  for (let at = last.indexOf(':not('); at >= 0; at = last.indexOf(':not(')) last = last.slice(0, at) + last.slice(at + 6 + argAt(last, at + 4).length);
+  return !/[.#[]|^[a-z]/i.test(last);
+}
+
 /** Every `:has()` of a selector: where it stands, what each selector of its argument reaches, and whether a `:not()` holds it. */
 function hasUses(selector: string): HasUse[] {
   const parts = compoundsWithCombinators(selector);
@@ -432,7 +445,7 @@ function hasUses(selector: string): HasUse[] {
     for (let at = compound.indexOf(':has('); at >= 0; at = compound.indexOf(':has(', at + 5)) {
       const negated = insideNot(compound, at);
       for (const complex of splitTop(argAt(compound, at + 4), (ch) => ch === ',')) {
-        if (complex.trim()) uses.push({ place, reach: reachOf(complex), negated });
+        if (complex.trim()) uses.push({ place, reach: reachOf(complex), negated, any: namesNone(complex) });
       }
     }
     // A `:has()` inside `:is(.box:has(.row) *)` stands where that inner selector puts it.
@@ -450,9 +463,9 @@ function walksDocument(selector: string): boolean {
   return hasUses(selector).some((u) => u.place === 'sibling' || (u.place === 'ancestor' && u.reach !== 'child') || (u.place === 'parent' && u.reach === 'sibling'));
 }
 
-/** A negated `:has()` on the styled element that reaches descendants: every ancestor of the changed element that does not match is styled again. */
+/** A negated `:has()` on the styled element that reaches descendants, or a child it does not name: every ancestor (the parent) of the changed element that does not match is styled again. */
 function negatedOnStyled(selector: string): boolean {
-  return hasUses(selector).some((u) => u.place === 'styled' && u.negated && u.reach === 'descendant');
+  return hasUses(selector).some((u) => u.place === 'styled' && u.negated && (u.reach === 'descendant' || (u.reach === 'child' && u.any)));
 }
 
 const WALK_PINS = JSON.parse(fs.readFileSync(path.join(__dirname, 'css-has-walk-ratchet.counts.json'), 'utf8')) as Record<string, [number, number]>;
@@ -486,6 +499,11 @@ describe('no new :has() that WebKit answers by walking the document, or by styli
     expect(negatedOnStyled('.mail-row:not(:has(+ .mail-row))::after')).toBe(false);
     expect(negatedOnStyled('.card:not(:has(> .mark))')).toBe(false);
     expect(negatedOnStyled('.card:not(.x, :has(.mark))')).toBe(true);
+    expect(negatedOnStyled('.search-row > :not(:has(input))')).toBe(true);
+    // A child it names is no one's else; one it does not name is everyone's.
+    expect(negatedOnStyled('.top:not(:has(> :not(.is-hidden)))')).toBe(true);
+    expect(negatedOnStyled('.top:not(:has(> .part:not(.is-hidden)))')).toBe(false);
+    expect(negatedOnStyled('.top:has(> :not(.is-hidden))')).toBe(false);
     // Hidden in a logical pseudo-class: it stands where the inner selector puts it.
     expect(walksDocument('.session-toc-rail:is(.session-history:has(.session-msg--threaded) *)')).toBe(true);
     expect(walksDocument(':where(.session-history:has(.session-msg--threaded) .session-toc-rail)')).toBe(true);
@@ -517,6 +535,7 @@ describe('no new :has() that WebKit answers by walking the document, or by styli
       else if (walk < pinWalk || negated < pinNegated) fewer.push(`"${file}": [${walk}, ${negated}]`);
     }
     expect(more, 'a :has() WebKit walks the document for (or a negated one on the styled element): put a plain :has() on the styled element and hand the answer down a custom property, or let React say it with a class (see this file\'s header, shape 4)').toEqual([]);
+    expect(Object.entries(now).filter(([, [, negated]]) => negated).map(([file]) => where[file]!.join('\n')), 'a negated :has() on the styled element moves a list read at its end in WebKit: none, in any file (shape 4)').toEqual([]);
     expect(fewer, 'a file has fewer than its pin: lower it in tests/web/css-has-walk-ratchet.counts.json (drop a row that reached [0, 0])').toEqual([]);
   });
 });

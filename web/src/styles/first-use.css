@@ -12,7 +12,7 @@
 .first-use-close { position: absolute; top: 0; right: 0; }
 .first-use-card h1 { padding-right: 32px; }
 /* Closed in the task panel: its box goes with it, so the list takes the room again. */
-.first-use-in-tasks:not(:has(.first-use-setup)) { display: none; }
+.first-use-in-tasks:not(:has(> .first-use-setup)) { display: none; }
 /* The card in the task panel while the Ask slot is closed (home-first-use-card.ts): it takes the
    room the (still empty) list leaves, and scrolls on a short window. */
 .first-use-in-tasks { flex: 1 1 auto; min-height: 0; overflow: auto; scrollbar-gutter: stable; border-top: 1px solid var(--border); }
