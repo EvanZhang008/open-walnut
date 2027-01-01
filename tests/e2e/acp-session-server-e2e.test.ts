@@ -877,6 +877,7 @@ rl.on('line', line => {
     const errorsBefore = eventsFor(previousSessionId, EventNames.SESSION_ERROR).length
     const failOnceFile = path.join(daemonDir, 'fail-next-load')
     fs.writeFileSync(failOnceFile, 'fail next session/load')
+    const drains = vi.spyOn(sessionRunner as unknown as { drainAcpUnderNewId(s: unknown, previousId: string, late: boolean): void }, 'drainAcpUnderNewId')
 
     const pids = JSON.parse(
       fs.readFileSync(path.join(daemonDir, 'acp-workers.json'), 'utf-8'),
@@ -940,6 +941,9 @@ rl.on('line', line => {
     // (ACP_REDIRECT_RETIRE_MS), so a read a page sent before that event is still answered.
     await waitForAsync(async () => !(await getSessionsForTask(taskId))
       .find((record) => record.claudeSessionId === previousSessionId), 15_000, 'old id retired')
+    // What was queued as the id changed is drained then, and again for what came to the old id until it was retired.
+    await vi.waitFor(() => expect(drains.mock.calls.map(([, id, late]) => [id, late])).toEqual([[previousSessionId, false], [previousSessionId, true]]))
+    drains.mockRestore()
     const settled = (await getSessionsForTask(taskId))
       .find((record) => record.claudeSessionId === newSessionId)!
     expect(settled.messageCount).toBe(beforeRecord.messageCount + 1)

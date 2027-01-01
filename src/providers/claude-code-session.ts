@@ -16694,7 +16694,7 @@ export class SessionRunner {
         directWsUrl: this._testDaemonUrl,
         artifacts: this._testAcpArtifacts,
         onWorkerDead: (s) => this.scheduleAcpDrainAfterDeath(s),
-        onIdReplaced: (s, was) => this.drainAcpUnderNewId(s, was),
+        onIdReplaced: (s, was, late) => this.drainAcpUnderNewId(s, was, late),
       })
       this.acpAttachingSessions.add(session)
       let establishedId: string
@@ -16853,16 +16853,21 @@ export class SessionRunner {
    * A provider that began a session anew gave it another id, and its queue moved there. A message sent in that
    * moment is asked for under the old id, whose queue is empty by then, and nothing else starts its turn: it
    * would wait in the new queue for the next send. So what the old id still holds is moved over, and the new
-   * queue is drained. (An attach not in `acpSessions` yet drains once it is.)
+   * queue is drained. Both ids stand for the session from here on: a delivery begun under one of them, and a page
+   * that knows only that one, find it after another replacement too. An attach not in `acpSessions` yet drains once
+   * it is. `late`: the old id is retired, and only rows sent to it since are a reason to drain.
    */
-  private drainAcpUnderNewId(session: AcpSession, previousId: string): void {
+  private drainAcpUnderNewId(session: AcpSession, previousId: string, late: boolean): void {
+    if (this.findAcpSession(session.runtimeId) !== session) return
+    for (const id of [previousId, session.sessionId]) if (id) this.acpSessions.set(id, session)
     const cancel = armKept(runnerWork, null, async () => {
       this.armedDrains.delete(cancel)
       const sid = session.sessionId
       if (this.acpDestroyed || !sid || this.findAcpSession(sid) !== session) return
       try {
-        await migrateSessionQueue(previousId, sid)
-        // A Stop under way: what comes next is its own to start.
+        const { movedIds } = await migrateSessionQueue(previousId, sid)
+        if (late && movedIds.length === 0) return
+        // Nothing starts beside a Stop or a restart under way: the rows wait under the new id for the next send.
         if ([sid, previousId, session.runtimeId].some((id) => this.acpAbortInProgress.has(id))) return
         await this.drainAcpQueue(session, sid)
       } catch (err) {
@@ -17142,7 +17147,7 @@ export class SessionRunner {
       directWsUrl: this._testDaemonUrl,
       artifacts: this._testAcpArtifacts,
       onWorkerDead: (s) => this.scheduleAcpDrainAfterDeath(s),
-      onIdReplaced: (s, was) => this.drainAcpUnderNewId(s, was),
+      onIdReplaced: (s, was, late) => this.drainAcpUnderNewId(s, was, late),
     })
     // Key by runtimeId first; re-key to providerSessionId once known so
     // findAcpSession hits on both (records/API use providerSessionId).

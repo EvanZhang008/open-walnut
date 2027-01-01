@@ -622,8 +622,9 @@ export interface AcpSessionConfig {
    * so no session:result fires and queued messages would wait for an unrelated
    * poke — the runner uses this to schedule a queue drain (lazy resume). */
   onWorkerDead?: (session: AcpSession) => void
-  /** Called once this session has another id, `previousId` its old one: the runner delivers what was queued under it. */
-  onIdReplaced?: (session: AcpSession, previousId: string) => void
+  /** Called once this session has another id, `previousId` its old one: the runner delivers what was queued under it.
+   * Again when the old id is retired (`late`), for what a page that had not heard of the new one sent to it meanwhile. */
+  onIdReplaced?: (session: AcpSession, previousId: string, late: boolean) => void
 }
 
 /**
@@ -714,8 +715,7 @@ function retireAcpRedirectLater(
   previousSessionId: string,
   replacementId: string,
   ours: (record: import('../core/types.js').SessionRecord) => boolean,
-  /** A page that had not heard of the new id may have sent to the old one meanwhile. */
-  lateSends: () => void,
+  retired: () => void,
 ): void {
   armKept(storeWork(), ACP_REDIRECT_RETIRE_MS, () => (async () => {
     const { getAcpIdentityReplacementTarget } = await sessionPort().records.loadTracker()
@@ -723,8 +723,7 @@ function retireAcpRedirectLater(
     if (!redirect || !ours(redirect)) return
     const target = getAcpIdentityReplacementTarget(redirect)
     if (target !== null && target !== replacementId) return
-    await deleteSessionRecords(new Set([previousSessionId]), 'acp-identity-replaced')
-    lateSends()
+    await deleteSessionRecords(new Set([previousSessionId]), 'acp-identity-replaced').finally(retired)
   })().catch((err) => {
     log.session.warn('ACP identity replacement: the old id\'s redirect stays until its next attach', {
       previousSessionId, replacementId, error: err instanceof Error ? err.message : String(err),
@@ -2633,10 +2632,10 @@ export class AcpSession {
         // history delta, the supervision bar) is still answered, by the redirect, instead of
         // with a 404 (2026-11-17, codex-interrupt-send). Until then the redirect is the state
         // the protocol already allows after a crash, which an attach of the old id finishes.
-        const told = () => this.cfg.onIdReplaced?.(this, previousSessionId)
-        retireAcpRedirectLater(previousSessionId, replacementId, (r) => this.isSameDurableIdentity(r), told)
+        retireAcpRedirectLater(previousSessionId, replacementId, (r) => this.isSameDurableIdentity(r),
+          () => this.cfg.onIdReplaced?.(this, previousSessionId, true))
         this._providerSessionId = resp.sessionId
-        told()
+        this.cfg.onIdReplaced?.(this, previousSessionId, false)
       }
       this._providerSessionId = resp.sessionId
     }
