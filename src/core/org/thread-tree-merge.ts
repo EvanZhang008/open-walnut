@@ -12,7 +12,7 @@
 import type { Task } from '../types.js';
 import type { ThreadDoor } from './threads-store.js';
 import { orgDisplayTitle } from './org-tree.js';
-import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, withHisWordsFrom, type MergeOptions, type MoveEnd, type OrgThread, type ThreadWriter } from './threads-model.js';
+import { checkMovable, mergeThreads, movedAway, moveThreadIn, ThreadError, withHisWordsFrom, type MergeOptions, type MoveEnd, type OrgThread, type ThreadsFile, type ThreadWriter } from './threads-model.js';
 
 export interface TreeMergeResult {
   /** The merged thread, where it lives now. */
@@ -20,6 +20,14 @@ export interface TreeMergeResult {
   /** The task that holds it. */
   on: MoveEnd;
 }
+
+/**
+ * The card `id` with the place of its old task's question (`was`) on it as it left. A look at the task it came to takes that place off, as its
+ * report asks no such question, and such a look can fall between the move and the merge: the record of the merge would then hold the card without
+ * it, and its Undo give the question back to nobody (2027-01-01). Pure.
+ */
+const placeKept = (f: ThreadsFile, id: string, was: NonNullable<OrgThread['reportAsk']>): ThreadsFile =>
+  ({ ...f, threads: f.threads.map((t) => (t.id === id && !t.reportAsk ? { ...t, reportAsk: was } : t)) });
 
 /**
  * Merge `threadId` of `from` (a task, or its id) into `intoId` on another node. Null when the plain
@@ -65,7 +73,7 @@ export async function mergeAcrossNodes(input: { from: Task | string; threadId: s
   try {
     // The merge leaves the same record here as any merge (thread-merged-record.ts), with the node it came
     // from, so its Undo gives it back whole; the caller's node, where the user saw it, points here (markMergedThere).
-    const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, ...(hisWords ? { hisWords } : {}), home: from.id });
+    const thread = await store.mergeThread(holder.id, threadId, intoId, by, { ...opts, ...(hisWords ? { hisWords } : {}), home: from.id, ...(cur.reportAsk ? { first: (f) => placeKept(f, threadId, cur.reportAsk!) } : {}) });
     // The user's follow-up from a card of the old thread goes to the one it joined.
     await store.markMergedThere(from.id, threadId, { id: intoId, title: thread.title, task: holder.id, taskTitle: on.title }, by).catch(() => undefined);
     await tellMergedIn(told, { id: intoId, title: thread.title });

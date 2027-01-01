@@ -377,15 +377,15 @@ export async function followMerged(node: string, keep: OrgThread, gone: string):
 }
 
 /**
- * That merge taken back (thread-merge-back.ts splitBack, the one way every Undo of a merge goes): the questions `held` are on their
+ * That merge taken back (thread-merge-back.ts splitBack, the one way every Undo of a merge goes): the place `placeId` is on its
  * own card again, so the task whose report leftToMerged left to `kept` of `node` asks its own question again at once, apart
  * from the kept card's (the Undo says they are two). Its pointer comes off before he answered there (no told_at), with a new
  * `at`, as the status folds a question by it (same-ask.ts stampOf). By ids alone. Never throws.
  */
-export async function mergeTakenBack(node: string, kept: string, held: ReadonlySet<string>): Promise<void> {
+export async function mergeTakenBack(node: string, kept: string, placeId: string): Promise<void> {
   try {
     const rows = (await (await import('../org/threads-store.js')).readThreads(node)).threads;
-    const leftHere = (r: StatusReport | undefined): boolean => !!r?.ask_id && held.has(r.ask_id) && pointsAtCard(r.decision_owner, node, kept, rows) && !r.decision_owner!.told_at;
+    const leftHere = (r: StatusReport | undefined): boolean => !!r && r.ask_id === placeId && pointsAtCard(r.decision_owner, node, kept, rows) && !r.decision_owner!.told_at;
     const asker = (await (await import('../task-manager.js')).taskStoreSnapshot()).find((t) => leftHere(t.status_report));
     if (!asker) return;
     const { changeReportAsk } = await import('./report-set.js');

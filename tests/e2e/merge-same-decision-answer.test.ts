@@ -433,6 +433,7 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     expect(change, 'the merge can be taken back').toBeDefined()
     went(await call('POST', `/api/v1/tasks/${shed.id}/threads/${change!.t.id}/undo`, change!.u))
     await asksOnItsOwn(bed, NETS)
+    expect((await readThreads(bed.id)).threads.filter((t) => !t.closed && !t.movedTo).map((t) => t.title), 'on the card it had, and no other').toEqual([NETS.ask])
     // The merge is undone, so the two questions are apart: a pick on the lead's card answers only that card.
     await picks(shed, above, CAGE.picks[0]!)
     await vi.waitFor(async () => expect(await asking(shed)).not.toContain(above), SOON)
