@@ -853,6 +853,8 @@ struct GlobalSearchResponse: Codable {
     /// The companion answered from its own copy while the Mac is away: keyword
     /// matches only, no semantic ranking, no transcripts.
     var offline: Bool? = nil
+    /// The query is one link (a review's number or URL): who made it. Absent for any other query.
+    var links: [LinkFound]? = nil
 }
 
 // MARK: - Error helpers (Wave 1 codes)
