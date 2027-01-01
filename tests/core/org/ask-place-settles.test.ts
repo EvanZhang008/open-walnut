@@ -18,7 +18,7 @@ import { askThreadsPlaced } from '../../../src/core/org/threads-store.js'
 import { normalizeThreads, type OrgThread, type ThreadsFile } from '../../../src/core/org/threads-model.js'
 import { carriedDecision } from '../../../src/core/org/thread-merge-way.js'
 import type { TaskAsk } from '../../../src/core/org/thread-report-ask.js'
-import { mayPlaceAsk, PLACE_WINDOW_MS, PLACE_WRITES_MAX, _resetPlaceBrakeForTesting } from '../../../src/core/org/ask-place-brake.js'
+import { placeWithin, PLACE_WINDOW_MS, PLACE_WRITES_MAX, _resetPlaceBrakeForTesting } from '../../../src/core/org/ask-place-brake.js'
 
 const NODE = 'task-g'
 const T = (min: number) => new Date(Date.parse('2026-12-01T08:00:00Z') + min * 60_000).toISOString()
@@ -101,13 +101,21 @@ describe('a placed ask settles', () => {
 })
 
 describe('the brake', () => {
-  it('stops the placements of one report after a few writes in a window, never another report, task or window', () => {
-    for (let i = 0; i < PLACE_WRITES_MAX; i++) expect(mayPlaceAsk('task-a', 'r1', i)).toBe(true)
-    expect(mayPlaceAsk('task-a', 'r1', 10)).toBe(false)
-    expect(mayPlaceAsk('task-b', 'r1', 10)).toBe(true)
-    expect(mayPlaceAsk('task-a', 'r2', 11)).toBe(true)
-    for (let i = 1; i < PLACE_WRITES_MAX; i++) mayPlaceAsk('task-a', 'r2', 11)
-    expect(mayPlaceAsk('task-a', 'r2', 12)).toBe(false)
-    expect(mayPlaceAsk('task-a', 'r2', 11 + PLACE_WINDOW_MS)).toBe(true)
+  const place = (task: string, report: string, now: number, changes = true) => placeWithin(task, report, async () => changes, now)
+  it('stops the placements of one report after a few writes in a window, never another report, task or window', async () => {
+    for (let i = 0; i < PLACE_WRITES_MAX; i++) expect(await place('task-a', 'r1', i)).toBe(true)
+    expect(await place('task-a', 'r1', 10)).toBe(false)
+    expect(await place('task-b', 'r1', 10)).toBe(true)
+    expect(await place('task-a', 'r2', 11)).toBe(true)
+    for (let i = 1; i < PLACE_WRITES_MAX; i++) await place('task-a', 'r2', 11)
+    expect(await place('task-a', 'r2', 12)).toBe(false)
+    expect(await place('task-a', 'r2', 11 + PLACE_WINDOW_MS)).toBe(true)
+  })
+
+  it('counts what changed a thread: looks made at once that each ask for one placement are one', async () => {
+    let on = ''
+    const look = (to: string) => placeWithin('task-a', 'r1', async () => { await Promise.resolve(); const changes = on !== to; on = to; return changes }, 5)
+    for (const to of ['card', '', 'card']) expect((await Promise.all([1, 2, 3, 4].map(() => look(to)))).filter(Boolean)).toHaveLength(1)
+    expect([await look(''), on]).toEqual([true, ''])
   })
 })

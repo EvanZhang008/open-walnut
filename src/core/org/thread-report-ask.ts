@@ -47,7 +47,7 @@ import { ownItemOf, type ActionItem } from '../action-needed.js';
 import { answerFor, answersOf, askedInWords } from '../same-ask.js';
 import { statusReportAt } from '../report-written.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
-import { mayPlaceAsk } from './ask-place-brake.js';
+import { placeWithin } from './ask-place-brake.js';
 import { askedElsewhere, askNotPlaced, askThreadAsOpened, holdsKept, askScopeOf, closeEndedAskThreads, repliedSinceAsk, reportOwnDecision, reportQuestion, standingAskId, type AskNotPlacedWhy, type AskScope } from './ask-threads.js';
 
 export { repliedSinceAsk };
@@ -723,14 +723,13 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     if (scope) {
       const file: ThreadsFile = { version: 1, taskId: task.id, threads: [...(await read())] };
       const next = store.askThreadsPlaced(task.id, file, placed, new Date().toISOString(), undefined, scope);
-      const wrote = next === file || !mayPlaceAsk(task.id, placeKey) ? false : await store.placeTaskAsk(task.id, placed, scope);
+      const wrote = next !== file && await placeWithin(task.id, placeKey, () => store.placeTaskAsk(task.id, placed, scope));
       if (placed) askNotPlaced(task.id, placeMissing(next.threads, placed.id));
       return wrote;
     }
     const cur = await read();
     if (placed ? cur.some((t) => t.reportAsk?.id === placed.id && !askThreadOfAnother(t, taskAskWords(placed)) && !answeredPlace(t, placed) && !saysElse(t, placed)) || !askThreadFor(cur, undefined, placed.since, taskAskWords(placed)) : !cur.some((t) => t.reportAsk)) return false;
-    if (!mayPlaceAsk(task.id, placeKey)) return false;
-    return await store.placeTaskAsk(task.id, placed);
+    return await placeWithin(task.id, placeKey, () => store.placeTaskAsk(task.id, placed));
   } catch (err) {
     rethrowFrozenWrite(err);
     return false;
