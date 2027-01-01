@@ -16,6 +16,7 @@ import type { Task } from '@open-walnut/core';
 import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import type { ThreadReply } from '../../../../src/core/org/thread-requests';
 import { EmptyState } from '@/components/common/EmptyState';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
@@ -277,7 +278,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // THE rule of what stands open (request-stands.ts), over all of it in the order it was said.
   // Asked by a Request with the decision in it alone: his press on the whole card drew every other one anew, with all its words (tests/web/threads-pane-press-draws.test.ts).
   const decides = !!inside?.some((d) => d.key === DECISION_BOX), choseHere = useAckStaysOf((m) => decides && (boxGreyed(m, t.id, DECISION_BOX) || cardGreyed(m, t.id)));
-  const placed = placeInside<Item, Seg>(inTime(run, parts, mine), inside, itemAt);
+  const placed = placeInside<Item, Seg>(inTime(run, parts, mine, t), inside, itemAt);
   const things = placed.flatMap((g): Thing[] => ('node' in g ? [{ id: g.key, names: g.names, answered: answersOf(g.names ?? []), under: storedUnder(g.names ?? []), his: false, asks: true, aside: g.aside, holds: !!g.of && unsentFor(g.of).length > 0, wants: g.waits && !g.aside && !(choseHere && g.key === DECISION_BOX), picture: g.picture }]
     : g.items.map((x) => ('m' in x ? { id: x.m.id, names: [...(sentHere(x.m)?.ids ?? [])], his: true, wants: waitsAlone(x.m) && !waitsInLine(held, [x.m.id, ...(sentHere(x.m)?.ids ?? [])]), sent: !!sentHere(x.m) }
       : { id: x.x.key, names: pieceNames(x.x), answered: answersOf(pieceNames(x.x)), his: x.x.own && x.x.b.kind === 'opener' && hisOpener(t.opener), asks: x.x.each.asks !== undefined, aside: x.x.each.status === 'wait', wants: asksOf(x.x, (a) => cardRead || pressed.includes(x.x.key) || greys.includes(x.x.b.key) && a.id === x.x.b.ack?.id), under: storedUnder(storedNames(x.x)), holds: (light && draftHolds(draftOf(x.x))) || asksWith(x.x), acks: x.x.each.acks }))));
@@ -451,6 +452,22 @@ type Item = { m: OrgThreadMessage } | { x: Piece };
 const itemAt = (x: Item): string => ('m' in x ? x.m.at : x.x.p.live || !x.x.p.text?.trim() ? '9999' : x.x.p.at);
 /** It put a question to him, as it waits, from his press on and once the thread has his answer. */
 const isQuestion = (x: Piece): boolean => !!x.p.asks || !!x.gave || x.each.asks !== undefined;
+/**
+ * `all` by when each was said; of one moment, in the order the thread keeps them: a turn says its progress and then the answer it owes with one time on
+ * both (src/core/org/reply-card-earlier.ts), and by their boxes the answer stood first. One the thread keeps no message of leaves its moment as it was. Pure.
+ */
+function bySaid<T>(all: readonly T[], item: (x: T) => Item, t: OrgThread): T[] {
+  const moments = new Map<string, T[]>();
+  for (const x of all) { const at = itemAt(item(x)); moments.set(at, [...(moments.get(at) ?? []), x]); }
+  let places: Map<string | undefined, number> | undefined;
+  const placeOf = (x: T): number | undefined => {
+    places ??= new Map([t.opener, ...t.messages].flatMap((m) => { const h = m as { id?: string; replies?: ThreadReply[] } | undefined; return h ? [h.id, ...(h.replies ?? []).map((r) => r.id)] : []; }).map((id, i) => [id, i]));
+    const it = item(x), id = 'm' in it ? it.m.id : messageOf(it.x.each);
+    return id === undefined ? undefined : places.get(id);
+  };
+  const asKept = (xs: T[]): T[] => (xs.length > 1 && xs.every((x) => placeOf(x) !== undefined) ? [...xs].sort((a, b) => placeOf(a)! - placeOf(b)!) : xs);
+  return [...moments].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, xs]) => asKept(xs));
+}
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; /** One question, alone. */ asks?: true; items: Item[] }
 
 /**
@@ -459,10 +476,9 @@ interface Seg { key: string; b: Box; earlier: boolean; last: boolean; /** One qu
  * its own name: a decision that comes over it or leaves cuts the parts anew, and the field he writes in was made anew with its part. Under words nothing answered
  * there is no row, and no word: what is still to come, the Request says once. Pure.
  */
-function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>, mine: (b: Box) => readonly OrgThreadMessage[]): Seg[] {
+function inTime(run: ReadonlyArray<{ b: Box; earlier: boolean }>, parts: ReadonlyArray<readonly Piece[]>, mine: (b: Box) => readonly OrgThreadMessage[], t: OrgThread): Seg[] {
   const said = (x: Piece): boolean => !!x.p.text?.trim() || !!x.p.live;
-  const all = run.flatMap(({ b, earlier }, i) => [...mine(b).map((m): Item => ({ m })), ...parts[i]!.filter((x) => said(x) || !!b.handedTo).map((x): Item => ({ x }))].map((item) => ({ b, earlier, item, at: itemAt(item) })))
-    .map((x, i) => ({ ...x, i })).sort((x, y) => x.at.localeCompare(y.at) || x.i - y.i);
+  const all = bySaid(run.flatMap(({ b, earlier }, i) => [...mine(b).map((m): Item => ({ m })), ...parts[i]!.filter((x) => said(x) || !!b.handedTo).map((x): Item => ({ x }))].map((item) => ({ b, earlier, item }))), (x) => x.item, t);
   const segs: Seg[] = [];
   for (const { b, earlier, item } of all) {
     let seg = segs[segs.length - 1];
@@ -504,7 +520,7 @@ export function MessagesOver({ b, t, now, tasks, words, leave, his, bubble, head
   const pressed = useAckStaysOf((m) => pieces.filter((x) => x.each.own && boxGreyed(m, t.id, x.each.own.id)).map((x) => x.key).join('\n')).split('\n');
   const answered = new Map(pieces.flatMap((x) => { const m = x.p.answered?.[0], own = m && answerGiven(m, x.p.chose?.pick, t); return own ? [[own.id, own] as const] : []; }));
   // Each of them in its place by time, and what he is done with in one line, as in a Request.
-  const all = [...pieces.map((x): Item => ({ x })), ...his.map((m): Item => ({ m })), ...[...answered.values()].map((m): Item => ({ m }))].map((x, i) => ({ x, i })).sort((x, y) => itemAt(x.x).localeCompare(itemAt(y.x)) || x.i - y.i).map(({ x }) => x);
+  const all = bySaid([...pieces.map((x): Item => ({ x })), ...his.map((m): Item => ({ m })), ...[...answered.values()].map((m): Item => ({ m }))], (x) => x, t);
   const waitsAlone = standsAlone(t), answersOf = answeredIn(t), storedUnder = keptUnder(t), idOf = (x: Item): string => ('m' in x ? x.m.id : x.x.key);
   const things = all.map((x): Thing => ('m' in x ? { id: x.m.id, his: true, wants: waitsAlone(x.m) } : { id: x.x.key, names: pieceNames(x.x), his: false, asks: x.x.each.asks !== undefined, aside: x.x.each.status === 'wait', wants: asksOf(x.x, () => pressed.includes(x.x.key)), under: storedUnder(storedNames(x.x)), answered: answersOf(pieceNames(x.x)), acks: x.x.each.acks }));
   const stands = standing(held, things), { open, setOpen, first } = useAckLine(innerLine(t.id, b.key), things, stands);

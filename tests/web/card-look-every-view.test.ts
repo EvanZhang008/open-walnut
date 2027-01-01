@@ -182,13 +182,13 @@ async function draw(texts: string[]) {
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
 }
 /** The card `kind` in view `v`, drawn for the first time; `read`: he read all of it before, elsewhere. */
-async function show(v: View, kind: string, read = false): Promise<void> {
+async function show(v: View, kind: string, read = false, kinds: Record<string, Kind> = KINDS): Promise<void> {
   await clear(); localStorage.clear(); view = v
   serial += 1; NODE = `task-garden-${serial}`; ID = `th-${String(serial).padStart(12, '0')}`; BY = `task:${NODE}` as never
   await fsp.mkdir(`${WALNUT_HOME}/org/threads`, { recursive: true })
-  await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [KINDS[kind]!.t()] }))
+  await fsp.writeFile(`${WALNUT_HOME}/org/threads/${NODE}.json`, JSON.stringify({ version: 1, taskId: NODE, threads: [kinds[kind]!.t()] }))
   inbox.snap = { letters: [{ id: LETTER, type: 'action_required', sender: { taskId: NODE }, actions: OPTS, createdAt: NOW - 3_600_000, read: true, thread: [] }] }
-  const { news } = KINDS[kind]!
+  const { news } = kinds[kind]!
   if (read) await store.patchThread(NODE, ID, { ack_skip_stale: true, ack_answers: repliesOf(await served()).filter((r) => news.includes(r.text)).map(({ id, at: a }) => ({ id, at: a })) } as never, 'human')
   await draw(news)
 }
@@ -219,6 +219,21 @@ const ONE = (v: View) => v === 'above a chat' || v === 'in the chat'
 const newsIn = (v: View, k: Kind): string[] => (v !== 'above a chat' ? k.news : k.asks ? [] : k.news.slice(-1))
 const asksIn = (v: View, k: Kind): string[] => (k.asks && v !== 'in the chat' ? [k.asks] : [])
 const ALL = [POST, FIRST, NEWS, MORE, HIS, AGAIN, WHY, ASK]
+
+/** A turn's progress and the answer it owed, filed with one time: the thread keeps them as they were said, in a Request at work and under words with no title. */
+const AT_ONCE: Record<string, Kind> = Object.fromEntries([['in a Request', {}], ['under words with no title', { asks: undefined, asksAbout: undefined }]].map(([name, over]) => [name as string, { news: [FIRST, NEWS], t: () => card({ state: 'working', messages: [his(2, 100, HIS, [reply('A2', 60, FIRST, { kind: 'update', said: true, noAnswer: true }), reply('A3', 60, NEWS, { kind: 'update', said: true })], { answer: { text: NEWS, at: at(60), part: true, interim: true }, ...over as Raw })] }) }]))
+// Each view that draws both; above a chat and in the chat a card is one of them.
+describe.each(VIEWS.filter((v) => !ONE(v)))('%s: two messages of one moment', (v) => {
+  it.each(Object.keys(AT_ONCE).flatMap((kind) => [[kind, 'the card', false], [kind, 'the lighter card', true]] as const))('%s, %s: in the order the thread keeps them, before and after he read them', async (kind, _look, light) => {
+    for (const read of [false, true]) {
+      flags.threads_light_card = light
+      await show(v, kind, read, AT_ONCE)
+      for (const el of host.querySelectorAll('[data-testid="org-request-read"], [aria-expanded="false"]')) await act(async () => { (el as HTMLElement).click() })
+      const all = words(host), first = all.indexOf(FIRST), then = all.indexOf(NEWS)
+      if (!read || then >= 0) expect(first >= 0 && first < then, `${read ? 'read' : 'new'}: ${all}`).toBe(true)
+    }
+  })
+})
 
 describe.each(VIEWS)('%s', (v) => {
   const kinds = Object.entries(KINDS).filter(([, k]) => newsIn(v, k).length + asksIn(v, k).length > 0), withNews = kinds.filter(([, k]) => newsIn(v, k).length > 0)
