@@ -18,7 +18,7 @@
  * selection restore so the caret doesn't jump to 0 on reseed.
  */
 
-import { useEffect, useRef } from 'react';
+import { useLayoutEffect, useRef } from 'react';
 import { Annotation, EditorState, Transaction } from '@codemirror/state';
 import { EditorView, lineNumbers, highlightActiveLine, keymap } from '@codemirror/view';
 import { defaultKeymap, history, historyKeymap } from '@codemirror/commands';
@@ -82,10 +82,11 @@ export function RawMarkdownView({ value, onChange }: RawMarkdownViewProps) {
   // so it must read the CURRENT onChange, not the mount-time closure.
   const onChangeRef = useRef(onChange);
   onChangeRef.current = onChange;
+  // Layout effects: what is typed is an edit of the text shown, so no key may come between the view and its text.
   // Mount-time seed only — later value changes go through the replace effect.
   const initialValueRef = useRef(value);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const host = hostRef.current;
     if (!host) return;
     const state = EditorState.create({
@@ -124,7 +125,7 @@ export function RawMarkdownView({ value, onChange }: RawMarkdownViewProps) {
   // External value change (prop differs from the CM doc) → one full-doc replace.
   // Internal edits round-trip through onChange → parent state → identical prop,
   // so this is a no-op while typing (cursor untouched).
-  useEffect(() => {
+  useLayoutEffect(() => {
     const view = viewRef.current;
     if (!view) return;
     const current = view.state.doc.toString();

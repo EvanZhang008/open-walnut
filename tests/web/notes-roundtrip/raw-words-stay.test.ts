@@ -9,6 +9,7 @@ import './dom-setup';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { act, createElement } from '../../../web/node_modules/react/index.js';
 import { createRoot, type Root } from '../../../web/node_modules/react-dom/client.js';
+import { flushSync } from '../../../web/node_modules/react-dom/index.js';
 import { Editor } from '@tiptap/core';
 import { buildNotesExtensions } from './editor-harness';
 import { breathe, random, type Random } from './random-notes';
@@ -178,6 +179,20 @@ describe.each(Object.entries(LINES))('%s typed in the raw view stays', (_what, l
     await typeRendered('one R', ' S'); await pass(10_000);
     expect(file()).toBe(`${ID}one R S\n\n${line}\n\nend\n`);
   });
+});
+
+it('the raw view has the text from the moment it can be typed in', async () => {
+  await open(`${ID}one\n\nend\n`);
+  // No act: what the page does later, on a timer of its own, has not been done yet when a key comes.
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = false;
+  try {
+    raw.value = '';
+    flushSync(() => { host.querySelector('.notes-raw-toggle-btn')!.dispatchEvent(new window.Event('click', { bubbles: true })); });
+    expect(raw.value).toBe('one\n\nend\n');
+    raw.type('one X\n\nend\n');
+  } finally { (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true; }
+  await pass(4_000);
+  expect(file()).toBe(`${ID}one X\n\nend\n`);
 });
 
 describe('words in the note already are in it once', () => {
