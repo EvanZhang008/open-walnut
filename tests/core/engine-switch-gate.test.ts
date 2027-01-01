@@ -115,7 +115,8 @@ describe('every path that starts an engine CLI asks the gate', () => {
 
   it('a session already running stops taking turns once its switch is off', () => {
     const src = read('src/providers/acp-session.ts')
-    const send = src.slice(src.indexOf('  async sendAccepted('), src.indexOf('  async sendAccepted(') + 900)
+    const send = src.slice(src.indexOf('  private async sendUnderWay('), src.indexOf('  private async sendUnderWay(') + 900)
+    expect(src.slice(src.indexOf('  async sendAccepted('), src.indexOf('  private async sendUnderWay('))).toMatch(/return await this\.sendUnderWay\(/)
     expect(send).toMatch(/engineOffNow\(this\.engineId\)/)
     expect(send).toMatch(/this\.kill\(\)/)
     const steer = src.slice(src.indexOf('  async steer('), src.indexOf('  async steer(') + 500)

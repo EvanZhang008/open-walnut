@@ -101,7 +101,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
   'src/lib/link-stream.ts': { 'openFrame timer': 'call', 'listenLoopback socket': 'outside' },
   'src/providers/acp-session.ts': {
     'retireAcpRedirectLater timer': 'no-send', 'autoAllow timer': 'call', 'followEngineDefaultModel timer': 'call',
-    'sendAccepted timer': 'call', 'requestTurnCompleteSelfReport timer': 'call', 'runControlPrompt timer': 'call',
+    'sendUnderWay timer': 'call', 'requestTurnCompleteSelfReport timer': 'call', 'runControlPrompt timer': 'call',
   },
   // The bulk upload pace names its sliced commands: its one timer only lets the shared pace go
   // once no upload holds it.
