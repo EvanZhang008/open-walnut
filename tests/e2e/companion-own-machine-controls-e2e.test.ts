@@ -266,9 +266,9 @@ describe('a person\'s controls of sessions on the companion\'s own machine, the 
     expect(stopped, JSON.stringify(stopped)).toMatchObject({ ok: true, result: { status: 'terminated', sessionId: worker } })
     expect(await call(sid, 'task_stop', { id: task.id })).toMatchObject({ ok: false, error: { message: expect.stringContaining('cannot stop itself') } })
 
-    // The phone: the queue that is on the Mac is said to be there, at once; a turn he stopped is not running any more.
+    // The phone: what waits in the session is read from its machine, and the list says that the Mac may have more; a turn he stopped is not running any more.
     const queue = await phone('GET', `/api/v1/sessions/${sid}/queue`)
-    expect(queue, JSON.stringify(queue)).toMatchObject({ status: 503, body: { error: { code: 'bridge_offline', message: expect.stringContaining('cannot be read now') } } })
+    expect(queue, JSON.stringify(queue)).toMatchObject({ status: 200, body: { messages: [], partial: true, note: expect.stringContaining('it has not sent to this session yet') } })
     expect(await works()).toBe(true)
     expect((await phone('POST', `/api/v1/sessions/${sid}/interrupt`, {})).body).toMatchObject({ wasRunning: true })
     expect((await row()).user_status).toMatchObject({ state: 'waiting', kind: 'you', waitingOn: 'Your next message: its turn was stopped' })

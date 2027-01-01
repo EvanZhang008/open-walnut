@@ -149,8 +149,8 @@ export function createHostSessionControl(deps: HostControlDeps) {
     return modeHere.get(t.row.id)?.mode ?? t.row.mode ?? 'default'
   }
 
-  async function control(t: LeadHost, action: string, params: Record<string, unknown>): Promise<{ ok: true; reply: Record<string, unknown> } | { ok: false; answer: HostControlAnswer }> {
-    return callLeadHost(deps, t, 'leader.control', { action, ...params })
+  async function control(t: LeadHost, action: string, params: Record<string, unknown>, timeoutMs?: number): Promise<{ ok: true; reply: Record<string, unknown> } | { ok: false; answer: HostControlAnswer }> {
+    return callLeadHost(deps, t, 'leader.control', { action, ...params }, timeoutMs)
   }
 
   /**
@@ -289,7 +289,7 @@ export function createHostSessionControl(deps: HostControlDeps) {
   /** The messages the host knows to wait in the session; null: it does not read them, or did not answer. */
   async function waiting(t: LeadHost): Promise<Record<string, unknown> | null> {
     if (deps.hasCapability?.(t.host, WAITING_CAPABILITY) !== true) return null
-    const r = await callLeadHost(deps, t, 'leader.control', { action: 'waiting' }, WAITING_TIMEOUT_MS)
+    const r = await control(t, 'waiting', {}, WAITING_TIMEOUT_MS)
     return r.ok ? r.reply : null
   }
 

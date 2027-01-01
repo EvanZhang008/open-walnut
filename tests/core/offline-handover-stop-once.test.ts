@@ -449,6 +449,8 @@ describe('what a person did to a session through the companion, done on its host
     queue: [{ kind: 'session-act', act: 'queue-remove', rowId: 'qm-a' }, { kind: 'session-act', act: 'queue-edit', rowId: 'qm-b', text: 'in new words' }],
     // The host answers its prompt once by the prompt's own id, and journals nothing.
     permission: [],
+    // A read: the messages that wait in the session.
+    waiting: [],
   }
 
   it('is every control the host takes', () => {

@@ -526,7 +526,8 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
       // says what waits in it (core/leader/waiting-there.ts); what only the Mac has cannot be known, and
       // the list says so.
       const lead = operated ? null : await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
-      const there = lead ? await (await import('../../core/leader/waiting-there.js')).waitingThere(lead.target, held) : null
+      const ownMachine = !!lead && await (await import('../../core/leader/companion-own-server.js')).ownMachineSwitchOn()
+      const there = lead && ownMachine ? await (await import('../../core/leader/waiting-there.js')).waitingThere(lead.target, held) : null
       if (there) {
         res.json(there)
         return
@@ -537,7 +538,7 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
         res.json({ messages: held })
         return
       }
-      if (lead?.control.takesActs(lead.target) && await (await import('../../core/leader/companion-own-server.js')).ownMachineSwitchOn()) {
+      if (ownMachine && lead?.control.takesActs(lead.target)) {
         if (held.length > 0) res.json({ messages: held, partial: true, note: MAC_AWAY_QUEUE })
         else sendError(res, 503, 'bridge_offline', MAC_AWAY_QUEUE)
         return

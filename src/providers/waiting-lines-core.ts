@@ -52,7 +52,9 @@ export function waitingLines(scan: WaitingScan, records: string, pid: number): W
     let r: { pid?: unknown; uuid?: unknown; ids?: unknown }
     try { r = JSON.parse(line) as typeof r } catch { continue }
     if (r.pid !== pid || !Array.isArray(r.ids)) continue
+    // Only the first line of a start made on this machine has none: it opens the turn itself and waits for nobody.
     const uuid = typeof r.uuid === 'string' ? r.uuid : ''
+    if (!uuid) continue
     for (const id of r.ids) {
       const marker = typeof id === 'string' ? scan.markers.get(id) : undefined
       if (!marker) continue

@@ -39,6 +39,10 @@ describe('the messages that wait in a session, by its machine', () => {
     expect(waits('', written('u-1', ['qm-1']))).toEqual([])
   })
 
+  it('the first line of a start made on this machine has no uuid and opens the turn itself: it waits for nobody', () => {
+    expect(waits(marker('qm-start-1', 'Count the beds'), j({ ids: ['qm-start-1'], pid: PID, at: 1 }))).toEqual([])
+  })
+
   it('a message written again counts by its newest line, and is listed once', () => {
     const stream = marker('qm-1', 'a') + frame('u-1', 'cancelled') + marker('qm-1', 'a') + frame('u-2', 'queued')
     expect(waits(stream, written('u-1', ['qm-1']) + written('u-2', ['qm-1']))).toHaveLength(1)

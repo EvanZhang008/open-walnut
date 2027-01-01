@@ -40,6 +40,9 @@ vi.mock('../../../src/web/ws/bridge-registry.js', () => ({
 }))
 
 const direct = vi.hoisted(() => ({ on: false }))
+/** The companion answers as its machine's own server (the experiment `companion_own_machine`). */
+const ownMachine = vi.hoisted(() => ({ on: false }))
+vi.mock('../../../src/core/leader/companion-own-server.js', async (orig) => ({ ...await orig<object>(), ownMachineSwitchOn: async () => ownMachine.on }))
 vi.mock('../../../src/core/replica-takeover.js', async (orig) => {
   const real = await orig<typeof import('../../../src/core/replica-takeover.js')>()
   return { ...real, leaderExperimentOn: async (id: Parameters<typeof real.leaderExperimentOn>[0]) => (id === 'engine_direct' ? direct.on : real.leaderExperimentOn(id)) }
@@ -338,6 +341,8 @@ describe('an interrupt while the companion leads the session\'s host', () => {
 
 describe('the messages that wait in a session, while the companion leads its host', () => {
   const list = () => request(createApp()).get(`/api/v1/sessions/${B}/queue`)
+  beforeEach(() => { ownMachine.on = true })
+  afterEach(() => { ownMachine.on = false })
 
   it('are read from the machine that runs it; the list says the Mac may have more', async () => {
     hostCaps.add('leader-waiting-v1')
@@ -363,6 +368,11 @@ describe('the messages that wait in a session, while the companion leads its hos
       const r = await list()
       expect([r.status, r.body.error?.code]).toEqual([503, 'bridge_offline'])
     }
+    // With the switch off the machine is not asked.
+    ownMachine.on = false
+    hostAnswers({})
+    await list()
+    expect(hostCalls('devbox')).toHaveLength(1)
   })
 })
 
