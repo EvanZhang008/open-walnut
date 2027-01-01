@@ -15414,6 +15414,8 @@ export class SessionRunner {
               }
             }
             const providerSessionId = acpSession.sessionId ?? sendData.sessionId
+            // Sent by a page that had not heard of the session's new id yet: its row waits under the old one.
+            if (providerSessionId !== sendData.sessionId) await migrateSessionQueue(sendData.sessionId, providerSessionId)
             await this.drainAcpQueue(acpSession, providerSessionId, { asked: true })
             void keepStoreWork(this.syncPhaseAfterSend(providerSessionId, sendSource, endsWait, sendData.sentAt, sendData.rows))
           } else if (this.sdkSessionMap.has(sendData.sessionId)) {
@@ -16692,6 +16694,7 @@ export class SessionRunner {
         directWsUrl: this._testDaemonUrl,
         artifacts: this._testAcpArtifacts,
         onWorkerDead: (s) => this.scheduleAcpDrainAfterDeath(s),
+        onIdReplaced: (s, was) => this.drainAcpUnderNewId(s, was),
       })
       this.acpAttachingSessions.add(session)
       let establishedId: string
@@ -16842,6 +16845,31 @@ export class SessionRunner {
           sessionId: sid, error: err instanceof Error ? err.message : String(err),
         })
       })
+    }, () => this.armedDrains.delete(cancel))
+    this.armedDrains.add(cancel)
+  }
+
+  /**
+   * A provider that began a session anew gave it another id, and its queue moved there. A message sent in that
+   * moment is asked for under the old id, whose queue is empty by then, and nothing else starts its turn: it
+   * would wait in the new queue for the next send. So what the old id still holds is moved over, and the new
+   * queue is drained. (An attach not in `acpSessions` yet drains once it is.)
+   */
+  private drainAcpUnderNewId(session: AcpSession, previousId: string): void {
+    const cancel = armKept(runnerWork, null, async () => {
+      this.armedDrains.delete(cancel)
+      const sid = session.sessionId
+      if (this.acpDestroyed || !sid || this.findAcpSession(sid) !== session) return
+      try {
+        await migrateSessionQueue(previousId, sid)
+        // A Stop under way: what comes next is its own to start.
+        if ([sid, previousId, session.runtimeId].some((id) => this.acpAbortInProgress.has(id))) return
+        await this.drainAcpQueue(session, sid)
+      } catch (err) {
+        log.session.warn('acp: the drain under a replaced session\'s new id failed', {
+          sessionId: sid, previousId, error: err instanceof Error ? err.message : String(err),
+        })
+      }
     }, () => this.armedDrains.delete(cancel))
     this.armedDrains.add(cancel)
   }
@@ -17114,6 +17142,7 @@ export class SessionRunner {
       directWsUrl: this._testDaemonUrl,
       artifacts: this._testAcpArtifacts,
       onWorkerDead: (s) => this.scheduleAcpDrainAfterDeath(s),
+      onIdReplaced: (s, was) => this.drainAcpUnderNewId(s, was),
     })
     // Key by runtimeId first; re-key to providerSessionId once known so
     // findAcpSession hits on both (records/API use providerSessionId).
@@ -17314,7 +17343,8 @@ export class SessionRunner {
     }
     const queueSid = sessionId
     await settleStrandedAcpRows(queueSid, {
-      busy: () => (this.acpRowTakes.get(queueSid) ?? 0) > 0 || this.acpDeliverySettlements.has(queueSid),
+      // A take is kept under the id it began with, which a replaced provider session no longer has.
+      busy: () => [...this.acpRowTakes.keys(), ...this.acpDeliverySettlements.keys()].some((id) => id === queueSid || this.findAcpSession(id) === session),
       taken: (id) => session.hasTaken(id),
     }).catch((err) => log.session.warn('acp: settling a stranded queue row failed', {
       sessionId, error: err instanceof Error ? err.message : String(err),

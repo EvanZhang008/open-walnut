@@ -622,6 +622,8 @@ export interface AcpSessionConfig {
    * so no session:result fires and queued messages would wait for an unrelated
    * poke — the runner uses this to schedule a queue drain (lazy resume). */
   onWorkerDead?: (session: AcpSession) => void
+  /** Called once this session has another id, `previousId` its old one: the runner delivers what was queued under it. */
+  onIdReplaced?: (session: AcpSession, previousId: string) => void
 }
 
 /**
@@ -712,6 +714,8 @@ function retireAcpRedirectLater(
   previousSessionId: string,
   replacementId: string,
   ours: (record: import('../core/types.js').SessionRecord) => boolean,
+  /** A page that had not heard of the new id may have sent to the old one meanwhile. */
+  lateSends: () => void,
 ): void {
   armKept(storeWork(), ACP_REDIRECT_RETIRE_MS, () => (async () => {
     const { getAcpIdentityReplacementTarget } = await sessionPort().records.loadTracker()
@@ -720,6 +724,7 @@ function retireAcpRedirectLater(
     const target = getAcpIdentityReplacementTarget(redirect)
     if (target !== null && target !== replacementId) return
     await deleteSessionRecords(new Set([previousSessionId]), 'acp-identity-replaced')
+    lateSends()
   })().catch((err) => {
     log.session.warn('ACP identity replacement: the old id\'s redirect stays until its next attach', {
       previousSessionId, replacementId, error: err instanceof Error ? err.message : String(err),
@@ -2628,7 +2633,10 @@ export class AcpSession {
         // history delta, the supervision bar) is still answered, by the redirect, instead of
         // with a 404 (2026-11-17, codex-interrupt-send). Until then the redirect is the state
         // the protocol already allows after a crash, which an attach of the old id finishes.
-        retireAcpRedirectLater(previousSessionId, replacementId, (r) => this.isSameDurableIdentity(r))
+        const told = () => this.cfg.onIdReplaced?.(this, previousSessionId)
+        retireAcpRedirectLater(previousSessionId, replacementId, (r) => this.isSameDurableIdentity(r), told)
+        this._providerSessionId = resp.sessionId
+        told()
       }
       this._providerSessionId = resp.sessionId
     }

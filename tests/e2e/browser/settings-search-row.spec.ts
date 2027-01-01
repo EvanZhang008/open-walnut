@@ -82,7 +82,7 @@ async function expectInPane(page: Page, controlId: string) {
   }), { timeout: 5_000 }).toBe(true)
 }
 
-test('"thread" opens Experimental with only the Threads row, flashed; Clear search brings every row back', async ({ page }) => {
+test('"thread" opens Experimental with only the rows about threads, the Threads row flashed; Clear search brings every row back', async ({ page }) => {
   await openSettings(page)
   const filter = page.getByTestId('settings-filter')
   await filter.click()
@@ -100,7 +100,8 @@ test('"thread" opens Experimental with only the Threads row, flashed; Clear sear
   const row = await expectRowLanded(page, 'experimental-threads')
   await expect(row).toContainText('Threads')
   // 2026-12-21 QA: only what the search names is left, at most 2 switches, with the rest counted.
-  expect(await visibleSwitches(page)).toBeLessThanOrEqual(2)
+  const drawn = await visibleSwitches(page)
+  expect(drawn).toBeLessThanOrEqual(2)
   const note = page.getByTestId('settings-row-filter-note')
   await expect(note).toHaveText(/^\d+ more settings hidden by the search\. Clear search$/)
   const left = Number((await note.textContent())!.match(/^\d+/)![0])
@@ -109,7 +110,7 @@ test('"thread" opens Experimental with only the Threads row, flashed; Clear sear
   // Clear search: every row is back, Threads stays in view and has the keys, the nav box is empty.
   await page.getByTestId('settings-row-filter-clear').click()
   await expect(note).toHaveCount(0)
-  await expect.poll(() => visibleSwitches(page)).toBe(left + 1)
+  await expect.poll(() => visibleSwitches(page)).toBe(left + drawn)
   await expectInPane(page, 'experimental-threads')
   await expect(page.locator('#experimental-threads')).toBeFocused()
   await expect(filter).toHaveValue('')
@@ -121,7 +122,7 @@ test('"thread" opens Experimental with only the Threads row, flashed; Clear sear
   await expect(note).toBeVisible()
   await filter.press('Escape')
   await expect(filter).toHaveValue('')
-  await expect.poll(() => visibleSwitches(page)).toBe(left + 1)
+  await expect.poll(() => visibleSwitches(page)).toBe(left + drawn)
   await expectInPane(page, 'experimental-threads')
   await expect(filter).toBeFocused()
 })
