@@ -55,8 +55,18 @@ export interface TaskPod {
   again?: true
   /** The copy outside the cluster (bucket.ts): when it was last made, and what each part's file was then. */
   bucket?: { at: string; talk?: string; work?: string; failed?: string
+    /** When the save that last packed each part whole began, by this machine's clock: what was written before is in it. */
+    whole_at?: { talk?: string; work?: string }
+    /** It was up with no link since: what it did then is known to nobody here, so this copy is not taken for all of it until the next. */
+    behind?: true
     /** When the save that last changed it began and when it was packed, by the controller's clock: what a snapshot's time is compared with. */
     changed_at?: string; packed_at?: string }
+  /**
+   * It rests, and the copy outside the cluster holds all it held then: each part's file, by its SHA-256. While it
+   * is down its conversations and files are read from that copy (asleep-copy.ts), so no reader waits for it or wakes
+   * it. Absent: the newest of it may be on the pod alone. `editTaskPod` takes it off once the pod is up.
+   */
+  rest?: { talk: string; work?: string }
   /**
    * Its machine was lost: what it goes back to. Written before anything is done, so every try after a restart
    * does the same, and gone once its sessions were told. `snapshot`: when that was begun. `beside`: the copy may

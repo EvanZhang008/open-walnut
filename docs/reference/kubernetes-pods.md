@@ -88,8 +88,8 @@ the home stays on its disk; `/tmp`, running programs and what was installed outs
 packages, `/etc`) do not.
 
 A message to its session, from anyone, wakes it: the message stays in the session's queue and goes
-once the pod is linked. At the cap a wake waits for a free place, and the task says so. History reads
-never wake a pod.
+once the pod is linked. At the cap a wake waits for a free place, and the task says so. Opening a chat, or
+anything else a page reads, wakes none (next section).
 
 Two things keep a wake from standing still. The home's claim is `ReadWriteOncePod` and each pod has an
 SELinux level of its own (`agent-sandbox.ts`), so the disk is mounted with that level; otherwise a machine
@@ -102,6 +102,29 @@ While a pod wakes, its cluster is read about every second (`WAKE_POLL_MS` in `st
 it as soon as it is up; it is not dialled before, since a dial to a machine that is down hangs for half a minute.
 Until the link is there the cluster is asked again every 15 seconds: a pod that slept again, crashed or went
 meanwhile is woken or made again at once, never dialled to the end of the wait.
+
+### Reading a pod that sleeps
+
+Nothing on a pod that sleeps changes, so its conversations are read from the copy its sleep left outside the cluster
+("The copy outside the cluster" below), at once and as the newest there is (`src/core/pods/asleep-copy.ts`).
+`task.pod.rest` names that copy by its SHA-256. It is set only when the copy was packed after the last thing any
+session of the pod did, and not when the pod:
+
+- did work while the leader was away, and its controller put it to sleep (`unseen`);
+- was up with no link since the copy (`bucket.behind`): a turn it began by itself was told to nobody.
+
+It is taken off before the pod may be linked again, since a message may reach it from that moment on. The leader
+fetches the copy once for each sleep into `cache/history-pods/` and checks its hash. With no such copy (a backend with no
+bucket, one of the cases above) a page shows what was read last, says when that was and that newer messages may be on
+the pod, and wakes nothing.
+
+| What a page asks of a pod that sleeps | Answer |
+|---|---|
+| The chat, its older pages, subagents, workflow runs, on the web and the phone | From the copy |
+| Changes | From the copy, as the session recorded each edit. Comparing with git says that the pod is asleep |
+| A file the task left in its directories, outside any repository | From the copy's other part, fetched when one is opened |
+| Any other file, a folder in Files, a terminal | Says at once that the pod is asleep and that a message wakes it |
+| Usage figures | None until it is awake |
 
 ### What a pod that goes does to the health alarms
 

@@ -1,6 +1,7 @@
 /** The cached-history line is one clean sentence (N2-22). */
 import { describe, it, expect } from 'vitest'
 import { staleBannerText } from '../../web/src/components/sessions/stale-banner-text'
+import { podAsleepUnread } from '../../src/core/pods/asleep-words'
 import { HISTORY_STORAGE_SIGNED_OUT } from '../../src/core/history-remote/stored-history-words'
 
 describe('staleBannerText', () => {
@@ -17,6 +18,14 @@ describe('staleBannerText', () => {
   })
   it('says the history storage is signed out, with nothing reconnecting', () => {
     expect(staleBannerText(HISTORY_STORAGE_SIGNED_OUT)).toBe(`Showing the last copy Walnut kept. ${HISTORY_STORAGE_SIGNED_OUT}`)
+  })
+  it('says of a pod that is asleep when its messages were read, with nothing reconnecting', () => {
+    for (const reason of [podAsleepUnread(), podAsleepUnread('2030-05-01T08:00:00.000Z')]) {
+      expect(staleBannerText(reason)).toBe(reason)
+      expect(reason).not.toMatch(/reconnect/i)
+    }
+    expect(podAsleepUnread('2030-05-01T08:00:00.000Z')).toMatch(/Shown as last read on \w+ \d+/)
+    expect(podAsleepUnread('unknown')).not.toMatch(/Shown|Invalid/)
   })
   it('has no brackets and no doubled punctuation', () => {
     for (const r of ['Reconnecting to X.', 'Timed out.', '', 'X did not answer in time.']) {

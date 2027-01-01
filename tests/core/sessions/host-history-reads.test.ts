@@ -20,6 +20,8 @@ import { cutHere, transcript } from '../../helpers/transcript-fixtures.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-host-history-reads'))
 vi.mock('../../../src/core/daemon-file-reader.js', () => mockLocalDaemonReader())
+const podCopy = vi.hoisted(() => ({ link: null as object | null }))
+vi.mock('../../../src/core/pods/saved-link.js', () => ({ copyLink: async () => podCopy.link }))
 /** The host's own rows: the host answers from these, never from a path the leader names. */
 const hostRows = new Map<string, Record<string, unknown>>()
 vi.mock('../../../src/core/session-tracker.js', async (orig) => ({
@@ -638,6 +640,21 @@ describe('a host that answered reads is never parsed here while its service is d
     await expect(viaJudgingHost(SID, HOST, 'readSessionHistory', [{ skipSubagents: true }], here)).rejects.toBeInstanceOf(HistoryReadFailedError)
     expect(here).not.toHaveBeenCalled()
     expect(lineParsesOf(SID)).toBe(0)
+  })
+
+  it('a pod that is down is read here while this machine has all of it, and asked again once it is up', async () => {
+    const POD = 'pod-demo'
+    noteHostJudged(SID, POD)
+    noteHostReadsHistory(POD, 'answers')
+    noteHostReadsHistory(POD, 'down')
+    await expect(viaJudgingHost(SID, POD, 'readSessionHistory', [], countedHere)).rejects.toBeInstanceOf(HistoryReadFailedError)
+    podCopy.link = {}
+    expect(await viaJudgingHost(SID, POD, 'readSessionHistory', [], countedHere)).toBe('here')
+    podCopy.link = null
+    noteHostReadsHistory(POD, 'answers')
+    sent.length = 0
+    await readSessionHistory(SID, CWD, POD, undefined, { skipSubagents: true })
+    expect(sent.map((s) => s.host)).toEqual([POD])
   })
 
   it('a host running an older service (no capability) is read here, as before', async () => {

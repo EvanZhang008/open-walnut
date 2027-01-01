@@ -51,20 +51,15 @@ export class DaemonFileReader implements SessionFileReader {
   }
 
   /**
-   * What a read asks: the host's link, or, once a task's pod is deleted, the copy this machine kept
-   * of it (pods/saved-link.ts). Every read of a file goes through here, so what a session page shows
+   * What a read asks: the host's link, or the copy this machine has of a task's pod that is deleted, or
+   * asleep with nothing newer on it (pods/saved-link.ts): nothing a page reads waits for a pod or wakes it. Every read of a file goes through here, so what a session page shows
    * opens the same after the pod is gone. Writes, git, usage figures and what a resume proves by
    * (probeSessionPath, streamHeldConversation) ask link() itself: those are for a host that is there.
    */
   private async readLink(): Promise<ReadLink> {
-    try {
-      await this.resolve()
-    } catch (err) {
-      if ((err as Error).name !== 'UnknownHostError') throw err
-      const kept = await (await import('./pods/saved-link.js')).savedLink(this.host)
-      if (!kept) throw err
-      return kept
-    }
+    const copy = this.host.startsWith('pod-') ? await (await import('./pods/saved-link.js')).copyLink(this.host) : null
+    if (copy) return copy
+    await this.resolve()
     return link(this.host)
   }
 

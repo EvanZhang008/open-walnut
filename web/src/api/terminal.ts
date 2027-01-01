@@ -40,6 +40,8 @@ export interface TerminalSshFailed {
   host: string;
   detail: string;
   hint: string;
+  /** Its pod is asleep: nothing failed. */
+  asleep?: true;
 }
 
 export type TerminalOpenResult = TerminalOpenPersistent | TerminalOpenPlain | TerminalSshFailed;

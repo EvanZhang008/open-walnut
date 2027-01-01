@@ -1,3 +1,4 @@
+import { saysPodAsleepUnread } from '../../../../src/core/pods/asleep-words';
 import { storedHistoryFailure } from '../../../../src/core/history-remote/stored-history-words';
 
 /**
@@ -14,6 +15,8 @@ export function staleBannerText(reason: string): string {
   // The storage's own sentence is whole, and nothing is reconnecting (HistoryNotReadable.tsx has the same one).
   const stored = storedHistoryFailure(reason);
   if (stored) return `Showing the last copy Walnut kept. ${stored.words}`;
+  // A pod that sleeps is not being reconnected to.
+  if (saysPodAsleepUnread(reason)) return reason;
   if (!r) return 'Showing cached history. Reconnecting…';
   if (/^reconnecting\b/i.test(r)) return `Showing cached history. ${r}…`;
   if (/\b(?:did not answer in time|is not answering)$/i.test(r)) return `Showing cached history. ${r}. Trying again…`;

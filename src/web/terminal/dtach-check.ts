@@ -18,6 +18,7 @@
  *     fail the same way.
  */
 
+import { POD_ASLEEP } from '../../core/pods/asleep-words.js'
 import type { SessionRecord } from '../../core/types.js'
 import { resolveLocalDtach, resolveRemoteDtach, type DtachResolution, type HostOs } from './dtach-provision.js'
 import { toHostOs } from './dtach-probe-script.js'
@@ -49,6 +50,8 @@ export interface SshFailedResult {
   host: string
   detail: string
   hint: string
+  /** Its pod is asleep: nothing failed. */
+  asleep?: true
 }
 
 export type TerminalModeDecision = { ok: true; mode: TerminalMode } | SshFailedResult
@@ -111,6 +114,7 @@ async function terminalWay(host: string): Promise<{ via: 'ssh' | 'link'; refused
   let def: Parameters<typeof hostTerminalNow>[0] | undefined
   try { def = (await getConfig()).hosts?.[host] } catch { return { via: 'ssh', refused: null } }
   if (!def) return { via: 'ssh', refused: null }
+  if (await (await import('../../core/pods/resting.js')).podSleeps(host)) return { via: 'link', refused: { ok: false, code: 'SSH_FAILED', host, detail: '', hint: POD_ASLEEP, asleep: true } }
   // The route this terminal takes now (an SSH host rides its connected daemon too).
   let via: 'ssh' | 'link' = terminalRouteKind(def)
   try { via = (await resolveTerminalRoute(host)).via } catch { /* the spawn reports its own refusal */ }

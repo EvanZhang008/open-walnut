@@ -66,25 +66,29 @@ export function saveCopy(b: PodBackendConfig, pod: string, last: TaskPod['bucket
 async function saveOnce(b: PodBackendConfig, pod: string, last: TaskPod['bucket'] | undefined): Promise<Copy> {
   // Before it is packed: what the pod did after this may be missing from it.
   const began = (await polledStatus(b)).at
+  const beganHere = new Date().toISOString()
   const out = linesOf(await run(pod, SAVE_BUILD, [String(PART_MAX_BYTES)], BUILD_MS))
   try {
     // A part that could not be packed or sent keeps the copy it had.
-    const next: Copy = { at: new Date().toISOString(), ...(last?.talk ? { talk: last.talk } : {}), ...(last?.work ? { work: last.work } : {}), ...(last?.changed_at ? { changed_at: last.changed_at } : {}), ...(last?.packed_at ? { packed_at: last.packed_at } : {}) }
+    const next: Copy = { at: new Date().toISOString(), ...(last?.talk ? { talk: last.talk } : {}), ...(last?.work ? { work: last.work } : {}), ...(last?.changed_at ? { changed_at: last.changed_at } : {}), ...(last?.packed_at ? { packed_at: last.packed_at } : {}), whole_at: { ...last?.whole_at } }
     const failed: string[] = []
     for (const part of SAVE_PARTS) {
       const what = part === 'talk' ? 'its conversations' : 'its work'
       if (out[`bad${part}`]) { failed.push(`${what}: ${out[`bad${part}`]}`); continue }
       if (out[`short${part}`]) failed.push(out[`short${part}`])
       const sha = out[part]?.split(' ')[0]
+      if (sha && last?.[part] === sha) next.whole_at![part] = beganHere
       if (!sha || last?.[part] === sha) continue
       try {
         const { url, at } = await podsClient(b).saveUrl(pod, { op: 'put', part })
         await run(pod, SAVE_PUT, [`${out.dir}/${part}.tgz`, url], MOVE_MS)
         next[part] = sha
+        next.whole_at![part] = beganHere
         // An older controller says no time: the ones before are no longer true.
         Object.assign(next, { changed_at: began, packed_at: at })
       } catch (err) { failed.push(`${what}: ${(err as Error).message.slice(0, 160)}`) }
     }
+    if (last?.behind && next.whole_at!.talk !== beganHere) next.behind = true
     return { ...next, ...(failed.length ? { failed: failed.join('; ') } : {}) }
   } finally {
     if (out.dir) await run(pod, SAVE_DROP, [out.dir], 30_000).catch(() => '')

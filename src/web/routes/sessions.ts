@@ -105,6 +105,7 @@ function condenseStaleReason(msg: string): string {
   // Before every other rule: a sign-in to the storage that expired is no SSH sign-in, and its sentence stays whole.
   const stored = storedHistoryText(msg)
   if (stored) return stored
+  if (saysPodAsleepUnread(msg)) return msg
   // eslint-disable-next-line no-control-regex
   const clean = msg.replace(/\x1b\[[0-9;]*m/g, '').replace(/\s+/g, ' ').trim()
   const host = /^Remote read failed \(([^)]+)\)/.exec(clean)?.[1]
@@ -982,6 +983,7 @@ import { historyNotWrittenYet, transcriptNotWrittenYet } from '../../core/sessio
 import { historyChangeSeq } from '../../core/sessions/host-history-inflight.js'
 import { hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
 import { HOST_RECONNECTING, HostReconnectingError, HostStillLoadingError, boundHostRead, boundSharedHostRead, hostAwayAnswer, hostReadFailureLevel, isRemoteHost } from '../../core/hosts/remote-read-bound.js'
+import { podAsleepUnread, saysPodAsleepUnread } from '../../core/pods/asleep-words.js'
 import { runAsHeldOpen } from '../../core/sessions/history-held-proof.js'
 import { answerQuestion, askAhead } from '../../core/sessions/history-held-question.js'
 import { noteHeldOpened } from '../../core/sessions/history-held-before-click.js'
@@ -2201,14 +2203,17 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // Its sentence by cause (stored-history-words.ts), and the page asks again by itself.
       const stored = err instanceof HostStillLoadingError ? null
         : storedHistoryText(raw) ?? (fromRemote?.remote && !away ? `${HISTORY_STORAGE_UNREADABLE} ${raw}` : null)
-      const msg = stored ?? away?.message ?? raw
+      // A pod that is down with no whole copy here: nothing reconnects, and only the pod may have the newest.
+      const asleep = !stored && record?.host?.startsWith('pod-') && await (await import('../../core/pods/resting.js')).podSleeps(record.host)
+        ? podAsleepUnread((await (await import('../../core/history-disk-cache.js')).readHistoryCache(sessionId))?.cachedAt) : undefined
+      const msg = stored ?? asleep ?? away?.message ?? raw
       // Still arriving, on a link that answers: the client keeps what it shows
       // and asks again at once, joining the read (boundSharedHostRead).
       const loading = err instanceof HostStillLoadingError ? { loading: { from: err.from } } : {}
       // A host that is away answers degraded below: expected while it is away (info). A read cut at
       // its copy's wait did not fail: the bound logged the cut (throttled, as the page asks each second).
       const copyCut = !!loading.loading && copyHeld
-      if (!copyCut) log.web[hostReadFailureLevel(away ?? err)]('session history read failed', { sessionId, host: record?.host, error: raw })
+      if (!copyCut) log.web[asleep ? 'info' : hostReadFailureLevel(away ?? err)]('session history read failed', { sessionId, host: record?.host, error: raw })
       // A copy answered while the read goes on is the window the page asked for: the page asks again
       // each second until the read lands (COPY_HELD_READ_MS), so it is never the whole conversation each time.
       const shownWhileLoading = <T extends SessionHistoryMessage>(rows: T[]): T[] => (loading.loading ? sliceHistory(rows) : rows)
@@ -2252,7 +2257,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
         }
         // Nothing cached and the host is still connecting, or the storage that keeps it cannot be
         // read now: an empty stale answer, so the client says so and retries on its own.
-        if (away || stored) {
+        if (away || stored || asleep) {
           res.json({ messages: [], total: 0, stale: true, staleReason: msg, ...loading })
           return
         }
@@ -2268,7 +2273,7 @@ sessionsRouter.get('/:sessionId/history', async (req: Request, res: Response, ne
       // read was cut on purpose, not failed. Six such 503s on 2026-12-03 and 12-04, each right
       // after clouddev's link came back (a daemon swap, a dead link closed, a network change).
       const loadingTaken = !loading.loading || req.query.loadingDeltaOk === '1'
-      if (req.query.since !== undefined && req.query.staleOk === '1' && (away || stored) && loadingTaken) {
+      if (req.query.since !== undefined && req.query.staleOk === '1' && (away || stored || asleep) && loadingTaken) {
         res.json({ messages: [], delta: true, stale: true, staleReason: condenseStaleReason(msg), ...loading })
         return
       }

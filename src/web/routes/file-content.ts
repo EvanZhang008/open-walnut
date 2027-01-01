@@ -19,6 +19,9 @@
  */
 
 import { noteProtection, readableNoteText } from '../../core/notes/locked-note.js'
+import { asleepFile } from '../../core/pods/asleep-copy.js'
+import { POD_ASLEEP_FILE } from '../../core/pods/asleep-words.js'
+import { podSleeps } from '../../core/pods/resting.js'
 import { isGonePod, savedFile } from '../../core/pods/saved.js'
 import { fileProtection } from '../../core/notes/locked-note-moves.js'
 import { Router, type Request, type Response, type NextFunction } from 'express'
@@ -56,10 +59,16 @@ import { readPreviewSeed } from './preview-storage.js'
 import { sshDirs } from '../../lib/ssh-home.js'
 import { refusedSecretPath } from './secret-paths.js'
 
+/** A file of a pod that is gone (core/pods/saved.ts) or asleep (core/pods/asleep-copy.ts), where this machine has it; null: ask its host. */
+async function podFileHere(host: string | undefined, filePath: string): Promise<string | null> {
+  return await savedFile(host, filePath) ?? await asleepFile(host, filePath)
+}
+
 /** Why a remote read failed, as the viewer says it: in the host's own name, never its alias. */
 async function remoteReadSentence(host: string, err: unknown): Promise<string> {
   if (err instanceof HostReconnectingError) return err.message
   if (await isGonePod(host)) return 'This file was not kept: its task is done and the pod it was on was deleted.'
+  if (await podSleeps(host)) return POD_ASLEEP_FILE
   const name = await hostDisplayNameFor(host)
   return `Cannot reach ${name}: ${inHostTerms(err instanceof Error ? err.message : String(err), host, name)}`
 }
@@ -647,8 +656,7 @@ export async function readFileContentPayload(
 
   const ext = path.extname(filePath).slice(1).toLowerCase()
 
-  // A pod that is gone: the copy kept of it here (core/pods/saved.ts).
-  const kept = isRemote ? await savedFile(host, filePath) : null
+  const kept = isRemote ? await podFileHere(host, filePath) : null
   if (kept) return readFileContentPayload(kept, undefined, meta)
 
   if (isRemote) {
@@ -1187,7 +1195,7 @@ export async function serveRawFileContent(
   download: boolean,
 ): Promise<void> {
   const { filePath, isRemote } = assertPathAllowed(rawPath, rawHost, 'read')
-  const kept = isRemote ? await savedFile(rawHost, filePath) : null
+  const kept = isRemote ? await podFileHere(rawHost, filePath) : null
   if (kept) { await serveRawFileContent(req, res, kept, undefined, download); return }
   const ext = path.extname(filePath).slice(1).toLowerCase()
 

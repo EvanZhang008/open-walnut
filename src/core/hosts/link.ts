@@ -40,6 +40,7 @@ import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import type { Config } from '../types.js'
 import { markLinkFailure } from '../../providers/link-failure.js'
 import { DRAIN_RESEND_MAX_MS } from '../../providers/daemon-drain-resend.js'
+import { POD_ASLEEP } from '../pods/asleep-words.js'
 import { foundHostWaits, type FoundFlags } from './found-hosts.js'
 import { DoorOnlyHostError, doorHostname, reachedOnlyThroughDoor } from './host-transports.js'
 import { isOwnHostRow } from './own-host-row.js'
@@ -65,8 +66,8 @@ export const HOST_REFUSALS = Object.keys(REFUSAL_WORDS) as HostRefusal[]
 
 /** A host Walnut does not reach. One name for every reason, so a caller that stops on an unknown host stops on these too. */
 export class UnknownHostError extends Error {
-  constructor(public host: string, public why: HostRefusal = 'unknown') {
-    super(REFUSAL_WORDS[why](host))
+  constructor(public host: string, public why: HostRefusal = 'unknown', words?: string) {
+    super(words ?? REFUSAL_WORDS[why](host))
     this.name = 'UnknownHostError'
   }
 }
@@ -150,7 +151,7 @@ export function linkTarget(host: string, config: Pick<Config, 'hosts'>): SshTarg
 // seconds. A host that leaves Settings forgets it at once (host-link-end.ts), and so does a
 // person's Connect (host-connect-action.ts).
 const TARGET_TTL_MS = 5_000
-const targets = new Map<string, { target: SshTarget; refusal: HostRefusal | null; door: boolean; own: boolean; label: string; at: number }>()
+const targets = new Map<string, { target: SshTarget; refusal: HostRefusal | null; door: boolean; own: boolean; label: string; asleep: boolean; at: number }>()
 
 /**
  * The target `link(host)` dials, or `'own'` when the row is this machine itself (hosts/own-host-row.ts isOwnHostRow):
@@ -166,10 +167,13 @@ async function remoteTarget(key: string): Promise<SshTarget | 'own'> {
     const def = Object.hasOwn(hosts, key) ? hosts[key] : undefined
     const own = !!def && isOwnHostRow(config, key)
     const target = own ? { hostname: LOCAL_LINK } : linkTarget(key, config)
-    hit = { target, refusal: own ? null : dialRefusal(def), door: !own && reachedOnlyThroughDoor(def), own, label: typeof def?.label === 'string' && def.label ? def.label : key, at: Date.now() }
+    const refusal = own ? null : dialRefusal(def)
+    hit = { target, refusal, door: !own && reachedOnlyThroughDoor(def), own, label: typeof def?.label === 'string' && def.label ? def.label : key, asleep: refusal === 'off' && !!def?.pod && !def.pod.controller, at: Date.now() }
     targets.set(key, hit)
   }
   if (hit.own) return 'own'
+  // Nobody turned a pod off: its row is off while it sleeps (pods/host.ts setPodRowOn).
+  if (hit.asleep) throw new UnknownHostError(key, 'off', POD_ASLEEP)
   if (hit.refusal) throw new UnknownHostError(key, hit.refusal)
   if (hit.door) throw markLinkFailure(new DoorOnlyHostError(key, undefined, hit.label), 'no-link')
   return hit.target

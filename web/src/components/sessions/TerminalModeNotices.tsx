@@ -89,7 +89,7 @@ export function TerminalSshFailedCard({ failed, onRetry }: { failed: TerminalSsh
   return (
     <div className="session-terminal-error-card" data-testid="terminal-ssh-failed">
       <div className="session-terminal-error-icon">{ICON_WARNING}</div>
-      <div className="session-terminal-error-title">Can't start terminal: ssh to {hostName} failed</div>
+      <div className="session-terminal-error-title">{failed.asleep ? 'No terminal while its pod is asleep' : `Can't start terminal: ssh to ${hostName} failed`}</div>
       <p className="session-terminal-error-body">{failed.hint}</p>
       {failed.detail && <pre className="session-terminal-ssh-detail">{failed.detail}</pre>}
       <button type="button" className="btn session-terminal-retry" onClick={onRetry}>

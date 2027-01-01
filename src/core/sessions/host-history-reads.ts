@@ -40,7 +40,7 @@
  *             kept copy, which would drop the newest turns with no word of it.
  *   here      anything else (a legacy session, a host never seen answering reads: an older one, or
  *             one whose own host_runs_sessions switch is off, so its report has no SESSION_HISTORY_CAP;
- *             arguments JSON cannot carry): read here, as before, and its parsed lines count for
+ *             arguments JSON cannot carry; a pod that is down or gone, whose copy is here): read here, as before, and its parsed lines count for
  *             the session (providers/line-parse-count.ts transcript lines), so `lineParsesOf(sid)
  *             === 0` covers these reads too.
  *
@@ -234,6 +234,8 @@ async function wayOf(sid: string, host: string, extra: unknown[]): Promise<'host
   if (!answering.has(host) && !(await knownHosts()).has(host)) return 'here'
   const { judgingHostOf } = await import('./judge-of.js')
   if (judgingHostOf(sid) !== host) return 'here'
+  // A pod that is down or gone is not asked: all of it is in a copy on this machine (pods/saved-link.ts).
+  if (host.startsWith('pod-') && await (await import('../pods/saved-link.js')).copyLink(host)) return 'here'
   return caller && answering.has(host) ? 'host' : 'stale'
 }
 

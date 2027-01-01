@@ -10,6 +10,8 @@ import { NetError } from '../../../src/core/net/net-error.js'
 import { timersArmed } from '../../helpers/wall-clock-cures.js'
 
 const w = vi.hoisted(() => ({
+  /** What the pod's copy reads after a save, and whether its link is up. */
+  saved: null as null | (() => object | undefined), linked: true,
   config: {} as Record<string, unknown>,
   tasks: new Map<string, Record<string, unknown>>(),
   rows: new Map<string, { on: boolean }>(),
@@ -50,7 +52,8 @@ vi.mock('../../../src/core/pods/closing.js', () => ({ beingClosed: () => w.being
     if (!podOf(id).tried?.some((t) => t.backend === b.id && t.left)) throw new Error('left nothing there')
     w.steps.push(`drop left ${b.id}`); clusterOf(b.id).pods.delete(`pod-${id}`)
   } }))
-vi.mock('../../../src/core/pods/bucket.js', async (real) => ({ newerOf: (await real<typeof import('../../../src/core/pods/bucket.js')>()).newerOf, putBeside: async (_b: unknown, p: string, folder: string, copy: object) => { if (w.besideFails) throw new Error('no answer'); w.beside.push(`${p} ${folder}`); void copy }, keepsCopies: async () => false, saveCopy: async () => null, restoreCopy: async (_b: unknown, _p: string, _c: string, copy: object) => { w.copied.push(copy); return 'the branch of demo' } }))
+vi.mock('../../../src/providers/daemon-connection.js', () => ({ isDaemonConnected: () => w.linked }))
+vi.mock('../../../src/core/pods/bucket.js', async (real) => ({ newerOf: (await real<typeof import('../../../src/core/pods/bucket.js')>()).newerOf, putBeside: async (_b: unknown, p: string, folder: string, copy: object) => { if (w.besideFails) throw new Error('no answer'); w.beside.push(`${p} ${folder}`); void copy }, keepsCopies: async () => false, saveCopy: async () => w.saved?.() ?? null, restoreCopy: async (_b: unknown, _p: string, _c: string, copy: object) => { w.copied.push(copy); return 'the branch of demo' } }))
 vi.mock('../../../src/core/pods/saved.js', () => ({ restoreSaved: async (n: string) => { w.restored.push(n); return w.keptFiles } }))
 vi.mock('../../../src/core/event-bus.js', () => ({ EventNames: { SESSION_SEND: 'send' }, bus: { emit: (_e: string, d: { sessionId: string }) => { w.sent.push(d.sessionId) } } }))
 vi.mock('../../../src/core/notifications/store.js', () => ({ addNotification: async (n: { dedupKey: string }) => { w.told.push(n.dedupKey) } }))
@@ -101,7 +104,7 @@ const put = (pod: object, id = 't1') => w.tasks.set(id, { id, title: id, phase: 
 beforeEach(() => {
   fs.rmSync(KEPT, { force: true }); resetKeptBackendsForTest()
   cluster = new Cluster(); second = new Cluster(); second.backend = 'two'; forgetPolled('one'); forgetPolled('two')
-  Object.assign(w, { dropLostFails: false, joins: true, dialled: [], dial: null, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], young: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
+  Object.assign(w, { saved: null, linked: true, dropLostFails: false, joins: true, dialled: [], dial: null, beingClosed: false, keptFiles: 2, away: 0, told: [], runs: [], young: [], sessions: [], pending: [], work: { alive: false, working: false, inTurn: false, outliving: [] }, dropped: [], setup: [], restored: [], sent: [], poked: 0, copyFails: false, slept: 0, refused: [], steps: [], dropFails: '', freeFails: false, unread: false, notices: [], beside: [], besideFails: false, asideFails: false, taken: [], enqueueFails: false })
   w.tasks.clear(); w.rows.clear()
   w.config = { experimental: { task_pods: true }, pods: { backends: [{ id: 'one', host: 'ctl', idle_sleep_minutes: 0 }] } }
   const [c1, c2] = [cluster, second].map((x) => new PodController(x, { maxAwake: 1, monthUsd: 100, awakeUsdPerHour: 1, keptUsdPerGbMonth: 0.1 }))
@@ -523,6 +526,78 @@ describe('sleeping', () => {
     w.slept = 0; await sweepPods()
     await vi.waitFor(() => expect(podOf()).toMatchObject({ state: 'awake' }))
     expect(JSON.parse(cluster.note!).unseen).toEqual([])
+  })
+  describe('what it may be read from while it is down', () => {
+    const talk = 'a'.repeat(64), work = 'b'.repeat(64)
+    const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString()
+    const active = (min: number) => { w.sessions = [{ claudeSessionId: 's1', host: 'pod-t1', taskId: 't1', process_status: 'stopped', lastActiveAt: at(min) }] as never }
+    const bucket = (talkMin: number, workMin = talkMin) => ({ at: at(talkMin), talk, work, whole_at: { talk: at(talkMin), work: at(workMin) } })
+    it('its copy, when that was packed after its last turn, from before its link goes until it is awake', async () => {
+      active(-20); put({ state: 'awake', ready_at: 'T', bucket: bucket(-5) }); w.saved = () => bucket(1, -30)
+      const sleep = cluster.sleep.bind(cluster)
+      let during: unknown
+      cluster.sleep = async (n: string) => { during = [podOf().state, podOf().rest, w.rows.get('pod-t1')!.on]; await sleep(n) }
+      try { await twice() } finally { cluster.sleep = sleep }
+      // The part that is older than its last turn is not named.
+      expect(during).toEqual(['sleeping', { talk }, false])
+      expect(podOf()).toMatchObject({ state: 'asleep', rest: { talk } })
+      expect(await wakeForHost('pod-t1', 'm')).toBe(true)
+      expect(podOf().rest).toEqual({ talk })
+      // From the first try of its link on a message may reach it, whatever its record says.
+      const atLink: unknown[] = []
+      w.dial = () => { atLink.push([podOf().state, podOf().rest]); return true }
+      await driveWake('t1')
+      expect(atLink).toEqual([['wanted', undefined]])
+      expect([podOf().state, podOf().rest]).toEqual(['awake', undefined])
+    })
+    it('nothing, when a message reached it as it went down', async () => {
+      active(-20); put({ state: 'awake', ready_at: 'T', bucket: bucket(-5) }); w.saved = () => bucket(1)
+      const sleep = cluster.sleep.bind(cluster)
+      cluster.sleep = async (n: string) => { expect(podOf().rest).toEqual({ talk, work }); active(2); await sleep(n) }
+      try { await twice() } finally { cluster.sleep = sleep }
+      expect([podOf().state, podOf().rest]).toEqual(['asleep', undefined])
+    })
+    it('nothing, when the copy before its sleep failed, or after a time up with no link, until the next copy', async () => {
+      active(-20); put({ state: 'awake', ready_at: 'T', bucket: bucket(-5) })
+      await twice()
+      expect([podOf().state, podOf().rest]).toEqual(['asleep', undefined])
+      put({ state: 'awake', ready_at: 'T', bucket: bucket(-5) }); cluster.pods.get('pod-t1')!.state = 'awake'; w.runs = ['a build']; w.linked = false
+      await sweepPods()
+      expect(podOf().bucket).toMatchObject({ behind: true })
+      cluster.pods.get('pod-t1')!.state = 'asleep'; w.runs = []
+      await sweepPods()
+      expect([podOf().state, podOf().rest]).toEqual(['asleep', undefined])
+    })
+    it('nothing, when a turn came after it, one part failed since, or there is none', async () => {
+      for (const copy of [bucket(-30), { ...bucket(1), behind: true }, { at: at(1), talk, failed: 'its conversations: no room' }, { at: at(1), work }, undefined]) {
+        active(-20); put({ state: 'awake', ready_at: 'T', bucket: copy }); w.saved = () => copy; cluster.pods.get('pod-t1')!.state = 'awake'; w.rows.get('pod-t1')!.on = true
+        await twice()
+        expect(podOf().state).toBe('asleep')
+        expect(podOf().rest, JSON.stringify(copy)).toBeUndefined()
+      }
+    })
+    it('a sleep the cluster refuses leaves it awake, with nothing read from its copy', async () => {
+      active(-20); put({ state: 'awake', ready_at: 'T', bucket: bucket(-5) }); w.saved = () => bucket(1)
+      const sleep = cluster.sleep
+      cluster.sleep = async () => { throw new Error('no') }
+      try { await twice() } finally { cluster.sleep = sleep }
+      expect([podOf().state, podOf().rest, w.rows.get('pod-t1')!.on]).toEqual(['awake', undefined, true])
+    })
+    it('its copy too, when its controller put it to sleep or it slept before this was', async () => {
+      active(-20); cluster.pods.get('pod-t1')!.state = 'asleep'
+      put({ state: 'asleep', ready_at: 'T', bucket: { at: at(-5), talk } })
+      await sweepPods()
+      expect(podOf().rest).toEqual({ talk })
+    })
+    it('nothing, while it holds work it did alone with this machine away', async () => {
+      active(-20); cluster.pods.get('pod-t1')!.state = 'asleep'; w.slept = 2 * 60_000
+      put({ state: 'asleep', ready_at: 'T', bucket: { at: at(-5), talk }, rest: { talk } })
+      cluster.note = JSON.stringify({ month: new Date().toISOString().slice(0, 7), usd: 1, at: Date.now(), perPod: {}, unseen: ['pod-t1'] })
+      await sweepPods()
+      expect(podOf()).toMatchObject({ state: 'asleep' })
+      expect(podOf().rest).toBeUndefined()
+      w.slept = 0
+    })
   })
   it('a host row left behind by a deleted pod goes with the next pass, so what is kept of it is read; one opened again keeps its own', async () => {
     const saved = { at: 'T', sessions: 1, files: 1, bytes: 1 }

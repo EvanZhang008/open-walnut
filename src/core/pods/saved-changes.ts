@@ -21,11 +21,13 @@ const SESSION_ID_RE = /^[0-9a-zA-Z-]{8,80}$/
 const fileOf = (pod: string, sid: string) => path.join(savedRoot(pod), 'changes', `${sid}.json`)
 
 // The page asks for its list and then for file after file: the last one read is kept while its file is the same.
-let last: { file: string; at: number; kept: SessionChangesResult } | null = null
+let last: { file: string; at: string; kept: SessionChangesResult } | null = null
 async function read(pod: string, sid: string): Promise<SessionChangesResult | null> {
   const file = fileOf(pod, sid)
   try {
-    const at = (await fsp.stat(file)).mtimeMs
+    // Each write is a new file: two within one tick of its clock have the same time.
+    const st = await fsp.stat(file)
+    const at = `${st.ino}:${st.size}:${st.mtimeMs}`
     if (last?.file === file && last.at === at) return last.kept
     const kept = JSON.parse(await fsp.readFile(file, 'utf8')) as SessionChangesResult
     if (kept.sessionId !== sid || !Array.isArray(kept.groups)) return null

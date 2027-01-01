@@ -34,3 +34,10 @@ export async function notePodAtRest(err: HostExecError, hosts: ReadonlyArray<unk
   if (err.code !== 'host_offline') return
   for (const h of hosts) if (typeof h === 'string' && await podRests(h)) { markExpectedRefusal(err); return }
 }
+
+/** A task's pod that is asleep, or on its way up from there: nothing is wrong with it, and it cannot be asked now. */
+export async function podSleeps(host: string | null | undefined): Promise<boolean> {
+  if (!host || !/^pod-/.test(host) || isTestPod(host)) return false
+  const pod = (await (await import('./manager.js')).taskOfPod(host).catch(() => null))?.pod
+  return !!pod && (pod.state === 'asleep' || pod.state === 'sleeping' || pod.state === 'waking' || pod.wants === 'wake')
+}

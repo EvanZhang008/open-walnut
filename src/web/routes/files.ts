@@ -31,6 +31,7 @@ import { HOST_RECONNECTING, HostReconnectingError, boundHostRead } from '../../c
 import { hostDisplayName, hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
 import { markHandledFailure } from '../middleware/handled-failure.js'
 import { hostTermsAtExit } from '../middleware/host-terms-at-exit.js'
+import { POD_ASLEEP } from '../../core/pods/asleep-words.js'
 import type { DaemonConnection } from '../../providers/daemon-connection.js'
 import { refusedSecretPath } from './secret-paths.js'
 import { appLaunchEnv } from '../../providers/session-env.js'
@@ -59,7 +60,10 @@ async function onHost<T>(
   const { link } = await import('../../core/hosts/link.js')
   // No timer of its own: boundHostRead bounds the dial in every pool state (5s
   // at most), so the old 15s "timed out" sentence could never come first.
-  return boundHostRead(host, async () => work(await link(host)))
+  return boundHostRead(host, async () => work(await link(host).catch((err: unknown) => {
+    // Not a fault of the host or of this server: a pod's row is off while it sleeps.
+    throw err instanceof Error && err.message === POD_ASLEEP ? new FilesOpError(POD_ASLEEP, 409) : err
+  })))
 }
 /** Search budget handed to a REMOTE host's resolver. Larger than the resolver's
  *  in-process default (a remote tree is usually a big monorepo on slower disk),
@@ -729,14 +733,8 @@ async function listOneDir(
 
   if (host) {
     // ── Remote ──
-    const config = await getConfig()
-    const hostDef = hostEntryOf(config.hosts, host)
-    if (!hostDef) throw new FilesOpError(`Unknown host: ${host}`, 400)
-    const hostname = hostDef.hostname
-    if (!hostname) throw new FilesOpError(`Host "${host}" has no hostname`, 400)
-
     let remoteSelectedFile: string | undefined
-    const result = await onHost(host, async (conn) => {
+    const list = async (conn: Pick<DaemonConnection, 'send'>) => {
       const first = await conn.send('fs.ls', { path: dirPath })
       // If the path is a file (not a dir), the daemon's readdir fails with ENOTDIR.
       // Behave like VS Code: list the parent dir and flag the file for preview.
@@ -745,7 +743,19 @@ async function listOneDir(
       if (first.ok || !/ENOTDIR/.test(String(first.error))) return first
       remoteSelectedFile = path.posix.basename(dirPath)
       return conn.send('fs.ls', { path: path.posix.dirname(dirPath) })
-    })
+    }
+    // A pod that is down or gone: what this machine has of it (pods/saved-link.ts). Of one that sleeps only a file
+    // opens from there: its copy has no repository, and a folder listed without it would read as if it were gone.
+    const copy = host.startsWith('pod-') ? await (await import('../../core/pods/saved-link.js')).copyLink(host) : null
+    const copied = copy ? await list(copy) : null
+    let result = copied?.ok && (copy!.gonePod || remoteSelectedFile) ? copied : null
+    if (!result) {
+      const config = await getConfig()
+      const hostDef = hostEntryOf(config.hosts, host)
+      if (!hostDef) throw new FilesOpError(`Unknown host: ${host}`, 400)
+      if (!hostDef.hostname) throw new FilesOpError(`Host "${host}" has no hostname`, 400)
+      result = await onHost(host, list)
+    }
     if (!result.ok) {
       throw new FilesOpError(`Cannot list directory: ${result.error ?? dirPath}`, 400)
     }

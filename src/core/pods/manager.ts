@@ -19,6 +19,7 @@ import type { Task } from '../types.js'
 import type { PodBackendConfig, PodRepoConfig, PodsOverview, TaskPod } from './types.js'
 import { backendLabel, DEFAULT_IDLE_SLEEP_MIN, openingBackends, podBackend, podBackends, podRepo, podsOn } from './config.js'
 import { dropLeft, isFinalNetError, leftOf, NoClusterHelpsError, openInAny } from './another-cluster.js'
+import { asleepCopy, restOf, stillRests } from './asleep-copy.js'
 import { checksHostOf } from './checks.js'
 import { ControllerAwayError, podsClient } from './client.js'
 import { keepBackends, noteBackendPods } from './kept-backends.js'
@@ -79,9 +80,20 @@ export async function editTaskPod(taskId: string, edit: (pod: TaskPod | null) =>
     if (next === undefined || JSON.stringify(next) === JSON.stringify(was)) return null
     if (next && was && next.state !== was.state && next.at === was.at) next.at = now()
     if (next?.down && UP_OR_AT_REST.has(next.state)) delete next.down
+    if (next?.rest && !stillRests(next.state)) delete next.rest
     return { pod: next }
   }, { emitEvent: true, push: false, source: 'pods' })
   return kept
+}
+
+/**
+ * Its row on, so that it can be linked. A message may reach it from the first moment of the link, whatever its record
+ * says by then: so first its copy is no longer read as its conversation now.
+ */
+async function rowOn(name: string): Promise<void> {
+  const task = await taskOfPod(name)
+  if (task?.pod!.rest) await editTaskPod(task.id, (p) => (p?.rest && p.name === name ? { ...p, rest: undefined } : undefined))
+  await setPodRowOn(name, true)
 }
 
 const say = (taskId: string, patch: Partial<TaskPod>) => editTaskPod(taskId, (p) => (p ? { ...p, ...patch, ...(patch.state && patch.state !== p.state ? { at: now() } : {}) } : undefined))
@@ -359,7 +371,7 @@ type NotUp = 'full' | 'gone' | 'lost' | 'copy'
  */
 async function linked(b: PodBackendConfig, name: string, until: Patience, by: Asker, as: 'opening' | 'waking'): Promise<'up' | 'late' | NotUp> {
   for (let turns = 1; ; turns++) {
-    await setPodRowOn(name, true)
+    await rowOn(name)
     if (await connectPod(name, Math.min(LINK_TURN_MS, Math.max(10_000, until.leftMs())))) return 'up'
     if (until.over() || !await by.wanted()) return 'late'
     if (turns === 1) log.session.info('pods: up, and not linked yet; its cluster is asked again after each try', { pod: name, backend: b.id })
@@ -842,15 +854,26 @@ export async function busyReason(name: string, live: boolean): Promise<string | 
   return others.length ? `still running: ${others[0]}` : null
 }
 
-/** Put it to sleep now. The caller knows nothing runs in it. */
+/** What it can be read from while it is down: its copy, when that was packed after `since` and after the last thing any session of it did. */
+async function restNow(taskId: string, name: string, since = 0): Promise<TaskPod['rest']> {
+  return restOf((await taskOf(taskId))?.pod?.bucket, Math.max(since, await lastActiveOn(name)))
+}
+/** When a session of the pod last did anything, by this machine's clock; 0: never. */
+async function lastActiveOn(name: string): Promise<number> {
+  const { listSessionsWhere } = await import('../session-tracker.js')
+  return Math.max(0, ...(await listSessionsWhere((s) => s.host === name)).map((s) => Date.parse(s.lastActiveAt ?? '') || 0))
+}
+
 /** On their way to sleep now: the minute's pass, which may have read them as awake just before, leaves their row off. */
 const dozing = new Set<string>()
 
+/** Put it to sleep now. The caller knows nothing runs in it. */
 export async function sleepPodQuiet(name: string): Promise<void> {
   const task = await taskOfPod(name)
   if (!task) return
   const b = podBackend(await configNow(), task.pod!.backend)
   if (!b) return
+  const asked = Date.now()
   // Its last turn's copy, before the machine goes. One that fails still lets it sleep: its disk keeps all.
   await savePodCopy(name).catch((err: unknown) => log.session.warn('pods: no copy before its sleep', { pod: name, error: String(err) }))
   const left = task.phase === 'COMPLETE' ? await whatRunsIn(name) ?? [] : []
@@ -860,12 +883,22 @@ export async function sleepPodQuiet(name: string): Promise<void> {
   dozing.add(name)
   try {
     await setPodRowOn(name, false)
+    // No message reaches it from here on, and a snapshot takes a minute or so: a page that is open reads the copy.
+    // One that came since has it woken again: its record is that wake's.
+    const first = await restNow(task.id, name, asked)
+    await editTaskPod(task.id, (p) => (p && !p.wants ? { ...p, state: 'sleeping', at: now(), message: undefined, rest: first } : undefined))
     const view = await podsClient(b).sleep(name)
-    await say(task.id, { state: view.state === 'asleep' ? 'asleep' : 'sleeping', message: undefined })
+    // Once more: what was under way as its link went is on the sessions' records by now.
+    const last = await restNow(task.id, name, asked)
+    const state = view.state === 'asleep' ? 'asleep' : 'sleeping'
+    await editTaskPod(task.id, (p) => (p ? { ...p, state, ...(p.state === state ? {} : { at: now() }), message: undefined, rest: p.wants ? undefined : last } : undefined))
   } catch (err) {
-    await setPodRowOn(name, true)
+    await rowOn(name)
+    await editTaskPod(task.id, (p) => (p?.state === 'sleeping' && !p.wants ? { ...p, state: 'awake', at: now() } : undefined))
     throw err
   } finally { dozing.delete(name) }
+  // Here before anybody opens it.
+  void asleepCopy(name, 'talk').catch(() => null)
   quiet.delete(name)
   log.session.info('pods: asleep', { taskId: task.id, pod: name, ...(left.length ? { leftRunning: left.slice(0, 5) } : {}) })
 }
@@ -1005,9 +1038,8 @@ async function lostForGood(b: PodBackendConfig, taskId: string, pod: TaskPod, me
 const savedTry = new Map<string, number>()
 async function catchUpCopy(b: PodBackendConfig, pod: TaskPod): Promise<void> {
   if (Date.now() - (savedTry.get(pod.name) ?? 0) < 10 * 60_000 || !await (await import('./bucket.js')).keepsCopies(b)) return
-  const { listSessionsWhere } = await import('../session-tracker.js')
-  const last = Math.max(0, ...(await listSessionsWhere((s) => s.host === pod.name)).map((s) => Date.parse(s.lastActiveAt ?? '') || 0))
-  if (!last || (pod.bucket && !pod.bucket.failed && Date.parse(pod.bucket.at) >= last)) return
+  const last = await lastActiveOn(pod.name)
+  if (!last || (pod.bucket && !pod.bucket.failed && !pod.bucket.behind && Date.parse(pod.bucket.at) >= last)) return
   savedTry.set(pod.name, Date.now())
   void savePodCopy(pod.name).catch((err: unknown) => log.session.warn('pods: a pod\'s copy was not made', { pod: pod.name, error: String(err) }))
 }
@@ -1044,6 +1076,11 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   if (view.state === 'asleep' || view.state === 'sleeping') {
     await setPodRowOn(pod.name, false)
     if (pod.state !== view.state) await say(task.id, { state: view.state, message: undefined })
+    // Put to sleep by its controller, or before copies were read: all it holds may be in its copy all the same. `unseen`: it is not.
+    if (view.state === 'asleep' && !view.unseen !== !!(await taskOf(task.id))?.pod?.rest) {
+      const rest = view.unseen ? undefined : await restNow(task.id, pod.name)
+      await editTaskPod(task.id, (p) => (p?.name === pod.name && p.state === 'asleep' && !p.wants && JSON.stringify(p.rest) !== JSON.stringify(rest) ? { ...p, rest } : undefined))
+    }
     // Asleep by the controller's own hand (the leader was away) with a message waiting: woken.
     if (view.state === 'asleep' && await hasPending(pod.name)) await wakeForHost(pod.name, 'a message waits')
     // It worked on while this machine was away: woken once, so its sessions' ends are read and its copy is made.
@@ -1060,7 +1097,9 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   if (view.state !== 'awake') return
   if (dozing.has(pod.name) || (pod.state === 'awake' && (await taskOf(task.id))?.pod?.state !== 'awake')) return
   // On again as well when a restart came between its row going off and its sleep: unlinked it would never say it is quiet, and stay awake for good.
-  await setPodRowOn(pod.name, true)
+  await rowOn(pod.name)
+  // A turn of its own (a background command that ended) is told to nobody now, and the controller may put it to sleep after it.
+  if (pod.bucket && !pod.bucket.behind && !await isDaemonLinked(pod.name)) await editTaskPod(task.id, (p) => (p?.bucket ? { ...p, bucket: { ...p.bucket, behind: true } } : undefined))
   if (pod.state !== 'awake' && pod.state !== 'failed') await say(task.id, { state: 'awake', message: undefined })
   await catchUpCopy(b, pod)
   const why = await busyReason(pod.name, live)

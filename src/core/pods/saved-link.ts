@@ -1,6 +1,6 @@
 /**
- * The host of a pod that is gone, for reads: its files as this machine kept them (saved.ts), answered
- * by the same commands its Walnut server answered them with (providers/daemon-fs-read.ts), so a reader
+ * The host of a pod that is not there to be asked, for reads: one that is gone, its files as this machine kept
+ * them (saved.ts), or one that is down with a whole copy of what it held (asleep-copy.ts). Answered by the same commands its Walnut server answered them with (providers/daemon-fs-read.ts), so a reader
  * of a session's files (daemon-file-reader.ts) finds the whole session there, whichever file of it a
  * page asks for: its conversation, subagents, workflow runs, archived ones too.
  *
@@ -10,7 +10,8 @@ import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { createDaemonFsRead } from '../../providers/daemon-fs-read.js'
 import type { DaemonCommandResult, DaemonConnection } from '../../providers/daemon-connection.js'
-import { isGonePod, readManifest, savedRoot, type SavedManifest } from './saved.js'
+import { asleepCopy, type AsleepCopy } from './asleep-copy.js'
+import { isGonePod, readManifest, savedRoot } from './saved.js'
 
 /** What a read asks of a host's link: a pooled connection, or the copy of a pod that is gone (`gonePod`, its name). */
 export type ReadLink = Pick<DaemonConnection, 'send'> & Partial<Pick<DaemonConnection, 'hasCapability' | 'readRangeInProcess'>> & { gonePod?: string }
@@ -19,8 +20,8 @@ const READS = ['fs.stat', 'fs.read', 'fs.readRange', 'fs.ls', 'fs.find']
 /** Kept whole (closing-scripts.ts FILES_SCRIPT): what is not listed there was not on the pod when its copy was made. */
 const WHOLE = ['.claude/projects', '.codex/sessions']
 
-function linkTo(pod: string, m: SavedManifest): ReadLink {
-  const here = path.join(savedRoot(pod), 'home')
+/** `here` holds `m.files` by their paths under the pod's `m.home`. `words`: why a path that is not among them has no answer, and why nothing else is done. */
+function linkTo(here: string, m: { home: string; files: ReadonlyArray<{ path: string }> }, words: { missing(asked: string): string; readOnly: string }): ReadLink {
   const { answers } = createDaemonFsRead<unknown>({
     HOME_DIR: here, CLAUDE_CONFIG_HOME: path.join(here, '.claude'), CLAUDE_PROJECTS_DIRS: [path.join(here, '.claude/projects')], childUse: {},
   })
@@ -38,11 +39,11 @@ function linkTo(pod: string, m: SavedManifest): ReadLink {
   const no = (cmd: string, why: string) => ({ ok: false, error: `${cmd} failed: ${why}` })
 
   const send = async (cmd: string, params: Record<string, unknown> = {}): Promise<DaemonCommandResult> => {
-    if (!READS.includes(cmd)) return no(cmd, `${pod} was deleted: what was kept of it can only be read`)
+    if (!READS.includes(cmd)) return no(cmd, words.readOnly)
     const asked = String(params.path || (cmd === 'fs.find' ? '~/.claude/projects' : ''))
     const rel = relOf(asked)
     if (rel === null || !listed(rel)) {
-      if (rel === null || !WHOLE.some((d) => rel === d || rel.startsWith(`${d}/`))) return no(cmd, `${asked} was not kept when ${pod} was deleted`)
+      if (rel === null || !WHOLE.some((d) => rel === d || rel.startsWith(`${d}/`))) return no(cmd, words.missing(asked))
       return cmd === 'fs.stat' ? { ok: true, exists: false } : no(cmd, `no such file or directory, ${asked} (ENOENT)`)
     }
     // Its size is no file's: a download would be headers for bytes that never come.
@@ -60,13 +61,13 @@ function linkTo(pod: string, m: SavedManifest): ReadLink {
     }
     return { ok: true, ...data }
   }
-  return { send, hasCapability: () => false, gonePod: pod }
+  return { send, hasCapability: () => false }
 }
 
 // One page asks for many files, and a manifest lists up to thousands: the last one read is kept while its file is the same.
 let last: { pod: string; at: string; link: ReadLink } | null = null
 
-/** The copy of `host` to read from, or null: it is no pod, it is still a host (awake or asleep), or nothing was kept. */
+/** The copy of a pod that is gone to read from, or null: it is no pod, it is still a host (awake or asleep), or nothing was kept. */
 export async function savedLink(host: string): Promise<ReadLink | null> {
   if (!await isGonePod(host)) return null
   const st = await fsp.stat(path.join(savedRoot(host), 'manifest.json')).catch(() => null)
@@ -75,6 +76,35 @@ export async function savedLink(host: string): Promise<ReadLink | null> {
   if (last?.pod === host && last.at === at) return last.link
   const m = await readManifest(host)
   if (!m) return null
-  last = { pod: host, at, link: linkTo(host, m) }
+  const link = linkTo(path.join(savedRoot(host), 'home'), m, { missing: (asked) => `${asked} was not kept when ${host} was deleted`, readOnly: `${host} was deleted: what was kept of it can only be read` })
+  last = { pod: host, at, link: { ...link, gonePod: host } }
   return last.link
+}
+
+const asleep = new WeakMap<AsleepCopy, ReadLink>()
+
+/** The copy to read a pod from instead of asking it, or null: no pod, up, or nothing here is surely all of it. */
+export async function copyLink(host: string): Promise<ReadLink | null> {
+  return await savedLink(host) ?? await asleepLink(host)
+}
+
+/** The copy of a pod that is down with all it held in its copy outside the cluster, or null: no pod, up, or not surely whole. */
+export async function asleepLink(host: string): Promise<ReadLink | null> {
+  const talk = await asleepCopy(host, 'talk')
+  if (!talk) return null
+  let link = asleep.get(talk)
+  if (link) return link
+  const words = { missing: (asked: string) => `${asked} is on ${host}, which is asleep`, readOnly: `${host} is asleep: only its copy is read` }
+  const talks = linkTo(talk.root, talk, words)
+  link = {
+    hasCapability: () => false,
+    send: async (cmd, params = {}) => {
+      const asked = String(params.path ?? '')
+      if (!asked || WHOLE.some((d) => asked === `~/${d}` || asked.startsWith(`~/${d}/`) || asked === `${talk.home}/${d}` || asked.startsWith(`${talk.home}/${d}/`))) return talks.send(cmd, params)
+      const work = await asleepCopy(host, 'work')
+      return work ? linkTo(work.root, work, words).send(cmd, params) : talks.send(cmd, params)
+    },
+  }
+  asleep.set(talk, link)
+  return link
 }
