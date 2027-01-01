@@ -291,10 +291,12 @@ export function useReaderAnchor({ boxRef, chat, reading, shown, onPut, onClamped
       // The browser's own clamp after rows got shorter (WebKit tells of it before the observer
       // runs): the rows did not move with it, the place goes back now.
       if (p && clampedSince(p, top)) { settle('resize'); return; }
-      scrolledAt = now();
+      if (p) scrolledAt = now();
       // The jump's time runs from the box's last scroll: its own scroll may take long on a busy page.
       if (jump) { clearTimeout(pressTimer); pressTimer = setTimeout(toMiddle, JUMP_MS); }
-      if (!p) { adopt(); seekTarget(); return; }
+      // With no place read a scroll is the box's own while nobody reads (a landing holds it, it follows its end): taken for
+      // the reader's, what lands in the moment after the landing was left where it pushed the line.
+      if (!p) { adopt(); if (place) scrolledAt = now(); seekTarget(); return; }
       // The rows moved with the box: so did the place. A quarter of a screen on, the lines it
       // names are no longer what the reader looks at: it is read again.
       for (const m of p.lines) m.top -= by;

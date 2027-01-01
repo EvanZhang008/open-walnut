@@ -340,6 +340,26 @@ describe('useReaderAnchor', () => {
     expect(c.state.scrollTop).toBe(1530);
   });
 
+  it('the landing\'s own last scroll, heard just before it ended, is none of the reader\'s: what grows right after is put back', async () => {
+    const c = sixRows();
+    let landing = true;
+    const { put, anchor } = await mount(c, { reading: () => !landing });
+    // The landing takes the box along with older rows, and the box tells of it a frame later: the landing ends in that frame.
+    c.scrollBy(100);
+    landing = false;
+    anchor().landed();
+    // A picture comes in above the line.
+    c.above[1] = 70;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[70, 'resize']]);
+    // A scroll of the reader's after it is left alone as ever.
+    still();
+    c.scrollBy(50);
+    c.above[1] = 90;
+    page.resized(c.rows[1]!);
+    expect(put).toEqual([[70, 'resize']]);
+  });
+
   it('the press that ends a landing: the control pressed is the place, as after any press', async () => {
     const c = sixRows();
     let landing = true;
