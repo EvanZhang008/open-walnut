@@ -66,7 +66,7 @@ describe('planning a transfer', () => {
     expect(planTransfer(task, claudeSession, { taskId: 'task-1', engine: 'codex', host: 'devbox' }, hosts).target)
       .toMatchObject({ engine: 'codex', host: 'devbox' });
     expect(() => planTransfer(task, claudeSession, { taskId: 'task-1', engine: 'custom', host: 'devbox' }, hosts))
-      .toThrow(/runs on this machine only/);
+      .toThrow(/^Custom \(ACP\) runs on this (Mac|computer) only\. Pick another engine\.$/);
   });
 
   it('refuses a transfer that changes nothing, an unknown host, and a relative directory', () => {
@@ -90,7 +90,7 @@ describe('planning a transfer', () => {
       { engine: 'codex', host: '__local__' },
       { engine: 'codex', host: 'devbox' },
       { engine: 'custom', host: '__local__' },
-      { engine: 'custom', host: 'devbox', blockedReason: expect.stringContaining('this machine only') },
+      { engine: 'custom', host: 'devbox', blockedReason: expect.stringMatching(/ runs on this (Mac|computer) only$/) },
     ]);
   });
 });

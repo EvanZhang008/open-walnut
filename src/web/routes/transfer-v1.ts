@@ -2,7 +2,8 @@
  * Transfer a task to another engine or host, and the host profiles that make
  * a transfer start well (core/transfer/, core/hosts/host-profile.ts).
  *
- *   GET   /tasks/:id/transfer-options   what the task can move to (blocked pairs carry a reason)
+ *   GET   /tasks/:id/transfer-options   what the task can move to: blocked pairs carry a reason, a host not
+ *                                       connected now `connected: false` (from what is known, transfer-known.ts)
  *   POST  /tasks/:id/transfer           do it, in the same task (in-task.ts; waits up
  *                                       to wait_ms, default 20s, then 202 with the transfer id)
  *   GET   /transfers/:id                that transfer: 200 result, its error, 202 still running, or 200
@@ -13,6 +14,7 @@
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import { log } from '../../logging/index.js'
 import { ENGINE_REGISTRY, isKnownEngine } from '../../core/agents/engine-registry.js'
+import { hostDisplayName } from '../../core/hosts/host-display-name.js'
 import { TransferError, transferOptions, LOCAL_HOST, normalizeHost } from '../../core/transfer/planner.js'
 import type { HostKind } from '../../core/hosts/host-profile.js'
 import type { SessionEffort, SessionEngine, SessionMode } from '../../core/types.js'
@@ -22,7 +24,7 @@ import { thisMachine } from '../../core/own-machine.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { callerSidOrOutside } from './changed-by.js'
-import { tellLateFailure } from './session-switch-route.js'
+import { NEEDS_MAIN_COMPUTER, tellLateFailure } from './session-switch-route.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 
 export const transferV1Router = Router()
@@ -32,7 +34,7 @@ const KINDS: readonly HostKind[] = ['laptop', 'public-cloud-vm', 'private-cloud-
 function sendError(res: Response, err: unknown, next: NextFunction): void {
   const status = (err as { status?: number }).status
   if (err instanceof TransferError || typeof status === 'number') {
-    res.status(status ?? 500).json({ error: err instanceof Error ? err.message : String(err), code: (err as { code?: string }).code })
+    res.status(status ?? 500).json({ ...((err as { detail?: Record<string, unknown> }).detail ?? {}), error: err instanceof Error ? err.message : String(err), code: (err as { code?: string }).code })
     return
   }
   next(err)
@@ -57,13 +59,15 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
     const { readHostProfile } = await import('../../core/hosts/host-profile.js')
     const { getConfig } = await import('../../core/config-manager.js')
     const { defaultCarry } = await import('../../core/sessions/engine-switch-loss.js')
-    const { hostDisplayName } = await import('../../core/hosts/host-display-name.js')
     const hostRows = (await getConfig()).hosts ?? {}
+    const { knownAgainstTransfer } = await import('../../core/transfer/transfer-known.js')
+    const nameOf = (alias: string): string => hostDisplayName(alias, (hostRows[alias] as { label?: unknown } | undefined)?.label)
+    const known = await knownAgainstTransfer(engines.map((e) => e.id), hosts.map((alias) => ({ alias, name: nameOf(alias) })))
     const profiles = await Promise.all([LOCAL_HOST, ...hosts].map(async (alias) => {
       const p = await readHostProfile(alias).catch(() => null)
       // The name a person knows the host by (the cloud box's alias is internal).
-      const label = alias === LOCAL_HOST ? undefined : hostDisplayName(alias, (hostRows[alias] as { label?: unknown } | undefined)?.label)
-      return { alias, ...(label && label !== alias ? { label } : {}), kind: p?.kind ?? 'unknown', probedAt: p?.probed?.probedAt ?? null }
+      const label = alias === LOCAL_HOST ? undefined : nameOf(alias)
+      return { alias, ...(label && label !== alias ? { label } : {}), kind: p?.kind ?? 'unknown', probedAt: p?.probed?.probedAt ?? null, ...(known.away.has(alias) ? { connected: false as const } : {}) }
     }))
     res.json({
       taskId: task.id,
@@ -81,7 +85,9 @@ transferV1Router.get('/tasks/:id/transfer-options', async (req: Request, res: Re
       } : null,
       engines,
       hosts: profiles,
-      options: transferOptions(engines.map((e) => e.id), hosts),
+      options: transferOptions(engines.map((e) => e.id), hosts, known.why),
+      // A machine is being asked about its engines behind this answer: read it once more in a moment.
+      ...(known.asking ? { asking: true as const } : {}),
       // How the conversation goes when the person picks no way (POST with no `mode`).
       defaultMode: (await defaultCarry()).carry ? 'brief' : 'carry',
     })
@@ -96,7 +102,7 @@ function sendJob(res: Response, job: TransferJob): void {
     return
   }
   if (job.state === 'error') {
-    res.status(job.error?.status ?? 500).json({ transferId: job.id, state: job.state, error: job.error?.message, code: job.error?.code })
+    res.status(job.error?.status ?? 500).json({ ...(job.error?.detail ?? {}), transferId: job.id, state: job.state, error: job.error?.message, code: job.error?.code })
     return
   }
   res.status(202).json({ transferId: job.id, state: job.state, sourceTaskId: job.taskId, startedAt: job.startedAt })
@@ -110,7 +116,7 @@ function sendJob(res: Response, job: TransferJob): void {
  */
 transferV1Router.use(['/tasks/:id/transfer', '/hosts/:host/profile'], (req: Request, res: Response, next: NextFunction) => {
   if (req.method === 'GET' || !isFollower()) { next(); return }
-  res.status(501).json({ error: 'Transfers and host profile changes run on your Mac only', code: 'not_supported_cloud' })
+  res.status(501).json({ error: NEEDS_MAIN_COMPUTER, code: 'not_supported_cloud' })
 })
 
 function waitMs(raw: unknown, fallback: number): number {
@@ -122,7 +128,7 @@ transferV1Router.post('/tasks/:id/transfer', async (req: Request, res: Response,
   try {
     const body = (req.body ?? {}) as Record<string, unknown>
     const engine = body.engine
-    if (engine !== undefined && !isKnownEngine(engine)) { res.status(400).json({ error: `Unknown engine: ${String(engine)}` }); return }
+    if (engine !== undefined && !isKnownEngine(engine)) { res.status(400).json({ error: `Walnut has no engine named ${String(engine)}.` }); return }
     const mode = body.mode
     if (mode !== undefined && mode !== 'carry' && mode !== 'brief') { res.status(400).json({ error: 'mode is carry or brief' }); return }
     const str = (k: string) => (typeof body[k] === 'string' && (body[k] as string).trim() ? (body[k] as string).trim() : undefined)

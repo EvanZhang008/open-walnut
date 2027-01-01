@@ -50,6 +50,15 @@ export function inHostTerms(text: string, host: string, label?: unknown): string
   return text.replace(new RegExp(`${named}(?<![\\w./-])${escapeRe(host)}(?![\\w/-]|\\.\\w)`, 'g'), (m) => (m === name ? m : name))
 }
 
+/** `text` with each of `hosts` under the name a person knows it by: a refusal built below, which names a host by its alias. */
+export async function inHostNames(text: string, hosts: ReadonlyArray<string | null | undefined>): Promise<string> {
+  for (const host of new Set(hosts)) {
+    if (!host || host === OWN_DAEMON_ALIAS || !text.includes(host)) continue
+    text = inHostTerms(text, host, await hostDisplayNameFor(host))
+  }
+  return text
+}
+
 /** hostDisplayName with the label read from the host's row in config. */
 export async function hostDisplayNameFor(host: string): Promise<string> {
   try {

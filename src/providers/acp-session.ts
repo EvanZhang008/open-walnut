@@ -259,6 +259,8 @@ export class EngineExecutableError extends Error {
   /** `SYSTEM_CODEX_UNAVAILABLE` for codex, same shape for every other engine. */
   readonly code: string
   readonly kind = 'provider_missing'
+  /** As a worker's own failure kind rides its error: a switch says it in a person's words (sessions/engine-start-words.ts). */
+  readonly startKind = this.kind
 
   constructor(
     readonly engine: SessionEngine,
@@ -1934,7 +1936,7 @@ export class AcpSession {
     ])
     stage('mountsMs')
     if ('hostAdapter' in artifacts && !needCapability(conn, 'acp-host-v1')) {
-      throw new Error(`${engineCaps(this.engineId).displayName} cannot run on ${this.host}: its Walnut server does not run ACP engines (it is older than this Walnut, or runs without bun)`)
+      throw Object.assign(new Error(`${engineCaps(this.engineId).displayName} cannot run on ${this.host}: its Walnut server does not run ACP engines (it is older than this Walnut, or runs without bun)`), { startKind: 'acp_unsupported' })
     }
     // A test server's copied records name production's ACP workers, and an ACP start
     // cannot check who owns a worker yet: on a shared host it would attach to (or load

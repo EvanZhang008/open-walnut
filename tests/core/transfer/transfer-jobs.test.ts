@@ -31,6 +31,19 @@ function deferred<T>() {
 const result = { taskId: 'new', title: 'New', sourceTaskId: 't1', sourceCompleted: true, history: 'carried', target: { engine: 'codex', host: '__local__', cwd: '/w' } } as TransferResult;
 
 describe('transfer jobs', () => {
+  it('a fault is said plainly, its raw line in a field of its own; a refusal keeps its words and its detail', async () => {
+    const fault = startTransferJob({ taskId: 't-fault' }, async () => { throw new TypeError("Cannot read properties of undefined (reading 'cwd')"); });
+    await waitForTransferJob(fault, 1000);
+    expect(fault.error).toMatchObject({ status: 500, detail: { detail: "Cannot read properties of undefined (reading 'cwd')" } });
+    expect(fault.error!.message).toMatch(/^Walnut hit a problem on its side/);
+
+    const refused = startTransferJob({ taskId: 't-refused' }, async () => {
+      throw new TransferError('Codex is not installed on Build box.', 409, 'engine_not_on_host', { detail: 'codex is not installed' });
+    });
+    await waitForTransferJob(refused, 1000);
+    expect(refused.error).toEqual({ status: 409, code: 'engine_not_on_host', message: 'Codex is not installed on Build box.', detail: { detail: 'codex is not installed' } });
+  });
+
   it('a slow transfer answers "running" when the wait runs out, then done once it finishes', async () => {
     const d = deferred<TransferResult>();
     let gotId = '';
@@ -69,7 +82,7 @@ describe('transfer jobs', () => {
 
   it('an unexpected crash is a 500', async () => {
     const job = startTransferJob({ taskId: 't1' }, async () => { throw new Error('boom'); });
-    expect((await waitForTransferJob(job, 1000)).error).toEqual({ message: 'boom', status: 500 });
+    expect((await waitForTransferJob(job, 1000)).error).toEqual({ message: expect.stringMatching(/^Walnut hit a problem/), status: 500, detail: { detail: 'boom' } });
   });
 
   it('no wait is longer than 25 seconds', async () => {

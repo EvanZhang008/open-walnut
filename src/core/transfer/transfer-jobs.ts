@@ -25,7 +25,7 @@ export interface TransferJob {
   startedAt: string;
   finishedAt?: string;
   result?: TransferResult;
-  error?: { message: string; status: number; code?: string };
+  error?: { message: string; status: number; code?: string; detail?: Record<string, unknown> };
   /** What it threw, for whoever tells its asker (sessions/switch-asker.ts). */
   failure?: unknown;
   /** The sessions answered while it still ran, each told its failure once. */
@@ -34,6 +34,8 @@ export interface TransferJob {
   newTaskId?: string;
 }
 
+/** A failure with no words for a person: what broke is in `detail` and the log. */
+const FAULT_WORDS = 'Walnut hit a problem on its side, so this did not go through. Look where the task runs now, then try again.';
 const KEEP_MS = 60 * 60_000;
 const KEEP_MAX = 50;
 /** Longest any request waits on a job. */
@@ -72,15 +74,19 @@ export function startTransferJob(
     job.state = 'done';
     job.result = result;
   }, (err: unknown) => {
-    const e = err as { status?: unknown; code?: unknown };
+    const e = err as { status?: unknown; code?: unknown; detail?: unknown };
+    const raw = err instanceof Error ? err.message : String(err);
+    // Only a refusal (it has a status) and a host's own answer are written for a person; anything else is a fault.
+    const said = typeof e.status === 'number' || (err instanceof Error && err.name.startsWith('Transfer'));
     job.state = 'error';
     job.failure = err;
     job.error = {
-      message: err instanceof Error ? err.message : String(err),
+      message: said ? raw : FAULT_WORDS,
       status: typeof e.status === 'number' ? e.status : 500,
       ...(typeof e.code === 'string' ? { code: e.code } : {}),
+      ...(!said ? { detail: { detail: raw } } : e.detail && typeof e.detail === 'object' ? { detail: e.detail as Record<string, unknown> } : {}),
     };
-    log.session.warn('transfer job failed', { transferId: job.id, taskId: job.taskId, error: job.error.message, code: job.error.code });
+    log.session.warn('transfer job failed', { transferId: job.id, taskId: job.taskId, error: raw, code: job.error.code });
   }).finally(() => { job.finishedAt = new Date().toISOString(); }));
   return job;
 }

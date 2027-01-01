@@ -10,6 +10,7 @@
  */
 import { VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionEngine, type SessionMode, type SessionRecord, type Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
+import { thisMachine } from '../own-machine.js';
 import { revokedWhy } from '../session-channel/revoked-hosts.js';
 
 export const LOCAL_HOST = '__local__';
@@ -50,11 +51,15 @@ export interface TransferPlan {
 }
 
 export class TransferError extends Error {
-  constructor(message: string, readonly status: number, readonly code: string) {
+  /** `detail`: more fields of the answer, for an agent that reads it (the technical line, a sign-in's engine and host). */
+  constructor(message: string, readonly status: number, readonly code: string, readonly detail?: Record<string, unknown>) {
     super(message);
     this.name = 'TransferError';
   }
 }
+
+/** A host a move names that no row of config holds, or one turned off. */
+export const unknownHostWords = (host: string): string => `Walnut has no host named ${host}: it may have been removed or turned off in Settings > Remote Hosts.`;
 
 export function normalizeHost(host: string | undefined | null): string {
   return !host || host === 'local' || host === LOCAL_HOST ? LOCAL_HOST : host;
@@ -71,7 +76,7 @@ export function engineHostBlocker(engine: SessionEngine, host: string): string |
   // adapter command is this machine's config. Whether the host HAS the CLI is the
   // host's answer (agents/host-engines.ts), not this rule's.
   if (isAcpEngine(engine) && engineCaps(engine).acpAdapter?.source === 'config' && normalizeHost(host) !== LOCAL_HOST) {
-    return `${engineCaps(engine).displayName} runs on this machine only: its adapter command is this machine's config`;
+    return `${engineCaps(engine).displayName} runs on ${thisMachine()} only`;
   }
   return null;
 }
@@ -88,13 +93,13 @@ export function planTransfer(
   const engine = req.engine ? resolveEngine(req.engine) : sourceEngine;
   const host = req.host !== undefined ? normalizeHost(req.host) : sourceHost;
   if (host !== LOCAL_HOST && !knownHosts.has(host)) {
-    throw new TransferError(`Unknown host: ${host}`, 400, 'unknown_host');
+    throw new TransferError(unknownHostWords(host), 400, 'unknown_host');
   }
   // Before any workspace byte or conversation is packed for it (revoked-reach.ts op:task_transfer).
   const revoked = revokedWhy(host, 'The work was not moved');
   if (revoked) throw new TransferError(revoked, 403, 'host_revoked');
   const blocker = engineHostBlocker(engine, host);
-  if (blocker) throw new TransferError(blocker, 409, 'engine_host_unsupported');
+  if (blocker) throw new TransferError(`${blocker}. Pick another engine.`, 409, 'engine_host_unsupported');
 
   const changesHost = host !== sourceHost;
   const changesEngine = engine !== sourceEngine;
@@ -102,15 +107,15 @@ export function planTransfer(
   if (req.cwd === 'auto') cwd = 'auto';
   else if (req.cwd) {
     if (!req.cwd.startsWith('/') && !req.cwd.startsWith('~/')) {
-      throw new TransferError('cwd must be an absolute path (or "auto")', 400, 'bad_cwd');
+      throw new TransferError('The folder must be a full path, starting with / or ~/.', 400, 'bad_cwd', { detail: 'cwd must be an absolute path (or "auto")' });
     }
     cwd = sameDir(req.cwd, sourceCwd) ? sourceCwd : req.cwd.replace(/(.)\/+$/, '$1');
   } else cwd = changesHost ? 'auto' : sourceCwd;
   if (!changesHost && !changesEngine && cwd === sourceCwd && !req.model && !req.effort && !req.permissionMode && req.mode !== 'brief') {
-    throw new TransferError('Nothing would change: pick another engine, host, directory, model, effort or mode', 400, 'nothing_to_transfer');
+    throw new TransferError('Nothing would change: pick another engine, host, folder, model, effort or permission mode.', 400, 'nothing_to_transfer');
   }
   if (!sourceCwd && changesHost) {
-    throw new TransferError('The source session has no working directory to move', 400, 'no_source_cwd');
+    throw new TransferError('This task has no folder to take along, so it cannot move to another host.', 400, 'no_source_cwd');
   }
 
   if (req.effort !== undefined && !VALID_SESSION_EFFORT_IDS.has(req.effort)) {
@@ -158,12 +163,12 @@ export interface TransferOption {
   blockedReason?: string;
 }
 
-/** Every engine × host pair, with a reason on the ones that cannot run. */
-export function transferOptions(engines: readonly SessionEngine[], hosts: readonly string[]): TransferOption[] {
+/** Every engine × host pair, with a reason on the ones that cannot run: the rule's, else `known` (what the machines last said, transfer-known.ts). */
+export function transferOptions(engines: readonly SessionEngine[], hosts: readonly string[], known?: (engine: SessionEngine, host: string) => string | null): TransferOption[] {
   const out: TransferOption[] = [];
   for (const engine of engines) {
     for (const host of [LOCAL_HOST, ...hosts.filter((h) => normalizeHost(h) !== LOCAL_HOST)]) {
-      const blockedReason = engineHostBlocker(engine, host);
+      const blockedReason = engineHostBlocker(engine, host) ?? known?.(engine, host);
       out.push({ engine, host, ...(blockedReason ? { blockedReason } : {}) });
     }
   }

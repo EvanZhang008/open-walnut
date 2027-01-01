@@ -49,6 +49,18 @@ export const ENGINE_PROBE_DEADLINE_MS = 2_500;
 /** Config key the `custom` engine takes its adapter argv from. */
 export const CUSTOM_ADAPTER_CMD_KEY = 'engines.custom.adapter_cmd';
 
+/**
+ * What keeps an engine from running on a machine, as a kind: a person reads it in
+ * engineMissingWords (sessions/engine-start-words.ts), `reason` is the technical line.
+ *   not_installed  its CLI is not there
+ *   bad_path       the path set for its CLI (WALNUT_<ENGINE>_PATH) holds no program Walnut runs
+ *   walnut_part    Walnut's own part that runs it is missing or too old there
+ *   not_set_up     its command is not in the settings (the custom engine)
+ *   not_starting   its CLI is there and does not start
+ *   other_machine  it never runs there (a rule, not the machine's state)
+ */
+export type EngineMissingKind = 'not_installed' | 'bad_path' | 'walnut_part' | 'not_set_up' | 'not_starting' | 'other_machine';
+
 export interface EngineAvailability {
   /** True when walnut can start a session on this engine right now. */
   installed: boolean;
@@ -56,6 +68,8 @@ export interface EngineAvailability {
   version: string | null;
   /** Why it is unusable. Set only when installed is false. */
   reason: string | null;
+  /** The kind of `reason`, when it is one of the known ones. */
+  kind?: EngineMissingKind;
 }
 
 export interface EngineProbeOptions {
@@ -74,6 +88,8 @@ export interface EngineProbeOptions {
   /** Injected: whether this Walnut runs from a source checkout (default detectInstall). */
   runsFromCheckout?: () => boolean;
   now?: () => number;
+  /** How old a kept answer may be (default ENGINE_PROBE_TTL_MS): 0 looks again, for a check right before a start. */
+  maxAgeMs?: number;
 }
 
 interface CacheEntry {
@@ -81,6 +97,8 @@ interface CacheEntry {
   value: EngineAvailability;
   /** An engine whose adapter comes from config: the command the verdict was made on (argvKey). */
   configArgv?: string;
+  /** Set by a test: `maxAgeMs` does not look past it. */
+  pinned?: true;
 }
 
 function argvKey(argv: string[] | null): string {
@@ -107,7 +125,7 @@ export function _resetEngineProbeCache(): void {
 
 /** Test hook: pin an engine's availability so a probe never spawns anything. */
 export function _seedEngineProbeCache(engineId: SessionEngine, value: EngineAvailability, at = Date.now()): void {
-  cache.set(engineId, { at, value });
+  cache.set(engineId, { at, value, pinned: true });
 }
 
 function probeAllOverride(env: NodeJS.ProcessEnv): boolean {
@@ -336,8 +354,8 @@ async function loadWalnutConfig(options: EngineProbeOptions): Promise<unknown> {
   return getConfig();
 }
 
-function unavailable(reason: string): EngineAvailability {
-  return { installed: false, version: null, reason };
+function unavailable(reason: string, kind?: EngineMissingKind): EngineAvailability {
+  return { installed: false, version: null, reason, ...(kind ? { kind } : {}) };
 }
 
 /** Each rejection has its own fix, so say which one happened. */
@@ -386,7 +404,7 @@ async function runProbe(caps: EngineCapabilities, options: EngineProbeOptions): 
   if (adapter.source === 'config') {
     const config = await loadWalnutConfig(options).catch(() => null);
     const argv = readCustomAdapterCmd(config);
-    if (!argv) return { availability: unavailable(`configure ${CUSTOM_ADAPTER_CMD_KEY} (the ACP adapter argv) to use ${caps.displayName}`), configArgv: argvKey(null) };
+    if (!argv) return { availability: unavailable(`configure ${CUSTOM_ADAPTER_CMD_KEY} (the ACP adapter argv) to use ${caps.displayName}`, 'not_set_up'), configArgv: argvKey(null) };
     return { availability: { installed: true, version: null, reason: null }, configArgv: argvKey(argv) };
   }
 
@@ -401,13 +419,13 @@ async function runProbe(caps: EngineCapabilities, options: EngineProbeOptions): 
   let binary: string | null;
   if (override) {
     const verdict = inspectExecutable(resolveOverridePath(override, options.cwd ?? process.cwd()));
-    if (!verdict.executable) return { availability: unavailable(overrideReason(overrideVar, override, verdict.rejection)) };
+    if (!verdict.executable) return { availability: unavailable(overrideReason(overrideVar, override, verdict.rejection), 'bad_path') };
     binary = verdict.executable;
   } else {
     binary = findEngineBinary(binaryName, { ...options, env });
     if (!binary) {
       const how = adapter.install ? `install it with \`${adapter.install}\`` : `install \`${binaryName}\` on PATH`;
-      return { availability: unavailable(`${caps.displayName} CLI not found: ${how} or set ${overrideVar}`) };
+      return { availability: unavailable(`${caps.displayName} CLI not found: ${how} or set ${overrideVar}`, 'not_installed') };
     }
   }
 
@@ -421,7 +439,7 @@ async function runProbe(caps: EngineCapabilities, options: EngineProbeOptions): 
       const remedy = !checkout
         ? 'reinstall or update Walnut'
         : caps.id === 'pi' ? 'run bun run build:daemon in the Walnut checkout' : 'run bun install in the Walnut checkout';
-      return { availability: unavailable(`the bundled ${binaryName}-acp adapter is missing from this walnut install (${remedy})`) };
+      return { availability: unavailable(`the bundled ${binaryName}-acp adapter is missing from this walnut install (${remedy})`, 'walnut_part') };
     }
   }
 
@@ -443,16 +461,17 @@ export function probeEngine(engineId: SessionEngine, options: EngineProbeOptions
   if (probeAllOverride(env)) return Promise.resolve({ installed: true, version: null, reason: null });
 
   const cached = cache.get(engineId);
+  const ttl = cached?.pinned ? ENGINE_PROBE_TTL_MS : options.maxAgeMs ?? ENGINE_PROBE_TTL_MS;
   // An adapter from config (the custom engine): a verdict holds only for the command it read, so
   // a command saved in Settings is judged at once. A seeded entry (no command) is kept as pinned.
-  if (cached && cached.configArgv !== undefined && now() - cached.at < ENGINE_PROBE_TTL_MS) {
+  if (cached && cached.configArgv !== undefined && now() - cached.at < ttl) {
     return loadWalnutConfig(options).catch(() => null).then((config) => {
       if (argvKey(readCustomAdapterCmd(config)) === cached.configArgv) return cached.value;
       if (cache.get(engineId) === cached) cache.delete(engineId);
       return probeEngine(engineId, options);
     });
   }
-  if (cached && now() - cached.at < ENGINE_PROBE_TTL_MS) return Promise.resolve(cached.value);
+  if (cached && now() - cached.at < ttl) return Promise.resolve(cached.value);
 
   const existing = inFlight.get(engineId);
   if (existing) return existing;

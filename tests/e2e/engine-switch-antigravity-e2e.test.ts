@@ -281,13 +281,14 @@ describe('a switch to Antigravity that fails leaves the task working', () => {
   it('agy missing on this machine: refused before anything changes', async () => {
     const { taskId, sid } = await claudeTaskWithOneTurn('No agy here', 'hello')
     _resetEngineProbeCache()
-    _seedEngineProbeCache('antigravity', { installed: false, version: null, reason: 'agy is not installed' } as never)
+    _seedEngineProbeCache('antigravity', { installed: false, version: null, kind: 'not_installed', reason: 'agy is not installed' } as never)
     const sessionsBefore = (await getSessionsForTask(taskId)).length
 
     const r = await switchTo(taskId, 'antigravity', 'are you there?')
     expect(r.status, JSON.stringify(r.json)).toBe(409)
     expect(r.json.code).toBe('engine_not_on_host')
-    expect(r.json.error).toMatch(/Antigravity is not available on this Mac: agy is not installed/)
+    expect(r.json.error).toMatch(/^Antigravity is not installed on this \w+\. Install it first, or pick another engine\.$/)
+    expect(r.json.detail).toBe('agy is not installed')
     expect((await getSessionsForTask(taskId)).length).toBe(sessionsBefore)
     await stillOnClaude(taskId, sid, 'still on Claude Code?')
   }, 120_000)

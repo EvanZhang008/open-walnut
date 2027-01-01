@@ -58,6 +58,7 @@
     "src/web/routes/stt-v1.ts#isPlainProse floor"
   ],
   "format": [
+    "src/core/agents/host-engines.ts#HOST_PART_REASONS words",
     "src/core/approvals/held-asks.ts#holdAsk same",
     "src/core/approvals/held-asks.ts#markAsked same",
     "src/core/browser-control/sign-in-refusal.ts#GOOGLE_WORDS words",

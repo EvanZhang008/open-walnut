@@ -24,7 +24,7 @@ import { endForGoneClient } from '../client-gone.js'
 import { turnEvidenceAt } from '../../core/sessions/turn-evidence.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
-import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
+import { NEEDS_MAIN_COMPUTER, callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
 export const engineSwitchV1Router = Router()
 
@@ -117,7 +117,7 @@ engineSwitchV1Router.get('/tasks/:id/sessions', async (req: Request, res: Respon
 
 engineSwitchV1Router.use('/tasks/:id/switch-engine', (req: Request, res: Response, next: NextFunction) => {
   if (!isFollower()) { next(); return }
-  res.status(501).json({ error: 'An engine switch runs on your Mac only', code: 'not_supported_cloud' })
+  res.status(501).json({ error: NEEDS_MAIN_COMPUTER, code: 'not_supported_cloud' })
 })
 
 engineSwitchV1Router.post('/tasks/:id/switch-engine', async (req: Request, res: Response, next: NextFunction) => {

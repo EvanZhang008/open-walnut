@@ -1721,9 +1721,13 @@ describe('engine switch inside a task', () => {
     const { task } = await addTask({ title: 'Remote work', project: 'Marina', cwd: '/home/me/repo' } as never);
     await createSessionRecord('remote-sid', task.id, 'Marina', '/home/me/repo');
     await updateSessionRecord('remote-sid', { process_status: 'idle', host: 'devbox', messageCount: 2 } as never);
-    edges.hostEngines = { devbox: { codex: { installed: false, version: null, reason: 'codex is not installed' } } };
+    edges.hostEngines = { devbox: { codex: { installed: false, version: null, kind: 'not_installed', reason: 'codex is not installed: install it with `get codex`' } } };
+    // In a person's words; the technical line stays beside them, in a field of its own.
     await expect(requestEngineSwitch({ taskId: task.id, engine: 'codex', message: 'x', source: 'ui' }))
-      .rejects.toMatchObject({ code: 'engine_not_on_host', status: 409, message: expect.stringContaining('not available on devbox: codex is not installed') });
+      .rejects.toMatchObject({
+        code: 'engine_not_on_host', status: 409, message: 'Codex is not installed on devbox. Install it first, or pick another engine.',
+        detail: { detail: 'codex is not installed: install it with `get codex`', hint: expect.stringContaining('task_move') },
+      });
     await expect(requestEngineSwitch({ taskId: task.id, engine: 'custom', message: 'x', source: 'ui' }))
       .rejects.toMatchObject({ code: 'engine_not_on_host', status: 409 });
     expect(edges.starts).toHaveLength(0);

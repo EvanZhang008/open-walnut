@@ -17,8 +17,9 @@
 import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { Task } from '../types.js';
-import { normalizeHost, planTransfer, TransferError, type TransferRequest } from './planner.js';
+import { LOCAL_HOST, normalizeHost, planTransfer, TransferError, type TransferRequest } from './planner.js';
 import { expandHome, hostLabel, type TransferResult } from './transfer.js';
+import { hostDisplayNameFor, inHostNames } from '../hosts/host-display-name.js';
 import { readHostProfile } from '../hosts/host-profile.js';
 import { sameFailure } from '../sessions/switch-asker.js';
 
@@ -36,7 +37,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
   }
   const { taskConversation } = await import('../sessions/task-session-claim.js');
   const session = await taskConversation(task.id);
-  if (!session) throw new TransferError('This task has no conversation to transfer: task_move sets the host it will start on, task_start starts it', 409, 'no_conversation');
+  if (!session) throw new TransferError('This task has no conversation to move yet. Start it first, then move it.', 409, 'no_conversation', { detail: 'task_move sets the host it will start on, task_start starts it' });
   const { getConfig } = await import('../config-manager.js');
   const hosts = (await getConfig()).hosts ?? {};
   const known = new Set(Object.entries(hosts).filter(([, h]) => (h as { enabled?: boolean }).enabled !== false).map(([k]) => k));
@@ -53,7 +54,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
   // A task kept local goes to a machine other people use only on the user's word (private-consent.ts): task_move takes it.
   if ((req.callerSid || req.callerUnproven) && plan.changesHost) {
     const { PRIVATE_NEEDS_OK, newOnSharedHost } = await import('./private-consent.js');
-    if (await newOnSharedHost(task, plan.target.host)) throw new TransferError('This task is kept local and other people use that machine too: move it with task_move and the user\'s words for it in user_request', 403, PRIVATE_NEEDS_OK);
+    if (await newOnSharedHost(task, plan.target.host)) throw new TransferError('This task is kept local and other people use that machine too, so it moves there only on the user\'s own word.', 403, PRIVATE_NEEDS_OK, { hint: 'Move it with task_move and the user\'s words for it in user_request.' });
   }
   const cwd = plan.target.cwd === 'auto' ? undefined : plan.target.cwd;
   const newFolder = !!cwd && cwd !== plan.source.cwd;
@@ -75,7 +76,7 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     const { pathsOnHost } = await import('../hosts/named-paths.js');
     const seen = await pathsOnHost(plan.target.host, [cwd]).catch(() => null);
     if (seen?.missing.includes(cwd)) {
-      throw new TransferError(`${cwd} does not exist on ${hostLabel(plan.target.host)}. Pick "Let Walnut choose": the move sets the task's work up in its task directory there.`, 400, 'bad_cwd');
+      throw new TransferError(`${cwd} does not exist on ${plan.target.host === LOCAL_HOST ? hostLabel(LOCAL_HOST) : await hostDisplayNameFor(plan.target.host)}. Pick "Let Walnut choose": the move sets the task's work up in its task directory there.`, 400, 'bad_cwd');
     }
   }
   const { requestEngineSwitch, EngineSwitchError } = await import('../sessions/engine-switch.js');
@@ -115,7 +116,12 @@ export async function transferInTask(req: TransferRequest, transferId = `xf-${ra
     };
   } catch (err) {
     // The switch's refusals keep their words, status and code (a sign-in, a running switch, a setting).
-    if (err instanceof EngineSwitchError) throw sameFailure(new TransferError(err.message, err.status, err.code), err);
+    if (err instanceof EngineSwitchError) throw sameFailure(new TransferError(err.message, err.status, err.code, err.detail), err);
+    // Written below for a log: the hosts by the names a person knows them by.
+    if (err instanceof Error) {
+      const said = await inHostNames(err.message, [plan.source.host, plan.target.host]);
+      if (said !== err.message) err.message = said;
+    }
     throw err;
   }
 }
@@ -126,7 +132,7 @@ async function applyLive(sessionId: string, req: TransferRequest, byAgent: boole
   const asTransfer = (err: unknown): unknown =>
     err instanceof SessionControlError ? new TransferError(err.message, err.statusCode, 'control_refused') : err;
   if (!req.model && !req.effort && !req.permissionMode) {
-    throw new TransferError('Nothing would change: pick another engine, host, directory, model, effort or mode', 400, 'nothing_to_transfer');
+    throw new TransferError('Nothing would change: pick another engine, host, folder, model, effort or permission mode.', 400, 'nothing_to_transfer');
   }
   // One after another (the effort a model takes depends on the model): a refusal says what already changed.
   const done: string[] = [];

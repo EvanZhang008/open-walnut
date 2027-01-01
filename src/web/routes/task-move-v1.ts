@@ -37,7 +37,7 @@ import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { PRIVATE_NEEDS_OK, PRIVATE_WORDS, newOnSharedHost, refusePrivateMove } from '../../core/transfer/private-consent.js'
 import { FINISHED } from '../../core/sessions/team-move.js'
-import { callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
+import { NEEDS_MAIN_COMPUTER, callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
 
 export const taskMoveV1Router = Router()
 
@@ -49,7 +49,7 @@ const CARRY_PLAN_MS = 20_000
 
 function followerRefused(_req: Request, res: Response, next: NextFunction): void {
   if (!isFollower()) { next(); return }
-  res.status(501).json({ error: 'A move runs on your Mac only', code: 'not_supported_cloud' })
+  res.status(501).json({ error: NEEDS_MAIN_COMPUTER, code: 'not_supported_cloud' })
 }
 taskMoveV1Router.use('/tasks/:id/move', followerRefused)
 
@@ -66,7 +66,7 @@ async function answerCheck(req: Request, res: Response, asked: unknown, askedEng
   if (!task) { res.status(404).json({ error: 'Task not found', code: 'not_found' }); return }
   const { taskConversation } = await import('../../core/sessions/task-session-claim.js')
   const conversation = await taskConversation(task.id)
-  const { normalizeHost } = await import('../../core/transfer/planner.js')
+  const { normalizeHost, unknownHostWords } = await import('../../core/transfer/planner.js')
   const { resolveEngine, isKnownEngine } = await import('../../core/agents/engine-registry.js')
   const host = normalizeHost(asked.trim())
   // One with no session yet moves from where it would start now.
@@ -78,7 +78,7 @@ async function answerCheck(req: Request, res: Response, asked: unknown, askedEng
     const { getConfig } = await import('../../core/config-manager.js')
     const hosts = (await getConfig()).hosts ?? {}
     const row = Object.hasOwn(hosts, host) ? hosts[host] as { enabled?: boolean } : undefined
-    if (!row || row.enabled === false) { res.status(400).json({ error: `Unknown host: ${host}`, code: 'unknown_host' }); return }
+    if (!row || row.enabled === false) { res.status(400).json({ error: unknownHostWords(host), code: 'unknown_host' }); return }
     const revoked = revokedWhy(host, 'The task cannot move there')
     if (revoked) { res.status(403).json({ error: revoked, code: 'host_revoked' }); return }
   }
@@ -293,7 +293,7 @@ const FILES_LOOK_MS = 45_000
 
 taskMoveV1Router.get('/tasks/:id/move-files', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    if (isFollower()) { res.status(501).json({ error: 'A move runs on your Mac only', code: 'not_supported_cloud' }); return }
+    if (isFollower()) { res.status(501).json({ error: NEEDS_MAIN_COMPUTER, code: 'not_supported_cloud' }); return }
     const host = typeof req.query.host === 'string' ? req.query.host.trim() : ''
     if (!host) { res.status(400).json({ error: 'host names where the task would go', code: 'host_required' }); return }
     const { getTask } = await import('../../core/task-manager.js')

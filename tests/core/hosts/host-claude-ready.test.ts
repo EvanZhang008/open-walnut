@@ -14,7 +14,7 @@ import { _setHostsUsedForSessions } from '../../../src/core/hosts/host-session-u
 import { hostEnginesAvailability } from '../../../src/core/agents/host-engines.js'
 import type { HostPreflightResult } from '../../../src/providers/host-runtime-types.js'
 
-const ctx = { hostLabel: 'Fleet Mac', sshTarget: 'fleet.example.invalid' }
+const ctx = { hostLabel: 'Bakery Mac', sshTarget: 'bakery.example.invalid' }
 const base = (claude: Partial<HostPreflightResult['claude']>): HostPreflightResult => ({
   ok: true,
   claude: { found: true, path: '/home/dev/.local/bin/claude', kind: 'native', needsNode: false, version: '2.1.300', auth: 'ok', ...claude },
@@ -35,10 +35,10 @@ describe('a host Walnut may pick for a Claude Code session', () => {
     setHostReadinessForTest('fleet', base({ version: '2.1.300' }), { ...ctx, floor: { minVersion: '2.1.280', model: 'Opus 5.5' } })
     expect(claudeSessionBlocker('fleet')).toBeNull()
     const cases: Array<[Partial<HostPreflightResult['claude']>, RegExp, object?]> = [
-      [{ found: false, path: undefined, version: undefined }, /^Claude Code is not installed on Fleet Mac$/],
+      [{ found: false, path: undefined, version: undefined }, /^Claude Code is not installed on Bakery Mac$/],
       [{ kind: 'npm', needsNode: true, nodeFound: false }, /no working Node\.js was found/],
-      [{ error: 'exited with code 1' }, /^Claude Code did not start on Fleet Mac: exited with code 1$/],
-      [{ auth: 'not-logged-in' }, /^Claude Code on Fleet Mac is not signed in/],
+      [{ error: 'exited with code 1' }, /^Claude Code did not start on Bakery Mac: exited with code 1$/],
+      [{ auth: 'not-logged-in' }, /^Claude Code on Bakery Mac is not signed in/],
       [{ version: '2.1.200' }, /2\.1\.200/, { floor: { minVersion: '2.1.280', model: 'Opus 5.5' } }],
       [{ unknown: 'the login shell timed out' }, /^Walnut could not tell whether Claude Code runs on fleet$/],
       // Only a yes counts: a sign-in or version probe that gave no answer (or an older daemon
@@ -96,7 +96,7 @@ describe('the engines a remote host runs', () => {
     setHostReadinessForTest('fleet', base({ found: false, version: undefined }), ctx)
     expect(claudeUnusableProblem('fleet')?.kind).toBe('claude_missing')
     expect((await hostEnginesAvailability('fleet', { dial: false })).claude)
-      .toEqual({ installed: false, version: null, reason: 'Claude Code is not installed on Fleet Mac' })
+      .toEqual({ installed: false, version: null, kind: 'not_installed', reason: 'Claude Code is not installed on Bakery Mac' })
     // Signed out is still installed: Start says so and may go ahead.
     setHostReadinessForTest('fleet', base({ auth: 'not-logged-in' }), ctx)
     expect((await hostEnginesAvailability('fleet', { dial: false })).claude).toEqual({ installed: true, version: '2.1.300', reason: null })

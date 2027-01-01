@@ -11,6 +11,9 @@ import { callerSidOrOutside } from './changed-by.js'
 /** Who called: its session, none only for the person's own request, else an outside caller (changed-by.ts). */
 export const callerSid: (req: Request) => string | undefined = callerSidOrOutside
 
+/** A follower's refusal of a switch, a move or a transfer: the backstop behind the forward to the leader, so the leader is away. */
+export const NEEDS_MAIN_COMPUTER = 'The computer your tasks live on cannot be reached now, so nothing was changed. Try again once it is back.'
+
 /** A refusal with a status answers as itself; `detail` (a sign-in refusal's engine and host) rides along, never over error or code. */
 export function sendSwitchError(res: Response, err: unknown, next: NextFunction): void {
   const status = (err as { status?: number }).status

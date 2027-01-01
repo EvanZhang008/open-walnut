@@ -18,6 +18,8 @@ import type { ExperimentalFlags } from '../../core/experimental.js'
 import { ENGINE_REGISTRY, DEFAULT_ENGINE, engineCaps, type EngineCapabilities } from '../../core/agents/engine-registry.js'
 import { DEFAULT_PICKER_ENGINES, type SessionEngine } from '../../core/types.js'
 import { probeEngines, type EngineAvailability } from '../../core/agents/engine-probe.js'
+import { hostDisplayNameFor } from '../../core/hosts/host-display-name.js'
+import { thisMachine } from '../../core/own-machine.js'
 import {
   EngineSettingsError,
   readEngineSettings,
@@ -35,6 +37,12 @@ export const enginesRouter = Router()
 
 /** Availability used when the probe itself failed: honest, and never a hard error. */
 const PROBE_UNKNOWN: EngineAvailability = { installed: false, version: null, reason: 'availability check unavailable' }
+
+/** An engine that cannot run on a machine, with why in a person's words beside the technical `reason`: what a picker shows. */
+async function inWords<T extends Partial<Record<SessionEngine, EngineAvailability>>>(rows: T, on: string): Promise<T> {
+  const [{ engineMissingWords }, { saysNotInstalled }] = await Promise.all([import('../../core/sessions/engine-start-words.js'), import('../../core/agents/host-engines.js')])
+  return Object.fromEntries(Object.entries(rows).map(([id, row]) => [id, row && saysNotInstalled(row) ? { ...row, words: engineMissingWords(id as SessionEngine, on, row) } : row])) as T
+}
 
 /** The engines the picker's rail shows: `session.picker_engines`, else the default four. */
 export function pickerEngineSet(config: unknown): ReadonlySet<string> {
@@ -77,7 +85,7 @@ function toCatalogEntry(caps: EngineCapabilities, availability: EngineAvailabili
 enginesRouter.get('/', async (_req: Request, res: Response) => {
   let availability = new Map<string, EngineAvailability>()
   try {
-    availability = await probeEngines()
+    availability = new Map(Object.entries(await inWords(Object.fromEntries(await probeEngines()), thisMachine())))
   } catch (err) {
     // A catalog without availability is still useful; a 500 blanks the UI's
     // engine toggle entirely.
@@ -98,7 +106,8 @@ enginesRouter.get('/availability', async (req: Request, res: Response) => {
   const host = typeof req.query.host === 'string' && req.query.host ? req.query.host : '__local__'
   try {
     const { hostEnginesAvailability } = await import('../../core/agents/host-engines.js')
-    res.json({ host, engines: await hostEnginesAvailability(host, { dial: false }) })
+    const on = host === '__local__' || host === 'local' ? thisMachine() : await hostDisplayNameFor(host)
+    res.json({ host, engines: await inWords(await hostEnginesAvailability(host, { dial: false }), on) })
   } catch (err) {
     log.web.warn('host engine availability failed', { host, error: err instanceof Error ? err.message : String(err) })
     res.json({ host, engines: {} })

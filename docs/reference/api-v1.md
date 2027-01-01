@@ -2787,10 +2787,15 @@ are applied to the running session. A new task carrying the conversation is
 
 - `GET /api/v1/tasks/:id/transfer-options` → `200 { taskId, source: { sessionId,
   engine, host, cwd } | null, engines: [{ id, displayName }], hosts: [{ alias,
-  kind, probedAt }], options: [{ engine, host, blockedReason? }], defaultMode?:
-  "carry" | "brief" }` (`defaultMode`, additive: how the conversation goes when `mode`
-  is left out, `brief` with the experiment `move_summary_first`). Engines other
-  than Claude run on `__local__` only; those pairs carry `blockedReason`.
+  label?, kind, probedAt, connected? }], options: [{ engine, host, blockedReason? }],
+  asking?, defaultMode?: "carry" | "brief" }` (`defaultMode`, additive: how the
+  conversation goes when `mode` is left out, `brief` with the experiment
+  `move_summary_first`). `blockedReason` is one sentence for a person, with the host's
+  shown name: the host is not connected now (its row also says `connected: false`), the
+  engine is not installed there, or it never runs there. It is what Walnut already
+  knows: no host is waited for, and a pair nothing is known against has none. `asking:
+  true`: a connected host is being asked about its engines behind this answer, so a read
+  two seconds later may know more.
 - `POST /api/v1/tasks/:id/transfer { engine?, host?, cwd? | "auto", mode?:
   "carry" | "brief", model?, effort?, permission_mode?, message?, wait_ms? }` runs as
   a job and waits up to `wait_ms` (default 20000, at most 25000): `200 { transferId,
@@ -2801,7 +2806,8 @@ are applied to the running session. A new task carrying the conversation is
   running turn), or `202 { transferId, state: "running" }`, or the refusal's status
   with `{ error, code }` (`no_conversation`, `nothing_to_transfer`, `unknown_host`,
   `engine_host_unsupported`, `bad_cwd`, `control_refused`, and the move's and switch's
-  own codes). `keep_source` is ignored. A second POST for a task whose transfer is
+  own codes). `error` is written for a person; the technical line, when there is one, is
+  `detail`, and a step for an agent is `hint`. `keep_source` is ignored. A second POST for a task whose transfer is
   running joins that job. The writes here answer `501 not_supported_cloud` on the
   companion.
 - `GET /api/v1/transfers/:id?wait_ms=` → the same three answers; `404

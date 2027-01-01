@@ -37,6 +37,8 @@ export interface MoveFinding {
   code: MoveFindingCode;
   /** One plain sentence. */
   words: string;
+  /** The technical line behind `words`, for an agent that reads it. */
+  detail?: string;
   /** What to run to put it right, when there is such a command. */
   commands?: string[];
   /** The person may go ahead anyway (`override_readiness`): the check itself can be wrong about it. */
@@ -180,9 +182,9 @@ async function targetFindings(host: string, engine: SessionEngine): Promise<Find
   const ms = Math.min(PROBE_MS, Math.max(3_000, TARGET_MS - (Date.now() - t0)));
   const [install, sign, room] = await Promise.all([
     (async (): Promise<Findings> => {
-      const { switchHostBlocker } = await import('../sessions/engine-switch.js');
-      const words = await switchHostBlocker(host, engine);
-      return words ? { ...none, blockers: [{ code: 'engine_not_on_host', words: `${clause(words)}.` }] } : none;
+      const { switchHostRefusal } = await import('../sessions/engine-switch.js');
+      const no = await switchHostRefusal(host, engine);
+      return no ? { ...none, blockers: [{ code: 'engine_not_on_host', words: `${clause(no.words)}. ${no.next}`, ...(no.detail ? { detail: no.detail } : {}) }] } : none;
     })(),
     engineCaps(engine).runtimeKind === 'native' ? claudeFindings(host, hostName, ms) : otherEngineFindings(engine, host, hostName, ms),
     (async (): Promise<Findings> => {
@@ -267,9 +269,9 @@ async function oldHostFindings(fromHost: string, host: string, engine: SessionEn
   const { acpLostWords, notYetOffWords } = await import('../sessions/engine-switch.js');
   const from = await hostGone(fromHost, { target: host });
   if (!from.gone) {
-    if (from.unreachable) out.blockers.push({ code: 'host_unreachable', words: notYetOffWords(fromHost, from.why) });
+    if (from.unreachable) out.blockers.push({ code: 'host_unreachable', words: notYetOffWords(await nameOf(fromHost), from.why) });
   } else if (isAcpEngine(engine)) {
-    out.blockers.push({ code: 'host_lost_acp', words: acpLostWords(fromHost, engine) });
+    out.blockers.push({ code: 'host_lost_acp', words: acpLostWords(await nameOf(fromHost), engine) });
   } else {
     out.warnings.push({ code: 'old_host_lost', words: `${await nameOf(fromHost)} cannot be reached: the task goes on from Walnut's copy of its conversation, and its files there come once it answers again.` });
   }

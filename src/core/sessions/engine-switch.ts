@@ -48,7 +48,7 @@ import { randomUUID } from 'node:crypto';
 import { log } from '../../logging/index.js';
 import type { EngineSwitchState, WaitingEnginePick, SessionEffort, SessionEngine, SessionMode, SessionRecord, Task } from '../types.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
-import { engineHostBlocker, LOCAL_HOST, normalizeHost } from '../transfer/planner.js';
+import { engineHostBlocker, LOCAL_HOST, normalizeHost, unknownHostWords } from '../transfer/planner.js';
 import { engineSwitchedReason, isSupersededSession } from './engine-switch-marker.js';
 import { contextFingerprint, ownTurns, planResume, resumeEarlier, sendResumeMessage } from './engine-switch-resume.js';
 import { claimForSession, dropPicks, joinAsked, keepPick, newestLeftPick, picksUpTo, picksWaiting, stillWanted, unsentWords, withoutTaken, type AskedWords } from './engine-switch-picks.js';
@@ -71,7 +71,8 @@ import { clearSwitchRunning, markSwitchRunning } from './running-switches.js';
 import { endOfSwitch, isRecordedFailure, noteRecordedFailure, tellSwitchAsker, tellSwitchFailed, type SwitchEnd } from './switch-asker.js';
 import { cutMoveDecided, inFlight, inLine, isSwitching, movingFrom, switchingFrom } from './switch-flight.js';
 export { isSwitching, movingFrom, switchingFrom };
-import { startFailureWords } from './engine-start-words.js';
+import { engineMissingNext, engineMissingWords, engineOffSentence, startFailureWords } from './engine-start-words.js';
+import { hostDisplayNameFor, inHostNames } from '../hosts/host-display-name.js';
 import { QuickStartError } from './quick-start.js';
 import { ENGINE_CONFIG_CODE } from '../../providers/codex-engine-config.js';
 import { settingPreflight, settingRefusal } from './engine-switch-setting.js';
@@ -297,18 +298,25 @@ const holdsNothing = (hold: SwitchHold): boolean => hold === 'free' || hold === 
  * moving the work to another host is a separate step (task_move).
  */
 export async function switchHostBlocker(host: string, engine: SessionEngine): Promise<string | null> {
+  return (await switchHostRefusal(host, engine))?.words ?? null;
+}
+
+/** A host's name in a sentence a person reads. */
+const shownHost = async (host: string): Promise<string> => (host === LOCAL_HOST ? thisMachine() : hostDisplayNameFor(host));
+
+/** The same with what to do about it (`next`) and, for an agent, the technical line (`detail`). `words` has no full stop. */
+export async function switchHostRefusal(host: string, engine: SessionEngine): Promise<{ words: string; next: string; detail?: string } | null> {
   // Off by its own switch: no host runs it (engine-switch-gate.ts); a start's placement reads this too.
   const off = await (await import('../agents/engine-switch-gate.js')).engineOffNow(engine);
-  if (off) return `${engineCaps(engine).displayName}: ${off}`;
+  if (off) return { words: engineOffSentence(engine), next: 'Turn it on there, or pick another engine.' };
   const rule = engineHostBlocker(engine, host);
-  if (rule) return rule;
+  if (rule) return { words: rule, next: 'Pick another engine.' };
   const { hostEngineAvailability, saysNotInstalled } = await import('../agents/host-engines.js');
-  const availability = await hostEngineAvailability(host, engine).catch(() => null);
+  // This machine looks again: an engine removed a moment ago is refused now, not after the summary.
+  const availability = await hostEngineAvailability(host, engine, { fresh: true }).catch(() => null);
   // A probe still running is no answer: the start itself says why it cannot run.
-  if (availability && saysNotInstalled(availability)) {
-    return `${engineCaps(engine).displayName} is not available on ${host === LOCAL_HOST ? thisMachine() : host}${availability.reason ? `: ${availability.reason}` : ''}`;
-  }
-  return null;
+  if (!availability || !saysNotInstalled(availability)) return null;
+  return { words: engineMissingWords(engine, await shownHost(host), availability), next: engineMissingNext(availability), ...(availability.reason ? { detail: availability.reason } : {}) };
 }
 
 /**
@@ -513,7 +521,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   const engine = resolveEngine(req.engine);
   // An engine behind its own switch that is off: refused before anything changes, on every branch below (engine-switch-gate.ts).
   const off = await (await import('../agents/engine-switch-gate.js')).engineOffNow(engine);
-  if (off) throw new EngineSwitchError(`${engineCaps(engine).displayName}: ${off}.`, 409, 'engine_off');
+  if (off) throw new EngineSwitchError(`${engineOffSentence(engine)}. Turn it on there, or pick another engine.`, 409, 'engine_off');
   const tm = await import('../task-manager.js');
   const message = req.message ?? '';
   if (isSwitching(task.id)) {
@@ -574,7 +582,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
       if (signIn) throw signIn.as;
       const setting = settingRefusal(err, at, { engine: from?.engine, move: false }, switchError);
       if (setting) throw new EngineSwitchError(`${clause(setting.words.message)}.`, 422, ENGINE_CONFIG_CODE);
-      if (err instanceof QuickStartError && err.cause) throw new EngineSwitchError(`${startFailureWords(err, at)}.`, 502, 'start_failed');
+      if (err instanceof QuickStartError && err.cause) throw new EngineSwitchError(`${startFailureWords(err, { ...at, hostName: await shownHost(at.host) })}.`, 502, 'start_failed');
       throw err;
     }
     if (started.sessionId) await replaced(empty, { supersededBy: started.sessionId });
@@ -602,7 +610,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (toCwd && !toCwd.startsWith('/') && !toCwd.startsWith('~/')) throw new EngineSwitchError('cwd must be an absolute path', 400, 'bad_cwd');
   const fresh = (!!toCwd && toCwd !== (old.cwd ?? '').replace(/(.)\/+$/, '$1')) || req.brief === true;
   if (!move && !fresh && req.host !== undefined && resolveEngine(old.engine) === engine) {
-    throw new EngineSwitchError(`This task already runs on ${host === LOCAL_HOST ? thisMachine() : host}`, 400, 'same_host');
+    throw new EngineSwitchError(`This task already runs on ${await shownHost(host)}`, 400, 'same_host');
   }
   if (!move && !fresh && resolveEngine(old.engine) === engine) {
     throw new EngineSwitchError(`This task already runs on ${engineCaps(engine).displayName}; change its model in the session instead`, 400, 'same_engine');
@@ -610,7 +618,7 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   if (move) {
     const { getConfig } = await import('../config-manager.js');
     const entry = host === LOCAL_HOST ? null : (await getConfig()).hosts?.[host] as { enabled?: boolean } | undefined;
-    if (host !== LOCAL_HOST && (!entry || entry.enabled === false)) throw new EngineSwitchError(`Unknown host: ${host}`, 400, 'unknown_host');
+    if (host !== LOCAL_HOST && (!entry || entry.enabled === false)) throw new EngineSwitchError(unknownHostWords(host), 400, 'unknown_host');
     // A task in an isolated workspace moves too (2026-12-18): the workspace is the task's own, so it
     // rides whole (task-work.ts ownRoots), and the task leaves it behind on its host (prepare).
   }
@@ -618,9 +626,12 @@ async function switchFrom(req: EngineSwitchRequest, task: Task): Promise<EngineS
   // Walnut's copy of the conversation (host-lost.ts), never a wait for a turn that cannot end.
   const lost = move ? await lostHostOf(old, host) : undefined;
   if (lost) log.session.warn('task move: the old host cannot be reached; the session is stopped here and the work goes on', { taskId: task.id, from: oldHost, to: host, error: lost.error });
-  const blocker = await switchHostBlocker(host, engine);
+  const blocker = await switchHostRefusal(host, engine);
   if (blocker) {
-    throw new EngineSwitchError(move ? `${blocker}.` : `${blocker}. A switch keeps the task on its host; to move the work, use task_move.`, 409, 'engine_not_on_host');
+    throw new EngineSwitchError(`${blocker.words}. ${blocker.next}`, 409, 'engine_not_on_host', {
+      ...(blocker.detail ? { detail: blocker.detail } : {}),
+      ...(move ? {} : { hint: 'A switch keeps the task on its host; to move the work to a host that has the engine, use task_move.' }),
+    });
   }
   // Asked before the old session is touched; the run asks again (the host's CLI may have changed by then).
   if (move && req.sameConversation) {
@@ -1523,15 +1534,15 @@ async function handOver(
     // A stop cut it: that stop may not have reached it (its link is down); the next boot stops it through its owner.
     progress.start = { ...(sessionId ? { session_id: sessionId } : {}), since: startedAt };
     await restore(taskId, old, sessionId, startedAt, state.id, err);
-    const where = host === LOCAL_HOST ? thisMachine() : host;
-    const stays = `The task stays on ${normalizeHost(old.host) === LOCAL_HOST ? thisMachine() : old.host}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.${owed ? ` ${where} never confirmed that the new session ended: no message reaches it, and it is stopped as soon as ${where} confirms.` : ''}`;
+    const where = await shownHost(host);
+    const stays = `The task stays on ${await shownHost(normalizeHost(old.host))}; the copied work is kept at ${prepared.cwd ?? 'its task directory'}.${owed ? ` ${where} never confirmed that the new session ended: no message reaches it, and it is stopped as soon as ${where} confirms.` : ''}`;
     const signIn = signInRefusal(err, state.move ? stays : undefined);
     if (signIn) throw await fail(taskId, state, signIn.words, signIn.as, progress);
     // A setting refused the start after the check above (it changed meanwhile): said as that setting.
     const setting = settingRefusal(err, { engine, host }, { engine: old.engine, move: !!state.move, stays }, switchError);
     if (setting) throw await fail(taskId, state, setting.words, setting.as, progress);
     if (err instanceof EngineSwitchError) throw await fail(taskId, state, err, err, progress);
-    const why = startFailureWords(err, { engine, host });
+    const why = startFailureWords(err, { engine, host, hostName: where });
     log.session.warn('engine switch: the new session did not start', { taskId, switchId: state.id, engine, host, error: err instanceof Error ? err.message : String(err) });
     throw await fail(taskId, state, new Error(why), new EngineSwitchError(state.move
       ? `The new session on ${where} did not start: ${clause(why)}. ${stays}`
@@ -1702,12 +1713,12 @@ async function lostHostOf(old: SessionRecord, host: string): Promise<EngineSwitc
   const fromGone = !getConnectedDaemonConnection(oldHost) ? await hostGone(oldHost, { target: host }) : null;
   if (fromGone && !fromGone.gone && fromGone.unreachable) {
     // Packing the work needs the old host; say why it may not go on without it (it was a 502).
-    throw new EngineSwitchError(notYetOffWords(oldHost, fromGone.why), 409, 'host_unreachable');
+    throw new EngineSwitchError(notYetOffWords(await shownHost(oldHost), fromGone.why), 409, 'host_unreachable');
   }
   const lost = fromGone?.gone ? { at: new Date().toISOString(), error: fromGone.error } : undefined;
   if (lost && isAcpEngine(old.engine)) {
     // Its host's ACP worker cannot be told to stop when the host comes back: two agents on one task.
-    throw new EngineSwitchError(acpLostWords(oldHost, old.engine), 409, 'host_lost_acp');
+    throw new EngineSwitchError(acpLostWords(await shownHost(oldHost), old.engine), 409, 'host_lost_acp');
   }
   return lost;
 }
@@ -2155,7 +2166,13 @@ async function fail(taskId: string, state: EngineSwitchState, err: unknown, as?:
     if (oldStopped) answer.oldStopped = true;
     return noteRecordedFailure(answer, state, null);
   }
-  const message = err instanceof Error ? err.message : String(err);
+  // Lower layers name a host by its alias; the person reads its name, on the task and in the answer.
+  const shown = (text: string) => inHostNames(text, [state.to.host, state.from_host]);
+  const message = await shown(err instanceof Error ? err.message : String(err));
+  for (const e of [err, as]) {
+    const said = e instanceof Error ? await shown(e.message) : undefined;
+    if (said !== undefined && said !== (e as Error).message) (e as Error).message = said;
+  }
   log.session.warn('engine switch failed; the task stays on its session', { taskId, switchId: state.id, error: message });
   const tm = await import('../task-manager.js');
   await tm.updateTaskRaw(taskId, (cur) => {

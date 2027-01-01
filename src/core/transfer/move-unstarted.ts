@@ -26,7 +26,7 @@ import { interruptedByShutdown } from '../server-stopping.js';
 import { thisMachine } from '../own-machine.js';
 import { folderRecord, nodeRecord } from '../sessions/folder-record.js';
 import { choicesElsewhere } from '../sessions/kept-start.js';
-import { LOCAL_HOST, normalizeHost } from './planner.js';
+import { LOCAL_HOST, normalizeHost, unknownHostWords } from './planner.js';
 import { FIRST_STEP_LINK_WAIT_MS, withLinkWait } from './link-wait.js';
 import { releaseMoveLater } from './release-later.js';
 
@@ -108,7 +108,7 @@ export async function askUnstarted(taskId: string, o: { host: string; by?: strin
   const revoked = revokedWhy(host, 'The task was not moved');
   if (revoked) throw new EngineSwitchError(revoked, 403, 'host_revoked');
   const entry = host === LOCAL_HOST ? null : (await getConfig()).hosts?.[host] as { enabled?: boolean } | undefined;
-  if (host !== LOCAL_HOST && (!entry || entry.enabled === false)) throw new EngineSwitchError(`Unknown host: ${host}`, 400, 'unknown_host');
+  if (host !== LOCAL_HOST && (!entry || entry.enabled === false)) throw new EngineSwitchError(unknownHostWords(host), 400, 'unknown_host');
   await refuseStarted(taskId);
   if (isSwitching(taskId)) throw new EngineSwitchError('This task is moving already', 409, 'switch_in_progress');
   // What makes it fail there for certain, before anything is written (move-check.ts), as for a session's move.
