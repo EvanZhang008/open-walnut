@@ -22,7 +22,7 @@ import type { SessionHistoryMessage } from '../session-history.js';
 import type { EngineSwitchState, SessionEngine, SessionRecord, SwitchResume } from '../types.js';
 import { log } from '../../logging/index.js';
 import type { EngineSwitchResult } from './engine-switch.js';
-import { landHeldRows, stashSwitchContext, type HeldRow } from './engine-switch-io.js';
+import { landHeldRows, noteCameBack, stashSwitchContext, type HeldRow } from './engine-switch-io.js';
 import { engineCaps, isAcpEngine, resolveEngine } from '../agents/engine-registry.js';
 import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
@@ -321,6 +321,8 @@ export async function resumeEarlier(
   });
   // No message: nothing runs now; the missed turns wait for the session's next message.
   if (plan.context) held = await stashSwitchContext(prev.claudeSessionId, plan.context, state.id, held);
+  // Before its chat opens, which reads the record once: what comes back to it is its own again.
+  await noteCameBack(prev.claudeSessionId, held).catch(() => { /* said again as the rows land */ });
   await tm.linkSession(taskId, prev.claudeSessionId);
   // His words this switch carries are filed with the session that gets them, before it reads them (engine-switch-words.ts).
   if (plan.message && state.file_words) await (await import('./engine-switch-words.js')).fileSwitchWords(taskId, state.display_text ?? state.message, prev.claudeSessionId);

@@ -18,7 +18,7 @@ import path from 'node:path';
 import { WALNUT_HOME } from '../../constants.js';
 import { log } from '../../logging/index.js';
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
-import { readJsonFile } from '../../utils/fs.js';
+import { readJsonFileKept } from '../../utils/json-kept.js';
 import { EDIT_HELD_REASON } from '../relay-fates.js';
 import { leaveParked, leftParked, parkRow } from '../queue-held-spans.js';
 import type { QueuedMessage } from '../session-queue-store.js';
@@ -40,7 +40,7 @@ const changed = new Map<string, number>();
  * yet (`true`), or when the last of them were saved or called off. A Cancel whose own word never came is known by it.
  */
 async function keptEdits(): Promise<Map<string, true | number>> {
-  const drafts = await readJsonFile<Record<string, { v?: unknown; ts?: unknown } | null>>(path.join(WALNUT_HOME, 'local', 'drafts.json'), {});
+  const drafts = await readJsonFileKept<Record<string, { v?: unknown; ts?: unknown } | null>>(path.join(WALNUT_HOME, 'local', 'drafts.json'), {});
   const kept = new Map<string, true | number>();
   for (const [key, d] of Object.entries(drafts ?? {})) {
     if (!key.startsWith('draft:queued-edit:')) continue;

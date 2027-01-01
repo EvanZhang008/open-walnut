@@ -295,7 +295,7 @@ describe('a long transfer waits out a dropped link', () => {
     expect(runner).toContain('state.move ? withLinkWait(MOVE_LINK_WAIT_MS, run) : run()')
     expect(runner).toContain('withReadWait(state.move ? MOVE_LINK_WAIT_MS : SWITCH_READ_WAIT_MS,')
     const exec = body(src, 'async function execute(')
-    expect(exec).toMatch(/return noLinkWait\(async \(\) => \{\s*const done = await handOver\(/)
+    expect(exec).toMatch(/return noLinkWait\(async \(\) => \{\s*(?:await noteWentOn\([^;]*;\s*)?const done = await handOver\(/)
     // What outlives the run (a start, a send, a queue that delivers) never carries the wait: none of
     // it is in execute or prepare, and restore puts rows back outside it.
     const LONG = /\b(startSessionForTask|sendMessageToSession|putQueuedRows|landHeldRows|releaseMoveHeldRows|releaseToOldSession)\(/

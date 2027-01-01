@@ -320,7 +320,7 @@ export async function noteWentOn(sessionId: string, ids: readonly string[]): Pro
 }
 
 /** Rows back on `sessionId`'s queue (a switch back, a switch that failed or was cut): it answers them itself now, so its chat names none of them as gone on. */
-async function noteCameBack(sessionId: string, rows: readonly HeldRow[]): Promise<void> {
+export async function noteCameBack(sessionId: string, rows: readonly HeldRow[]): Promise<void> {
   const was = rows.length ? (await recordOf(sessionId))?.wentOn : undefined;
   if (!was?.length) return;
   const { lineUuidFor } = await import('../../providers/batch-uuid.js');

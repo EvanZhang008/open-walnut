@@ -57,6 +57,11 @@ export async function editQueued(sessionId: string, messageId: string, text: str
   const kept = keptFor(row, caller, 'edit');
   if (kept) throw new PersonWordsKeptError(kept);
   const ok = await editMessage(sessionId, messageId, text, { by: rowEditorOf(caller) });
+  // Said again after an answer that never came (the page's connection broke on it): it goes in these words already.
+  if (!ok && callerIsPerson(caller)) {
+    const row = (await getQueue(sessionId)).find((m) => m.id === messageId);
+    return !!row && (await import('./queue-edit-frame.js')).rewordedRow(row.message, text, { typed: row.sentBy === 'person' }) === row.message;
+  }
   // The edit its editor was open for: the message goes now, in the new words. An agent's edit ends no person's.
   if (ok && callerIsPerson(caller)) await endEditHold(messageId);
   return ok;

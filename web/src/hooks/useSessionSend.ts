@@ -19,7 +19,7 @@ import { useQueueSync, type QueueSyncState } from './useQueueSync';
 import { onChatRow, tellChatRow, type ChatRowNews } from './chat-row-sends';
 import { followedSendSettled, followedSends, noteFollowedSend, onFollowedSend } from './followed-send';
 import { queuedChangeResult, type QueuedChangeAnswer, type QueuedChangeKind } from '@/components/sessions/queued-change-words';
-import { keepUnsavedEdit } from './useQueuedEditRescue';
+import { keepUnsavedEdit, saveAgainOnceBack } from './useQueuedEditRescue';
 import { adoptFailedDraft, bindDraftOrigin, forgetFailedDraft, settleRetriedDraft, type DraftOrigin } from '@/utils/drafts';
 import { newUserUuid } from '@/utils/thread-tree';
 import type { RowWithSendUuids } from '@/utils/send-uuids';
@@ -967,12 +967,16 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     setOptimisticMsgs((prev) => prev.map((m) =>
       m.queueId === queueId ? { ...editedBubble(m, newText), queueNotice: undefined } : m
     ));
-    wsClient.sendRpc<QueuedChangeAnswer>('session:edit-queued', {
-      sessionId, messageId: queueId, text: newText,
-    }).then(
-      (res) => settleQueuedChange('edit', sessionId, queueId, before, res, undefined, newText),
-      (e: Error) => settleQueuedChange('edit', sessionId, queueId, before, undefined, e.message, newText),
-    );
+    const save = () => wsClient.sendRpc<QueuedChangeAnswer>('session:edit-queued', { sessionId, messageId: queueId, text: newText });
+    const settle = (res: QueuedChangeAnswer) => settleQueuedChange('edit', sessionId, queueId, before, res, undefined, newText);
+    save().then(settle, (e: Error) => {
+      settleQueuedChange('edit', sessionId, queueId, before, undefined, e.message, newText);
+      if (!before || newText === before.text) return;
+      saveAgainOnceBack(queueId, before.text, newText, save, (res) => {
+        if (res?.ok !== false) setOptimisticMsgs((prev) => prev.map((m) => (m.queueId === queueId ? { ...editedBubble(m, newText), queueNotice: undefined } : m)));
+        settle(res);
+      });
+    });
   }, [settleQueuedChange, hold]);
 
   const handleDeleteQueued = useCallback((sessionId: string, queueId: string) => {

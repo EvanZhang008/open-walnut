@@ -255,6 +255,8 @@ export const FIXED_SLEEP_ALLOWLIST: readonly FixedSleepAllowed[] = [
   { file: "tests/core/session-tracker.test.ts", sleep: "await new Promise((r) => setTimeout(r, 10));", reason: "time under test: clock must move so lastActiveAt differs" },
   { file: "tests/core/session-tracker.test.ts", sleep: "await new Promise((r) => setTimeout(r, 15));", reason: "time under test: clock must move so a no-op write would show" },
   { file: "tests/core/session-tracker.test.ts", sleep: "await new Promise(r => setTimeout(r, 50));", reason: "negative: boot heal must emit no bus event" },
+  { file: "tests/core/sessions/engine-switch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 200));", reason: "negative: ten leases of a silent page pass and its message still waits" },
+  { file: "tests/core/sessions/engine-switch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 200));", reason: "negative: after a restart ten leases pass and the message with a kept draft still waits" },
   { file: "tests/core/sessions/engine-switch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 300));", reason: "negative: no start while the background grace holds" },
   { file: "tests/core/sessions/engine-switch.test.ts", sleep: "await new Promise((r) => setTimeout(r, 4_000));", reason: "negative: a cancelled switch must never start" },
   { file: "tests/core/sessions/final-summary-before-stop.test.ts", sleep: "await sleep(400) // past the start limit: the run had started, so the stop waits for it", reason: "time under test + negative: past the 300 ms start limit, the stop must still wait" },

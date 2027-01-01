@@ -14,12 +14,15 @@ const RENEW_MS = 20_000;
 
 /** Edits called off whose word did not reach the server: said again when the connection is back, or the message would wait for them. */
 const notHeard = new Set<string>();
+/** The messages whose editor spoke last: a Cancel of an earlier editor, answered late, ends nothing of theirs. */
+const openHere = new Set<string>();
 
 function say(messageId: string, open: boolean, changed?: boolean): void {
   notHeard.delete(messageId);
+  openHere[open ? 'add' : 'delete'](messageId);
   wsClient.sendRpc('session:queue-editor', { messageId, open, ...(changed === undefined ? {} : { changed }) }).catch((e: Error) => {
     log.warn('queued-edit', 'the server was not told of the editor', { messageId, open, error: e.message });
-    if (open) return;
+    if (open || openHere.has(messageId)) return;
     notHeard.add(messageId);
     wsClient.onEvent('_ws:reconnected', sayAgain);
   });

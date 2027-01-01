@@ -13,6 +13,7 @@ import { useEvent } from '@/hooks/useWebSocket';
 import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
 import { discardDraft, draftHash, draftKey, draftKeysWith, moveDraft, saveOwedWords, shownDraft, writeDraft } from '@/utils/drafts';
 import { catchKeys, whenBoxOpens, type CaughtKeys } from '@/utils/followed-draft';
+import { wsClient } from '@/api/ws';
 import { log } from '@/utils/log';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
 import type { QueuedCancelledWire } from './handed-back';
@@ -63,6 +64,8 @@ function goOnInBox(key: string, words: string, keys: CaughtKeys): void {
 export function rescueQueuedEdits(sessionId: string, messageIds: readonly string[]): number {
   let moved = 0;
   for (const id of messageIds) {
+    // Went out while its Save had no answer: the answer says in which words.
+    if (unanswered.has(id)) continue;
     // Still open here: its words go once the editor does, whole.
     if (open.has(id)) {
       wentOut.set(id, sessionId);
@@ -158,6 +161,31 @@ export function keepUnsavedEdit(sessionId: string, messageId: string, was: strin
   writeDraft(draftKey('queued-edit', messageId, draftHash(was)), words);
   if (waits) openAgain.add(messageId);
   else rescueQueuedEdits(sessionId, [messageId]);
+}
+
+/** Edits whose Save got no answer, asked again once the connection is back. */
+const unanswered = new Set<string>();
+
+/**
+ * A Save of `words` over `was` whose answer never came: it may have applied. Asked again when the connection is back, unless the
+ * person went on in the editor that opened on them. `settle`: the answer, as if it were the first.
+ */
+export function saveAgainOnceBack<T>(messageId: string, was: string, words: string, save: () => Promise<T>, settle: (answer: T) => void): void {
+  const key = draftKey('queued-edit', messageId, draftHash(was));
+  if (!shownDraft(key).trim()) return;
+  unanswered.add(messageId);
+  const back = (): void => {
+    wsClient.offEvent('_ws:reconnected', back);
+    saveOwedWords();
+    if (shownDraft(key) !== words) { unanswered.delete(messageId); return; }
+    save().then((answer) => {
+      unanswered.delete(messageId);
+      if (shownDraft(key) !== words) return;
+      discardDraft(key);
+      settle(answer);
+    }, () => wsClient.onEvent('_ws:reconnected', back));
+  };
+  wsClient.onEvent('_ws:reconnected', back);
 }
 
 /**

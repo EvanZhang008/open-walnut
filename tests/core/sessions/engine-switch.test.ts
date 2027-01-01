@@ -452,6 +452,9 @@ describe('a send to a task while it changes engine in place is answered at once'
       noteBeingEdited(id, 40, true);
       await keep(id, null, Date.now() + 5);
       await vi.waitFor(() => expect(isBeingEdited(id)).toBe(false));
+      // A Save said again, its first answer lost: the message already goes in those words; other words are too late.
+      await mutateStore((s) => { s.queues[sid] = [{ id, sessionId: sid, message: 'Bake the rye rolls at the sample bakery.', status: 'processing', sentBy: 'person', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+      expect([await edit(sid, id, 'Bake the rye rolls at the sample bakery.'), await edit(sid, id, 'Bake the rye rolls')]).toEqual([true, false]);
       // One that left every queue is spoken for no more.
       await mutateStore((s) => { delete s.queues[sid]; }, false, true);
       noteBeingEdited(id, 20, true);
