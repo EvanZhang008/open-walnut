@@ -9,8 +9,8 @@
  * rows only: the copy is for a session reading its own neighbourhood, not a
  * second board.
  *
- * A task kept local never rides it (replication/host-private.ts, the one filter of every
- * host copy): not its row, its Board, nor a request of its own, unless a session of the
+ * A task kept local never rides it to a shared host (replication/host-private.ts, the one filter
+ * of every host copy): not its row, its Board, nor a request of its own, unless a session of the
  * task runs on this host (its CLI and transcript are there anyway).
  *
  * A copy is read in two steps: what it holds (gatherHostSlice: the store rows it takes, each
@@ -237,8 +237,8 @@ async function gatherHostSlice(list: readonly string[], now: number, memory: Mem
     .slice(0, MAX_SESSIONS);
 
   const sessionTaskIds = [...new Set(records.map((s) => s.taskId).filter((id): id is string => !!id))];
-  // What this host never holds (host-private.ts): a task kept local and everything of it, unless
-  // a session of that task runs here.
+  // What a shared host never holds (host-private.ts): a task kept local and everything of it, unless
+  // a session of that task runs there.
   const [{ keptOffHostNow, ownedRowKept }, { BOARDS_KIND }, { REQUESTS_KIND }] = await Promise.all([
     import('./replication/host-private.js'),
     import('./replication/kinds/boards.js'),

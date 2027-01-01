@@ -1,16 +1,19 @@
 /**
- * What a host's copies never hold: a task Walnut keeps local (Task.sync_hold: made local,
+ * What the copies of a SHARED host never hold: a task Walnut keeps local (Task.sync_hold: made local,
  * created Local, found private by the user's words or the model, or still being judged) that does
  * not live on that host, every task under it (its subtasks at any depth, held or not), and
  * everything copied for them (their sessions, requests, board, letters and their bodies and cards,
  * routines, notifications, search docs; MEMORY.md and notes ride on the row).
  *
- * WHERE a task lives decides, the hold alone never does: the hold says "not to an outside service",
- * and a task whose own session runs on a host is worked on there, its CLI and transcript are there.
+ * "Local" means one thing: not to an outside service. It never keeps a task from the user's other
+ * machines, so a host only the user uses, and the cloud companion, take a local task as any other
+ * (`privacyOnHost`, the one place that asks). A host other people use too (hosts/shared-host.ts: the
+ * user's setting, a pod, a host nobody knows, settings nobody could read) is the exception, and there WHERE a task lives
+ * decides: a task whose own session runs on it is worked on there, its CLI and transcript are there.
  * Kept off that host as well, its session could read neither its own task nor its subtasks once the
- * leader was away (2026-12-29: a lead and its workers, held for a tracker alone). So each host is
- * asked for by name (`HostPrivacy.forHost`), and a held task goes to the hosts its sessions run on
- * and to no other (`keptOn`).
+ * leader was away (2026-12-29: a lead and its workers, held for a tracker alone). So a shared host is
+ * asked for by name (`HostPrivacy.forHost`), and a held task goes to the shared hosts its sessions
+ * run on and to no other (`keptOn`).
  *
  * ONE place on the sending side. Every copy round (task-replica.ts, kinds/copy-kind.ts,
  * search-replica.ts) builds what a host target receives through `hostManifest` /
@@ -31,11 +34,8 @@
  * on the half rule, however many tasks were made local at once. A routine of a kept task keeps its
  * clock off the host too (routines/clock-kept.ts).
  *
- * The cloud companion is not filtered: it is the user's own server that answers his phone while
- * the Mac is away, it creates Local tasks itself (task-manager.ts, the companion's create path),
- * and the phone shows them there. The rule is about a host, a machine the user works on that
- * may be shared. A `livesHereOnly` kind asks of the companion what it asks of any machine: it gets
- * the rows of the tasks that run on it, and a held one that runs elsewhere stays out.
+ * A `livesHereOnly` kind asks of the companion what it asks of any machine: it gets the rows of
+ * the tasks that run on it and of what is under them.
  */
 
 import type { SessionRecord, Task } from '../types.js'
@@ -71,12 +71,12 @@ export interface OwnedKind<Row> {
   livesHereOnly?: true
 }
 
-/** A task held by its own mark: the one that keeps it from outside services. It is kept off every host it does not live on (keptOn). */
+/** A task held by its own mark: the one that keeps it from outside services. It is kept off every shared host it does not live on (keptOn). */
 export function keptFromHosts(task: { sync_hold?: unknown }): boolean {
   return keptLocal(task)
 }
 
-/** The tasks kept off hosts this round, and their sessions. */
+/** The tasks kept off shared hosts this round, and their sessions. */
 export interface HostPrivacy {
   /** Every task kept: held itself, or under a held task (its subtasks, at any depth). */
   readonly tasks: ReadonlySet<string>
@@ -86,9 +86,10 @@ export interface HostPrivacy {
   /** Keys of another kind's rows left out this round, by kind (filled as kinds are filtered). */
   readonly derived: Map<string, ReadonlySet<string>>
   /**
-   * The same for one host, reached by `names` (its key and aliases): without the tasks that live
-   * there. Every copy of a host is filtered by this one; the sets above are what no host at all
-   * would hold if no task ran on one. Absent on a value that is one host's already.
+   * The same for one shared host, reached by `names` (its key and aliases): without the tasks that
+   * live there. Whether the host is shared is asked before it (privacyOnHost, which every copy goes
+   * through); the sets above are what no shared host would hold if no task ran on one. Absent on a
+   * value that is one host's already.
    */
   readonly forHost?: (names: readonly string[]) => HostPrivacy
   /** The tasks that live on this host (withTasksHere): what a `livesHereOnly` kind sends there, and nothing else. */
@@ -241,9 +242,15 @@ export function hostPrivacyOf(tasks: ReadonlyArray<PrivacyTask>, sessions: Reado
   }
 }
 
-/** `p` for the host reached by `names`; a value that is one host's already, as it is. */
-export function privacyOnHost(p: HostPrivacy, names: readonly string[]): HostPrivacy {
-  return p.forHost ? p.forHost(names) : p
+/**
+ * `p` for the host reached by `names`; a value that is one host's already, as it is. A host only the
+ * user uses is kept off nothing. One machine under several names is shared when any of them is.
+ */
+export async function privacyOnHost(p: HostPrivacy, names: readonly string[]): Promise<HostPrivacy> {
+  if (p.tasks.size === 0 || !p.forHost) return p
+  const { hostIsShared } = await import('../hosts/shared-host.js')
+  for (const name of names) if (await hostIsShared(name)) return p.forHost(names)
+  return nothingKept()
 }
 
 /**
@@ -263,7 +270,6 @@ async function namesOfTarget(target: { id: string; kind?: string }): Promise<str
  * a task off the host it runs on.
  */
 export async function privacyForTarget(p: HostPrivacy, target: { id: string; kind?: string }): Promise<HostPrivacy> {
-  if (p.tasks.size === 0 || !p.forHost) return p
   return privacyOnHost(p, await namesOfTarget(target))
 }
 
@@ -273,8 +279,8 @@ export interface LivingPlaces {
   readonly hosts: ReadonlySet<string>
   /**
    * The tasks that live on the host reached by `names`: each task one of whose own sessions runs there
-   * (placesTask), and every task under one, but none `off` keeps off that host (a held subtask that runs
-   * elsewhere, and what is under it). The question a `livesHereOnly` kind asks, where every other kind
+   * (placesTask), and every task under one, but none `off` keeps off that host (on a shared one, a held
+   * subtask that runs elsewhere, and what is under it). The question a `livesHereOnly` kind asks, where every other kind
    * asks what a host must not hold.
    */
   on(names: readonly string[], off: Pick<HostPrivacy, 'tasks'>): ReadonlySet<string>
@@ -339,7 +345,7 @@ export async function withTasksHere(p: HostPrivacy, target: { id: string; kind?:
 
 /** What a host's daemon copy leaves out now: the privacy for the host reached by `hostKeys`, and `keptOff` by it. */
 export async function keptOffHostNow(hostKeys: readonly string[]): Promise<{ privacy: HostPrivacy; keptOff: (id: string | undefined | null) => boolean }> {
-  const privacy = privacyOnHost(await hostPrivacyNow(), hostKeys)
+  const privacy = await privacyOnHost(await hostPrivacyNow(), hostKeys)
   return { privacy, keptOff: (id) => !!id && privacy.tasks.has(id) }
 }
 
@@ -357,7 +363,7 @@ export function textKeptFromHosts(text: string, p: HostPrivacy): boolean {
   return false
 }
 
-/** Whether a row of `kind` is kept off hosts, by the kind's own `owners` (a row of no one's never is). */
+/** Whether a row of `kind` is kept off this host, by the kind's own `owners` (a row of no one's never is). */
 export function ownedRowKept<Row>(kind: Pick<OwnedKind<Row>, 'owners'>, row: Row, p: HostPrivacy): boolean {
   const owners = kind.owners
   if (nothingLeftOut(p) || !owners || isTaskFree(owners)) return false
@@ -428,26 +434,37 @@ export function _resetHostPrivacyMemoForTesting(): void { privacyMemo = null; ro
 
 /** A task change is read for a new kept set this long after it (a burst is one read). */
 export const PRIVACY_WATCH_MS = 2_000
-const privacyListeners = new Set<() => void>()
-interface PrivacyWatch { timer: ReturnType<typeof setTimeout> | null; sig: string | null; name: string; offSessions?: () => void }
+/** `hosts`: which hosts are shared changed (the kept tasks may stand as they were). */
+type PrivacyListener = (moved: { hosts: boolean }) => void
+const privacyListeners = new Set<PrivacyListener>()
+interface PrivacyWatch { timer: ReturnType<typeof setTimeout> | null; sig: string | null; mark: string; name: string; offs: Array<() => void> }
 let privacyWatch: PrivacyWatch | null = null
 
 /**
- * `fn` runs when the kept set changes (a task made local or created Local, a hold cleared, a
- * subtask moved under a kept lead), so every copy drops or regains those rows within seconds
- * instead of at its next sweep. One subscription for every listener, read a little after each
- * task change. `read`: tests only.
+ * `fn` runs when the kept set of any host changes (a task made local or created Local, a hold
+ * cleared, a subtask moved under a kept lead, a host marked shared or no longer), so every copy
+ * drops or regains those rows within seconds instead of at its next sweep. One subscription for
+ * every listener, read a little after each task change, each write of the config and each change of which names are one machine. `read`: tests only.
  */
-export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPrivacy> = () => hostPrivacyNow()): () => void {
+export function onHostPrivacyChange(fn: PrivacyListener, read: () => Promise<HostPrivacy> = () => hostPrivacyNow()): () => void {
   privacyListeners.add(fn)
   if (!privacyWatch) {
-    const w: PrivacyWatch = { timer: null, sig: null, name: `host-privacy-${Math.random().toString(36).slice(2, 10)}` }
+    const w: PrivacyWatch = { timer: null, sig: null, mark: '', name: `host-privacy-${Math.random().toString(36).slice(2, 10)}`, offs: [] }
     privacyWatch = w
+    // Read again only after a write of the config, or when two names prove to be one machine: a task change says nothing about the hosts.
+    let hosts: Promise<string> | null = null
+    const sharedMark = async (): Promise<string> => sha12(await (await import('../hosts/shared-host.js')).sharedHostsMark())
+    const hostsMoved = (): void => { hosts = null; later() }
     const check = async (): Promise<void> => {
-      const sig = (await read()).sig
+      const kept = (await read()).sig
+      // With nothing kept, whose a host is changes no copy.
+      const mark = kept && await (hosts ??= sharedMark().catch((err) => { hosts = null; throw err }))
+      const sig = kept && `${kept}|${mark}`
       const changed = w.sig !== null && sig !== w.sig
+      const moved = { hosts: !!w.mark && !!mark && mark !== w.mark }
       w.sig = sig
-      if (changed && privacyWatch === w) for (const l of [...privacyListeners]) { try { l() } catch { /* a listener's own failure */ } }
+      w.mark = mark
+      if (changed && privacyWatch === w) for (const l of [...privacyListeners]) { try { l(moved) } catch { /* a listener's own failure */ } }
     }
     const later = (): void => {
       if (w.timer || privacyWatch !== w) return
@@ -460,7 +477,9 @@ export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPriv
       bus.subscribe(w.name, (event) => { if (event.name.startsWith('task:')) later() }, { global: true, interest: ['task:'] })
     }).catch(() => {})
     // A session that moved machine or was archived changes no task, and moves one all the same.
-    void import('../session-tracker.js').then(({ onSessionStoreWrite }) => { if (privacyWatch === w) w.offSessions = onSessionStoreWrite(later) }).catch(() => {})
+    void import('../session-tracker.js').then(({ onSessionStoreWrite }) => { if (privacyWatch === w) w.offs.push(onSessionStoreWrite(later)) }).catch(() => {})
+    void import('../config-manager.js').then(({ onConfigWritten }) => { if (privacyWatch === w) w.offs.push(onConfigWritten(hostsMoved)) }).catch(() => {})
+    void import('../hosts/daemon-twins.js').then(({ onDaemonTwinsChange }) => { if (privacyWatch === w) w.offs.push(onDaemonTwinsChange(hostsMoved)) }).catch(() => {})
   }
   return () => {
     privacyListeners.delete(fn)
@@ -468,12 +487,12 @@ export function onHostPrivacyChange(fn: () => void, read: () => Promise<HostPriv
     const w = privacyWatch
     privacyWatch = null
     if (w.timer) clearTimeout(w.timer)
-    w.offSessions?.()
+    for (const off of w.offs) off()
     void import('../event-bus.js').then(({ bus }) => bus.unsubscribe(w.name)).catch(() => {})
   }
 }
 
-/** The targets the rule applies to: a host's replica, never the companion. */
+/** The targets the rule is asked for: a host's replica, never the companion (the user's own). */
 export function leavesOutPrivate(target: { kind: string }): boolean {
   return target.kind === 'host'
 }

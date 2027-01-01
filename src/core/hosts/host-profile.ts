@@ -76,6 +76,13 @@ export interface HostProfile {
    * alias's row connected to then (same-daemon-record.ts). Aliases with one id are one machine.
    */
   machine?: { id: string; link: string; at: string };
+  /**
+   * Every name this one ever proved one machine with, and the addresses a marked machine's rows had: what a
+   * mark of `shared_hosts` goes by once a row is gone (kept-names.ts). Never what two names are merged by.
+   */
+  oneMachine?: { names: string[]; at: string[] };
+  /** The copies on this host that took tasks kept local, by kind (local-held.ts). */
+  localHeld?: string[];
   updatedAt: string;
 }
 

@@ -537,6 +537,8 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // `replica.drop` (a kind the user stopped keeping here). While the leader
   // cannot answer, note_read / note_search / memory_read / skill_read are read
   // from it. Trusted socket only, never bridge-reachable. Optional: without it the primary pushes nothing.
+  // `leftOut` beside the manifest names rows the leader keeps off this host: no loss to the half rule. A daemon that
+  // does not read it refuses by the counts alone, and the leader goes in steps (core/replication/left-out-steps.ts).
   'host-replica-v1',
   // 'attachment-copy-v1' (attachment-copy-core.ts, the same core the cloud companion
   // keeps its copy with): this host keeps a copy of the pictures and files in the

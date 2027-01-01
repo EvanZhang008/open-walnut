@@ -9,7 +9,7 @@
  *                           caller, else this box's copy of the sessions, so the route never takes
  *                           another for it. A session caller whose task this box cannot tell takes
  *                           nothing: its route would read the caller as a person and guess
- *   no kept task            a call naming a task kept off every host's copies (replication/host-private.ts)
+ *   no kept task            a call naming a task kept off that host's copies (replication/host-private.ts)
  *                           takes nothing here: its words never come back to a host from this box.
  *                           The host holds such a call itself first (replica/kept-local-calls.ts); this
  *                           catches what it could not see (a short prefix, a task named by default)

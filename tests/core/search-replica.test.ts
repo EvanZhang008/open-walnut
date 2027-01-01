@@ -48,7 +48,7 @@ vi.mock('../../src/core/search.js', async (importOriginal) => {
   return { ...real, clearSearchResultCache: vi.fn(real.clearSearchResultCache) }
 })
 
-import { WALNUT_HOME, TASKS_DIR } from '../../src/constants.js'
+import { CONFIG_FILE, WALNUT_HOME, TASKS_DIR } from '../../src/constants.js'
 import { createSearchIndex, type SearchIndex } from '../../src/lib/hybrid-search/index.js'
 import * as wiring from '../../src/core/search/wiring.js'
 import * as store from '../../src/core/replication/search-replica-store.js'
@@ -413,7 +413,7 @@ describe('the companion copy of the search index', () => {
     })
   })
 
-  it('a host never holds the docs of a task kept local and of its sessions; one it held goes at the next round', async () => {
+  it('a shared host never holds the docs of a task kept local and of its sessions; one it held goes at the next round', async () => {
     let kept: string[] = []
     const host: ReplicaTarget = { ...companion, id: 'host:devbox', kind: 'host', label: 'devbox' }
     targets = [host]
@@ -436,6 +436,72 @@ describe('the companion copy of the search index', () => {
     gone.mockRestore()
     expect(copyDoc('task', 't-1')).toBeUndefined()
     expect(copyDoc('session', 's-1')).toBeUndefined()
+    // The same host once it is one only the user uses (its row says nothing of being shared): both come back, still local.
+    fs.writeFileSync(CONFIG_FILE, 'version: 1\nhosts:\n  devbox: { hostname: devbox.example.test }\n')
+    try {
+      expect(await syncSearchReplica(hosting)).toEqual([expect.objectContaining({ action: 'synced', inSync: true })])
+      expect(copyDoc('task', 't-1')).toBeDefined()
+      expect(copyDoc('session', 's-1')).toBeDefined()
+    } finally { fs.rmSync(CONFIG_FILE, { force: true }) }
+  })
+
+  describe('a machine marked as one other people use while the docs go out', () => {
+    const BEDS = Array.from({ length: 120 }, (_, i) => `quince-${i}`)
+    const config = async (shared: boolean): Promise<void> => {
+      fs.writeFileSync(CONFIG_FILE, `version: 1\nhosts:\n  devbox: { hostname: devbox.example.test }\n  newdev: { hostname: newdev.example.test }\n${shared ? 'shared_hosts: { devbox: true }\n' : ''}`)
+      ;(await import('../../src/core/config-manager.js')).announceConfigWritten()
+    }
+    const hosting: SearchReplicaDeps = { ...deps, restMs: () => HOST_REST_MS, privacy: async () => hostPrivacyOf(BEDS.map((id) => ({ id, sync_hold: { target: 'acme', state: 'chosen', at: 'x' } })), []) }
+    const held = (): number => BEDS.filter((id) => copyDoc('task', id)).length
+    beforeEach(async () => {
+      await config(false)
+      for (const [i, id] of BEDS.entries()) src.upsert({ kind: 'task', ref: id, title: `Quince ${i}`, note: `quince bed ${i} ${'row of seeds '.repeat(4000)}`, updatedAt: 9_000 + i })
+    })
+
+    it('gets no doc of them after the mark, and gives up what it has in the same round; an urgent round runs after it', async () => {
+      let puts = 0
+      let after = 0
+      let urgent: Promise<unknown> | null = null
+      targets = [{ ...companion, id: 'host:devbox', kind: 'host', label: 'devbox', post: async (p, o) => {
+        const body = p as { op?: string; docs?: Array<{ k: string }> }
+        if (body.op === 'put' && urgent) after += (body.docs ?? []).filter((d) => d.k.includes('quince')).length
+        const r = await companion.post(p, o)
+        if (body.op === 'put' && ++puts === 2) { await config(true); expect(held()).toBeGreaterThan(0); urgent = syncSearchReplica(hosting, { now: true }) }
+        return r
+      } }]
+      const first = await syncSearchReplica(hosting, { now: true })
+      expect(first).toEqual([expect.objectContaining({ target: 'host:devbox', action: 'synced', inSync: true })])
+      expect({ after, held: held() }).toEqual({ after: 0, held: 0 })
+      expect(copyDoc('task', 't-1'), 'the docs it may hold are there').toBeDefined()
+      const then = await urgent
+      expect(then, 'a round of its own').not.toBe(first)
+      expect(then).toEqual([{ target: 'host:devbox', action: 'in-sync' }])
+    })
+
+    it('never waits for the long copy of another machine', async () => {
+      targets = [{ ...companion, id: 'host:devbox', kind: 'host', label: 'devbox' }]
+      await syncSearchReplica(hosting, { now: true })
+      expect(held()).toBe(BEDS.length)
+      // newdev comes first in the list and has everything still to get; it only says what it was sent.
+      const sent: string[] = []
+      let urgent: Promise<unknown> | null = null
+      const newdev: ReplicaTarget = { ...companion, id: 'host:newdev', kind: 'host', label: 'newdev', post: async (p) => {
+        const body = p as { op?: string; docs?: unknown[]; entries?: Array<{ k: string }>; digest?: string }
+        if (body.op === 'status') return { ok: true, reply: { ok: true, enabled: true } }
+        if (body.op === 'sync') return { ok: true, reply: { ok: true, need: body.entries!.map((e) => e.k) } }
+        sent.push(`devbox holds ${held()}`)
+        if (sent.length === 2) { await config(true); urgent = syncSearchReplica(hosting, { now: true, hosts: true }) }
+        return { ok: true, reply: { ok: true, stored: body.docs!.length, ...(body.digest ? { inSync: true } : {}) } }
+      } }
+      targets = [newdev, ...targets]
+      await syncSearchReplica(hosting, { now: true })
+      const round = await urgent
+      expect(round).toEqual([expect.objectContaining({ target: 'host:devbox', action: 'synced', inSync: true }), expect.objectContaining({ target: 'host:newdev', action: 'synced', inSync: true })])
+      const cleared = sent.indexOf('devbox holds 0')
+      expect(cleared, 'within a batch of the mark').toBeGreaterThan(0)
+      expect(cleared).toBeLessThan(12)
+      expect(new Set(sent.slice(cleared))).toEqual(new Set(['devbox holds 0']))
+    })
   })
 
   it('leaving out most of a large copy is the user\'s choice: applied, never refused as an emptied index (4f)', async () => {
@@ -456,6 +522,37 @@ describe('the companion copy of the search index', () => {
     expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'failed', error: 'manifest_removes_most_docs' })])
     expect(copy().stats().docs).toBe(214)
   })
+
+  it('after a restart of the leader the docs left out are told by hash, so the copy drops those it held and is named none it never had', async () => {
+    const said: Array<Record<string, unknown>> = []
+    let old = false
+    targets = [{ ...companion, post: async (payload, o) => {
+      said.push(payload)
+      const r = await companion.post(payload, o)
+      if (old && r.ok) delete r.reply.dropByHash
+      return r
+    } }]
+    const notes = (from: number, to: number): void => { for (let i = from; i < to; i++) src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/quince/n${i}.md`, title: `Quince note ${i}`, note: `Bed ${i}`, updatedAt: 20_000 + i }) }
+    let keep: SearchKeep | null = null
+    const keeping: SearchReplicaDeps = { ...deps, keep: async () => keep, notePrefix: 'note:~/notes/' }
+    for (const older of [false, true]) {
+      old = older
+      keep = null
+      notes(0, 210)
+      src.remove('note', `${MAC_HOME}/notes/quince/n999.md`)
+      await syncSearchReplica(keeping)
+      expect(copy().stats().docs).toBe(214)
+      _resetSearchReplicaForTesting()
+      notes(999, 1000)
+      keep = { notes: true, memory: true, skills: true, notesExclude: ['quince'] }
+      said.length = 0
+      expect(await syncSearchReplica(keeping)).toEqual([expect.objectContaining({ action: 'synced', removed: 210, inSync: true })])
+      expect(copy().stats().docs).toBe(4)
+      const sync = said.find((p) => p.op === 'sync')!
+      // An older copy knows only names, and without them it would leave the text in its file.
+      expect([JSON.stringify(said).includes('quince'), (sync.drop as string[] | undefined)?.length, (sync.dropHashes as string[] | undefined)?.length]).toEqual(older ? [true, 211, undefined] : [false, undefined, 211])
+    }
+  }, 60_000)
 
   it('a manifest that removes many docs lets the loop go after each, for as long as a slow one held it', async () => {
     for (let i = 0; i < 60; i++) src.upsert({ kind: 'note', ref: `${MAC_HOME}/notes/many/n${i}.md`, title: `One of many ${i}`, note: `Note ${i}`, updatedAt: 20_000 + i })

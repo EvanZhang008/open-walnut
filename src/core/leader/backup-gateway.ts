@@ -142,7 +142,7 @@ export interface BackupGatewayDeps {
    */
   macMergesFields?: () => Promise<boolean>
   /**
-   * Whether any of these tasks is kept off every host's copies (replication/host-private.ts): a call
+   * Whether any of these tasks is kept off that host's copies (replication/host-private.ts): a call
    * that names one takes nothing here. Absent: every such call takes nothing (no answer about a task
    * this box cannot tell is not kept).
    */

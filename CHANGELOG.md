@@ -10,6 +10,8 @@ breaking changes).
 
 - After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
   Their words are kept
+- A task kept local is now copied to each of your own machines, like any other task; it still goes to no outside service.
+  For a machine other people use too, turn on Settings > Remote Hosts > This host > "Other people use this machine": it gets no copy, except of a task that runs there
 - A subagent on another host (`subagent_run` with `host`) brings back only the files it puts in its
   out folder. A path its answer only names stays on that host and is listed there; `host_copy`
   fetches one. Links in the out folder are not followed.

@@ -42,7 +42,8 @@ import type { Config } from './types.js'
 import { _resetAttachmentReplicaForTesting, forgetAttachments, syncAttachments } from './attachment-replica.js'
 import { memoryEntriesForHost, replicaExtras, type Extras } from './host-replica-extras.js'
 import { peekKindState } from './replication/replica-status.js'
-import { cleanKeepEntries, leftOut } from './replication/keep-rule.js'
+import { cleanKeepEntries, leftOutBy } from './replication/keep-rule.js'
+import { goingByRule, leaveOutInSteps } from './replication/left-out-steps.js'
 import { companionKeepOf } from './replication/companion-keep.js'
 import { runsCopyless } from './host-server/copyless.js'
 import { noteRefusalEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './replication/round-outage.js'
@@ -132,7 +133,7 @@ const noteCache = new Map<string, NoteCacheRow>()
 /** Notes the last walk of a root left out for their size (WP11: a host refuses away writes to them). */
 const tooBigByRoot = new Map<string, string[]>()
 
-/** The notes too large to copy, as the last walk of `root` found them (capped). */
+/** The notes too large to copy, as the last walk of `root` found them. */
 export function notesTooBig(root = notesRoot()): string[] {
   return tooBigByRoot.get(root) ?? []
 }
@@ -232,6 +233,7 @@ async function walkNotes(exclude: string[], root: string, tree: boolean, kept: M
   const out: ReplicaEntry[] = []
   const seen = new Set<string>()
   const tooBig: string[] = []
+  const isOut = leftOutBy(exclude)
   const walk = async (dir: string, relDir: string): Promise<void> => {
     let names: import('node:fs').Dirent[]
     try { names = await fsp.readdir(dir, { withFileTypes: true }) } catch { return }
@@ -239,15 +241,15 @@ async function walkNotes(exclude: string[], root: string, tree: boolean, kept: M
       if (d.name.startsWith('.')) continue
       const rel = relDir ? `${relDir}/${d.name}` : d.name
       if (d.isDirectory()) {
-        if (leftOut(rel, exclude) || (tree && walnutOwnedNote(`${rel}/`))) continue
+        if (isOut(rel) || (tree && walnutOwnedNote(`${rel}/`))) continue
         await walk(path.join(dir, d.name), rel)
         continue
       }
-      if (!d.isFile() || !/\.md$/i.test(d.name) || leftOut(rel, exclude)) continue
+      if (!d.isFile() || !/\.md$/i.test(d.name) || isOut(rel)) continue
       const abs = path.join(dir, d.name)
       let st: import('node:fs').Stats
       try { st = await fsp.stat(abs) } catch { continue }
-      if (st.size > MAX_NOTE_BYTES) { if (tooBig.length < 5_000) tooBig.push(rel); continue }
+      if (st.size > MAX_NOTE_BYTES) { tooBig.push(rel); continue }
       seen.add(abs)
       let row = noteCache.get(abs)
       if (!row || row.mtimeMs !== st.mtimeMs || row.size !== st.size || row.ctimeMs !== st.ctimeMs || row.ctimeMs >= row.readAt - COARSE_TIME_MS) {
@@ -687,7 +689,7 @@ function vaultHoldsTaskFolders(): boolean {
 }
 
 /**
- * The folders of the tasks kept local, which a host's notes copy leaves out as it leaves out the
+ * The folders of the tasks kept local, which a shared host's notes copy leaves out as it leaves out the
  * user's own choices (replication/host-private.ts): their notes, their pictures, and what the host
  * is told it lacks. None for the companion, which holds every task.
  */
@@ -697,11 +699,27 @@ async function keptFoldersFor(target: ReplicaTarget): Promise<string[]> {
   return keptVaultFolders(notesRoot(), async () => privacyForTarget(await hostPrivacyNow(), { id: target.hostKey }))
 }
 
+/**
+ * What the rule keeps off this target now, as one word ('' for a machine of the user's own). A round asks it at its
+ * start and again before each thing it sends: a machine marked meanwhile, or a task made local, and the rest of the
+ * round is another list's.
+ */
+async function ruleNow(target: ReplicaTarget): Promise<string> {
+  if (target.companion) return ''
+  return (await import('./replication/rule-gate.js')).ruleWord({ id: target.hostKey })
+}
+
+/** The user's own left-out entries, without those inside a folder the rule leaves out: it goes whole, and a name in it is that task's. */
+const outside = (entries: readonly string[], kept: readonly string[]): string[] => { const inside = leftOutBy([...kept]); return entries.filter((e) => !inside(e)) }
+
 async function searchExclude(config: Config): Promise<string[]> {
   return cleanKeepEntries((config as { search?: { excluded_folders?: unknown } }).search?.excluded_folders)
 }
 
-async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep, config: Config): Promise<ReplicaRoundResult> {
+/** A round whose rule changes before anything went starts over, at most this often in a row: then it waits for the next one. */
+const RULE_RESTARTS = 10
+
+async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep, config: Config, restarts = 0): Promise<ReplicaRoundResult> {
   const home = WALNUT_HOME
   const memoKey = `${target.hostKey}\u0000${kind}`
   const on = kind === 'notes' ? keep.notes : kind === 'memory' ? keep.memory : keep.skills
@@ -717,10 +735,13 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     return { kind, action: 'dropped' }
   }
   const askedBefore = asks.get(memoKey) ?? 0
+  const rule = await ruleNow(target)
   let entries: ReplicaEntry[]
   let docs: JsonKind | null = null
   let extras: Extras | null = null
   let kept: string[] = []
+  /** The rows a rule leaves out of this host's copy. */
+  let off: ReplicaEntry[] = []
   let walkedAt: number | undefined
   if (kind === 'notes') {
     // The walk first: hosts that start a round together share it.
@@ -728,18 +749,27 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     entries = walk.entries
     walkedAt = walk.startedAt
     kept = await keptFoldersFor(target)
-    if (kept.length > 0) entries = entries.filter((e) => !leftOut(e.k, kept))
+    if (kept.length > 0) {
+      const keptHere = leftOutBy(kept)
+      off = entries.filter((e) => keptHere(e.k))
+      entries = entries.filter((e) => !keptHere(e.k))
+    }
   } else {
     const skills = kind === 'skills' ? await (await import('./skill-store.js')).listAllSkills() : []
     docs = kind === 'skills' ? skillDocs(skills) : await memoryDocs()
     entries = [...docs.entries]
     // The rest of the memory dir and the skills' references, for every target alike.
     extras = await replicaExtras(kind, skills)
-    // A host's memory copy leaves a kept-local task's files out (replication/host-private.ts); the companion keeps them.
-    entries.push(...(kind === 'memory' && !target.companion ? await memoryEntriesForHost(extras, target.hostKey) : extras.entries))
+    // A shared host's memory copy leaves a kept-local task's files out (replication/host-private.ts); the companion keeps them.
+    if (kind === 'memory' && !target.companion) {
+      const forHost = await memoryEntriesForHost(extras, target.hostKey)
+      entries.push(...forHost.entries)
+      const named = new Set(forHost.leftOut)
+      off = extras.entries.filter((e) => named.has(e.k))
+    } else entries.push(...extras.entries)
   }
   const opts = kind === 'notes'
-    ? { searchExclude: await searchExclude(config), keepExclude: [...keep.notesExclude, ...kept], tooBig: notesTooBig() }
+    ? { searchExclude: outside(await searchExclude(config), kept), keepExclude: [...outside(keep.notesExclude, kept), ...kept], tooBig: outside(notesTooBig(), kept) }
     : undefined
   const manifestHash = sha12(JSON.stringify([entries, opts ?? null]))
   if (lastManifest.get(memoKey) === manifestHash) {
@@ -747,11 +777,23 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     await endRefusal(target.hostKey, kind)
     return { kind, action: 'unchanged', entries: entries.length }
   }
-  const guard = await removalGuard(target.hostKey, kind, entries, [target.moves === true, opts ?? null])
-  if (guard.held) return { kind, action: 'unchanged', entries: entries.length, refusedHeld: true }
-  const asOf = Date.now()
-  const base = { home, kind, asOf, manifestId: manifestHash, ...(opts ? { opts } : {}), ...guard.params }
   const taken = await lastTaken(memoKey)
+  // Of them, those the host may hold: what it took last, or all while that is not known.
+  if (taken) {
+    const sent = new Set(entries.map((e) => e.k))
+    const named = new Set(off.map((e) => e.k))
+    const byFolder = leftOutBy(opts?.keepExclude ?? [])
+    off = [...taken.entries.values()].filter((e) => !sent.has(e.k) && (named.has(e.k) || byFolder(e.k)))
+  }
+  const guard = await removalGuard(target.hostKey, kind, entries, [target.moves === true, opts ?? null, off.length])
+  if (guard.held) return { kind, action: 'unchanged', entries: entries.length, refusedHeld: true }
+  if (await ruleNow(target) !== rule) {
+    if (restarts >= RULE_RESTARTS) throw new Error('what this host may keep changes faster than a round')
+    return syncKind(target, kind, keep, config, restarts + 1)
+  }
+  const asOf = Date.now()
+  // A name is sent only to take away what is there: no row the rule leaves out is named before the copy says it holds it (`going`).
+  const base = { home, kind, asOf, manifestId: manifestHash, ...(opts ? { opts } : {}), ...(off.length ? { sayGoing: true } : {}), ...guard.params }
   const last = wholeOnly.has(memoKey) ? undefined : taken
   // The moves are worked out only for a manifest that goes with them (the changes remove keys, or the list goes whole).
   if (kind === 'notes' && !noteHolders.has(target.hostKey)) { noteHolders.set(target.hostKey, null); saveTaken() }
@@ -785,8 +827,18 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
     let batchBytes = 0
     let sent = 0
     let skipped = 0
+    let stopped = false
     const flush = async (): Promise<void> => {
       if (batch.length === 0) return
+      if (await ruleNow(target) !== rule) {
+        // What goes from here on may be no business of this host any more: the next round, at once, says what is.
+        stopped = true
+        skipped += batch.length
+        batch = []
+        const round = inFlight.get(target.hostKey)
+        if (round) round.rerun = true
+        return
+      }
       const res = await target.send('replica.put', { home, kind, files: batch }, PUT_TIMEOUT_MS)
       if (res.ok !== true) throw new Error(typeof res.error === 'string' ? res.error : 'replica.put refused')
       sent += typeof res.stored === 'number' ? res.stored : 0
@@ -794,21 +846,38 @@ async function syncKind(target: ReplicaTarget, kind: ReplicaKind, keep: HostKeep
       batchBytes = 0
     }
     for (const k of need) {
+      if (stopped) { skipped++; continue }
       const body = docs ? docs.body(k) ?? (extras ? await extras.body(k) : null) : await noteBody(k)
       // Changed since the manifest: the next round sends the new one.
       if (body === null || sha12(body) !== wanted.get(k)) { skipped++; continue }
       const bytes = Buffer.byteLength(body)
       if (batch.length > 0 && batchBytes + bytes > PUT_BATCH_BYTES) await flush()
+      if (stopped) { skipped++; continue }
       batch.push({ k, body })
       batchBytes += bytes
     }
     await flush()
     return { sent, skipped }
   }
+  const say = (level: 'info' | 'warn', message: string, data: Record<string, unknown>) => log.session[level](message, { host: target.hostKey, kind, ...data })
+  // The copy said what it would lose: those of them that go by the rule are named back to it, and are no loss.
+  const byRule = reply.ok !== true && refusedMost(reply) ? goingByRule(reply, off) : null
+  if (byRule?.length) {
+    const renamed = target.moves ? wholeMoves(kind, taken, entries, changeMoves) : []
+    listed = entries.length
+    reply = await target.send('replica.sync', { ...base, entries, leftOut: byRule, ...(renamed.length ? { renamed } : {}) })
+  }
+  // A copy that does not know what goes by a rule refused it: those rows go in steps its own half rule takes, by key and hash alone.
+  if (reply.ok !== true && refusedMost(reply) && !byRule) {
+    const renamed = target.moves && off.length ? wholeMoves(kind, taken, entries, changeMoves) : []
+    reply = await leaveOutInSteps({
+      refusal: reply, entries, off: off.map(({ k, h, n }) => ({ k, h, n })), sent: !!taken, say,
+      sync: (list, step) => target.send('replica.sync', { ...base, ...(step === 'part' ? { manifestId: sha12(JSON.stringify(['part', list])) } : {}), entries: list, ...(renamed.length ? { renamed } : {}) }),
+    }) ?? reply
+  }
   // A copy that cannot take moves refused a move: it goes in two steps its own half rule judges.
   let bridgeSent = 0
   if (reply.ok !== true && refusedMost(reply) && !target.moves) {
-    const say = (level: 'info' | 'warn', message: string, data: Record<string, unknown>) => log.session[level](message, { host: target.hostKey, kind, ...data })
     reply = await moveInTwoSteps({
       entries, pairs: wholeMoves(kind, taken, entries, changeMoves), taken: taken?.entries, say,
       sync: (list, step) => target.send('replica.sync', { ...base, ...(step === 'bridge' ? { manifestId: sha12(JSON.stringify(['bridge', list])) } : {}), entries: list }),
@@ -928,8 +997,11 @@ async function hostRounds(target: ReplicaTarget): Promise<ReplicaRoundResult[]> 
         if (away !== null) { results.push({ kind, action: 'failed', error: away }); continue }
         const startedAt = Date.now()
         try {
+          // Skills are no task's.
+          const taken = target.companion || kind === 'skills' ? null : await localRound(target, kind)
           const r = await meteredStep(`copies ${kind}`, () => syncKind(target, kind, keep!, config))
           results.push(r)
+          if (!r.refusedHeld) await taken?.()
           // A memo's `unchanged` asked nothing of the host: only a reply proves it is back. Any
           // round but a held refusal leaves the host holding the kind's manifest.
           if (r.action !== 'unchanged') noteRoundReached(log.session, 'host replica', roundTarget(target))
@@ -953,13 +1025,22 @@ async function hostRounds(target: ReplicaTarget): Promise<ReplicaRoundResult[]> 
   return results
 }
 
+/** A round of `part` to a host, for what the settings page says a shared machine still holds (hosts/local-held.ts). */
+async function localRound(target: ReplicaTarget, part: string): Promise<() => Promise<void>> {
+  const [{ localCopyBegins }, { hostPrivacyNow }] = await Promise.all([import('./hosts/local-held.js'), import('./replication/host-private.js')])
+  return localCopyBegins(target.hostKey, part, () => hostPrivacyNow())
+}
+
 /** The name every round gives this box ('companion', `host:<hostKey>`): one outage and one disk gauge per box. */
 function roundTarget(target: ReplicaTarget): string {
   return target.companion ? 'companion' : `host:${target.hostKey}`
 }
 
 async function attachmentsRound(target: ReplicaTarget, keep: HostKeep): Promise<void> {
-  const r = await syncAttachments(target, { on: keep.attachments, exclude: [...keep.notesExclude, ...(await keptFoldersFor(target))] })
+  const taken = target.companion ? null : await localRound(target, 'attachments')
+  const kept = await keptFoldersFor(target)
+  const r = await syncAttachments(target, { on: keep.attachments, exclude: [...outside(keep.notesExclude, kept), ...kept] })
+  if (r.action !== 'failed' && r.action !== 'skipped') await taken?.()
   if (r.action === 'failed') noteRoundFailure(log.session, 'host replica attachments', roundTarget(target), r.error ?? 'failed', { kind: 'attachments' }, { message: 'host replica: attachments round failed' })
   // `skipped` sent nothing (a refusal held back, an older host); anything else leaves the host holding the pictures' list.
   else if (r.action !== 'skipped') noteRefusalEnded(log.session, 'host replica attachments', roundTarget(target), 'attachments')

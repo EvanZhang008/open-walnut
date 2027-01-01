@@ -19,6 +19,7 @@ import { COMPANION_ALIAS, migrateLegacyCompanionKeep } from './replication/compa
 import { applyFoundHostAnswers, askingAboutFoundHosts, mergeFoundHosts } from './hosts/found-hosts.js';
 import { keepNotOfferedRows } from './hosts/found-host-offer.js';
 import { withoutAddresslessNewHosts } from './net/net-hosts.js';
+import { marksOf } from './hosts/shared-marks.js';
 import { newHostsKeepNoNotes } from './hosts/new-host-keep.js';
 import { noteRequestTagConfig } from './sessions/request-tag.js';
 import { deepFreeze } from '../utils/json-kept.js';
@@ -189,8 +190,10 @@ export async function readStoredConfig(): Promise<Partial<Config> | null> {
   }
 }
 
+/** Configs replicaConfig answered with before the leader's settings came. */
+const uncopiedConfigs = new WeakSet<object>();
 /** The last config replicaConfig built, with the copies' versions it was asked at. */
-let replicaBuilt: { key: string; config: Config; leaderMachine: unknown } | null = null;
+let replicaBuilt: { key: string; config: Config; leaderMachine: unknown; copied: boolean } | null = null;
 
 /**
  * getConfig() on a host replica (docs/plan/walnut-replica-servers-impl.md WP5), and what the
@@ -216,13 +219,15 @@ export async function replicaConfig(): Promise<Config> {
   if (!built) {
     const [copy, favorites] = await Promise.all([configCopy.readConfigCopy(), prefsCopy.readFavoritesCopy()]);
     const { favorites: _never, ...copied } = (copy ?? {}) as Record<string, unknown>;
-    const config = normalizeReadConfig(withCopiedSession({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config));
+    const config = withMarksRead(normalizeReadConfig(withCopiedSession({ ...DEFAULT_CONFIG, ...copied, ...(favorites ? { favorites } : {}) } as Config)));
     // Under the versions it was asked at: a copy that changed during the reads is read again next time.
-    built = replicaBuilt = { key, config, leaderMachine: copied.leader_machine };
+    built = replicaBuilt = { key, config, leaderMachine: copied.leader_machine, copied: copy !== null };
   }
   // What the replica's own words call the leader (replication/needs-leader.ts leaderWords).
   noteLeaderMachine(built.leaderMachine);
-  return structuredClone(built.config);
+  const config = structuredClone(built.config);
+  if (!built.copied) uncopiedConfigs.add(config);
+  return config;
 }
 
 /**
@@ -319,6 +324,14 @@ export function isFallbackConfig(config: object): boolean {
   return fallbackConfigs.has(config);
 }
 
+/**
+ * Do this config's `hosts` and `shared_hosts` say what the user set? Not one made up over an unreadable
+ * file, nor a replica's before the leader's settings came. A first run does: nobody set anything yet.
+ */
+export function readsHostSettings(config: object): boolean {
+  return (!isFallbackConfig(config) || isFirstRunConfig(config)) && !uncopiedConfigs.has(config);
+}
+
 /** What getConfig answers for a parsed config.yaml, made on a copy of it. */
 function mergedConfig(doc: Record<string, unknown>, discovered: ReadonlyMap<string, DiscoveredHost> | null): Config {
   const config = normalizeReadConfig({ ...DEFAULT_CONFIG, ...cloneYamlData(doc) as unknown as Config });
@@ -328,6 +341,12 @@ function mergedConfig(doc: Record<string, unknown>, discovered: ReadonlyMap<stri
   // The paired cloud box, reached over the daemon tunnel (in memory only:
   // saveConfig / updateConfig strip it again, see withoutCloudBoxHost).
   injectCloudBoxHost(config, isFollower());
+  return withMarksRead(config);
+}
+
+/** `shared_hosts` as it counts, once every row it may name is there: what the settings page and every rule read (hosts/shared-marks.ts). */
+function withMarksRead(config: Config): Config {
+  if (config.shared_hosts !== undefined) config.shared_hosts = marksOf(config.shared_hosts, config.hosts);
   return config;
 }
 
@@ -509,7 +528,12 @@ export async function saveConfig(config: Config): Promise<void> {
  * user had just saved. A file that does not parse is refused, never replaced.
  */
 export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOptions = {}): Promise<void> {
-  return modifyConfigDoc((existing) => {
+  // One switch of `shared_hosts` is written over the marks as they are read: a list or another letter case stays what it marks.
+  const rows = partial.shared_hosts === undefined ? undefined : (await getConfig({ view: true })).hosts;
+  const marks = partial.shared_hosts === undefined && partial.hosts === undefined ? null : await (await import('./hosts/shared-host.js')).marksWriter();
+  // The machines switched off are the user's own: under each of their names, whichever one the mark was written by.
+  const own = opts.wholeSections ? [] : Object.entries(partial.shared_hosts ?? {}).filter(([, on]) => !on).map(([name]) => name);
+  await modifyConfigDoc((existing) => {
     // The companion's keep choice where an older build kept it moves to cloud_bridge
     // first, so a partial that replaces `hosts` or `cloud_bridge` never drops it.
     migrateLegacyCompanionKeep(existing);
@@ -519,7 +543,9 @@ export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOp
       if (isCopyOnlyConfigKey(key)) continue;
       // The flags a reader got from getConfig carry a test run's own Threads (withRunExperiments): never stored.
       const sent = key === 'experimental' ? withoutRunMark(value) : value;
-      if (sent !== undefined) existing[key] = writeConfigSection(key, existing[key], sent, opts);
+      const read = key === 'shared_hosts' ? marksOf(existing[key], { ...rows, ...existing.hosts as Config['hosts'] }) : existing[key];
+      const stored = key === 'shared_hosts' && own.length && read && marks ? marks.unmark(read as Record<string, boolean>, own) : read;
+      if (sent !== undefined) existing[key] = writeConfigSection(key, stored, sent, opts);
     }
     migrateLegacyCompanionKeep(existing);
     dropLegacyBucketBesideDestination(existing);
@@ -534,9 +560,12 @@ export async function updateConfig(partial: Partial<Config>, opts: ConfigWriteOp
       if (partial.hosts !== undefined && opts.mergeEntries) existing.hosts = withoutAddresslessNewHosts(existing.hosts as Record<string, unknown>, hostsBefore);
       // A host this write adds keeps no copy of the notes unless its row says so (new-host-keep.ts).
       if (partial.hosts !== undefined) existing.hosts = newHostsKeepNoNotes(existing.hosts as Record<string, unknown>, hostsBefore, existing.experimental);
+      // A marked row this write takes away leaves its mark to the other names of its machine (hosts/shared-host.ts).
+      if (partial.hosts !== undefined) marks?.carry(existing, hostsBefore as Config['hosts']);
     }
     return { write: true, result: undefined };
   });
+  if (own.length) await marks?.done(own);
 }
 
 /**

@@ -387,6 +387,8 @@ const WALKS_NO_DIAL: Record<string, string> = {
   'src/core/net/net-rows.ts': 'the joined rows themselves',
   'src/core/observability/bug-report.ts': 'a bug report lists every row as it is',
   'src/core/plugins/backend-forward.ts': 'labels only',
+  'src/core/hosts/shared-marks.ts': 'the names a hand-written shared_hosts may mean; the own row counts as no shared machine whatever is marked (shared-host.ts)',
+  'src/core/hosts/shared-host.ts': 'which machines other people use too, by name; the own row is the user\'s own machine unless the user marks it',
   'src/core/plugins/plugin-hosts.ts': 'a plugin names a row from the config; its work goes through link(), which answers the own row with this machine\'s daemon',
   'src/core/replication/config-allowlist.ts': 'which keys of the config copy travel',
   'src/core/replication/search-replica.ts': 'a change key of the keep settings',

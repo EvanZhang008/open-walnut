@@ -507,7 +507,7 @@ describe('the half rule (section 4): a manifest that would empty most of a large
     let err: (Error & { code?: string; detail?: Record<string, unknown> }) | null = null
     try { r.sync(HOME, 'notes', manifest(kept), clock + 1) } catch (e) { err = e as typeof err }
     expect(err?.code).toBe('manifest_removes_most_rows')
-    expect(err?.detail).toEqual({ local: 200, removing: 101, entries: 99, keys: keysHash(kept) })
+    expect(err?.detail).toEqual({ local: 200, removing: 101, unexplained: 101, entries: 99, keys: keysHash(kept) })
     expect(r.status(HOME).notes.entries).toBe(200)
     expect(r.read(HOME, 'notes', 'bulk/n150.md')).not.toBeNull()
     // Exactly half is not most: taken.

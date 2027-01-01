@@ -72,6 +72,10 @@ export interface ReplicaManifestRef {
    * (moveRows), so a move of most of the copy is no removal of most of it.
    */
   renamed?: unknown
+  /** Keys this copy may hold that the leader keeps off this host by a rule (core/replication/host-private.ts), each named: their removal is no loss. */
+  leftOut?: unknown
+  /** `true`: a refusal names the keys it would lose (`going`), so the leader names back only those of its rule, and no file this copy never had. */
+  sayGoing?: unknown
 }
 
 /**
@@ -228,8 +232,9 @@ export function createHostReplica(deps: HostReplicaDeps) {
   const REMOVAL_FLOOR = 200
   let journalView: ReplicaJournalView | null = null
 
-  function folders(raw: unknown, max: number): string[] | undefined {
-    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string').slice(0, max) : undefined
+  /** The words of a list, all of them: one cut short would keep what it no longer names, or say a note is not there. */
+  function words(raw: unknown): string[] | undefined {
+    return Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string') : undefined
   }
 
   /** A refusal the leader can read (`errorKind`), the copy left as it was. */
@@ -339,11 +344,13 @@ export function createHostReplica(deps: HostReplicaDeps) {
     const movedFrom = new Set(moves.map((m) => m[0]))
     const removing = Object.keys(st.index).filter((k) => !seen.has(k) && !holds.has(k) && !movedFrom.has(k))
     const local = Object.keys(st.index).length
-    // What the user's choice leaves out goes however much it is; only the rest counts.
-    const chosen = kind === 'notes' && opts && typeof opts === 'object'
-      ? { exclude: folders(opts.keepExclude, 200) ?? [], tooBig: new Set((folders(opts.tooBig, 5_000) ?? []).map((t) => t.toLowerCase())) }
-      : null
-    const unchosen = chosen ? removing.filter((k) => !leftOut(k, chosen.exclude) && !chosen.tooBig.has(k.toLowerCase())).length : removing.length
+    // What the user's choice leaves out, and what the leader names as kept off this host, goes however much it is; only the rest counts.
+    const named = new Set(words(ref?.leftOut))
+    const notes = kind === 'notes' && opts && typeof opts === 'object' ? opts : null
+    const chosen = leftOutBy(words(notes?.keepExclude) ?? [])
+    const tooBig = new Set((words(notes?.tooBig) ?? []).map((t) => t.toLowerCase()))
+    const going = removing.filter((k) => !named.has(k) && !chosen(k) && !tooBig.has(k.toLowerCase()))
+    const unchosen = going.length
     if (local >= REMOVAL_FLOOR && unchosen * 2 > local) {
       // The half rule (section 4): a leader that lost its store must not empty this copy.
       const c = guard?.confirmFor as { entries?: unknown; keys?: unknown } | undefined
@@ -351,7 +358,7 @@ export function createHostReplica(deps: HostReplicaDeps) {
       const confirmed = guard?.confirm === true && !!c && c.entries === seen.size && c.keys === keys
       if (!confirmed) {
         deps.log('warn', 'host replica: a manifest that removes most of the copy was refused', { kind, local, removing: removing.length, entries: seen.size })
-        throw refused('manifest_removes_most_rows', `the manifest would remove ${removing.length} of ${local} ${kind} kept here`, { local, removing: removing.length, entries: seen.size, keys })
+        throw refused('manifest_removes_most_rows', `the manifest would remove ${removing.length} of ${local} ${kind} kept here`, { local, removing: removing.length, unexplained: unchosen, ...(ref?.sayGoing === true ? { going } : {}), entries: seen.size, keys })
       }
       deps.log('warn', 'host replica: the leader confirmed a removal of most of the copy', { kind, local, removing: removing.length, entries: seen.size })
     }
@@ -384,8 +391,8 @@ export function createHostReplica(deps: HostReplicaDeps) {
       forget(home, kind, k)
     }
     st.opts = opts && typeof opts === 'object' ? {
-      searchExclude: folders(opts.searchExclude, 200),
-      ...(kind === 'notes' ? { keepExclude: folders(opts.keepExclude, 200), tooBig: folders(opts.tooBig, 5_000) } : {}),
+      searchExclude: words(opts.searchExclude),
+      ...(kind === 'notes' ? { keepExclude: words(opts.keepExclude), tooBig: words(opts.tooBig) } : {}),
     } : {}
     if (need.length === 0) { st.asOf = at; st.pendingAsOf = 0 } else st.pendingAsOf = at
     st.off = 0
@@ -479,23 +486,30 @@ export function createHostReplica(deps: HostReplicaDeps) {
 
   /** Whether `rel` is left out by one of `entries`: a folder, or one note with or without `.md`, any case. */
   function leftOut(rel: string, entries: readonly string[]): boolean {
-    if (!entries || entries.length === 0) return false
-    const k = rel.toLowerCase()
-    for (const raw of entries) {
-      const e = String(raw ?? '').trim().split('\\').join('/').replace(/^(\.\/)+/, '').replace(/^\/+|\/+$/g, '').toLowerCase()
-      if (!e) continue
-      if (k === e || k.startsWith(`${e}/`)) return true
-      if (!e.endsWith('.md') && k === `${e}.md`) return true
+    return leftOutBy(entries)(rel)
+  }
+
+  /** `leftOut` for many keys: the entries are read once. */
+  function leftOutBy(entries: readonly string[]): (rel: string) => boolean {
+    if (!entries || entries.length === 0) return () => false
+    const left = new Set(entries.map((e) => String(e ?? '').trim().split('\\').join('/').replace(/^(\.\/)+/, '').replace(/^\/+|\/+$/g, '').toLowerCase()).filter(Boolean))
+    return (rel) => {
+      const k = rel.toLowerCase()
+      // The note named with `.md`, or a folder itself; the note named without `.md`; a folder above it.
+      if (left.has(k) || (k.endsWith('.md') && !k.endsWith('.md.md') && left.has(k.slice(0, -3)))) return true
+      for (let at = k.indexOf('/'); at > 0; at = k.indexOf('/', at + 1)) if (left.has(k.slice(0, at))) return true
+      return false
     }
-    return false
   }
 
   /** The note at `k` is one the leader keeps from this copy (left out, or too large). */
   function noteLeftOut(home: string, k: string): boolean {
     const o = load(home, 'notes').opts
-    const lower = k.toLowerCase()
-    return leftOut(k, o.keepExclude ?? []) || (o.tooBig ?? []).some((t) => t.toLowerCase() === lower)
+    if (ruleOf?.opts !== o) ruleOf = { opts: o, by: leftOutBy(o.keepExclude ?? []), tooBig: new Set((o.tooBig ?? []).map((t) => t.toLowerCase())) }
+    return ruleOf.by(k) || ruleOf.tooBig.has(k.toLowerCase())
   }
+  /** The rule of the copy asked last, read once per list the leader sent. */
+  let ruleOf: { opts: ReplicaSyncOptions; by: (rel: string) => boolean; tooBig: Set<string> } | null = null
 
   /** This copy of the notes leaves notes out: a miss may be a note kept only on the leader. */
   function notesPartial(home: string): boolean {

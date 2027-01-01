@@ -35,12 +35,14 @@ import type { SearchIndex } from '../../lib/hybrid-search/index.js'
 import { isFollower, type FollowerKind } from '../server-role.js'
 import type { ReplicaTarget } from './replica-targets.js'
 import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
+import { sha12 } from './kind.js'
 import { DigestMap } from './search-digest.js'
 import { localFaultSince, noteLocalFault, noteLocalFaultEnded, noteRoundFailure, noteRoundReached, noteWriteTaken } from './round-outage.js'
 import { companionKeepOf } from './companion-keep.js'
 import { searchNoteKeyPrefix } from './search-replica-keep.js'
 import { onHostPrivacyChange } from './host-private.js'
-import { searchCopyFilterFor, type SearchCopyFilterDeps } from './search-copy-filter.js'
+import { RULE_RESTARTS, RULE_RESTLESS, ruleWord, underRule } from './rule-gate.js'
+import { searchCopyBegins, searchCopyFilterFor, type SearchCopyFilterDeps } from './search-copy-filter.js'
 import { createSearchEmbedLeader } from './search-embed-leader.js'
 import { setSearchEmbedElsewhere } from '../search/embed-elsewhere.js'
 import {
@@ -132,6 +134,10 @@ interface FollowerState {
   status: FollowerSearchStatus | null
   /** When its last round synced (0: none yet, or the last one failed). */
   syncedAt: number
+  /** It matches the docs left out by the hash of their keys (its status says so). */
+  dropByHash: boolean
+  /** What the rule kept off it when it last took its copy whole (rule-gate.ts ruleWord; '': nothing, or not known). */
+  rule: string
 }
 
 const followers = new Map<string, FollowerState>()
@@ -139,7 +145,7 @@ const followers = new Map<string, FollowerState>()
 function stateOf(id: string): FollowerState {
   let s = followers.get(id)
   if (!s) {
-    s = { confirmed: null, unsupportedUntil: 0, status: null, syncedAt: 0 }
+    s = { confirmed: null, unsupportedUntil: 0, status: null, syncedAt: 0, dropByHash: false, rule: '' }
     followers.set(id, s)
   }
   return s
@@ -255,8 +261,9 @@ async function sendManifest(
   let payload: Record<string, unknown>
   if (whole || !fs.confirmed) {
     payload = { op: 'sync', entries: [...snapshot].map(([k, h]) => ({ k, h })) }
-    // The docs this follower's choice leaves out go even when they are most of its copy.
-    if (dropped.size > 0) payload.drop = [...dropped]
+    // The docs this follower's choice leaves out go even when they are most of its copy. Which of them it holds is not
+    // known here, so a follower that can match them is told no name of one it never had.
+    if (dropped.size > 0) Object.assign(payload, fs.dropByHash ? { dropHashes: [...dropped].map(sha12) } : { drop: [...dropped] })
   } else {
     const was = fs.confirmed
     const entries = [...snapshot].filter(([k, h]) => was.get(k) !== h).map(([k, h]) => ({ k, h }))
@@ -289,6 +296,8 @@ async function sendManifest(
   // A read the worker cannot do rejects: the round ends there (its docs not yet put are dropped,
   // no digest goes) and the next round sends what the follower still needs.
   for (let at = 0; at < need.length; at += EXPORT_BATCH) {
+    // Another machine may hold less from now on: it goes first, and this one's rest after it (what was put stays).
+    if (yields) return { need: need.length, sent, removed, inSync: false, kb: Math.round(up / 1024) }
     const wanted: Array<{ key: string; value: string; kind: string; ref: string }> = []
     for (const key of need.slice(at, at + EXPORT_BATCH)) {
       const ref = refOfReplicaKey(key, deps.home)
@@ -358,24 +367,52 @@ function waitsOnThisMachine(fs: FollowerState, last: FollowerSearchStatus | null
 }
 
 let running: Promise<SearchReplicaRoundResult[]> | null = null
+/** The urgent round that runs right after the one running now. */
+let after: Promise<SearchReplicaRoundResult[]> | null = null
+/** Which machines are shared changed while a round runs: it ends at its next batch, for `after`. */
+let yields = false
+
+export interface SearchRoundAsk {
+  /** A change of what a follower keeps, or a new follower, which no rest holds back. */
+  now?: boolean
+  /** Which machines other people use changed: no copy of another machine goes before the one that must give docs up. */
+  hosts?: boolean
+}
 
 /**
- * One round for every follower, one after another; a round asked for while one runs shares it.
- * `now`: a change of what a follower keeps, or a new follower, which no rest holds back. Never throws.
+ * One round for every follower, one after another; a round asked for while one runs shares it, but an urgent one
+ * runs right after it: the docs in flight were listed before its reason came. Never throws.
  */
-export function syncSearchReplica(deps: SearchReplicaDeps, opts: { now?: boolean } = {}): Promise<SearchReplicaRoundResult[]> {
+export function syncSearchReplica(deps: SearchReplicaDeps, opts: SearchRoundAsk = {}): Promise<SearchReplicaRoundResult[]> {
+  if (running && opts.now) {
+    if (opts.hosts) yields = true
+    return after ??= running.then(() => { after = null; return syncSearchReplica(deps, { now: true }) })
+  }
   if (running) return running
+  yields = false
   running = meteredWork('copies search', () => roundAll(deps, opts.now === true)).finally(() => { running = null })
   return running
 }
 
+/** The followers in the order they are served: one whose copy was made by another rule than holds now first, it may hold what it must not. */
+async function inTurn(deps: SearchReplicaDeps): Promise<ReplicaTarget[]> {
+  const first: ReplicaTarget[] = []
+  const then: ReplicaTarget[] = []
+  for (const target of deps.targets()) {
+    const word = await ruleWord(target, deps.privacy).catch(() => null)
+    ;(word !== null && word !== stateOf(target.id).rule ? first : then).push(target)
+  }
+  return [...first, ...then]
+}
+
 async function roundAll(deps: SearchReplicaDeps, urgent: boolean): Promise<SearchReplicaRoundResult[]> {
-  const targets = deps.targets()
+  const targets = await inTurn(deps)
   // A follower that left the list (a host server removed) leaves Settings too.
   for (const id of [...followers.keys()]) if (!targets.some((t) => t.id === id)) followers.delete(id)
   const out: SearchReplicaRoundResult[] = []
   let noWorker: string | null = null
   for (const target of targets) {
+    if (yields) break
     // No export worker can start on this machine: every other follower would meet the same, so it
     // waits for the next round, and its status says why.
     if (noWorker !== null) {
@@ -407,7 +444,7 @@ function restsNow(deps: SearchReplicaDeps, target: ReplicaTarget, fs: FollowerSt
   return !urgent && rest > 0 && fs.syncedAt > 0 && (deps.now ?? Date.now)() - fs.syncedAt < rest
 }
 
-async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = false): Promise<RoundOutcome> {
+async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = false, restarts = 0): Promise<RoundOutcome> {
   const pause = deps.pause ?? defaultPause
   const fs = stateOf(target.id)
   /** What Settings showed for it before this round (a local fault keeps it if it was a copy's: waitsOnThisMachine). */
@@ -427,10 +464,16 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
     fs.status = { ...base, state: 'mac-keyword-only' }
     return { action: 'keyword-only' }
   }
+  /** What this follower may hold moved while its docs went: nothing more went (rule-gate.ts). */
+  let moved = (): boolean => false
   try {
     // Shared by every follower; after the first one it reads only what changed meanwhile.
     await refreshMap(index, deps.home, pause)
     // A follower gets only the docs its copy may hold; what it holds of the others goes.
+    const rule = await ruleWord(target, deps.privacy)
+    const ruled = underRule(target, async () => rule, () => ruleWord(target, deps.privacy))
+    moved = ruled.moved
+    const took = await searchCopyBegins(deps, target)
     const { mayHold } = await searchCopyFilterFor(deps, target)
     const snapshot = new Map<string, string>()
     const dropped = new Set<string>()
@@ -439,8 +482,9 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
       else dropped.add(e.key)
     }
     const manifestDigest = dropped.size > 0 ? map.digestWhere((k) => snapshot.has(k)) : map.digest
-    const reply = await step(target, { op: 'status', mode, model, digest: manifestDigest })
+    const reply = await step(ruled.target, { op: 'status', mode, model, digest: manifestDigest })
     noteRoundReached(log.memory, 'search replica', target.id)
+    fs.dropByHash = reply.dropByHash === true
     const info = {
       reason: reply.reason as CompanionSearchReason | undefined,
       totalMb: Number(reply.totalMb) || undefined,
@@ -452,14 +496,18 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
     if (reply.enabled !== true) {
       const state = info.reason === 'memory' ? 'memory' : info.reason === 'model' ? 'model' : 'off'
       fs.status = { ...base, ...info, state }
+      fs.rule = rule
+      await took?.()
       return { action: 'off' }
     }
     const counts = { docs: Number(reply.docs) || 0, vectored: Number(reply.vectored) || 0 }
     if (reply.inSync === true || reply.digest === manifestDigest) {
       fs.confirmed = snapshot
+      fs.rule = rule
       fs.syncedAt = now()
       fs.status = { ...base, ...info, ...counts, state: 'ready' }
       noteLocalFaultEnded(log.memory, readFaultOf(target.id))
+      await took?.()
       return { action: 'in-sync' }
     }
     fs.status = { ...base, ...info, ...counts, state: 'syncing' }
@@ -469,13 +517,13 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
     let kb = 0
     let inSync = false
     for (const whole of fs.confirmed ? [false, true] : [true]) {
-      const r = await sendManifest(deps, target, fs, index, snapshot, manifestDigest, whole, pause, dropped)
+      const r = await sendManifest(deps, ruled.target, fs, index, snapshot, manifestDigest, whole, pause, dropped)
       totals = { need: totals.need + r.need, sent: totals.sent + r.sent, removed: totals.removed + r.removed }
       kb += r.kb
       inSync = r.inSync
-      if (inSync) break
+      if (inSync || yields) break
     }
-    if (inSync) fs.confirmed = snapshot
+    if (inSync) { fs.confirmed = snapshot; fs.rule = rule; await took?.() }
     fs.syncedAt = inSync ? now() : 0
     fs.status = {
       ...base, ...info, state: inSync ? 'ready' : 'syncing', docs: snapshot.size, pending: 0,
@@ -496,6 +544,13 @@ async function round(deps: SearchReplicaDeps, target: ReplicaTarget, urgent = fa
       return { action: 'unsupported' }
     }
     fs.syncedAt = 0
+    if (moved()) {
+      // The list is another one now: made again at once, whole, since it holds docs put after the last match.
+      fs.confirmed = null
+      if (restarts < RULE_RESTARTS) return round(deps, target, true, restarts + 1)
+      fs.status = { ...base, state: 'syncing' }
+      return { action: 'failed', error: RULE_RESTLESS }
+    }
     // This machine's export worker, not the follower: one warn for the outage (no worker can start:
     // for every follower; a read failed or late: for this follower's reads), and the follower's
     // status says its copy waits for this machine.
@@ -572,7 +627,7 @@ export function startSearchReplicaSync(given?: SearchReplicaDeps): { stop: () =>
       home: d.home,
     })))
   }
-  const run = (urgent = false): void => {
+  const run = (urgent = false, hosts = false): void => {
     if (stopped) return
     void (async () => {
       deps ??= await defaultDeps()
@@ -582,17 +637,19 @@ export function startSearchReplicaSync(given?: SearchReplicaDeps): { stop: () =>
       if (starting) embedFrom(deps)
       if (starting && !given) {
         unlisten.push((await import('../search/wiring.js')).onSearchIndexDocChange(noteSearchDocChange))
-        unlisten.push((await import('./replica-targets.js')).onReplicaTargetsChanged(soonRound))
+        unlisten.push((await import('./replica-targets.js')).onReplicaTargetsChanged(() => soonRound()))
         // A task kept or no longer kept: its docs leave or return now, past a host's rest (host-private.ts).
-        unlisten.push(onHostPrivacyChange(soonRound))
+        unlisten.push(onHostPrivacyChange((change) => soonRound(change.hosts)))
       }
-      await syncSearchReplica(deps, { now: urgent })
+      await syncSearchReplica(deps, { now: urgent, hosts })
     })().catch((err) => log.memory.warn('search replica: round crashed', { error: err instanceof Error ? err.message : String(err) }))
   }
   let soon: ReturnType<typeof setTimeout> | null = null
-  function soonRound(): void {
+  let soonHosts = false
+  function soonRound(hosts = false): void {
+    soonHosts ||= hosts
     if (stopped || soon) return
-    soon = setTimeout(() => { soon = null; run(true) }, CONFIG_ROUND_MS)
+    soon = setTimeout(() => { soon = null; run(true, soonHosts); soonHosts = false }, CONFIG_ROUND_MS)
     soon.unref?.()
   }
   const first = setTimeout(() => run(), FIRST_ROUND_MS)
@@ -641,4 +698,6 @@ export function _resetSearchReplicaForTesting(): void {
   dirty.clear()
   followers.clear()
   running = null
+  after = null
+  yields = false
 }

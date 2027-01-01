@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { copyLine, grantSummary } from '../../web/src/components/settings/sections/HostThisPart'
-import { hostServerLook, hostServerLookWords } from '../../web/src/components/settings/sections/host-settings-data'
+import { hostServerLook, hostServerLookWords, unknownMarks } from '../../web/src/components/settings/sections/host-settings-data'
 import { copiesLine, secretRefusal } from '../../web/src/components/settings/sections/SecretsGroup'
 import type { FleetSecret } from '../../web/src/api/secrets'
 import { topoKind } from '../../web/src/components/settings/sections/HostFleetTopology'
@@ -139,5 +139,14 @@ describe('copiesLine: the secrets list says This Mac in session words', () => {
     expect(copiesLine(secret({ copies: { __local__: { version: 2, at: T, error: 'no answer' } } }), label)).toBe('This Mac: its sessions still get it (no answer)')
     expect(copiesLine(secret({ copies: { __local__: { version: 2, at: T } } }), label)).toBe('This Mac: turning off')
     expect(copiesLine(secret({ copies: { __local__: { version: null, at: T } } }), label)).toBe('Kept on this Mac only: no session gets it until you tick a host')
+  })
+})
+
+describe('unknownMarks: a mark of a shared machine that names no machine here', () => {
+  const hosts = { devbox: { hostname: 'devbox.example.test' } }
+  it('is said beside the hosts; one that names a host, this machine or the cloud box is not', () => {
+    expect(unknownMarks({ devbx: true, 'gardener@devbox.example.test': true, devbox: true, __local__: true, __cloudbox__: true }, hosts)).toEqual(['devbx', 'gardener@devbox.example.test'])
+    expect(unknownMarks(undefined, hosts)).toEqual([])
+    expect(unknownMarks({ devbox: true }, undefined)).toEqual(['devbox'])
   })
 })

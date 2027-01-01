@@ -33,6 +33,7 @@ import { removeCleanCopy, writeCleanCopy } from '../../lib/sqlite-clean-copy.js'
 import { setCompanionSearchReady } from '../search/companion-ready.js'
 import { isFollower, leaderAnswers, onLeaderPresence } from '../server-role.js'
 import { refOfReplicaKey, replicaKey } from '../search/replica-refs.js'
+import { sha12 } from './kind.js'
 import { DigestMap } from './search-digest.js'
 import {
   AUTO_MIN_TOTAL_MB, MANIFEST_VALUE_RE, MODEL_FOOTPRINT_MB, companionSearchDecision, companionSearchMode, wireDocOf,
@@ -297,7 +298,7 @@ export function searchReplicaStatus(body: Record<string, unknown>): Promise<Repl
     if (!was) log.memory.info('search replica: on', { reason, totalMb, docs: map.size })
     return {
       ok: true, enabled: true, reason, totalMb, cpus: os.cpus().length, needMb: MODEL_FOOTPRINT_MB, autoMinMb: AUTO_MIN_TOTAL_MB, model,
-      digest: map.digest, inSync, syncedAt: s.syncedAt,
+      digest: map.digest, inSync, syncedAt: s.syncedAt, dropByHash: true,
       // From the stamps, not a COUNT over doc_vec (a walk of ~100 MB of pages).
       docs: map.size, vectored: map.countValues((v) => !v.endsWith('n')),
     }
@@ -329,19 +330,23 @@ export function searchReplicaSync(body: Record<string, unknown>): Promise<Replic
       ? new Set(body.removes.filter((k): k is string => typeof k === 'string' && k.length > 0))
       : null
     // Docs the user's choice leaves out of this copy (search-replica-keep.ts): they go, however many.
-    const drop = Array.isArray(body.drop)
-      ? new Set(body.drop.filter((k): k is string => typeof k === 'string' && k.length > 0))
-      : null
+    // `dropHashes`: the same by the hash of each key, from a leader that does not know what is held here: the path
+    // of a doc says what a task is about, and this machine may never have had it.
+    const list = (v: unknown): string[] => (Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string' && k.length > 0) : [])
+    const named = new Set(list(body.drop))
+    const hashed = new Set(list(body.dropHashes))
+    const isDrop = (k: string): boolean => named.has(k) || (hashed.size > 0 && hashed.has(sha12(k)))
     const index = await openIndex()
     await refreshMap(index)
     const need: string[] = []
     for (const [k, h] of wanted) if (map.valueOfKey(k) !== h) need.push(k)
     const remove = partial
-      ? map.entries().filter((e) => (removes?.has(e.key) || drop?.has(e.key)) && !wanted.has(e.key))
+      ? map.entries().filter((e) => (removes?.has(e.key) || isDrop(e.key)) && !wanted.has(e.key))
       : map.entries().filter((e) => !wanted.has(e.key))
     // A primary whose index was emptied (a damaged file, a rebuild in its first
     // seconds) must not empty this copy, which may be the only one that works.
-    const unchosen = drop ? remove.filter((e) => !drop.has(e.key)).length : remove.length
+    const dropped = new Set(remove.filter((e) => isDrop(e.key)).map((e) => e.key))
+    const unchosen = remove.length - dropped.size
     if (map.size >= MASS_REMOVE_FLOOR && unchosen * 2 > map.size) {
       log.memory.warn('search replica: refused a manifest that removes most docs', { entries: wanted.size, local: map.size, removing: remove.length })
       return { ok: false, status: 400, error: 'manifest_removes_most_docs' }
@@ -349,9 +354,9 @@ export function searchReplicaSync(body: Record<string, unknown>): Promise<Replic
     // One doc, then the loop let go: 1,695 removes with a turn after each 200 held a dev host's loop
     // up to 43 s at a stretch and its Walnut server was ended for want of a heartbeat (2026-12-30).
     // All of them in this round all the same, those the user keeps off this machine first.
-    if (drop) remove.sort((a, b) => Number(drop.has(b.key)) - Number(drop.has(a.key)))
+    if (dropped.size > 0) remove.sort((a, b) => Number(dropped.has(b.key)) - Number(dropped.has(a.key)))
     // Owed on disk before the first row goes: a stop in between must not leave their text with nobody to wipe it.
-    const chosen = !!drop && remove.some((e) => drop.has(e.key))
+    const chosen = dropped.size > 0
     if (chosen) await oweWipe()
     const w = await wiring()
     let removed = 0

@@ -13,7 +13,7 @@
  * is listed here with its rule; tests/providers/daemon-twin-state-ratchet.test.ts fails on one that is
  * not, so a new kind of copy says how two names share it before it ships.
  *
- * Each also says what it carries of a task the Mac keeps local (core/replication/host-private.ts):
+ * Each also says what it carries to a shared host of a task the Mac keeps local (core/replication/host-private.ts):
  * `filteredIn`, the module that builds it through that one filter, with every part it ships
  * (each filtered, or free of task data and why), or `taskFree`, why it holds no task's data.
  * tests/core/replication/host-private-guard.test.ts holds every entry to it: each filtered part

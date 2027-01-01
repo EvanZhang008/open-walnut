@@ -5,6 +5,7 @@
  */
 import { listWithMoved, newHostRow } from '../hosts/new-host-keep.js'
 import type { NetMember } from './net-mac.js'
+import type { Config } from '../types.js'
 import { POD_ROW, podMarkFor } from '../pods/host.js'
 import { checksMarkFor } from '../pods/checks.js'
 import { adoptHostRows, type HostAdoption } from './net-adopt.js'
@@ -43,8 +44,10 @@ function freeAlias(name: string, hosts: HostRows): string {
 export async function reconcileHosts(members: NetMember[], opts: { drop?: string; adopt?: HostAdoption[] } = {}): Promise<{ added: string[]; removed: string[] }> {
   const { modifyConfigDoc } = await import('../config-store.js')
   let wrote = false
+  const marks = opts.drop || opts.adopt?.length ? await (await import('../hosts/shared-host.js')).marksWriter() : null
   const out = await modifyConfigDoc((doc) => {
     wrote = false
+    const before = doc.hosts as Config['hosts']
     let hosts: HostRows = doc.hosts && typeof doc.hosts === 'object' && !Array.isArray(doc.hosts) ? { ...(doc.hosts as HostRows) } : {}
     const added: string[] = []
     const removed: string[] = []
@@ -94,6 +97,8 @@ export async function reconcileHosts(members: NetMember[], opts: { drop?: string
     }
     if (!changed && added.length === 0 && removed.length === 0) return { write: false, result: { added, removed } }
     doc.hosts = hosts
+    // A marked row that goes leaves its mark to the other names of its machine.
+    if (removed.length) marks?.carry(doc, before)
     wrote = true
     return { write: true, result: { added, removed } }
   })

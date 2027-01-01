@@ -380,7 +380,8 @@ permission prompts still name Walnut.
   call to the daemon, which checks the token and routes it exactly as a call on the old gateway socket, so
   both doors share one auth and routing rule. Old sessions keep the socket; a call the entry cannot take
   (flag off, link down, older daemon) goes to the socket with the same call id.
-- **A task kept local stays off the host** (`sync_hold`, `core/replication/host-private.ts`). Its row and the
+- **A task kept local stays off a host other people use** (`sync_hold`, `core/replication/host-private.ts`; a
+  host only the user uses takes it as any other task, `core/hosts/shared-host.ts`). Its row and the
   data that belongs to it are not copied to host followers (the companion still gets them); a copy a host
   already holds is removed within seconds of the hold (every copy listens for a change of the kept set),
   and that removal never waits on the half rule (the sync names the rows it leaves out; the daemon's memory

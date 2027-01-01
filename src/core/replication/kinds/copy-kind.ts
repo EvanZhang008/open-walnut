@@ -18,7 +18,7 @@
  *     the companion's is cloud_bridge.copies, replica-targets.ts).
  *     A kind turned off gets one `purge` step: the host drops that kind's store
  *     (kinds/gate.ts) and answers it `needs_leader` while the Mac is away;
- *   - what a host never holds (host-private.ts): each host target takes the
+ *   - what a shared host never holds (host-private.ts): such a target takes the
  *     kind's manifest without the rows of a task kept local (`owners`);
  *   - the scheduler: a round a few seconds after the kind's own store wrote,
  *     one more after rows a follower held, and the sweep every 5 minutes.
@@ -35,6 +35,7 @@ import type { ReplicaTarget } from '../replica-targets.js'
 import { COMPANION_COPY_KINDS, COMPANION_ONLY_KINDS } from './gate.js'
 import { hostManifest, hostPrivacyNow, isTaskFree, leavesOutPrivate, onHostPrivacyChange, livingPlacesNow, privacyForTarget, withTasksHere, type HostPrivacy, type LivingPlaces, type ParentKind, type RowOwners } from '../host-private.js'
 import { onWire } from '../wire-turns.js'
+import { RULE_RESTARTS, RULE_RESTLESS, ruleWord, underRule } from '../rule-gate.js'
 import { meteredStep, meteredWork } from '../../observability/work-memory.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken, targetDiskFull } from '../round-outage.js'
 
@@ -218,6 +219,7 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
     }
   }
   // Read once per round, and only for a host target; each host leaves out its own part (host-private.ts keptOn).
+  // Read again when it moved while a target took its rows (rule-gate.ts).
   let privacy: Promise<HostPrivacy> | null = null
   const privacyNow = (): Promise<HostPrivacy> => (privacy ??= (deps.privacy ?? (() => hostPrivacyNow()))())
   // Where tasks live, once per round too (a pass over both stores), asked for each host.
@@ -225,12 +227,16 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
   const resolve = async (name: string): Promise<ParentKind | undefined> => (
     kinds.find((k) => k.kind === name) ?? (await import('./index.js')).copyKinds().find((k) => k.kind === name)
   )
-  for (const { target: listed, choice } of ready) {
+  const queue = ready.map((r) => ({ ...r, restarts: 0 }))
+  next: for (let at = queue.shift(); at; at = queue.shift()) {
+    const { target: listed, choice, restarts } = at
     const target = answeredBy(log.session, 'copies', listed)
     /** The target was not reachable this round: its other kinds wait for the next round, untried. */
     let away: string | null = null
     let onTarget: Promise<HostPrivacy> | null = null
     const privacyHere = (): Promise<HostPrivacy> => (onTarget ??= privacyNow().then((p) => privacyForTarget(p, target)))
+    /** Where the rows somebody owns go: nowhere, once what this target may hold is another than they were listed by. */
+    const ruled = underRule(target, async () => (await privacyHere()).sig, () => ruleWord(target, deps.privacy))
     for (const kind of kinds) {
       if (!keepsCopiesTarget(target, kind.kind)) continue
       const manifest = manifests.get(kind.kind)
@@ -244,6 +250,7 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
           const r = await purgeKind(kind, target, st)
           removed = r.removed
           if (r.away !== undefined) away = r.away
+          if (purged.has(st) && target.kind === 'host') await (await import('../../hosts/local-held.js')).localCopyGone(target.id, kind.kind)
         }
         Object.assign(st, { action: 'off', manifest: null })
         forgetTaken(st)
@@ -253,7 +260,10 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
       purged.delete(st)
       if (!manifest) continue
       let taken: KindManifest<unknown>
+      /** The host holds the round whole: what the settings page says a shared machine still holds goes by it. */
+      let took: (() => Promise<void>) | null = null
       try {
+        if (!kind.livesHereOnly && leavesOutPrivate(target) && readsPrivacy(kind)) took = await (await import('../../hosts/local-held.js')).localCopyBegins(target.id, kind.kind, privacyNow)
         // Only a kind of owned rows reads the privacy (a task-free kind is the same for every target).
         taken = kind.livesHereOnly || (leavesOutPrivate(target) && readsPrivacy(kind))
           ? await hostManifest(kind, manifest, kind.livesHereOnly ? await withTasksHere(await privacyHere(), target, await (places ??= livingPlacesNow())) : await privacyHere(), resolve) : manifest
@@ -271,17 +281,29 @@ async function copyRound(kinds: readonly CopyKind<any>[], deps: CopyKindsDeps): 
         continue
       }
       const startedAt = now()
-      const go = (): Promise<KindRoundResult> => runCopyRound(kind, taken, target, { asOf, now })
+      const to = kind.livesHereOnly || readsPrivacy(kind) ? ruled.target : target
+      const go = (): Promise<KindRoundResult> => runCopyRound(kind, taken, to, { asOf, now })
       try {
         const r = await meteredStep(`copies ${kind.kind}`, () => (kind.goesLast ? go() : onWire(target.id, go)))
         push({ target: target.id, ...r })
         // `unchanged` here is always a manifest the target holds (the memo, or equal digests).
-        if (r.action === 'synced' || r.action === 'unchanged') noteRefusalEnded(log.session, 'copies', target.id, kind.kind)
+        if (r.action === 'synced' || r.action === 'unchanged') {
+          noteRefusalEnded(log.session, 'copies', target.id, kind.kind)
+          await took?.()
+        }
         if (r.action === 'synced') {
           noteWriteTaken(log.session, 'copies', target.id)
           log.session.info('copies: round', { target: target.id, ...r, ms: now() - startedAt })
         }
       } catch (err) {
+        if (ruled.moved()) {
+          // From the first kind again, before any other target: what it must not hold any more goes first.
+          privacy = null
+          places = null
+          if (restarts < RULE_RESTARTS) queue.unshift({ ...at, restarts: restarts + 1 })
+          else for (const left of kinds.slice(kinds.indexOf(kind))) if (keepsCopiesTarget(target, left.kind)) push({ target: target.id, kind: left.kind, action: 'failed', error: RULE_RESTLESS, more: true })
+          continue next
+        }
         const outcome = err instanceof StepFailed ? err.outcome : 'failed'
         const error = err instanceof Error ? err.message : String(err)
         push({ target: target.id, kind: kind.kind, action: outcome, error })

@@ -11,6 +11,8 @@
  *
  * `noteCopies` names every machine that holds a copy of the notes, as the copy rounds recorded it: a pod,
  * one that is away, one whose row is gone (core/host-replica.ts noteCopies). `known`: it still has a row.
+ * `localHeld` names the machines marked as used by other people that still hold copies of tasks kept local:
+ * one that is away gives them up when it is back (core/hosts/local-held.ts).
  *
  * POST /api/replicas/confirm-removal {target, kind, entries?, keys?}: the
  * user's answer to a refusal three rounds in a row (the Settings row,
@@ -70,7 +72,7 @@ replicasStatusRouter.get('/replicas/status', async (_req: Request, res: Response
   const holders = (await noteCopies()).map((c) => ({ ...c, known: c.host === '__local__' || c.host === COMPANION_REPLICA_HOST || Object.hasOwn(rows, c.host) }))
   const now = Date.now()
   // `hosts` (WP14, section 13): the program each host runs, any fallback, and its journal.
-  res.json({ ok: true, targets: await replicaStatuses(now), hosts: hostReplicaStatuses(peekHostServerViews(), now), noteCopies: holders })
+  res.json({ ok: true, targets: await replicaStatuses(now), hosts: hostReplicaStatuses(peekHostServerViews(), now), noteCopies: holders, localHeld: await (await import('../../core/hosts/local-held.js')).sharedStillHolding() })
 })
 
 replicasStatusRouter.post('/replicas/confirm-removal', async (req: Request, res: Response) => {

@@ -1,7 +1,7 @@
 /**
  * What a host's own server does, while the Mac is away, with a call that touches a task the Mac
- * keeps local (core/replication/host-private.ts: this host's copies hold none of it; the ids
- * only, kinds/local-tasks.ts). local-calls.ts asks it before the call runs.
+ * keeps local (core/replication/host-private.ts: a shared host's copies hold none of it; the ids
+ * only, kinds/local-tasks.ts, a list that is empty on a host only the user uses: nothing is refused there). local-calls.ts asks it before the call runs.
  *
  *   its subject is the kept task    refused: `needs_leader {why:'task_kept_local', final}`, the
  *                                   caller's answer (the daemon's own away answer never takes it;

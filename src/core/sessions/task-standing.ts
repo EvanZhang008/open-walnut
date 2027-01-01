@@ -1,8 +1,8 @@
 /**
  * Whether a session's task is still open: the one place that says so for code a host runs.
  *
- * A host's copies never hold a task Walnut keeps local (replication/host-private.ts), and its sessions
- * run there all the same. So on a host "this copy has no such task" is not "the task is completed":
+ * A shared host's copies never hold a task Walnut keeps local (replication/host-private.ts), a new task
+ * reaches every host seconds late, and their sessions run there all the same. So on a host "this copy has no such task" is not "the task is completed":
  *
  *   the copy holds it            its phase says
  *   it does not, on the leader   gone: the leader's store is the whole of it
@@ -24,7 +24,7 @@ export type TaskStanding = 'open' | 'closed' | 'gone';
 
 export interface TaskStandingNow {
   standing: TaskStanding;
-  /** The task where this server holds it: null on a host for a task kept local, open or not. */
+  /** The task where this server holds it: null on a host whose copy lacks it, open or not. */
   task: Task | null;
 }
 

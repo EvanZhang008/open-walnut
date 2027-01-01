@@ -267,9 +267,10 @@ export function useSshHostEditor({ config, onSave, netAliases }: {
     sentHosts.current = [...sentHosts.current, JSON.stringify(normalizeHosts(sent))].slice(-ECHOES_KEPT);
     sentLimits.current = [...sentLimits.current, limitsSent].slice(-ECHOES_KEPT);
     try {
-      // A renamed host stays marked as one other people use (config.shared_hosts is keyed by alias).
+      // A renamed host stays marked as one other people use (config.shared_hosts is keyed by alias): the new
+      // name is marked first, and the save of the rows takes the mark off the name that goes (core/hosts/shared-host.ts).
       const renamed = hosts.filter((h) => h.savedAlias && h.savedAlias !== h.alias && Object.hasOwn(sent, h.alias) && config.shared_hosts?.[h.savedAlias] === true);
-      if (renamed.length) await updateConfigKeys('shared_hosts', Object.fromEntries(renamed.flatMap((h) => [[h.savedAlias!, undefined], [h.alias, true]])));
+      if (renamed.length) await updateConfigKeys('shared_hosts', Object.fromEntries(renamed.map((h) => [h.alias, true])));
       await onSave({ hosts: sent, session_limits: limits });
     } catch (err) {
       // A new host whose save failed is a draft again, with the reason on its row; its dial waits.

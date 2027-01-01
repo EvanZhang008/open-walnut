@@ -86,6 +86,8 @@ describe('the class: every list of hosts to pick from goes through pickableHosts
     'src/core/human-inbox/sign-in-refresh.ts': 'every machine name a sentence may hold, so no machine gets another one\'s login step, not a host picker',
     'src/core/diagnostics/local-probes.ts': 'a count for diagnostics',
     'src/core/hosts/cloud-box-host.ts': 'finds the cloud box row',
+    'src/core/hosts/shared-marks.ts': 'the row names a hand-written shared_hosts may mean, a hidden twin too, not a host picker',
+    'src/core/hosts/shared-host.ts': 'every name of a machine other people use, a hidden twin too, not a host picker',
     'src/core/hosts/host-status.ts': 'connection state of every row (Settings hides the twin itself)',
     'src/core/net/net-rows.ts': 'the joined rows themselves',
     'src/core/observability/bug-report.ts': 'a bug report lists every row as it is',

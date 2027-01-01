@@ -2202,7 +2202,8 @@ export interface Config {
    *  Default: local=7, remote hosts=20. */
   session_limits?: Record<string, number>;
   /** Machines other people use too, by host key: `true` marks one (core/hosts/shared-host.ts). A task kept
-   *  local is not moved there without the user's words, and its text stays off that machine's copies. */
+   *  local is not moved there without the user's words, and its text stays off that machine's copies. Read through
+   *  `marksOf` (core/hosts/shared-marks.ts): only `false` is off, and a value written by hand that is not understood is a mark. */
   shared_hosts?: Record<string, boolean>;
   /** How much placement by load prefers each host when the default one is over a cap
    *  (core/hosts/placement.ts), in four steps: 100 prefer, 50 normal (the default),

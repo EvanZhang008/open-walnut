@@ -1,6 +1,6 @@
 /**
  * A task kept local, its session on a host, every piece a real process (tests/helpers/host-judge-cluster.ts):
- * before its session starts the host holds nothing of it; once the session runs there, the host's copy
+ * the host is one other people use too (`shared_hosts`), so before its session starts it holds nothing of it; once the session runs there, the host's copy
  * holds the task like any other (core/replication/host-private.ts keptOn), so the host itself knows it
  * is open. 2026-12-23: kept off the host it ran on and read as completed, it was never compacted.
  *
@@ -49,6 +49,7 @@ describe.skipIf(process.platform !== 'linux')('a task kept local whose session a
   beforeAll(async () => {
     // Held from its birth: a project that syncs nowhere holds no task by itself (task-manager.ts makeTaskLocal).
     h = await startHostJudgeCluster({
+      macConfigExtra: ['shared_hosts:', '  devbox: true'],
       hostEnv: { WALNUT_IDLE_COMPACT_LEAD_MS: String(3_600_000 - DUE_AFTER_MS) },
       macBootExtra: `
 const keptTask = (await tm.addTask({ title: 'Kept title words', project: 'Acme' })).task

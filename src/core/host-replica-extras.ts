@@ -124,32 +124,35 @@ const memoryVerdicts = new Map<string, Map<string, boolean>>()
 const VERDICT_SETS = 16
 
 /**
- * The memory files a HOST takes (`f/<path>`): none of a task kept local (replication/host-private.ts
+ * The memory files a HOST takes (`f/<path>`): on a shared one, none of a task kept local (replication/host-private.ts
  * textKeptFromHosts: a session summary whose Task line names it, a snapshot of one of its sessions,
  * a daily log that cites it, a path with its id). The marker and the repo memories are no task's.
+ * `leftOut`: the files the rule keeps off it, which the round names to it so that they go however many they are.
  */
-export async function memoryEntriesForHost(extras: Extras, hostKey: string): Promise<ExtraEntry[]> {
+export async function memoryEntriesForHost(extras: Extras, hostKey: string): Promise<{ entries: ExtraEntry[]; leftOut: string[] }> {
   const { hostPrivacyNow, nothingLeftOut, privacyForTarget, textKeptFromHosts } = await import('./replication/host-private.js')
   const p = await privacyForTarget(await hostPrivacyNow(), { id: hostKey })
-  if (nothingLeftOut(p)) return extras.entries
+  if (nothingLeftOut(p)) return { entries: extras.entries, leftOut: [] }
   let byHash = memoryVerdicts.get(p.sig)
   if (!byHash) {
     if (memoryVerdicts.size >= VERDICT_SETS) memoryVerdicts.delete(memoryVerdicts.keys().next().value!)
     memoryVerdicts.set(p.sig, byHash = new Map())
   }
-  const out: ExtraEntry[] = []
+  const entries: ExtraEntry[] = []
+  const leftOut: string[] = []
   for (const e of extras.entries) {
-    if (!e.k.startsWith('f/')) { out.push(e); continue }
-    let kept = byHash.get(e.h)
+    if (!e.k.startsWith('f/')) { entries.push(e); continue }
+    let kept = textKeptFromHosts(e.k, p) || byHash.get(e.h)
     if (kept === undefined) {
       const body = await extras.body(e.k)
-      // A file that cannot be read now is left out this round, never sent unread.
-      kept = body === null || textKeptFromHosts(body, p)
-      if (body !== null) byHash.set(e.h, kept)
+      // A file that cannot be read now is left out this round, never sent unread; no rule says so, so it is not named.
+      if (body === null) continue
+      byHash.set(e.h, kept = textKeptFromHosts(body, p))
     }
-    if (!kept && !textKeptFromHosts(e.k, p)) out.push(e)
+    if (kept) leftOut.push(e.k)
+    else entries.push(e)
   }
-  return out
+  return { entries, leftOut }
 }
 
 /** The extra entries of `kind`. `skills` is the list the round already read (with each skill's location). */

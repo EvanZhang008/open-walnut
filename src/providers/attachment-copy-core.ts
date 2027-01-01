@@ -159,16 +159,21 @@ export function createAttachmentCopy(deps: AttachmentCopyDeps) {
     const movedFrom = new Set(moves.map((m) => m[0]))
     const removing = Object.keys(st.rows).filter((k) => !seen.has(k) && !ownHeld(st.rows[k]!, at, t) && !movedFrom.has(k))
     const local = Object.keys(st.rows).length
-    // The folders the user left out (`exclude`, sent by a newer leader) go however many files they hold.
+    // The folders left out (`exclude`, sent by a newer leader: the user's choice, the tasks kept off this host) go however many files they hold.
     const exclude = Array.isArray(params.exclude)
-      ? (params.exclude as unknown[]).filter((e): e is string => typeof e === 'string').slice(0, 200)
+      ? (params.exclude as unknown[]).filter((e): e is string => typeof e === 'string')
         .map((e) => e.trim().split('\\').join('/').replace(/^\/+|\/+$/g, '').toLowerCase()).filter(Boolean)
       : []
-    const chosen = (k: string): boolean => { const lk = k.toLowerCase(); return exclude.some((e) => lk === e || lk.startsWith(e + '/')) }
+    const excluded = new Set(exclude)
+    const chosen = (k: string): boolean => {
+      const lk = k.toLowerCase() + '/'
+      for (let at = lk.indexOf('/'); at > 0; at = lk.indexOf('/', at + 1)) if (excluded.has(lk.slice(0, at))) return true
+      return false
+    }
     const unchosen = exclude.length ? removing.filter((k) => !chosen(k)).length : removing.length
     if (local >= REMOVAL_FLOOR && unchosen * 2 > local) {
       deps.log('warn', 'attachments copy: a manifest that removes most of the copy was refused', { local, removing: removing.length, entries: seen.size })
-      return refused('manifest_removes_most_rows', 'the manifest would remove ' + removing.length + ' of ' + local + ' files kept here', { local, removing: removing.length, entries: seen.size })
+      return refused('manifest_removes_most_rows', 'the manifest would remove ' + removing.length + ' of ' + local + ' files kept here', { local, removing: removing.length, unexplained: unchosen, entries: seen.size })
     }
     for (const [o, n] of moves) { st.rows[n] = st.rows[o]!; delete st.rows[o] }
     if (moves.length) deps.log('info', 'attachments copy: files the leader moved were kept under their new paths', { moved: moves.length })

@@ -16,7 +16,7 @@
  *    the next push must actually take it off the daemon's clock.
  *
  * A check runs on its host whoever owns it, but what it delivers to a task kept local
- * (replication/host-private.ts) stays off a host none of that task's sessions run on: the
+ * (replication/host-private.ts) stays off a shared host none of that task's sessions run on: the
  * def goes without its `deliver` (the target and the prompt), and the fire waits for the
  * server. A clock routine of such a task stays off that host too (clock-kept.ts); one whose
  * target's session runs there keeps its own.

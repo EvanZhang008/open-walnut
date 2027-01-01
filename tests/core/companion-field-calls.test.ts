@@ -98,12 +98,12 @@ describe('the companion takes a session\'s watch and Brief writes while it leads
     expect(h.ran).toEqual([])
   })
 
-  it('by the real rule: a held task is taken from the host it runs on, and from no other', async () => {
+  it('by the real rule: a held task is taken from the shared host it runs on, and from no other shared one', async () => {
     const hold = { target: 'acme', state: 'chosen', at: '2026-11-21T00:00:00.000Z' }
     const p = hostPrivacyOf([{ id: KEPT, sync_hold: hold }] as never, [{ claudeSessionId: 's-kept', taskId: KEPT, host: 'devbox' }] as never)
     const asked: string[] = []
     for (const [runsOn, taken] of [['devbox', true], ['otherbox', false]] as const) {
-      const h = harness({ keptFromHosts: async (ids, host) => { asked.push(host); return ids.some((id) => privacyOnHost(p, [host === 'devbox' ? runsOn : host]).tasks.has(id)) } })
+      const h = harness({ keptFromHosts: async (ids, host) => { asked.push(host); const here = await privacyOnHost(p, [host === 'devbox' ? runsOn : host]); return ids.some((id) => here.tasks.has(id)) } })
       await h.answer(h.frame('brief_write', { content: 'x' }, { caller: { taskId: KEPT, title: 'Private', host: 'devbox' } }))
       await h.answer(h.frame('task_watch', { id: KEPT, every: '1h' }))
       expect(h.ran.map((r) => r.name), runsOn).toEqual(taken ? ['brief_write', 'task_watch'] : [])

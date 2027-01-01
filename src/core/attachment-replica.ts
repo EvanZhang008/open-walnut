@@ -25,11 +25,13 @@ import crypto from 'node:crypto'
 import fs from 'node:fs'
 import fsp from 'node:fs/promises'
 import path from 'node:path'
+import { isDeepStrictEqual } from 'node:util'
 import { WALNUT_HOME } from '../constants.js'
 import { notesRoot } from './notes/note-paths.js'
 import { log } from '../logging/index.js'
 import { MAX_UPLOAD_FRAME_BYTES } from '../providers/ssh-upload-budget.js'
-import { leftOut } from './replication/keep-rule.js'
+import { leftOutBy } from './replication/keep-rule.js'
+import { leaveOutInSteps } from './replication/left-out-steps.js'
 import { moveInTwoSteps, recordMoves } from './replication/manifest-moves.js'
 import { meteredWork } from './observability/work-memory.js'
 import { CONFIRM_AFTER_REFUSALS, manifestKeysHashOf, refusalWarnsNow, refusedMost } from './replication/kind.js'
@@ -117,11 +119,6 @@ async function hashFile(abs: string): Promise<string> {
   return hash.digest('hex')
 }
 
-/** A folder left out leaves its pictures and files out (replication/keep-rule.ts, the notes' own rule). */
-function inFolder(rel: string, entries: string[]): boolean {
-  return leftOut(rel, entries)
-}
-
 /** Walks in progress: the targets' rounds a note edit starts together share one walk of the vault. */
 const walking = new Map<string, Promise<AttachmentEntry[]>>()
 
@@ -140,13 +137,15 @@ async function walkAttachments(exclude: string[], root: string): Promise<Attachm
   const out: AttachmentEntry[] = []
   const seen = new Set<string>()
   await loadHashes()
+  // A folder left out leaves its pictures and files out (replication/keep-rule.ts, the notes' own rule).
+  const inFolder = leftOutBy(exclude)
   const walk = async (dir: string, relDir: string): Promise<void> => {
     let names: fs.Dirent[]
     try { names = await fsp.readdir(dir, { withFileTypes: true }) } catch { return }
     for (const d of names) {
       if (d.name.startsWith('.') || d.name.startsWith('~$')) continue
       const rel = relDir ? `${relDir}/${d.name}` : d.name
-      if (inFolder(rel, exclude)) continue
+      if (inFolder(rel)) continue
       const abs = path.join(dir, d.name)
       if (d.isDirectory()) { await walk(abs, rel); continue }
       if (!d.isFile() || /\.md$/i.test(d.name) || !isServedAttachment(d.name)) continue
@@ -167,7 +166,7 @@ async function walkAttachments(exclude: string[], root: string): Promise<Attachm
   // A file gone since the last walk leaves the cache; one in a folder this walk left out stays (another target keeps it).
   for (const abs of statCache.keys()) {
     if (!abs.startsWith(root + path.sep) || seen.has(abs)) continue
-    if (!inFolder(path.relative(root, abs).split(path.sep).join('/'), exclude)) { statCache.delete(abs); hashesDirty = true }
+    if (!inFolder(path.relative(root, abs).split(path.sep).join('/'))) { statCache.delete(abs); hashesDirty = true }
   }
   await saveHashes()
   out.sort((a, b) => b.mtimeMs - a.mtimeMs || a.k.localeCompare(b.k))
@@ -228,11 +227,18 @@ interface TargetState {
    * target's connection, build or box changed), as host-replica.ts holds the notes.
    */
   refused: { manifest: string; count: number; until: number } | null
+  /**
+   * The keep the last round was asked with. What a host keeps can change while a long fill runs or waits for
+   * its next part: the files left are then another list's, and some may be no business of the host any more.
+   */
+  asked: AttachmentKeep | null
+  /** The list the target took last on this run of the server: the only file names an older copy is told go (left-out-steps.ts). */
+  taken: readonly AttachmentEntry[] | null
 }
 const states = new Map<string, TargetState>()
 function stateOf(hostKey: string): TargetState {
   let s = states.get(hostKey)
-  if (!s) { s = { memo: null, dropped: false, running: false, again: null, unsupportedUntil: 0, movesTaken: false, refused: null }; states.set(hostKey, s) }
+  if (!s) { s = { memo: null, dropped: false, running: false, again: null, unsupportedUntil: 0, movesTaken: false, refused: null, asked: null, taken: null }; states.set(hostKey, s) }
   return s
 }
 
@@ -250,6 +256,8 @@ export function syncAttachments(target: AttachmentTarget, keep: AttachmentKeep, 
 
 async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, root: string): Promise<AttachmentRoundResult> {
   const s = stateOf(target.hostKey)
+  if (!isDeepStrictEqual(s.asked, keep)) s.asked = keep
+  const asked = s.asked
   if (s.running) return { action: 'skipped' }
   if (Date.now() < s.unsupportedUntil) return { action: 'skipped' }
   s.running = true
@@ -261,6 +269,7 @@ async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, r
       if (r.ok !== true) return { action: 'failed', error: String(r.error ?? 'refused') }
       s.dropped = true
       s.memo = null
+      s.taken = null
       return { action: 'dropped' }
     }
     s.dropped = false
@@ -288,6 +297,16 @@ async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, r
     // `exclude`: the folders the user left out, so the copy drops them however many files they hold.
     const sync = (list: typeof manifest) => target.send('attachments.sync', { home, entries: list, asOf: Date.now(), exclude: keep.exclude, ...(renamed.length ? { renamed } : {}) })
     let reply = await sync(manifest)
+    // A copy that takes no `exclude`, or only part of a long one, refused what goes by it: those files go in steps its
+    // own half rule takes. What they are is walked for only then, unless this run knows what it sent.
+    if (reply.ok !== true && refusedMost(reply) && keep.exclude.length) {
+      const excluded = leftOutBy(keep.exclude)
+      const off = (s.taken ?? await attachmentEntries([], root)).filter((e) => excluded(e.k)).map(({ k, h, n }) => ({ k, h, n }))
+      reply = await leaveOutInSteps({
+        refusal: reply, entries: manifest, off, sent: s.taken !== null, sync: (list) => sync(list),
+        say: (level, message, data) => log.session[level](message, { host: target.hostKey, kind: 'attachments', ...data }),
+      }) ?? reply
+    }
     // A copy that cannot take moves refused a move: it goes in two steps its own half rule judges
     // (manifest-moves.ts bridgeEntries); a file kept under both keys is stored once, so none goes again.
     if (reply.ok !== true && refusedMost(reply) && !target.moves) {
@@ -309,6 +328,7 @@ async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, r
       return { action: 'failed', error: String(reply.error ?? 'refused') }
     }
     s.refused = null
+    s.taken = entries
     if (renamed.length) s.movesTaken = true
     const need = Array.isArray(reply.need) ? (reply.need as unknown[]).filter((k): k is string => typeof k === 'string') : []
     const have = (reply.have && typeof reply.have === 'object' ? reply.have : {}) as Record<string, unknown>
@@ -319,29 +339,32 @@ async function attachmentRound(target: AttachmentTarget, keep: AttachmentKeep, r
     for (const k of need) {
       const e = byKey.get(k)
       if (!e) { short = true; continue }
-      if (bytes >= ROUND_BYTES) { short = true; break }
+      if (bytes >= ROUND_BYTES || s.asked !== asked) { short = true; break }
       const n = await upload(target, root, e, typeof have[k] === 'number' ? have[k] as number : 0)
       if (n < 0) { short = true; continue }
       bytes += n
       sent++
     }
     s.memo = short ? null : { hash, at: Date.now() }
-    if (short) scheduleAgain(target, keep, root)
+    if (short) scheduleAgain(target, root)
     return { action: 'synced', entries: entries.length, sent, bytes, ...(short ? { more: true } : {}) }
   } catch (err) {
     s.memo = null
     return { action: 'failed', error: err instanceof Error ? err.message : String(err) }
   } finally {
     s.running = false
+    // Another keep came meanwhile: its round answered `skipped`, so it is this one's to start.
+    if (s.asked !== asked) scheduleAgain(target, root)
   }
 }
 
-function scheduleAgain(target: AttachmentTarget, keep: AttachmentKeep, root: string): void {
+/** The next part of a fill, by what the host keeps by then. */
+function scheduleAgain(target: AttachmentTarget, root: string): void {
   const s = stateOf(target.hostKey)
   if (s.again) return
   s.again = setTimeout(() => {
     s.again = null
-    void syncAttachments(target, keep, root).then((r) => {
+    if (s.asked) void syncAttachments(target, s.asked, root).then((r) => {
       if (r.action !== 'unchanged' && r.action !== 'skipped') log.session.info('attachments copy: round', { host: target.hostKey, ...r })
     })
   }, NEXT_ROUND_MS)

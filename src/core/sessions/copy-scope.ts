@@ -19,8 +19,8 @@
  *                                  word back. On the leader itself: unreadable
  *   the leader does not say        unreadable (away, older than the ask, too slow)
  *
- * Why a host asks (2026-12-23): its copies never hold a task Walnut keeps local
- * (replication/host-private.ts) and follow a new task by seconds (replication/task-replica.ts), and
+ * Why a host asks (2026-12-23): the copies of a shared one never hold a task
+ * Walnut keeps local (replication/host-private.ts), every host's follow a new task by seconds (replication/task-replica.ts), and
  * its sessions run there all the same. Read as "scoped", a copy made seconds after its task was
  * refused; and with nobody to ask, a copy of a kept task's session could never be forked again.
  * A host's own read is sound without the areas file, which no copy carries: a router's task says so

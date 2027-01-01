@@ -22,19 +22,22 @@ export function cleanKeepEntries(raw: unknown): string[] {
   return raw.map(cleanKeepEntry).filter(Boolean)
 }
 
-/** Whether `rel` (a vault path: a note, a folder, a picture) is left out by one of `entries`. */
+/** Whether a vault path (a note, a folder, a picture) is left out by one of `entries`. */
 export function leftOut(rel: string, entries: readonly string[]): boolean {
-  if (!entries || entries.length === 0) return false
-  const k = rel.toLowerCase()
-  for (const raw of entries) {
-    const e = cleanKeepEntry(raw).toLowerCase()
-    if (!e) continue
-    // A folder (and everything under it), or the note named with `.md`.
-    if (k === e || k.startsWith(`${e}/`)) return true
-    // The note named without `.md`.
-    if (!e.endsWith('.md') && k === `${e}.md`) return true
+  return leftOutBy(entries)(rel)
+}
+
+/** `leftOut` for many paths: the entries are read once (a shared host leaves out a folder for each task kept local). */
+export function leftOutBy(entries: readonly string[]): (rel: string) => boolean {
+  if (!entries || entries.length === 0) return () => false
+  const left = new Set(entries.map((e) => cleanKeepEntry(e).toLowerCase()).filter(Boolean))
+  return (rel) => {
+    const k = rel.toLowerCase()
+    // The note named with `.md`, or a folder itself; the note named without `.md`; a folder above it.
+    if (left.has(k) || (k.endsWith('.md') && !k.endsWith('.md.md') && left.has(k.slice(0, -3)))) return true
+    for (let at = k.indexOf('/'); at > 0; at = k.indexOf('/', at + 1)) if (left.has(k.slice(0, at))) return true
+    return false
   }
-  return false
 }
 
 /**

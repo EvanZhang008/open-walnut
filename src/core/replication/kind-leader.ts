@@ -101,7 +101,7 @@ export interface KindRoundResult {
   held?: number
   removed?: number
   error?: string
-  /** The round of a kind that goes last ended before all of it was sent: the next one sends the rest. */
+  /** The round ended before all of it was sent (a kind that goes last, a rule that moved too often): the next one, at once, sends the rest. */
   more?: true
 }
 

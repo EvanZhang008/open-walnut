@@ -154,6 +154,9 @@ export function refreshDaemonTwins(config?: Config): Promise<void> {
           for (const m of members) placed.add(m)
           next.push(new Map(members.map((m) => [m, reachOf(rows[m])])))
         }
+        // Kept before anyone hears of it: a mark under one of these names holds for the others when its row goes.
+        const { rememberOneMachine } = await import('./kept-names.js')
+        for (const g of next) await rememberOneMachine([...g.keys()])
         const before = groupsKey(groups)
         groups = next
         readOnce = true
@@ -191,6 +194,11 @@ export function daemonTwinsReady(): Promise<void> {
   // A first read that found no real config.yaml (a fallback at startup) is not the first read: the next asks again.
   if (!first) first = refreshDaemonTwins().then(() => { if (!readOnce) first = null })
   return first
+}
+
+/** Whether the pairs were read once from a real config: until then an alias standing alone may be another name of a machine. */
+export function daemonTwinsRead(): boolean {
+  return readOnce
 }
 
 /** How long a reader that places by machine waits for the first read of the pairs. */

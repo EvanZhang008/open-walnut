@@ -270,6 +270,8 @@ describe('maybeLearnHost', () => {
       'core/hosts/host-learning.ts': 'asks stillAHost before the model call and before the write',
       'core/hosts/fleet.ts': 'walks the rows of config.yaml, and writes only what a machine that answered said',
       'core/hosts/same-daemon-record.ts': 'a connected host, told by its own hello',
+      'core/hosts/kept-names.ts': 'names that prove one machine now and a marked one\'s own row; a forget changes only what a profile holds already',
+      'core/hosts/local-held.ts': 'a host that takes the copies, so one with a row or a link',
       'core/plugins/plugin-hosts.ts': 'a connected host',
       'core/pods/host.ts': 'describes a pod as it joins, learns one only while podRowThere',
       'core/sessions/start-placement.ts': 'the host a session starts on',

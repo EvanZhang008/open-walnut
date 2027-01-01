@@ -8,6 +8,7 @@ import { effectiveExperimentalFlags, validExperimentalFlags } from '../../core/e
 import { Router, type Request, type Response, type NextFunction } from 'express'
 import path from 'node:path'
 import { getConfig, updateConfig } from '../../core/config-manager.js'
+import { sharedHostsNow } from '../../core/hosts/shared-host.js'
 import { WALNUT_INSTALL_DIR } from '../../constants.js'
 import { notesRoot } from '../../core/notes/note-paths.js'
 import { isCompanion, isFollower, isHostReplicaProgram, placement, role } from '../../core/server-role.js'
@@ -154,7 +155,9 @@ configRouter.get('/', async (_req: Request, res: Response, next: NextFunction) =
     // The injected cloud box row is not a Settings host (nothing to edit, and a
     // save must never write it back): Settings sees config.yaml's hosts only.
     const hosts = withoutCloudBoxHost(config.hosts)
-    const shown = hosts === config.hosts ? config : { ...config, hosts }
+    // Other people's machines as they count, not as they were written: under each of their names (core/hosts/shared-host.ts).
+    const shared = await sharedHostsNow()
+    const shown = hosts === config.hosts && !shared ? config : { ...config, hosts, ...(shared ? { shared_hosts: shared } : {}) }
     // The client view (core/config-broadcast.ts), the same every config:changed
     // carries: every secret masked, on every machine.
     // A host replica (WP7): the Mac's name for this host, the `host` of the sessions
@@ -1011,7 +1014,8 @@ configRouter.put('/', async (req: Request, res: Response, next: NextFunction) =>
     const read = await getConfig()
     // Same view as GET /api/config: the injected cloud box row is not a Settings host.
     const shownHosts = withoutCloudBoxHost(read.hosts)
-    const merged = shownHosts === read.hosts ? read : { ...read, hosts: shownHosts }
+    const shared = await sharedHostsNow()
+    const merged = shownHosts === read.hosts && !shared ? read : { ...read, hosts: shownHosts, ...(shared ? { shared_hosts: shared } : {}) }
     // In the client view, like GET: `web-ui` broadcasts this event to every connected client.
     emitConfigChanged(merged, ['web-ui', 'setup-health', 'plugin-config-reload'], { source: 'api' })
     // A credential saved for a plugin that runs on another machine now does not reach it: said here.

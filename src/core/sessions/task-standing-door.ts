@@ -2,7 +2,7 @@
  * The leader's side of a host's ask whether a task of its own sessions is still open (task-standing.ts):
  * a route on the door a host's own service reaches over its link (core/plugins/backend-leader-door.ts), so
  * the caller is the host that link belongs to. It is told one boolean, and only of a task with a session on
- * that host: the task is one Walnut keeps off that host's copies (replication/host-private.ts).
+ * that host: the task is one that host's copies lack (one kept off a shared host, replication/host-private.ts, or a new one).
  */
 import { HOST_TASK_OPEN_ASK } from '../../lib/plugin-backend-names.js';
 import { registerBackendLeaderRoute, type BackendLeaderAnswer } from '../plugins/backend-leader-door.js';

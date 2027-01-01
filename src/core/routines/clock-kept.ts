@@ -1,6 +1,6 @@
 /**
- * A routine of a task kept local (replication/host-private.ts) keeps its clock off a host none of
- * that task's sessions run on: the def a host arms carries the routine's name, its prompt, and for
+ * A routine of a task kept local (replication/host-private.ts) keeps its clock off a shared host none
+ * of that task's sessions run on: the def a host arms carries the routine's name, its prompt, and for
  * a portable routine a sample of its owner's conversation and rules. Such a clock stays on (or
  * comes back to) the Mac's own timer. The tasks a routine belongs to are the ones its copy kind
  * names (kinds/routines.ts owners: the task it delivers into, its owner, the one it acts for), and
@@ -18,7 +18,7 @@ export function routineTaskIds(job: CronJob): string[] {
 
 /**
  * Whether this host leaves the routine's clock out. `keptOff`: host-private.ts keptOffHostNow for this
- * host (a kept task whose own session runs here is not kept off it). `owner`: an offline routine's
+ * host (none on a host only the user uses; on a shared one, not a kept task whose own session runs here). `owner`: an offline routine's
  * owner, when it has one (read only when no id of the definition already decides).
  */
 export async function clockKeptOff(

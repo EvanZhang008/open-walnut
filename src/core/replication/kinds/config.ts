@@ -23,6 +23,7 @@ import { log } from '../../../logging/index.js'
 import { configCopyRows, configRowAdmissible, type ConfigCopyRow } from '../config-allowlist.js'
 import { experimentalEnabled, type ExperimentalFlags } from '../../experimental.js'
 import { sha12 } from '../kind.js'
+import type { Config } from '../../types.js'
 import type { CopyKind } from './copy-kind.js'
 import { taskFree } from '../host-private.js'
 import { createFileCopy } from './file-copy.js'
@@ -65,10 +66,19 @@ export async function leaderNameOf(config: Record<string, unknown>): Promise<str
   return ownMachineLabelOf(config)
 }
 
+async function sharedAsCounted(stored: Record<string, unknown>): Promise<Config['shared_hosts']> {
+  const { namesOfMachinesRead, sharedHostsShown } = await import('../../hosts/shared-host.js')
+  await namesOfMachinesRead()
+  return sharedHostsShown(stored as unknown as Config)
+}
+
 async function leaderRows(): Promise<ConfigCopyRow[]> {
   // A host's own engine settings reach it under each name its machine goes by (one live daemon).
   const { sameDaemonKeysNow } = await import('../../session-channel/revoked-hosts.js')
-  const leaderConfig = await readLeaderConfig()
+  const stored = await readLeaderConfig()
+  // The marks as they count: which names are one machine is known here alone, from its links and from before a row went.
+  const shared = stored.shared_hosts ? await sharedAsCounted(stored) : undefined
+  const leaderConfig = shared ? { ...stored, shared_hosts: shared } : stored
   const { rows, refused, unknown } = configCopyRows(leaderConfig, { aliasesOf: sameDaemonKeysNow, leaderName: await leaderNameOf(leaderConfig) })
   const note = JSON.stringify({ refused: refused.map((r) => [r.key, r.findings.map((f) => `${f.path}:${f.reason}`)]), unknown })
   if ((refused.length > 0 || unknown.length > 0) && note !== lastWarned) {
@@ -102,12 +112,13 @@ export const CONFIG_KIND: CopyKind<ConfigCopyRow> = {
   owners: taskFree('the allowlisted settings: no task\'s own rows'),
   rows: leaderRows,
   watch: (soon) => {
-    let stop: (() => void) | null = null
+    const offs: Array<() => void> = []
     let stopped = false
-    void import('../../config-manager.js').then(({ onConfigWritten }) => {
-      if (!stopped) stop = onConfigWritten(soon)
-    })
-    return () => { stopped = true; stop?.() }
+    const on = (off: () => void): void => { if (stopped) off(); else offs.push(off) }
+    void import('../../config-manager.js').then(({ onConfigWritten }) => on(onConfigWritten(soon)))
+    // Two names proved one machine: a mark of one counts for both, and a follower knows it only from here.
+    void import('../../hosts/daemon-twins.js').then(({ onDaemonTwinsChange }) => on(onDaemonTwinsChange(soon)))
+    return () => { stopped = true; for (const off of offs) off() }
   },
 }
 

@@ -113,7 +113,9 @@ export function HostThisPart({ host, name, limitKey, server = false, shareable =
       {shareable && (
         <SettingsRow
           label="Other people use this machine"
-          help="On: a task kept local moves here only when you ask for it."
+          help={ctx.shared.holds(host)
+            ? 'Copies of your local tasks are still on it. They are removed as soon as it is connected.'
+            : 'Tasks kept local are copied to your own machines. On: not to this one, and they move here only when you ask.'}
           error={ctx.shared.error?.host === host ? ctx.shared.error.text : undefined}
           data-testid="rh-host-shared"
           control={
@@ -243,4 +245,20 @@ export function HostThisPart({ host, name, limitKey, server = false, shareable =
       )}
     </section>
   );
+}
+
+/** A mark of `shared_hosts` that names no machine here keeps nothing off any: said beside the hosts, one line each. */
+export function UnknownSharedMarks() {
+  const shared = useHostSettings()?.shared;
+  return shared?.unknown.map((name) => (
+    <SettingsRow
+      key={name}
+      state="warning"
+      label={name}
+      help="Marked as used by other people, but no machine here has this name."
+      error={shared.error?.host === name ? shared.error.text : undefined}
+      data-testid={`rh-shared-unknown-${name}`}
+      control={<SettingsButton data-testid={`rh-shared-unknown-remove-${name}`} busy={shared.busy === name} onClick={() => void shared.set(name, false)}>Remove the mark</SettingsButton>}
+    />
+  ));
 }

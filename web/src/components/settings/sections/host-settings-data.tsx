@@ -77,6 +77,10 @@ export interface SessionLimits {
 export interface SharedHosts {
   /** Whether other people use this machine too (config.shared_hosts). */
   on: (host: string) => boolean;
+  /** Marked, and copies of local tasks are still on it: it was away, or the next round has not gone yet. */
+  holds: (host: string) => boolean;
+  /** Marks that name no machine of this page (a name typed wrong in config.yaml). */
+  unknown: string[];
   set: (host: string, on: boolean) => Promise<void>;
   busy: string | null;
   error: { host: string; text: string } | null;
@@ -287,7 +291,8 @@ function useSecretsData(): Secrets {
 }
 
 /** One switch per host, each written alone. A flip shows at once and goes back, with why, when the save is refused. */
-function useShared(saved: Config['shared_hosts']): SharedHosts {
+function useShared(saved: Config['shared_hosts'], hosts: Config['hosts']): SharedHosts {
+  const held = useLocalHeld(saved);
   const [flipped, setFlipped] = useState<Record<string, boolean>>({});
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<SharedHosts['error']>(null);
@@ -307,7 +312,46 @@ function useShared(saved: Config['shared_hosts']): SharedHosts {
     }
   }, []);
   const on = useLeanCallback((host: string) => flipped[host] ?? saved?.[host] === true, [flipped, saved]);
-  return useMemo(() => ({ on, set, busy, error }), [on, set, busy, error]);
+  const holds = useLeanCallback((host: string) => on(host) && held.includes(host), [on, held]);
+  const unknown = useMemo(() => unknownMarks(saved, hosts).filter(on), [saved, hosts, on]);
+  return useMemo(() => ({ on, holds, unknown, set, busy, error }), [on, holds, unknown, set, busy, error]);
+}
+
+/** This machine and the cloud companion's box have no row of their own (src/core/hosts/cloud-box-host.ts). */
+const OWN_MACHINES = new Set(['__local__', '__cloudbox__']);
+
+/** The marks no host goes by: the server answers each other mark by the names of its machine's rows (core/hosts/shared-host.ts). */
+export function unknownMarks(saved: Config['shared_hosts'], hosts: Config['hosts']): string[] {
+  return Object.keys(saved ?? {}).filter((name) => !OWN_MACHINES.has(name) && !Object.hasOwn(hosts ?? {}, name)).sort();
+}
+
+const HELD_AGAIN_MS = 10_000;
+
+/** The marked machines that still hold copies of local tasks, read again while there is one. */
+function useLocalHeld(saved: Config['shared_hosts']): string[] {
+  const [held, setHeld] = useState<string[]>([]);
+  const marked = Object.keys(saved ?? {}).sort().join('\n');
+  useEffect(() => {
+    if (!marked) { setHeld([]); return; }
+    let over = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async (): Promise<void> => {
+      let next: string[] | null = null;
+      try {
+        // The companion's own console keeps no follower's copies and answers 404: nothing to say there.
+        next = (await apiGet<{ localHeld?: string[] }>('/api/replicas/status', undefined, { timeoutMs: 10_000, quietStatuses: [404] })).localHeld ?? [];
+      } catch (err) {
+        if ((err as { status?: unknown } | null)?.status === 404) return;
+        log.warn('settings', 'which machines still hold local tasks could not be read', { error: String(err) });
+      }
+      if (over) return;
+      if (next) setHeld(next);
+      if (!next || next.length) timer = setTimeout(() => void read(), HELD_AGAIN_MS);
+    };
+    void read();
+    return () => { over = true; clearTimeout(timer); };
+  }, [marked]);
+  return held;
 }
 
 export function HostSettingsProvider({ hosts, labels, limits, onLimits, sharedHosts, children }: {
@@ -321,7 +365,7 @@ export function HostSettingsProvider({ hosts, labels, limits, onLimits, sharedHo
   const servers = useServers(hosts);
   const exec = useExec();
   const secrets = useSecretsData();
-  const shared = useShared(sharedHosts);
+  const shared = useShared(sharedHosts, hosts);
   const labelsKey = JSON.stringify(labels);
   const platform = useServerPlatform();
   // eslint-disable-next-line react-hooks/exhaustive-deps

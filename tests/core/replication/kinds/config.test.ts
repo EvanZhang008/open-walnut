@@ -21,6 +21,7 @@ import { runCopyRound, syncCopyKinds } from '../../../../src/core/replication/ki
 import { CONFIG_KIND, readConfigCopy, _resetConfigCopyForTesting } from '../../../../src/core/replication/kinds/config.js'
 import { buildKindManifest, confirmKindRemoval } from '../../../../src/core/replication/kind-leader.js'
 import { _resetReplicaStatusForTesting, forgetKindManifests, peekKindState } from '../../../../src/core/replication/replica-status.js'
+import { __setDaemonTwinsForTest } from '../../../../src/core/hosts/daemon-twins.js'
 import * as cm from '../../../../src/core/config-manager.js'
 import { maskSecretTail } from '../../../../src/core/config-secret-shape.js'
 import { CONFIG_COPY_ALLOWLIST } from '../../../../src/core/replication/config-allowlist.js'
@@ -73,6 +74,8 @@ afterAll(async () => {
 
 beforeEach(async () => {
   setReplica(true)
+  // The leader's side knows which names are one machine (none here): read in this process, it would read the replica's settings.
+  __setDaemonTwinsForTest([])
   _resetConfigCopyForTesting()
   _resetReplicaStatusForTesting()
   cm._resetWriteLockForTest()

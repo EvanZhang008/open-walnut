@@ -83,7 +83,7 @@ export function _resetTaskRowTakersForTesting(): void { takers.clear(); sendTake
 
 /**
  * The rows a host may hold of them (host-private.ts), `p` the privacy for that host. A task kept
- * local reaches a host only where a session of it runs (keptOn), and then only its rows of that
+ * local reaches a shared host only where a session of it runs (keptOn), and then only its rows of that
  * host: its sessions elsewhere (the Mac's, with their titles, summaries and folders) stay off it.
  * The start is judged by the rows of that host alone, so nothing it needs is left out.
  */
@@ -117,7 +117,7 @@ export async function leaderTaskRows(taskId: string, hostKey: string, except: Re
     const r = await getSessionByClaudeId(sid).catch(() => null)
     if (r && namesTask(r, taskId)) rows.set(sid, r)
   }
-  const privacy = privacyOnHost(await hostPrivacyNow(), await hostNamesOf(hostKey))
+  const privacy = await privacyOnHost(await hostPrivacyNow(), await hostNamesOf(hostKey))
   return rowsForHost([...rows.values()], privacy)
     .filter((r) => !except.has(r.claudeSessionId))
     .sort((a, b) => Number(b.claudeSessionId === first) - Number(a.claudeSessionId === first) || (b.lastActiveAt ?? '').localeCompare(a.lastActiveAt ?? ''))

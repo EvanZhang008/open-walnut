@@ -1,10 +1,11 @@
 /**
  * Which search docs a follower's copy may hold: the ONE answer, for the rounds that send the docs
  * (search-replica.ts) and for a doc's passages sent to be embedded (search-embed-leader.ts). What a
- * follower keeps is the user's choice (search-replica-keep.ts); a host never holds a kept-local
- * task's docs (host-private.ts).
+ * follower keeps is the user's choice (search-replica-keep.ts); a shared host never holds a
+ * kept-local task's docs (host-private.ts).
  */
 import type { ReplicaTarget } from './replica-targets.js'
+import { localCopyBegins } from '../hosts/local-held.js'
 import { hostPrivacyNow, leavesOutPrivate, privacyForTarget, searchKeyKeptFromHosts, type HostPrivacy } from './host-private.js'
 import { keepsAllSearch, searchKeyKept, type SearchKeep } from './search-replica-keep.js'
 
@@ -30,4 +31,9 @@ export async function searchCopyFilterFor(deps: SearchCopyFilterDeps, target: Re
   return {
     mayHold: (key) => searchKeyKept(key, filter, notePrefix) && !(privacy && searchKeyKeptFromHosts(key, privacy)),
   }
+}
+
+/** Asked before the filter of a round that sends docs: what to call once the host took it whole (hosts/local-held.ts); null for the companion. */
+export async function searchCopyBegins(deps: SearchCopyFilterDeps, target: ReplicaTarget): Promise<(() => Promise<void>) | null> {
+  return leavesOutPrivate(target) ? localCopyBegins(target.id, 'search', deps.privacy ?? (() => hostPrivacyNow())) : null
 }

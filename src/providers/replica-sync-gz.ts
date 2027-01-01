@@ -11,7 +11,7 @@ import { gunzipSync, gzip } from 'node:zlib'
 
 export const REPLICA_SYNC_GZ_CAPABILITY = 'replica-sync-gz-v1'
 /** The list fields a replica.sync carries. */
-export const REPLICA_SYNC_LISTS = ['entries', 'changed', 'removed', 'renamed'] as const
+export const REPLICA_SYNC_LISTS = ['entries', 'changed', 'removed', 'renamed', 'leftOut'] as const
 /** Lists this big or bigger (their JSON) go gzipped. */
 export const REPLICA_SYNC_GZ_BYTES = 16 * 1024
 /** The most a gzipped manifest may unpack to. */

@@ -32,7 +32,7 @@ it('gives it the rounds\' filter, the always-on tag, and the index to keep its c
   fs.writeFileSync(CONFIG_FILE, [
     'version: 1', 'user:', '  name: Tester', 'hosts:',
     '  server:', '    hostname: server.example.test', '    capabilities: [always-on]',
-    '  laptop:', '    hostname: laptop.example.test', '',
+    '  laptop:', '    hostname: laptop.example.test', 'shared_hosts: { server: true }', '',
   ].join('\n'))
   const target = (id: string): ReplicaTarget => ({
     id, kind: id === 'companion' ? 'companion' : 'host', label: id, available: async () => false, post: async () => ({ ok: false, outcome: 'unsupported' }),
@@ -64,6 +64,8 @@ it('gives it the rounds\' filter, the always-on tag, and the index to keep its c
   expect(await holds(companion!, `task:${PRIVATE}`)).toBe(true)
   expect(await holds(server!, `task:${PRIVATE}`)).toBe(false)
   expect(await holds(server!, `task:${PUBLIC}`)).toBe(true)
+  // A host only the user uses takes a local task's passages as any other's.
+  expect(await holds(laptop!, `task:${PRIVATE}`)).toBe(true)
   expect(await holds(companion!, 'note:~/notes/diary/a.md')).toBe(false)
   expect(await given!.takesBackground(companion!)).toBe(true)
   expect(await given!.takesBackground(server!)).toBe(true)

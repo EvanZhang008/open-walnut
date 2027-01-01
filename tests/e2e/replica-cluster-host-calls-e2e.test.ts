@@ -22,14 +22,18 @@
  *   wake       the Mac holds each exactly once (the task made with no project as A's subtask in A's
  *              project, with its session); B answers rq2 with the Mac awake; asleep and awake
  *              again, nothing changes.
- *   local      (core/replication/host-private.ts) in a project that syncs to a fixture service of
- *              the Mac: a task created Local never reaches the replica's copy, one made local
+ *   local      (core/replication/host-private.ts) devbox is a host other people use too (`shared_hosts`
+ *              in the Mac's settings). In a project that syncs to a fixture service of the Mac: a task created Local never reaches the replica's copy, one made local
  *              after it was copied leaves it at the next round, and a host session's call about
  *              either while the Mac sleeps is `needs_leader {why:'task_kept_local'}`, by both doors,
  *              with no daemon away answer; a message to one is held for the Mac, once.
  *   local here a held task whose session runs on devbox, and its held subtask, are in the replica's
  *              copy: while the Mac sleeps that session reads both, lists what is open, changes one and
  *              messages the other, and the Mac has each once when it wakes.
+ *   own host   the setting taken off: within seconds the copy holds the local tasks that never ran here,
+ *              and names none as kept away. While the Mac sleeps a session reads one, finds it by
+ *              its title, messages it, changes it and makes a child under it; when it wakes both are local
+ *              and the outside service was told of neither. Marked shared again, they leave the copy.
  *
  * Twins: as tests/e2e/replica-cluster-e2e.test.ts (REPLICA_CLUSTER_TWINS picks).
  */
@@ -54,8 +58,19 @@ const T = {
   letter: 'Venue booking review', fire: 'The venue watch fired: look at e1.',
 } as const
 const OFFLINE_LINE = 'gateway: daemon offline answer used'
-/** A fixture task service of the Mac (a no-op sync): a project that syncs to it is where a task is kept local. */
+/** A fixture task service of the Mac (it only writes down what it is told): a project that syncs to it is where a task is kept local. */
 const SERVICE = 'acmesync'
+const TOLD_FILE = 'service-told.jsonl'
+/** Everything the outside service was told, one line per call. */
+const toldService = (c: ReplicaCluster): string => { try { return fs.readFileSync(path.join(c.macData, TOLD_FILE), 'utf8') } catch { return '' } }
+/** Whether the Mac's settings say other people use devbox too, changed in its config.yaml as an editor would. */
+function setShared(c: ReplicaCluster, shared: boolean): void {
+  const file = path.join(c.macData, 'config.yaml')
+  const text = fs.readFileSync(file, 'utf8')
+  const next = text.replace(/^( {2}devbox: )(true|false)$/m, `$1${shared}`)
+  expect(next, 'the setting is in the file').toContain(`shared_hosts:\n  devbox: ${shared}`)
+  fs.writeFileSync(file, next)
+}
 const SERVICE_CONFIG = ['plugins:', `  ${SERVICE}:`, '    enabled: true', 'private_tasks:', '  providers:', `    ${SERVICE}:`, '      check: false']
 function seedService({ macData }: { macData: string }): void {
   const dir = path.join(macData, 'plugins', SERVICE)
@@ -63,9 +78,10 @@ function seedService({ macData }: { macData: string }): void {
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify({ id: SERVICE, name: 'Acme sync', version: '1.0.0', external: true }))
   const noops = ['deleteTask', 'updateTitle', 'updateDescription', 'updateSummary', 'updateNote', 'updateConversationLog', 'updatePriority', 'updatePhase',
     'updateDueDate', 'updateProject', 'updateDependencies', 'associateSubtask', 'disassociateSubtask', 'syncPoll']
-  fs.writeFileSync(path.join(dir, 'index.mjs'), `const noop = async () => {};
+  fs.writeFileSync(path.join(dir, 'index.mjs'), `import fs from 'node:fs';
+const told = (name, args, out) => { fs.appendFileSync(${JSON.stringify(path.join(macData, TOLD_FILE))}, JSON.stringify([name, args.map((a) => { try { return JSON.parse(JSON.stringify(a)) } catch { return null } })]) + '\\n'); return out; };
 export default function register(api) {
-  api.registerSync({ createTask: async () => null, pushTask: async () => ({ serverTimestamp: new Date().toISOString() }), ${noops.map((n) => `${n}: noop`).join(', ')} });
+  api.registerSync({ createTask: async (...a) => told('createTask', a, null), pushTask: async (...a) => told('pushTask', a, { serverTimestamp: new Date().toISOString() }), ${noops.map((n) => (n === 'syncPoll' ? 'syncPoll: async () => {}' : `${n}: async (...a) => told('${n}', a)`)).join(', ')} });
 }
 `)
 }
@@ -108,6 +124,8 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
   let rq2 = ''
   let triggerId = ''
   let seqMark = 0
+  /** The held lead's session on devbox. */
+  let leadSid = ''
   /** Files that end B's held turns (the mock's "please hold until <path>"). */
   let gate1 = ''
   let gate2 = ''
@@ -122,8 +140,16 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     return { task: made.json.task.id as string, sid }
   }
 
+  /** A task made Local in the project that syncs. */
+  async function makeLocal(title: string, more: Record<string, unknown> = {}): Promise<string> {
+    const r = await c.mac('POST', '/api/v1/tasks', { title, project: 'Vault', local: true, ...more })
+    expect(r.status, JSON.stringify(r.json)).toBe(201)
+    expect(r.json.task.sync_hold, title).toBeTruthy()
+    return String(r.json.task.id)
+  }
+
   beforeAll(async () => {
-    c = await startReplicaCluster({ twin, seedMac: seedService, macConfigExtra: ['experimental:', '  host_call_entry: true', ...SERVICE_CONFIG] })
+    c = await startReplicaCluster({ twin, seedMac: seedService, macConfigExtra: ['shared_hosts:', '  devbox: true', 'experimental:', '  host_call_entry: true', ...SERVICE_CONFIG] })
     process.stdout.write(`replica-cluster-host-calls-e2e: ${twin} cluster at ${c.base}\n`)
     hostCwd = fs.realpathSync(path.join(c.base, 'hh', 'work'))
     gate1 = path.join(hostCwd, 'gate-rq1')
@@ -347,7 +373,7 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     expect({ ...(await macHolds()), reply2: deliveries(c, a.sid, T.reply2) }).toEqual(before)
   }, 600_000)
 
-  it('a task kept local never reaches the host\'s copy, one made local leaves it, and a call about it while the Mac sleeps is needs_leader task_kept_local', async () => {
+  it('a task kept local never reaches a shared host\'s copy, one made local leaves it, and a call about it while the Mac sleeps is needs_leader task_kept_local', async () => {
     keepLogsOnFailure(() => c, `host-calls-${twin}`)
     const project = await c.mac('POST', '/api/v1/projects', { name: 'Vault', source: SERVICE })
     expect(project.status, JSON.stringify(project.json)).toBeLessThan(300)
@@ -400,12 +426,6 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
 
   it('a held task that runs on this host, and its held worker, work whole while the Mac sleeps: read, listed, changed, messaged', async () => {
     keepLogsOnFailure(() => c, `host-calls-${twin}`)
-    const make = async (title: string): Promise<string> => {
-      const r = await c.mac('POST', '/api/v1/tasks', { title, project: 'Vault', local: true })
-      expect(r.status, JSON.stringify(r.json)).toBe(201)
-      expect(r.json.task.sync_hold, title).toBeTruthy()
-      return String(r.json.task.id)
-    }
     const start = async (task: string, words: string): Promise<string> => {
       const st = await c.mac('POST', `/api/v1/tasks/${task}/start`, { host: 'devbox', cwd: hostCwd, mode: 'default', message: words })
       expect(st.status, JSON.stringify(st.json)).toBe(202)
@@ -413,13 +433,13 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
       await waitFor(() => turnsWith(c, sid, words) > 0, 120_000, `${task} to answer`)
       return sid
     }
-    const lead = await make('Platform lead held for the service')
-    const worker = await make('Platform worker held with it')
+    const lead = await makeLocal('Platform lead held for the service')
+    const worker = await makeLocal('Platform worker held with it')
     const put = await c.mac('PATCH', `/api/v1/tasks/${worker}`, { parent_task_id: lead })
     expect(put.status, JSON.stringify(put.json)).toBe(200)
     expect(put.json.task.parent_task_id, 'the worker is under its lead').toBe(lead)
-    const elsewhere = await make('Held, and run nowhere')
-    const leadSid = await start(lead, 'hello platform lead')
+    const elsewhere = await makeLocal('Held, and run nowhere')
+    leadSid = await start(lead, 'hello platform lead')
     const workerSid = await start(worker, 'hello platform worker')
     await waitFor(() => { const ids = replicaTaskIds(c); return ids.includes(lead) && ids.includes(worker) && !replicaLocalTasks(c).includes(lead) && !replicaLocalTasks(c).includes(worker) ? true : null }, 120_000, 'the copy to hold both, and to name neither as kept away')
     await waitFor(() => { const h = (c.stores().sessions as { hashes?: Record<string, string> } | null)?.hashes ?? {}; return h[leadSid] && h[workerSid] ? true : null }, 120_000, 'the copy to hold both sessions')
@@ -458,6 +478,58 @@ describe.each(TWINS)('a host\'s own service answers its sessions\' calls by both
     expect((await c.mac('GET', `/api/v1/tasks/${lead}`)).json.task?.sync_hold?.state).toBe('chosen')
   }, 600_000)
 
+  it('on a host only the user uses, a local task that never ran there is read, found, messaged, changed and given a child while the Mac sleeps, and stays local', async () => {
+    keepLogsOnFailure(() => c, `host-calls-${twin}`)
+    const orchard = await makeLocal('Orchard rows by the wall', { description: 'Quince beside the gate.' })
+    const plain = await c.mac('POST', '/api/v1/tasks', { title: 'Vault shelf count', project: 'Vault' })
+    expect(plain.status, JSON.stringify(plain.json)).toBe(201)
+    await waitFor(() => (toldService(c).includes('Vault shelf count') ? true : null), 60_000, 'the service to be told of a task that is not local')
+    await waitFor(() => (replicaLocalTasks(c).includes(orchard) ? true : null), 60_000, 'the shared host\'s copy to name it as kept away')
+    expect(replicaTaskIds(c)).not.toContain(orchard)
+    const wasLocal = replicaLocalTasks(c)
+
+    const unmarked = Date.now()
+    setShared(c, false)
+    // Seconds, never the five-minute sweep: the file watch, the watch of the kept set and the round's own debounce.
+    await waitFor(() => { const ids = replicaTaskIds(c); return wasLocal.every((id) => ids.includes(id)) && replicaLocalTasks(c).length === 0 ? true : null }, 60_000, 'every local task to reach the copy, and none to be named as kept away')
+    show('unmarked, the copy holds them after ms', Date.now() - unmarked)
+
+    const slept = c.sleepMac()
+    await c.waitAway(token)
+    const quietAt = slept.after + WINDOWS.quietMs + 1_000
+    if (Date.now() < quietAt) await sleep(quietAt - Date.now())
+    const read = okOf(await gatewayCall(c, leadSid, 'task_get', { id: orchard }))
+    expect(JSON.stringify(read)).toContain('Quince beside the gate.')
+    // (The cluster runs no search: tests/core/search-replica.test.ts holds the search copy.)
+    expect(JSON.stringify(okOf(await gatewayCall(c, b.sid, 'task_list', { q: 'Orchard rows', scope: 'all' })))).toContain(orchard)
+    // It has no session: the message is taken and waits for one, never refused as kept on the Mac.
+    const note = okOf(await gatewayCall(c, leadSid, 'task_send', { to: orchard, text: 'please count the quince trees', expect_reply: false }))
+    show('own host send', note)
+    okOf(await gatewayCall(c, leadSid, 'task_update', { id: orchard, tags: ['pruned'] }))
+    okOf(await gatewayCall(c, leadSid, 'task_note_write', { id: orchard, content: 'Prune before spring.' }))
+    // A child made on this host, by a person on its console and by a session of the local lead: each asks for nothing, its parent alone says it is local.
+    const child = await c.replica('POST', '/api/tasks', { token, body: { title: 'Orchard child made away', parent_task_id: orchard, project: 'Vault' } })
+    expect(child.status, child.text).toBeLessThan(300)
+    okOf(await gatewayCall(c, leadSid, 'task_create', { title: 'Orchard ladder made away', record_only: true }))
+
+    c.wakeMac()
+    await c.waitBack(token)
+    const macTask = async (id: string) => (await c.mac('GET', `/api/v1/tasks/${id}`)).json.task as Record<string, any> | undefined
+    await waitFor(async () => (((await macTask(orchard))?.tags ?? []) as string[]).some((t) => t.includes('pruned')) ? true : null, 120_000, 'the Mac to take the change')
+    const childOf = (title: string) => waitFor(() => macTasks(c).find((r) => r.title === title) ?? null, 120_000, `the Mac to take ${title}`)
+    const childRow = await childOf('Orchard child made away')
+    const ladder = await childOf('Orchard ladder made away')
+    await sleep(5_000)
+    expect((await macTask(orchard))?.sync_hold?.state, 'still local').toBe('chosen')
+    expect(await macTask(String(childRow.id))).toMatchObject({ parent_task_id: orchard, source: 'local', sync_hold: expect.anything() })
+    expect(await macTask(String(ladder.id))).toMatchObject({ project: 'Vault', source: 'local', sync_hold: expect.anything() })
+    for (const words of [orchard, String(childRow.id), String(ladder.id), 'Orchard', 'Quince', 'Prune before spring']) expect(toldService(c), `the service was told: ${words}`).not.toContain(words)
+
+    const marked = Date.now()
+    setShared(c, true)
+    await waitFor(() => { const ids = replicaTaskIds(c); return !ids.includes(orchard) && !ids.includes(String(childRow.id)) && replicaLocalTasks(c).includes(orchard) ? true : null }, 60_000, 'the local tasks to leave the copy of a host marked shared')
+    show('marked shared, the copy lost them after ms', Date.now() - marked)
+  }, 900_000)
 })
 
 /**

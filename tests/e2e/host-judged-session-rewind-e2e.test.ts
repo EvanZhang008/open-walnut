@@ -51,7 +51,7 @@ const LEFT_OUT = 'session write left out fields another server owns'
 /** The fields of the row a rewind writes: each the host's on a session it judges (sessions/session-row-owner.ts). */
 const REWIND_FIELDS = /inPlaceRewinds|pendingResumeSessionAt|rewoundAtMessageUuid/
 
-/** The task the Mac keeps local (R7): the host's copy never holds it. */
+/** The task the Mac keeps local (R7): the copy of a host other people use (`shared_hosts`) never holds it. */
 const KEPT_TITLE = 'Kept copy words'
 
 interface Row { role: string; text?: string; msgId?: string }
@@ -193,6 +193,7 @@ describe.skipIf(!RUN)('a rewind of a host-judged session is carried out by its h
   beforeAll(async () => {
     // A task held from its birth, for R7: a project that syncs nowhere holds no task by itself (task-manager.ts makeTaskLocal).
     h = await startHostJudgeCluster({
+      macConfigExtra: ['shared_hosts:', '  devbox: true'],
       macBootExtra: `
 const keptTask = (await tm.addTask({ title: '${KEPT_TITLE}', project: 'Acme' })).task
 await tm.setTaskSyncHold(keptTask.id, { state: 'chosen', by: 'user', target: 'tracker', reason: 'Kept local when it was created', at: new Date().toISOString() })

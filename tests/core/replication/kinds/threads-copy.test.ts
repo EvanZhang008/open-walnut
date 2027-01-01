@@ -141,7 +141,7 @@ beforeEach(async () => {
 })
 
 describe('which threads a host holds', () => {
-  it('those of the tasks that run on it and of the tasks under them, a held one that runs elsewhere left out, and nothing else', async () => {
+  it('those of the tasks that run on it and of the tasks under them, on a shared host a held one that runs elsewhere left out, and nothing else', async () => {
     expect(await round()).toMatchObject({ action: 'synced' })
     expect(await nodesHere()).toEqual(['held-here', 'lead-0001', 'no-thread', 'worker-01'])
     expect(await titlesHere('worker-01')).toEqual(['worker-01 one', 'worker-01 two'])
@@ -233,15 +233,16 @@ describe('the companion', () => {
   const onCompanion = async <T>(fn: () => Promise<T>): Promise<T> => { role('companion'); try { return await fn() } finally { role('leader') } }
   const nodesThere = () => onCompanion(async () => (await copiedThreadNodes()).sort())
 
-  it('holds those of the tasks that run on its own machine and under them, never another host\'s nor a held one that runs elsewhere', async () => {
+  it('holds those of the tasks that run on its own machine and under them, a local one as any other, never another host\'s', async () => {
     store.tasks.push(task('box-lead'), task('box-kid', { parent_task_id: 'box-lead' }), task('box-held', { parent_task_id: 'box-lead', sync_hold: HOLD }),
       task('box-private', { parent_task_id: 'box-lead', sync_hold: HOLD }))
     store.sessions.push(session('s-box', 'box-lead', '__cloudbox__'), session('s-box-held', 'box-held', '__cloudbox__'), session('s-private', 'box-private', '__local__'))
     for (const id of ['box-lead', 'box-kid', 'box-held', 'box-private']) await writeLeader(threadsOf(id, [`${id} one`]))
     expect(await round(companion())).toMatchObject({ action: 'synced' })
-    expect(await nodesThere()).toEqual(['box-held', 'box-kid', 'box-lead'])
+    // Local says "not to an outside service": on the user's own machine it keeps nothing from its lead.
+    expect(await nodesThere()).toEqual(['box-held', 'box-kid', 'box-lead', 'box-private'])
     const sent = h.calls.map((c) => c.text).join('\n')
-    for (const id of ['box-private', 'lead-0001', 'worker-01', 'held-here', 'mac-task', 'other-host']) expect(sent, `${id} never crossed the link`).not.toContain(id)
+    for (const id of ['lead-0001', 'worker-01', 'held-here', 'mac-task', 'other-host']) expect(sent, `${id} never crossed the link`).not.toContain(id)
   })
 
   it('drops what moved off its machine, the copy alone', async () => {
@@ -263,7 +264,8 @@ describe('the companion', () => {
     store.sessions = [session('s-1', 'held-box', '__cloudbox__'), session('s-2', 'held-named', 'companion')]
     const p = hostPrivacyOf(store.tasks as never, store.sessions as never)
     expect([...(await privacyForTarget(p, { id: 'companion' })).tasks]).toEqual(['held-box'])
-    expect([...(await privacyForTarget(p, { id: 'companion', kind: 'companion' })).tasks]).toEqual(['held-named'])
+    // The companion is the user's own machine: nothing is kept off it.
+    expect([...(await privacyForTarget(p, { id: 'companion', kind: 'companion' })).tasks]).toEqual([])
   })
 
   it('with no task on its machine it is sent none', async () => {
@@ -511,7 +513,9 @@ describe('what a long thread costs the leader', () => {
       forgetKindManifests(['threads'])
       store.taskReads = 0
       const targets = hosts.map((id) => answeredAs('host', { id: `host:${id}` } as Partial<CopyTarget>))
-      await syncCopyKinds([THREADS_KIND], { targets: () => targets, privacy: async () => hostPrivacyOf(store.tasks as never, store.sessions as never) })
+      // Asked before each step too, and worked out once per change of the stores, as hostPrivacyNow does.
+      const kept = hostPrivacyOf(store.tasks as never, store.sessions as never)
+      await syncCopyKinds([THREADS_KIND], { targets: () => targets, privacy: async () => kept })
       return store.taskReads
     }
     // A pass over the task list, counted where the list is walked: one for each host would read the store no more often.

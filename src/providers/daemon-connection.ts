@@ -12953,10 +12953,12 @@ export async function pushBridgeConfigToHost(hostKey: string): Promise<string[]>
   return pushed.map((p) => p.host)
 }
 
-/** Re-push every connected host's read copy now (a record made without a bus event). */
-export function pushHostSliceToAllHosts(): void {
+/** Re-push every connected host's read copy now (a record made without a bus event). `urgent`: past the size pace. */
+export function pushHostSliceToAllHosts(o: { urgent?: boolean } = {}): void {
   for (const conn of connectionPool.values()) {
-    if (conn.connected) conn.pushHostSlice()
+    if (!conn.connected) continue
+    if (o.urgent) conn.markHostSliceUrgent()
+    conn.pushHostSlice()
   }
 }
 

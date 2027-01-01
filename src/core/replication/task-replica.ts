@@ -18,7 +18,7 @@
  * kept against the row object itself: the store keeps an unchanged row's object
  * between writes, so a round hashes only what changed.
  *
- * A host target takes the tasks without the ones Walnut keeps local
+ * A shared host takes the tasks without the ones Walnut keeps local
  * (host-private.ts): a row turned local leaves its copy at the next round.
  *
  * Over POST /bridge/replica on every target of replica-targets.ts (the
@@ -42,6 +42,9 @@ import { _resetReplicaStatusForTesting, confirmWaiting, dropTargetsNotIn, forget
 import type { ReplicaTarget } from './replica-targets.js'
 import { answeredBy, noteRefusalEnded, noteRoundFailure, noteWriteTaken } from './round-outage.js'
 import { meteredWork } from '../observability/work-memory.js'
+import { localCopyBegins } from '../hosts/local-held.js'
+import { SEND_WITHDRAWN } from './send-withdrawn.js'
+import { RULE_RESTARTS, RULE_RESTLESS, ruleWord, underRule } from './rule-gate.js'
 import { hostManifest, hostPrivacyNow, onHostPrivacyChange, leavesOutPrivate, privacyForTarget, taskFree, type HostPrivacy } from './host-private.js'
 
 const DEBOUNCE_MS = 3_000
@@ -153,6 +156,7 @@ async function taskRounds(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResul
   const me = { rerun: false }
   running = me
   const results: TaskReplicaRoundResult[] = []
+  let restarts = 0
   try {
     const d = deps ?? await defaultDeps()
     do {
@@ -173,24 +177,40 @@ async function taskRounds(deps?: TaskReplicaDeps): Promise<TaskReplicaRoundResul
         tasks: await buildKindManifest(TASKS_KIND, [...view.tasks]),
         registry: await buildKindManifest(REGISTRY_KIND, [view.registry]),
       }
-      // A host takes the tasks without the ones kept local elsewhere; the kept set is read once per
+      // A shared host takes the tasks without the ones kept local elsewhere; the kept set is read once per
       // round, for a host only, and each host leaves out its own part of it.
       let kept: Promise<HostPrivacy> | null = null
-      const tasksFor = (s: Served): Promise<KindManifest<Task>> => (!leavesOutPrivate(s.target)
-        ? Promise.resolve(manifests.tasks)
-        : (kept ??= (d.privacy ?? hostPrivacyNow)(view.tasks))
-          .then((p) => privacyForTarget(p, s.target)).then((p) => hostManifest(TASKS_KIND, manifests.tasks, p)))
+      const keptNow = (): Promise<HostPrivacy> => (kept ??= (d.privacy ?? hostPrivacyNow)(view.tasks))
       for (const s of ready) {
-        let tasks: KindManifest<Task>
+        let tasks: KindManifest<Task> = manifests.tasks
+        /** What the rule kept off it when its list was made. */
+        let rule = ''
+        let took: (() => Promise<void>) | null = null
         try {
-          tasks = await tasksFor(s)
+          if (leavesOutPrivate(s.target)) {
+            took = await localCopyBegins(s.target.id, TASKS_KIND.kind, keptNow)
+            const here = await privacyForTarget(await keptNow(), s.target)
+            rule = here.sig
+            tasks = await hostManifest(TASKS_KIND, manifests.tasks, here)
+          }
         } catch (err) {
           // Never the whole store instead: this host takes nothing this round.
           const error = err instanceof Error ? err.message : String(err)
           results.push(named(s, { kind: 'tasks', action: 'failed', error }))
           continue
         }
-        await serveTarget(s, { ...manifests, tasks }, asOf, results)
+        const from = results.length
+        // What this host may hold, asked before each step (rule-gate.ts); a caller's own rows are asked about as it gave them.
+        const again = deps ? () => (d.privacy ?? hostPrivacyNow)(view.tasks) : undefined
+        const ruled = underRule(s.target, async () => rule, () => ruleWord(s.target, again))
+        await serveTarget({ ...s, target: ruled.target }, { ...manifests, tasks }, asOf, results)
+        if (ruled.moved()) {
+          // The list is another one now: read again at once, before the targets that are left.
+          results.length = from
+          if (restarts++ < RULE_RESTARTS) { me.rerun = true; break }
+          results.push(named(s, { kind: 'tasks', action: 'failed', error: RULE_RESTLESS }))
+        }
+        if (results.slice(from).some((r) => r.kind === TASKS_KIND.kind && (r.action === 'synced' || r.action === 'unchanged'))) await took?.()
       }
     } while (me.rerun)
   } finally {
@@ -220,7 +240,8 @@ async function serveTarget(
       const outcome = err instanceof StepFailed ? err.outcome : 'failed'
       const error = err instanceof Error ? err.message : String(err)
       results.push(named(s, { kind, action: outcome, error }))
-      if (outcome === 'failed') noteRoundFailure(log.task, 'task replica', s.target.id, error, { kind })
+      // Withdrawn here, never asked of the target: no fault of its.
+      if (outcome === 'failed' && error !== SEND_WITHDRAWN) noteRoundFailure(log.task, 'task replica', s.target.id, error, { kind })
       break // the other kind waits for the next round
     }
   }

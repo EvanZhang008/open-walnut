@@ -1958,15 +1958,38 @@ counts the crossings of a made-up answer three windows long.
 
 ### A task the host's copy does not hold is not a completed task
 
-A task held from an outside service (`sync_hold`) is copied to the hosts its own sessions run on and to
-no other (`src/core/replication/host-private.ts` `keptOn`; one with no session yet goes where its parent
+A local task (`sync_hold`) is copied to the user's own machines like any other: local says "not to an outside
+service", nothing else. The exception is a host other people use too (`shared_hosts: { <host>: true }`, a pod, a host
+nobody knows, every host while the settings cannot be read: `src/core/hosts/shared-host.ts`). There a held task is copied only while a session of its own runs
+on that host (`src/core/replication/host-private.ts` `privacyOnHost`, `keptOn`; one with no session yet goes where its parent
 runs; a session of it that runs elsewhere stays off). The hold says where a task may be sent, never
 where it lives: 2026-12-29, a lead and its workers, held for a tracker alone and all run on one dev
 host, could read none of their own tasks there while the leader was away. Every copy of a host asks for
 that host's part of the kept set (`privacyForTarget`, `privacyOnHost`; guard:
 `tests/core/replication/host-private-guard.test.ts`).
 
-So a host still lacks a held task that runs elsewhere, and one whose session started a moment ago. Code a host runs asks `src/core/sessions/task-standing.ts` whether a
+A change of the setting, or of which names are one machine, is a change of the kept set: the rows leave or come within seconds.
+A round that is sending then stops and starts over by the new rule: what a host may hold is asked before each thing sent
+(`src/core/replication/rule-gate.ts` `underRule`, which every sender of rows goes through; the file copies ask the same word),
+and a machine that must give something up is served before another one's long copy goes on. Guard:
+`tests/core/replication/rule-gate.test.ts`.
+The files of held tasks (memory files, notes, pictures) leave with them, however much of the copy they are. The name of a file
+says what its task is about, so a name is sent only to take away what is there: a round names the tasks' folders
+(`opts.keepExclude`, `exclude`), a copy that refuses says which rows it would lose (`sayGoing`, `going`) and gets back those of
+them that go by the rule (`leftOut`), and the search docs go by the hash of their keys (`dropHashes`). A process manager from
+before that gets the removal in steps its half rule takes (`src/core/replication/left-out-steps.ts`), once its own count says it
+holds what would be named.
+`shared_hosts` is read through `marksOf` (`src/core/hosts/shared-marks.ts`): only `false` is off, and a value written by hand
+that is not understood is a mark, which the settings page shows as on.
+While the marked machine has a row, the mark is that row's: the names its links prove now and its address (with the port:
+two machines may share one address), nothing else's. Once it has no row, every name once proven one machine with it and the
+addresses it had count, kept in the host profiles (`oneMachine`, `src/core/hosts/kept-names.ts`), so the other name stays
+shared when the marked row is deleted or renamed. A save that takes the row away moves the mark. Taking a mark off takes it
+off that machine alone: where the mark of a gone row counted for others too, each of them keeps one of its own. The page and the companion read the marks as they count, by
+the rows there are (`sharedHostsNow`); a mark that names no machine is said beside the hosts. What a marked machine still holds
+because it is away is kept per copy (`localHeld`, `src/core/hosts/local-held.ts`) and shown until the round that removes it.
+
+So a shared host lacks a held task that runs elsewhere, and any host lacks a task made a moment ago. Code a host runs asks `src/core/sessions/task-standing.ts` whether a
 session's task is open: the copy's own row when it has one, else the leader over the host's link
 (`host/task-open`, `task-standing-door.ts`: one id out, one boolean back, only about a task with a
 session on that host). No answer (away, an older leader, 5 s) reads as open, with a line in the log.

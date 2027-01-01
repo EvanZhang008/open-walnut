@@ -40,6 +40,7 @@ import { useHostRowLanding } from './useHostRowLanding';
 import { useFocusKeeper } from './useFocusKeeper';
 import { createRowStore, RowStoreProvider } from './host-list-store';
 import { HostSettingsProvider } from './host-settings-data';
+import { UnknownSharedMarks } from './HostThisPart';
 import { aliasPlaceholder, firstEmptyField, untouchedDraft } from './host-row-model';
 import { hiddenAsTwin, refusalBlocks, type HostEntry } from './remote-hosts-model';
 import '@/styles/settings-sections-addons.css';
@@ -336,6 +337,7 @@ function RemoteHostsBody({ config, onSave, store }: Props & { store: ReturnType<
               <FleetHostRow key={h.host} card={h} now={fleet.now} {...detailsOf(`fleet:${h.host}`, h.host)} boot={fleet.boot[h.host]} onBootStart={() => fleet.bootStart(h.host)} />
             ))}
             {empty && <NoHostsYet />}
+            <UnknownSharedMarks />
             <PodClusterRows />
             {network.loadError && !network.net && <SettingsRow state="warning" label="Could not read the machines that joined with a link" help={network.loadError} />}
             {network.net?.error && <SettingsRow state="warning" data-testid="host-network-sync-error" label="Machines that joined with a link" help={network.net.error} />}

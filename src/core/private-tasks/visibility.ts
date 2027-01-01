@@ -14,8 +14,8 @@ import type { ProjectRecord, Task } from '../types.js';
 
 type ProjectSources = Record<string, Pick<ProjectRecord, 'source'>>;
 
-/** A task Walnut keeps local (any `sync_hold`): no outside service reads it, and no host's copy
- *  holds it (core/replication/host-private.ts). */
+/** A task Walnut keeps local (any `sync_hold`): no outside service reads it, and no copy of a
+ *  host other people use holds it (core/replication/host-private.ts). */
 export function keptLocal(task: { sync_hold?: unknown }): boolean {
   return !!task.sync_hold;
 }

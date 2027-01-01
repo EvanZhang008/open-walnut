@@ -155,4 +155,11 @@ export function ensureHostSliceSync(): void {
     // config:changed: the hints each session's replyTail carries.
     }, { global: true, interest: ['task:', 'session:started', 'session:status-changed', 'session:renamed', 'session-request:', 'board:changed', 'config:changed'] });
   });
+  // A host marked shared (or no longer) in the settings: its copy loses or gains the local tasks now, not
+  // behind the size pace (host-slice-pace.ts, up to 3 minutes). Only for the setting, never for each change of a local task.
+  void import('./replication/host-private.js').then(({ onHostPrivacyChange }) => onHostPrivacyChange((moved) => {
+    if (!moved.hosts) return;
+    eventGen += 1;
+    void import('../providers/daemon-connection.js').then(({ pushHostSliceToAllHosts }) => pushHostSliceToAllHosts({ urgent: true })).catch(() => {});
+  })).catch(() => {});
 }
