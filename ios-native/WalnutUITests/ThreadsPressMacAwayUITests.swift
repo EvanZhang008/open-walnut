@@ -184,7 +184,7 @@ final class ThreadsPressMacAwayUITests: XCTestCase {
         XCTAssertTrue(send.waitForExistence(timeout: 5), "his reply has no Send")
         XCTAssertTrue(pollUntil(timeout: 10) { send.isEnabled }, "Send is grey under words he wrote")
         send.tap()
-        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long)?.says("Waiting for your Mac") == true }, "his words do not stand on the card, waiting")
+        XCTAssertTrue(pollUntil(timeout: 20) { self.moment(D.long).map { $0.says("Bring the long screws") && $0.says("Queued") && $0.kept } == true }, "his words do not stand on the card, waiting")
         shot("kept-2-written-and-not-sent-yet")
         try toCard(D.counter)
         let option = card(D.counter).buttons["org.thread.option.o2"].firstMatch
