@@ -106,6 +106,9 @@ export interface UseLineAnchorArgs {
   onResized?: () => boolean;
   /** The reader anchor puts back a box that only got taller or shorter (reader-anchor.ts `holds`). */
   readerHolds?: () => boolean;
+  /** The box was scrolled by `by` px to keep the reader's line where it was: by this hook, or by another hold that told
+   *  it so (the door's `held`). The one place that hears of all of them, so a hold added later tells of itself too. */
+  onKept?: (by: number) => void;
 }
 
 export interface LineAnchorDoor {
@@ -160,16 +163,18 @@ export function toldAsHeld(door: Pick<LineAnchorDoor, 'held'>, el: HTMLElement, 
   if (by !== 0) door.held(by);
 }
 
-export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized, readerHolds }: UseLineAnchorArgs): LineAnchorDoor {
+export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive, onResized, readerHolds, onKept }: UseLineAnchorArgs): LineAnchorDoor {
   const holds = useRef(readerHolds);
   holds.current = readerHolds;
+  const kept = useRef(onKept);
+  kept.current = onKept;
   const door = useRef<LineAnchorDoor['held']>(() => {});
   const settledDoor = useRef<LineAnchorDoor['settled']>((run) => run());
   const clampedDoor = useRef<LineAnchorDoor['clampedTo']>(() => {});
   const keptRowDoor = useRef<LineAnchorDoor['keptRow']>(() => null);
   /** One object for the component's life: what it calls is the running effect's. */
   const api = useRef<LineAnchorDoor>({
-    held: (by) => door.current(by), settled: (run) => settledDoor.current(run), clampedTo: (top) => clampedDoor.current(top),
+    held: (by) => { kept.current?.(by); door.current(by); }, settled: (run) => settledDoor.current(run), clampedTo: (top) => clampedDoor.current(top),
     keptRow: () => keptRowDoor.current(),
   });
   useEffect(() => {
@@ -332,7 +337,9 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     /** Put `a`'s line back. Left off the end while the follow paths think it follows
      *  (the clamp's echo): the reader's place is announced, so they let go properly. */
     const putBack = (a: LineAnchor) => {
+      const from = el.scrollTop;
       applyLineAnchor(el, a);
+      if (el.scrollTop !== from) kept.current?.(el.scrollTop - from);
       if (isAtBottom.current && offEnd()) el.dispatchEvent(new Event(READER_SCROLL_EVENT));
     };
     // The reader's input is his: stop putting the old line back.
@@ -510,6 +517,7 @@ export function useLineAnchor({ containerRef, isAtBottom, shown, selectionActive
     };
     // It read the rows with the edge where it is now, so that is no push left to make up for.
     const rowsHeld = (e: Event) => {
+      kept.current?.((e as CustomEvent<number>).detail);
       door.current((e as CustomEvent<number>).detail);
       if (el.clientWidth === w) moveEdge(pushedDown(el));
     };
