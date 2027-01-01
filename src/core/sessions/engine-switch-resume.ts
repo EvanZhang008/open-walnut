@@ -28,7 +28,7 @@ import { normalizeHost } from '../transfer/planner.js';
 import { isSupersededSession } from './engine-switch-marker.js';
 import { takeoverPlace } from './engine-switch-place.js';
 import { carryPersonStop } from './person-stop.js';
-import { turnEvidenceAt } from './turn-evidence.js';
+import { neverGotMessage } from './turn-evidence.js';
 import { transcriptPointer } from './transcript-pointer.js';
 import {
   carryBudget, ENGINE_SWITCH_HINT, readActiveContext, renderOwnTurns, turnCount, type ActiveContext,
@@ -94,7 +94,7 @@ export function ownTurns(old: SessionRecord, ctx: ActiveContext, waits: boolean)
   if (ctx.source === 'history-cache') return undefined;
   if (!old.resumedBySwitch && old.engineSwitch?.carriedAs === 'transcript') return undefined;
   const own = ownPart(ctx, !!old.resumedBySwitch);
-  return own ? turnCount(own) || (old.startedIdle && !old.firstTurnAt && !turnEvidenceAt(old) ? 0 : undefined) : undefined;
+  return own ? turnCount(own) || (neverGotMessage(old) ? 0 : undefined) : undefined;
 }
 
 /** The most resumes kept beside the latest one. */

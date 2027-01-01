@@ -1982,6 +1982,8 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
     ? [...(ctx.messages.some((m) => m.role === 'user' || m.role === 'assistant') ? [renderHintBlock(ENGINE_SWITCH_HINT, carried.text)] : []),
       unread, ...(cut ? [renderHintBlock(ENGINE_SWITCH_HINT, cut)] : [])]
     : [renderHintBlock(ENGINE_SWITCH_HINT, carried.text + cut)]);
+  // Only pointed at the transcript: not all of it went along, and the record says so.
+  if (dropped) carried.partial = true;
   // Checked again over what the new session would really be given (a turn since the ask, a transcript that could not be
   // continued after all, the move's own lines), so a move that is done has lost nothing.
   if (guardsConversation(state) && !fork) {
@@ -2008,7 +2010,7 @@ async function prepare(task: Task, old: SessionRecord, rows: SessionRecord[], st
   const carriedAs = fork ? 'transcript' as const : brief ? 'brief' as const : 'text' as const;
   const newestOnly = !!brief && 'byModel' in brief && brief.byModel === false;
   return {
-    carriedAs, newestOnly, fromTurns, carry: { as: brief && !newestOnly ? 'summary' as const : brief ? 'part' as const : carried.partial ? 'part' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
+    carriedAs, newestOnly, fromTurns, carry: { as: carried.partial || newestOnly ? 'part' as const : brief ? 'summary' as const : 'whole' as const, ...(brief ? { by: brief.by } : {}) }, message, context: words ? undefined : blocks.join('\n'), cwd, carried, transcriptPath, compacted: ctx.compacted, source: ctx.source, mode, codexPreset, model, effort, subagentModel, left, moved, files, returnedInto, clearable, leftCopies, records, running: running.items,
     ...(fork ? { fork, ...(forkCut ? { forkCut } : {}) } : {}),
     ...(resume && resumeBlock ? { resume: { ...resume, fromTurns, message: words ? composeHinted(words, { before: [resumeBlock], after: [] }) : '', context: words ? undefined : resumeBlock } } : {}),
   };

@@ -12,3 +12,12 @@ export function turnEvidenceAt(r: Partial<SessionRecord>): string | undefined {
   if (r.contextTokens != null) return new Date().toISOString();
   return undefined;
 }
+
+/**
+ * Whether no message ever reached this session, as its record shows it. An engine that names its own sessions
+ * (ACP) makes the row with nothing said of how it started (`startedIdle`), and the row counts the prompts it took.
+ */
+export function neverGotMessage(r: Partial<SessionRecord>): boolean {
+  if (r.firstTurnAt || turnEvidenceAt(r)) return false;
+  return !!r.startedIdle || (!!r.acpRuntimeId && r.messageCount === 0);
+}

@@ -21,7 +21,7 @@ import { isFollower } from '../../core/server-role.js'
 import type { SessionEffort, SessionEngine, SessionMode, SessionRecord, SwitchResume, Task } from '../../core/types.js'
 import { missingIsNull } from '../../lib/id-ref.js'
 import { endForGoneClient } from '../client-gone.js'
-import { turnEvidenceAt } from '../../core/sessions/turn-evidence.js'
+import { neverGotMessage } from '../../core/sessions/turn-evidence.js'
 import { startRouteSource } from '../../core/sessions/send-sent-by.js'
 import { callerUnprovenOf } from '../../lib/caller-unproven.js'
 import { NEEDS_MAIN_COMPUTER, callerSid, sendSwitchError, switchWithin } from './session-switch-route.js'
@@ -32,8 +32,8 @@ export const engineSwitchV1Router = Router()
 
 /** What of the conversation went along into `r`, null when its record does not say (an older Walnut's). */
 function carriedInto(s: NonNullable<SessionRecord['engineSwitch']>): 'whole' | 'summary' | 'part' | null {
-  if (s.carriedAs === 'brief') return s.newestOnly ? 'part' : 'summary'
   if (s.partial || s.trimmedTurns > 0) return 'part'
+  if (s.carriedAs === 'brief') return s.newestOnly ? 'part' : 'summary'
   return s.carriedAs ? 'whole' : null
 }
 
@@ -47,6 +47,8 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
     session_id: r.claudeSessionId,
     engine: r.engine ?? 'claude',
     model: r.cliModel || r.model || r.acpModel || null,
+    // The name an ACP engine lists that model by, as the picker shows it.
+    ...(r.acpModelName && !r.cliModel && (!r.model || r.model === r.acpModel) ? { model_name: r.acpModelName } : {}),
     host: r.host || null,
     cwd: r.cwd ?? null,
     started_at: r.startedAt ?? null,
@@ -55,8 +57,7 @@ export function sessionHistoryRow(r: SessionRecord, activeId: string | undefined
     process_status: r.process_status,
     active: r.claudeSessionId === activeId,
     ...(r.supersededBy ? { superseded_by: r.supersededBy } : {}),
-    // Started with no message, and no sign of a turn since.
-    ...(r.startedIdle && !r.firstTurnAt && !turnEvidenceAt(r) ? { no_turns: true } : {}),
+    ...(neverGotMessage(r) ? { no_turns: true } : {}),
     ...(r.engineSwitch ? {
       switched_from: {
         session_id: r.engineSwitch.fromSessionId, engine: r.engineSwitch.fromEngine ?? 'claude',

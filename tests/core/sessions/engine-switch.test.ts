@@ -646,6 +646,25 @@ describe('engine switch inside a task', () => {
     expect(row(sid).resumed).toEqual((row(sid).resumes as unknown[])[1]);
   });
 
+  it('a context too long for the next engine, only pointed at in its transcript, is never told as the whole', async () => {
+    const { taskId } = await taskOn('claude');
+    // Left for the first message there, and no message came.
+    const gem = (await requestEngineSwitch({ taskId, engine: 'gemini', message: '', source: 'ui' })).sessionId!;
+    const held = (await getSessionByClaudeId(gem))!.switchContext!;
+    expect(held.text).toContain('the magic word is PELICAN');
+    const long = Array.from({ length: 200_000 }, (_, i) => `bed ${i}`).join(' ');
+    await updateSessionRecord(gem, { switchContext: { ...held, text: held.text.replace('the magic word is PELICAN', `the magic word is PELICAN ${long}`) } } as never);
+    const codex = (await requestEngineSwitch({ taskId, engine: 'codex', message: '', source: 'ui' })).sessionId!;
+    expect((await getSessionByClaudeId(codex))!.switchContext!.text).not.toContain('PELICAN');
+
+    const { taskSessionsAnswer } = await import('../../../src/web/routes/engine-switch-v1.js');
+    const { sessions } = await taskSessionsAnswer(await getTask(taskId)) as { sessions: Array<{ session_id: string; switched_from?: { carried?: string } }> };
+    const carried = (id: string) => sessions.find((r) => r.session_id === id)!.switched_from!.carried;
+    expect(carried(gem)).toBe('whole');
+    expect(carried(codex)).toBe('part');
+    expect((await getTask(taskId)).engine_switch?.carried?.as).toBe('part');
+  });
+
   it('an engine that cannot load an old session (Gemini) gets a new session on the way back', async () => {
     const { taskId } = await taskOn('claude');
     const gem = (await requestEngineSwitch({ taskId, engine: 'gemini', message: 'On Gemini.', source: 'ui' })).sessionId!;
