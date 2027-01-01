@@ -412,7 +412,7 @@ export function MarkdownEditorPanel({
   // source (user-reported: a pasted image's `![[...]]` missing in raw view) and,
   // worse, editing that stale raw then flushed it back over the live doc —
   // wiping the embed from disk.
-  useEffect(() => {
+  const seedRaw = () => {
     if (!rawMode) return;
     if (rawDirtyRef.current && rawPathRef.current === key) return;
     const editor = editorRef.current;
@@ -422,7 +422,10 @@ export function MarkdownEditorPanel({
     showRaw(live ?? content ?? '');
     rawPathRef.current = key;
     rawDirtyRef.current = false;
-  }, [rawMode, content, key, showRaw]);
+  };
+  useEffect(seedRaw, [rawMode, content, key, showRaw]);
+  // As the view opens, before it can take a key: a key typed in the empty view was all the note said from then on.
+  useLayoutEffect(seedRaw, [rawMode]);
 
   // The same doc under a new key (renamed in place: `remountKey` held still): its
   // editor and raw buffer now belong to the new key, and nothing is flushed to the
