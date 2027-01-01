@@ -11,7 +11,7 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { setProjectMetadata } from '../../src/core/task-manager.js'
 import { createDevice } from '../../src/core/device-auth.js'
-import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
+import { bridgeForHost, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
 import { _resetStartsOwedForTesting, owedStarts } from '../../src/core/leader/starts-owed.js'
@@ -19,6 +19,7 @@ import { _resetOwedPayingForTesting } from '../../src/core/leader/starts-owed-pa
 import { ackCompanionJournal, drainCompanionJournal } from '../../src/core/companion-journal.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../src/providers/leader-core.js'
+import { listBankedSends } from '../../src/core/send-queue.js'
 import { setLeaderPresence } from '../../src/core/server-role.js'
 import { waitFor } from './poll-wait.js'
 import { BOX, createStandInPm, fillCopy, startsSwitch } from './own-machine-pm.js'
@@ -53,8 +54,17 @@ export async function owingCompanion(walnutId: string) {
   await macDrains(KINDS)
   return {
     pm, user, link, unlink,
+    /** Its machine is linked, whatever ended the last link, and the companion leads it. */
+    linked: async () => bridgeForHost(BOX).connected && (await getBackupLeader())?.leadFor(BOX) != null,
     /** As a companion that just restarted: what it knows is what is on its disk. */
     restarted: (o: { notReachedMs?: number } = {}) => { _resetStartsOwedForTesting(); _resetOwedPayingForTesting(); _resetOwnStartedForTesting(o) },
+    /** What the sessions of a task were given, in order: as their machine has it, then what still waits here to be sent. */
+    given: async (taskId: string): Promise<string[]> => {
+      const sids = new Set([...pm.runs.values()].filter((r) => r.taskId === taskId).map((r) => String(r.sid)))
+      const there = pm.into.filter((w) => sids.has(w.sid))
+      const waits = (await listBankedSends()).filter((b) => sids.has(b.sessionId) && !there.some((w) => w.sid === b.sessionId && w.id === b.messageId))
+      return [...there.map((w) => w.text), ...waits.map((b) => b.message)]
+    },
     runsOf: (taskId: string) => [...pm.runs.values()].filter((r) => r.taskId === taskId),
     /** A task the person recorded here, not started. */
     bed: async (title = 'Weed the bean row') => String((await user('POST', '/api/v1/tasks', { title, project: 'Garden' })).body.task.id),

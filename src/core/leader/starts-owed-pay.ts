@@ -83,8 +83,7 @@ async function settled(s: OwedStart, look: Look): Promise<'yes' | 'wait' | 'no'>
   const own = startSessionId(s.opId, s.taskId)
   const row = rows.find((r) => r.claudeSessionId === own) ?? rows.at(-1)
   if (row) {
-    const copied = (op: string): boolean => s.handed?.ops.includes(op) === true && (op === s.opId ? row.claudeSessionId !== own : leaderAnswers())
-    return await settleInSession(s, row.claudeSessionId, row.host || '__local__', copied) ? 'yes' : 'wait'
+    return await settleInSession(s, row.claudeSessionId, row.host || '__local__') ? 'yes' : 'wait'
   }
   if (task.phase === 'COMPLETE' || task.status === 'done') {
     await settleClosed(s)

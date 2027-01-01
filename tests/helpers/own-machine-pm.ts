@@ -25,18 +25,39 @@ export function createStandInPm(modes: () => Record<string, string>) {
     checked: [] as Array<Record<string, any>>,
     commands: [] as Array<Record<string, any>>,
     runs: new Map<string, Record<string, any>>(),
+    /** What went into its sessions, in order, each once under its id: its own record, as a real one reads its sessions' streams. */
+    into: [] as Array<{ sid: string; id: string; text: string }>,
     /** Starts under way there, by task. */
     starting: new Map<string, string>(),
     modes: modes(),
     /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. */
     start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
-    reset(): void { pm.asked = []; pm.checked = []; pm.commands = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = modes() },
+    reset(): void { pm.asked = []; pm.checked = []; pm.commands = []; pm.into = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = modes() },
+  }
+  /** False: a session has it already. */
+  const take = (sid: string, id: string, text: string): boolean => {
+    if (pm.into.some((w) => w.sid === sid && w.id === id)) return false
+    pm.into.push({ sid, id, text })
+    return true
+  }
+  /** What goes to a session that is there: a message of one id is in it once. */
+  function toSession(cmd: Record<string, any>): Record<string, unknown> | undefined {
+    const run = pm.runs.get(String(cmd.sid))
+    if (cmd.cmd === 'markers.find') return { found: (cmd.ids as string[]).filter((id) => pm.into.some((w) => w.sid === cmd.sid && w.id === id)), complete: true, ordered: true }
+    if (!run) return undefined
+    if (cmd.cmd === 'status') return { exists: true, alive: run.state !== 'stopped', sendMarkers: true }
+    if (cmd.cmd === 'send') { take(run.sid, String(cmd.markers?.[0]?.messageId), String(cmd.message)); return {} }
+    if (cmd.cmd === 'bridgeResume') {
+      run.state = 'working'
+      return take(run.sid, String(cmd.messageId), String(cmd.message)) ? { pid: 4242 } : { duplicate: true }
+    }
+    return undefined
   }
   function answer(cmd: Record<string, any>, alias: string): Record<string, unknown> | 'silent' | null | undefined {
     if (alias !== BOX) return undefined
     pm.commands.push(cmd)
     if (cmd.cmd === 'leader.sessions') return { sessions: [...pm.runs.values()], starting: [...pm.starting].map(([taskId, sid]) => ({ sid, taskId })), modes: pm.modes }
-    if (cmd.cmd !== 'leader.start') return undefined
+    if (cmd.cmd !== 'leader.start') return toSession(cmd)
     ;(cmd.check === true ? pm.checked : pm.asked).push(cmd)
     const no = (errorKind: string, error: string, extra: Record<string, unknown> = {}) => ({ ok: false, errorKind, error, ...extra })
     if (pm.start === 'full') return no('needs_leader', 'this machine runs its live session limit (2); it starts once your Mac is back', { detail: { why: 'machine_full' }, nothingStarted: true })
@@ -48,6 +69,7 @@ export function createStandInPm(modes: () => Record<string, string>) {
     if (pm.start === 'slow') { pm.starting.set(cmd.taskId, cmd.sid); return 'silent' }
     const again = pm.runs.has(cmd.sid)
     pm.runs.set(cmd.sid, { sid: cmd.sid, taskId: cmd.taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, startedAt: Date.now(), state: 'working' })
+    if (!again) take(cmd.sid, String(cmd.messageId), String(cmd.firstMessage))
     if (pm.start === 'lost') return null
     if (pm.start === 'broke') return no('internal', 'spawn failed')
     return { sid: cmd.sid, taskId: cmd.taskId, mode: cmd.mode, cwd: cmd.cwd, ...(again ? { duplicate: true } : {}) }

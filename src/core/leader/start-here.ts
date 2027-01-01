@@ -132,9 +132,9 @@ function writeOf(asker: Asker): CompanionWrite {
       const unsure = { kind: 'refused' as const, code: MAY_HAVE_STARTED_CODE, message: mayHaveStartedWords(taskId), detail: { nothingStarted: false } }
       const { at, owed, kept } = await startWay(taskId, asker.opId)
       if (asker.paying && owed?.opId !== asker.opId) return { kind: 'refused', code: NOT_OWED, message: 'its start is owed no more', detail: { nothingStarted: true } }
-      // Another start of it is on its way: nobody's goes beside it. One that is owed and known not to be there gives its place to the person's own alone.
+      // Another start of it is on its way, or was written down a moment ago: nobody's goes beside it.
       if (at.state === 'may_have_started' && (asker.first || (owed?.opId !== asker.opId && !owed?.late))) return unsure
-      if (owed && owed.opId !== asker.opId && !owed.late && !asker.person) return unsure
+      if (owed && owed.opId !== asker.opId && !owed.late) return unsure
       const mark = kept ? null : noteStartHere(taskId)
       if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
       try {
@@ -147,7 +147,7 @@ function writeOf(asker: Asker): CompanionWrite {
       }
       for (const id of asker.askedAs) noteOwnStart(id, { taskId, sid: String(params.sid) })
       // Whatever broke before an answer, the call is over: what became of its start is the process manager's to say.
-      const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000).catch((err: unknown) => { mark.end(); throw err })
+      const r = await askStart({ ...start, ...who, messageId: startWordsId(asker.opId, String(params.sid)) }, opts?.timeoutMs ?? 45_000).catch((err: unknown) => { mark.end(); throw err })
       if (!r.ok && r.nothingStarted) mark.drop()
       else mark.end()
       if (r.ok) return { kind: 'applied', reply: r.reply }
@@ -323,12 +323,14 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
   const task = await startsOnOwnMachine(ref)
   if (!task) return null
   const opId = given ?? mintOpId()
+  const pressed: OwedStart = { taskId: task.id, opId, body, by: asker, at: Date.now() }
   let before: OwedStart | undefined
   let booked: Booked | undefined
   try {
     before = await owedStart(task.id)
-    // In the book before anything is asked. Words for a task that has its session are no start: its answer names the session.
-    if (asker.person && hasWords(body) && !(await hasSessionHere(task.id))) booked = await bookPress({ taskId: task.id, opId, body, by: asker, at: Date.now() })
+    // In the book before anything is asked, whatever is there already: no answer says that words are taken which are not.
+    // Words for a task that has its session and is owed nothing are no start: its answer names the session.
+    if (asker.person && hasWords(body) && (before || !(await hasSessionHere(task.id)))) booked = await bookPress(pressed)
   } catch (err) {
     log.leader.error('companion: the starts it owes could not be read or written; it starts none', { taskId: task.id, error: err instanceof Error ? err.message : String(err) })
     return needsLeaderAnswer('start_not_noted', 'The cloud companion could not read or write its disk just now. Nothing was started, and nothing was kept. Try again in a moment.') as Said
@@ -345,6 +347,10 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
   try {
     const answer = await core.start(w, ask)
     if (answer.answered) return null
+    // A Start that says nothing, and cannot be made just now, is kept as one with words is (toCaller says so of what is in the book).
+    if (asker.person && !booked && (!before || before.late) && looksAgain(answer)) {
+      await bookPress(pressed).catch((err: unknown) => log.leader.error('companion: a start that cannot be made now could not be kept', { taskId: task.id, error: err instanceof Error ? err.message : String(err) }))
+    }
     await closeCall(answer, w.opId, press)
     return await toCaller(answer, press, given || debt ? startSessionId(w.opId, task.id) : undefined)
   } finally { release() }

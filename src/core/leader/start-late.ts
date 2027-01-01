@@ -24,6 +24,10 @@ export const LATE_WHY = `it could not be made within ${HOURS} hours of when it w
 /** The same of one that went out to a machine nobody could ask since. */
 export const UNKNOWN_WHY = 'it went out to the cloud companion\'s machine, which could not be read since. Nothing was started a second time, and its session shows here if that machine made one'
 
+/** Its task was closed first: nothing of it had gone out, or a session may have its words. */
+export const CLOSED_WHY = 'the task was closed before its start was made'
+export const CLOSED_ON_ITS_WAY_WHY = 'the task was closed while its start was on its way, so a session may have these words. Nothing starts it by itself any more'
+
 declare const said: unique symbol
 /** The task says what became of a start, and keeps its words: made by sayOnTask alone. */
 export interface SaidOnTask { readonly [said]: true }

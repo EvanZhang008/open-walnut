@@ -15,6 +15,9 @@
  * A task has one start. What a person types to start it again while that one is owed goes in after its words, in the
  * same session (`then`): neither is dropped. Nobody else starts a task that is owed one.
  *
+ * A start that said nothing and was refused takes none of them with it: the first of them is the start from then on.
+ * One that is past its time gives its place to a new one, and the primary, which may hold it, is told so first.
+ *
  * `sentAt` is on the disk before the start goes out. A companion that restarted holds such a start as one that may
  * have started until its machine, asked after that, says what became of it (own-started.ts): no clock says so.
  */
@@ -80,6 +83,16 @@ async function save(next: Map<string, OwedStart>): Promise<void> {
   owed = next
 }
 
+/**
+ * `start` in the place of the one its task is owed, which has nothing left to lose. The primary hears first that it makes
+ * none of its copy of that one: its words, on the task already, would turn up in the new one's session.
+ */
+async function replace(now: Map<string, OwedStart>, start: OwedStart): Promise<void> {
+  const ops = now.get(start.taskId)?.handed?.ops ?? []
+  if (ops.length) await (await import('./start-kept.js')).callOffHanded(start.taskId, ops)
+  await save(new Map(now).set(start.taskId, start))
+}
+
 /** Its words, or ones that wait for its session, would be lost with it. */
 const hasOpenWords = (s: OwedStart): boolean => !s.late && ((!s.done && hasWords(s.body)) || !!s.then?.length)
 
@@ -96,27 +109,34 @@ export function oweStart(start: OwedStart): Promise<void> {
       return
     }
     if (have && hasOpenWords(have)) throw new Error('another start of the task is owed, with its words')
-    await save(new Map(now).set(start.taskId, start))
+    await replace(now, start)
   })
 }
 
-/** What a press with words became in the book: a start of its own, or words that go in after those of the one owed. */
+/** What a press became in the book: a start of its own, or words that go in after those of the one owed. */
 export interface Booked { owed: OwedStart; how: 'new' | 'after' | 'same' }
 
 /**
- * A person's press with words, in the book before anything is asked about it. One step: of two presses at once, one is
- * the start and the other goes in after it. Throws when it cannot be written down.
+ * A person's press, in the book before its answer says that it is taken. One step: of two presses at once, one is
+ * the start and the words of the other go in after it. Throws when it cannot be written down.
  */
 export function bookPress(start: OwedStart): Promise<Booked> {
   return inTurn(async () => {
     const now = await load()
     const have = now.get(start.taskId)
-    const message = String(start.body.message)
+    const message = hasWords(start.body) ? String(start.body.message) : null
+    // One that says nothing is the start that is owed, which has its time from now if it was past it.
+    if (have && message === null) {
+      const { late, ...rest } = have
+      const again = late ? { ...rest, at: start.at } : have
+      if (late) await save(new Map(now).set(start.taskId, again))
+      return { owed: again, how: 'same' }
+    }
     if (have && (have.opId === start.opId || have.then?.some((w) => w.opId === start.opId || w.message === message) || (have.body.message === message && !have.done && !have.late))) {
       return { owed: have, how: 'same' }
     }
-    if (!have || !(hasOpenWords(have) || have.sentAt !== undefined) || have.late) {
-      await save(new Map(now).set(start.taskId, start))
+    if (!have || message === null || !(hasOpenWords(have) || have.sentAt !== undefined) || have.late) {
+      await replace(now, start)
       return { owed: start, how: 'new' }
     }
     const next = { ...have, then: [...have.then ?? [], { opId: start.opId, message, at: start.at }] }
@@ -144,12 +164,20 @@ function change(taskId: string, opId: string, to: (s: OwedStart) => OwedStart | 
   })
 }
 
-/** What is left of `s` once the words of `opId` are known to be somewhere: null, nothing. */
-function without(s: OwedStart, opId: string): OwedStart | null {
-  const then = s.then?.filter((w) => w.opId !== opId)
+/** What is left of `s` once the words of `opId` are known to be `at`: null, nothing. */
+function without(s: OwedStart, opId: string, at: WordsAt): OwedStart | null {
+  const then = s.then?.filter((w) => w.opId !== opId) ?? []
   const { then: _then, ...rest } = s
-  const next: OwedStart = { ...rest, ...(then?.length ? { then } : {}), ...(opId === s.opId ? { done: true as const } : {}) }
-  return next.done && !next.then ? null : next
+  if (opId !== s.opId) return s.done && !then.length ? null : { ...rest, ...(then.length ? { then } : {}) }
+  const [first, ...after] = then
+  if (!first) return null
+  if (at.in === 'session' || (at.in === 'told by the primary' && at.where === 'session')) return { ...rest, then, done: true }
+  // No session came of it, so what was to go in after it is the start now, as the person who typed it asks.
+  const ops = s.handed?.ops.filter((op) => op !== opId) ?? []
+  return {
+    taskId: s.taskId, opId: first.opId, body: { ...s.body, message: first.message }, by: { person: true, unproven: false }, at: first.at,
+    ...(after.length ? { then: after } : {}), ...(ops.length ? { handed: { at: s.handed!.at, ops } } : {}), ...(s.late ? { late: s.late } : {}),
+  }
 }
 
 /**
@@ -163,7 +191,7 @@ export function leaveBook(taskId: string, opId: string, at: WordsAt): Promise<bo
     const own = start?.opId === opId
     if (!start || !(own ? !start.done : start.then?.some((w) => w.opId === opId))) return false
     checkWordsAt(!own || hasWords(start.body), at)
-    const left = without(start, opId)
+    const left = without(start, opId, at)
     const next = new Map(now)
     if (left) next.set(taskId, left)
     else next.delete(taskId)
@@ -172,7 +200,7 @@ export function leaveBook(taskId: string, opId: string, at: WordsAt): Promise<bo
       owed = next
       log.leader.error('companion: a start that has its answer could not be taken off its disk', { taskId, error: err instanceof Error ? err.message : String(err) })
     })
-    log.leader.info('companion: a start it owed is owed no more', { taskId, opId, words: at.in, ...(left ? { left: left.then?.length } : {}) })
+    log.leader.info('companion: a start it owed is owed no more', { taskId, opId, words: at.in, ...(left ? { left: (left.then?.length ?? 0) + (left.done ? 0 : 1) } : {}) })
     return true
   })
 }

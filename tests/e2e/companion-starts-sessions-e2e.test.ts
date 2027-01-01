@@ -359,7 +359,7 @@ describe('where it may have started, nothing is kept and the caller hears so', (
 })
 
 describe('while this machine\'s process manager is not reached', () => {
-  it('right after a restart: a task it started is known from its own disk, and of any other it is not known yet: another machine\'s session and the person ask again, and nothing is kept', async () => {
+  it('right after a restart: a task it started is known from its own disk, and of any other it is not known yet: another machine\'s session asks again, and nothing of its is kept; the person\'s own Start is', async () => {
     const id = await record(), other = await record()
     await start(id, { host: BOX })
     expect(pm.asked).toHaveLength(1)
@@ -374,12 +374,13 @@ describe('while this machine\'s process manager is not reached', () => {
     expect(far.message).toContain('Nothing was started or kept: ask again in a moment')
     const pressed = await user('POST', `/api/v1/tasks/${other}/start`, {})
     expect(pressed).toMatchObject({ status: 503, body: { error: { code: 'start_not_known' } } })
-    expect(pressed.body.error.message).toContain('press Start again in a moment')
-    expect([kept(id), kept(other)]).toEqual([0, 0])
+    expect(pressed.body.error.message, 'a Start with no words is kept like one with words').toContain('is kept')
+    expect([kept(id), kept(other)], 'in its own book, not for the primary').toEqual([0, 0])
 
     await link([LEADER_START_CAPABILITY])
     expect(await ask(devbox, 'task_start', { id })).toMatchObject(there)
-    expect([kept(id), pm.asked.length]).toEqual([0, 1])
+    await vi.waitFor(() => expect(pm.asked.some((a) => a.sid !== sid), 'made once that machine answers').toBe(true), { timeout: 20_000, interval: 200 })
+    expect([kept(id), pm.asked.filter((a) => a.sid === sid).length]).toEqual([0, 1])
   }, 90_000)
 
   it('a second press with the link down takes back only its own mark: the first may still have started', async () => {
