@@ -26,8 +26,8 @@ import { saysGivenBack } from './given-back.js';
 import { inputSpeaksTo } from './person-input-stamp.js';
 import { asksByName, asksSomewhere } from './person-inputs.js';
 import { besideAsks } from '../ask-decision.js';
-import { holdsDecisionId, sameDecisionId } from '../org/ask-id-words.js';
-import { quotesAsk } from '../org/card-answer-thread.js';
+import { sameDecisionId } from '../org/ask-id-words.js';
+import { anotherQuoted, quotesAsk } from '../org/card-answer-thread.js';
 import { spokeOf } from '../org/same-question.js';
 import { wentAs } from '../org/thread-answer-facts.js';
 import type { HeldCardEnd } from '../org/held-on-card.js';
@@ -103,9 +103,8 @@ export function questionFramed(task: Pick<Task, 'result_report' | 'status_report
 async function reportQuestionFramed(task: Pick<Task, 'id' | 'status_report'>, sent: SentWords): Promise<string | undefined> {
   const r = task.status_report, id = r?.ask_id, asks = (ask: string | undefined): boolean => !!ask && quotesAsk(ask, sent.text);
   if (r?.state !== 'needs' || !id || !asks(r.ask) || besideAsks(r).some((q) => !sameDecisionId(q.ask_id, id) && asks(q.ask))) return undefined;
-  const [{ readThreads }, { repliesOn }] = await Promise.all([import('../org/threads-store.js'), import('../org/thread-return.js')]);
-  const other = (await readThreads(task.id)).threads.some((t) => t.messages.some((m) => wentAs(m, sent.id) && (spokeOf(t, { ...m, via: undefined }, undefined) ?? []).some((x) => !sameDecisionId(x, id)))
-    || (!t.closed && !t.movedTo && repliesOn(t).some((q) => q.kind === 'ask' && !q.acted && !q.voidWhy && !holdsDecisionId(q, id) && asks(q.ask))));
+  const { threads } = await (await import('../org/threads-store.js')).readThreads(task.id);
+  const other = anotherQuoted(threads, id, sent.text) || threads.some((t) => t.messages.some((m) => wentAs(m, sent.id) && (spokeOf(t, { ...m, via: undefined }, undefined) ?? []).some((x) => !sameDecisionId(x, id))));
   return other ? undefined : id;
 }
 

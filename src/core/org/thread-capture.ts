@@ -26,6 +26,7 @@ import { endedByLine, type EndedAsk, type ReportAsk } from '../sessions/report-a
 import { heldAsChat, joinWords } from './thread-agent-files-switch.js';
 import { cardTagLine } from '../../lib/card-tag.js';
 import { letterThreadId } from './letter-thread-model.js';
+import { askCardForAnswer, type AskingTaskOf } from './ask-thread-open.js';
 import { cardAnswerFit, cardAnswerThread } from './card-answer-thread.js';
 import { choiceIn } from '../ask-options.js';
 import { threadsLayersNow } from './thread-layers-switch.js';
@@ -145,16 +146,18 @@ export interface ThreadCapture {
  * chat message, with no threads hint, but for one line when they pick none of the choices
  * (threads_answer_before_ask): they ended that decision and are answered first. Null when no ask thread takes it.
  */
-async function askThreadCapture(taskId: string, input: CaptureInput, words: NonNullable<ReturnType<typeof userWordsOf>>): Promise<ThreadCapture | null> {
+async function askThreadCapture(task: AskingTaskOf, input: CaptureInput, words: NonNullable<ReturnType<typeof userWordsOf>>): Promise<ThreadCapture | null> {
+  const taskId = task.id;
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
   const nothing = await ackedNothing(taskId, input);
   if (nothing) return nothing;
   const store = await import('./threads-store.js');
-  const open = (await store.readThreads(taskId)).threads.filter((t) => isAskThread(t) && !t.closed && !t.movedTo);
-  const target = input.threadId ? open.find((t) => t.id === input.threadId) : words.via === 'chat' ? cardAnswerThread(open, words.text) : null;
-  if (!target) return null;
+  const { threads } = await store.readThreads(taskId), open = threads.filter((t) => isAskThread(t) && !t.closed && !t.movedTo);
   const at = new Date(input.now ?? Date.now()).toISOString();
+  const target = input.threadId ? open.find((t) => t.id === input.threadId)
+    : words.via === 'chat' ? await askCardForAnswer(task, threads, { text: words.text, at, key: input.key }) ?? cardAnswerThread(open, words.text) : null;
+  if (!target) return null;
   const messageId = newThreadMessageId();
   const draft: FileMessageInput = {
     text: words.text, images: words.images, via: input.threadId ? 'follow-up' : words.via, threadId: target.id,
@@ -255,7 +258,7 @@ async function ownedPlace(taskId: string, input: { threadId?: string; key?: stri
 }
 
 export async function prepareThreadCapture(input: {
-  task: (Pick<Task, 'id' | 'org_role'> & { threads_on?: boolean }) | null | undefined;
+  task: (AskingTaskOf & { threads_on?: boolean }) | null | undefined;
   message: string;
   inChat: boolean;
   /** The Follow up button named this thread. */
@@ -288,20 +291,23 @@ export async function prepareThreadCapture(input: {
   const holder = !keeps && !task.org_role && holdsAskThreadsOnly(task, await askThreadsOn());
   const words = keeps || holder ? userWordsOf(input.message, { inChat: input.inChat }) : null;
   if (!words) return null;
-  if (!keeps) return askThreadCapture(task.id, input, words);
+  if (!keeps) return askThreadCapture(task, input, words);
   // Every replica keeps no Threads: the leader files his message when it gets it.
   const { isFollower } = await import('../server-role.js');
   if (isFollower()) return null;
   const nothing = await ackedNothing(task.id, input);
   if (nothing) return nothing;
   const store = await import('./threads-store.js');
-  const cur = await store.readThreads(task.id);
+  let cur = await store.readThreads(task.id);
   const at = new Date(input.now ?? Date.now()).toISOString();
   const messageId = newThreadMessageId();
   // His note answering a letter a thread of this node holds (letters_as_threads) goes under that thread.
   const letterThread = !input.threadId && words.letter ? cur.threads.find((t) => t.id === letterThreadId(words.letter!) && !movedAway(t)) : undefined;
   // His answer from a card names no thread: it goes under the one that asked it, never a new one (card-answer-thread.ts).
-  const cardThread = !input.threadId && !letterThread && words.via === 'chat' ? cardAnswerThread(cur.threads.filter((t) => !movedAway(t)), words.text) : null;
+  const fromCard = !input.threadId && !letterThread && words.via === 'chat';
+  const placed = fromCard ? await askCardForAnswer(task, cur.threads, { text: words.text, at, key: input.key }) : null;
+  if (placed) cur = await store.readThreads(task.id);
+  const cardThread = placed ?? (fromCard ? cardAnswerThread(cur.threads.filter((t) => !movedAway(t)), words.text) : null);
   const named = input.threadId ?? letterThread?.id ?? cardThread?.id;
   // Its session ends its reply with card lines: the store marks his new thread chat only (asksLines).
   const draft: FileMessageInput = {

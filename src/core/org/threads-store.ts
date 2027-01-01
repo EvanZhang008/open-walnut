@@ -1917,10 +1917,9 @@ export async function writeOwnThreads(
   return changed;
 }
 
-/** The task's ask placed on its thread on its own (`named`: on that one, if it can take it), or (null) its places taken off (thread-report-ask.ts keepAskOnThread); true when it wrote. */
-export async function placeTaskAsk(taskId: string, ask: TaskAsk | null, scope?: AskScope, named?: string): Promise<boolean> {
+/** The task's ask placed on its thread on its own (`named`: on that one, if it can take it; `at`: when it was asked, else now), or (null) its places taken off (thread-report-ask.ts keepAskOnThread); true when it wrote. */
+export async function placeTaskAsk(taskId: string, ask: TaskAsk | null, scope?: AskScope, named?: string, at = new Date().toISOString()): Promise<boolean> {
   if (isFollower()) return false;
-  const at = new Date().toISOString();
   let opened = 0;
   const moved = await mutateThreads(taskId, (cur) => {
     const placed = askThreadsPlaced(taskId, cur, ask, at, named, scope);

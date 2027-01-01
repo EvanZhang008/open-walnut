@@ -23,9 +23,11 @@
 import { askFormFrom, cardAnswerReadings, type CardAnswer } from '../user-status.js';
 import { exactWords } from '../same-ask.js';
 import { decisionsAsked } from './ask-alike.js';
+import { holdsDecisionId } from './ask-id-words.js';
 import { threadAskText } from './thread-task-ask.js';
 import { liveLetter } from './letter-thread-model.js';
 import type { OrgThread } from './threads-model.js';
+import { repliesOn } from './thread-return.js';
 import { asksDecision } from './undecided.js';
 
 type AskingThread = Pick<OrgThread, 'id' | 'state' | 'closed' | 'movedTo' | 'ask' | 'reply' | 'title' | 'options' | 'letter' | 'reportAsk' | 'opener' | 'updatedAt'> & Partial<Pick<OrgThread, 'messages'>>;
@@ -94,3 +96,7 @@ export async function cardAnswerLetter(taskId: string, text: string): Promise<{ 
     return null;
   }
 }
+
+/** Another question than `id`, asked in the very words `text` quotes, waits on a card of `threads`: which of the two he answers, `text` does not say. Pure. */
+export const anotherQuoted = (threads: readonly OrgThread[], id: string, text: string): boolean => threads.some((t) => !t.closed && !t.movedTo
+  && repliesOn(t).some((q) => q.kind === 'ask' && !q.acted && !q.voidWhy && !holdsDecisionId(q, id) && quotesAsk(q.ask ?? '', text)));

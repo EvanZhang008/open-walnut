@@ -8,7 +8,11 @@
  */
 import type { Task } from '../types.js';
 import { ASK_MORE_MAX } from '../user-status.js';
+import { holdsDecisionId } from './ask-id-words.js';
+import { askScopeOf, isCardOfAsk } from './ask-threads.js';
+import { anotherQuoted, quotesAsk } from './card-answer-thread.js';
 import type { ThreadCaller } from './thread-caller.js';
+import { repliesOn } from './thread-return.js';
 import type { OrgThread } from './threads-model.js';
 
 /** The one sentence a holder only's other opens answer (409). */
@@ -56,12 +60,33 @@ export async function openAskThreadAsReport(task: Task, input: AskThreadOpenInpu
     if (err instanceof ReportChangeError) throw new AskThreadOpenError(err.message, err.code, err.status);
     throw err;
   }
-  const [{ reportAskOf }, { askScopeOf }, store] = await Promise.all([import('./thread-report-ask.js'), import('./ask-threads.js'), import('./threads-store.js')]);
-  const report = stored.status_report;
+  return { thread: await askCardOf(stored), task: stored };
+}
+
+/** What of a task its question's card is placed by. */
+export type AskingTaskOf = Pick<Task, 'id' | 'org_role' | 'threads_on' | 'status_report' | 'result_report'>;
+
+/** The card of the question `task`'s report asks, placed now when it has none yet; null when the report asks nothing of its own. */
+async function askCardOf(task: AskingTaskOf): Promise<OrgThread | null> {
+  const [{ askedAtBy, reportAskOf }, store] = await Promise.all([import('./thread-report-ask.js'), import('./threads-store.js')]);
+  const report = task.status_report;
   const asked = reportAskOf(report);
-  if (!asked) return { thread: null, task: stored };
+  if (!asked) return null;
   const ask = report?.ask_more?.trim() ? { ...asked, more: report.ask_more.trim() } : asked;
-  await store.placeTaskAsk(task.id, ask, askScopeOf(stored, report));
-  const thread = (await store.readThreads(task.id)).threads.find((t) => t.reportAsk?.id === ask.id && !t.closed) ?? null;
-  return { thread, task: stored };
+  // Asked when the report was written: his answer may be older than this write, never than its question.
+  await store.placeTaskAsk(task.id, ask, askScopeOf(task, report), undefined, askedAtBy(report!));
+  return (await store.readThreads(task.id)).threads.find((t) => t.reportAsk?.id === ask.id && !t.closed) ?? null;
+}
+
+/**
+ * His answer `sent` can be here before the card of its question: the card is placed by the status pass after the report. That
+ * card, placed now, so the answer is filed on its question; placed after it, the card would wait for an answer he gave. Null when
+ * the answer quotes another question or is older than this one, a card of `threads` has held this one or the answer, or another
+ * question of the very same words waits on one.
+ */
+export async function askCardForAnswer(task: AskingTaskOf, threads: readonly OrgThread[], sent: { text: string; at: string; key?: string }): Promise<OrgThread | null> {
+  const r = task.status_report, { ask, ask_id: id } = r ?? {};
+  if (!r || !ask || !id || !askScopeOf(task, r) || !quotesAsk(ask, sent.text) || sent.at < (await import('./thread-report-ask.js')).askedAtBy(r)) return null;
+  if (threads.some((t) => isCardOfAsk(t, id) || repliesOn(t).some((x) => holdsDecisionId(x, id)) || (!!sent.key && t.messages.some((m) => m.key === sent.key)))) return null;
+  return anotherQuoted(threads, id, sent.text) ? null : askCardOf(task);
 }

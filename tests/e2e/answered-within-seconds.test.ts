@@ -21,8 +21,10 @@ import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { getTask, updateTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
+import { fileDeliveredSend } from '../../src/core/org/delivered-send-filing.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { askThreadsNow, threadsForEveryTask, threadsOnNow } from '../../src/core/org/keeps-threads.js'
+import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
 type Any = any
@@ -43,15 +45,24 @@ const settled = async (id: string) => { for (let i = 0; i < 3; i++) { await sett
 const asks = async (id: string): Promise<Any[]> => ((await call('GET', `/api/tasks/${id}`)).task.user_status?.actions ?? []).filter((i: Any) => i.kind === 'ask')
 /** A task handed back to him whose report asks about the bark, its question on his page, and on its card where questions are on cards. */
 async function asking(threadsOn: boolean, onCard: boolean, kind = 'user_own'): Promise<{ id: string; sid: string; item: Any }> {
+  const { id, sid } = await asksNow(threadsOn, kind)
+  const item = await vi.waitFor(async () => { const [one] = await asks(id); expect([one?.summary, !!one?.threadId]).toEqual([BARK.ask, onCard]); return one }, SOON)
+  return { id, sid, item }
+}
+/** The same the moment its report is in, before any look at the task put its question on his page. */
+async function asksNow(threadsOn: boolean, kind = 'user_own'): Promise<{ id: string; sid: string }> {
   n += 1
   const { id } = (await call('POST', '/api/tasks', { title: `Long bed ${n}`, source: 'local' })).task, sid = `${String(n).padStart(8, '0')}-aaaa-4bbb-8ccc-dddddddddddd`
   await createSessionRecord(sid, id, '', WALNUT_HOME); await updateSessionRecord(sid, { process_status: 'idle' } as never)
   await updateTaskRaw(id, { session_id: sid, threads_on: threadsOn } as never, { source: 'test' })
   await updateTask(id, { phase: 'NEED_ACTION' })
   await call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask_kind: 'single', user_kind: kind, user_kind_why: 'Only he knows the garden', ...BARK }, sid)
-  const item = await vi.waitFor(async () => { const [one] = await asks(id); expect([one?.summary, !!one?.threadId]).toEqual([BARK.ask, onCard]); return one }, SOON)
-  return { id, sid, item }
+  return { id, sid }
 }
+/** What the cards of `id` store: each question with the option he picked and whether that is no older than it, and his messages on that card. */
+const stored = async (id: string) => (await readThreads(id)).threads.map((t) => ({
+  asked: [t.opener, ...t.messages].flatMap((m: Any) => m?.replies ?? []).filter((r: Any) => r.kind === 'ask').map((r: Any) => [r.ask, r.acted?.pick?.label, r.acted ? (r.acted.at >= r.at ? 'in order' : 'older than its question') : undefined]), his: t.messages.map((m) => m.text),
+}))
 /** He sends `message` over the page's socket. */
 async function sends(sid: string, message: string, more: object = {}): Promise<void> {
   const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`)
@@ -119,5 +130,46 @@ describe.each([
     const { id } = await asking(true, cards)
     await turnRuns(id)
     expect((await asks(id)).map((i) => i.summary)).toEqual([BARK.ask])
+  })
+
+  if (cards) describe.each([true, false])('threads_on %s: an answer that is here before the card of its question', (threadsOn) => {
+    const WORDS = `Answer to "${BARK.ask}": Oak`, again = async (id: string, sid: string): Promise<void> => {
+      await call('PUT', `/api/v1/tasks/${id}/report`, { state: 'needs', ask_kind: 'single', user_kind: 'user_own', user_kind_why: 'Only he knows the garden', ...BARK, ask_more: 'For the far bed this time.', ask_id: 'new', same_ask_reason: 'The far bed is another bed, dug since' }, sid)
+    }
+    it('stands on that question', async () => {
+      const { id, sid } = await asksNow(threadsOn)
+      await sends(sid, WORDS)
+      await turnRuns(id)
+      expect(await asks(id)).toEqual([])
+      expect(await stored(id)).toEqual([{ asked: [[BARK.ask, 'Oak', 'in order']], his: [WORDS] }])
+    })
+    it('and a look at the task at the same time make one card', async () => {
+      const { id, sid } = await asksNow(threadsOn)
+      await Promise.all([sends(sid, WORDS), syncUserStatuses(new Set([id])), sends(sid, 'The ferns by the door look dry too.')])
+      await turnRuns(id)
+      expect((await stored(id)).filter((t) => t.asked.length)).toEqual([{ asked: [[BARK.ask, 'Oak', 'in order']], his: [WORDS] }])
+    })
+    it('heard of late, stands on it too', async () => {
+      const { id, sid } = await asksNow(threadsOn)
+      expect(await fileDeliveredSend({ sessionId: sid, messageId: `qm-late-${n}`, text: WORDS, at: Date.now() + 5 })).not.toBe('none')
+      await turnRuns(id)
+      expect(await asks(id)).toEqual([])
+      expect((await stored(id)).filter((t) => t.asked.length)).toEqual([{ asked: [[BARK.ask, 'Oak', 'in order']], his: [WORDS] }])
+    })
+    it('heard of late and sent before the question, answers nothing', async () => {
+      const { id, sid } = await asksNow(threadsOn)
+      await fileDeliveredSend({ sessionId: sid, messageId: `qm-old-${n}`, text: WORDS, at: Date.now() - 60_000 })
+      await settled(id)
+      expect((await asks(id)).map((i) => i.summary)).toEqual([BARK.ask])
+      expect((await stored(id)).flatMap((t) => t.asked.filter((a) => a[2])), 'no question is answered').toEqual([])
+    })
+    it('the same words asked before and answered: stands on the new question', async () => {
+      const { id, sid, item } = await asking(threadsOn, true)
+      await sends(sid, 'Pine', { threadId: item.threadId, threadAsk: item.id, threadPick: 'Pine' })
+      await again(id, sid); await sends(sid, WORDS)
+      await turnRuns(id)
+      expect(await asks(id)).toEqual([])
+      expect((await stored(id)).flatMap((t) => t.asked.map((a) => a[1])).sort()).toEqual(['Oak', 'Pine'])
+    })
   })
 })

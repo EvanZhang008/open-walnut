@@ -295,7 +295,7 @@ const answeredPlace = (t: OrgThread, ask: TaskAsk): boolean => t.reportAsk?.id =
   && t.messages.some((m) => (answersPlace(m, t.reportAsk!) || (!!ask.asked?.heard && wroteTo(t, m, ask.id))) && personsReply(m) && m.at > t.reportAsk!.at && m.at < ask.reported!);
 
 /** When the report last asked: the session's own write keeps its time, for the end of its turn moves `at` and asks nothing anew (own-ask-write.ts keepOwnTurnWrite). Pure. */
-const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
+export const askedAtBy = (r: StatusReport): string => r.own_write_at ?? r.at;
 
 /**
  * The card where his act on the question `ask` stands on its own message that asks it (an option, his Acknowledge, any words he wrote to it
