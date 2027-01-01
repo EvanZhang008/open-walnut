@@ -169,12 +169,13 @@ final class OrgLightPage {
         let done = goes(q, m, on: id)
         guard !done.isEmpty else { return }
         // What stands under it stays where it is, so the line he is left with is there too, however tall the answer was.
-        let gone = Set(done.map(\.box.key))
-        var under = m.card.live.flatMap { one in [one.headKey, one.writeKey] + one.standing.map(\.box.key) }.filter { !gone.contains($0) } + [OrgLightCard.footKey]
-        under = under.map { OrgLight.id(id, $0) } + order.filter { $0 != id }
-        if let low = done.compactMap({ window?.frame(of: OrgLight.id(id, $0.box.key))?.maxY }).max() {
+        var gone = Set(done.map(\.box.key))
+        if done.count == q.standing.count { gone.formUnion([q.headKey, q.writeKey]) }
+        let here = m.card.live.flatMap { one in [one.headKey, one.writeKey] + one.standing.map(\.box.key) } + [OrgLightCard.footKey]
+        let under = here.filter { !gone.contains($0) }.map { OrgLight.id(id, $0) } + order.filter { $0 != id }
+        if let scroll = window?.scroll, let low = done.compactMap({ window?.frame(of: OrgLight.id(id, $0.box.key))?.maxY }).max() {
             let places = under.compactMap { key in window?.frame(of: key).map { (key: key, y: $0.minY) } }.filter { $0.y >= low - 1 }.sorted { $0.y < $1.y }
-            pin = Pin(card: id, places: places, from: window?.scroll?.contentOffset.y, till: Date().addingTimeInterval(1))
+            pin = Pin(card: id, places: places, from: scroll.contentOffset.y, till: Date().addingTimeInterval(1))
         }
         fold(done, on: id)
     }
@@ -192,25 +193,30 @@ final class OrgLightPage {
         look.turn += 1
     }
 
-    /// Something of a card goes from above what he sees: the first of these places that is still there stays where it is on his screen.
+    /// Something of a card goes from above what he sees: the first of these places that moves by it stays where it is on his screen.
     private struct Pin {
         let card: String
         var places: [(key: String, y: CGFloat)]
-        /// Where the scroll stood, till the first correction: the list may have brought it back to its own, shorter end before that.
+        /// He pressed it away: where the scroll stood then. The list may come back to its own, shorter end by itself before or after the
+        /// rows are laid out, so the place is put back where it was, not moved on by what changed.
         var from: CGFloat?
         let till: Date
     }
     private var pin: Pin?
     private func pinned() {
-        guard let p = pin else { return }
+        guard let p = pin, let window else { return }
         guard Date() < p.till else { pin = nil; return }
-        guard let was = p.places.first(where: { window?.frame(of: $0.key) != nil }), let y = window?.frame(of: was.key)?.minY, abs(y - was.y) > 0.5 else { return }
-        let back = p.from.flatMap { from in window?.scroll.map { from - $0.contentOffset.y } } ?? 0
-        // Brought back, the list counted that as a scroll: the card holds the screen again.
-        if abs(back) > 0.5 { feed?.hold(card: p.card) }
-        pin?.from = nil
-        pin?.places = [(was.key, y)]
-        feed?.grewAbove(in: p.card, by: y - was.y + back)
+        guard let (key, was, y) = p.places.lazy.compactMap({ p in window.frame(of: p.key).map { (p.key, p.y, $0.minY) } }).first(where: { abs($0.2 - $0.1) > 0.5 }) else { return }
+        guard let from = p.from, let scroll = window.scroll else {
+            pin?.places = [(key, y)]
+            feed?.grewAbove(in: p.card, by: y - was)
+            return
+        }
+        guard !scroll.isTracking else { pin = nil; return }
+        let to = max(-scroll.adjustedContentInset.top, from + y - was)
+        guard abs(scroll.contentOffset.y - to) > 0.5 else { return }
+        feed?.pageScrolls(0.3)
+        scroll.contentOffset.y = to
     }
 
     private var wake: Task<Void, Never>?
@@ -368,6 +374,7 @@ final class OrgLightPage {
     }
 
     private func settle() {
+        pinned()
         guard let v = view, let bottom = sees?.upperBound else { return }
         let frames = replies.compactMap(frame)
         if let h = held, going == nil, !h.holds(v.top) { held = nil }
@@ -449,6 +456,7 @@ final class OrgLightPage {
     func go(to id: String) {
         guard let window, let feed, view != nil, window.scroll != nil else { return }
         his = true
+        pin = nil
         visit.ride.start(cut: { [weak self] in
             self?.going = nil
             self?.settleSoon()

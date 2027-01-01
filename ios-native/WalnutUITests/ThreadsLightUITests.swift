@@ -70,6 +70,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(3)
         shot("41-the-page-in-the-chat")
         XCTAssertFalse(el("task.threads.done").exists, "the page in the chat has a second way out")
+        XCTAssertFalse(el("org.threads.news").exists, "nothing came yet, and a key says that something did")
 
         // A long answer says its start; its last words are there once he opened it.
         goes(to: D.essayTitle)

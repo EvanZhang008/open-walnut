@@ -89,6 +89,8 @@ final class PreviewDockFloorGuardTests: XCTestCase {
         "Views/Inbox/InboxItemTaskSelector.swift": (1, .notUnderSeat("a sheet")),
         "Views/Inbox/InboxItemConfirmation.swift": (1, .notUnderSeat("a sheet")),
         "Views/Org/TaskThreadsSheet.swift": (1, .notUnderSeat("a sheet")),
+        // The key to what came, on a page of a tab too.
+        "Views/Org/OrgThreadsLight.swift": (1, .floor),
         "Views/Sessions/TaskTransferSheet.swift": (1, .notUnderSeat("a sheet")),
         "Views/Sessions/SessionExtrasSheets.swift": (1, .notUnderSeat("a sheet")),
         "Views/Sessions/Changes/DiffReviewViews.swift": (1, .notUnderSeat("inside the Changes sheet")),

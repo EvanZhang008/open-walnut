@@ -289,6 +289,26 @@ final class OrgLightPageTests: XCTestCase {
         XCTAssertEqual(draw(page, try steps(done: [1, 2]), drawn).live.map(\.id), ["rq-3"])
     }
 
+    /// He folds a tall answer by the word at its end: what stood under it stays on his screen, also where the list came back to its own
+    /// shorter end first.
+    func testFoldingATallAnswerKeepsWhatStandsUnderIt() throws {
+        for end in [nil, 900] as [CGFloat?] {
+            let page = OrgLightPage(), (window, scroll) = list(at: 0), views = (0..<4).map { _ in OrgCardWindow.Visit() }, drawn = OrgDrawnOpen()
+            page.window = window
+            _ = draw(page, try steps(), drawn)
+            _ = draw(page, try steps(done: [1]), drawn)
+            stands(window, "g", view: views[0], 0...3000)
+            for (i, y) in [(1, 60), (2, 1960), (3, 2400)] { stands(window, "g\ntm-\(i)", card: "g", view: views[i], CGFloat(y)...CGFloat(i == 1 ? 1950 : y + 400)) }
+            scroll.contentOffset.y = 1500
+            page.folds("rq-1", on: "g")
+            XCTAssertEqual(page.visit("g").folded, ["tm-1"])
+            if let end { scroll.contentOffset.y = end }
+            stands(window, "g\ntm-2", card: "g", view: views[2], 110...510)
+            XCTAssertEqual(scroll.contentOffset.y, max(-scroll.adjustedContentInset.top, 1500 + 110 - 1960), accuracy: 1)
+            withExtendedLifetime((window, scroll, views)) {}
+        }
+    }
+
     /// After its minute what he handled folds, never while any of it is on his screen, and what he sees stays where it is.
     func testWhatHeHandledFoldsOnceItIsOutOfSight() async throws {
         let page = OrgLightPage(), (window, scroll) = list(at: 0), views = (0..<6).map { _ in OrgCardWindow.Visit() }, drawn = OrgDrawnOpen(), t = try steps(done: [1])
