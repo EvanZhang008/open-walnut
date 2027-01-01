@@ -62,15 +62,18 @@ const CLOCK_SLACK_MS = 2_000;
 
 /**
  * Whether each of `his` is in a row of this turn (true), of another (false), or none is found for it (undefined). By its words:
- * the first row he can have sent as that message, each such row once, so words sent twice are two rows; else a row that holds
- * it beside others sent together, which serves each of them. Pure.
+ * the row nearest his message in time that he can have sent as it, each such row once, so words sent twice are two rows; else a
+ * row that holds it beside others sent together, which serves each of them. Nearest, not first: the same words sent a second
+ * before, in the turn before, are that turn's row, and taken first they left this turn's own message unanswered. Pure.
  */
 function placedIn(his: readonly ThreadMessage[], rows: HisRows): Map<string, boolean> {
   const all = [...rows.own.map((row) => ({ row, own: true })), ...rows.other.map((row) => ({ row, own: false }))].sort((a, b) => a.row.timestamp.localeCompare(b.row.timestamp));
   const out = new Map<string, boolean>(), used = new Set<HisRow>();
   for (const m of his) {
     const at = Date.parse(m.at);
-    const nearest = (hits: typeof all) => hits.find((x) => Date.parse(x.row.timestamp) >= at - CLOCK_SLACK_MS) ?? hits.filter((x) => Date.parse(x.row.timestamp) >= at - ROW_BEFORE_MS).at(-1);
+    const gap = (x: (typeof all)[number]) => Math.abs(Date.parse(x.row.timestamp) - at);
+    const nearest = (hits: typeof all) => hits.filter((x) => Date.parse(x.row.timestamp) >= at - CLOCK_SLACK_MS).reduce<(typeof all)[number] | undefined>((best, x) => (!best || gap(x) < gap(best) ? x : best), undefined)
+      ?? hits.filter((x) => Date.parse(x.row.timestamp) >= at - ROW_BEFORE_MS).at(-1);
     const own = nearest(all.filter((x) => !used.has(x.row) && rowMatches(x.row, m)));
     const hit = own ?? nearest(all.filter((x) => rowHolds(x.row, m)));
     if (own) used.add(own.row);

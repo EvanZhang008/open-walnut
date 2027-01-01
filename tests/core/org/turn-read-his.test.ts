@@ -56,6 +56,12 @@ describe('the transcript says which of his messages a turn read', () => {
     expect(namedTurn({ ...turn, upTo: at(21) }, twice, known({ rows: hisRowsOf(rows, { words: 'Still, it takes one.', untilMs: ms(21) }) })).read).toEqual(['b'])
   })
 
+  it('the same words a second after the turn before sent them: this turn\'s message takes its own row, not that turn\'s', () => {
+    const rows = parse([user(WALK, at(20, 0)), reply('m-a', 'It takes one.', at(20, 0.5)), user(WALK, at(20, 1)), reply('m-b', 'Still, it takes one.', at(20, 2))])
+    const now = { sid: SID, after: at(20, 0.6), upTo: at(20, 2) }
+    expect(namedTurn(now, [msg('b', WALK, at(20, 1))], known({ rows: hisRowsOf(rows, { words: 'Still, it takes one.', untilMs: ms(20, 2) }) }))).toBe(now)
+  })
+
   it('messages that waited together and went in as one row are all of the turn that read it', () => {
     const rows = parse([user(WALK, at(10, 2)), reply('m-a', 'It takes one.', at(11)), user(`${BRICK}\n\n${POND}`, at(30, 2)), reply('m-c', 'Brick lasts longer, and barley straw.', at(31))])
     expect(namedTurn(turn, his, known({ rows: hisRowsOf(rows, { words: 'Brick lasts longer, and barley straw.', untilMs: ms(31) }) })).read).toEqual(['b', 'c'])
