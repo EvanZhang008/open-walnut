@@ -111,11 +111,11 @@ function numberedAs(was: OrgThread, now: OrgThread): OrgThread {
 
 /**
  * The question of the task's report that `t` shows by its place alone (`reportAsk`), as its message, where this write puts another question on
- * the card (`now`): the place shows nothing then, so only a message can keep it before him beside that one, or say that it was replaced. Null for any other write, one that puts it again in its very words among them.
+ * the card (`now`): the place shows nothing then, so only a message can keep it before him beside that one, or say that it was replaced. Null for any other write.
  */
 function placedAsk(t: OrgThread, now: OrgThread, at: string): Unfiled | null {
   const held = t.reportAsk;
-  if (!held?.ask || !eachMessageRead() || isPointerThread(t) || t.closed || now.by === 'human' || !asksAnother(now, held.id) || sameQuestionText(held, now) || !taskAskWaits(t)) return null;
+  if (!held?.ask || !eachMessageRead() || isPointerThread(t) || t.closed || now.by === 'human' || !asksAnother(now, held.id) || !taskAskWaits(t)) return null;
   const e = new Edit(t), key = e.askedBy(held.at), last = e.keys().flatMap((k) => e.head(k)!.replies().filter((r) => r.kind === 'ask' && r.askId === held.id)).sort((a, b) => a.at.localeCompare(b.at)).pop();
   if (!key || (last && !decisionSettled(last))) return null;
   return { key, reply: { at: held.at, filedAt: at, kind: 'ask', from: 'ask', placed: true, text: placeWords(held), ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}) } };
@@ -133,7 +133,7 @@ export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread
     before.set(was.id, had.t);
   }
   for (const e of changed) {
-    const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && placedAsk(was, e.t, at), had = was && new Edit(was);
+    const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && !(was.reportAsk && sameQuestionText(was.reportAsk, e.t)) && placedAsk(was, e.t, at), had = was && new Edit(was);
     if (!ask || !had || !e.head(ask.key)) continue;
     const filed = put(e, ask)!, head = had.head(ask.key)!;
     head.set({ replies: [...head.replies(), filed] });
