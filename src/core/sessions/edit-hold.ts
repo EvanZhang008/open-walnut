@@ -32,14 +32,29 @@ const LAND_WAIT_MS = 90_000;
 
 /** Message id -> the end of its lease. */
 const leases = new Map<string, ReturnType<typeof setTimeout>>();
-/** The leased messages whose page said that their words are changed and not saved. */
-const changed = new Set<string>();
+/** The leased messages whose page said that their words are changed and not saved, each with when it last said so. */
+const changed = new Map<string, number>();
 
-/** The messages with changed words, not saved yet, among the drafts every page keeps here (`draft:queued-edit:<message id>:…`). */
-async function unsavedEdits(): Promise<Set<string>> {
-  const drafts = await readJsonFile<Record<string, { v?: unknown } | null>>(path.join(WALNUT_HOME, 'local', 'drafts.json'), {});
-  const of = Object.entries(drafts ?? {}).filter(([key, d]) => key.startsWith('draft:queued-edit:') && typeof d?.v === 'string' && d.v.trim());
-  return new Set(of.map(([key]) => key.split(':')[2]!));
+/**
+ * What the drafts every page keeps here (`draft:queued-edit:<message id>:…`) say of each message: changed words not saved
+ * yet (`true`), or when the last of them were saved or called off. A Cancel whose own word never came is known by it.
+ */
+async function keptEdits(): Promise<Map<string, true | number>> {
+  const drafts = await readJsonFile<Record<string, { v?: unknown; ts?: unknown } | null>>(path.join(WALNUT_HOME, 'local', 'drafts.json'), {});
+  const kept = new Map<string, true | number>();
+  for (const [key, d] of Object.entries(drafts ?? {})) {
+    if (!key.startsWith('draft:queued-edit:')) continue;
+    const id = key.split(':')[2]!, was = kept.get(id);
+    if (typeof d?.v === 'string' && d.v.trim()) kept.set(id, true);
+    else if (was !== true && typeof d?.ts === 'number') kept.set(id, Math.max(was ?? 0, d.ts));
+  }
+  return kept;
+}
+
+/** Whether the words of `messageId` are changed and not saved: a draft holds them, or its page said so after the last draft went. */
+function leftChanged(messageId: string, kept: Map<string, true | number>): boolean {
+  const draft = kept.get(messageId), said = changed.get(messageId);
+  return draft === true || (said !== undefined && said >= (draft ?? 0));
 }
 
 export function isBeingEdited(messageId: string): boolean {
@@ -49,7 +64,8 @@ export function isBeingEdited(messageId: string): boolean {
 /** The editor of `messageId` is open: nothing sends it before its lease ends. `isChanged`: its words are changed (not told: as before). */
 export function noteBeingEdited(messageId: string, ms = EDIT_LEASE_MS, isChanged?: boolean): void {
   clearTimeout(leases.get(messageId));
-  if (isChanged !== undefined) changed[isChanged ? 'add' : 'delete'](messageId);
+  if (isChanged) changed.set(messageId, Date.now());
+  else if (isChanged === false) changed.delete(messageId);
   const end = setTimeout(() => { void leaseOver(messageId, ms, end); }, ms);
   end.unref?.();
   leases.set(messageId, end);
@@ -59,7 +75,7 @@ export function noteBeingEdited(messageId: string, ms = EDIT_LEASE_MS, isChanged
 async function leaseOver(messageId: string, ms: number, lease: ReturnType<typeof setTimeout>): Promise<void> {
   let wait: boolean;
   try {
-    wait = (changed.has(messageId) || (await unsavedEdits()).has(messageId)) && await stillWaits(messageId);
+    wait = leftChanged(messageId, await keptEdits()) && await stillWaits(messageId);
   } catch (err) {
     log.session.warn('edit hold: the drafts could not be read; the message waits on', { messageId, error: err instanceof Error ? err.message : String(err) });
     wait = true;
@@ -139,8 +155,8 @@ export async function resumeEditHolds(ms = EDIT_LEASE_MS): Promise<number> {
   const { readQueueFileFresh } = await import('../session-queue-store.js');
   const waiting = Object.values((await readQueueFileFresh()).queues).flat().filter((r) => r.status === 'pending' || isEditHold(r));
   if (!waiting.length) return 0;
-  const unsaved = await unsavedEdits().catch(() => new Set<string>());
-  const held = waiting.filter((r) => isEditHold(r) || unsaved.has(r.id));
+  const kept = await keptEdits().catch(() => new Map<string, true | number>());
+  const held = waiting.filter((r) => isEditHold(r) || kept.get(r.id) === true);
   for (const r of held) if (!isBeingEdited(r.id)) noteBeingEdited(r.id, ms);
   return held.length;
 }

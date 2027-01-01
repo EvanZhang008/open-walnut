@@ -346,7 +346,8 @@ async function resumeOne(task: Pick<Task, 'id'>, sw: EngineSwitchState): Promise
       return;
     }
     const old = await getSessionByClaudeId(sw.from_session_id).catch(() => null);
-    if (old?.archived) await updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch(() => {});
+    // Nothing went on from it yet: the run that starts again names what does (SessionRecord.wentOn).
+    if (old?.archived || old?.wentOn) await updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined, wentOn: undefined }).catch(() => {});
     if (old) {
       const { linkSession } = await import('../task-manager.js');
       await linkSession(task.id, old.claudeSessionId).catch(() => {});

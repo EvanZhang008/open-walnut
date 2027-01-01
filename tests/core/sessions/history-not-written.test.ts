@@ -28,6 +28,9 @@ vi.mock('../../../src/core/daemon-file-reader.js', () => ({
   },
 }))
 
+const connected = new Set<string>()
+vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({ ...(await orig<object>()), isDaemonConnected: (host: string) => connected.has(host) }))
+
 const { historyNotWrittenYet, transcriptNotWrittenYet } = await import('../../../src/core/sessions/history-not-written.js')
 import type { SessionRecord } from '../../../src/core/types.js'
 
@@ -63,9 +66,22 @@ describe('a missing transcript that is the normal state', () => {
     expect(await historyNotWrittenYet(record({ taskId: 't-router', process_status: 'error' }), NOW)).toBe(false)
     expect(await historyNotWrittenYet(record(), NOW)).toBe(false)
     expect(await historyNotWrittenYet(record({ taskId: 'gone' }), NOW)).toBe(false)
-    // Another host may be unreachable: its own answer stays.
+    // Another host that is not connected: its own answer stays.
     expect(await historyNotWrittenYet(record({ startedIdle: true, host: 'devbox' }), NOW)).toBe(false)
     expect(await historyNotWrittenYet(record({ startedIdle: true, host: '__local__' }), NOW)).toBe(true)
+  })
+
+  it('a task moved to a connected host and not spoken to yet reads as no conversation; one that had a turn there does not', async () => {
+    connected.add('devbox')
+    try {
+      const moved = record({ startedIdle: true, host: 'devbox', messageCount: 2 })
+      expect(await historyNotWrittenYet(moved, NOW)).toBe(true)
+      expect(await historyNotWrittenYet({ ...moved, process_status: 'error' }, NOW)).toBe(false)
+      expect(await historyNotWrittenYet({ ...moved, firstTurnAt: HOURS_AGO }, NOW)).toBe(false)
+      expect(await historyNotWrittenYet({ ...moved, startedIdle: undefined }, NOW)).toBe(false)
+    } finally {
+      connected.clear()
+    }
   })
 
   it('keeps the launch grace: a session seconds old is still booting', async () => {

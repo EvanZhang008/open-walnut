@@ -12,9 +12,22 @@ import { log } from '@/utils/log';
 /** Well inside the server's lease (EDIT_LEASE_MS), also where a hidden tab's timers run once a minute. */
 const RENEW_MS = 20_000;
 
+/** Edits called off whose word did not reach the server: said again when the connection is back, or the message would wait for them. */
+const notHeard = new Set<string>();
+
 function say(messageId: string, open: boolean, changed?: boolean): void {
-  // Not said (the connection is down, an older server): the message goes when its turn comes, as it always did.
-  wsClient.sendRpc('session:queue-editor', { messageId, open, ...(changed === undefined ? {} : { changed }) }).catch((e: Error) => log.warn('queued-edit', 'the server was not told of the editor', { messageId, open, error: e.message }));
+  notHeard.delete(messageId);
+  wsClient.sendRpc('session:queue-editor', { messageId, open, ...(changed === undefined ? {} : { changed }) }).catch((e: Error) => {
+    log.warn('queued-edit', 'the server was not told of the editor', { messageId, open, error: e.message });
+    if (open) return;
+    notHeard.add(messageId);
+    wsClient.onEvent('_ws:reconnected', sayAgain);
+  });
+}
+
+function sayAgain(): void {
+  wsClient.offEvent('_ws:reconnected', sayAgain);
+  for (const id of [...notHeard]) say(id, false);
 }
 
 /** The edit ended with nothing to save. */

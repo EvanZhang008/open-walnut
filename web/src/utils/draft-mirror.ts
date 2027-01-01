@@ -23,6 +23,8 @@ export interface DraftMirrorStore {
   adopted(key: string): void;
   /** Tell the key's open boxes what it holds now. */
   show(key: string): void;
+  /** The server's drafts were read for the first time, or could not be. */
+  read(): void;
   /** The page is going: every box writes the words it still holds, before the last save goes up. */
   saveOwed(): void;
 }
@@ -230,11 +232,12 @@ export async function startDraftMirror(s: DraftMirrorStore, opts: { firstRead?: 
   if (opts.firstRead === 'background') {
     // The console renders on this browser's drafts at once (console-boot.ts); the server's copy is
     // shown in the boxes when it answers, as a pull on focus is.
-    void pull(true, BACKGROUND_PULL_MS).catch(() => { /* offline: this browser's drafts stand */ });
+    void pull(true, BACKGROUND_PULL_MS).catch(() => { /* offline: this browser's drafts stand */ }).then(() => s.read());
   } else {
     try {
       await pull(false, 2_500);
     } catch { /* offline or an older server: this browser's drafts stand */ }
+    s.read();
   }
   window.addEventListener('pagehide', flushKeepalive);
   window.addEventListener('focus', pullSoon);

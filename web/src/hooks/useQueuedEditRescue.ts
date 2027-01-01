@@ -11,7 +11,7 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
 import { useEvent } from '@/hooks/useWebSocket';
 import { leadStoredDraft, sessionDraftKey } from '@/utils/composer-insert';
-import { discardDraft, draftHash, draftKey, draftKeysWith, saveOwedWords, shownDraft } from '@/utils/drafts';
+import { discardDraft, draftHash, draftKey, draftKeysWith, moveDraft, saveOwedWords, shownDraft, writeDraft } from '@/utils/drafts';
 import { catchKeys, whenBoxOpens, type CaughtKeys } from '@/utils/followed-draft';
 import { log } from '@/utils/log';
 import { splitAttachmentHeaders } from '@open-walnut/attachment-headers';
@@ -132,8 +132,32 @@ export function editLeftOpen(messageId: string): { caret: number | null } | null
  * the server holds it for them (core/sessions/edit-hold.ts), so its editor opens on them again.
  */
 export function editKept(messageId: string, text: string): boolean {
-  const words = shownDraft(draftKey('queued-edit', messageId, draftHash(text)));
-  return !!words.trim() && words !== text;
+  const key = draftKey('queued-edit', messageId, draftHash(text));
+  // Typed over words the message no longer has (another window saved its own meanwhile): they are still the person's, and the server counts them.
+  for (const was of draftKeysWith(draftKey('queued-edit', messageId))) {
+    if (was === key) continue;
+    if (shownDraft(was).trim()) moveDraft(was, key);
+    else discardDraft(was);
+  }
+  const words = shownDraft(key);
+  if (words.trim() === text.trim()) { discardDraft(key); return false; }
+  return !!words.trim();
+}
+
+/** Rows whose edit was saved and did not reach the server: their editor opens on it again. */
+const openAgain = new Set<string>();
+/** Whether the editor of `messageId` is to open again, asked once. */
+export const editToOpenAgain = (messageId: string): boolean => openAgain.delete(messageId);
+
+/**
+ * A saved edit that did not apply: its words are kept. `waits`: the message still waits in its words of before (`was`), so its
+ * editor opens on them again, and the message waits for it; one that went out leaves them to the message box of `sessionId`.
+ */
+export function keepUnsavedEdit(sessionId: string, messageId: string, was: string, words: string, waits: boolean): void {
+  if (!words.trim() || words === was) return;
+  writeDraft(draftKey('queued-edit', messageId, draftHash(was)), words);
+  if (waits) openAgain.add(messageId);
+  else rescueQueuedEdits(sessionId, [messageId]);
 }
 
 /**

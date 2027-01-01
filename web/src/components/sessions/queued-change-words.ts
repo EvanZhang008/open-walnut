@@ -19,6 +19,8 @@ export interface QueuedChangeResult {
   revertText: boolean;
   /** The message is on its way to the session. */
   delivered: boolean;
+  /** Where the words of an edit that did not apply go: its editor opens on them again, or (the message went out) the message box. */
+  keepEdit?: 'editor' | 'box';
   /** The line under the bubble, or none. */
   notice?: string;
 }
@@ -45,11 +47,11 @@ export function queuedChangeResult(kind: QueuedChangeKind, answer: QueuedChangeA
   }
   switch (outcome) {
     case 'ok': return { remove: false, revertText: false, delivered: false };
-    case 'taken': return { remove: false, revertText: true, delivered: true, notice: 'Already sent to the session, so the edit did not apply.' };
-    case 'gone': return { remove: false, revertText: true, delivered: false, notice: 'This message is no longer queued, so the edit did not apply.' };
-    case 'held': return { remove: false, revertText: true, delivered: false, notice: 'It waits behind an earlier message that is still being confirmed, so the edit did not apply. Try again in a moment.' };
-    case 'refused': return { remove: false, revertText: true, delivered: false, notice: 'The edit did not apply: the message is already on its way to the session, or no longer queued.' };
+    case 'taken': return { remove: false, revertText: true, keepEdit: 'box', delivered: true, notice: 'Already sent to the session, so the edit did not apply.' };
+    case 'gone': return { remove: false, revertText: true, keepEdit: 'box', delivered: false, notice: 'This message is no longer queued, so the edit did not apply.' };
+    case 'held': return { remove: false, revertText: true, keepEdit: 'editor', delivered: false, notice: 'It waits behind an earlier message that is still being confirmed, so the edit did not apply. Try again in a moment.' };
+    case 'refused': return { remove: false, revertText: true, keepEdit: 'box', delivered: false, notice: 'The edit did not apply: the message is already on its way to the session, or no longer queued.' };
     case 'kept': return { remove: false, revertText: true, delivered: false, notice: 'The edit did not apply: these are the user’s own words, and only he changes them.' };
-    default: return { remove: false, revertText: true, delivered: false, notice: `Couldn’t save the edit: Walnut’s queue did not answer${why}. Try again in a moment.` };
+    default: return { remove: false, revertText: true, keepEdit: 'editor', delivered: false, notice: `Couldn’t save the edit: Walnut’s queue did not answer${why}. Try again in a moment.` };
   }
 }

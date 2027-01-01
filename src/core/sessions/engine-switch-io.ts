@@ -319,6 +319,25 @@ export async function noteWentOn(sessionId: string, ids: readonly string[]): Pro
   });
 }
 
+/** Rows back on `sessionId`'s queue (a switch back, a switch that failed or was cut): it answers them itself now, so its chat names none of them as gone on. */
+async function noteCameBack(sessionId: string, rows: readonly HeldRow[]): Promise<void> {
+  const was = rows.length ? (await recordOf(sessionId))?.wentOn : undefined;
+  if (!was?.length) return;
+  const { lineUuidFor } = await import('../../providers/batch-uuid.js');
+  const back = new Set(rows.flatMap((r) => [r.id, r.lineUuid, r.cancelledLine, r.userUuid, lineUuidFor([r])]));
+  await forgetWentOn(sessionId, back);
+}
+
+/** The session's chat shows the messages `ids` name again (SessionRecord.wentOn). A write that fails is logged. */
+export async function forgetWentOn(sessionId: string, ids: { has(id: string | undefined): boolean }): Promise<void> {
+  const was = (await recordOf(sessionId))?.wentOn;
+  const left = was?.filter((id) => !ids.has(id));
+  if (!was || left!.length === was.length) return;
+  await (await import('../session-tracker.js')).updateSessionRecord(sessionId, { wentOn: left!.length ? left : undefined }).catch((err: unknown) => {
+    log.session.warn('engine switch: a message that came back stays out of the chat until it is answered', { sessionId, error: err instanceof Error ? err.message : String(err) });
+  });
+}
+
 /**
  * Put the switch's held rows (`rows`, the caller's versions of what its transit holds) on
  * `sessionId`'s queue and end the transit, in one strict write; how many went in. Idempotent: a restart that resumes
@@ -333,14 +352,18 @@ export async function putQueuedRows(sessionId: string, rows: HeldRow[], switchId
   // pending stop the row keeps its own and waits for that stop like the rest.
   const fence = await fenceNow(sessionId);
   const now = Date.now();
-  return landTransit(switchId, sessionId, {
+  const landed: HeldRow[] = [];
+  const put = await landTransit(switchId, sessionId, {
     rows,
     prepare: (row) => {
+      landed.push(row);
       const r = opts?.release ? (row.sessionId === sessionId ? releaseMoveHeld(row) : deliverableThere(row)) : row;
       const { lineUuid: _l, lineTries: _t, lineTracked: _k, ...rest } = closeTaken(r, now);
       return { ...withFence(rest, fence), sessionId };
     },
   });
+  await noteCameBack(sessionId, landed).catch((err: unknown) => log.session.warn('engine switch: the rows are back; the chat may leave one out until it is answered', { sessionId, error: err instanceof Error ? err.message : String(err) }));
+  return put;
 }
 
 /**

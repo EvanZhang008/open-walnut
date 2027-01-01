@@ -26,7 +26,7 @@ export async function unavailableHistoryReason(record: Pick<SessionRecord, 'engi
     : `Remote host "${record.host}" is unreachable — session history is stored on that machine`
 }
 
-async function hostConnected(host: string): Promise<boolean> {
+export async function hostConnected(host: string): Promise<boolean> {
   try {
     const { isDaemonConnected } = await import('../../providers/daemon-connection.js')
     return isDaemonConnected(host)

@@ -11,16 +11,20 @@
  *     writes the transcript, so no transcript means no mail reached it yet. This also covers the
  *     routers started before `startedIdle` was recorded (2026-11-11: the Personal router's page
  *     read "History unavailable" for hours while it waited for its first mail).
- * A session that failed (`error`) still shows its fault at once, and a session on another host
- * keeps its own answer (that host may be unreachable; routers run on this machine only).
+ *   - the same session on another host that is connected, while it never had a turn: a task moved there waits for its
+ *     first message (its chat read "Can't show this conversation's history" after a reload).
+ * A session that failed (`error`) still shows its fault at once, and so does a host that is not connected.
  */
 import type { SessionRecord } from '../types.js';
 import { isHistoryStartupWindow } from './session-lifecycle.js';
 import { isRemoteHost } from '../hosts/remote-read-bound.js';
+import { hostConnected } from './history-unavailable.js';
+import { neverGotMessage } from './turn-evidence.js';
 
 export async function historyNotWrittenYet(record: SessionRecord, nowMs = Date.now()): Promise<boolean> {
   if (isHistoryStartupWindow(record, nowMs)) return true;
-  if (record.process_status === 'error' || isRemoteHost(record.host)) return false;
+  if (record.process_status === 'error') return false;
+  if (isRemoteHost(record.host)) return !!record.startedIdle && neverGotMessage(record) && await hostConnected(record.host!);
   if (record.startedIdle) return true;
   return await isRouterSession(record);
 }

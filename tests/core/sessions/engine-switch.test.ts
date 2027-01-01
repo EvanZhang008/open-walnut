@@ -425,7 +425,7 @@ describe('a send to a task while it changes engine in place is answered at once'
       const { markProcessing } = await import('../../../src/core/session-message-queue.js');
       const { WALNUT_HOME } = await import('../../../src/constants.js');
       const drafts = path.join(WALNUT_HOME, 'local', 'drafts.json');
-      const keep = async (id: string, v: string | null) => { await fsp.mkdir(path.dirname(drafts), { recursive: true }); await fsp.writeFile(drafts, JSON.stringify({ [`draft:queued-edit:${id}:k3`]: { v, ts: 1 } })); };
+      const keep = async (id: string, v: string | null, ts = 1) => { await fsp.mkdir(path.dirname(drafts), { recursive: true }); await fsp.writeFile(drafts, JSON.stringify({ [`draft:queued-edit:${id}:k3`]: { v, ts } })); };
       const { taskId, sid } = await taskOn('claude');
       const id = await say(sid, taskId, 'Count the HERON nests.');
       // The page said that the words are changed, then nothing more, for many leases.
@@ -447,6 +447,11 @@ describe('a send to a task while it changes engine in place is answered at once'
       await keep(id, null);
       await endEditHold(id);
       expect((await markProcessing(sid)).map((r) => r.id)).toEqual([id]);
+      // Called off while the page could not say so: its draft is known to be gone, and the message waits for nobody.
+      await mutateStore((s) => { s.queues[sid] = [{ id, sessionId: sid, message: 'Count the HERON nests.', status: 'pending', sentBy: 'person', enqueuedAt: new Date().toISOString() } as never]; }, false, true);
+      noteBeingEdited(id, 40, true);
+      await keep(id, null, Date.now() + 5);
+      await vi.waitFor(() => expect(isBeingEdited(id)).toBe(false));
       // One that left every queue is spoken for no more.
       await mutateStore((s) => { delete s.queues[sid]; }, false, true);
       noteBeingEdited(id, 20, true);
@@ -2236,6 +2241,23 @@ describe('engine switch inside a task', () => {
     expect(old.wentOn).toEqual(['qm-cut', 'line-9']);
     expect(withoutWentOnRows(edges.history[sid] as never[], old.wentOn)).toEqual(answered);
     expect((await getSessionByClaudeId(res.sessionId!))!.engineSwitch!.fromTurns).toBe(1);
+    // Picked back before the next session answered: the message runs in the old session again, and its chat must show it.
+    const back = await requestEngineSwitch({ taskId, engine: 'claude', source: 'ui' });
+    expect(back).toMatchObject({ sessionId: sid, resumed: true });
+    expect(((await readQueueFileFresh()).queues[sid] ?? []).map((r) => r.id)).toContain('qm-cut');
+    expect((await getSessionByClaudeId(sid))!.wentOn ?? []).not.toContain('qm-cut');
+  }, 20_000);
+
+  it('a switch that fails shows its own messages in the old session again, and no message an earlier switch took on', async () => {
+    const { taskId, sid } = await taskOn('claude');
+    await updateSessionRecord(sid, { wentOn: ['line-earlier'] } as never);
+    await mutateStore((st) => {
+      st.queues[sid] = [{ id: 'qm-cut', sessionId: sid, message: 'Name a lake, HERON.', status: 'pending', lineUuid: 'line-9', lineTries: 1, sentBy: 'person', enqueuedAt: new Date().toISOString() } as never];
+    }, false, true);
+    edges.failBeforeRow = true;
+    await requestEngineSwitch({ taskId, engine: 'codex', source: 'ui' }).catch(() => {});
+    await vi.waitFor(async () => expect((await readQueueFileFresh()).queues[sid]?.map((r) => r.id)).toEqual(['qm-cut']));
+    expect((await getSessionByClaudeId(sid))!.wentOn).toEqual(['line-earlier']);
   }, 20_000);
 
   // The second of two switches back to back stops the turn that was answering the first one's message:

@@ -19,6 +19,7 @@ import { useQueueSync, type QueueSyncState } from './useQueueSync';
 import { onChatRow, tellChatRow, type ChatRowNews } from './chat-row-sends';
 import { followedSendSettled, followedSends, noteFollowedSend, onFollowedSend } from './followed-send';
 import { queuedChangeResult, type QueuedChangeAnswer, type QueuedChangeKind } from '@/components/sessions/queued-change-words';
+import { keepUnsavedEdit } from './useQueuedEditRescue';
 import { adoptFailedDraft, bindDraftOrigin, forgetFailedDraft, settleRetriedDraft, type DraftOrigin } from '@/utils/drafts';
 import { newUserUuid } from '@/utils/thread-tree';
 import type { RowWithSendUuids } from '@/utils/send-uuids';
@@ -934,9 +935,10 @@ export function useSessionSend(activeSessionId: string | null, options?: {
    * (queued-change-words.ts): a row already taken or gone is no error toast.
    * `before` is the bubble as it was, for an edit that did not apply.
    */
-  const settleQueuedChange = useCallback((kind: QueuedChangeKind, sessionId: string, queueId: string, before: OptimisticMessage | undefined, answer: QueuedChangeAnswer | undefined, thrown?: string) => {
+  const settleQueuedChange = useCallback((kind: QueuedChangeKind, sessionId: string, queueId: string, before: OptimisticMessage | undefined, answer: QueuedChangeAnswer | undefined, thrown?: string, words?: string) => {
     release([queueId]);
     const result = queuedChangeResult(kind, answer, thrown);
+    if (result.keepEdit && before && words !== undefined) keepUnsavedEdit(sessionId, queueId, before.text, words, result.keepEdit === 'editor');
     if (!result.remove && result.notice) {
       log.info('send', `${kind}-queued not applied`, { sessionId, queueId, outcome: answer?.outcome ?? 'thrown', ...(thrown ? { error: thrown } : {}) });
     }
@@ -968,8 +970,8 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     wsClient.sendRpc<QueuedChangeAnswer>('session:edit-queued', {
       sessionId, messageId: queueId, text: newText,
     }).then(
-      (res) => settleQueuedChange('edit', sessionId, queueId, before, res),
-      (e: Error) => settleQueuedChange('edit', sessionId, queueId, before, undefined, e.message),
+      (res) => settleQueuedChange('edit', sessionId, queueId, before, res, undefined, newText),
+      (e: Error) => settleQueuedChange('edit', sessionId, queueId, before, undefined, e.message, newText),
     );
   }, [settleQueuedChange, hold]);
 

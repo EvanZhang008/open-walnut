@@ -567,6 +567,10 @@ export function saveOwedWords(): void { for (const save of [...owing]) { try { s
 
 let started = false;
 
+let serversRead = false;
+/** Whether the drafts this browser opened with hold what the server keeps, or never will (offline): onDraftKeys tells when. */
+export const serversDraftsRead = (): boolean => serversRead;
+
 /**
  * Merge the server's drafts into this browser, then mirror every draft write.
  * `firstRead: 'before-render'`: await before the first render (boxes read their draft in a
@@ -581,6 +585,7 @@ export async function initDraftSync(opts: { firstRead?: 'before-render' | 'backg
     isSentCopy: (key, text, stampedAt) => isSentDraftCopy(key, text, undefined, stampedAt),
     adopted: (key) => { revisions.set(key, { mark: ++saveSeq }); },
     show: emit,
+    read: () => { serversRead = true; draftKeysChanged(); },
     saveOwed: saveOwedWords,
   }, opts);
   started = true;

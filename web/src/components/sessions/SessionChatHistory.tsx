@@ -13,7 +13,7 @@ import { sendFailureWords } from '@/utils/operation-error-words';
 import { insideAwayHome } from '@/utils/home-away';
 import { useDraft } from '@/hooks/useDraft';
 import { useHostBack } from '@/hooks/useHostStatus';
-import { draftHash, draftKey, writeDraft, type DraftOrigin } from '@/utils/drafts';
+import { draftHash, draftKey, onDraftKeys, serversDraftsRead, writeDraft, type DraftOrigin } from '@/utils/drafts';
 import { staleBannerText } from './stale-banner-text';
 import { ClosableNotice } from '@/components/common/ClosableNotice';
 import { NoticeClose } from '@/components/common/NoticeClose';
@@ -208,7 +208,7 @@ import { fitRows } from '@/components/common/fit-rows';
 import { waitsForNextSession, wokenFor } from './queued-wait';
 import { withoutWentOnRows } from '../../../../src/lib/went-on-rows';
 import { endEditHold, useEditHold } from '@/hooks/queued-edit-hold';
-import { editKept, editLeftOpen, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
+import { editKept, editLeftOpen, editToOpenAgain, useQueuedEditGoesOn } from '@/hooks/useQueuedEditRescue';
 import { engineCaps } from '@/utils/engine-capabilities';
 import type { ImageAttachment } from '@/api/chat';
 import { useSelectionScrollGuard, useSelectionFrozenWith, useSelectionAnchoredScroll } from '@/utils/selection-guard';
@@ -1177,15 +1177,18 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // the row comes: words typed in another window later open nothing here.
   const lookedForEdit = useRef(new Set<string>());
   const [keptEditId, setKeptEditId] = useState<string | null>(null);
+  // The drafts of another browser come a moment after the rows (drafts.ts initDraftSync): every row is looked at once more then.
+  const [draftsRead, setDraftsRead] = useState(serversDraftsRead);
+  useEffect(() => (draftsRead ? undefined : onDraftKeys(() => { if (serversDraftsRead()) setDraftsRead(true); })), [draftsRead]);
   useLayoutEffect(() => {
     if (editingId || editGoesOn) return;
     const kept = optimisticMessages?.find((m) => {
-      if (m.status !== 'received' || lookedForEdit.current.has(m.queueId)) return false;
-      lookedForEdit.current.add(m.queueId);
+      if (m.status !== 'received' || (!editToOpenAgain(m.queueId) && lookedForEdit.current.has(m.queueId))) return false;
+      if (draftsRead) lookedForEdit.current.add(m.queueId);
       return editKept(m.queueId, m.text);
     })?.queueId;
     if (kept) { setKeptEditId(kept); setEditingId(kept); }
-  }, [optimisticMessages, editingId, editGoesOn]);
+  }, [optimisticMessages, editingId, editGoesOn, draftsRead]);
   const forkBoundaryIndex = useMemo(() => {
     if (loadedForkBoundary == null || messages === loadedMessages) return loadedForkBoundary;
     if (loadedForkBoundary >= loadedMessages.length) return messages.length;

@@ -65,7 +65,7 @@ import { rowsInCli, takeUnreadLines } from './unread-lines.js';
 import { pushHostSliceForSession, takeSessionFromHostCopy } from '../host-slice-sync.js';
 import { carryPersonStop, heldByPersonStop } from './person-stop.js';
 import { idsOfRow, withoutWentOnRows } from '../../lib/went-on-rows.js';
-import { briefOf, hostPath, keepSwitchContext, lineIdsOf, noteWentOn, landHeldRows, lastConversationBefore, putBackStopped, deliverableThere, releaseToOldSession, stashSwitchContext, takeBackHeldRows, takeQueuedRows, unreadContextOf, untilRowHere, withoutGivenContext, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
+import { briefOf, forgetWentOn, hostPath, keepSwitchContext, lineIdsOf, noteWentOn, landHeldRows, lastConversationBefore, putBackStopped, deliverableThere, releaseToOldSession, stashSwitchContext, takeBackHeldRows, takeQueuedRows, unreadContextOf, untilRowHere, withoutGivenContext, writeTaskTranscript, type HeldRow } from './engine-switch-io.js';
 import { newSwitchProgress, pauseForRestart, type SwitchProgress } from './engine-switch-restart.js';
 import { interruptedByShutdown, isServerStopping } from '../server-stopping.js';
 import { engineSignInOf, SIGN_IN_REQUIRED } from '../../providers/delivery-failure.js';
@@ -1476,7 +1476,10 @@ async function execute(taskId: string, state: EngineSwitchState, opts: SwitchRun
   return noLinkWait(async () => {
     // On record first: the new session's chat reads the old one's part the moment it opens, and reads it once.
     await noteWentOn(old.claudeSessionId, prepared.askedAgain);
-    const done = await handOver(taskId, state, old, prepared, held, host, engine, progress);
+    const done = await handOver(taskId, state, old, prepared, held, host, engine, progress).catch(async (err: unknown) => {
+      await forgetWentOn(old.claudeSessionId, new Set<string | undefined>(prepared.askedAgain));
+      throw err;
+    });
     // It went on without the message it came with, whose context the old session never read: kept there for a switch back.
     if (prepared.unread) await keepSwitchContext(old.claudeSessionId, prepared.unread);
     return done;
@@ -2197,7 +2200,7 @@ async function restore(taskId: string, old: SessionRecord, newSid: string | unde
   await detachFailedStart(taskId, old, newSid, since);
   if (interruptedByShutdown(err)) return;
   const tracker = await import('../session-tracker.js');
-  await tracker.updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined, wentOn: undefined }).catch((err: unknown) => log.session.warn('engine switch: restoring the old session failed', {
+  await tracker.updateSessionRecord(old.claudeSessionId, { archived: false, archive_reason: undefined }).catch((err: unknown) => log.session.warn('engine switch: restoring the old session failed', {
     taskId, sessionId: old.claudeSessionId, error: err instanceof Error ? err.message : String(err),
   }));
   const tm = await import('../task-manager.js');
