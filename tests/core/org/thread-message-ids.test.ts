@@ -93,4 +93,30 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     await takeOneShapeBack('all', { step, dryRunAt: back.at })
     expect((await stored()).map((t) => t.opener)).toEqual(before.map((t) => t.opener))
   })
+
+  it('another step written before it: with no write named nothing goes back, and the answer names each; named, the Requests stay', async () => {
+    await fresh(cards())
+    const write = async (step: 'in_request' | 'message_ids') => { const dry = await runOneShape({ dryRun: true, step }); return (await runOneShape({ dryRunAt: dry.at, step })).at }
+    const requests = (ts: Raw[]) => ts.filter((t) => Array.isArray(t.reqs)).length
+    const records = await write('in_request'), before = await stored()
+    expect(requests(before)).toBe(cards().length)
+    const ids = await write(step), now = await stored()
+    expect(bare(now)).toEqual([])
+    for (const o of [{ step, dryRun: true }, { step, dryRunAt: new Date().toISOString() }, { dryRun: true }, { step: 'told' as const, dryRun: true }]) {
+      const no = await takeOneShapeBack('all', o).then(() => null, (e: { status: number; code: string; message: string }) => e)
+      expect([no?.status, no?.code]).toEqual([409, 'name_the_write'])
+      expect(no!.message).toContain(`in_request written "${records}"; message_ids written "${ids}"`)
+    }
+    expect(await stored(), 'nothing went back').toEqual(now)
+    const back = await takeOneShapeBack('all', { step, written: ids, dryRun: true })
+    await takeOneShapeBack('all', { step, written: ids, dryRunAt: back.at })
+    expect((await stored()).map(({ nextN: _n, ...t }) => t)).toEqual(before.map(({ nextN: _n, ...t }) => t))
+    // The one left did not make the step asked for: it is never taken in its place.
+    for (const all of ['all', [N]] as const) await expect(takeOneShapeBack(all, { step, dryRun: true })).rejects.toMatchObject({ code: 'name_the_write', message: expect.stringContaining(`Nothing of message_ids stands here, but a later step does, so none was taken back. Name one, the last one first: step and written. They are: in_request written "${records}"`) })
+    expect(requests(await stored())).toBe(cards().length)
+    // One write is left: it needs no name but its own step's.
+    const last = await takeOneShapeBack('all', { step: 'in_request', dryRun: true })
+    await takeOneShapeBack('all', { step: 'in_request', dryRunAt: last.at })
+    expect(requests(await stored())).toBe(0)
+  })
 })

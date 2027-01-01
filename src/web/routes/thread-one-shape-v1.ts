@@ -8,6 +8,7 @@
  *                                                only the nodes that dry run counted are written, the others are named (skipped)
  *     { restore: "all" | [id], dry_run: true }   the way back in numbers, then
  *     { restore: "all" | [id], dry_run_at }      what the last step did taken back; what was written since stays.
+ *                                                409 name_the_write where more than one write would go back, or another step's: name one, below.
  *                                                `step` names one: it and those after it; needed (409 name_the_step)
  *                                                once a step was taken back and nothing written since
  *     { restore: "all" | [id], step, written: "<the at a write answered>", dry_run: true }, then with dry_run_at

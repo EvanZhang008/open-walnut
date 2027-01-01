@@ -137,7 +137,15 @@ const madeOn = (d: NodeDone, copy: string): { steps: readonly string[]; at: stri
 const stepsFrom = (step: ShapeStep): readonly string[] => STEPS.slice(STEPS.indexOf(step));
 const stands = (d: NodeDone, step: ShapeStep): boolean => !d.undone && d.copies.some((c) => madeOn(d, c).steps.some((s) => stepsFrom(step).includes(s)));
 /** When each write of `step` that still stands on a node was made: the `at` it answered. */
-const writesOf = (d: NodeDone, step: ShapeStep): string[] => (d.undone ? [] : d.copies.map((c) => madeOn(d, c)).filter((m) => m.steps.includes(step)).map((m) => m.at));
+const writesOf = (d: NodeDone, step: string): string[] => (d.undone ? [] : d.copies.map((c) => madeOn(d, c)).filter((m) => m.steps.includes(step)).map((m) => m.at));
+/** When each write on a node was made, one that changed nothing of it too, the last first. */
+const writesOn = (d: NodeDone | undefined): string[] => (!d || d.undone ? [] : [...new Set([d.at, ...d.copies.map((c) => madeOn(d, c).at)])].sort().reverse());
+/** Each write a way back from `step` with no write named would take from these nodes, its own and every later step's: when, and the steps it made. */
+const writesFrom = (on: readonly NodeDone[], step: ShapeStep): Array<[string, string[]]> => {
+  const by = new Map<string, string[]>();
+  for (const s of stepsFrom(step)) for (const at of new Set(on.flatMap((d) => writesOf(d, s)))) by.set(at, [...(by.get(at) ?? []), s]);
+  return [...by].sort(([a], [b]) => (a < b ? -1 : 1));
+};
 interface Kept { version: 1; dry?: { at: string; steps?: readonly string[]; /** What it left out. */ skip?: readonly string[]; /** The file beside the copies with what it found or was given (Given). */ given?: string; nodes: Record<string, { hash: string; before: ShapeCounts }> }; /** The last step was taken back, and nothing was made since: the next one back is named, never guessed. */ taken?: ShapeStep; /** The last dry run of the way back, and its nodes. */ backDry?: { at: string; step: ShapeStep; /** That write alone. */ written?: string; nodes: string[] }; nodes: Record<string, NodeDone> }
 const readKept = async (): Promise<Kept> => { const k = await readRunNotes<Kept>(dir()); return { version: 1, ...(k?.dry ? { dry: k.dry } : {}), ...(k?.backDry ? { backDry: k.backDry } : {}), ...(k?.taken ? { taken: k.taken } : {}), nodes: k?.nodes ?? {} }; };
 const keep = (k: Kept): Promise<void> => writeRunNotes(dir(), k);
@@ -439,7 +447,7 @@ export async function packShapeCopies(maxBytes: number): Promise<Packed | null> 
   return p;
 }
 /** A run made of these, under the one lock, with its copies in `folder`: what it answers is all that is kept of it. */
-export const onItsOwn = <T extends object>(folder: string, run: (its: { run: typeof shapeRun; back: typeof shapeBack; /** The tasks its folder has a copy of. */ nodes: () => Promise<string[]> }) => Promise<T>): Promise<T> => alone(async () => { place = folder; try { return await run({ run: shapeRun, back: shapeBack, nodes: async () => Object.keys((await readKept()).nodes) }); } finally { await foldRunNotes(dir()); place = BEFORE_DIR; } });
+export const onItsOwn = <T extends object>(folder: string, run: (its: { run: typeof shapeRun; back: typeof shapeBack; /** The tasks its folder has a copy of. */ nodes: () => Promise<string[]>; /** When each write that stands on a task was made, the last first. */ writes: (node: string) => Promise<string[]> }) => Promise<T>): Promise<T> => alone(async () => { place = folder; try { return await run({ run: shapeRun, back: shapeBack, writes: async (n) => writesOn((await readKept()).nodes[n]), nodes: async () => Object.keys((await readKept()).nodes) }); } finally { await foldRunNotes(dir()); place = BEFORE_DIR; } });
 export const oneShapeState = (): { running: boolean; report: typeof last } => ({ running: !!running, report: last });
 
 type ShapeRun = { dryRun?: boolean; dryRunAt?: string; nodes?: readonly string[]; by?: string; /** The steps up to this one alone; one made by name: that one alone. */ step?: ShapeStep; /** For the dry run of `settled`. */ settle?: readonly SettleItem[]; /** For the dry run of `answered_by`. */ answered?: readonly AnsweredItem[]; /** For the dry run of `reword`. */ reword?: readonly RewordItem[]; /** For the dry run of `question_given`. */ asks?: readonly GivenItem[]; /** For the dry run of `posts_titled`. */ titles?: readonly PostTitle[]; /** For the dry run of `one_of_two`. */ pairs?: readonly PairItem[]; /** For the dry run of `chat_answers`. */ chat?: readonly ChatAnswerItem[]; /** For the dry run of `placed`. */ place?: readonly PlaceItem[]; /** For the dry run of `one_request`. */ join?: readonly JoinItem[]; /** A repository of the data folder's paths, for the dry run of `merged_replies` or `questions` to read in place of the folder's own history. */ history?: string; /** These together, named steps too, in one write. */ steps?: readonly ShapeStep[]; /** Tasks and threads to leave out (inList); the write takes its dry run's. */ skip?: readonly string[]; /** When it is made; now, when none is given. */ now?: number; /** What must be the same on a card, asked before anything is written; a card it names something of is not adding up. */ holds?: Holds; /** Waited for before each task is written, once `holds` was asked of every card of it that will be. */ noted?: () => Promise<void> };
@@ -860,7 +868,8 @@ async function writtenDown(kept: Kept): Promise<{ counts: BackReport['written_do
 
 /**
  * Those nodes (`all`: every one written) with what a step did taken back, and what the steps after it did: they are then as
- * that step found them, what an earlier step made still made. `step` not named: the last one that stands on any node.
+ * that step found them, what an earlier step made still made. `step` not named: the last one that stands on any node. Refused (409
+ * `name_the_write`) where that is more than one write.
  * `written` (with its `step`): only what the write that answered this `at` did, and no other write of any step.
  * A message is known by how it reads: one a later write brought back to just what this one had made of it goes back too.
  */
@@ -885,6 +894,15 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
   let nodes = which === 'all' ? done : [...new Set(which)];
   const never = nodes.filter((n) => !done.includes(n));
   if (never.length) throw new ShapeRefused(404, 'nothing_to_take_back', `Never written, or taken back already: ${never.slice(0, LISTED).join(', ')}`);
+  // Without a write named, the way back of one step takes every later write with it, of other steps too (2027-01-01: that of `message_ids`
+  // took the Requests `in_request` had stored on each card). So more than one write is never taken back at once: each is named.
+  // With no step named either, which one is meant is asked of every write there is: the last step of the list is not the last one made.
+  const there = written === undefined ? writesFrom((o.step ? nodes : Object.keys(kept.nodes)).map((n) => kept.nodes[n]!), o.step ?? STEPS[0]) : [];
+  // One that did not make the step named is another's: nothing of the step asked for stands.
+  if (there.length > 1 || (o.step && there.length && !there[0]![1].includes(o.step))) {
+    const more = there.length - LISTED, names = there.slice(-LISTED).map(([when, its]) => `${its.join(', ')} written "${when}"`).join('; ');
+    throw new ShapeRefused(409, 'name_the_write', `${there.length > 1 ? 'More than one write stands' : `Nothing of ${step} stands here, but a later step does`}, so none was taken back. Name one, the last one first: step and written. They are: ${names}${more > 0 ? `; and ${more} older` : ''}.`);
+  }
   if (!o.dryRun) {
     const dry = kept.backDry;
     if (!dry || !follows(o.dryRunAt, dry.at, t0) || dry.step !== step || dry.written !== written || (which !== 'all' && nodes.some((n) => !dry.nodes.includes(n)))) throw dryRunFirst();
@@ -935,6 +953,8 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
       undos.push((key) => c.undos(key).filter((u) => off.includes(u.step)).reverse());
     }
     left.steps = d.steps.filter((s) => !back.includes(s) || (written !== undefined && Object.values(left.made!).some((m) => m.steps.includes(s))));
+    // The last write gone, the one before it is the last: a second way back by its time finds none.
+    if (written === d.at && left.copies.length) left.at = Object.values(left.made!).map((m) => m.at).sort().at(-1)!;
     let moved = { back: 0, kept: 0 }, gone = 0, counts = { before: NO_COUNTS, after: NO_COUNTS };
     const undoing = (stored: unknown) => {
       moved = { back: 0, kept: 0 }; counts = { before: NO_COUNTS, after: NO_COUNTS };
@@ -954,8 +974,9 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
     const undo = (stored: unknown): Rewritten | null => { const { now, ids, one } = undoing(stored), threads = now.map(one); return ids.size ? { file: { ...(stored as object), threads }, ids } : null; };
     if (o.dryRun) { const { now, one } = undoing(isNow); await sliced(now, one); } else {
       await rewriteThreads(n, undo);
-      // One write whose change a later one covers is still to be taken back, once that later one is.
-      if (written === undefined || !moved.kept) kept.nodes[n] = left.steps.length || left.copies.length ? left : { ...d, undone: at };
+      // One write whose change a later one covers is still to be taken back, once that later one is. With none later, what stays was changed since by others: it is done.
+      const later = Object.values(left.made!).some((m) => m.at > written! || (m.at === written && m.steps.some((s) => stepsFrom(step).includes(s))));
+      if (written === undefined || !moved.kept || !later) kept.nodes[n] = left.steps.length || left.copies.length ? left : { ...d, undone: at };
       await keepNode(kept, n);
     }
     if (moved.back) out.nodes.taken_back++; else out.nodes.none++;
@@ -963,7 +984,7 @@ async function shapeBack(which: readonly string[] | 'all', o: ShapeBack): Promis
     out.before = added(out.before, counts.before); out.after = added(out.after, counts.after);
     await yieldLoopTurn();
   }
-  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, backDry: { at, step, ...(written === undefined ? {} : { written }), nodes } }); } else if (written === undefined) { kept.taken = step; await keep(kept); }
+  if (o.dryRun) { await fs.mkdir(dir(), { recursive: true }); await keep({ ...kept, backDry: { at, step, ...(written === undefined ? {} : { written }), nodes } }); } else { kept.taken = step; await keep(kept); }
   out.ms = Date.now() - t0;
   log.task.info('org threads: one shape taken back', { by: o.by, dryRun: out.dry_run, step, written, ...out.nodes, ...out.messages, ms: out.ms });
   return out;
