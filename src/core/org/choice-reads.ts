@@ -22,6 +22,7 @@ import { cardView, seenFrom, summaryAt, type CardEntry, type CardView, type View
 import { descriptionOf, flat, reportSaidOn, splitEarlier, type Described } from './thread-reply-view.js';
 import { decisionSettled, requestsOf, standingAsk, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { bare, says as saysIt, standsIn } from './thread-text-stands.js';
+import { isOfMessage } from './which-message.js';
 import { leftBeside } from './undecided.js';
 
 /**
@@ -134,6 +135,8 @@ export const inDecision = (text: string | undefined, at: string | undefined, und
     return at && at === a.reply.at ? x.at !== at : x.text !== text && (!at || apart(x.at, at) > apart(a.reply.at, at));
   });
 const apart = (a: string, b: string): number => Math.abs(Date.parse(a) - Date.parse(b));
+/** No other message of the decision's Request was said nearer to `at` than the decision: given later, beside another, the same words are an answer of their own, his to read. Pure. */
+const nearestTo = (at: string | undefined, a: DecisionSaid): boolean => !at || a.beside.every((x) => apart(x.at, at) >= apart(a.reply.at, at));
 
 /** The decision's words when no unread entry holds them, and when written. `said`: they are an answer's on the card, of that time. */
 export interface DecisionWords { text: string; at?: string; said?: true }
@@ -197,7 +200,7 @@ export function decisionEntryOf<M extends ViewMessage>(entries: readonly CardEnt
  */
 export function decisionPick<M extends ViewMessage>(t: ViewThread<M> & Described & DecisionShape & { ask?: string }, card: Pick<CardView<M>, 'summary' | 'entries'>): { entry: CardEntry<M> | null; words: string | undefined; own?: { at: string } } | null {
   const one = decisionMessage(t);
-  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.messages.length && inDecision(e.text, e.at, e.exchange.messages, one));
+  const its = one && (card.entries ?? []).find((e) => e.kind === 'exchange' && !!e.exchange?.answer && e.exchange.messages.some((m) => one.under.includes(m.id)) && isOfMessage(e.exchange.answer, one.reply) && nearestTo(e.at, one));
   if (its) return { entry: its, words: one.text.trim() };
   if (decisionApart(t)) return null;
   const from = decisionWordsOf(t, card), words = from?.text.trim();
