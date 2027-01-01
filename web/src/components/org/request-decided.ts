@@ -14,6 +14,7 @@
  */
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { optionNamedBy } from '../../../../src/core/ask-options';
+import { wordingsOn } from '../../../../src/core/org/ask-earlier';
 import { sameEnd } from '../../../../src/core/org/one-reply';
 import { choicesOf, type AskChoice } from '../../../../src/core/org/thread-ask-choices';
 import { changedPicks, repickAt, type Chose, type RepickThread } from '../../../../src/core/org/thread-repick';
@@ -28,11 +29,10 @@ import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type Ended
 import { openerBoxOf, questionSaid } from './request-more-answers';
 import { besideBox, gaveTo, questionNameOf } from './kept-question';
 import { ownPart } from './request-runs';
-import { bare, standsIn } from '../../../../src/core/org/thread-text-stands';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { waitsOn } from './waits-on';
 
-interface Asked { /** The stored message it is (questionNameOf). */ of: string; ask: string; text: string; first?: true; /** Put otherwise since, and all of it stands in those words. */ within?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
+interface Asked { /** The stored message it is (questionNameOf). */ of: string; ask: string; text: string; first?: true; words: string; at: string; under?: string; chose?: Chose; answered?: readonly OrgThreadMessage[]; /** The agent took it back, and why. */ over?: string }
 type Keeps = { id?: string; replies?: ThreadReply[] };
 type Said = { at: string; text?: string; answers?: { ask_id: string }; took?: { askId?: string }; onQuestion?: OnQuestion; quoted?: true; beside?: true };
 
@@ -57,7 +57,8 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, u
   const kept = act?.pick;
   const byWords = (): AskChoice | undefined => {
     const named = (m: Said): string | undefined => (m.beside ? undefined : optionNamedBy(m.text ?? '', options.map((c) => ({ value: keyOf(c), label: c.label }))));
-    const his = r.askId ? messages.filter((m) => answeredAsk(m) === r.askId) : [];
+    // On the very wording he had before him, where the thread says which; one id can have been answered twice.
+    const his: readonly Said[] = (answersIn(t).get(r) as readonly Said[] | undefined) ?? (r.askId ? messages.filter((m) => answeredAsk(m) === r.askId) : []);
     const near = act?.how === 'choice' ? messages.filter((m) => m.at >= r.at && Math.abs(Date.parse(m.at) - Date.parse(act.at)) < 60_000) : [];
     const key = [...his, ...near].map(named).find(Boolean);
     return options.find((c) => keyOf(c) === key);
@@ -127,14 +128,23 @@ function withFirstQuestion<B extends CardBoxes<OrgThreadMessage>>(boxes: B, firs
 /** The status of a question taken back says that it is; the reason under it, then, only why. */
 const REASON = 'Reason';
 
-/** Each question of `t` that asks him no more, as the message that keeps it says it. Pure. */
+/** Each question of `t` that asks him no more, as the message that keeps it says it. Its choices stand under the words it was put in last, and under an older wording he answered too: with what he did by then. Pure. */
 function askedOn(t: OrgThread): Asked[] {
+  const { his } = wordingsOn(t);
+  const ends = (r: ThreadReply, kept: readonly ThreadReply[], under: string, id: string | undefined): Pick<Asked, 'chose' | 'answered'> => {
+    const own = his.has(questionNameOf(r));
+    if (r.kind !== 'ask' || (!own && otherwise(r, kept))) return {};
+    // What he did on another wording is said there.
+    const beside = own ? kept.filter((x) => x === r || (x.at <= r.at && !his.has(questionNameOf(x)))) : kept;
+    const how = endedOf(t, id, r)?.how, chose = choseOn(r, beside, t, under, how);
+    return { ...(chose ? { chose } : {}), ...answers(r, beside, how) };
+  };
   const answers = (r: ThreadReply, beside: readonly ThreadReply[], how: EndedHow | undefined): Pick<Asked, 'answered'> => {
     const answered = how === 'history' ? undefined : answeredWith(t, r, beside);
     return answered ? { answered } : {};
   };
   return [t.opener as Keeps | undefined, ...(t.messages as Keeps[])].flatMap((m) => (m?.replies ?? []).flatMap((r): Asked[] => (
-    (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ of: questionNameOf(r), ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), ...(standsIn(bare(r.text), bare(otherwise(r, m?.replies ?? [])?.text ?? '')) ? { within: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...(r.kind !== 'ask' || otherwise(r, m?.replies ?? []) ? {} : ((how) => ({ chose: choseOn(r, m?.replies ?? [], t, m === t.opener ? 'opener' : m!.id!, how), ...answers(r, m?.replies ?? [], how) }))(endedOf(t, r.id ?? (r.from === 'opener' ? m?.id : undefined), r)?.how)) }] : [])));
+    (r.kind === 'ask' || r.voidWhy) && (r.ask?.trim() || r.voidWhy || choicesOf(r).length) && !asksNow(r, m?.replies ?? [], t) ? [{ of: questionNameOf(r), ask: (r.ask ?? '').replace(/\s+/g, ' ').trim(), text: r.text, ...(m === t.opener ? { first: true as const } : {}), words: flat(ownPart(r.text)), at: r.at, ...(m?.id ? { under: m.id } : {}), ...(r.voidWhy ? { over: `${r.kind === 'ask' ? REASON : NO_LONGER_ASKED}: ${r.voidWhy}` } : {}), ...ends(r, m?.replies ?? [], m === t.opener ? 'opener' : m!.id!, r.id ?? (r.from === 'opener' ? m?.id : undefined)) }] : [])));
 }
 
 type Naming = { text?: string; at: string; askOf?: string; decided?: string; chose?: Asked['chose']; answered?: Asked['answered']; over?: string };
@@ -178,9 +188,8 @@ export function withDecidedQuestions<B extends CardBoxes<OrgThreadMessage>>(boxe
   const one = (b: Box): Box => {
     // The decision's own words are the question he is asked now; one he answered on the way to it stands over it.
     const own = b.kind === 'decision' ? b : of(b, b);
-    // The first wording of a question put otherwise since says nothing beside the one that holds it: only its time would be drawn, over no words.
-    const more = b.more?.filter((r) => !hitOf(r, b)?.within).map((r) => of(r, b));
-    return more && (more.length !== b.more!.length || more.some((r, i) => r !== b.more![i])) ? { ...own, more } : own;
+    const more = b.more?.map((r) => of(r, b));
+    return more?.some((r, i) => r !== b.more![i]) ? { ...own, more } : own;
   };
   const [open, earlier] = [boxes.open.map(one), boxes.earlier.map(one)];
   const decision = boxes.decision && one(boxes.decision as Box);

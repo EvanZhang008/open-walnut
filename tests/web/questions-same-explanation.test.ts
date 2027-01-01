@@ -5,6 +5,7 @@
  * Drawn by the page's own functions. Invented garden data.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { earlierAsksOf } from '../../src/core/org/ask-earlier.js'
 import type { OrgThread } from '../../src/core/org/threads-model.js'
 import type { OrgThread as Page } from '../../web/src/api/org-threads'
 import { askedIn } from '../../web/src/components/org/request-each'
@@ -111,5 +112,109 @@ describe('questions with one explanation under one message', () => {
   it('one question put again in other words, its explanation the same, is one question: it stands once', () => {
     const page = drawn(farm({ n: 2, done: [1], more: (i) => (i ? { replaces: 'A1' } : {}) }))
     expect(page.questions.map(([ask, , pick]) => [ask, pick])).toEqual([[ASKS[1]!.ask, 'In June']])
+  })
+})
+
+/** One question the agent put four times under one message, each in the place of the one before, with one id: the user sees its newest wording. */
+describe('one question written again', () => {
+  const ASK = 'When do we sow the beans?', ID = 'ask-000000000001', LABELS = ['In May', 'In June', 'In July', 'Not this year']
+  const W1 = 'The beans can go in once the nights stay warm.', W2 = `${W1} The bed by the wall is ready.`, W3 = 'The soil is at twelve degrees, so the beans can go in any week now.'
+  const WORDS = [W1, W1, W2, W3]
+  type Act = { at: string; how: string; pick?: { label: string }; ended?: true }
+  interface Again { /** How the newest ended; none: it waits. */ last?: 'pick' | 'words'; /** His own message to the question, by the place of the wording he had before him. */ wrote?: Record<number, string>; more?: (i: number) => object; words?: readonly string[] }
+  const put = (i: number) => at(5 + i * 5)
+  function beans({ last, wrote = {}, more = () => ({}), words = WORDS }: Again = {}): OrgThread {
+    const n = words.length, his = last ? { ...wrote, [n - 1]: last === 'pick' ? LABELS[1]! : 'After the frost' } : wrote, on = (i: number) => at(7 + i * 5)
+    const acted = (i: number): Act | undefined => (his[i] !== undefined ? (LABELS.includes(his[i]!) ? { at: on(i), how: 'choice', pick: { label: his[i]! } } : { at: on(i), how: 'reply', ended: true }) : i < n - 1 ? { at: put(i + 1), how: 'legacy' } : undefined)
+    const replies = words.map((text, i) => ({ id: `rp-00000000000${i + 1}`, name: `A${i + 3}`, at: put(i), filedAt: put(i), kind: 'ask', from: 'ask', text, ask: ASK, askId: ID, options: LABELS, ...(i ? { replaces: `A${i + 2}` } : {}), ...(acted(i) ? { acted: acted(i) } : {}), ...more(i) }))
+    return {
+      id: 'th-000000000002', title: 'The beans', titled: true, by: 'human', createdAt: at(0), updatedAt: at(50), tno: 2,
+      state: last ? 'answered' : 'needs', reply: words[n - 1], replyAt: put(n - 1), ...(last ? {} : { ask: ASK, askId: ID, needsAt: put(n - 1), options: LABELS.map((label) => ({ label })) }),
+      messages: [
+        { id: 'tm-000000000001', at: at(1), text: 'What about the beans?', via: 'chat', req: 1, replies },
+        ...Object.entries(his).map(([i, text]) => ({ id: `tm-00000000001${i}`, at: on(Number(i)), text, via: 'follow-up', req: 1, answers: { ask_id: ID } })),
+      ],
+    } as unknown as OrgThread
+  }
+  /** The wordings the card draws as messages, by id, the decision's box aside; and the earlier versions behind the line of `of`. */
+  const stand = (raw: OrgThread) => drawn(raw).pieces.map((x) => x.p.askOf)
+  const behind = (raw: OrgThread, of: number) => earlierAsksOf(raw, `rp-00000000000${of}`).map((v) => [v.id, v.unread])
+
+  it.each([['an option', 'pick', 'In June'], ['words of his own', 'words', 'After the frost']] as const)('answered by %s: its newest wording alone stands, with its options and his answer', (_, last, said) => {
+    const page = drawn(beans({ last })), pick = last === 'pick' ? said : undefined
+    expect(page.pieces.map((x) => x.p.text)).toEqual([W3])
+    expect(page.questions).toEqual([[ASK, LABELS, pick, said, pick]])
+    expect(page.ids).toEqual(['rp-000000000004'])
+  })
+
+  it('still waiting: the decision asks in its newest words, and no older wording stands beside it', () => {
+    const page = drawn(beans())
+    expect((page.boxes.decision as { text?: string } | undefined)?.text).toBe(W3)
+    expect(page.pieces.map((x) => x.p.text)).toEqual([])
+  })
+
+  it('a wording he answered stands with his answer, and so does the one put after it under the same id, in the same words too', () => {
+    for (const words of [WORDS, [W1, W1, W1, W1]]) for (const last of ['pick', undefined] as const) {
+      const raw = beans({ ...(last ? { last } : {}), wrote: { 1: 'In May' }, words })
+      expect(stand(raw), `${last}`).toEqual(['rp-000000000002', ...(last ? ['rp-000000000004'] : [])])
+      expect(drawn(raw).pieces.map((x) => answerOf(x).answered?.[0]?.text)).toEqual(['In May', ...(last ? ['In June'] : [])])
+    }
+  })
+
+  it('two wordings he answered each show what he did on that one: words on one, an option on the other', () => {
+    expect(drawn(beans({ last: 'pick', wrote: { 1: 'Which bed?' } })).questions).toEqual([[ASK, LABELS, undefined, 'Which bed?', undefined], [ASK, LABELS, 'In June', 'In June', 'In June']])
+    expect(drawn(beans({ last: 'words', wrote: { 1: 'In May' } })).questions).toEqual([[ASK, LABELS, 'In May', 'In May', 'In May'], [ASK, LABELS, undefined, 'After the frost', undefined]])
+  })
+
+  it('a wording he wrote on stands, though the store only says that the next one ended it', () => {
+    const raw = beans({ last: 'pick', wrote: { 1: 'Which bed?' }, more: (i) => (i === 1 ? { acted: { at: put(2), how: 'legacy' } } : {}) })
+    expect(stand(raw)).toEqual(['rp-000000000002', 'rp-000000000004'])
+  })
+
+  it('a wording nothing was done to is not read, so it stands', () => {
+    expect(stand(beans({ last: 'pick', more: (i) => (i === 2 ? { acted: undefined } : {}) }))).toEqual(['rp-000000000003', 'rp-000000000004'])
+  })
+
+  it('a wording the agent took back as it asked again is one of them', () => {
+    const back = (i: number, n = 4) => (i < n - 1 ? { kind: 'answer', voidWhy: 'Asked again below.' } : {})
+    expect(stand(beans({ last: 'pick', more: back }))).toEqual(['rp-000000000004'])
+    expect(stand(beans({ last: 'pick', more: (i) => back(i, 2), words: [W1, W1] }))).toEqual(['rp-000000000002'])
+    // Not read before it was taken back: it stands, unless the newest wording is the very same.
+    const unread = (i: number) => ({ ...back(i, 2), ...(i ? {} : { acted: undefined }) })
+    expect(stand(beans({ last: 'pick', more: unread, words: [W1, W3] }))).toEqual(['rp-000000000001', 'rp-000000000002'])
+    expect(stand(beans({ last: 'pick', more: unread, words: [W1, W1] }))).toEqual(['rp-000000000002'])
+  })
+
+  it('told by the chain alone, where each wording got an id of its own', () => {
+    expect(stand(beans({ last: 'pick', more: (i) => ({ askId: `ask-00000000000${i + 1}`, ...(i === 3 ? { askId: ID } : {}) }) }))).toEqual(['rp-000000000004'])
+  })
+
+  it('two ids with no chain are two questions, whatever their title and words', () => {
+    const two = (i: number) => ({ replaces: undefined, askId: i === 3 ? ID : `ask-00000000001${i}` })
+    expect(stand(beans({ last: 'pick', more: two, words: [W1, W1, W1, W1] }))).toEqual([1, 2, 3, 4].map((i) => `rp-00000000000${i}`))
+  })
+
+  it('a wording left out that answered him is behind the line under the newest one, as while it waited', () => {
+    const answers = (i: number) => (i === 2 ? { from: 'answer' } : {})
+    expect(behind(beans({ more: answers }), 4)).toEqual([['rp-000000000003', true]])
+    // He is through with it once he answered: no unread mark on it any more.
+    expect(behind(beans({ last: 'pick', more: answers }), 4)).toEqual([['rp-000000000003', undefined]])
+    // One the agent wrote anew by itself is replaced whole, and one that stands as a message is behind no line.
+    expect(behind(beans({ last: 'pick' }), 4)).toEqual([])
+    expect(behind(beans({ last: 'pick', wrote: { 2: 'Which bed?' } }), 4)).toEqual([])
+  })
+
+  it('an older wording kept in the one place his message had for an answer is drawn from there no more than from its own', () => {
+    for (const last of ['pick', undefined] as const) {
+      const raw = beans({ ...(last ? { last } : {}) }) as unknown as { messages: object[] }
+      raw.messages[0] = { ...raw.messages[0], answer: { text: W2, at: put(2) } }
+      expect(drawn(raw as never).pieces.map((x) => x.p.text), `${last}`).toEqual(last ? [W3] : [])
+    }
+  })
+
+  it('what else the message was told stays, though an older wording said it too', () => {
+    const raw = beans({ last: 'pick' }) as unknown as { messages: Array<{ replies: object[] }> }
+    raw.messages[0]!.replies.push({ id: 'rp-000000000008', name: 'A8', at: at(6), filedAt: at(6), kind: 'answer', from: 'answer', text: 'The bed by the wall is ready.' })
+    expect(drawn(raw as never).pieces.map((x) => x.p.text)).toEqual(['The bed by the wall is ready.', W3])
   })
 })

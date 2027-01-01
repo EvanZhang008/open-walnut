@@ -6,6 +6,7 @@
  * from before serves none, and the page then says what it said. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
+import { sameQuestion } from '../../../../src/core/org/ask-earlier';
 import { liveHeld } from '../../../../src/core/org/held-marks';
 import { asksNow } from '../../../../src/core/org/kept-served';
 import { ackedWithoutPick } from '../../../../src/core/org/thread-picked';
@@ -23,26 +24,16 @@ export interface Ended { how: EndedHow; /** The label of the option he picked; n
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
 
-export { asksNow };
-
-/** What put the same question as `r` among the replies `beside` it: one put otherwise names the one it took the place of. */
-export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[]): ThreadReply[] {
-  const all = [r];
-  for (let i = 0; i < all.length; i++) {
-    const x = all[i]!;
-    for (const y of beside) if (y.kind === 'ask' && !all.includes(y) && ((!!x.replaces && x.replaces === y.name) || (!!y.replaces && y.replaces === x.name) || (!!x.askId && x.askId === y.askId))) all.push(y);
-  }
-  return all;
-}
+export { asksNow, sameQuestion };
 
 /**
  * The option he picked on the question `r`: as it keeps it, else as the one it took the place of does, else, for a choice from
  * before a question kept one, as his message names it. An older wording never says a pick he made on a newer one: it may not have
- * had that option at all. Pure.
+ * had that option at all; nor does one he answered in words of his own say what he picked on an older one. Pure.
  */
 const pickedOn = (t: Pick<OrgThread, 'messages' | 'opener'>, r: ThreadReply, beside: readonly ThreadReply[]): string | undefined => {
   const same = sameQuestion(r, beside), on = same.find((x) => x.acted?.pick);
-  return on ? (on === r || on.at < r.at ? on.acted!.pick!.label : undefined) : same.map((x) => pickLabelOf(x, t)).find(Boolean);
+  return on ? (on === r || (on.at < r.at && !r.acted?.ended) ? on.acted!.pick!.label : undefined) : same.map((x) => pickLabelOf(x, t)).find(Boolean);
 };
 
 /** `r` asks the letter or Board choice `t` still holds, by its very choices: another decision ends that item, so a live one asked twice is one question put in new words (held-over.ts). */

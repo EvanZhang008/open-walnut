@@ -11,9 +11,15 @@
  *
  * An earlier version is an asking of the same decision on the card: by its id, or, where his words between gave it a new one, by
  * the very same question. One he decided by a choice ends it: the same question after that is asked for the next time. Words that all
- * stand in the ones he reads now are no version behind them. Browser-safe and pure.
+ * stand in the ones he reads now are no version behind them.
+ *
+ * On the card only the newest wording of a question stands as a message; one that was only taken over by the next (wordingsOn) is left
+ * out of the page's messages, and is behind the same line, by the same rule, once he answered the newest. Browser-safe and pure.
  */
+import { sameDecisionId } from './ask-id-words.js';
+import { isDecisionAck } from './decision-ack.js';
 import { decisionSettled } from './decision-mark.js';
+import { answeredAsk } from './same-question.js';
 import { hisOwnMessage } from './thread-answer-facts.js';
 import { validReplies, wasQuestion, type ThreadReply } from './thread-requests.js';
 import { sameQuestionText, standsIn } from './thread-text-stands.js';
@@ -28,27 +34,70 @@ const neverRead = (r: ThreadReply): boolean => r.from === 'answer' && (!r.acted 
 /** Which question of its thread `r` is: its id, or its name and time on a thread from before messages had ids. */
 export const questionNameOf = (r: Pick<ThreadReply, 'id' | 'name' | 'at'>): string => r.id ?? `${r.name} ${r.at}`;
 
+/** `r` put a question to him, or did until it was taken back. */
+export const putQuestion = (r: Pick<ThreadReply, 'kind' | 'voidWhy'>): boolean => r.kind === 'ask' || !!r.voidWhy;
+
+/** What put the same question as `r` among the replies `beside` it: one put otherwise names the one it took the place of. `asks`: which of them put one. */
+export function sameQuestion(r: ThreadReply, beside: readonly ThreadReply[], asks: (y: ThreadReply) => boolean = (y) => y.kind === 'ask'): ThreadReply[] {
+  const all = [r];
+  for (let i = 0; i < all.length; i++) {
+    const x = all[i]!;
+    for (const y of beside) if (asks(y) && !all.includes(y) && ((!!x.replaces && x.replaces === y.name) || (!!y.replaces && y.replaces === x.name) || sameDecisionId(x.askId, y.askId))) all.push(y);
+  }
+  return all;
+}
+
+type HisWords = Parameters<typeof answeredAsk>[0] & { at: string; text?: string; replyTo?: { id: string }; delivery?: { withdrawn?: boolean }; replies?: ThreadReply[] };
+/** The questions of a card by questionNameOf: those only taken over by a newer wording, each with the newest one, and those he answered or wrote on. */
+export interface Wordings { over: ReadonlyMap<string, string>; his: ReadonlySet<string> }
+/**
+ * Which wordings of one question, put under one message, were only taken over by the next: over, with no answer and no words of his
+ * on them while they were the newest (what he did after that is on the newer one). One that waits still, or that nothing was done
+ * to, is none: he may not have read it. Told by ids and times alone: two ids with no `replaces` between them are two questions.
+ */
+export function wordingsOn(t: object): Wordings {
+  const { opener, messages } = t as { opener?: HisWords; messages?: readonly HisWords[] };
+  const over = new Map<string, string>(), his = new Set<string>();
+  const words = (messages ?? []).filter((m) => !m.delivery?.withdrawn && !isDecisionAck(m.text));
+  for (const m of [...(opener ? [opener] : []), ...(messages ?? [])]) {
+    const asks = (m.replies ?? []).filter(putQuestion);
+    for (const r of asks) {
+      const later = sameQuestion(r, asks, putQuestion).filter((x) => x.kind === 'ask' && x.at > r.at).sort((a, b) => a.at.localeCompare(b.at));
+      const then = (at: string): boolean => !later[0] || at < later[0].at;
+      const acted = r.acted && (r.acted.how === 'choice' || r.acted.how === 'reply' || r.acted.how === 'reaction' || r.acted.ended) && then(r.acted.at);
+      if (acted || words.some((w) => (!!r.id && w.replyTo?.id === r.id) || (sameDecisionId(answeredAsk(w), r.askId) && w.at >= r.at && then(w.at)))) his.add(questionNameOf(r));
+      else if (later.length && decisionSettled(r)) over.set(questionNameOf(r), questionNameOf(later.at(-1)!));
+    }
+  }
+  return { over, his };
+}
+
 /**
  * The earlier versions of the decision `t` asks him now, the newest first; none while it asks nothing. `of`: of the question
- * this message of the card asks instead (questionNameOf), one the card keeps open beside what it asks.
+ * this message of the card puts instead (questionNameOf): one the card keeps open beside what it asks, or one he answered, whose
+ * line then opens only what no message of the card says, and none of it as unread: he is through with that question.
  */
 export function earlierAsksOf(t: object, of?: string): EarlierAsk[] {
   const { state, closed, askId, opener, messages } = t as Card;
-  if ((state !== 'needs' && of === undefined) || closed || !Array.isArray(messages)) return [];
+  if ((state !== 'needs' && of === undefined) || (closed && of === undefined) || !Array.isArray(messages)) return [];
   const asks = [opener, ...messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
     .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
-  const now = asks.filter((r) => r.kind === 'ask' && !decisionSettled(r) && (of !== undefined ? questionNameOf(r) === of : !askId || r.askId === askId)).at(-1);
-  if (!now) return [];
-  const before = asks.slice(0, asks.indexOf(now)).filter((r) => (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+  const now = asks.filter((r) => r.kind === 'ask' && (of !== undefined ? questionNameOf(r) === of : !decisionSettled(r) && (!askId || r.askId === askId))).at(-1);
+  const done = !!now && decisionSettled(now);
+  if (!now || (closed && !done)) return [];
+  const { over } = wordingsOn(t), name = questionNameOf(now);
+  const gone = (r: ThreadReply): boolean => over.get(questionNameOf(r)) === name;
+  const same = asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+  const before = done ? same.filter(gone) : same;
   const his = messages.filter((m) => m && hisOwnMessage(m) && m.text?.trim()).map((m) => String(m.at));
   const out: EarlierAsk[] = [];
   for (const r of before.slice(before.map((x) => x.acted?.how).lastIndexOf('choice') + 1).reverse()) {
     const saidIn = (text: string): boolean => standsIn(r.text, text);
-    const next = [...before, now].find((x) => x !== r && x.at > r.at);
+    const next = [...same, now].find((x) => x !== r && x.at > r.at);
     const spokeBetween = !!next && his.some((at) => at > r.at && at < next.at);
     if (!spokeBetween && !neverRead(r)) continue;
     if (!r.text.trim() || saidIn(now.text) || saidIn(now.ask ?? '') || out.some((v) => saidIn(v.text))) continue;
-    out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(neverRead(r) ? { unread: true as const } : {}) });
+    out.push({ ...(r.id ? { id: r.id } : {}), at: r.at, text: r.text, ...(r.sid ? { sid: r.sid } : {}), ...(r.host ? { host: r.host } : {}), ...(!done && neverRead(r) ? { unread: true as const } : {}) });
   }
   return out;
 }

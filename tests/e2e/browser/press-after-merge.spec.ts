@@ -3,7 +3,8 @@
  * user answers all three one after the other: straight on, with a load of the page after the first or after each, and with new words of the task between them. Each press names the question it was made under by
  * that question's id, is kept there, and no later press takes it off. In the list, at 1568 and 390 px. Three questions asked under one message of
  * the user with one explanation, word for word, are three: each stands with its options and his answer after a load of the page, in the list, by
- * conversation and in the Card view. Made-up data only; the Claude CLI alone is mocked.
+ * conversation and in the Card view. One question the task wrote again three times, as a thread of an older store keeps it, is one: its newest
+ * wording alone stands, once answered and while it waits. Made-up data only; the Claude CLI alone is mocked.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -106,6 +107,12 @@ for (const { w, between, key: run } of RUNS) {
   })
 }
 
+/** Opens every fold of `root`. */
+const unfold = async (root: Locator) => {
+  const shut = root.locator('button[aria-expanded="false"][data-testid$="-line"], [data-folded] button[aria-expanded="false"], [data-testid="org-request-read"] button[aria-expanded="false"], button[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-show"]').filter({ visible: true })
+  for (let i = 0; i < 12 && (await shut.count()); i++) await shut.first().click()
+}
+
 const FARM: Array<[Q, string]> = [
   [{ ask: 'What colour is the farm gate?', picks: ['Green gate', 'White gate'] }, 'White gate'],
   [{ ask: 'When do we sow the beans?', picks: ['In May', 'In June'] }, 'In June'],
@@ -132,8 +139,7 @@ for (const w of [1568, 390] as const) test(`${w}: three questions with one expla
   await expect(card).toHaveCount(1, { timeout: 30_000 })
   /** Each question `root` draws, every fold of it opened: the options and the chosen one between its words and the next question's. */
   const drawn = async (root: Locator) => {
-    const shut = root.locator('button[aria-expanded="false"][data-testid$="-line"], [data-folded] button[aria-expanded="false"], [data-testid="org-request-read"] button[aria-expanded="false"], button[data-testid="org-request-read"][aria-expanded="false"], [data-testid="org-thread-show"]').filter({ visible: true })
-    for (let i = 0; i < 12 && (await shut.count()); i++) await shut.first().click()
+    await unfold(root)
     return root.evaluateAll((all, [asks, why]) => {
       const out: Array<{ ask: string; why: number; options: string[]; chosen: string[]; says: string[] }> = [], seen = (e: Element) => e.getClientRects().length > 0
       for (const r of all) {
@@ -173,4 +179,56 @@ for (const w of [1568, 390] as const) test(`${w}: three questions with one expla
     const want = FARM.map(([q, x]) => ({ ask: q.ask, why: 1, options: q.picks.map((l) => expect.stringContaining(l)), chosen: [expect.stringContaining(x)], says: [expect.stringContaining(x)] }))
     await expect.poll(() => drawn(root), { timeout: 30_000, message: `${view}: each question, its options and his answer` }).toEqual(want).finally(() => page.screenshot({ path: `${SHOTS}/farm-${w}-${view}.png` }))
   }
+})
+
+const BEANS: Q = { ask: 'When do we sow the beans?', picks: ['In May', 'In June', 'In July', 'Not this year'] }
+const WARM = 'The beans can go in once the nights stay warm.'
+/** The four wordings of the one question, each in the place of the one before. */
+const WORDINGS = [WARM, WARM, `${WARM} The bed by the wall is ready.`, 'The soil is at twelve degrees, so the beans can go in any week now.']
+/** A thread with them under one message of his: answered by `said`, or waiting. Today's store writes an unread wording anew in place, so this shape is put on disk as older writes left it. */
+function rewritten(n: number, said?: string): object {
+  const at = (min: number) => new Date(Date.now() - 3_600_000 + min * 60_000).toISOString(), askId = `ask-beans${n}`, no = (i: number) => `${n}`.padStart(11, '0') + i
+  const replies = WORDINGS.map((text, i) => ({
+    id: `rp-${no(i)}`, name: `A${i + 3}`, at: at(5 + i * 5), filedAt: at(5 + i * 5), kind: 'ask', from: 'ask', text, ask: BEANS.ask, askId, options: BEANS.picks, ...(i ? { replaces: `A${i + 2}` } : {}),
+    ...(i < 3 ? { acted: { at: at(10 + i * 5), how: 'legacy' } } : said ? { acted: { at: at(30), how: BEANS.picks.includes(said) ? 'choice' : 'reply', ...(BEANS.picks.includes(said) ? { pick: { label: said } } : { ended: true }) } } : {}),
+  }))
+  return {
+    id: `th-${no(0)}`, title: `The beans ${n}`, titled: true, by: 'human', createdAt: at(0), updatedAt: at(said ? 30 : 20), tno: n, state: said ? 'answered' : 'needs', reply: WORDINGS[3], replyAt: at(20),
+    ...(said ? {} : { ask: BEANS.ask, askId, needsAt: at(20), options: BEANS.picks.map((label) => ({ label })), userKind: { kind: 'user_own', why: KIND.user_kind_why } }),
+    messages: [{ id: `tm-${no(0)}`, at: at(1), text: 'What about the beans?', via: 'chat', req: 1, replies }, ...(said ? [{ id: `tm-${no(1)}`, at: at(30), text: said, via: 'follow-up', req: 1, answers: { ask_id: askId } }] : [])],
+  }
+}
+for (const w of [1568, 390] as const) test(`${w}: one question the task wrote again three times: its newest wording alone stands, with its options and his answer`, async ({ page, request }) => {
+  const node = (await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Beans ${w} ${STAMP}`, source: 'local' })).task.id
+  made.push(node)
+  const sid = await startNode(request, node), { walnutHome } = await discoverBrowserFixture(PORT)
+  const cards: Array<[number, string | undefined]> = [[w * 10 + 1, 'In June'], [w * 10 + 2, 'After the frost'], [w * 10 + 3, undefined]]
+  fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
+  fs.writeFileSync(`${walnutHome}/org/threads/${node}.json`, JSON.stringify({ version: 1, taskId: node, threads: cards.map(([n, said]) => rewritten(n, said)) }))
+  await send(request, 'patch', `/api/tasks/${node}`, { threads_on: true, threads_only: true })
+  const idOf = (n: number) => (rewritten(n) as { id: string }).id
+  const kept = async (n: number) => ((await (await request.get(`/api/v1/tasks/${node}/threads/${idOf(n)}`)).json()).thread.messages as Array<{ replies?: Array<{ text: string; acted?: { how: string; pick?: { label: string } } }> }>).flatMap((m) => m.replies ?? [])
+  for (const [n, said] of cards) expect((await kept(n)).map((r) => [r.text, r.acted?.how]), 'the store keeps the four wordings').toEqual(WORDINGS.map((text, i) => [text, i < 3 ? 'legacy' : said && (BEANS.picks.includes(said) ? 'choice' : 'reply')]))
+  await page.setViewportSize({ width: w, height: 1400 })
+  await isolateUiPrefs(page); await seedColumns(page, [sid]); await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  /** How often card `n` says the older words and the newest, his answer's option marked; every fold open. */
+  const says = async (n: number, view: 'list' | 'conversation') => {
+    const root = saidCards(pane, idOf(n), view), group = pane.getByRole('button', { name: /^(WIP|Done)|WIP and Done$/, expanded: false }).filter({ visible: true })
+    if (!(await root.filter({ visible: true }).count()) && (await group.count())) await group.first().click()
+    await expect(root.first()).toBeVisible({ timeout: 5_000 })
+    await unfold(root)
+    const text = (await root.allInnerTexts()).join('\n'), chosen = await root.locator('[data-testid="org-answer-option"][data-chosen="true"]').filter({ visible: true }).allInnerTexts()
+    return { older: text.split(WARM).length - 1, newest: text.split(WORDINGS[3]!).length - 1, options: BEANS.picks.every((p) => text.includes(p)), chosen: chosen.length }
+  }
+  const look = async (view: 'list' | 'conversation', when: string, picked: readonly number[]) => {
+    for (const [n] of cards) await expect.poll(() => says(n, view), { timeout: 20_000, message: `${view}, ${when}, card ${n % 10}` }).toEqual({ older: 0, newest: 1, options: true, chosen: picked.includes(n % 10) ? 1 : 0 }).finally(() => page.screenshot({ path: `${SHOTS}/beans-${w}-${view}-${when}-${n % 10}.png` }))
+  }
+  for (const view of ['list', 'conversation'] as const) { await toView(pane, view); await look(view, 'loaded', [1]) }
+  await toView(pane, 'list')
+  await saidCards(pane, idOf(cards[2]![0]), 'list').getByTestId('org-answer-option').filter({ visible: true, hasText: 'In July' }).click()
+  await expect.poll(async () => (await kept(cards[2]![0])).map((r) => r.acted?.pick?.label), { timeout: 20_000 }).toEqual([undefined, undefined, undefined, 'In July'])
+  await look('list', 'pressed', [1, 3])
+  await page.reload()
+  for (const view of ['list', 'conversation'] as const) { await toView(pane, view); await look(view, 'after-a-load', [1, 3]) }
 })
