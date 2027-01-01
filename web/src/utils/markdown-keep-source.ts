@@ -23,6 +23,7 @@
 import { diffWordsWithSpace, type diffArrays } from 'diff';
 import { createThreeWayMerge, INLINE_BUDGET, INLINE_MAX_LINE, MAX_EDIT_LENGTH } from '@open-walnut/three-way-merge';
 import { diffLineArrays } from './line-diff';
+import { withLineEnds } from './markdown-copy-source';
 
 const { threeWayMerge } = createThreeWayMerge(
   { diffArrays: diffLineArrays as unknown as typeof diffArrays, diffWordsWithSpace },
@@ -33,5 +34,7 @@ export function keepUntouchedSource(original: string, normalized: string, curren
   if (current === normalized) return original;
   if (original === normalized) return current;
   const result = threeWayMerge(normalized, current, original);
-  return result.ok ? result.merged : result.oursText;
+  const merged = result.ok ? result.merged : result.oursText;
+  // The merge ends every line one way: a file with CRLF has its own line ends back.
+  return original.includes('\r') ? withLineEnds(original, merged.replace(/\r\n/g, () => '\n')) : merged;
 }
