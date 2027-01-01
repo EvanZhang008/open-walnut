@@ -3,11 +3,13 @@
  * the same thread, took its place: the options and the field he was writing in went from under him (2026-12-31). While that
  * question still waits on him, and its field has his caret, words he has not sent or a dictation, the thread's row stays as it
  * was drawn; the bar says that another one waits (TopThread.tsx). It lets go once he answered, once he emptied the field and
- * left it, or as he steps on with the bar's keys. A question that is over (the agent named the one that takes its place) holds
- * nothing: his words stand under the new one, his caret with them (thread-box-reply.tsx WordsAtEnd).
+ * left it, or as he steps on with the bar's keys. A question over on a thread that asks another one by now holds nothing: his
+ * words stand under the new one, his caret with them (thread-box-reply.tsx WordsAtEnd).
  * The Threads page needs none of that: its cards draw every question that waits, each with its own field.
  *
- * A card whose thread another's write takes from him altogether is held for his words wherever it is drawn (useWrittenHeld).
+ * Wherever it is drawn, two writes of others leave him the card he writes on (useWrittenHeld): one that takes the thread from him
+ * altogether, its question over with it (a task's report asks something else), and one after which the same question is answered in
+ * another field (the report's question is the thread's own since), for that question alone.
  */
 import { useEffect, useLayoutEffect, useMemo, useReducer, useRef } from 'react';
 import type { ActionItem } from '@open-walnut/user-status';
@@ -25,19 +27,21 @@ import type { OrgThreadsState } from './org-threads-state';
 /** How often a held row is asked whether he still answers it. */
 export const LOOK_MS = 500;
 
+const sameRow = (a: OrgThread, b: OrgThread): boolean => a.id === b.id && a.owner?.task_id === b.owner?.task_id;
+
 /** `now` asks another question first, and the one `was` asks still waits beside it. Pure. */
 export function asksOther(was: OrgThread, now: OrgThread): boolean {
   const his = asAsked(was);
   return !!his.askId && asAsked(now).askId !== his.askId && besideBox(now, true).some(({ r }) => r.askId === his.askId);
 }
 
-/** `rows`, each one he answers (`answers`, asked of the row as last drawn) as it was drawn while its question waits beside another. `rows` itself with none. Pure. */
+/** `rows`, each one he answers (`answers`, asked of the row as last drawn) as it was drawn while its question waits beside another, or in another field (askedByOther). `rows` itself with none. Pure. */
 export function answerRows(rows: OrgThread[] | null, drawn: readonly OrgThread[] | null, answers: (was: OrgThread) => boolean): OrgThread[] | null {
   if (!rows || !drawn) return rows;
   let held = false;
   const out = rows.map((t) => {
-    const was = drawn.find((d) => d.id === t.id && d.owner?.task_id === t.owner?.task_id);
-    if (!was || was === t || !asksOther(was, t) || !answers(was)) return t;
+    const was = drawn.find((d) => sameRow(d, t));
+    if (!was || was === t || !(asksOther(was, t) || askedByOther(was, t)) || !answers(was)) return t;
     held = true;
     return was;
   });
@@ -58,22 +62,37 @@ export const answerFields = (t: OrgThread): HTMLTextAreaElement[] => {
 };
 
 /** He answers what `t` asks: words he has not sent wait in its field, or his caret or a dictation is in it. */
-const answersNow = (t: OrgThread): boolean => [...askedDrafts(t.id, [decisionOf(asAsked(t))])].some(draftHolds) || answerFields(t).some(writesIn);
+export const answersNow = (t: OrgThread): boolean => [...askedDrafts(t.id, [decisionOf(asAsked(t))])].some(draftHolds) || answerFields(t).some(writesIn);
 
-/** Each card of `drawn` whose question is asked by another now, its task's report or the thread itself, with its row: the field it is answered in is another one. Pure. */
-const askedByOther = (rows: OrgThread[] | null, drawn: readonly OrgThread[] | null): Array<readonly [OrgThread, OrgThread]> =>
-  (drawn ?? []).flatMap((was) => { const now = rows?.find((t) => t.id === was.id && t.owner?.task_id === was.owner?.task_id); return now && now !== was && !was.closed && !now.closed && was.heldAsk?.id !== now.heldAsk?.id && asksHim(was) ? [[was, now] as const] : []; });
+/** A row held while another question waits on its thread too: how many do, for the card that draws the one alone (thread-card-decision.tsx). */
+export type HeldRow = OrgThread & { waitsToo?: number };
+
+/**
+ * The question of `was` waits on in `now` and is answered in another field there: its task's report asked it, and the thread asks it itself
+ * since, alone or beside the one the report asks now. A question answered or over is none. Pure.
+ */
+function askedByOther(was: OrgThread, now: OrgThread): boolean {
+  const his = asAsked(was).askId;
+  return !!his && asksHim(was) && !was.closed && !now.closed && was.heldAsk?.id !== now.heldAsk?.id && ((asksHim(now) && asAsked(now).askId === his) || asksOther(was, now));
+}
+/** `was`, told how many other questions of `now` wait; itself with the same count as before. */
+function withWaits(was: HeldRow, now: OrgThread): HeldRow {
+  const n = asksOther(was, now) ? besideBox(now, true).length : 0;
+  return (was.waitsToo ?? 0) === n ? was : { ...was, waitsToo: n };
+}
 
 /**
  * `rows`, each one `writes` holds for as it was drawn while another's write would take its card (gone-stay.ts goneBetween: closed, moved,
  * snoozed, waiting on him no more, or gone from the list). One merged into another is let go: that card draws his words (thread-box-draft.ts
- * messageOf). `rows` itself with none. Pure.
+ * messageOf). So is one whose question waits on in another field (askedByOther) while `answers` holds: he writes for that question. `rows` itself with none. Pure.
  */
-export function writtenRows(rows: OrgThread[] | null, drawn: readonly OrgThread[] | null, writes: (was: OrgThread) => boolean): OrgThread[] | null {
-  const held = [...goneBetween(drawn, rows, writes).filter(([, now]) => !now.mergedInto), ...askedByOther(rows, drawn).filter(([was]) => writes(was))];
+export function writtenRows(rows: OrgThread[] | null, drawn: readonly OrgThread[] | null, writes: (was: OrgThread) => boolean, answers: (was: OrgThread) => boolean): OrgThread[] | null {
+  const same = (drawn ?? []).flatMap((was) => { const now = rows?.find((t) => sameRow(t, was)); return now && now !== was && askedByOther(was, now) && answers(was) ? [[was, now] as const] : []; });
+  const gone = goneBetween(drawn, rows, writes).filter(([, now]) => !now.mergedInto);
+  const held = [...gone.map(([was, now]) => ({ was, now, row: was })), ...same.map(([was, now]) => ({ was, now, row: withWaits(was, now) }))];
   if (!rows || !held.length) return rows;
-  const out = rows.map((t) => held.find(([, now]) => now === t)?.[0] ?? t);
-  for (const [was] of held) if (!out.includes(was)) out.splice(drawn!.indexOf(was), 0, was);
+  const out = rows.map((t) => held.find((x) => x.now === t)?.row ?? t);
+  for (const { was, row } of held) if (!out.includes(row)) out.splice(drawn!.indexOf(was), 0, row);
   return out;
 }
 
@@ -94,7 +113,7 @@ export const askItemOf = (id: string | undefined, owner: Pick<Task, 'user_status
 export function useAskItem(t: OrgThread, owner: Task | undefined): ActionItem | undefined {
   const last = useRef<ActionItem | undefined>(undefined), id = t.heldAsk?.id, now = askItemOf(id, owner);
   const over = !now && !!last.current && last.current.id === id && !owner?.user_status?.actions?.some((i) => i.id === id);
-  const item = over && stillHis(t, true) ? last.current : now;
+  const item = over && answersNow(t) ? last.current : now;
   useLayoutEffect(() => { last.current = item; }, [item]);
   return item;
 }
@@ -124,10 +143,11 @@ function useRowsHeld(rows: OrgThread[] | null, place: string, hold: (rows: OrgTh
  * task's report, over as the report asks another one, went grey with his caret in its field, and the next keys went nowhere. It is let go once
  * his words went, or he emptied the field and left it, and then leaves as any card does (gone-stay.ts). One rule for every list that greys
  * (useAckStay.tsx), as Card has it for the one on show (OneCardView.tsx `held`). `seen`: the card is drawn for him to read.
+ * `answers` false: what it is given holds the question he answers itself, and lets it go as he steps on (useAnswerHeld).
  */
-export function useWrittenHeld(state: OrgThreadsState, place: string, seen: (t: OrgThread) => boolean): OrgThreadsState {
+export function useWrittenHeld(state: OrgThreadsState, place: string, seen: (t: OrgThread) => boolean, answers = true): OrgThreadsState {
   const held = useRef<ReadonlySet<OrgThread>>(new Set());
-  const { out } = useRowsHeld(state.threads, place, (rows, drawn) => writtenRows(rows, drawn, (was) => seen(was) && stillHis(was, held.current.has(was))));
+  const { out } = useRowsHeld(state.threads, place, (rows, drawn) => writtenRows(rows, drawn, (was) => seen(was) && stillHis(was, held.current.has(was)), (was) => answers && seen(was) && answersNow(was)));
   useLayoutEffect(() => { held.current = new Set(out === state.threads ? [] : out?.filter((t) => !state.threads?.includes(t))); }, [out, state.threads]);
   return useMemo(() => (out === state.threads ? state : { ...state, threads: out }), [state, out]);
 }

@@ -91,7 +91,9 @@ export function useHeldAskThread(task: Task | null | undefined): HeldAskShown | 
   const it = held && held === was ? drawn.current!.it : task?.user_status?.actions?.find((i) => i.id === held?.item);
   useLayoutEffect(() => { drawn.current = held && t && it ? { task: task!.id, held, it, over } : null; if (held?.id !== sent.current) sent.current = null; });
   const went = useLeanCallback(() => { sent.current = drawn.current?.held.id ?? null; }, []);
-  return useMemo(() => (held && t && it ? { ...held, t, it, over, went } : null), [held?.id, held?.item, held?.ask, t, it, over, went]); // eslint-disable-line react-hooks/exhaustive-deps -- what it says, not the object it is read into
+  // By what it says: the object it is read into is a new one at each read.
+  const { id, title, item, ask, more } = held ?? {};
+  return useMemo(() => (id !== undefined && title !== undefined && item !== undefined && ask !== undefined && more !== undefined && t && it ? { id, title, item, ask, more, t, it, over, went } : null), [id, title, item, ask, more, t, it, over, went]);
 }
 
 export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = 'task-thread-ask', tools, onClose, bar }: {

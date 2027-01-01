@@ -220,7 +220,9 @@ export function moveDraft(from: string, into: string): boolean {
       localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + into, both);
     } catch { return false; }
   }
-  const words = [...new Set([shownDraft(into), shownDraft(from)].map((x) => x.trim()).filter(Boolean))].join('\n');
+  const had = shownDraft(into), came = shownDraft(from);
+  // Alone they stay as he typed them, a space at the end too: he may type on.
+  const words = had.trim() ? [...new Set([had, came].map((x) => x.trim()).filter(Boolean))].join('\n') : came.trim() ? came : '';
   if (words) writeDraft(into, words);
   if (words && readDraft(into) !== words) {
     try { if (there) localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + into, there); else if (files) localStorage.removeItem(KEPT_ATTACHMENTS_PREFIX + into); } catch { /* storage off */ }

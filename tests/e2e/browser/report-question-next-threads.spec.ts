@@ -181,6 +181,24 @@ for (const [w, h] of SIZES) for (const where of WHERE) test(`another question co
   await still(page, `beside-sent-${where}-${w}`)
 })
 
+const DOT = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+for (const [w, h] of SIZES) test(`a picture beside his words is in their field too once the thread asks the question itself, after a reload, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id } = await asked(page, request, [w, h], 'list')
+  const field = cardOf(root, 'list', id).locator('textarea').filter({ visible: true }).first(), box = (f: Locator) => f.locator('xpath=ancestor::*[.//*[@data-testid="composer-file-input"]][1]')
+  await field.click({ timeout: 60_000 })
+  await page.keyboard.type(WORDS)
+  await box(field).getByTestId('composer-file-input').first().setInputFiles({ name: 'bark.png', mimeType: 'image/png', buffer: DOT })
+  await expect(box(field).locator('.chat-attachment-list, img').first()).toBeVisible()
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await moveOn(request, { task, sid }, true)
+  await page.reload()
+  const again = await open(page, sid, 'list'), his = cardOf(again, 'list', id)
+  const own = await fieldWith(page, sid, WORDS)
+  await expect(box(own).locator('.chat-attachment-list, img').first(), 'the picture, in the field his words are in').toBeVisible({ timeout: 20_000 })
+  await expect(his).toContainText(FIRST.ask)
+  await still(page, `picture-reload-list-${w}`)
+})
+
 test('the card opened again has them in its field, and they name the question they were written for', async ({ page, request }) => {
   const { task, sid, root, id, ask } = await asked(page, request, SIZES[0], 'list')
   await cardOf(root, 'list', id).locator('textarea').filter({ visible: true }).first().click({ timeout: 60_000 })

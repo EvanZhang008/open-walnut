@@ -11,7 +11,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { askReplyDraftKey, boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
 import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
-import { DecidedPick, useDecisionField } from './card-field-slot';
+import { DecidedPick, DecisionDraft } from './card-field-slot';
 import { useHeldWords } from './held-press';
 import { keptQuestionOf } from './kept-question';
 import { decisionOf } from './card-field-target';
@@ -400,8 +400,7 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
 
 /** A decision's own field. */
 function OwnWords({ asking, ...p }: { asking: boolean; draft: string } & Parameters<typeof FollowUp>[0]) {
-  useDecisionField(asking ? p.draft : null);
-  return <FollowUp {...p} />;
+  return <><DecisionDraft draft={asking ? p.draft : null} /><FollowUp {...p} /></>;
 }
 
 /**

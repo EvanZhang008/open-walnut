@@ -136,25 +136,24 @@ const begunKey = (draft: string): string => `${draft}:for`;
 export function wordsBackFrom(threadId: string, decision: OpenDecision, into: string, box?: string): void {
   const reply = box === undefined ? null : boxReplyDraftKey(threadId, box), own = decisionDraftKey(threadId, decision);
   // Begun in the question's own key, where this place answers it in a field of its kind's.
-  if (own !== into && shownDraft(own).trim() && !shownDraft(into).trim()) moveWords(own, into);
+  if (own !== into && draftHolds(own) && !draftHolds(into)) moveWords(own, into);
   // Or in the field it had while another asked it: the same question by its id.
-  for (const from of askedDrafts(threadId, [decision])) if (from !== into && shownDraft(from).trim() && !shownDraft(into).trim()) moveWords(from, into);
+  for (const from of askedDrafts(threadId, [decision])) if (from !== into && draftHolds(from) && !draftHolds(into)) moveWords(from, into);
   for (const [from, to] of [[cardDraftKey(threadId), cardTargetKey(threadId)], ...(reply ? [[reply, begunKey(reply)]] : [])] as Array<[string, string]>) {
-    if (shownDraft(into).trim()) return;
-    if (shownDraft(from).trim() && sameLock(parsedLock(readDraftJson<unknown>(to)), lockOf(decision))) moveWords(from, into, to);
+    if (draftHolds(into)) return;
+    if (draftHolds(from) && sameLock(parsedLock(readDraftJson<unknown>(to)), lockOf(decision))) moveWords(from, into, to);
   }
 }
 
+/** The draft whole, its pictures too; with no room for it there, or on its way to the agent, it stays where it is with all that is kept beside it. */
 function moveWords(from: string, into: string, beside?: string): void {
-  const words = shownDraft(from);
   moveBegun(from, into);
-  writeDraft(into, words);
-  clearDraft(from);
+  if (!moveDraft(from, into)) { moveBegun(into, from); return; }
   if (beside) clearDraft(beside);
 }
 
 /** Words an earlier version kept in the Reply `from`, into `into` when that holds none. */
-export function moveReply(from: string, into: string): void { if (shownDraft(from).trim() && !draftHolds(into)) moveWords(from, into, begunKey(from)); }
+export function moveReply(from: string, into: string): void { if (draftHolds(from) && !draftHolds(into)) moveWords(from, into, begunKey(from)); }
 
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
 export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null): readonly string[] =>
@@ -248,8 +247,8 @@ export const unsentOn = (threadId: string): string[] => [...new Set([...draftKey
 export function unsentInto(threadId: string, boxes: readonly string[], box: string | undefined): void {
   const into = box ? boxReplyDraftKey(threadId, box) : cardDraftKey(threadId), stands = new Set(boxes.map((k) => boxReplyDraftKey(threadId, k)).concat(into));
   for (const k of unsentOn(threadId)) if (!stands.has(k)) {
-    // They still name their question there, unless other words of his stand in that field.
-    const asks = draftHolds(into) ? undefined : asksOf(k);
-    if (moveDraft(k, into)) { noteAsks(k, undefined); if (asks) noteAsks(into, asks); }
+    // They still name their question there, unless words of his for another one stand in that field: joined, they name none.
+    const his = asksOf(k), asks = !draftHolds(into) || asksOf(into) === his ? his : undefined;
+    if (moveDraft(k, into)) { noteAsks(k, undefined); noteAsks(into, asks); }
   }
 }

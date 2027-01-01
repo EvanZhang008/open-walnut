@@ -50,6 +50,8 @@ import { threadSummarySource } from './thread-text-source';
 import { AnswerFieldsContext, useAnswerFields } from './answer-fields';
 import { AskedContext, CardFieldSlotContext, type CardFieldSlot } from './card-field-slot';
 import { decisionOf } from './card-field-target';
+import type { HeldRow } from './answer-held';
+import { waitsWords } from './WaitsKey';
 
 /** The decision body kinds of a boxed card (the guard enumerates them: tests/web/thread-decision-body-guard.test.ts). */
 export const DECISION_KINDS = ['held', 'behind', 'needs', 'letter', 'choice'] as const;
@@ -123,8 +125,11 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   const trimmed = ({ description, question, ...rest }: DecisionParts): DecisionParts => ({ ...rest, ...(question && !askedAbove ? { question } : {}), ...(description && !repeatsTitle(description, said) ? { description } : {}) });
   // What else a close left him, beside the question of its report, which is this card's own by now and no held ask (ActionNeeded.tsx draws it for that one).
   const left = kind && kind !== 'held' ? leftWith(t, owner?.user_status?.actions) : [];
+  const { waitsToo } = given as HeldRow;
   const draw = (drawn?: DecisionParts, foot?: ReactNode) => {
     const parts = drawn && { ...(left.length ? { whileWaits: <LeftToo also={left} /> } : {}), ...trimmed(drawn) };
+    // Drawn as it was while he writes on it, it says that another question of the thread waits (answer-held.ts). Above a chat the bar does.
+    if (parts && waitsToo) parts.whileWaits = <>{parts.whileWaits}<div className="ask-card-status is-left-too" data-testid="decision-waits-too">{waitsWords(waitsToo)}</div></>;
     return (
       <AnswerFieldsContext.Provider value={fields}>
       <CardFieldSlotContext.Provider value={slot}>

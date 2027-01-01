@@ -361,7 +361,7 @@ describe('every decision is one box: its question, description, choices and own 
     // It is drawn on every surface, the last of the options, and says so to the card, whose end then has none.
     expect(choices).toMatch(/\{field && \(/)
     expect(choices).toMatch(/<OwnWords key=\{draft\} asking=\{!choiceHeld\}/)
-    expect(fnBody(answer, 'OwnWords')).toMatch(/useDecisionField\(asking \? p\.draft : null\);\s*return <FollowUp /)
+    expect(fnBody(answer, 'OwnWords')).toMatch(/return <><DecisionDraft draft=\{asking \? p\.draft : null\} \/><FollowUp /)
     expect(fnBody(answer, 'NeedsAnswer')).toMatch(/\{field && <FollowUp /)
   })
 })

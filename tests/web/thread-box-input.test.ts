@@ -29,13 +29,14 @@ vi.hoisted(() => {
 import { decisionEntryOf } from '../../src/core/org/choice-reads'
 import { BOX_INPUT, BOX_KINDS, boxRefOf, cardBoxesOf, replyBoxOf, type CardBox, type CardBoxes } from '../../web/src/components/org/thread-card-boxes-model'
 import { filesUnderOf, lockOf, parsedLock, sendTargetOf, targetLineOf, type OpenDecision } from '../../web/src/components/org/card-field-target'
-import { boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft, goneWords, keepAsked, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
+import { askReplyDraftKey, boxDraftKey, boxReplyDraftKey, cardDraftKey, cardTargetKey, decisionDraftKey, gatherCardDraft, goneWords, keepAsked, chatCardDraftKey, draftIn, endsIn, repliesIn, typedInCard, unsentInto, wordsBackFrom } from '../../web/src/components/org/thread-box-draft'
 import { boxReplyRef } from '../../web/src/components/org/box-reply-ref'
-import { asBegun, forgetBegun, noteBegun } from '../../web/src/components/org/words-begun'
+import { asBegun, asksOf, forgetBegun, noteAsks, noteBegun } from '../../web/src/components/org/words-begun'
 import { heardOn } from '../../web/src/components/org/useOrgThreads'
 import { ACK_STAY_MS, NO_STAYS, boxFollowed, boxGreyed, cardGreyed, stayAcked, stayBoxes, stayFollowed, type AckStays } from '../../web/src/components/org/ack-stay'
 import { drawStays, releaseBoxes, releaseIds, settleStays } from '../../web/src/components/org/ack-stay-draw'
 import { markDraftSent, readDraft, readDraftJson, writeDraft, writeDraftJson } from '../../web/src/utils/drafts'
+import { KEPT_ATTACHMENTS_PREFIX } from '../../web/src/utils/kept-attachments-key'
 import { setReadsNothingRead } from '../../src/core/org/reads-nothing'
 import { cardView, exchangesOf, listedForHim } from '../../src/core/org/thread-view'
 import { groupThreads } from '../../src/core/org/thread-groups'
@@ -215,6 +216,27 @@ describe('words wait under ONE key per card', () => {
     writeDraftJson(cardTargetKey('th-9'), lockOf(null))
     wordsBackFrom('th-9', BAKE, decisionDraftKey('th-9', BAKE))
     expect(readDraft(cardDraftKey('th-9')), 'a follow-up stays the card\'s').toBe('Does rye need a longer rest?')
+  })
+})
+
+describe('words moved to another field of their question', () => {
+  const PICTURES = '[{"id":"pan"}]', files = (key: string) => localStorage.getItem(`${KEPT_ATTACHMENTS_PREFIX}${key}`)
+  const TASKS: OpenDecision = { id: 'ask:bake', ask: 'Bake on Sunday?', question: 'Bake on Sunday?' }, OWN: OpenDecision = { ...TASKS, id: 'own', askId: 'bake' }
+  it.each([['Sunday, ', 'words and a picture'], ['', 'a picture alone']])('take their picture along: "%s" (%s)', (text) => {
+    const from = askReplyDraftKey('s-1', 'bake'), into = decisionDraftKey('th-5', OWN)
+    if (text) writeDraft(from, text)
+    localStorage.setItem(`${KEPT_ATTACHMENTS_PREFIX}${from}`, PICTURES)
+    keepAsked('th-5', TASKS, from)
+    wordsBackFrom('th-5', OWN, into)
+    expect([readDraft(into), files(into)]).toEqual([text, PICTURES])
+    expect([readDraft(from), files(from)]).toEqual(['', null])
+  })
+  it('joined with words for another question, they name none', () => {
+    const one = askReplyDraftKey('s-1', 'bake'), two = askReplyDraftKey('s-1', 'rest')
+    for (const [key, id, text] of [[one, 'bake', 'Sunday'], [two, 'rest', 'Twelve hours']] as const) { writeDraft(key, text); noteAsks(key, id); keepAsked('th-5', { id: `ask:${id}`, ask: id, question: id }, key) }
+    unsentInto('th-5', [], undefined)
+    expect(readDraft(cardDraftKey('th-5')).split('\n').sort()).toEqual(['Sunday', 'Twelve hours'])
+    expect(asksOf(cardDraftKey('th-5'))).toBeUndefined()
   })
 })
 

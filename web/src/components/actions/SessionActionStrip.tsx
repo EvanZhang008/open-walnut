@@ -14,7 +14,7 @@ import type { ActionItem } from '@open-walnut/user-status';
 import { keepsThreads } from '@open-walnut/keeps-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
-import { ThreadAskCard, useHeldAskThread } from '@/components/org/ThreadAskCard';
+import { ThreadAskCard, useHeldAskThread, type HeldAskShown } from '@/components/org/ThreadAskCard';
 import { WaitsKey, waitsWords } from '@/components/org/WaitsKey';
 import { TopThread, useTopCursor, useTopThreads, type TopCursor } from '@/components/org/TopThread';
 import { useReplyOnShow } from '@/components/org/thread-reply-held';
@@ -112,6 +112,9 @@ function useStripTurn(taskId: string, waiting: number): { on: boolean; take: () 
   return { on: at === taskId && waiting > 0, take: () => setAt(taskId), back: () => setAt(null) };
 }
 
+/** What the fold line names: what waits, and first the card he writes on once the task asks it no more (ThreadAskCard.tsx `over`), or nothing would bring it back. Pure. */
+export const foldedItems = (awake: readonly ActionItem[], held: Pick<HeldAskShown, 'it' | 'over'> | null): readonly ActionItem[] => (held?.over && !awake.some((i) => i.id === held.it.id) ? [held.it, ...awake] : awake);
+
 /** The bar's key to the strip's items while there is no room for them: how many, the first one's words its tooltip. */
 function StripKey({ items, onShow }: { items: readonly ActionItem[]; onShow: () => void }) {
   return <WaitsKey words={waitsWords(items.length)} testId="action-strip-key" className="is-strip-key" title={items.length === 1 ? items[0]!.summary : 'Show what else waits on you here'} onShow={onShow} />;
@@ -143,7 +146,7 @@ function PlainStrip({ task, sessionId }: { task: Task; sessionId: string }) {
     <ChatBeside.Provider value={CHAT_IN_VIEW}>
     <div className="session-top is-strip-only" data-testid="session-top" ref={room}>
       {hidden
-        ? <StripLine task={task} items={awake} onShow={() => setHidden(false)} />
+        ? <StripLine task={task} items={foldedItems(awake, held)} onShow={() => setHidden(false)} />
         : (<>
           {!turn.on && <>{held && <ThreadAskCard task={task} held={held} onClose={() => setHidden(true)} {...(rest.length ? { bar: <StripKey items={rest} onShow={turn.take} /> } : {})} />}</>}
           {/* Beside a card he still writes on, though the task asks something else, that is one key over it: a card of its own took the room from his field. */}
@@ -701,7 +704,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // (threads_ack_stays, useAckStay.tsx): one rule for every surface that draws thread cards.
   // Under it, the row of a question he answers stays as drawn while another one comes beside it (answer-held.ts).
   const answering = useAnswerHeld(useOrgThreads(task.id, true));
-  const { state: threads, provide, greyed, refused } = useAckStay(answering.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true });
+  const { state: threads, provide, greyed, refused } = useAckStay(answering.state, `top:${task.id}`, { node: task.id, writers: { name: task.title, node: task.id }, drawnOnly: true, answersHeld: true });
   // One list and one clock for both: what the top shows and what the strip leaves to it.
   const { at, list: forHim } = useTopThreads(threads);
   // The card he greyed on show keeps its place through news of its node (top-onward.tsx useKeptOnShow).

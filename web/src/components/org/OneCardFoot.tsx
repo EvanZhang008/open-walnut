@@ -125,8 +125,8 @@ export function LeftWords({ of, onOpen }: { of: readonly OrgThread[]; onOpen: (t
   // Only what stood here at his press: words he wrote there since, from another place, are kept.
   const ends = useRef(() => {});
   ends.current = () => { for (const held of going.current.values()) for (const [k, was] of held) if (draftNow(k) === was) { discardDraft(k); forgetBegun(k); } };
-  // A page that is reloaded or closed ends with no unmount.
-  useEffect(() => { const go = () => ends.current(); window.addEventListener('pagehide', go); return () => { window.removeEventListener('pagehide', go); go(); }; }, []);
+  // A page that is reloaded or closed ends with no unmount. Before the drafts' mirror sends what this page still owes (draft-mirror.ts), or the other devices had them till the next load here.
+  useEffect(() => { const go = () => ends.current(); window.addEventListener('pagehide', go, true); return () => { window.removeEventListener('pagehide', go, true); go(); }; }, []);
   const drop = (id: string, on: boolean) => setGone((g) => { const next = new Map(g); if (on) next.set(id, unsentOn(id).map((k) => [k, draftNow(k)] as const)); else next.delete(id); return next; });
   const left = of.filter((t) => ids.includes(t.id)), shown = all ? left : left.slice(-2);
   return left.length === 0 ? null : (

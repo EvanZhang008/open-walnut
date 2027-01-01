@@ -16,7 +16,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { FieldNote } from '@/components/org/thread-sending';
 import { questionOf } from './ask-pages';
-import { AskedContext, useDecisionField } from '@/components/org/card-field-slot';
+import { AskedContext, DecisionDraft } from '@/components/org/card-field-slot';
 import { LOOK_MS, writesIn } from '@/components/org/answer-held';
 import { WENT_LINE, decisionOf, writtenForLine, type OpenDecision } from '@/components/org/card-field-target';
 import { answerMessage } from '@/components/org/org-ask-form';
@@ -135,7 +135,7 @@ function LeftField({ task, sessionId, at, onEmpty }: { task: Task; sessionId: st
   return (
     <AskedContext.Provider value={asked}>
       <div ref={root} className="ask-words-left-one" onBlur={(e) => { if (!said.sent && !onWay.current && !draftHolds(draft) && !e.target.closest('textarea')?.value && !root.current?.contains(e.relatedTarget as Node | null)) onEmpty(); }}>
-        <KeptBeside draft={draft} />
+        <DecisionDraft draft={draft} />
         <ReplyComposer placeholder={'Reply\u2026'} draftKey={draft} onSend={go} sessionId={sessionId} taskId={task.id} onValueChange={(v) => { setHolds(!!v.trim()); if (v.trim() && said.sent) setSaid({}); }} />
         <FieldNote failure={said.failed ?? null} note={said.sent ? { text: WENT_LINE } : { text: writtenForLine(of?.question), ...(holds ? {} : { hidden: true }) }} />
       </div>
@@ -143,7 +143,6 @@ function LeftField({ task, sessionId, at, onEmpty }: { task: Task; sessionId: st
   );
 }
 /** The record that finds the words again after a reload, as the question's own field keeps it. */
-function KeptBeside({ draft }: { draft: string }) { useDecisionField(draft); return null; }
 
 /** Under the card of what the task asks now. `sessionId`: the chat it stands above; on a row, the task's own. */
 export function WordsLeft({ task, sessionId, left, drop }: { task: Task; sessionId: string | undefined; left: readonly Left[]; drop: (draft: string) => void }) {

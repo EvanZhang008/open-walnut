@@ -149,9 +149,10 @@ export interface AckStayList {
  * and its grey stays as he left it.
  * `answeredAs`: holds the cards he answered in a place no press here tells of (answered-in-chat-stay.ts), before the list's own ways. One function for the page's life.
  * `noClock`: no minute runs and no ring is drawn: a card inside a chat stays greyed till he leaves the chat, as the words round it do.
+ * `answersHeld`: the rows come with the question he answers held already (answer-held.ts useAnswerHeld).
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; noClock?: boolean; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; answersHeld?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; noClock?: boolean; onward?: FocusOnward }
 
 /** The most times one render judges its greyed set again (useAckStay `m`): it rests after one, and a set that never did would hold the page. */
 const SETTLE_ROUNDS = 8;
@@ -192,7 +193,7 @@ export function useAckStay(served: OrgThreadsState, key: string, opts?: AckStayO
   const [refused, setRefused] = useState<readonly string[]>([]);
   const base = on && held.key === key ? held.m : NO_STAYS;
   // A card he writes on is taken by no other's write: it greys only once he is through with his words (answer-held.ts).
-  const given = useWrittenHeld(served, key, (t) => on && !base.stays.has(t.id) && (!drawnOnly || openCards.current.has(t.id) || answerFields(t).length > 0));
+  const given = useWrittenHeld(served, key, (t) => on && !base.stays.has(t.id) && (!drawnOnly || openCards.current.has(t.id) || answerFields(t).length > 0), !opts?.answersHeld);
   // The node's rows, with a held card's own row read on its own when the list holds it no more (stay-row-read.ts).
   const { rows: live, away } = useStayRows(opts?.node ?? key, given.threads, base);
   // The page's minute, only while a card is greyed (minute-clock.ts): what his view lists is read at it.

@@ -222,6 +222,13 @@ describe('words he wrote for one question', () => {
     expect(host.querySelectorAll('.reply-open-plain').length).toBeGreaterThan(0)
   })
 
+  it('held as drawn while he writes, the card says that another question waits on it', async () => {
+    await draw({ ...baseThread('held'), waitsToo: 1 } as never, false, true)
+    expect(host.querySelector('[data-testid="decision-waits-too"]')?.textContent).toBe('1 more waits on you')
+    await draw(baseThread('held'), false, true)
+    expect(host.querySelector('[data-testid="decision-waits-too"]')).toBeNull()
+  })
+
   it('an older version kept with no question named answer none', async () => {
     writeDraft(`draft:thread-follow:${ID}:decision`, SAYS)
     await draw(asking(BED))

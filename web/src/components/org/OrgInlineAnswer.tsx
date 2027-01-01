@@ -29,7 +29,7 @@ import { Checkbox } from '@/components/controls';
 import { KanbanCardPrompt } from '@/components/board/kanban/KanbanCardPrompt';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
 import { AnswerFieldsContext, pressOption, useAnswerFields, withOption, type WordsSend } from './answer-fields';
-import { DecidedPick, useDecisionField, useKeptKey } from './card-field-slot';
+import { DecidedPick, DecisionDraft, useKeptKey } from './card-field-slot';
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
@@ -151,8 +151,7 @@ function WordsField({ placeholder, draftKey: ownKey, onSend: sendWords, sessionI
   const shown = decision && placeholder === 'Reply\u2026' ? decision : placeholder;
   const card = useContext(AnswerCard), past = !!useContext(DecidedPick)?.past;
   const onSend = withOption(useContext(AnswerFieldsContext), useHeldWords(past ? null : card, sendWords));
-  useDecisionField(hold ? null : draftKey);
-  const field = <ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} />;
+  const field = <><DecisionDraft draft={hold ? null : draftKey} /><ReplyComposer placeholder={shown} draftKey={draftKey} onSend={onSend} answers={ALWAYS} sessionId={sessionId ?? null} {...(taskId ? { taskId } : {})} holdHeight={hold} holdOnSend={mayHold} {...(card && !past ? { onValueChange: (v: string) => noteBegun(draftKey, v, null, undefined, hadTo(card)) } : {})} /></>;
   return of ? <HeldField t={of} draft={draftKey} field={field} untold={untold} /> : field;
 }
 

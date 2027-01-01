@@ -73,6 +73,11 @@ export function useDecisionField(draft: string | null): void {
     return () => { off(); setTimeout(keep, 0); };
   }, [of && JSON.stringify(of), draft, past]); // eslint-disable-line react-hooks/exhaustive-deps -- `of` by what it says
 }
+/**
+ * The same, drawn before the field it is for: a box reads the pictures kept under its key as it is mounted, by an effect of its own, so the
+ * words and the pictures are under that key by then. In the field's own parent they came after it, and the box showed the words alone.
+ */
+export function DecisionDraft({ draft }: { draft: string | null }): null { useDecisionField(draft); return null; }
 
 const NONE: readonly SentInPlace[] = [];
 

@@ -70,6 +70,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/pressed-question.ts#idOverPlace': 1,
   'src/core/org/pressed-question.ts#questionsOf': 3,
   'src/core/org/thread-repick.ts#changedPicks': 2,
+  'web/src/components/org/answer-held.ts#askedByOther': 2,
   'web/src/components/org/kept-question.ts#askedAs': 3,
   'web/src/components/org/news-later.ts#readOn': 3,
   'web/src/components/org/sent-in-place.ts#canBe': 2,

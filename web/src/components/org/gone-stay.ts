@@ -49,13 +49,14 @@ export function goneBetween(was: readonly OrgThread[] | null, now: readonly OrgT
     return his.was.has(prev) && !his.now.has(t);
   };
   for (const prev of was) {
-    if (prev.closed || snoozedNow(prev, at) || !seen(prev)) continue;
+    if (prev.closed || snoozedNow(prev, at)) continue;
     const t = rowOf(now, prev);
-    if (!t) { if (prev.owner && !prev.left) out.push([prev, prev]); continue; }
+    // `seen` last, of a row that left alone: it may look over the whole page.
+    if (!t) { if (prev.owner && !prev.left && seen(prev)) out.push([prev, prev]); continue; }
     const by = takenBy(t, at);
-    if (by !== undefined) { if (by !== 'human') out.push([prev, t]); continue; }
+    if (by !== undefined) { if (by !== 'human' && seen(prev)) out.push([prev, t]); continue; }
     // Never his own doing: his reply is his write, and his Acknowledge (here or on another device) stamps the row.
-    if (t !== prev && t.updatedAt !== prev.updatedAt && t.by !== 'human' && t.ackedAt === prev.ackedAt && leftHim(prev, t)) out.push([prev, t]);
+    if (t !== prev && t.updatedAt !== prev.updatedAt && t.by !== 'human' && t.ackedAt === prev.ackedAt && leftHim(prev, t) && seen(prev)) out.push([prev, t]);
   }
   return out;
 }
