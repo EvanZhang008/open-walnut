@@ -227,6 +227,13 @@ describe('other words while older ones are owed', () => {
     expect(c.pm.asked.at(-1)).toMatchObject({ person: true })
   }, 60_000)
 
+  it('refused because others start there at this moment: the task keeps the words, and says to press again in a minute', async () => {
+    const id = await c.bed()
+    c.pm.start = 'crowded'
+    expect(await press(id, 'Turn the compost')).toMatchObject({ status: 429, body: { error: { retryAfter: 5 } } })
+    expect((await getTask(id)).last_start).toMatchObject({ state: 'failed', error: 'Did not start: other sessions are starting on this host. Press Start again in a minute. Its words are the description of the task.' })
+  }, 60_000)
+
   it('an agent over the hourly limit: its start is kept for the primary and told so once, never also said as not started', async () => {
     const id = await c.bed()
     c.pm.start = 'hour'

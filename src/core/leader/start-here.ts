@@ -374,7 +374,10 @@ async function closeCall(answer: Said, opId: string, { task, person, isFirst }: 
   }
   // Refused for sure, at once, its caller on the line: said on the task too. One that was owed before is asked again by itself.
   if (!isFirst || looksAgain(answer) || !refusedForSure({ status: answer.status, mayHaveStarted: code === MAY_HAVE_STARTED_CODE })) return
-  if (hasWords(mine.body)) await settleOnTask(mine, 'never started', clause(String((answer.body.error as { message?: unknown } | undefined)?.message ?? 'it was refused')), { notNow: code === 'throttled' })
+  const said = answer.body.error as { message?: unknown; retryAfter?: unknown } | undefined
+  // Its machine takes none for a moment (others start there), or not before the time its words name.
+  const press = code !== 'throttled' ? {} : { press: Number(said?.retryAfter) > 120 ? '' : ' Press Start again in a minute.' }
+  if (hasWords(mine.body)) await settleOnTask(mine, 'never started', clause(String(said?.message ?? 'it was refused')), press)
   else await settleRefused(mine, { in: 'nothing said' })
 }
 

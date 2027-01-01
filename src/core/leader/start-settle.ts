@@ -93,8 +93,8 @@ export async function settleInSession(s: OwedStart, sid: string, host: string = 
   return all
 }
 
-/** The task says what became of it, with every word of it (`ops`: of these alone), and they leave. `stays`: it is for the primary to hear of (starts-owed.ts `late`). `notNow`: see sayOnTask. */
-export async function settleOnTask(s: OwedStart, end: StartEnd, why: string, o: { stays?: true; ops?: readonly string[]; notNow?: boolean } = {}): Promise<boolean> {
+/** The task says what became of it, with every word of it (`ops`: of these alone), and they leave. `stays`: it is for the primary to hear of (starts-owed.ts `late`). `press`: see sayOnTask. */
+export async function settleOnTask(s: OwedStart, end: StartEnd, why: string, o: { stays?: true; ops?: readonly string[]; press?: string } = {}): Promise<boolean> {
   const ops = o.ops ?? opsOf(s)
   const said = await sayOnTask(s.taskId, end, why, wordsOf(s, ops), o)
   if (!said) return false
