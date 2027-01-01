@@ -22,7 +22,6 @@
  * began is no news, nor is a turn that only started. The first status seen after a start, and every
  * move in the first BOOT_QUIET_MS (a restart's sessions coming back), is the baseline. Primary only.
  */
-import { keptFrom } from '../org/thread-kept-from.js';
 import { tasksByIdOf } from '../task-tree-index.js';
 import { leadsProject } from '../inbox-project.js';
 import { log } from '../../logging/index.js';
@@ -110,11 +109,9 @@ function hhmm(ms: number): string {
 }
 
 /** The one line of fact for a change. */
-export function changeLine(c: Change, wordless = false): string {
+export function changeLine(c: Change): string {
   const title = clip(c.title).replace(/"/g, "'");
   let line = `- "${title}" (${c.taskId}): ${c.from.label} → ${c.to.label} at ${hhmm(c.at)}.`;
-  // To a task its threads are kept from (core/org/thread-kept-from.ts) the move alone: its words come from them.
-  if (wordless) return line;
   if (askNews(c.from, c.to)) {
     const same = c.from.decision!.id === c.to.decision!.id;
     const what = c.to.decision!.new ? `: ${clip(c.to.decision!.new)}` : '';
@@ -299,8 +296,6 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
     // recipient session id → { record or null (an asker found by its request), lines by task }
     type Out = { line: string; at: number; decision?: string; state: UserState };
     const out = new Map<string, { rec: SessionRecord | null; lines: Map<string, Out>; asker: boolean }>();
-    // Each task's line without the words of its threads, for a session they are kept from (thread-kept-from.ts).
-    const wordless = new Map<string, string>();
     const add = (sid: string, rec: SessionRecord | null, taskId: string, line: string, asker: boolean, at: number, state: UserState, decision?: string) => {
       const slot = out.get(sid) ?? { rec, lines: new Map<string, Out>(), asker };
       slot.lines.set(taskId, { line, at, state, ...(decision ? { decision } : {}) });
@@ -312,7 +307,6 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
       const task = byId.get(c.taskId);
       if (!task) continue;
       const line = changeLine(c);
-      wordless.set(task.id, changeLine(c, true));
       const own = new Set((await (await import('../session-tracker.js')).getSessionsForTask(task.id).catch(() => [])).map((s) => s.claudeSessionId));
       for (const r of await pendingRequestsForTarget({ taskId: task.id }).catch(() => [])) {
         if (!own.has(r.fromSessionId)) add(r.fromSessionId, null, task.id, line, true, c.at, c.to.state, c.to.decision?.key);
@@ -342,10 +336,8 @@ export async function flushStatusPush(now = Date.now()): Promise<number> {
       try {
         // The lines ride its next message (pendingStatusNote), never a turn of their own; one whose
         // move a notice already told this session (org-follow.ts) is not said again.
-        // To a task the threads of that one are kept from, Main aside, the move alone (thread-kept-from.ts).
-        const kept = (id: string) => byId.get(rec.taskId!)?.org_role !== 'main' && keptFrom(id, rec.taskId!, byId);
         for (const [id, { line, at, decision, state }] of slot.lines) {
-          if (await mayShareTaskContext(id, rec.taskId)) rideLine(sid, id, kept(id) ? wordless.get(id)! : line, now, at, decision, state);
+          if (await mayShareTaskContext(id, rec.taskId)) rideLine(sid, id, line, now, at, decision, state);
         }
         sent++;
       } catch (err) {

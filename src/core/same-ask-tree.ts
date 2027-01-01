@@ -438,12 +438,6 @@ async function letterQuestion(self: Task, everything: readonly Task[]): Promise<
 
 const WHO: Record<TreeAsk['relation'], string> = { descendant: 'your subtask', team: 'your team', ancestor: 'above you', elsewhere: 'another team' };
 
-/** Whether card `threadId` of `node` is kept from `reader` as the card stands now; one that cannot be read is. */
-const cardKeptFrom = async (reader: string, node: string, threadId: string): Promise<boolean> => {
-  const [{ readThreads }, { keptFromTask }] = await Promise.all([import('./org/threads-store.js'), import('./org/thread-kept-from.js')]);
-  return readThreads(node).then((f) => keptFromTask(reader, node, f.threads.find((t) => t.id === threadId)), () => true);
-};
-
 /**
  * The turn-end status question's part on the tree's open asks (status-question.ts): '' when none.
  * The session reads who already asks what, and answers FOR_USER_ASK_SAME.
@@ -493,9 +487,8 @@ export async function sameAskQuestionFor(taskId: string): Promise<string> {
     : '';
   // The fold itself is news of its own ask, so it is told whatever the title of the other task: by its id then.
   // With the card it named, so its next answer names that card again (FOR_USER_ASK_SAME), never the task, which may hold several.
-  // Not one its private task keeps from this one by now (org/thread-kept-from.ts): the task's id alone then.
   const leftTo = self?.status_report?.decision_owner, onIt = fold && leftTo?.thread && leftTo.taskId === fold.id ? leftTo.thread : undefined;
-  const onCard = onIt && (may({ taskId: fold!.id }) || !(await cardKeptFrom(taskId, fold!.id, onIt))) ? `, its card ${onIt}` : '';
+  const onCard = onIt ? `, its card ${onIt}` : '';
   const who = fold ? `[${fold.id}]${may({ taskId: fold.id }) ? ` ${fold.title.replace(/\s+/g, ' ').slice(0, 80)}` : ''}${onCard}` : '';
   const folded = !fold ? ''
     : fold.answered

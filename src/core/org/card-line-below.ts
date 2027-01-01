@@ -42,7 +42,6 @@ import { untilError } from './reply-card-until.js';
 import { hisSnoozeNote, snoozeRaisedNote } from './thread-snooze-times.js';
 import { DEFAULT_WAIT_WORDS, waitNote } from './thread-wait-time.js';
 import type { Task } from '../types.js';
-import { keptFromTask, keptWords } from './thread-kept-from.js';
 
 /**
  * A line that says of itself it is no news for him (reply-said.ts onlyTold).
@@ -159,8 +158,6 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
     if (!hit) continue;
     taken.add(given);
     const { node, thread: t } = hit;
-    // A card line is never a plain message: on a thread kept from this task it writes nothing, and its refusal says the id alone (thread-kept-write.ts).
-    if (await keptFromTask(task.id, node, t)) { refuse(refusal.gone(given, keptWords(t.id), false)); continue; }
     opts.held?.push(t);
     let c = placedOn(t, given, mark.at);
     refuse(...idsLeft(t, c).map(refusal.said)); // before the line is written, whatever it comes to
@@ -200,7 +197,7 @@ export async function linesForBelow(task: Pick<Task, 'id'>, sessionId: string, c
         } else {
           // The target lives on another node: the thread moves there and is merged there (thread-tree-merge.ts).
           const { mergeAcrossNodes } = await import('./thread-tree-merge.js');
-          await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, asker: task.id, opts: { ...(c.words ? { userWords: c.words } : {}), ...(hisWords ? { hisWords } : {}) } }));
+          await writtenByTurn(mark, () => mergeAcrossNodes({ from: node, threadId: t.id, intoId: c.merge!, by, opts: { ...(c.words ? { userWords: c.words } : {}), ...(hisWords ? { hisWords } : {}) } }));
         }
         carried(c);
       } else if (!closed) {

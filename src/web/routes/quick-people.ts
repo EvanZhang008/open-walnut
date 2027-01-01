@@ -9,8 +9,6 @@
  *   above the tasks (web/src/components/quickbar/quickbar-people.ts).
  */
 
-// A row's line is composed from the task's status: the threads kept from the reader are cut first (middleware/kept-exit.ts).
-import { keptNow } from '../middleware/kept-exit.js'
 import type { Task } from '../../core/types.js'
 import type { UserState } from '../../core/user-status.js'
 
@@ -153,7 +151,7 @@ export async function quickPeople(taskLimit: number): Promise<QuickPerson[]> {
     const state = task.user_status?.state ?? fallbackUserState(task.phase)
     people.push({
       id: task.id, title: task.title || (kind === 'ceo' ? 'CEO' : 'VP'), kind, project: task.project ?? '',
-      state, stateLabel: stateWord(state), ...nodeLine(keptNow(task)),
+      state, stateLabel: stateWord(state), ...nodeLine(task),
     })
   }
   await add(tree.main?.id, 'ceo')
@@ -161,7 +159,7 @@ export async function quickPeople(taskLimit: number): Promise<QuickPerson[]> {
   for (const { task, state } of await openBoardTasks(taskLimit)) {
     if (seen.has(task.id)) continue
     seen.add(task.id)
-    people.push({ id: task.id, title: task.title, kind: 'task', project: task.project ?? '', state, stateLabel: stateWord(state as UserState), ...taskLine(keptNow(task), state) })
+    people.push({ id: task.id, title: task.title, kind: 'task', project: task.project ?? '', state, stateLabel: stateWord(state as UserState), ...taskLine(task, state) })
   }
   return people
 }

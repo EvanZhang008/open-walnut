@@ -1,7 +1,7 @@
 /**
  * A card that waits on a decision stored before decisions had ids (src/core/org/thread-ask-ids.ts): his press on it came as words
- * alone and stood as a reply. Given an id by the step, the press is his pick; the step is run by name through the one-shape runner, leaves a
- * card of a task kept local, and goes back. Invented garden data, in the shape such a card was stored.
+ * alone and stood as a reply. Given an id by the step, the press is his pick; the step is run by name through the one-shape runner, names a
+ * card of a task kept local as any other, and goes back. Invented garden data, in the shape such a card was stored.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fsp from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-ask-ids'))
-// The tasks the runner reads for which is kept local: one of the two nodes.
+// One of the two nodes is kept local: the step names its cards as any other's.
 vi.mock('../../../src/core/org/org-store.js', async (orig) => ({ ...(await orig<object>()), orgTaskView: async () => [{ id: 'beds-k310' }, { id: 'beds-held', sync_hold: { at: '2026-12-01T00:00:00.000Z' } }, { id: 'beds-under', parent_task_id: 'beds-held' }] }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
@@ -158,14 +158,14 @@ describe('the step ask_ids, by name', () => {
     for (const node of ['beds-k310', 'beds-held', 'beds-under']) await fsp.writeFile(file(node), JSON.stringify({ version: 1, taskId: node, threads: node === 'beds-k310' ? [card(), split] : [card()] }))
   })
 
-  it('names the decision on the card of an open task, leaves the one kept local, finds nothing again, and goes back', async () => {
-    const before = await stored('beds-k310'), held = await stored('beds-held')
+  it('names the decision on the card of every task, one kept local too, finds nothing again, and goes back', async () => {
+    const before = await stored('beds-k310')
     const dry = await runOneShape({ dryRun: true, step })
     expect(await stored('beds-k310'), 'a dry run writes nothing').toEqual(before)
     const askId = askIdGiven(card()).id!
     expect([dry.steps, dry.not_adding_up.count, dry.ask_ids]).toEqual([[step], 0, {
-      given: { count: 2, first: [{ node: 'beds-k310', thread: 'th-0000000ed00c', ask_id: askId }, { node: 'beds-k310', thread: 'th-0000000ed00d', ask_id: 'ak-00000000bb', was: 'ak-00000000aa' }], more: 0 },
-      left: { count: 2, first: [{ node: 'beds-held', thread: 'th-0000000ed00c', why: 'kept_local' }, { node: 'beds-under', thread: 'th-0000000ed00c', why: 'kept_local' }], more: 0 },
+      given: { count: 4, first: [{ node: 'beds-held', thread: 'th-0000000ed00c', ask_id: askId }, { node: 'beds-k310', thread: 'th-0000000ed00c', ask_id: askId }, { node: 'beds-k310', thread: 'th-0000000ed00d', ask_id: 'ak-00000000bb', was: 'ak-00000000aa' }, { node: 'beds-under', thread: 'th-0000000ed00c', ask_id: askId }], more: 0 },
+      left: { count: 0, first: [], more: 0 },
     }])
     expect(dry.after).toEqual(dry.before)
     const wrote = await runOneShape({ dryRunAt: dry.at, step })
@@ -173,9 +173,10 @@ describe('the step ask_ids, by name', () => {
     const [now, split] = await stored('beds-k310')
     expect([now!.askId, asks(now!).map((r) => r.askId)]).toEqual([askId, [askId]])
     expect([split!.askId, asks(split!).map((r) => r.askId)]).toEqual(['ak-00000000bb', ['ak-00000000bb']])
-    expect(await stored('beds-under')).toEqual(held)
-    expect(await stored('beds-held')).toEqual(held)
+    for (const node of ['beds-under', 'beds-held']) expect(asks((await stored(node))[0]!).map((r) => r.askId), node).toEqual([askId])
     expect((await runOneShape({ dryRun: true, step })).ask_ids?.given.count).toBe(0)
+    // The same step under its own mark, for an install where an older ask_ids left the cards of tasks kept local: it finds none left here.
+    expect((await runOneShape({ dryRun: true, step: 'ask_ids_again' })).ask_ids?.given.count).toBe(0)
     const back = await takeOneShapeBack('all', { step, dryRun: true })
     await takeOneShapeBack('all', { step, dryRunAt: back.at })
     expect(await stored('beds-k310')).toEqual(before)

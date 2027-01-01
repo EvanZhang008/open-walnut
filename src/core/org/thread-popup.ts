@@ -35,7 +35,6 @@ import { freezeReadForTests } from './frozen-read.js';
 import { isReadOnlyThread, markReadOnly } from './thread-kept.js';
 import { newestChangeFirst } from './thread-order.js';
 import type { NodeViewReader } from './node-view-readers.js';
-import { keptFrom } from './thread-kept-from.js';
 
 export { setThreadsPopUp, stampAskIds, threadsPopUpNow, threadsPopUpOn } from './thread-popup-rules.js';
 
@@ -309,20 +308,11 @@ export async function watchedBelow(viewerId: string): Promise<PoppedThread[]> {
   return out;
 }
 
-export { keptFrom } from './thread-kept-from.js';
-
-/** keptFrom for `viewerId`, read against the tasks as they are now. */
-export async function keptFromViewer(viewerId: string): Promise<(ownerId: string) => boolean> {
-  const { byId } = await context();
-  return (ownerId) => keptFrom(ownerId, viewerId, byId);
-}
-
 /** Every open thread of the tasks below `viewerId`, each with its owner; the stored thread itself, in no order (threads-held.ts: where a new matter may live already). */
 export async function openBelow(viewerId: string): Promise<Array<OrgThread & { owner: { task_id: string; title: string } }>> {
   const c = await context();
   const store = await import('./threads-store.js');
-  // A task kept local keeps its threads to itself: no title, line or id of them reaches another task (keptFrom).
-  const keepers = (keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? []).filter((o) => openTask(o) && !keptFrom(o.id, viewerId, c.byId));
+  const keepers = (keepersByViewer(c, new Set(await store.threadTaskIds())).get(viewerId) ?? []).filter((o) => openTask(o));
   const out: Array<OrgThread & { owner: { task_id: string; title: string } }> = [];
   for (let i = 0; i < keepers.length; i += READ_AT_ONCE) {
     const some = keepers.slice(i, i + READ_AT_ONCE), files = await Promise.all(some.map((o) => ownerFile(store, o)));

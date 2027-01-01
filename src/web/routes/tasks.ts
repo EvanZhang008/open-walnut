@@ -1772,7 +1772,7 @@ tasksRouter.post('/:id/merge', async (req: Request, res: Response, next: NextFun
     const { refusePrivateMerge } = await import('../../core/private-tasks/release-consent.js')
     const kept = await refusePrivateMerge(callerSidOrOutside(req), survivor, victimTasks)
     if (kept) {
-      log.web.warn('merge refused: a task in it is kept private', { survivorId: survivor.id, kept: kept.ids })
+      log.web.warn('merge refused: a task in it stays off outside services', { survivorId: survivor.id, kept: kept.ids })
       res.status(403).json({ error: { code: 'kept_private', message: kept.message, kept_private: kept.ids } })
       return
     }

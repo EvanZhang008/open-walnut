@@ -1,19 +1,18 @@
 /**
- * Which private marks keep a task from other agents (src/core/private-tasks/agents-kept.ts keptFromAgents), one case per
- * way a mark comes about, each read both ways: kept, and read. A task kept off an outside service by its create's plain
- * pick or its project's step is read; the model's mark is kept until the task says it holds nothing private, for as
- * long as its words are the same; a mark taken from a parent follows the parent's verdict up the chain, and a parent
+ * The verdict a task's hold reaches up its chain (src/core/private-tasks/agents-kept.ts keptUpItsChain), which decides
+ * what a move does to the hold, one case per way a mark comes about, each read both ways: kept, and open. A task kept
+ * off an outside service by its create's plain pick or its project's step is open; the model's mark is kept unless an
+ * older Walnut stored `outside_only` on it, for as long as its words are the same; a mark taken from a parent follows the parent's verdict up the chain, and a parent
  * gone keeps it, and a move keeps what its parent kept; every other mark is kept. Pure. Made-up garden data.
  */
 import { describe, expect, it } from 'vitest'
-import { holdMoved, judgedTextHash, keptFromAgents, type AgentsKeptTask } from '../../../src/core/private-tasks/agents-kept.js'
+import { holdMoved, judgedTextHash, keptUpItsChain, type AgentsKeptTask } from '../../../src/core/private-tasks/agents-kept.js'
 import { ownHold } from '../../../src/core/private-tasks/hold-owner.js'
-import { keptFrom } from '../../../src/core/org/thread-kept-from.js'
 
 const AT = '2026-12-31T08:00:00.000Z'
 const hold = (over: Record<string, unknown>) => ({ target: 'tracker', at: AT, ...over }) as never
 const task = (id: string, h: Record<string, unknown> | null, parent?: string, title = 'Plum tree'): AgentsKeptTask => ({ id, title, description: 'Prune it in March.', ...(parent ? { parent_task_id: parent } : {}), ...(h ? { sync_hold: hold(h) } : {}) })
-const kept = (t: AgentsKeptTask, ...more: AgentsKeptTask[]) => keptFromAgents(t, new Map([t, ...more].map((x) => [x.id, x])))
+const kept = (t: AgentsKeptTask, ...more: AgentsKeptTask[]) => keptUpItsChain(t, new Map([t, ...more].map((x) => [x.id, x])))
 const said = (t: AgentsKeptTask) => ({ at: AT, sid: 'sid-of-it', hash: judgedTextHash(t) })
 
 describe('which marks keep a task from other agents', () => {
@@ -102,12 +101,5 @@ describe('which marks keep a task from other agents', () => {
   it('a new decision about the task starts from its own hold: what followed its parent, or what its session said, is gone', () => {
     const own = ownHold(hold({ state: 'chosen', by: 'user', follows_parent: true, from_parent: true, outside_only: { at: AT, sid: 's', hash: 'h' } }))
     expect(own).toEqual(hold({ state: 'chosen', by: 'user' }))
-  })
-
-  it('the threads rule keeps nothing from another task, whatever the hold', () => {
-    const lead = { ...task('l', null), org_role: undefined }, open = { ...task('o', { state: 'chosen', at_birth: true }, 'l'), org_role: undefined }
-    const closed = { ...task('k', { state: 'private', by: 'words' }, 'l'), org_role: undefined }
-    const byId = new Map([lead, open, closed].map((x) => [x.id, x]))
-    expect([keptFrom('o', 'u', byId as never), keptFrom('k', 'u', byId as never)]).toEqual([false, false])
   })
 })

@@ -178,7 +178,7 @@ export async function writeMerges(x: { task: Task; sessionId: string; cards: rea
       // `words`: he asked to combine them (thread_update's merge_into with user_words). This reply
       // answers his question on the thread it merges (thread-question.ts mergedState).
       const opts = { replyTurn: x.turn, ...(c.words ? { userWords: c.words } : {}) };
-      const across = await mergeAcrossNodes({ from: task, threadId: c.thread, intoId: c.merge!, by, asker: task.id, opts });
+      const across = await mergeAcrossNodes({ from: task, threadId: c.thread, intoId: c.merge!, by, opts });
       // On another node: the words land where the thread lives now (mergeWordsLand), and a decision it carried is
       // written there as that node's own decision line (card-line-below.ts linesForBelow), not here.
       if (across) {

@@ -27,7 +27,6 @@ import { sendClientOf, withSendClient, type SendClient } from '../../core/sessio
 import { ownLoopback } from '../middleware/send-client.js'
 import { asPersonCall } from '../../core/session-channel/person-call.js'
 import { isPersonCaller } from '../routes/person-caller.js'
-import { keptIndexFor, keptOut } from '../../core/org/thread-kept-read.js'
 import { stampCredential, type Credential } from '../middleware/credential-class.js'
 import { withRpcCaller } from './rpc-caller.js'
 import { hostAnswerCode, hostAnswerHost, rpcErrorLevel } from './rpc-error-level.js'
@@ -238,36 +237,8 @@ export function broadcastEvent(name: string, data: unknown): void {
   } else {
     log.ws.debug(`broadcast ${name}`, { clientCount: clients.size })
   }
-  // A program's socket (a session, an API key, the leader's token; a person's phone and browser are not) gets the event
-  // after it is cut by the threads kept from it, in order, never before; his own sockets get it now, as it is.
-  const programs: Client[] = []
-  const people: Client[] = []
-  for (const client of clients) (client.person === true ? people : programs).push(client)
-  sendEvent(people, name, data)
-  if (programs.length) toPrograms(programs, name, data)
+  sendEvent([...clients], name, data)
 }
-
-/**
- * The sends to programs' sockets, one event after another: each is cut first (core/org/thread-kept-read.ts; its index is
- * kept until a private task's threads or the tasks change, so an event costs the cut alone). Each step settles whatever
- * it met: a step that threw would leave the line rejected, and no program's socket would get an event again. The event
- * is read when its turn comes, after his sockets got it: a sender must not change what it sent, or a program reads
- * other values than he did.
- */
-let programLine: Promise<void> = Promise.resolve()
-function toPrograms(programs: readonly Client[], name: string, data: unknown): void {
-  programLine = programLine.then(async () => {
-    try {
-      // What is kept could not be read: the event is not sent to a program rather than sent whole.
-      sendEvent(programs, name, keptOut(data, await keptIndexFor('')))
-    } catch (err) {
-      log.ws.warn('an event was not sent to programs\' sockets', { name, error: err instanceof Error ? err.message : String(err) })
-    }
-  })
-}
-
-/** Settled once every event handed to programs' sockets so far is sent (a test's wait). */
-export const programSendsSettled = (): Promise<void> => programLine
 
 /** One event to `to`, each socket's own way (lean or whole), its JSON made once for all of them. */
 function sendEvent(to: readonly Client[], name: string, data: unknown): void {
@@ -331,8 +302,6 @@ export function sendToClient(ws: WebSocket, name: string, data: unknown): void {
   // Find the client to update its seq counter
   for (const client of clients) {
     if (client.ws === ws) {
-      // A program's socket gets it as every event, cut and after those before it (toPrograms).
-      if (client.person !== true) { toPrograms([client], name, data); return }
       client.seq++
       const shaper = client.lean ? leanShaper(name, data) : null
       const frame: WsFrame = { type: 'event', name, data: shaper && client.lean ? shaper(client.lean) : data, seq: client.seq }

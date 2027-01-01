@@ -27,7 +27,7 @@ const bare = (text: string) => text.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\
 /** Asks who may be told, or reads what the user answered for another task. */
 const TELLS = /\b(areaAllows|mayBeTold(In)?|mayPointAt|answersFor|answersToldTo|hisAnswersNow|toldIn|toldTo)\(/
 /** Reads whether a task or its project is kept off an outside service. */
-const LOCAL_MARK = /\b(sync_hold|keptLocal|keptFromProviders|keptFromAgents|onlyStaysLocal|getStoreProjects|syncsOut|private-tasks)\b|\bsource\s*[!=]==?\s*['"]local['"]/
+const LOCAL_MARK = /\b(sync_hold|keptLocal|keptFromProviders|keptUpItsChain|onlyStaysLocal|getStoreProjects|syncsOut|private-tasks)\b|\bsource\s*[!=]==?\s*['"]local['"]/
 
 const localMarks = (text: string): string[] => (TELLS.test(bare(text)) ? bare(text).split('\n').filter((l) => LOCAL_MARK.test(l)).map((l) => l.trim()) : [])
 

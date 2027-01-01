@@ -44,15 +44,15 @@ export async function threadsArtifacts(threads: readonly OrgThread[]): Promise<R
   return Object.fromEntries(threads.map((t) => [t.id, artifactRows((t.tasks ?? []).flatMap((id) => tasks.get(id) ?? []), ownArtifacts(t.artifacts, patterns), makerOf)]))
 }
 
-/** A task's rows, and the open threads whose work it does, as `viewer` may read them (threadsDoneBy). */
-export async function taskArtifacts(id: string, viewer: string | undefined): Promise<{ artifacts: ArtifactRow[]; threads: NonNullable<LinkFound['threads']> } | undefined> {
+/** A task's rows, and the open threads whose work it does (threadsDoneBy). */
+export async function taskArtifacts(id: string): Promise<{ artifacts: ArtifactRow[]; threads: NonNullable<LinkFound['threads']> } | undefined> {
   const { tasks, makerOf } = await board()
   const task = tasks.get(id)
   if (!task) return undefined
   const here = new Set([...(task.tags ?? []).flatMap((tag) => linkTargetOfTag(tag) ?? []), ...(task.link_record ?? []).map((r) => r.target)])
   const made = new Set((task.link_record ?? []).filter((r) => r.how === 'made').map((r) => r.target))
   const rows = artifactRows([task], [], makerOf).map((r) => (here.has(r.target) && !made.has(r.target) ? { ...r, off: true as const } : r))
-  return { artifacts: rows, threads: await threadsDoneBy(task, viewer) }
+  return { artifacts: rows, threads: await threadsDoneBy(task) }
 }
 
 /** What a link is kept as on a thread (`by`: the user's own stays his), and the entry it already is there. */

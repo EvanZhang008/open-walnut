@@ -394,8 +394,8 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     })
   })
 
-  it('the count of cards closed over an unread answer: those Walnut closed, by day, none of the user\'s or a session\'s, a private one in one number, and it writes nothing', async () => {
-    type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; kept_local: { cards: number }; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string; read: { cards: number; closed: number; for_a_question: number; for_a_question_closed: Record<string, number>; answered_after_the_user: number; acts: Record<string, number> } }
+  it('the count of cards closed over an unread answer: those Walnut closed, by day, none of the user\'s or a session\'s, one of a task kept local as any other, and it writes nothing', async () => {
+    type Counted = { total: Record<string, number>; last_7_days: Record<string, number>; older: Record<string, number>; by_day: Record<string, unknown>; threads: Array<{ task: string; thread: string; replies: number }>; opened_after_the_close: string; older_holds: string; read: { cards: number; closed: number; for_a_question: number; for_a_question_closed: Record<string, number>; answered_after_the_user: number; acts: Record<string, number> } }
     const count = async (): Promise<Counted> => { const r = await call('GET', '/api/v1/thread-closed-unread'); went(r); return JSON.parse(r.text) as Counted }
     const was = await count(), now = Date.now(), day = (d: number) => new Date(now - d * 86_400_000).toISOString()
     /** A card with an answer he has not read, closed as an older Walnut left it. */
@@ -407,25 +407,25 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     }
     const [a, A] = await shut({ by: 'human' }, async (w, T) => { await send(w, 'Thanks, and water it.', { threadId: T }) }), [b, B] = await shut({ at: day(9) })
     await shut({ why: undefined, by: 'human' }); await shut({ quoted: { message: 'tm-000000000000', from: 0, to: 3 } }); await shut({ settled: 'chat' })
-    const [p] = await shut({})
+    const [p, P] = await shut({})
     await updateTaskRaw(p.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: day(0) } } as never, { source: 'test' })
     const before = JSON.stringify([(await readThreads(a.id)).threads, (await readThreads(b.id)).threads, (await readThreads(p.id)).threads])
     const is = await count(), less = (k: 'total' | 'last_7_days' | 'older') => Object.fromEntries(Object.entries(is[k]).map(([n, v]) => [n, v - (was[k][n] ?? 0)]))
-    expect(less('total')).toMatchObject({ cards: 2, replies: 2, replies_with_later_word: 1, replies_without: 1 })
-    expect(less('last_7_days')).toMatchObject({ cards: 1, replies_with_later_word: 1 })
+    expect(less('total')).toMatchObject({ cards: 3, replies: 3, replies_with_later_word: 1, replies_without: 2 })
+    expect(less('last_7_days')).toMatchObject({ cards: 2, replies_with_later_word: 1, replies_without: 1 })
     expect(less('older')).toMatchObject({ cards: 1, replies_without: 1 })
-    expect(is.kept_local.cards - was.kept_local.cards).toBe(1)
+    expect(is).not.toHaveProperty('kept_local')
     expect(is.opened_after_the_close).toBe('not recorded')
     // What was read, so that a 0 shows where the cards went.
     const n = (f: (r: Counted['read']) => number) => f(is.read) - f(was.read)
-    expect([n((r) => r.for_a_question), n((r) => r.closed)]).toEqual([5, 5])
-    expect(n((r) => r.for_a_question_closed.its_question)).toBe(2)
+    expect([n((r) => r.for_a_question), n((r) => r.closed)]).toEqual([6, 6])
+    expect(n((r) => r.for_a_question_closed.its_question)).toBe(3)
     expect([n((r) => r.for_a_question_closed.user), n((r) => r.for_a_question_closed.rule), n((r) => r.for_a_question_closed.session)]).toEqual([1, 1, 1])
-    expect([n((r) => r.answered_after_the_user), n((r) => r.acts.none ?? 0)]).toEqual([2, 2])
+    expect([n((r) => r.answered_after_the_user), n((r) => r.acts.none ?? 0)]).toEqual([3, 3])
     expect(is.older_holds).toContain('still kept')
-    expect(is.threads.filter((x) => [a.id, b.id, p.id].includes(x.task)).map((x) => x.thread).sort()).toEqual([A, B].sort())
+    expect(is.threads.filter((x) => [a.id, b.id, p.id].includes(x.task)).map((x) => x.thread).sort()).toEqual([A, B, P].sort())
     const text = JSON.stringify(is)
-    for (const words of [LEFT.slice(0, 20), TREE.ask, 'Apple', p.id]) expect(text).not.toContain(words)
+    for (const words of [LEFT.slice(0, 20), TREE.ask, 'Apple']) expect(text).not.toContain(words)
     expect(JSON.stringify([(await readThreads(a.id)).threads, (await readThreads(b.id)).threads, (await readThreads(p.id)).threads])).toBe(before)
     expect(JSON.parse((await call('GET', '/api/v1/thread-closed-unread?totals=1')).text)).not.toHaveProperty('threads')
   })

@@ -1,8 +1,7 @@
 /**
  * Every private mark keeps a task off outside services and nothing more: another task's agent reads it (thread_get),
- * writes on it (a reply on the card) and a program's live socket (web/ws/handler.ts) carries it, whatever the mark. The
- * two routes that change a mark (outside-only, follows-parent) and what a move or a merge does to a subtask's hold stay as
- * they were: only the task's own session, only on the model's mark; a subtask moved keeps what its kind of hold kept from
+ * writes on it (a reply on the card) and a program's live socket (web/ws/handler.ts) carries it, whatever the mark. What
+ * a move or a merge does to a subtask's hold stays as it was: a subtask moved keeps what its kind of hold kept from
  * outside services, and one the model kept is judged on its own text.
  * Through the real routes, the Claude CLI faked. Made-up garden data.
  */
@@ -34,8 +33,7 @@ import { tendHolds } from '../../src/core/private-tasks/hold-tending.js'
 import { createSpySync, createMockPlugin } from '../core/plugin-test-utils.js'
 import { LIVE_THREADS_FLAGS } from '../helpers/live-threads-flags.js'
 import { executeOp } from '../../src/ops/index.js'
-import { broadcastEvent, programSendsSettled } from '../../src/web/ws/handler.js'
-import { _forgetKeptIndexForTests } from '../../src/core/org/thread-kept-read.js'
+import { broadcastEvent } from '../../src/web/ws/handler.js'
 
 type Any = any
 const PROJECT = 'Allotment'
@@ -74,17 +72,15 @@ async function task(k: string, title: string, hold: Record<string, unknown> | nu
 
 /** What the outside task U reads of k's card, through each door: its read, a program's socket, its write. */
 async function doors(k: string): Promise<{ read: boolean; socket: boolean; write: boolean }> {
-  _forgetKeptIndexForTests()
   const read = JSON.stringify(await op('U', 'thread_get', { id: TH[k], task: T[k] })).includes(WORDS)
   const ws = new WebSocket(`${base.replace('http', 'ws')}/ws`, { headers: { 'x-walnut-caller-sid': SID.U! } })
   const got: string[] = []
   ws.on('message', (d) => { const f = JSON.parse(d.toString()); if (f.type === 'event' && f.name === 'test:card') got.push(JSON.stringify(f.data)) })
   await new Promise<void>((r, j) => { ws.once('open', () => r()); ws.once('error', j) })
   broadcastEvent('test:card', { taskId: T[k], thread: { id: TH[k], reply: WORDS } })
-  await programSendsSettled()
   await vi.waitFor(() => expect(got.length).toBe(1))
   ws.close()
-  // A write a kept task allows none of (thread-kept-write.ts): its card's state.
+  // A write on its card: its state.
   const write = (await op('U', 'thread_update', { id: TH[k], task: T[k], state: 'wip' })).ok === true
   return { read, socket: got[0]!.includes(WORDS), write }
 }
@@ -128,7 +124,7 @@ afterAll(async () => {
   await fs.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
 }, 60_000)
 
-describe('every mark is read by other tasks at every door; its routes and its moves stay as they were', () => {
+describe('every mark is read by other tasks at every door; its moves stay as they were', () => {
   it('a task an agent makes with task_create local:true, where its project syncs and where nothing syncs: held', async () => {
     await ensureProject('Back garden', 'local')
     for (const project of [PROJECT, 'Back garden']) {
@@ -140,8 +136,8 @@ describe('every mark is read by other tasks at every door; its routes and its mo
       expect(hold?.at_birth, project).toBeUndefined()
       const k = `Q${project.length}`
       T[k] = id
-      const { keptFromAgents } = await import('../../src/core/private-tasks/agents-kept.js')
-      expect(keptFromAgents(await getTask(id), new Map()), project).toBe(true)
+      const { keptUpItsChain } = await import('../../src/core/private-tasks/agents-kept.js')
+      expect(keptUpItsChain(await getTask(id), new Map()), project).toBe(true)
     }
   })
 
@@ -150,69 +146,20 @@ describe('every mark is read by other tasks at every door; its routes and its mo
     expect(await doors('J')).toEqual(OPEN)
   })
 
-  it('his words, a Local an older Walnut wrote: read by other tasks, and its own session cannot release it', async () => {
+  it('his words, a Local an older Walnut wrote: read by other tasks', async () => {
     for (const k of ['W', 'O']) expect(await doors(k), k).toEqual(OPEN)
-    const said = await rest(SID.W!, 'POST', `/api/v1/tasks/${T.W}/outside-only`, {})
-    expect([said.status, said.body.error?.code]).toEqual([409, 'user_decision'])
-    expect(said.body.error?.message).toMatch(/user's own words/)
   })
 
-  it('the model\'s mark: read by other tasks before and after its own session says it holds nothing private; another task may not say so', async () => {
+  it('the model\'s mark, a child that took it, and one whose parent is gone: read by other tasks', async () => {
     expect(await doors('M')).toEqual(OPEN)
-    expect((await rest(SID.U!, 'POST', `/api/v1/tasks/${T.M}/outside-only`, {})).status).toBe(403)
-    expect((await rest(null, 'POST', `/api/v1/tasks/${T.M}/outside-only`, {})).status).toBe(403)
-    const said = await rest(SID.M!, 'POST', `/api/v1/tasks/${T.M}/outside-only`, {})
-    expect(said.status, JSON.stringify(said.body)).toBe(200)
-    const hold = (await getTask(T.M!)).sync_hold!
-    // Its state, time and outside services stay; the reason he reads says who said it, when.
-    expect(hold).toMatchObject({ state: 'private', by: 'model', at: AT, outside_only: { sid: SID.M } })
-    expect(hold.reason).toMatch(/^It did not pass the AI rule: work notes Its own session said at .* UTC that it holds nothing private/)
-    expect(await doors('M')).toEqual(OPEN)
-    // A child that took its mark follows it.
-    expect(await doors('MC')).toEqual(OPEN)
-    // Its words changed: still read.
-    await updateTaskRaw(T.M!, { description: 'The plum tree is moving.' } as never, { source: 'test' })
-    expect(await doors('M')).toEqual(OPEN)
-    expect(await doors('MC')).toEqual(OPEN)
-    await updateTaskRaw(T.M!, { description: '' } as never, { source: 'test' })
-  })
-
-  it('a child that took its parent\'s mark, and one whose parent is gone: read by other tasks', async () => {
-    await rest(SID.M!, 'POST', `/api/v1/tasks/${T.M}/outside-only`, {})
     expect(await doors('MC')).toEqual(OPEN)
     await updateTaskRaw(T.MC!, { parent_task_id: 'mgone000-0000' } as never, { source: 'test' })
     expect(await doors('MC')).toEqual(OPEN)
     await updateTaskRaw(T.MC!, { parent_task_id: T.M } as never, { source: 'test' })
   })
 
-  it('holds that only followed their parent\'s choice: marked by a session as a whole list or not at all, read by other tasks throughout', async () => {
+  it('a hold that only followed its parent\'s choice: read by other tasks', async () => {
     expect(await doors('C')).toEqual(OPEN)
-    const at = (k: string) => ({ id: T[k]!, at: AT })
-    // One of the list is not a chosen hold under a parent: nothing is written.
-    const wrong = await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [at('C'), at('W')])
-    expect([wrong.status, wrong.body.error?.code]).toEqual([409, 'not_as_listed'])
-    expect((await getTask(T.C!)).sync_hold?.follows_parent).toBeUndefined()
-    // Its time is not the listed one: nothing either.
-    expect((await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [{ id: T.C, at: '2026-12-30T00:00:00.000Z' }])).status).toBe(409)
-    expect((await rest(null, 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])).status).toBe(403)
-    // A session Walnut does not know is no task's.
-    expect((await rest('7fffffff-aaaa-4bbb-8ccc-000000000000', 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])).status).toBe(403)
-    const done = await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [at('C')])
-    expect([done.status, done.body]).toEqual([200, { written: 1 }])
-    // C follows its parent M: read, as before.
-    expect(await doors('C')).toEqual(OPEN)
-  })
-
-  it('the list of holds that follow a parent takes only a choice nobody asked for, not his words, under a parent the model kept', async () => {
-    await task('A1', 'Pear spur', { state: 'chosen', by: 'user', asked: 'private', reason: 'Kept private' }, 'U')
-    await task('A2', 'Pear wall', { state: 'chosen', by: 'words', reason: 'The user said it is private' }, 'M')
-    await task('A3', 'Pear ladder', { state: 'chosen', by: 'user', reason: 'Its parent task was made local' }, 'U')
-    for (const k of ['A1', 'A2', 'A3']) {
-      const r = await rest(SID.U!, 'POST', '/api/v1/private-tasks/follows-parent', [{ id: T[k]!, at: AT }])
-      expect([r.status, r.body.error?.code, r.body.refused?.map((x: Any) => x.id)], k).toEqual([409, 'not_as_listed', [T[k]]])
-      expect((await getTask(T[k]!)).sync_hold?.follows_parent, k).toBeUndefined()
-      expect(await doors(k), k).toEqual(OPEN)
-    }
   })
 
   it('a subtask moved from under a parent he called private, by another task or by the person, or whose parent is merged away: that hold is its own, and other tasks read it', async () => {
@@ -238,8 +185,7 @@ describe('every mark is read by other tasks at every door; its routes and its mo
       expect(hold.from_parent ?? hold.follows_parent, k).toBeUndefined()
       expect(await doors(k), k).toEqual(OPEN)
     }
-    // Its own session cannot lift what his words kept, and put back it does not follow its parent again.
-    expect((await rest(SID.WC!, 'POST', `/api/v1/tasks/${T.WC}/outside-only`, {})).body.error?.code).toBe('user_decision')
+    // Put back, it does not follow its parent again.
     expect((await rest(SID.U!, 'PATCH', `/api/v1/tasks/${T.WC}`, { parent_task_id: T.W })).status).toBe(200)
     expect(await doors('WC')).toEqual(OPEN)
   })
@@ -265,12 +211,10 @@ describe('every mark is read by other tasks at every door; its routes and its mo
       await pass
       await settleSyncGates(); await settleBackgroundPushes()
     } finally { setPrivacyJudgeForTest(async () => ({ private: false, reason: 'garden work' })) }
-    // It passed: no hold, read. Found private: its own mark, which its own session may lift.
+    // It passed: no hold, read. Found private: its own mark, read.
     expect((await getTask(T.FC!)).sync_hold).toBeUndefined()
     expect(await doors('FC')).toEqual(OPEN)
     expect((await getTask(T.FD!)).sync_hold).toMatchObject({ state: 'private', by: 'model' })
-    expect(await doors('FD')).toEqual(OPEN)
-    expect((await rest(SID.FD!, 'POST', `/api/v1/tasks/${T.FD}/outside-only`, {})).status).toBe(200)
     expect(await doors('FD')).toEqual(OPEN)
   })
 })

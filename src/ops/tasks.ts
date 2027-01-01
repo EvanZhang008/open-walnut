@@ -1829,8 +1829,8 @@ defineOp({
     'so no conversation history is lost. ALWAYS use this for duplicate cleanup — a plain ' +
     'task_delete on a duplicate destroys whichever session links that copy held. From a session on ' +
     'another host it reaches only your own work: your subtasks and the tasks in your own folder ' +
-    '(a 403 names the ids out of reach); on the Walnut host it is not limited. A task kept private is never ' +
-    'merged by a session (403 kept_private): the user does that on the page.',
+    '(a 403 names the ids out of reach); on the Walnut host it is not limited. A task that stays off outside services is never ' +
+    'merged by a session (403 kept_private), as a merge would take that mark off: only the user merges it, on the page.',
   input: {
     survivor_id: z.string().min(1).describe('Task id (or unique prefix) that survives the merge'),
     victim_ids: z.array(z.string().min(1)).min(1).max(LIST_MAX).describe('Duplicate task ids to merge into the survivor and delete'),

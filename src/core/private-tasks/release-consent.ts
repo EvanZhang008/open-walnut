@@ -68,8 +68,8 @@ export async function refusePrivateMerge(callerSid: CallerSid, survivor: Task, v
   const ids = held.map((t) => t.id);
   return {
     ids,
-    message: `Nothing was merged: ${ids.join(', ')} ${ids.length === 1 ? 'is kept private' : 'are kept private'}, and a merge would take the private mark off or hand its conversation to another task. `
-      + 'The user merges it on the page; or leave both tasks and say in yours which one is the duplicate.',
+    message: `Nothing was merged: ${ids.join(', ')} ${ids.length === 1 ? 'stays' : 'stay'} off outside services, and a merge would take that mark off. `
+      + 'Only the user merges it, on the page; or leave both tasks and say in yours which one is the duplicate.',
   };
 }
 

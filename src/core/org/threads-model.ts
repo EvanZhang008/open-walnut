@@ -237,7 +237,7 @@ export function movedAway(t: Pick<OrgThread, 'closed' | 'movedTo'>): boolean {
   return !!t.closed && !!t.movedTo;
 }
 
-export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'he_has_it' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read' | 'kept_private';
+export type ThreadErrorCode = 'no_thread' | 'no_message' | 'bad_input' | 'thread_closed' | 'thread_merged' | 'thread_changed' | 'last_message' | 'same_thread' | 'not_reacted' | 'user_kind' | 'watched_by_user' | 'same_ask' | 'same_node' | 'returned_ask' | 'he_has_it' | 'no_answer' | 'already_read' | 'undo_gone' | 'first_request' | 'nothing_to_read';
 
 export class ThreadError extends Error {
   /** A merge's refusal: its reason (thread-merge-way.ts MERGE_REFUSALS). */
@@ -833,8 +833,6 @@ function replace(file: ThreadsFile, next: OrgThread, at: string): ThreadsFile {
 
 export interface FileMessageInput {
   text: string;
-  /** Written by a task the named card is kept from (thread-kept-write.ts): its words are added and the card moves no further. */
-  wordsOnly?: true;
   /** What his press answers, as the page drew it: the question and the option (box-ref.ts PressRef; read by pressed-question.ts alone). */
   press?: PressRef;
   /** Who wrote it when not he (an agent posting on a node's own Threads): no words of his. */
@@ -1031,14 +1029,6 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   if (named?.closed && !named.movedTo && !named.mergedInto && (acks || late(named))) {
     const next = withLateMessage(named, message);
     return { file: replace(file, next, next.updatedAt), thread: next, message, created: false, duplicate: false };
-  }
-  // A task the card is kept from adds its words there and nothing else: they answer no decision there (beside), read nothing of
-  // his, and go as that task's, never as his, whatever they say (a choice's label too).
-  if (input.wordsOnly && named && !named.movedTo && !named.mergedInto) {
-    const by = input.writer && input.writer !== 'human' ? input.writer : input.delivery?.by;
-    const words = besideAsWritten(message, by);
-    const next = { ...named, messages: [...named.messages, words], ...(by ? { by } : {}) };
-    return { file: replace(file, next, named.updatedAt), thread: next, message: words, created: false, duplicate: false };
   }
   // His reply on a closed card (his Follow up, his answer from it) opens that card again, whoever closed
   // it and however long ago: a thread is one request of his, so a reply on it continues that request and

@@ -180,12 +180,12 @@ export function askPointerView<T extends OrgThread>(node: AreaScoped, threads: r
 
 /**
  * What a write that links the thread to a task's question is told, once: at the first link, and when it names another question. The lead alone can
- * tell whether both are one, and a wrong link hides a question of its own from the user. `quotes`: as askOwnerOf. Undefined for any other write. Pure.
+ * tell whether both are one, and a wrong link hides a question of its own from the user. Undefined for any other write. Pure.
  */
-export function linkNote(was: Pick<OrgThread, 'askOwner'> | undefined, t: Pick<OrgThread, 'askOwner'>, quotes: boolean): string | undefined {
+export function linkNote(was: Pick<OrgThread, 'askOwner'> | undefined, t: Pick<OrgThread, 'askOwner'>): string | undefined {
   const o = t.askOwner, had = was?.askOwner;
   if (!o?.ask || (had?.task === o.task && had.decision === o.decision)) return undefined;
-  const which = quotes ? `the question of ${o.task}: "${o.ask.replace(/\s+/g, ' ').trim().slice(0, 200)}"` : `the question${o.decision ? ` ${o.decision}` : ''} of ${o.task}`;
+  const which = `the question of ${o.task}: "${o.ask.replace(/\s+/g, ' ').trim().slice(0, 200)}"`;
   return `Linked to ${which}. This card now stands for that question: the user is asked there, not here, and once they answer it this card asks nothing. If your card asks something else, take the link off: ask_owner "".`;
 }
 
@@ -240,10 +240,10 @@ export function askOwnerTask<T extends Pick<Task, 'id' | 'parent_task_id'>>(ref:
 /**
  * The owner as the store keeps it (patch `ask_owner`): that task must ask him something now, in
  * the node's area, or have asked the very question of this thread that his own act just ended (endedByHim): the card holds its id, or the node
- * says so with that id (`named`). Throws a plain message the store turns into a 409; `quotes`: it may name that task's card by its title and
- * quote its question (false when that task's threads are kept from the reader: its id alone). Pure.
+ * says so with that id (`named`). Throws a plain message the store turns into a 409, naming that task's card by its title and
+ * quoting its question. Pure.
  */
-export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string, quotes = true, card?: CardAsk, named?: string): ThreadAskOwner {
+export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | undefined, by: ThreadAskOwner['by'], at: string, card?: CardAsk, named?: string): ThreadAskOwner {
   if (!task || task.id === node.id || !sameTaskArea(node, task)) {
     throw new Error(`No task ${taskId} in this node's team to point the thread at: name a task above, below or beside yours (its id or a unique prefix), never your own.`);
   }
@@ -254,11 +254,11 @@ export function askOwnerOf(taskId: string, node: AreaScoped, task: AskTask | und
   // "asks nothing" would leave a lead with two cards for one decision.
   if (!ask && asksOnThread(task)) {
     const th = task.user_status?.threads;
-    throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${quotes && th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `
+    throw new Error(`Task ${taskId} asks the user on a thread of its own${th?.id ? ` (${th.id}${th.title ? ` "${th.title.slice(0, 80)}"` : ''})` : ''}, and ask_owner follows only a `
       + 'question in a task\'s status. When that card asks this decision, take this thread off his Needs you instead: thread_update with state snoozed '
       + 'and a summary of this thread\'s own result (or have that task write its card with supersedes naming this thread).');
   }
-  if (ended) throw new Error(`Task ${taskId} asks the user nothing now. He answered its question${quotes ? ` "${ended.ask.replace(/\s+/g, ' ').trim().slice(0, 160)}"` : ended.id ? ` ${ended.id}` : ''} there, or closed its card: when this thread asks that same thing, ${ended.id ? `send ask_owner again with decision="${ended.id}"` : 'take its ask off with that answer'}; else it stays the user's own ask.`);
+  if (ended) throw new Error(`Task ${taskId} asks the user nothing now. He answered its question "${ended.ask.replace(/\s+/g, ' ').trim().slice(0, 160)}" there, or closed its card: when this thread asks that same thing, ${ended.id ? `send ask_owner again with decision="${ended.id}"` : 'take its ask off with that answer'}; else it stays the user's own ask.`);
   if (!ask) throw new Error(`Task ${taskId} asks the user nothing now: the thread stays his own ask.`);
   const decision = decisionOf(task);
   return { task: task.id, ...(decision ? { decision } : {}), ask, at, by };

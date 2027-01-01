@@ -95,8 +95,6 @@ export interface ThreadReplyInput {
   boxOff?: true;
   /** The viewer's session got the user's words already (a chat Follow up, thread-capture.ts): no line tells it again. */
   viewerHeard?: true;
-  /** The task that asked for this write (threads-store.ts WriteOpts.asker). */
-  asker?: string;
 }
 
 /** File the reply on the owner's thread, pending, and line up the owner's one wake. */
@@ -119,7 +117,6 @@ export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessag
     key: input.key ?? `pr-${crypto.randomBytes(6).toString('hex')}`, delivery, ...(input.notLive ? { notLive: true as const } : {}), ...(input.drewTo ? { drewTo: input.drewTo } : {}), ...(input.re ? { re: input.re } : {}), ...(input.reReplies ? { reReplies: input.reReplies } : {}), ...(input.reReply ? { reReply: input.reReply } : {}), ...(input.fromCard ? { fromCard: input.fromCard } : {}), ...(input.reAt !== undefined ? { reAt: input.reAt } : {}), ...(input.boxOff ? { boxOff: true as const } : {}),
     // A box names its own question: the press beside it says which option he gave, never an answer to the card's.
     ...(input.askId ? { ...(input.re ? {} : { answers: { ask_id: input.askId, ...(stale ? { stale: true } : {}) } }), press: { ask: input.askId, ...(input.pick ? { pick: input.pick } : {}) } } : {}),
-    ...(input.asker !== undefined ? { asker: input.asker } : {}),
   });
   if (!res.duplicate) {
     pendingOwners.add(res.node);
@@ -181,13 +178,6 @@ async function tellViewer(viewer: string, owner: string, t: Pick<OrgThread, 'id'
     if (!ownerTask || !s) return;
     const words = Array.from(text.replace(/\s+/g, ' ').trim());
     const said = words.length > VIEWER_WORDS_MAX ? `${words.slice(0, VIEWER_WORDS_MAX - 1).join('')}\u2026` : words.join('');
-    // A card that task keeps private from this one (thread-kept-from.ts): where his reply went, never its title or his words.
-    const { keptFromIn, keptWords } = await import('./thread-kept-from.js');
-    const all = await orgTasks();
-    if (keptFromIn(viewer, owner, t, tasksByIdOf(all))) {
-      await rideAnswered(s.claudeSessionId, `- ${q(orgDisplayTitle(ownerTask))} (${owner}): his reply on its card ${t.id}, typed in your Threads, goes to it, not to you. ${keptWords(t.id)}`);
-      return;
-    }
     await rideAnswered(s.claudeSessionId, `- ${q(orgDisplayTitle(ownerTask))} (${owner}): his reply on its card ${t.id} ${q(t.title)}, typed in your Threads, goes to it, not to you${said ? `: ${q(said)}` : ''}.`);
   } catch (err) {
     log.task.warn('org thread reply: the node he typed in was not told', { viewer, owner, threadId: t.id, error: err instanceof Error ? err.message : String(err) });
@@ -618,7 +608,6 @@ async function tellAbove(owner: string): Promise<void> {
     const { keepsThreads } = await import('./keeps-threads.js');
     const { orgDisplayTitle } = await import('./org-tree.js');
     const { rideAnswered } = await import('./thread-answered-notes.js');
-    const { keptFromIn, keptWords } = await import('./thread-kept-from.js');
     const all = await orgTasks();
     const ownerTask = all.find((t) => t.id === owner);
     if (!ownerTask) return;
@@ -629,7 +618,7 @@ async function tellAbove(owner: string): Promise<void> {
       if (!v || !keepsThreads(v) || !openTask(v)) continue;
       const s = await leadSession(id).catch(() => null);
       if (!s) continue;
-      for (const { t } of untold) await rideAnswered(s.claudeSessionId, keptFromIn(id, owner, t, byId) ? `- ${q(name)} (${owner}): he answered its thread ${t.id}. ${keptWords(t.id)}` : `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
+      for (const { t } of untold) await rideAnswered(s.claudeSessionId, `- ${q(name)} (${owner}): he answered its thread ${t.id} ${q(t.title)}.`);
     }
   } catch (err) {
     log.task.warn('org thread reply: the leaders were not told', { owner, error: err instanceof Error ? err.message : String(err) });

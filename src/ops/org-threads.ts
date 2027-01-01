@@ -163,10 +163,8 @@ defineOp({
     const got = await call('GET', `/tasks/${encodeURIComponent(id)}/threads?${withClosed ? '' : 'open=1&'}${pageQuery(caller?.answer ? 'lean' : 'whole', args as PageAsk)}`) as Record<string, unknown>
     // A server from before the page (2026-12-24) sends the whole list: the same cut, here.
     const { open_count: open, missing = [], next: _next, ...body } = got.page ? got as ReturnType<typeof threadsPage> : threadsPage(got, args as PageAsk)
-    // Threads its task keeps private from the caller are left out at the exit (core/org/thread-kept-read.ts), which says so.
-    const kept = typeof body.kept_private === 'string' ? ` ${body.kept_private}` : ''
-    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.${kept}${copyWords(body)}`
-    const next = kept ? 'Ask that task with task_send for what you need of them.' : 'No further action is required.'
+    const said = `"${String(body.title)}" has ${open} open thread(s)${body.closed_count ? ` (${String(body.closed_count)} closed this week)` : ''}.${copyWords(body)}`
+    const next = 'No further action is required.'
     if (!ids && !state && offset === undefined && limit === undefined) return withOutcome(body, said, next)
     const matched = body.page.total
     return withOutcome(
@@ -300,7 +298,7 @@ defineOp({
 /** A type, not an interface: withOutcome takes it as a Record. */
 /** `card_note`: what the write has to say of the card it wrote (org-threads-v1.ts cardNote). */
 type CardRead = { card_note?: string; /** The Requests it titled, a sentence each (core/org/request-call.ts requestDone). */ request_done?: string[] }
-type PatchAnswer = { thread: ThreadView; kept_private?: string; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
+type PatchAnswer = { thread: ThreadView; merged?: string; merged_on?: { task: string; title: string }; closed_already?: true; skipped?: Array<{ id: string; code: string }> } & CardRead
 
 /** What an acknowledge named that was not read, said in the answer (never a write that read nothing with no word). */
 const skippedNote = (body: PatchAnswer): string | null => {
@@ -432,8 +430,6 @@ defineOp({
     const was = why && body.thread?.closed && body.thread.closed.why !== why ? body.thread.closed : null
     if (was) body = { ...body, closed_already: true }
     const long = [...(body.request_done ?? []), skippedNote(body), body.card_note].filter(Boolean).join(' ') || null
-    // A thread kept private from this task (web/routes/thread-kept-gate.ts): its id and the one sentence, with what was left undone.
-    if (body.kept_private) return withOutcome(body, body.kept_private, long ?? 'No further action is required.')
     return withOutcome(
       body,
       body.merged ? `Thread ${body.merged} is now under ${body.thread.id} "${body.thread.title}"${body.merged_on ? ` on ${body.merged_on.title}'s Threads (${body.merged_on.task}; yours closed as moved)` : ''} (${body.thread.messages?.length ?? 0} messages).`
@@ -447,7 +443,6 @@ defineOp({
       changed: Object.keys(args).filter((k) => k !== 'id' && k !== 'task' && args[k] !== undefined && !((k === 'close' || k === CLOSE_WHY_FIELD || k === 'user_words') && objOf(result).closed_already)),
       ...(objOf(result).merged ? { merged: objOf(result).merged } : {}),
       ...(objOf(result).merged_on ? { merged_on: objOf(result).merged_on } : {}),
-      ...(objOf(result).kept_private ? { kept_private: objOf(result).kept_private } : {}),
     }),
   },
   tags: { readonly: false, remote: 'allow' },
@@ -663,9 +658,7 @@ defineOp({
     const body = await call('POST', `/tasks/${encodeURIComponent(id)}/threads`, {
       text: args.text, ...(args.answers ? { answers: true } : {}), ...(args.thread ? { thread: args.thread } : {}), ...(args.at ? { at: args.at } : {}),
       ...(typeof args.separate_reason === 'string' ? { separate_reason: args.separate_reason } : {}),
-    }) as { thread: ThreadView; created: boolean; open_threads?: string[]; words?: string; kept_private?: string }
-    // Filed on a thread kept private from this task (web/routes/thread-kept-gate.ts): its id and the one sentence.
-    if (body.kept_private) return withOutcome(body, body.kept_private, 'No further action is required.')
+    }) as { thread: ThreadView; created: boolean; open_threads?: string[]; words?: string }
     return withOutcome(body, body.created ? `Filed as a new thread ${body.thread.id}.${body.words ? ` ${body.words}` : ''}` : `Filed under ${body.thread.id} "${body.thread.title}".${body.words ? ` ${body.words}` : ''}`,
       body.created ? `Give it a short title with thread_update {"id":"${body.thread.id}","title":"..."}.` : 'No further action is required.')
   },

@@ -20,7 +20,6 @@ import { writeQuestionLines, type QuestionLine } from '../../core/org/request-as
 import { body, param, RouteError } from './board-v1.js'
 import { callerOf, leaderOnly, nodeTask, route } from './org-threads-v1.js'
 
-import { livesOnNode, refuseKept } from './thread-kept-gate.js'
 
 export const threadQuestionLinesV1Router = Router()
 const LINES_MAX = 100
@@ -43,8 +42,6 @@ threadQuestionLinesV1Router.post('/tasks/:id/threads/:thread/question-lines', le
   if (b.undo !== true && !requestResponseNow()) throw new RouteError(409, 'request_response_off', 'threads_request_response is off: nothing was written.')
   const { by } = await callerOf(req)
   const node = await livesOn(task.id, thread)
-  // A message's question line is no plain message: a task the thread is kept from writes none (core/org/thread-kept-write.ts).
-  await refuseKept(req, task.id, await livesOnNode(node, thread), thread, 'take')
   const out = await writeQuestionLines(node, thread, lines, b.undo === true)
   log.task.info('org thread question lines', { taskId: node, threadId: out.thread, undo: b.undo === true, written: out.written.length, left: out.left.length, by })
   res.json({ task_id: node, ...out })

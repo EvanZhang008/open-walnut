@@ -64,9 +64,8 @@ interface SentWords { id: string; sessionId: string; text: string; images?: stri
  * team's never what a private one, or one under it, was told). Where it may not, his words stay in the task they were said to, and that card goes on asking.
  */
 async function toldOnCard(taskId: string, holder: string): Promise<boolean> {
-  const [{ taskStoreSnapshot }, { toldTo, treeAround }, { keptFromTask }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js'), import('../org/thread-kept-from.js')]);
-  const all = await taskStoreSnapshot(), above = treeAround(taskId, all, { allOpen: true }).some((r) => r.relation === 'ancestor' && r.task.id === holder);
-  const may = await toldTo(holder, all)({ taskId }) && (above || !(await keptFromTask(holder, taskId, undefined)));
+  const [{ taskStoreSnapshot }, { toldTo }] = await Promise.all([import('../task-manager.js'), import('../same-ask-tree.js')]);
+  const may = await toldTo(holder, (await taskStoreSnapshot()))({ taskId });
   if (!may) log.session.info('words in the box of a thing a close left him stay off the card that asks it: its task may not be told them', { taskId, holder });
   return may;
 }

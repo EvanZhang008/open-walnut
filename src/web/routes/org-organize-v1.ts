@@ -51,7 +51,6 @@ import { organizeOffWhy, organizeOn } from '../../core/org/organize/switch.js'
 import type { OrganizeActionId } from '../../core/org/organize/types.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
-import { askerOf } from './thread-kept-gate.js'
 
 export const orgOrganizeV1Router = Router()
 
@@ -163,7 +162,7 @@ orgOrganizeV1Router.post('/org/organize/outdated', route(async (req, res) => {
   }
   const { by, source } = await callerOf(req)
   // The thread's own write, with the flag alone: nothing else of the card moves, nothing is marked read.
-  const thread = await patchThread(task.id, id, { outdated: why }, by, source, { asker: await askerOf(req, task.id) })
+  const thread = await patchThread(task.id, id, { outdated: why }, by, source)
   log.task.info('organize: a card flagged outdated', { taskId: task.id, threadId: id, by, on: !!why })
   const note = why ? stillAsksNote(thread) : undefined
   res.json({ thread: await inItsTree(task.id, thread), ...(note ? { card_note: note } : {}) })

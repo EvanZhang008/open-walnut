@@ -64,32 +64,8 @@ import { readThreads, threadTaskIds, writeThreadsFor } from '../../core/org/thre
 import { carriedRows, poppedIndex, threadsPopUpOn, type PoppedThread } from '../../core/org/thread-popup.js'
 import { body, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
-import { callerSidHeader, callerSidOrOutside } from './changed-by.js'
-import { askerOf } from './thread-kept-gate.js'
-import { keptFromTask } from '../../core/org/thread-kept-from.js'
 
 export const orgThreadsSweepV1Router = Router()
-
-/**
- * What a session's sweep passes over: the cards kept from its task (core/org/thread-kept-write.ts), and how many those are,
- * by a number alone. His page, a script with no session and Walnut itself sweep every card.
- */
-async function keptOutOf<T extends { task: string; thread: string }>(req: Request, rows: readonly T[]): Promise<{ rows: T[]; keptOut: number; left: T[] }> {
-  if (callerSidOrOutside(req) === undefined || !callerSidHeader(req)) return { rows: [...rows], keptOut: 0, left: [] }
-  const asker = await askerOf(req, '')
-  if (asker === undefined) return { rows: [...rows], keptOut: 0, left: [] }
-  const files = new Map<string, Awaited<ReturnType<typeof readThreads>>>()
-  const kept: T[] = [], passed: T[] = [], out = new Set<string>()
-  for (const r of rows) {
-    const file = files.get(r.task) ?? files.set(r.task, await readThreads(r.task)).get(r.task)!
-    if (await keptFromTask(asker, r.task, file.threads.find((t) => t.id === r.thread))) { out.add(r.thread); passed.push(r) }
-    else kept.push(r)
-  }
-  return { rows: kept, keptOut: out.size, left: passed }
-}
-
-/** The answer's word on the cards a sweep passed over as kept private. */
-const keptOutWords = (n: number) => (n ? { kept_out: `${n} card${n === 1 ? '' : 's'} kept private by ${n === 1 ? 'its task was' : 'their tasks were'} left as ${n === 1 ? 'it was' : 'they were'}.` } : {})
 
 /** The longest a read or a write over every node runs before it answers what it has. */
 const SWEEP_ANSWER_MS = 8_000
@@ -232,7 +208,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
   const now = Date.now()
   const until = answerBy()
   const found = node ? { targets: await nodeOlder(node, since, now, whole), partial: false } : await allOlder(since, now, until, whole)
-  const { rows: targets, keptOut } = await keptOutOf(req, found.targets)
+  const targets = found.targets
   const byTask = new Map<string, Map<string, boolean>>()
   for (const t of targets) (byTask.get(t.task) ?? byTask.set(t.task, new Map()).get(t.task)!).set(t.thread, t.own)
   const at = new Date().toISOString()
@@ -261,7 +237,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/ack-older', route(async (req, r
   await keepSweepBatch({ id: batch, at: Date.now(), by, read })
   log.task.info('threads sweep: older cards acknowledged', { batch, scope: b.scope, ...(node ? { taskId: node } : {}), since, cards: read.length, answers, by, ...(partial ? { partial: true } : {}) })
   // `threads`: the cards this batch read, so the page that sent it knows which moves are its own.
-  res.json({ batch, cards: read.length, answers, by, threads: [...new Set(read.map((r) => r.thread))], ...(partial ? { partial: true } : {}), ...keptOutWords(keptOut) })
+  res.json({ batch, cards: read.length, answers, by, threads: [...new Set(read.map((r) => r.thread))], ...(partial ? { partial: true } : {}) })
 }))
 
 /** The shortest quote that can ask for this: an "ok" or a "no" of his names nothing. */
@@ -307,7 +283,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, re
   const node = await nodeOf(b.node)
   primaryOnly()
   const parsed = parseKeepOne(b.threads)
-  const { rows: asks, keptOut } = parsed ? await keptOutOf(req, parsed.map((a) => ({ ...a, task: node }))) : { rows: null, keptOut: 0 }
+  const asks = parsed ? parsed.map((a) => ({ ...a, task: node })) : null
   if (!asks) throw new RouteError(400, 'bad_request', `threads must be 1 to ${KEEP_ONE_MAX} items, each { "thread": "th-...", "keep"?: "tm-..." | "opener" | "description", "covers"?: "<the kept reply's time>" }`)
   const { by, word } = await keepOneWord(req, node)
   if (homeWritesStopped()) throw new RouteError(503, 'stopping', 'Walnut is restarting: nothing was changed. Call it again in a minute.')
@@ -328,7 +304,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/keep-one', route(async (req, re
   log.task.info('threads: one reply left to read on his word', { batch, taskId: node, by, ...(word ? { wordAt: word.at } : {}), kept: out!.kept, skipped: out!.skipped })
   const newer = out!.skipped.some((s) => s.why === 'newer')
   res.json({
-    batch, kept: out!.kept, skipped: out!.skipped, by, threads: out!.kept.map((k) => k.thread), ...keptOutWords(keptOut),
+    batch, kept: out!.kept, skipped: out!.skipped, by, threads: out!.kept.map((k) => k.thread),
     ...(newer ? { hint: 'newer: a result written after his message would be read unseen. Only when the reply you keep is later and holds everything that one says, send that thread again with "covers": "<that reply\'s own time, as thread_get gives it>"; else write one reply that does, first.' } : {}),
   })
 }))
@@ -338,7 +314,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
   if (typeof id !== 'string' || !id.trim()) throw new RouteError(400, 'bad_request', 'batch (the id ack-older answered) is required')
   primaryOnly()
   const { by } = await callerOf(req)
-  const out = await oneSweepUndo(id.trim(), () => undoBatch(id.trim(), by, (rows) => keptOutOf(req, rows)))
+  const out = await oneSweepUndo(id.trim(), () => undoBatch(id.trim(), by))
   log.task.info('threads sweep: older cards taken back', { batch: id.trim(), cards: out.cards, answers: out.answers, gone: out.gone, reopened: out.reopened, by: out.by })
   res.json(out)
 }))
@@ -348,7 +324,7 @@ orgThreadsSweepV1Router.post('/org/threads-sweep/undo', route(async (req, res) =
  * written (leaveSweepBatch), so a try cut off part way (a restart, a failed write) is finished by the
  * next one; a row tried twice changes nothing the second time.
  */
-async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by'], keep: (rows: readonly SweepRead[]) => Promise<{ rows: SweepRead[]; keptOut: number; left: SweepRead[] }>): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by; threads: string[]; kept_out?: string }> {
+async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['by']): Promise<{ cards: number; answers: number; gone: number; reopened: number; by: typeof by; threads: string[] }> {
   // A passing failure reading the kept batches (their lock held) is no 410: the Undo stays offered.
   const found = await findSweepBatch(id).catch((err: unknown) => {
     log.task.warn('threads sweep: the kept batches could not be read for an Undo', { batch: id, error: err instanceof Error ? err.message : String(err) })
@@ -360,8 +336,7 @@ async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['b
       : 'Too late to undo: no batch by that id is kept (it was taken back already, or its 15 minutes ran out). Nothing was changed.')
   }
   const batch = found.batch
-  // `left`: the rows of cards kept from the caller, still his to take back with the same batch.
-  const { rows: undone, keptOut, left } = await keep(batch.read)
+  const undone = batch.read
   const byTask = new Map<string, SweepRead[]>()
   for (const r of undone) (byTask.get(r.task) ?? byTask.set(r.task, []).get(r.task)!).push(r)
   let cards = 0
@@ -384,8 +359,8 @@ async function undoBatch(id: string, by: Awaited<ReturnType<typeof callerOf>>['b
   }
   // Taken out once, when the last node is written (also a batch that read no card): a try cut off before
   // here leaves it whole. Not taken out: a later Undo writes the rows again, which changes nothing of them.
-  await leaveSweepBatch(batch.id, left).catch((e: unknown) => log.task.warn('threads sweep: a batch taken back could not be taken out of the kept ones', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
+  await leaveSweepBatch(batch.id, []).catch((e: unknown) => log.task.warn('threads sweep: a batch taken back could not be taken out of the kept ones', { batch: batch.id, error: e instanceof Error ? e.message : String(e) }))
   // `threads`: the cards of the batch, so the page that sent the Undo knows which moves are its own.
-  return { cards, answers, gone, reopened, by, threads: [...new Set(undone.map((r) => r.thread))], ...keptOutWords(keptOut) }
+  return { cards, answers, gone, reopened, by, threads: [...new Set(undone.map((r) => r.thread))] }
 }
 

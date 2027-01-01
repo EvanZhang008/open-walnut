@@ -45,7 +45,6 @@ import { callerOf, nodeTask, route } from './org-threads-v1.js'
 import { elsewhereThread, viewerIdsOf } from '../../core/org/thread-popup.js'
 import { namedPlace } from '../../core/org/thread-id-place.js'
 import { askAgents, AskError, runIdOf } from '../../core/org/organize/ask.js'
-import { livesOnNode, refuseKept } from './thread-kept-gate.js'
 
 const KEEPS = ['latest', 'combined', 'apart'] as const
 
@@ -92,8 +91,6 @@ orgThreadsCompactV1Router.post('/org/threads-compact/run', route(async (req, res
   const task = await nodeOf(req, b)
   await ready()
   const only = b.thread === undefined ? undefined : await threadOf(task.id, b.thread, b.owner)
-  // A Compact is no plain message: a task the thread is kept from makes or asks none (core/org/thread-kept-write.ts).
-  if (only) await refuseKept(req, task.id, await livesOnNode(only.node, only.id), only.id, 'take')
   const keep = b.keep === undefined ? undefined : KEEPS.find((k) => k === b.keep)
   if (b.keep !== undefined && !keep) throw new RouteError(400, 'bad_request', 'keep must be "latest", "combined" or "apart"')
   if (keep && !only) throw new RouteError(400, 'bad_request', 'keep needs thread (the th-... it is for)')
@@ -141,7 +138,6 @@ orgThreadsCompactV1Router.post('/org/threads-compact/undo', route(async (req, re
   const task = await nodeOf(req, b)
   await ready()
   const { node, id } = await threadOf(task.id, b.thread, b.owner)
-  await refuseKept(req, task.id, await livesOnNode(node, id), id, 'take')
   if (b.at !== undefined && (typeof b.at !== 'string' || !Number.isFinite(Date.parse(b.at)))) throw new RouteError(400, 'bad_request', 'at must be the time of the combined reply to undo (its `at`), or left out')
   const { by } = await callerOf(req)
   const did = await undoCompact(node, id, by, typeof b.at === 'string' ? b.at : undefined)

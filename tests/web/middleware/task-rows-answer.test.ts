@@ -27,10 +27,10 @@ function app(opts: { before?: RequestHandler[]; fields?: string; ended?: (how: s
   })
   return a
 }
-/** A later middleware that cuts an answer, as the exit for private threads does. */
+/** A later middleware that changes an answer, as a replica's own edits do. */
 const cut: RequestHandler = (_req, res, next) => {
   const json = res.json.bind(res)
-  res.json = ((b: { tasks: Array<Record<string, unknown>> }) => json({ ...b, tasks: b.tasks.map(({ words: _w, ...r }) => ({ ...r, sawWords: typeof _w === 'string', kept_private: 'left out: private' })) })) as never
+  res.json = ((b: { tasks: Array<Record<string, unknown>> }) => json({ ...b, tasks: b.tasks.map(({ words: _w, ...r }) => ({ ...r, sawWords: typeof _w === 'string', replica_sync: 'not synced yet' })) })) as never
   next()
 }
 
@@ -46,7 +46,7 @@ describe('a long list of whole tasks', () => {
     expect(all.body.tasks).toHaveLength(N)
     expect(all.body.tasks.some((t: object) => 'words' in t)).toBe(false)
     const some = await request(app({ before: [cut], fields: 'title,sawWords' })).get('/rows')
-    expect(some.body.tasks.at(-1)).toEqual({ id: `t${N - 1}`, title: `Fern ${N - 1} \u6d47\u82b1`, sawWords: true, kept_private: 'left out: private' })
+    expect(some.body.tasks.at(-1)).toEqual({ id: `t${N - 1}`, title: `Fern ${N - 1} \u6d47\u82b1`, sawWords: true, replica_sync: 'not synced yet' })
   })
 
   it('through compression it leaves no listener behind per piece', async () => {
@@ -76,10 +76,10 @@ describe('a long list of whole tasks', () => {
     const server = fs.readFileSync(path.resolve(import.meta.dirname, '../../../src/web/server.ts'), 'utf8')
     const at = server.indexOf("./middleware/task-rows-answer.js')).taskRowsExit")
     expect(at).toBeGreaterThan(0)
-    for (const later of ['leader-words-answers.js', "middleware/kept-exit.js')).keptExit", 'away-reads']) {
+    for (const later of ['leader-words-answers.js', 'away-reads']) {
       const i = server.indexOf(later, at)
       expect(i, later).toBeGreaterThan(at)
     }
-    expect(server.slice(0, at)).not.toMatch(/app\.use\(\(await import\('[^']*(leader-words-answers|kept-exit)/)
+    expect(server.slice(0, at)).not.toMatch(/app\.use\(\(await import\('[^']*leader-words-answers/)
   })
 })

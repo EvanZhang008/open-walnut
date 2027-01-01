@@ -17,7 +17,6 @@
  * (thread-message-fields.ts itemsRefusal), and the answer is 200 only when the stored thread holds
  * what was set (stampsHeld).
  */
-import { livesOnNode, refuseKept, shownUnlessKept } from './thread-kept-gate.js'
 import { Router, type Request } from 'express'
 import { log } from '../../logging/index.js'
 import { isFollower } from '../../core/server-role.js'
@@ -155,12 +154,8 @@ threadItemsV1Router.post('/org/thread-items', route(async (req, res) => {
   const id = threadIdNow(await readThreads(node), b.thread)
   const { by } = await callerOf(req)
   const stamps = stampsOf(b, id, by, new Date().toISOString())
-  // Fields set by id are never a plain message: a task the thread is kept from sets none (core/org/thread-kept-write.ts).
-  const lives = await livesOnNode(node, id)
-  await refuseKept(req, task.id, lives, id, 'take')
   if (b.check === true) { refuseItems((await readThreads(node)).threads, stamps); res.json({ ok: true }); return }
   const thread = await writeItemStamps(node, stamps)
   log.task.info('org thread items set', { taskId: node, threadId: id, by, artifacts: stamps.artifacts === undefined ? undefined : stamps.artifacts?.length ?? 0, replies: stamps.replies?.length ?? 0, messages: stamps.messages?.length ?? 0 })
-  // Set on a thread kept from this task: its id and the one sentence (thread-kept-gate.ts).
-  res.json(await shownUnlessKept(req, task.id, lives, id, async () => ({ thread: await inItsTree(node, thread) })))
+  res.json({ thread: await inItsTree(node, thread) })
 }))

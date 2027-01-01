@@ -14,7 +14,6 @@ import { asksHim } from '../org/ask-alike.js';
 import { hisRepliesSince, pointerNow, type DecisionPointer } from '../org/card-pointer.js';
 import { repliesToDecision } from '../org/thread-picked.js';
 import { closedByHim } from '../org/thread-closed-by.js';
-import { keptFromIn } from '../org/thread-kept-from.js';
 import type { OrgThread, ThreadMessage } from '../org/threads-model.js';
 import { areaAllows } from '../router/same-area.js';
 import { foldOf } from '../same-ask.js';
@@ -161,8 +160,6 @@ export async function mayBeTold(task: Task, node: string, tasks: readonly string
 /** The place a card went to (CardEnd): the card `threadId` of `node`, `now` as it is there. `readIt`: the call that reads it. */
 async function placeFor(task: Task, node: string, threadId: string, now: OrgThread | undefined, merged: boolean, all: readonly Task[], readIt: string | undefined): Promise<{ to: string; read?: string; own?: true; gone?: true }> {
   if (node === task.id) return { to: merged ? `your own card ${threadId}` : 'your own Threads', ...(now ? { own: true } : { gone: true }) };
-  // A task whose threads are kept from this one (thread-kept-from.ts): neither its name nor a call that names it, which would read nothing.
-  if (now && keptFromIn(task.id, node, now, tasksByIdOf(all))) return { to: 'a task that keeps its threads private' };
   const told = await mayBeTold(task, node, now?.tasks, all);
   const to = merged ? cardFor(now ?? { id: threadId, title: '' }, node, all, told) : told ? taskName(node, all) : `the task ${node}`;
   return { to, ...(!readIt ? { gone: true } : told ? {} : { read: readIt }) };
@@ -186,7 +183,7 @@ export function threadsReader(readThreads: (node: string) => Promise<{ threads: 
  */
 export async function pointedCard(
   task: Task, ref: DecisionPointer, all: readonly Task[], threadsOf: ThreadsOf, wentOn: (card: OrgThread) => boolean,
-): Promise<{ card: OrgThread; end: CardEnd | null; lost: readonly ThreadMessage[]; lists: string[] | null | undefined; readIt?: string; holder?: { node: string; tasks: readonly string[] } } | null> {
+): Promise<{ card: OrgThread; end: CardEnd | null; lost: readonly ThreadMessage[]; lists: string[] | null | undefined; readIt?: string } | null> {
   const at = { node: ref.taskId, threadId: pointerNow(ref, (await threadsOf(ref.taskId)) ?? []).thread! };
   const { mark: there, threads } = await followedPlace({ ask: '', with: '', at: '', ...at }, threadsOf);
   if (!threads) return null;
@@ -200,14 +197,13 @@ export async function pointedCard(
   // that id names an emptied record there.
   const kept = all.some((t) => t.id === at.node);
   const readIt = now && holder ? readCard(merged && node !== at.node ? now.id : at.threadId, kept ? at.node : node) : undefined;
-  // `holder`: the task the card lives on now and the tasks it is handed to there, none when it is gone (a note about it follows the rule of that task's threads).
-  if (!merged && node === at.node) return { card: now ?? { id: at.threadId, title: '', messages: [] as OrgThread['messages'] } as OrgThread, end: cardEnd(now, holder, !!now && wentOn(now)), lost: [], lists: now?.tasks, readIt, ...(now ? { holder: { node, tasks: now.tasks ?? [] } } : {}) };
+  if (!merged && node === at.node) return { card: now ?? { id: at.threadId, title: '', messages: [] as OrgThread['messages'] } as OrgThread, end: cardEnd(now, holder, !!now && wentOn(now)), lost: [], lists: now?.tasks, readIt };
   const old = (await threadsOf(at.node)) ?? [];
   const left = old.find((t) => t.id === at.threadId);
   const place = await placeFor(task, node, there.threadId!, now, merged, all, readIt);
   // The copy a move left has them still.
   const copy = kept && left?.messages.length ? readCard(at.threadId, at.node) : undefined;
-  return { ...asLeft(now, at.threadId, left, [...threads, ...old]), end: { how: merged ? 'merged' : 'moved', ...place }, readIt: readIt ?? copy, ...(now ? { holder: { node, tasks: now.tasks ?? [] } } : {}) };
+  return { ...asLeft(now, at.threadId, left, [...threads, ...old]), end: { how: merged ? 'merged' : 'moved', ...place }, readIt: readIt ?? copy };
 }
 
 /**
@@ -227,9 +223,7 @@ export async function pointerEndLine(task: Task | null | undefined): Promise<str
     if (task.user_status?.state !== 'needs') return '';
     const all = await (await import('../task-manager.js')).taskStoreSnapshot();
     const owner = all.find((t) => t.id === ref.taskId);
-    // A task that keeps its threads from this one is told its id alone (keptFromIn): no call would read its ask.
-    const kept = !!owner && keptFromIn(task.id, owner.id, undefined, tasksByIdOf(all));
-    return (await import('./owner-answered.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all), kept);
+    return (await import('./owner-answered.js')).ownerEndLine(ref, owner, await mayBeTold(task, ref.taskId, [], all));
   }
   if (!ref.thread) return '';
   const [{ taskStoreSnapshot }, { readThreads }, { goneOn }] = await Promise.all([import('../task-manager.js'), import('../org/threads-store.js'), import('../org/card-pointer.js')]);

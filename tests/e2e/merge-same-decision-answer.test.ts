@@ -356,20 +356,19 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_st
     went(await call('POST', `/api/v1/tasks/${own.shed.id}/threads/${own.above}/move`, { to: own.bed.id, why: 'The cage is theirs.' }))
     await vi.waitFor(async () => expect((await getTask(own.bed.id)).card_follows ?? []).toEqual([]), SOON)
   })
-  it('the count of such questions whose task was never told: only one he answered with nothing following it, a private task\'s apart, and it writes nothing', async () => {
+  it('the count of such questions whose task was never told: only one he answered with nothing following it, a task kept local\'s as any other, and it writes nothing', async () => {
     const { countClosedUnread } = await import('../../src/core/org/thread-closed-unread.js')
-    const count = async () => { const { merged, kept_local } = await countClosedUnread(); return { merged, kept: kept_local.merged } }
+    const count = async () => { const { merged } = await countClosedUnread(); return { merged } }
     const was = await count()
     /** As a merge left it before the task followed its question there. */
     const older = async () => { const m = await ownMerged(NETS); await updateTaskRaw(m.bed.id, { card_follows: [] } as never, { source: 'test' }); return m }
     const both = async ({ shed, above }: { shed: Node; above: string }) => { await picks(shed, above, CAGE.picks[0]!); await asksThere(shed, above, NETS); await picks(shed, above, NETS.picks[0]!) }
-    const told = await ownMerged(NETS), lost = await older(), waits = await older(), hidden = await older()
-    await updateTaskRaw(hidden.bed.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
-    await both(told); await both(lost); await both(hidden); await picks(waits.shed, waits.above, CAGE.picks[0]!)
+    const told = await ownMerged(NETS), lost = await older(), waits = await older(), local = await older()
+    await updateTaskRaw(local.bed.id, { sync_hold: { target: 'local', state: 'private', by: 'user', at: new Date().toISOString() } } as never, { source: 'test' })
+    await both(told); await both(lost); await both(local); await picks(waits.shed, waits.above, CAGE.picks[0]!)
     await vi.waitFor(async () => expect(await notesOn(told.bed, told.above)).toHaveLength(1), SOON); await quiet()
     const before = JSON.stringify(await cardsOf(lost.shed)), is = await count()
-    expect(is.merged).toEqual({ ...was.merged, brought: was.merged.brought + 3, answered: was.merged.answered + 2, told: was.merged.told + 1, no_record: { ...was.merged.no_record, last_7_days: was.merged.no_record.last_7_days + 1 } })
-    expect(is.kept).toMatchObject({ brought: was.kept.brought + 1, answered: was.kept.answered + 1, no_record: { last_7_days: was.kept.no_record.last_7_days + 1 } })
+    expect(is.merged).toEqual({ ...was.merged, brought: was.merged.brought + 4, answered: was.merged.answered + 3, told: was.merged.told + 1, no_record: { ...was.merged.no_record, last_7_days: was.merged.no_record.last_7_days + 2 } })
     expect(await notesOn(lost.bed, lost.above)).toEqual([])
     expect(JSON.stringify(await cardsOf(lost.shed))).toBe(before)
   })

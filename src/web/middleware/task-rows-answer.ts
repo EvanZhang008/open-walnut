@@ -5,8 +5,8 @@
  * those fields and the id, and a long list goes out in pieces, each once the client took the one before.
  *
  * The route still answers through res.json with whole rows and only says how they leave (taskRowsAnswer).
- * This wrapper is the innermost: it is mounted before everything that changes an answer on its way out (the
- * exit for private threads, a replica's own edits, its leader's words), so each of them still sees every row
+ * This wrapper is the innermost: it is mounted before everything that changes an answer on its way out (a
+ * replica's own edits, its leader's words), so each of them still sees every row
  * whole, and what is cut or written here has passed them all.
  */
 import type { NextFunction, Request, Response } from 'express'
@@ -30,8 +30,8 @@ export function taskRowsAnswer(res: Response, fields?: readonly string[]): void 
   res.locals.taskRows = { fields }
 }
 
-/** What a later step says about the row itself (words kept private, a write not synced yet): always sent, or the reader takes a missing field for an empty one. */
-const ROW_NOTES = ['kept_private', 'replica_sync']
+/** What a later step says about the row itself (a write not synced yet): always sent, or the reader takes a missing field for an empty one. */
+const ROW_NOTES = ['replica_sync']
 
 function pick(row: unknown, names: readonly string[]): unknown {
   const from = row as Record<string, unknown>

@@ -4,7 +4,7 @@
  * id; the message that asks it takes the same id and, where it kept none, the card's choices. The id is made from the card and its
  * question, so a second run gives the same one. No words are read or matched: a card with no question of its own, or one done with,
  * stays as it is. A card whose id is not the one of the question that waits on it (split-ask-id.ts: a move gave the card a new
- * one) takes that question's; with questions of several ids waiting it stays (`several`). So does a card of a task kept local (`kept_local`, private-tasks/visibility.ts keptLocal), and one where what he sees
+ * one) takes that question's; with questions of several ids waiting it stays (`several`). So does one where what he sees
  * would change, now or after the next ordinary write (`would_change`, `next_write`, thread-step-check.ts). Pure.
  */
 import crypto from 'node:crypto';
@@ -14,7 +14,7 @@ import { countThread, isRaw, repliesIn, storedReplies, withHeads, type Raw } fro
 import type { ReadBy } from './thread-one-shape-once.js';
 import { ASKED, outlastsNextWrite, seenAlike, sees, type Sees } from './thread-step-check.js';
 
-export const ASK_IDS_LEFT = ['kept_local', 'would_change', 'next_write', 'several', 'other_question'] as const;
+export const ASK_IDS_LEFT = ['would_change', 'next_write', 'several', 'other_question'] as const;
 /** `id`: the decision id the card took, or with `left` would take but stays without, with why; `was`: the card's own, where it had one; `message`: the id of the message that asks it, where one does. */
 export interface AskIdGiven { made: Raw; id?: string; was?: string; message?: string; left?: (typeof ASK_IDS_LEFT)[number] }
 
@@ -60,12 +60,11 @@ export function askIdGiven(kept: Raw): AskIdGiven {
   return { made, id, ...(was ? { was } : {}), ...(typeof it?.id === 'string' ? { message: it.id } : {}) };
 }
 
-/** The step on a stored card of its node: `local`, the node's task or one above it is kept local. Pure. */
-export function askIdsOn(kept: Raw, read: ReadBy, now: number, local: boolean): AskIdGiven {
+/** The step on a stored card of its node. Pure. */
+export function askIdsOn(kept: Raw, read: ReadBy, now: number): AskIdGiven {
   const a = askIdGiven(kept);
   if (!a.id) return a;
   const stays = (left: NonNullable<AskIdGiven['left']>): AskIdGiven => ({ ...a, made: kept, left });
-  if (local) return stays('kept_local');
   const [was, is] = [read(kept), read(a.made)];
   const [saw, see] = was && is ? [sees(kept, read, now), sees(a.made, read, now)] : [];
   const alike = !!saw && !!see && (seenAlike(saw, see) || (!!a.message && onItsMessage(saw, see, a.message)));

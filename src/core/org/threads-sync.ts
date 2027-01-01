@@ -1113,8 +1113,6 @@ export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => 
  * its views are computed again. Eight frames: a database write has three of the store's own over who asked for it.
  */
 export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 8)
-/** How many writes noteThreadsWrite counted, in either store: a verdict kept over every node's threads (thread-kept-read.ts keptIndexFor) holds until it changes. */
-export const threadsWritten = (): number => noteThreadsWrite.calls()
 /** Of its own, so the line begins with syncFromJson: the counter leaves out the function that calls it. */
 function noteFileTakenIn(): void { noteThreadsWrite() }
 

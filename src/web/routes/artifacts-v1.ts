@@ -27,7 +27,6 @@ import { withDeadline } from '../../lib/with-deadline.js'
 import { log } from '../../logging/index.js'
 import { body, resolveTask, RouteError } from './board-v1.js'
 import { callerOf, nodeTask, route } from './org-threads-v1.js'
-import { keptFromCaller, livesOnNode, readerOf, refuseKept } from './thread-kept-gate.js'
 import { writeItemStamps } from './thread-items-v1.js'
 
 export const artifactsV1Router = Router()
@@ -47,13 +46,12 @@ async function nodeOf(req: Request, id: string) {
   return nodeTask(req)
 }
 
-/** The thread `id` where it lives now, as the caller may see it. */
-async function threadOf(req: Request, node: string, id: string, ask: 'read' | 'take'): Promise<{ node: string; thread: OrgThread }> {
+/** The thread `id` where it lives now. */
+async function threadOf(req: Request, node: string, id: string): Promise<{ node: string; thread: OrgThread }> {
   if (!THREAD_ID_RE.test(id)) throw new RouteError(400, 'bad_request', 'thread must be a thread id (th-...)')
   const holder = await livesOn((await nodeOf(req, node)).id, id)
   const file = await readThreads(holder)
   const now = threadIdNow(file, id)
-  await refuseKept(req, node, await livesOnNode(holder, now), now, ask)
   const thread = file.threads.find((t) => t.id === now)
   if (!thread) throw new RouteError(404, 'not_found', `No thread ${id}.`)
   return { node: holder, thread }
@@ -76,22 +74,20 @@ artifactsV1Router.get('/artifacts', route(async (req, res) => {
   const thread = text(req.query.thread)
   const task = text(req.query.task)
   if (task) {
-    const answer = await timely(taskArtifacts((await resolveTask(task)).id, await readerOf(req)))
+    const answer = await timely(taskArtifacts((await resolveTask(task)).id))
     if (!answer) throw new RouteError(404, 'not_found', `No task ${task}.`)
     res.json(answer)
     return
   }
   if (!node) throw new RouteError(400, 'bad_request', 'Name a task (task=<id>), or the task that keeps the threads (node=<id>).')
   if (thread) {
-    const at = await threadOf(req, node, thread, 'read')
+    const at = await threadOf(req, node, thread)
     res.json({ artifacts: (await timely(threadsArtifacts([at.thread])))[at.thread.id] ?? [] })
     return
   }
   const id = (await nodeOf(req, node)).id
   const open = (await readThreads(id)).threads.filter((t) => !t.closed)
-  const seen: OrgThread[] = []
-  for (const t of open) if (!(await keptFromCaller(req, id, { node: id, thread: t }, 'read'))) seen.push(t)
-  res.json({ threads: await timely(threadsArtifacts(seen)) })
+  res.json({ threads: await timely(threadsArtifacts(open)) })
 }))
 
 artifactsV1Router.post('/artifacts', route(async (req, res) => {
@@ -114,10 +110,10 @@ artifactsV1Router.post('/artifacts', route(async (req, res) => {
     const madeHere = remove && task.link_record?.some((r: LinkRecord) => r.how === 'made' && r.target.toLowerCase() === remove.toLowerCase())
     if (madeHere) throw new RouteError(409, 'made_here', 'This task made it, so it stays on its record.')
     const changed = await changeTaskArtifact(task, change, by !== 'human')
-    res.json({ ...(await taskArtifacts(task.id, await readerOf(req)) ?? { artifacts: [] }), changed })
+    res.json({ ...(await taskArtifacts(task.id) ?? { artifacts: [] }), changed })
     return
   }
-  const at = await threadOf(req, text(b.node), text(b.thread), 'take')
+  const at = await threadOf(req, text(b.node), text(b.thread))
   const target = tag ? linkTargetOfTag(tag.tag)! : remove
   const there = keptAs(at.thread.artifacts, target, patterns)
   // A merged thread may hold more than one is given (THREAD_ARTIFACTS_KEPT): what to take off is said by its own number.

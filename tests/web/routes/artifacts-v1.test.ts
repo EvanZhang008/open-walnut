@@ -101,12 +101,12 @@ describe('artifacts', () => {
   })
 
   it('finds by a search a review that only a thread holds', async () => {
-    await post({ node: lead, thread, add: 'https://reviews.example.dev/reviews/CR-2001' })
+    await post({ node: lead, thread, add: 'https://reviews.example.com/reviews/CR-2001' })
     await vi.waitFor(async () => {
-      expect((await linksForSearch('CR-2001', undefined)).links).toEqual([expect.objectContaining({ target: 'https://reviews.example.dev/reviews/CR-2001', made_by: null, threads: [expect.objectContaining({ id: thread, node: lead })] })])
+      expect((await linksForSearch('CR-2001')).links).toEqual([expect.objectContaining({ target: 'https://reviews.example.com/reviews/CR-2001', made_by: null, threads: [expect.objectContaining({ id: thread, node: lead })] })])
     }, { timeout: 20_000, interval: 100 })
-    await post({ node: lead, thread, remove: 'https://reviews.example.dev/reviews/CR-2001' })
-    expect((await linksForSearch('CR-2001', undefined)).links).toEqual([])
+    await post({ node: lead, thread, remove: 'https://reviews.example.com/reviews/CR-2001' })
+    expect((await linksForSearch('CR-2001')).links).toEqual([])
   }, 30_000)
 
   it('names the thread of a task on a list that is neither its own nor its lead\'s', async () => {
@@ -115,9 +115,9 @@ describe('artifacts', () => {
     const send = (method: string, path: string, b: unknown) => fetch(`${base}/api/v1/tasks/${far}/threads${path}`, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) })
     const id = (await (await send('POST', '', { title: 'Bean poles', text: 'The bean poles lean' })).json() as any).thread.id
     await send('PATCH', `/${id}`, { add_tasks: [maker] })
-    await vi.waitFor(async () => expect((await taskArtifacts(maker, undefined))!.threads.map((t) => t.id).sort()).toEqual([id, thread].sort()), { timeout: 20_000, interval: 100 })
+    await vi.waitFor(async () => expect((await taskArtifacts(maker))!.threads.map((t) => t.id).sort()).toEqual([id, thread].sort()), { timeout: 20_000, interval: 100 })
     expect((await send('PATCH', `/${id}`, { drop_tasks: [maker] })).status).toBe(200)
-    expect((await taskArtifacts(maker, undefined))!.threads.map((t) => t.id)).toEqual([thread])
+    expect((await taskArtifacts(maker))!.threads.map((t) => t.id)).toEqual([thread])
   }, 30_000)
 
   it('keeps a link a person put on a thread as it is merged into another', async () => {
@@ -129,14 +129,12 @@ describe('artifacts', () => {
     expect(merged.thread.artifacts).toEqual([expect.objectContaining({ ref: TICKET, by: 'user' })])
   })
 
-  // Who a thread is kept from is one rule's to say (core/org/thread-kept-from.ts): a task kept off an outside service reads like any other.
+  // A task kept off an outside service reads like any other: its threads are named to every reader alike.
   it('names the thread of a task kept off an outside service to an agent that asks for the maker', async () => {
-    expect((await taskArtifacts(maker, undefined))!.threads).toEqual([expect.objectContaining({ id: thread, node: lead })])
-    expect((await taskArtifacts(maker, other))!.threads).toHaveLength(1)
+    expect((await taskArtifacts(maker))!.threads).toEqual([expect.objectContaining({ id: thread, node: lead })])
     await setTaskSyncHold(lead, { state: 'private', by: 'words', target: 'tracker', at: '2026-01-02T00:00:00.000Z' } as never)
     expect((await getTask(lead)).sync_hold?.state).toBe('private')
-    expect((await taskArtifacts(maker, other))!.threads).toHaveLength(1)
-    expect((await linksForSearch(CR, other)).links?.[0]?.threads).toHaveLength(1)
-    expect((await linksForSearch(CR, undefined)).links?.[0]?.threads).toHaveLength(1)
+    expect((await taskArtifacts(maker))!.threads).toHaveLength(1)
+    expect((await linksForSearch(CR)).links?.[0]?.threads).toHaveLength(1)
   })
 })

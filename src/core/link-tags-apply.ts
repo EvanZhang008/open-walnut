@@ -85,7 +85,7 @@ export async function tagMadeLink(taskId: string, url: string, source: string): 
 
 /** The links a search names when the whole of it is one link or its id (link-record.ts), with the
  *  task that made each. Undefined for any other search. */
-export async function linksAsked(q: string, viewer: string | undefined): Promise<LinkFound[] | undefined> {
+export async function linksAsked(q: string): Promise<LinkFound[] | undefined> {
   // A replica's rows carry no link record: it says nothing rather than "no record".
   const { isFollower } = await import('./server-role.js')
   if (isFollower()) return undefined
@@ -98,21 +98,21 @@ export async function linksAsked(q: string, viewer: string | undefined): Promise
     // The maker's threads; of a link nobody is on record for, those of the tasks it is on.
     const at = (f.made_by ? [f.made_by] : f.linked_on ?? []).flatMap((h) => tasks.find((t) => t.id === h.id) ?? [])
     const threads: NonNullable<LinkFound['threads']> = []
-    for (const t of at) for (const x of await threadsDoneBy(t, viewer)) if (!threads.some((y) => y.id === x.id)) threads.push(x)
+    for (const t of at) for (const x of await threadsDoneBy(t)) if (!threads.some((y) => y.id === x.id)) threads.push(x)
     if (threads.length) f.threads = threads.slice(0, 5)
   }
-  return withThreadLinks(found, query, viewer)
+  return withThreadLinks(found, query)
 }
 
 /** `found` and the links threads hold themselves (put there from a card, or by thread_update): each
- *  read again where the index says it is, and none of a thread kept from `viewer`. */
-async function withThreadLinks(found: LinkFound[], query: LinkQuery, viewer: string | undefined): Promise<LinkFound[]> {
+ *  read again where the index says it is. */
+async function withThreadLinks(found: LinkFound[], query: LinkQuery): Promise<LinkFound[]> {
   const at = await fromThreadIndex((index) => index.threadsHoldingLink(query.needle))
   if (!at.length) return found
-  const [{ readThreads }, { keptFromTask }, patterns] = await Promise.all([import('./org/threads-store.js'), import('./org/thread-kept-from.js'), linkPatterns()])
+  const [{ readThreads }, patterns] = await Promise.all([import('./org/threads-store.js'), linkPatterns()])
   for (const { node, thread } of at) {
     const t = await readThreads(node).then((f) => f.threads.find((x) => x.id === thread), () => undefined)
-    if (!t || (viewer !== undefined && await keptFromTask(viewer, node, t))) continue
+    if (!t) continue
     for (const a of ownArtifacts(t.artifacts, patterns)) {
       const target = linkTargetOfTag(a.tag)
       if (!target || !isLinkAsked(target, query)) continue
@@ -126,8 +126,8 @@ async function withThreadLinks(found: LinkFound[], query: LinkQuery, viewer: str
 
 /** `links` as every search answer carries it (/api/search, /api/v1/search and its relay): first in the
  *  answer, so one cut to fit keeps it; nothing for a search that is not one link. */
-export async function linksForSearch(q: string, viewer: string | undefined): Promise<{ links?: LinkFound[] }> {
-  const links = await linksAsked(q, viewer)
+export async function linksForSearch(q: string): Promise<{ links?: LinkFound[] }> {
+  const links = await linksAsked(q)
   return links ? { links } : {}
 }
 
@@ -139,16 +139,15 @@ async function fromThreadIndex<T>(read: (index: typeof import('./search/thread-i
   }
 }
 
-/** The open threads that name the task as doing their work: its own, its lead's, and by the thread index those on any other list. `viewer`: the task
- *  that asks, given none kept private from it ('' for a caller nobody can place); undefined: the user. */
-export async function threadsDoneBy(task: { id: string; parent_task_id?: string }, viewer: string | undefined): Promise<NonNullable<LinkFound['threads']>> {
-  const [{ readThreads }, { keptFromTask }] = await Promise.all([import('./org/threads-store.js'), import('./org/thread-kept-from.js')])
+/** The open threads that name the task as doing their work: its own, its lead's, and by the thread index those on any other list. */
+export async function threadsDoneBy(task: { id: string; parent_task_id?: string }): Promise<NonNullable<LinkFound['threads']>> {
+  const { readThreads } = await import('./org/threads-store.js')
   const out: NonNullable<LinkFound['threads']> = []
   const elsewhere = (await fromThreadIndex((index) => index.threadsWorkedBy(task.id))).map((x) => x.node)
   for (const node of new Set([task.parent_task_id, task.id, ...elsewhere])) {
     if (!node) continue
     const threads = await readThreads(node).then((f) => f.threads, () => [])
-    for (const t of threads) if (!t.closed && t.tasks?.includes(task.id) && !(viewer !== undefined && await keptFromTask(viewer, node, t))) out.push({ id: t.id, title: t.title, node })
+    for (const t of threads) if (!t.closed && t.tasks?.includes(task.id)) out.push({ id: t.id, title: t.title, node })
   }
   return out.slice(0, 5)
 }
