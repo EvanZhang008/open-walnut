@@ -51,6 +51,7 @@ describe('the time a line with no words moved', () => {
   it.each([
     ['the note of the others has the later time too', { othersWaited: at(600) }],
     ['the reply does not say that a line named it', { byName: undefined }],
+    ['the note went when it was put back under its message, its words an update read since', { kind: 'update', said: true, for: [1], write: 'oc-00000000000a', othersWaited: undefined, byName: undefined, acted: { at: at(609), how: 'ack', by: 'human' } }],
   ])('goes back where %s', async (_what, more) => {
     await lay([his(1, 1, [moved(1, more)]), his(2, 2)])
     const plan = await dry()
@@ -59,8 +60,7 @@ describe('the time a line with no words moved', () => {
   })
 
   it.each([
-    ['a reply with no note that others waited', () => [his(1, 1, [moved(1, { othersWaited: undefined })])]],
-    ['one the others waited beside at another time', () => [his(1, 1, [moved(1, { othersWaited: at(300) })])]],
+    ['one filed a moment before its time', () => [his(1, 1, [reply(1, { at: new Date(T0 + 5 * 60_000 + 40).toISOString() })])]],
     ['one with its first time', () => [his(1, 1, [reply(1, { othersWaited: at(5), byName: true })])]],
     ['words of a turn\'s own reply', () => [his(1, 1, [moved(1, { from: 'answer' })])]],
     ['a decision', () => [his(1, 1, [moved(1, { kind: 'ask', from: 'ask', ask: 'Which sample?', options: ['One', 'Two'], acted: { at: at(700), how: 'choice' } })])]],
@@ -77,5 +77,21 @@ describe('the time a line with no words moved', () => {
     await lay(messages())
     const plan = await dry()
     expect([plan.moved_times!.put.count, plan.moved_times!.left.first, plan.nodes.to_write]).toEqual([0, [{ node: NODE, thread: T, reply: 'rp-000000000001', why: 'asked_after' }], 0])
+  })
+
+  it.each([['no note that others waited', undefined], ['a note of another time', at(300)]])('an answer with %s may have grown: it stays, and is counted', async (_what, othersWaited) => {
+    await lay([his(1, 1, [moved(1, { othersWaited })])])
+    const plan = await dry()
+    expect([plan.moved_times!.put.count, plan.moved_times!.left.first, plan.nodes.to_write]).toEqual([0, [{ node: NODE, thread: T, reply: 'rp-000000000001', why: 'may_have_grown' }], 0])
+  })
+  it('words that answer none of his, with no such note, may be said again by a line: they stay, and are counted', async () => {
+    await lay([his(1, 1, [moved(1, { kind: 'update', noAnswer: true, othersWaited: undefined, byName: undefined })])])
+    const plan = await dry()
+    expect([plan.moved_times!.put.count, plan.moved_times!.left.first]).toEqual([0, [{ node: NODE, thread: T, reply: 'rp-000000000001', why: 'may_be_said_again' }]])
+  })
+  it('a reply with no note of that write goes back, and is counted by itself', async () => {
+    await lay([his(1, 1, [moved(1, { kind: 'update', othersWaited: undefined, byName: undefined })]), his(2, 2, [moved(2)])])
+    const plan = await dry()
+    expect([plan.moved_times!.put.count, plan.moved_times!.unmarked.first]).toEqual([2, [{ node: NODE, thread: T, reply: 'rp-000000000001' }]])
   })
 })

@@ -246,7 +246,7 @@ export interface ShapeReport {
   last_word_id?: LastReport;
   question_words?: QuestionWordsReport;
   /** The replies `moved_times` gave the time they were filed back, and those it left as they are, with why. */
-  moved_times?: { put: Listed<MessageRef>; left: Listed<MessageRef & { why: MovedTimes['left'][number]['why'] }> };
+  moved_times?: { put: Listed<MessageRef>; /** Of `put`, those with no note of that write. */ unmarked: Listed<MessageRef>; left: Listed<MessageRef & { why: MovedTimes['left'][number]['why'] }> };
   in_request?: RecordsReport;
   /** What this run was given to leave out: how many it named, and how many tasks and threads were passed by. */
   left_out?: { named: number; tasks: number; threads: number };
@@ -626,7 +626,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (asked.includes('decision_pairs')) out.decision_pairs = pairsReportOf(threads);
   if (asked.includes('message_ids')) out.ids = idsOf(threads);
   if (asked.includes('ask_ids')) out.ask_ids = askIdsOf(threads);
-  if (asked.includes('moved_times')) out.moved_times = { put: listed(threads.flatMap(({ at: on, is }) => (is.moved?.put ?? []).map((reply) => ({ reply, ...on })))), left: listed(threads.flatMap(({ at: on, is }) => (is.moved?.left ?? []).map((x) => ({ ...x, ...on })))) };
+  if (asked.includes('moved_times')) out.moved_times = { put: listed(threads.flatMap(({ at: on, is }) => (is.moved?.put ?? []).map((reply) => ({ reply, ...on })))), unmarked: listed(threads.flatMap(({ at: on, is }) => (is.moved?.unmarked ?? []).map((reply) => ({ reply, ...on })))), left: listed(threads.flatMap(({ at: on, is }) => (is.moved?.left ?? []).map((x) => ({ ...x, ...on })))) };
   if (asked.includes('last_word_id')) out.last_word_id = lastReportOf(threads);
   if (asked.includes('question_words')) out.question_words = questionWordsReportOf(threads);
   if (asked.includes('in_request')) out.in_request = recordsReportOf(threads);
