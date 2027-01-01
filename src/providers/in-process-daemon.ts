@@ -308,6 +308,12 @@ export function startInProcessDaemon(opts: { dir: string; env: NodeJS.ProcessEnv
       onExitFlush: (flush) => addExitFlush(entry, flush),
       noteDiskWrite,
       noteDiskAppend,
+      // The last resort's floor: a checkout that is parked gives back more than it keeps, at once.
+      roomToPack: async (ask) => {
+        const { reserveForRepack } = await import('../integrations/git-repack-room.js')
+        const room = await reserveForRepack({ ...ask, lastResort: true })
+        return room.ok ? { ok: true, release: room.reservation.release } : room
+      },
       // The runtime ended itself (another daemon took its dir, a stop it was asked for): the
       // server stays up; its next dial starts it again or finds the daemon that took the dir.
       exit: (code) => {

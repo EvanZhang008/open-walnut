@@ -712,6 +712,8 @@ describe('guard: every git command that packs a repo asks for room', () => {
     // The loose repack, and its pieces (each sized by the free space read before it).
     'src/integrations/git-loose-space.ts': { calls: 2, asks: 'reserveForRepack' },
     'src/integrations/git-hub-gc.ts': { calls: 1, asks: 'ensureHubGcHook' },
+    // What a parked clone borrows, in a pack of its own. The server hands in reserveForRepack (in-process-daemon.ts).
+    'src/providers/task-dir-park.ts': { calls: 1, asks: 'roomToPack' },
     // A shell script run on another host, where reserveForRepack cannot: it reads that disk itself before it
     // writes a whole history (tests/core/pods/scripts.test.ts), and its run ends as one group (host-script-core.ts).
     'src/core/pods/scripts.ts': { calls: 1, asks: 'df -Pk "$HOME"', script: true },
@@ -761,7 +763,8 @@ describe('guard: every git command that packs a repo asks for room', () => {
       const text = fs.readFileSync(path.join(ROOT, f), 'utf-8')
       const grouped = [...callsOf(text, 'execGitGroup'), ...callsOf(text, 'execGitArgsGroup'), ...callsOf(text, 'execRepack')]
       // The hub's gc --auto detaches itself; nothing here has a limit that would stop its parent alone.
-      const own = f.endsWith('git-hub-gc.ts') ? callsOf(text, 'spawn') : []
+      // pack-objects starts no git of its own (`repack` and `gc` do): the one child the runner ends is the writer.
+      const own = f.endsWith('git-hub-gc.ts') ? callsOf(text, 'spawn') : f.endsWith('task-dir-park.ts') ? callsOf(text, 'git').filter((c) => c.includes("'pack-objects'")) : []
       expect(count([...grouped, ...own].join('\n')), f).toBe(p.calls)
     }
   })
@@ -780,5 +783,6 @@ describe('guard: every git command that packs a repo asks for room', () => {
       if (p.script) expect(asksFirst(text, p.asks), `${f} asks before it packs`).toBe(true)
       else expect(callsOf(text, p.asks), f).not.toEqual([])
     }
+    expect(callsOf(fs.readFileSync(path.join(ROOT, 'src/providers/in-process-daemon.ts'), 'utf-8'), 'reserveForRepack')).toHaveLength(1)
   })
 })

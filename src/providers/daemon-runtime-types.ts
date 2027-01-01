@@ -134,6 +134,8 @@ export interface DaemonRuntimeOptions {
   noteDiskWrite?: (file: string, bytes: number) => void
   /** The same for an append that opens and closes the file (the log): noted at what it costs the disk. */
   noteDiskAppend?: (file: string, bytes: number) => void
+  /** Room for a git pack, asked of the machine's one ledger of heavy writers (integrations/git-repack-room.ts); a program of its own judges by the free space. */
+  roomToPack?: import('./task-dir-park.js').RoomToPack
 }
 
 /** A message from the daemon to an in-process client: an answer (`id`, `ok`) or an event (`ev`). */

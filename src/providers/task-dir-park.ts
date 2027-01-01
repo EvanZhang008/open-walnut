@@ -150,23 +150,46 @@ async function writeNoted(file: string, text: string, noteWrite?: NoteWrite): Pr
   noteWrite?.(file, Buffer.byteLength(text))
 }
 
-/** What HEAD and the index need that no network remote of a lender holds, in a pack of the clone's own of at most `maxBytes`. False: it cannot stand on its own. */
-async function ownItsObjects(repo: string, gitDir: string, lenders: string[], maxBytes: number, git: GitRunner, noteWrite?: NoteWrite): Promise<boolean> {
+/** Room on the disk for a pack of at most `needBytes`, held until released. */
+export type RoomToPack = (ask: { gitDir: string; needBytes: number; label: string }) => Promise<{ ok: true; release: () => Promise<void> } | { ok: false; reason: string }>
+
+/** A write this small a share of the free space needs no other floor (git-repack-room.ts SMALL_SHARE). */
+const SMALL_SHARE = 0.05
+/** For a program of its own, which has no ledger of the machine's other writers: a small share of what is free, or nothing. */
+const roomByFreeSpace: RoomToPack = async ({ gitDir, needBytes }) => {
+  const st = await fsp.statfs(gitDir).catch(() => null)
+  return !st || needBytes <= Number(st.bavail) * Number(st.bsize) * SMALL_SHARE
+    ? { ok: true, release: async () => { /* nothing held */ } }
+    : { ok: false, reason: 'the disk has little free space' }
+}
+
+/**
+ * What HEAD and the index need that no network remote of a lender holds, in a pack of the clone's own
+ * of at most `maxBytes`. Null: it stands on its own. Else why it stays whole, `later`: asked again.
+ */
+async function ownItsObjects(repo: string, gitDir: string, lenders: string[], maxBytes: number, git: GitRunner, roomToPack: RoomToPack, noteWrite?: NoteWrite): Promise<{ why: string; later?: true } | null> {
   const need = new Set(nul(await git(repo, [...QUIET, 'ls-files', '-s', '-z'])).flatMap((e) => /^1[02]\d{4} ([0-9a-f]+) /.exec(e)?.[1] ?? []))
   need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{commit}'])).trim())
   need.add((await git(repo, ['rev-parse', '--verify', 'HEAD^{tree}'])).trim())
   for (const id of await treeObjects(repo, 'HEAD', git)) need.add(id)
   for (const lender of lenders) for (const id of await heldOnNetwork(lender, git)) need.delete(id)
-  if (need.size === 0) return true
+  if (need.size === 0) return null
   const base = path.join(gitDir, 'objects', 'pack', 'pack')
-  const hash = (await git(repo, ['pack-objects', '-q', base], [...need].map((id) => `${id}\n`).join(''))).trim()
+  const ids = [...need].map((id) => `${id}\n`).join('')
+  // Their sizes unpacked: the most a pack of them comes to, whatever git makes of the lender's deltas.
+  const needBytes = (await git(repo, ['cat-file', '--batch-check=%(objectsize)'], ids)).trim().split('\n').reduce((n, size) => n + Number(size), 0)
+  if (!Number.isFinite(needBytes)) return { why: 'objects are missing' }
+  const room = await roomToPack({ gitDir, needBytes, label: `parking ${path.basename(repo)}` })
+  if (!room.ok) return { why: `no room for what it borrows (${room.reason})`, later: true }
+  let hash = ''
+  try { hash = (await git(repo, ['pack-objects', '-q', base], ids)).trim() } finally { await room.release() }
   if ((await fsp.stat(`${base}-${hash}.pack`)).size <= maxBytes) {
     // A later `git gc` here leaves out what the lender holds that day, and with it this pack, unless it is marked to stay.
     await writeNoted(`${base}-${hash}.keep`, 'Walnut: what this parked checkout needs, whatever becomes of the repository it borrows from\n', noteWrite)
-    return true
+    return null
   }
   for (const ext of ['idx', 'rev', 'pack']) await fsp.unlink(`${base}-${hash}.${ext}`).catch(() => { /* not written */ })
-  return false
+  return { why: 'it cannot keep what it borrows' }
 }
 
 interface Held { rel: string; st: fs.BigIntStats }
@@ -244,6 +267,8 @@ export async function parkCheckout(repoDir: string, ctx: {
   stopped?: () => boolean
   unused: () => boolean | Promise<boolean>
   noteWrite?: NoteWrite
+  /** Default: judged by the free space alone. */
+  roomToPack?: RoomToPack
 }): Promise<ParkResult> {
   const { git, writeGit } = ctx
   try {
@@ -271,7 +296,8 @@ export async function parkCheckout(repoDir: string, ctx: {
     const before = await statusOf(repo, git)
     const putTimesBack = await timesOf(repo, gitDir)
     try {
-      if (lenders.length > 0 && !(await ownItsObjects(repo, gitDir, lenders, bytes * OWN_PACK_SHARE, git, ctx.noteWrite))) return stays('it cannot keep what it borrows')
+      const lacks = lenders.length > 0 ? await ownItsObjects(repo, gitDir, lenders, bytes * OWN_PACK_SHARE, git, ctx.roomToPack ?? roomByFreeSpace, ctx.noteWrite) : null
+      if (lacks) return stays(lacks.why, lacks.later)
       const takeBack = await writeSettings(repo, gitDir, writeGit, ctx.noteWrite)
       try {
         // A git command of a session since the files were read: another branch may be checked out now.

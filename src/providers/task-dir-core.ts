@@ -26,7 +26,7 @@ import path from 'node:path'
 import { TASK_DIR_MARKER, isTaskDirId, taskDirPath } from '../lib/task-dir.js'
 import type { SweepStop, SweepStopWhy } from './task-dir-sweep-gate.js'
 import { borrowsUnknownOf, createBorrowIndex, type BorrowAnswer, type BorrowsUnknown } from './task-dir-borrow-index.js'
-import { parkCheckout } from './task-dir-park.js'
+import { parkCheckout, type RoomToPack } from './task-dir-park.js'
 import { readMarkerAsync, stampLooked } from './task-dir-markers.js'
 import { MAX_DIRS, defaultGitRunner, findRepos, hasLocalChanges, inspectTaskDir, type FoundRepo, type GitRunner } from './task-dir-inspect.js'
 import { isDisposableIgnored, isRebuildableIgnored, pruneBuildsUnder } from './task-dir-builds.js'
@@ -37,7 +37,7 @@ export { taskDirRoot, taskDirPath, isTaskDirId, TASK_DIR_MARKER } from '../lib/t
 export { ensureTaskDir, listTaskDirs, type TaskDirEntry } from './task-dir-markers.js'
 export { defaultGitRunner, gitRunnerWith, inspectTaskDir, unmergedWork, volatileRoots, type GitRunner, type TaskDirInspection } from './task-dir-inspect.js'
 export { LIVE_MIN_IDLE_MS, pruneWorkspaceBuilds, readOpenPaths, taskDirInUse, type HostWork, type WorkspaceBuildPrune } from './task-dir-builds.js'
-export { parkCheckout, PARKED_NOTE, type ParkResult } from './task-dir-park.js'
+export { parkCheckout, PARKED_NOTE, type ParkResult, type RoomToPack } from './task-dir-park.js'
 export { packTaskFiles, type PackFilesResult } from './task-dir-pack.js'
 export { taskDirSizes, type TaskDirSize } from './task-dir-sizes.js'
 export { createBorrowIndex, BORROW_INDEX_FILE, type BorrowIndex, type BorrowAnswer, type BorrowsUnknown } from './task-dir-borrow-index.js'
@@ -251,6 +251,7 @@ export interface PruneOptions {
   cleanupGit?: GitRunner
   /** The server's disk-write ledger. */
   noteWrite?: (file: string, bytes: number) => void
+  roomToPack?: RoomToPack
   /**
    * Park each repo that stays (task-dir-park.ts), untouched since `idleBefore` and holding no folder of
    * the item's `keepPaths`; an item that names none keeps its repos whole. `openPaths`: read right before one is parked.
@@ -264,10 +265,11 @@ async function parkInto(done: PrunedDir, dir: string, repoDir: string, ctx: {
   git: GitRunner; cleanupGit?: GitRunner; dryRun?: boolean; stop?: SweepStop
   openPaths: () => Promise<string[] | null>; unused: () => Promise<boolean>
   noteWrite?: (file: string, bytes: number) => void
+  roomToPack?: RoomToPack
 }): Promise<{ later: boolean }> {
   const realDir = await real(repoDir)
   const res = await parkCheckout(repoDir, {
-    git: ctx.git, writeGit: cleanupGitOf(ctx), noteWrite: ctx.noteWrite, dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
+    git: ctx.git, writeGit: cleanupGitOf(ctx), noteWrite: ctx.noteWrite, roomToPack: ctx.roomToPack, dryRun: ctx.dryRun, stopped: () => !!ctx.stop?.(),
     unused: async () => {
       if (!(await ctx.unused())) return false
       const open = await ctx.openPaths().catch(() => null)
@@ -401,7 +403,7 @@ export async function pruneTaskDirs(root: string, items: unknown[], opts: PruneO
       const idle = async () => await unused() && (await repoTouchedAt(repoDir, git)) < park!.idleBefore
       if (keepPaths!.some((p) => within(p, realRepo))) continue
       if (!(await idle())) { parkLater = true; continue }
-      if ((await parkInto(done, dir, repoDir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, dryRun: opts.dryRun, stop: opts.stop, openPaths: park!.openPaths, unused: idle })).later) parkLater = true
+      if ((await parkInto(done, dir, repoDir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, roomToPack: opts.roomToPack, dryRun: opts.dryRun, stop: opts.stop, openPaths: park!.openPaths, unused: idle })).later) parkLater = true
     }
     // Stopped inside it: what went is reported, nothing is stamped, and the rest is asked again.
     if (stoppedHere) {
@@ -449,6 +451,7 @@ export interface RepoPruneOptions {
   cleanupGit?: GitRunner
   /** The server's disk-write ledger. */
   noteWrite?: (file: string, bytes: number) => void
+  roomToPack?: RoomToPack
 }
 
 /** A task id, or the id with the folders its recorded sessions work in (each keeps the clone holding it). */
@@ -557,7 +560,7 @@ export async function pruneOpenTaskRepos(root: string, items: unknown[], opts: R
       if (stoppedHere) break
       const since = n === 0 ? Math.min(parkLatestBefore, opts.idleBefore) : opts.idleBefore
       if (r.at >= since || r.kind !== 'work' || done.repos.includes(path.relative(dir, r.dir)) || keepPaths.some((k) => within(k, r.real))) continue
-      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
+      await parkInto(done, dir, r.dir, { git, cleanupGit: opts.cleanupGit, noteWrite: opts.noteWrite, roomToPack: opts.roomToPack, dryRun: opts.dryRun, stop: opts.stop, openPaths: opts.openPaths, unused: async () => !opts.stop?.() && (await repoTouchedAt(r.dir, git)) < since })
     }
     // Stopped inside it: what went is reported, it is not stamped, and the rest is asked again.
     if (stoppedHere) {
