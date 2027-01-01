@@ -229,9 +229,14 @@ describe('the words of a start, the companion and the Mac both coming and going'
     await waitFor(() => boxHolds('snapshot-clean-turn:edged'), 60_000, 'its copy')
     const r = await phone('POST', `/api/v1/tasks/${id}/start`, { message: 'snapshot-clean-turn:edged-today' })
     expect(JSON.stringify(r.body)).not.toContain('kept for your Mac already')
-    expect(r.status === 200 || owed(id) || JSON.stringify((await phone('GET', `/api/v1/tasks/${id}`)).body).includes('edged-today'), JSON.stringify(r)).toBeTruthy()
+    // Made there, or kept where the companion's copy of the task is not the newest yet: either way once, with its words.
+    expect(r.status === 200 || /Your start is kept/.test(String(r.body.error?.message)), JSON.stringify(r)).toBe(true)
     macReturns()
-    await sleep(1_000)
+    const sid = await waitFor(async () => (await getTask(id)).session_id, 180_000, 'the Mac to take it over')
+    await waitFor(() => !owed(id) && ranWith('edged-today').length > 0, 120_000, 'its words to be answered, and nothing to be owed')
+    await noSecond(id)
+    expect([ranWith('edged-today'), ranWith('edged')]).toEqual([[[sid, 1]], []])
+    await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
   }, 900_000)
 
   it('a list from before the Mac took the task takes its row away for a moment: still owed, and made once', async () => {

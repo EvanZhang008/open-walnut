@@ -372,10 +372,10 @@ async function closeCall(answer: Said, opId: string, { task, person, isFirst }: 
   else await settleRefused(mine, { in: 'nothing said' })
 }
 
-/** Refused because nobody could be asked just now: the start stays in the book, and is asked again by itself. */
+/** Refused for what is so only for now (nobody could be asked, the copy of the task here is behind): the start stays in the book, and is asked again by itself, here or by the primary once it is back. */
 function looksAgain(answer: Said): boolean {
   const why = (answer.body.error as { why?: unknown } | undefined)?.why
-  return codeOf(answer) === START_NOT_KNOWN_CODE || why === 'machine_not_reached'
+  return codeOf(answer) === START_NOT_KNOWN_CODE || why === 'machine_not_reached' || why === 'copy_behind'
 }
 
 async function hasSessionHere(taskId: string): Promise<boolean> {

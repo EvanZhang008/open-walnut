@@ -42,6 +42,7 @@ import { madeWhileAway } from '../../src/core/leader/start-kept.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { launchAs } from '../../src/core/leader/start-doors.js'
 import { oweStart, owedStarts } from '../../src/core/leader/starts-owed.js'
+import { payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { LOCAL_HOST, lookupApplied, markOpsCutByStop, recordApplied } from '../../src/core/offline-merge/ledger.js'
 import { taskIdForKey } from '../../src/core/task-create-idempotency.js'
 import { startSessionId } from '../../src/replica/start-core.js'
@@ -463,6 +464,18 @@ describe('a task the primary made itself', () => {
     await lastWord(['another-task'])
     expect((await press(id)).status).toBe(200)
   })
+
+  it('the copy here is behind, and the person typed words: kept, and made once it is not', async () => {
+    const id = await primaryMade()
+    await lastWord([id])
+    const { body } = await press(id, { message: 'Mind the far bed' })
+    expect(body.error).toMatchObject({ why: 'copy_behind', message: expect.stringMatching(/Nothing was started yet\. Your start is kept/) })
+    expect(await owedStarts()).toMatchObject([{ taskId: id, body: { message: 'Mind the far bed' } }])
+    expect(runsOf(id)).toEqual([])
+    await lastWord([])
+    await payOwedStarts()
+    await waitFor(async () => runsOf(id).length === 1 && (await owedStarts()).length === 0, 30_000, 'it to be made')
+  }, 60_000)
 
   it('edited here since: still whole, and it starts with the edit', async () => {
     const id = await primaryMade()
