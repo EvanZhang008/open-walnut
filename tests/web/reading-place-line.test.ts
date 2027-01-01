@@ -99,6 +99,30 @@ describe('a kept place goes back to the line he looked at', () => {
     vi.unstubAllGlobals()
   })
 
+  it('a row of many calls is kept by a few of its keys, and found by them', () => {
+    const calls = Array.from({ length: 300 }, (_, i) => `t:call-${i}`).join(' ')
+    const wears = (c: Chat) => { c.rows[3]!.setAttribute('data-row-keys', calls); return c }
+    setPlace('s', '', readPlace(wears(rows(1500)).box, 'before', true)!)
+    const place = JSON.parse(JSON.stringify(getPlace('s', ''))) as ReadingPlace
+    expect(JSON.stringify(place).length).toBeLessThan(1_200)
+    page.reset()
+    const c = wears(rows())
+    c.above[2] = 22
+    applyPlace(c.box, place, 'after')
+    expect(topOf(c)).toBe(400)
+  })
+
+  it('a line not drawn yet is looked for by its length first: the words of a longer one are not read through', () => {
+    const place = kept()
+    const c = rows()
+    drawAgain(c, 3, ['x'.repeat(5_000), 'not one of them'])
+    const read = vi.spyOn(String.prototype, 'charCodeAt')
+    placeDrift(c.box, place, 'after')
+    const letters = read.mock.calls.length
+    read.mockRestore()
+    expect(letters).toBeLessThan(1_000)
+  })
+
   it('no text of the chat is written with the place', () => {
     const said = JSON.stringify(kept())
     for (const words of [0, 1, 2, 3, 4, 5].flatMap(six)) expect(said).not.toContain(words)
