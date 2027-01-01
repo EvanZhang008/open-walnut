@@ -233,15 +233,9 @@ final class SessionMediaPlayback {
 @Observable
 @MainActor
 final class SessionMediaPresentation {
-    private(set) var loader = SessionMediaLoader()
+    let loader = SessionMediaLoader()
     let playback = SessionMediaPlayback()
     var targetID: String?
-
-    /// Drops the last file's download; the next one is read by `loader`.
-    func use(_ loader: SessionMediaLoader) {
-        self.loader.teardown()
-        self.loader = loader
-    }
 
     func teardown() {
         targetID = nil
@@ -295,8 +289,6 @@ struct SessionMediaView: View {
     var reference: String? = nil
     var cwd: String? = nil
     var sessionID: String? = nil
-    /// Reads the file; a note names its files its own way (`SessionMediaLoader.noteFile`).
-    var makeLoader: @MainActor () -> SessionMediaLoader = { SessionMediaLoader() }
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
@@ -425,7 +417,6 @@ struct SessionMediaView: View {
 
     private func start() {
         playback.teardown()
-        media.use(makeLoader())
         let resolver: SessionMediaLoader.Resolve?
         if let cwd, !cwd.isEmpty {
             let reference = self.reference ?? path

@@ -79,16 +79,16 @@ final class AnyFileUITests: XCTestCase {
 
     /// Letters are on the page: the viewer names a page's text before it has painted it, so the
     /// picture is read. `band` is the part of the screen that holds only the page.
-    @MainActor private func paints(_ app: XCUIApplication, band: ClosedRange<Double>, timeout: TimeInterval = 20) async -> Bool {
+    @MainActor private func paints(_ app: XCUIApplication, band: ClosedRange<Double>, darkerThan shade: UInt8 = 90, pixels: Int = 150, timeout: TimeInterval = 20) async -> Bool {
         let end = Date().addingTimeInterval(timeout)
         repeat {
-            if let image = app.screenshot().image.cgImage, Self.darkPixels(image, band: band) > 150 { return true }
+            if let image = app.screenshot().image.cgImage, Self.darkPixels(image, band: band, darkerThan: shade) > pixels { return true }
             try? await Task.sleep(for: .milliseconds(500))
         } while Date() < end
         return false
     }
 
-    private static func darkPixels(_ image: CGImage, band: ClosedRange<Double>) -> Int {
+    private static func darkPixels(_ image: CGImage, band: ClosedRange<Double>, darkerThan shade: UInt8) -> Int {
         let width = image.width, height = image.height
         var gray = [UInt8](repeating: 255, count: width * height)
         let drawn = gray.withUnsafeMutableBytes { buffer -> Bool in
@@ -100,7 +100,7 @@ final class AnyFileUITests: XCTestCase {
         }
         guard drawn else { return 0 }
         let rows = Int(band.lowerBound * Double(height)) * width ..< Int(band.upperBound * Double(height)) * width
-        return gray[rows].lazy.filter { $0 < 90 }.count
+        return gray[rows].lazy.filter { $0 < shade }.count
     }
 
     /// Opens in the system's viewer, paints its page, and goes to the share sheet with its bar still there.
@@ -151,7 +151,8 @@ final class AnyFileUITests: XCTestCase {
     @MainActor func testAWebPageIsSharedAsItsFile() async throws { try await readsAndShares("page.html", "Garden club page") }
 
     /// A note's only line names the file, so a tap on that line is a tap on the name.
-    @MainActor private func openFileOfNote(_ note: String, _ name: String) async throws -> XCUIApplication {
+    @MainActor private func opensFromANote(_ note: String, _ name: String, paints band: ClosedRange<Double>,
+                                            darkerThan shade: UInt8 = 90, pixels: Int = 150) async throws {
         let app = try await openChat()
         app.tab(.notes).tap()
         let row = app.staticTexts[note]
@@ -161,13 +162,8 @@ final class AnyFileUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(editor, "hittable == true", timeout: 10))
         shot(app, "note-\(name)")
         editor.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: 50, dy: 26)).tap()
-        return app
-    }
-
-    @MainActor private func opensFromANote(_ note: String, _ name: String, paints band: ClosedRange<Double>) async throws {
-        let app = try await openFileOfNote(note, name)
         XCTAssertTrue(element(app, "session.file.preview").waitForExistence(timeout: 30), "\(name) did not open from the note")
-        let painted = await paints(app, band: band)
+        let painted = await paints(app, band: band, darkerThan: shade, pixels: pixels)
         shot(app, "note-open-\(name)")
         XCTAssertTrue(painted, "\(name) shows an empty page")
         element(app, "session.file.share").tap()
@@ -175,18 +171,9 @@ final class AnyFileUITests: XCTestCase {
         done(app)
     }
 
+    /// The player draws a recording as a wide grey wave, lighter than letters and far larger than a spinner.
     @MainActor func testARecordingInANoteOpensAndCanBeSaved() async throws {
-        let app = try await openFileOfNote("Oven bell", "bell.wav")
-        XCTAssertTrue(element(app, "session.media.player").waitForExistence(timeout: 30), "bell.wav did not open from the note")
-        XCTAssertTrue(app.staticTexts["Preparing media\u{2026}"].waitForNonExistence(timeout: 30))
-        shot(app, "note-open-bell.wav")
-        XCTAssertTrue(app.buttons["Play"].firstMatch.exists || app.buttons["Play/Pause"].firstMatch.exists, "no play button for bell.wav")
-        element(app, "session.media.share").tap()
-        shareSheet(app, "bell.wav")
-        // A file the player refuses takes the player away.
-        XCTAssertTrue(element(app, "session.media.player").exists)
-        XCTAssertFalse(element(app, "session.media.retry").exists)
-        done(app)
+        try await opensFromANote("Oven bell", "bell.wav", paints: 0.41 ... 0.67, darkerThan: 170, pixels: 20_000)
     }
     @MainActor func testAPDFInANoteOpensAndCanBeSaved() async throws {
         try await opensFromANote("Club plan", "plan.pdf", paints: 0.22 ... 0.9)

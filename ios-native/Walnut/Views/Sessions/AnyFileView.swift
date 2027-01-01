@@ -1,6 +1,5 @@
 import QuickLook
 import SwiftUI
-import UniformTypeIdentifiers
 
 /// Files that hold no text: opened whole, by the system's own viewer.
 ///
@@ -82,7 +81,7 @@ struct AnyFileView: View {
                             .foregroundStyle(.secondary)
                             .padding(12)
                     }
-                    if SystemFilePreview.canShow(url) {
+                    if QLPreviewController.canPreview(url as NSURL) {
                         SystemFilePreview(url: url)
                             .accessibilityElement(children: .contain)
                             .accessibilityIdentifier("session.file.preview")
@@ -115,15 +114,8 @@ struct AnyFileView: View {
 }
 
 /// The system's file viewer, embedded.
-struct SystemFilePreview: UIViewControllerRepresentable {
+private struct SystemFilePreview: UIViewControllerRepresentable {
     let url: URL
-
-    /// Never a recording or a video: under the system viewer's own player a tap on Done or Share does
-    /// nothing, and the reader cannot leave. `SessionMediaView` plays those.
-    static func canShow(_ url: URL, viewerTakes: @MainActor (URL) -> Bool = { QLPreviewController.canPreview($0 as NSURL) }) -> Bool {
-        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .audiovisualContent) == true { return false }
-        return viewerTakes(url)
-    }
 
     final class Source: NSObject, QLPreviewControllerDataSource {
         var url: URL

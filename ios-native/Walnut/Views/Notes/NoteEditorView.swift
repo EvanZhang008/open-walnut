@@ -106,7 +106,7 @@ struct NoteDetailView: View {
                 Task { await flushSave() }
             }
         }
-        .sessionFileSheet(item: $openFile) { NoteFileSheet(target: $0) }
+        .panel(item: $openFile) { NoteFileSheet(target: $0) }
         .panel(isPresented: $showRawEditor, onDismiss: adoptRawEdits) {
             RawMarkdownSheet(path: path, text: $rawContent)
         }

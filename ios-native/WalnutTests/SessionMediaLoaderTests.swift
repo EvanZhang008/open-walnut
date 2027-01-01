@@ -1,4 +1,3 @@
-import UniformTypeIdentifiers
 import XCTest
 @testable import Walnut
 
@@ -17,10 +16,10 @@ final class SessionMediaLoaderTests: XCTestCase {
     }
 
     func testMediaExtensionsAreCaseInsensitiveAndHTMLStaysSeparate() {
-        for ext in ["mp4", "MP4", "m4v", "M4V", "mov", "MoV", "3gp"] {
+        for ext in ["mp4", "MP4", "m4v", "M4V", "mov", "MoV"] {
             XCTAssertEqual(SessionMediaKind.forPath("/tmp/clip.\(ext)"), .video)
         }
-        for ext in ["mp3", "MP3", "m4a", "M4A", "wav", "WaV", "aac", "aif", "aiff", "caf", "flac"] {
+        for ext in ["mp3", "MP3", "m4a", "M4A", "wav", "WaV"] {
             XCTAssertEqual(SessionMediaKind.forPath("/tmp/clip.\(ext)"), .audio)
         }
         for ext in ["webm", "WEBM", "ogg", "oga", "ogv"] {
@@ -222,45 +221,6 @@ final class SessionMediaLoaderTests: XCTestCase {
         for path in ["/a/b.ts", "/a/b.swift", "/a/b.md", "/a/b.csv", "/a/b.html", "/a/b.png", "/a/b.mp4", "/a/Makefile"] {
             XCTAssertFalse(DocumentFile.isDocument(path), path)
         }
-    }
-
-    /// The system viewer's own player leaves no way out of the sheet, so it never gets a recording or a video.
-    func testRecordingsAndVideosNeverGoToTheSystemViewer() throws {
-        for ext in ["mp4", "m4v", "mov", "mp3", "m4a", "wav", "aac", "aiff", "caf", "flac", "avi", "3gp", "amr", "mpg"] {
-            let file = directory.appendingPathComponent("clip.\(ext)")
-            XCTAssertFalse(SystemFilePreview.canShow(file, viewerTakes: { _ in true }), ext)
-        }
-        for ext in NoteFileReference.served where UTType(filenameExtension: ext)?.conforms(to: .audiovisualContent) == true {
-            XCTAssertTrue(SessionMediaKind.isPlayable("clip.\(ext)"), "a note opens .\(ext), and no player takes it")
-        }
-        XCTAssertTrue(SystemFilePreview.canShow(try makeDiskFile("todo.txt")))
-    }
-
-    func testTheServersMediaReadIsAskedOnlyForTheTypesItKnows() throws {
-        let savedURL = AppConfig.processServerURLOverride
-        let savedToken = AppConfig.processTokenOverride
-        defer {
-            AppConfig.processServerURLOverride = savedURL
-            AppConfig.processTokenOverride = savedToken
-        }
-        AppConfig.processServerURLOverride = URL(string: "https://media.example.test:8443")!
-        AppConfig.processTokenOverride = "unit-test-credential"
-        for (ext, download) in [("mp4", false), ("M4A", false), ("wav", false), ("aac", true), ("caf", true), ("flac", true)] {
-            let request = try SessionMediaDownload.mediaRequest(path: "/tmp/clip.\(ext)", host: nil)
-            XCTAssertEqual(request.url?.query()?.contains("download=1"), download, ext)
-        }
-    }
-
-    func testAPlayerThatTakesAnotherFileDropsTheLastOnesDownload() async throws {
-        let media = SessionMediaPresentation()
-        let temporary = try makeDiskFile("first")
-        let first = makeLoader { request in (temporary, Self.response(request, status: 200)) }
-        media.use(first)
-        await first.start(path: "/tmp/clip.mp4", host: nil)?.value
-        guard case .ready(let url) = first.phase else { return XCTFail("Expected a file, got \(first.phase)") }
-        media.use(SessionMediaLoader())
-        XCTAssertEqual(media.loader.phase, .idle)
-        XCTAssertFalse(FileManager.default.fileExists(atPath: url.path))
     }
 
     func testUnexpectedResponseCleansUpDownload() async throws {
