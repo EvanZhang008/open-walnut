@@ -62,7 +62,13 @@ struct ArtifactBeside<Line: View>: View {
                 line.frame(maxWidth: .infinity, alignment: .leading)
                 if room > 0 {
                     ArtifactBadge(count: room).hidden()
-                        .overlay(alignment: .trailing) { if count > 0 { ArtifactKey(count: count) { opener.open(target) }.fixedSize() } }
+                        .overlay(alignment: .trailing) { if count > 0 {
+                            Button { opener.open(target) } label: { ArtifactBadge(count: count).walnutTouchTarget() }
+                                .buttonStyle(.plain)
+                                .accessibilityHint("Opens the list")
+                                .accessibilityIdentifier("org.thread.artifacts")
+                                .fixedSize()
+                        } }
                         .fixedSize()
                         .frame(height: 0)
                 }
@@ -74,45 +80,6 @@ struct ArtifactBeside<Line: View>: View {
     }
 }
 
-/// The tag as a key that opens the list.
-private struct ArtifactKey: View {
-    let count: Int
-    let open: () -> Void
-
-    var body: some View {
-        Button(action: open) { ArtifactBadge(count: count).walnutTouchTarget() }
-            .buttonStyle(.plain)
-            .accessibilityHint("Opens the list")
-            .accessibilityIdentifier("org.thread.artifacts")
-    }
-}
-
-/// The tag on an open card that draws no Description line: a line of its own, there from the first draw.
-struct ArtifactOwnRow: View {
-    let thread: OrgThread
-    @Environment(\.artifactOpener) private var opener
-
-    var body: some View {
-        if let opener, thread.closed == nil {
-            let target = opener.target(thread), count = ArtifactsModel.shared.count(target.place) ?? 0
-            Group {
-                if count > 0 {
-                    ArtifactKey(count: count) { opener.open(target) }
-                } else {
-                    Button("Add an artifact") { opener.open(target) }
-                        .buttonStyle(.plain)
-                        .font(.footnote)
-                        .foregroundStyle(Theme.secondaryOnCard)
-                        .walnutTouchTarget()
-                        .accessibilityIdentifier("org.thread.artifacts.add")
-                }
-            }
-            .frame(height: height)
-        }
-    }
-    @ScaledMetric(relativeTo: .footnote) private var height: CGFloat = 28
-}
-
 /// The row of a card's three dots: it adds the first one, and opens the list where the card draws no tag.
 struct ArtifactMenuRow: View {
     let thread: OrgThread
@@ -120,14 +87,14 @@ struct ArtifactMenuRow: View {
 
     var body: some View {
         let target = opener.target(thread)
-        Button(Self.words(ArtifactsModel.shared.count(target.place), closed: thread.closed != nil), systemImage: "link") { opener.open(target) }
+        Button(Self.words(ArtifactsModel.shared.count(target.place)), systemImage: "link") { opener.open(target) }
             .accessibilityIdentifier("org.thread.artifacts.open")
     }
 
-    /// A closed thread is not in the page's read, so what it holds is not known till its list is opened.
-    static func words(_ count: Int?, closed: Bool) -> String {
-        guard let count, count > 0 else { return count == nil && closed ? "Artifacts" : "Add an artifact" }
-        return ArtifactRow.words(count)
+    /// Nil: not read, as for a closed thread or on a page that shows no tags. What it holds is not known till its list is opened.
+    static func words(_ count: Int?) -> String {
+        guard let count else { return "Artifacts" }
+        return count > 0 ? ArtifactRow.words(count) : "Add an artifact"
     }
 }
 
@@ -150,14 +117,16 @@ struct ArtifactCardMenu: View {
 
 // MARK: - The page of threads
 
-/// Hands a page of threads its opener, and asks for what they hold.
+/// Hands a page of threads its opener, and asks for what they hold where its cards show the tag.
 struct OrgThreadArtifacts: ViewModifier {
     let store: OrgThreadsStore
+    let tags: Bool
     let cover: Binding<OrgNodePageCover?>
     @State private var opener: ArtifactOpener
 
-    init(store: OrgThreadsStore, cover: Binding<OrgNodePageCover?>) {
+    init(store: OrgThreadsStore, tags: Bool, cover: Binding<OrgNodePageCover?>) {
         self.store = store
+        self.tags = tags
         self.cover = cover
         _opener = State(initialValue: ArtifactOpener(node: store.taskId))
     }
@@ -166,7 +135,7 @@ struct OrgThreadArtifacts: ViewModifier {
         let on = ArtifactsModel.shared.isOn
         content
             .environment(\.artifactOpener, on ? opener : nil)
-            .background { if on { ArtifactReads(store: store) } }
+            .background { if on, tags { ArtifactReads(store: store) } }
             .onAppear { opener.open = { cover.wrappedValue = .artifacts($0) } }
     }
 }

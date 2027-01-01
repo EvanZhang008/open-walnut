@@ -302,11 +302,10 @@ final class ArtifactsModelTests: XCTestCase {
     }
 
     func testTheMenuRowSaysWhatOpens() {
-        XCTAssertEqual(ArtifactMenuRow.words(0, closed: false), "Add an artifact")
-        XCTAssertEqual(ArtifactMenuRow.words(nil, closed: false), "Add an artifact")
-        XCTAssertEqual(ArtifactMenuRow.words(nil, closed: true), "Artifacts")
-        XCTAssertEqual(ArtifactMenuRow.words(1, closed: false), "1 artifact")
-        XCTAssertEqual(ArtifactMenuRow.words(6, closed: true), "6 artifacts")
+        XCTAssertEqual(ArtifactMenuRow.words(0), "Add an artifact")
+        XCTAssertEqual(ArtifactMenuRow.words(nil), "Artifacts", "what was not read is said to be none")
+        XCTAssertEqual(ArtifactMenuRow.words(1), "1 artifact")
+        XCTAssertEqual(ArtifactMenuRow.words(6), "6 artifacts")
     }
 
     // MARK: - A search that is one link

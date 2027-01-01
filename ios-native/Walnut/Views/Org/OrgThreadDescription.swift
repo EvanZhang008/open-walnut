@@ -7,6 +7,8 @@ import SwiftUI
 /// room of what he could press, so nothing under it moves.
 struct OrgThreadDescriptionRow: View {
     static let experimentID = "threads_conversation_status"
+    /// Today's cards draw this line (the lighter card always does).
+    static func inForce(_ isOn: (String) -> Bool) -> Bool { isOn(experimentID) && OrgKeysBelow.inForce(isOn) }
     /// The server's cap (src/core/org/threads-model-facts.ts THREAD_DESCRIPTION_MAX).
     static let maxLength = 8000
 

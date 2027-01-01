@@ -244,7 +244,7 @@ struct OrgThreadsView: View {
                 .onDisappear { rest.shown(false) }
             }
         }
-        .modifier(OrgThreadArtifacts(store: store, cover: cover))
+        .modifier(OrgThreadArtifacts(store: store, tags: !cardOn && (lightPageOn || OrgThreadDescriptionRow.inForce(ServerClientSettings.shared.isOn)), cover: cover))
         .onChange(beside: { CardWords(list: !cardOn && store.threads != nil, back: cardPage.flow.why) }, initial: true) { _, now in if now.list { cardGivesToList() } }
         .task {
             // Back on screen after a while: the times move on at once (a fresh one draws nothing again).
@@ -1945,8 +1945,6 @@ struct OrgThreadCard: View {
                 OrgThreadDescriptionRow(text: t.description, canEdit: !closed,
                                         draftKey: OrgThreadDescriptionRow.draftKey(card: followUpKey), thread: t, onSave: onDescribe)
                     .padding(.horizontal, 4)
-            } else {
-                ArtifactOwnRow(thread: t).padding(.horizontal, keysBelow ? 4 : 0)
             }
             if snoozed, let s = t.snoozed {
                 Label(OrgStatusWords.snoozedUntil(s.until, now: now), systemImage: "moon.zzz")
