@@ -333,22 +333,26 @@ for (const beside of [true, false]) {
   })
 }
 
-test('a narrow window reloaded shows the task it showed from its first frame, not the one beside it', async ({ page, request }) => {
-  const shown = await startClaude(request, 'Sort the seed packets')
-  const beside = await startClaude(request, 'Mend the garden fence')
-  const at = (sid: string) => page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
-  await page.goto('/')
-  const open = async (title: string, sid: string) => {
-    await page.locator('#home-task-navigation').getByText(title).first().click()
-    await expect(at(sid)).toBeVisible({ timeout: 30_000 })
+test('a narrow window reloaded shows its own task from the first frame, not the one another window opened since', async ({ page, request }) => {
+  const mine = await startClaude(request, 'Sort the seed packets')
+  const other = await startClaude(request, 'Mend the garden fence')
+  const open = async (on: Page, title: string, sid: string) => {
+    await on.locator('#home-task-navigation').getByText(title).first().click()
+    await expect(panelOf(on, sid)).toBeVisible({ timeout: 30_000 })
   }
-  await open('Sort the seed packets', shown.sid)
-  await open('Mend the garden fence', beside.sid)
-  await expect(at(shown.sid)).toHaveCount(1)
-  // Opened again where it stands, then the window is made narrow: it is the one on screen.
-  await open('Sort the seed packets', shown.sid)
+  const panelOf = (on: Page, sid: string) => on.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`)
+  await page.goto('/')
+  await open(page, 'Sort the seed packets', mine.sid)
   await page.setViewportSize({ width: 700, height: 800 })
-  await expect(at(shown.sid)).toBeInViewport()
+  await expect(panelOf(page, mine.sid)).toBeInViewport()
+  const second = await page.context().newPage()
+  await second.setViewportSize({ width: 1280, height: 900 })
+  await second.goto('/')
+  await open(second, 'Mend the garden fence', other.sid)
+  // Both windows keep their columns in one place: with this one closed over there, only the address still names it.
+  if (await panelOf(second, mine.sid).count()) await panelOf(second, mine.sid).getByRole('button', { name: 'Close session panel' }).first().click()
+  await expect(panelOf(second, mine.sid)).toHaveCount(0)
+  await expect.poll(() => second.evaluate(() => localStorage.getItem('open-walnut-layout:home-columns'))).not.toContain(mine.sid)
   // A slow server: the list of tasks comes long after the page.
   let letIn = () => {}
   const held = new Promise<void>((r) => { letIn = r })
@@ -356,8 +360,10 @@ test('a narrow window reloaded shows the task it showed from its first frame, no
   await page.reload()
   await expect(page.locator('.main-page-session-column .session-panel:visible').first()).toBeVisible({ timeout: 30_000 })
   await shot(page, 'narrow-reload')
-  await expect(at(beside.sid).filter({ visible: true })).toHaveCount(0)
-  await expect(at(shown.sid)).toBeInViewport()
+  await expect(panelOf(page, other.sid).filter({ visible: true })).toHaveCount(0)
+  await expect(panelOf(page, mine.sid)).toBeInViewport()
   letIn()
-  await expect(at(shown.sid)).toBeInViewport()
+  await expect(page.locator('.main-page')).toBeVisible()
+  await expect(panelOf(page, mine.sid)).toBeInViewport()
+  await second.close()
 })

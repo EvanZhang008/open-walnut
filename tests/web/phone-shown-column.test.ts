@@ -315,6 +315,14 @@ describe('nothing picks the phone\'s column by its place', () => {
     expect(open, 'the one open of a session stamps it').toMatch(/phoneShown\.opened\(sessionId\)/)
   })
 
+  it('a load draws the columns its own address names, before any task is here: the saved strip is every window\'s', () => {
+    expect(page).toMatch(/const saved = loadSessionColumns\(\);\n\s+savedStripRef\.current = saved;/)
+    expect(page).toMatch(/const named = addressSessionIds\(\);\s*return [^;]*named\.length \? mergeUrlColumns\(named, saved\) : saved\);/)
+    // Another window put its task on the saved strip since; this one's pins stay.
+    const saved = [slot('theirs'), slot('pin', true)]
+    expect(mergeUrlColumns(['mine'], saved).map((c) => c.id)).toEqual(['mine', 'pin'])
+  })
+
   it('the page takes the phone\'s column from the rule, and the reload\'s restore asks what is on screen', () => {
     expect(page).toMatch(/const phoneShown = usePhoneShownColumn\(sessionColumns, phoneSessionBefore\);\s*const mobileActiveIdx = phoneShown\.index;/)
     expect((page.match(/mobileActiveIdx\s*=[^=]/g) ?? []).length, 'one source for the phone\'s column').toBe(1)

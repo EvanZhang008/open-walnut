@@ -46,6 +46,11 @@ function parseUrlParams(fromLoad: boolean): UrlPending | null {
   };
 }
 
+/** The session columns the address the page loaded at names, in order. */
+export function addressSessionIds(): string[] {
+  return parseUrlParams(true)?.sessionIds ?? [];
+}
+
 function buildSearch(params: {
   focusedTaskId?: string;
   sessionColumns: string[];

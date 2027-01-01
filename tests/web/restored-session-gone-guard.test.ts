@@ -65,11 +65,11 @@ describe('restored session panels whose session is gone', () => {
   it('Home closes such a column', () => {
     const main = read('pages/MainPage.tsx');
     // The address's columns: the saved strip it repeats is marked, a link's own id is not.
-    expect(main).toMatch(/const saved = loadSessionColumns\(\);\n\s+const cols = mergeUrlColumns\(p\.sessionIds, saved\);/);
+    expect(main).toMatch(/const saved = p\.fromLoad \? savedStripRef\.current : loadSessionColumns\(\);\n\s+const cols = mergeUrlColumns\(p\.sessionIds, saved\);/);
     expect(main).toMatch(/onRestoredGone: handleRestoredGone/);
     // Every loadSessionColumns() call outside its own definition: the two first-load restores
     // above and the return to Home (unmarked); a new one must be classified here.
-    const calls = main.match(/= loadSessionColumns\(\)/g) ?? [];
+    const calls = main.match(/[=:] loadSessionColumns\(\)/g) ?? [];
     expect(calls.length).toBe(3);
   });
 

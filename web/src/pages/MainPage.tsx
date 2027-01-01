@@ -90,7 +90,7 @@ import { visibleInterval } from '@/utils/page-visibility';
 import { useContextInspector } from '@/hooks/useContextInspector';
 import { useShowPriorityState } from '@/hooks/useShowPriority';
 import { useQuickParseEnabled } from '@/hooks/useQuickParse';
-import { useUrlSync } from '@/hooks/useUrlSync';
+import { addressSessionIds, useUrlSync } from '@/hooks/useUrlSync';
 import { MAX_PANELS, useSessionPanelMode, type SessionPanelMode } from '@/hooks/useSessionPanelMode';
 import { resolveTaskSessionId, taskOfSession } from '@/utils/session-status';
 import { applyStripChange, forgetMinimized, isMinimizedMarked, onTaskbarClose, restoreMinimizedMark } from './sessionTaskbarStore';
@@ -640,10 +640,16 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
   // card; a reset Demo or a deleted session left it there, not the user (D05).
   const restoredColumnIdsRef = useRef(new Set<string>());
   // Session columns state — up to 2 sessions displayed side by side
+  // The saved strip is every window's (the last one to write it wins), so this window's own columns are the ones its
+  // address names, from the first frame: applied only with the tasks (below), a reload showed another window's task
+  // for the seconds they took to load.
+  const savedStripRef = useRef<SessionSlot[]>([]);
   const [sessionColumns, setSessionColumnsState] = useState<SessionSlot[]>(() => {
     const saved = loadSessionColumns();
+    savedStripRef.current = saved;
     markRestored(restoredColumnIdsRef.current, saved.map((s) => s.id));
-    return restoredDrafts.reduce((cols, d) => forceAddSessionColumn(cols, d.id), saved);
+    const named = addressSessionIds();
+    return restoredDrafts.reduce((cols, d) => forceAddSessionColumn(cols, d.id), named.length ? mergeUrlColumns(named, saved) : saved);
   });
   // Every strip set here keeps one React key per column, never two alike (settleColumnKeys).
   // With the experiment stable_chat_scrollers on, a column also keeps its key whatever wrote the
@@ -1180,7 +1186,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         // not name stays open (a deep link or Back never closes a locked column).
         // Same rationale as the visibility restore below: don't truncate a deep
         // link against the pre-config default panel count.
-        const saved = loadSessionColumns();
+        // A load's strip as it was kept: this page has written its own over it since.
+        const saved = p.fromLoad ? savedStripRef.current : loadSessionColumns();
         const cols = mergeUrlColumns(p.sessionIds, saved);
         // A reload's address repeats the saved strip: those columns are restores. An id only the
         // address names is a link someone opened, which keeps the "Session not found" card, and so
