@@ -148,7 +148,10 @@ describe('host call entry daemon wiring', () => {
     // The status told while the companion leads is an answer of this host's own too, given without `handle`.
     const statusHere = send.split('offlineHost.statusWhileLed(home, led)').length - 1
     expect(statusHere).toBe(1)
-    expect(notes).toBe(handles + statusHere)
+    // One look at whether this copy answers a read, before the companion is asked: no answer is given from it.
+    const looks = send.split('offlineHost.handle(home, callerSid, capability, payload).then((own) => ask(own.ok').length - 1
+    expect(looks).toBe(1)
+    expect(notes).toBe(handles - looks + statusHere)
     // The own same-host delivery (handleLocal) too, while this host has a follower (linked or kept); an
     // online hand-back relayed to the leader is never counted (its fallback is relayToPrimary).
     expect(send).toContain("if (linked || kept) followerGateway.noteOwnAnswer(payload.name, linked ? 'follower_linked' : followerSaidOnline.get(home) === true ? 'follower_away' : 'same_host', callerSid)")
