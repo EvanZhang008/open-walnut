@@ -6,6 +6,8 @@ import XCTest
 /// The box is `tests/ui/mid-turn-stub-server.mjs` with the files of `tests/ui/stub-files.mjs`; run
 /// it with `ios-native/tests/ui/run-ui-tests.sh` and the stub (a bare `xcodebuild` skips it).
 final class AnyFileUITests: XCTestCase {
+    private struct FilesChat: Decodable { let conversationId: String }
+
     private var app: XCUIApplication?
 
     override func setUpWithError() throws { continueAfterFailure = false }
@@ -27,8 +29,11 @@ final class AnyFileUITests: XCTestCase {
         do { _ = try await stub.call("POST", "__stub/reset") } catch {
             throw XCTSkip("\(server) is not the UI stub: \(error)")
         }
-        _ = try await stub.call("POST", "__stub/files")
-        let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token])
+        let files = try await stub.call("POST", "__stub/files")
+        let conversation = try JSONDecoder().decode(FilesChat.self, from: files).conversationId
+        // As if the user had left the app in that chat (`ChatPlace`): a first launch starts on a new one.
+        let app = UITestLaunch.launch(["-walnut.serverUrl", server, "-walnut.deviceToken", token,
+                                       "-walnut.activeConversation.general", conversation])
         self.app = app
         let chat = app.tab(.chat)
         XCTAssertTrue(chat.waitForExistence(timeout: 40)); chat.tap()
