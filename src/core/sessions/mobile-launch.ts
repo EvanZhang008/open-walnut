@@ -410,6 +410,8 @@ export async function performMobileLaunch(
     } : {}),
     ...(input.overrideReadiness ? { overrideReadiness: true } : {}),
     hostGate: { deadlineMs: MOBILE_HOST_GATE_DEADLINE_MS },
+    // An app that takes an answer with no session id can be told that its start is kept.
+    ...(input.sessionIdOptional ? { keepsWaiting: true } : {}),
     ...(fromProject?.plan?.defer ? { deferStart: true, preassignedSessionId: undefined } : {}),
   });
   const prepared = await fromProject?.finish(task, {
@@ -418,13 +420,14 @@ export async function performMobileLaunch(
     callerUnproven: opts.callerUnproven,
   });
   if (prepared) return prepared;
+  const { continuedSessionOf, queuedStartOf } = await import('./quick-start.js');
+  if (queuedStartOf(task)) return { taskId: task.id, title: task.title };
   if (ask) rememberAskModelPick(input.rawModel, input.taskId);
   log.web.info(`${source}: session created`, {
     sessionId: preassignedSessionId, taskId: task.id, cwd: ask ? ASK_LAUNCH_CWD : wsPlace?.cwd ?? input.cwd, host: (wsPlace ? wsPlace.host : input.host) ?? '',
     ...(ask ? { ask: true, agentId: ask.agentId } : {}),
   });
   // A task that already had its conversation continued it: answer with that id.
-  const { continuedSessionOf } = await import('./quick-start.js');
   const sessionId = continuedSessionOf(task) ?? preassignedSessionId;
   return {
     ...(sessionId ? { sessionId } : {}),

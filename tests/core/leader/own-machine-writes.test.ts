@@ -14,7 +14,6 @@ import { companionFieldWrites, noteKnownTaskRows } from '../../../src/core/task-
 import type { Task } from '../../../src/core/types.js'
 
 const SID = 'aaaaaaaa-1111-4111-8111-111111111111'
-const NONE = () => null
 let seq = 0
 type Fields = Record<string, { base: unknown; value: unknown; at: number }>
 const held = (taskId: string, fields: Fields, op = 'task_update') => ({ seq: ++seq, opId: `op-own-${seq}`, rev: 2, at: Math.max(...Object.values(fields).map((f) => f.at)), op, taskId, sid: SID, fields })
@@ -46,7 +45,7 @@ describe('takeOwnMachineWrites', () => {
       held(task.id, { phase: { base: 'TODO', value: 'NEED_ACTION', at }, priority: { base: 'none', value: 'backlog', at: at - 500 } }),
       held(other.id, { phase: { base: 'TODO', value: 'COMPLETE', at } }, 'task_complete'),
     ]
-    expect(await takeOwnMachineWrites(writes, NONE)).toEqual({ taken: writes.map((w) => w.seq) })
+    expect(await takeOwnMachineWrites(writes)).toEqual({ taken: writes.map((w) => w.seq) })
     expect(records()).toEqual(writes.map((w) => recordOf(w)))
     expect(await getTask(task.id)).toMatchObject({ phase: 'NEED_ACTION', priority: 'backlog' })
     expect(await getTask(other.id)).toMatchObject({ phase: 'COMPLETE', status: 'done', completed_at: new Date(at).toISOString() })
@@ -57,11 +56,11 @@ describe('takeOwnMachineWrites', () => {
     const { task, at } = await copied()
     await onPhone(task.id, { phase: 'COMPLETE' })
     const w = held(task.id, { phase: { base: 'TODO', value: 'NEED_ACTION', at }, priority: { base: 'none', value: 'backlog', at } })
-    expect(await takeOwnMachineWrites([w], NONE)).toEqual({ taken: [w.seq], leftOut: { [w.seq]: ['phase'] } })
+    expect(await takeOwnMachineWrites([w])).toEqual({ taken: [w.seq], leftOut: { [w.seq]: ['phase'] } })
     expect(records()).toEqual([recordOf(w, { priority: w.fields.priority! })])
     expect(await getTask(task.id)).toMatchObject({ phase: 'COMPLETE', priority: 'backlog' })
     const whole = held(task.id, { status: { base: 'todo', value: 'in_progress', at } })
-    expect(await takeOwnMachineWrites([whole], NONE)).toEqual({ taken: [whole.seq], leftOut: { [whole.seq]: ['status'] } })
+    expect(await takeOwnMachineWrites([whole])).toEqual({ taken: [whole.seq], leftOut: { [whole.seq]: ['status'] } })
     expect(records()).toHaveLength(1)
   })
 
@@ -69,7 +68,7 @@ describe('takeOwnMachineWrites', () => {
     const { task, at } = await copied({ description: 'one\n' })
     await onPhone(task.id, { description: 'one\ntwo\n' })
     const w = held(task.id, { description: { base: 'one\n', value: 'zero\none\n', at } })
-    expect(await takeOwnMachineWrites([w], NONE)).toEqual({ taken: [w.seq] })
+    expect(await takeOwnMachineWrites([w])).toEqual({ taken: [w.seq] })
     expect(records()).toEqual([recordOf(w)])
     expect((await getTask(task.id)).description).toBe('one\ntwo\n')
   })
@@ -77,9 +76,9 @@ describe('takeOwnMachineWrites', () => {
   it('handed again after an answer that was lost, is one record, and does not come back over what was written since', async () => {
     const { task, at } = await copied()
     const w = held(task.id, { priority: { base: 'none', value: 'backlog', at } })
-    await takeOwnMachineWrites([w], NONE)
+    await takeOwnMachineWrites([w])
     await onPhone(task.id, { priority: 'immediate' })
-    expect(await takeOwnMachineWrites([w], NONE)).toMatchObject({ taken: [w.seq] })
+    expect(await takeOwnMachineWrites([w])).toMatchObject({ taken: [w.seq] })
     expect(records()).toEqual([recordOf(w)])
     expect((await getTask(task.id)).priority).toBe('immediate')
   })
@@ -89,7 +88,7 @@ describe('takeOwnMachineWrites', () => {
     // As its copy brings it: the primary's value, with the primary's time.
     await updateTaskRaw(task.id, { priority: 'immediate', field_at: { priority: new Date(at + 5_000).toISOString() } } as never)
     const w = held(task.id, { priority: { base: 'none', value: 'backlog', at } })
-    expect(await takeOwnMachineWrites([w], NONE)).toEqual({ taken: [w.seq] })
+    expect(await takeOwnMachineWrites([w])).toEqual({ taken: [w.seq] })
     expect(records()).toEqual([recordOf(w)])
     expect((await getTask(task.id)).priority).toBe('immediate')
   })
@@ -98,22 +97,19 @@ describe('takeOwnMachineWrites', () => {
     const { task, at } = await copied()
     const { task: other } = await copied()
     const f = (value: string) => ({ title: { base: 'Prune the vines', value, at } })
-    const refuses = vi.fn((_op: string, args: Record<string, unknown>) => (args.title === 'names a kept one' ? { error: 'kept' } : null))
     const writes = [
-      held(task.id, f('names a kept one')), held(task.id, f('later')),
       held(other.id, { parent_task_id: { base: null, value: 'mnotmade-0001', at } }), held('mnothere-0001', f('x')),
       held(other.id, f('after it')), held(task.id, f('x'), 'task_delete'), { ...held(task.id, f('x')), fields: { title: { value: 'no base' } } }, null, 'x',
     ]
-    expect(await takeOwnMachineWrites(writes, refuses)).toEqual({ taken: [] })
-    expect(refuses).toHaveBeenCalledWith('task_update', { id: task.id, title: 'names a kept one' }, SID)
+    expect(await takeOwnMachineWrites(writes)).toEqual({ taken: [] })
     expect(records()).toEqual([])
-    expect(await takeOwnMachineWrites(undefined, NONE)).toEqual({ taken: [] })
+    expect(await takeOwnMachineWrites(undefined)).toEqual({ taken: [] })
   })
 
   it('takes none for a primary that does not drain such records', async () => {
     const { task, at } = await copied()
     await drainCompanionJournal(['note'])
-    expect(await takeOwnMachineWrites([held(task.id, { priority: { base: 'none', value: 'backlog', at } })], NONE)).toEqual({ taken: [] })
+    expect(await takeOwnMachineWrites([held(task.id, { priority: { base: 'none', value: 'backlog', at } })])).toEqual({ taken: [] })
     expect((await getTask(task.id)).priority).toBe('none')
   })
 })

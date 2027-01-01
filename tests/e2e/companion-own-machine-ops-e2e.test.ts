@@ -8,7 +8,8 @@
  *     once (its records are in the companion's journal, a resend adds none), or a refusal whose words
  *     are true, which leaves the journal as it was;
  *   - with only the settings copy held, no answer is an empty one for "not known";
- *   - a task kept off hosts is in no answer, and a call about it takes nothing;
+ *   - a local task of another is as any other to a session there: read, written to and started, its conversation
+ *     included, and the service its project syncs to gets none of it, on the primary too;
  *   - a task a led host made by itself and called local is listed and read, marked local, and nothing of it is written
  *     here, where an outside service could get it; one its plugin keeps to its own view is in no list;
  *   - another host gains nothing, and with the switch off this machine gets what it got before;
@@ -22,7 +23,6 @@
  * module graph over its own temp home, there only for the drain at the end.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
-import crypto from 'node:crypto'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import type { Server } from 'node:http'
@@ -48,7 +48,7 @@ vi.mock('../../src/integrations/cloud-bridge-config.js', async (orig) => ({
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import type { Task } from '../../src/core/types.js'
-import { addTask, applyTaskReplica, getTask, listTasks, setProjectMetadata, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, applyTaskReplica, ensureProject, getTask, listTasks, setProjectMetadata, updateTaskRaw } from '../../src/core/task-manager.js'
 import { setPluginsKeepingTasksFromLeader } from '../../src/core/plugins/plugin-task-visibility.js'
 import { createDevice } from '../../src/core/device-auth.js'
 import { namesMadeTask } from '../../src/web/routes/host-started-tasks-v1.js'
@@ -70,16 +70,23 @@ import { BOARDS_KIND, boardsFollower } from '../../src/core/replication/kinds/bo
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { companionHostReplicaCommand } from '../../src/core/companion-host-replica.js'
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
+import { listQueuedOps } from '../../src/core/task-queue.js'
 import { sha12 } from '../../src/core/replication/kind.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
 import { listOps } from '../../src/ops/index.js'
 import { OWN_ANSWERS_CAPABILITY } from '../../src/providers/wait-hand-core.js'
-import { fakeLedHost, macDrains, type FakeLedHost, type LedReply } from '../helpers/led-asks-host.js'
+import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../src/providers/leader-core.js'
+import { STARTS_SESSIONS_EXPERIMENT } from '../../src/core/leader/own-started.js'
+import { deviceCall, fakeLedHost, macDrains, type FakeLedHost, type LedReply } from '../helpers/led-asks-host.js'
+import { createStandInPm } from '../helpers/own-machine-pm.js'
+import { createMockPlugin, createSpySync } from '../core/plugin-test-utils.js'
 
 const WALNUT = 'walnut-own-machine'
 const SID = (n: number) => `11111111-2222-4333-8444-5555555557${String(n).padStart(2, '0')}`
 const BOX_SID = SID(1), FAR_SID = SID(2), QUIET_SID = SID(3)
 const THREAD = 'th-aaaaaaaaaaaa'
+/** The outside service the project `Slipway` syncs to. */
+const SERVICE = 'harbourboard'
 const T0 = '2026-12-30T08:00:00.000Z'
 const at = new Date(Date.now() - 60_000).toISOString()
 const BEDS = '# Beds\n\nNorth bed first.\n'
@@ -87,11 +94,13 @@ const MAC_HOME_DIR = `${WALNUT_HOME}-mac`
 let port = 0
 /** The server's express app. */
 let app: unknown
-/** The caller's task, a task on another host, one nobody works on, a task kept off hosts and its subtask. */
-let mine = '', far = '', shed = '', quiet = '', quietSub = ''
+/** The caller's task, a task on another host, one nobody works on, and two in a project that syncs outside: a local one, and one that is there. */
+let mine = '', far = '', shed = '', quiet = '', outside = ''
 let box: FakeLedHost
 let other: FakeLedHost
 const sockets = new Set<WebSocket>()
+/** That machine's process manager, for the task that is started here. */
+const { pm, answer: pmAnswer } = createStandInPm(() => ({}))
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 /** A frame of that machine with no thread write held. */
 const FRAME = { threadWrites: [] as unknown[] }
@@ -143,7 +152,7 @@ function fillFiles(kind: 'notes' | 'memory' | 'skills', bodies: Record<string, s
   const { need } = companionHostReplicaCommand('replica.sync', { kind, entries, asOf: Date.now() }) as unknown as { need: string[] }
   expect(companionHostReplicaCommand('replica.put', { kind, files: need.map((k) => ({ k, body: bodies[k]! })) })).toMatchObject({ ok: true })
 }
-const settings = (on: boolean) => fill(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { threads: true, task_threads: true, topics: true, [OWN_MACHINE_EXPERIMENT]: on } }])
+const settings = (on: boolean, starts = false) => fill(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { threads: true, task_threads: true, topics: true, [OWN_MACHINE_EXPERIMENT]: on, ...(starts ? { [STARTS_SESSIONS_EXPERIMENT]: true } : {}) } }])
 
 async function putThreads(): Promise<void> {
   const rows: ThreadsRow[] = []
@@ -169,7 +178,7 @@ async function putCopies(): Promise<void> {
   await fill(SESSIONS_KIND as never, sessionsFollower() as never, [session(BOX_SID, mine, '__cloudbox__'), session(FAR_SID, far, 'devbox'), session(QUIET_SID, quiet, 'newdev')])
   await putThreads()
   const doc = (p: string, title: string, content: string) => JSON.stringify({ path: p, title, category: 'global', content, createdAt: T0, updatedAt: T0 })
-  fillFiles('notes', { 'garden/beds.md': BEDS, [`nodes/${quiet}/plan.md`]: '# Quiet plan\n\nBeds nobody should see.\n' })
+  fillFiles('notes', { 'garden/beds.md': BEDS, [`nodes/${quiet}/plan.md`]: '# Quiet plan\n\nThe shady bed.\n' })
   fillFiles('memory', { global: doc('MEMORY.md', 'Global Memory', '# Garden memory\n\n- Basil likes warmth\n'), user: doc('USER.md', 'User Profile', '# Ada\n'), 'files.v1': '{"v":1}' })
   fillFiles('skills', { 'garden-plan': JSON.stringify({ dirName: 'garden-plan', name: 'garden-plan', description: 'Plan a bed', content: '# Garden plan\n', enabled: true, source: 'global' }) })
   await fs.mkdir(path.join(WALNUT_HOME, 'triage'), { recursive: true })
@@ -331,9 +340,6 @@ async function walk(state: 'copies' | 'bare'): Promise<string[]> {
     const writes = typeof want === 'object' && 'wrote' in want
     const bad = miss(op, want, r, await changedSince(before, writes && want.journal !== 'none'))
     if (bad) wrong.push(`${op}: ${bad}`)
-    // A kept task is in no answer: neither its id, its words nor its session.
-    const told = JSON.stringify(r)
-    for (const s of [quiet, quietSub, QUIET_SID, 'Quiet plan', 'nobody should see']) if (told.includes(s)) wrong.push(`${op}: tells of a kept task (${s}): ${told.slice(0, 300)}`)
     if (writes) {
       const after = records()
       const again = await ask(box, op, args, callId)
@@ -360,13 +366,17 @@ beforeAll(async () => {
   mine = (await addTask({ title: 'Garden lead', project: 'Acme' })).task.id
   far = (await addTask({ title: 'Docs lead', project: 'Acme' })).task.id
   shed = (await addTask({ title: 'Tool shed', project: 'Acme' })).task.id
-  quiet = (await addTask({ title: 'Quiet plan', project: 'Acme' })).task.id
-  quietSub = (await addTask({ title: 'Quiet plan, step one', project: 'Acme', parent_task_id: quiet } as never)).task.id
+  await ensureProject('Slipway', SERVICE)
+  await setProjectMetadata('Slipway', { default_host: '__cloudbox__', default_cwd: '/home/user/work' })
+  await setProjectMetadata('Dock', { default_host: '__cloudbox__', default_cwd: '/home/user/work' })
+  quiet = (await addTask({ title: 'Quiet plan', project: 'Slipway' })).task.id
+  outside = (await addTask({ title: 'Rig the boom', project: 'Slipway' })).task.id
   for (const id of [mine, far]) await updateTaskRaw(id, { org_role: 'lead' } as never)
   await updateTaskRaw(mine, { session_id: BOX_SID } as never)
   await updateTaskRaw(far, { session_id: FAR_SID } as never)
   await setProjectMetadata('Orchard', { tracking_note: 'orchard/tracking.md' })
-  await updateTaskRaw(quiet, { sync_hold: { state: 'chosen', by: 'user', at: T0 } } as never)
+  await updateTaskRaw(quiet, { source: 'local', sync_hold: { state: 'chosen', by: 'user', at: T0, target: SERVICE } } as never)
+  await updateTaskRaw(outside, { source: SERVICE, sync_hold: undefined } as never)
   await keepForThePrimary()
   await settings(true)
   const said = line({ type: 'user', uuid: 'u-1', timestamp: at, sessionId: BOX_SID, message: { role: 'user', content: 'Start with the beds' } })
@@ -374,12 +384,12 @@ beforeAll(async () => {
   const world = {
     port, walnutId: WALNUT, sockets,
     callerOf: (alias: string) => (alias === '__cloudbox__' ? { sid: BOX_SID, taskId: mine, title: 'Garden lead' } : { sid: FAR_SID, taskId: far, title: 'Docs lead' }),
-    answer: (cmd: Record<string, any>) => {
-      if (cmd.cmd === 'leader.sessions') return ledSays ?? 'silent' as const
-      return cmd.cmd === 'read-history' ? { main: said, cut: false, size: Buffer.byteLength(said) } : undefined
+    answer: (cmd: Record<string, any>, alias: string) => {
+      if (cmd.cmd === 'leader.sessions' && alias === 'devbox') return ledSays ?? 'silent' as const
+      return cmd.cmd === 'read-history' ? { main: said, cut: false, size: Buffer.byteLength(said) } : pmAnswer(cmd, alias)
     },
   }
-  box = await fakeLedHost(world, '__cloudbox__', ['leader-v1', 'read-history'])
+  box = await fakeLedHost(world, '__cloudbox__', ['leader-v1', 'read-history', LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY])
   other = await fakeLedHost(world, 'devbox', ['leader-v1', 'leader-host-sessions-v1'])
   const leader = (await getBackupLeader())!
   for (let i = 0; i < 40 && !(leader.leadFor('__cloudbox__') && leader.leadFor('devbox')); i++) {
@@ -411,7 +421,7 @@ describe('the companion as its own machine\'s Walnut server', () => {
     expect(await walk('bare')).toEqual([])
   }, 600_000)
 
-  it('answers each from its copies, takes each write once, and tells nothing of a kept task', async () => {
+  it('answers each from its copies, and takes each write once', async () => {
     await putCopies()
     expect(await walk('copies')).toEqual([])
     // What `walnut_status` lists there is what each of them ended as (core/leader/companion-answers.ts).
@@ -433,20 +443,6 @@ describe('the companion as its own machine\'s Walnut server', () => {
     // A session that runs reads as running wherever its task is read, not only in the list of the sessions.
     for (const [op, args] of [['task_get', { id: mine }], ['task_get_bulk', { ids: [mine], fields: ['execution'] }], ['task_list', { q: 'Garden lead' }]] as const) {
       expect({ op, r: JSON.stringify((await ask(box, op, args)).result) }).toEqual({ op, r: expect.stringContaining('"execution":{"state":"running"') })
-    }
-    // A search for a word only a kept task holds says what one for a word nobody wrote says.
-    const nothing = async (q: string) => { const { queryTokens: _q, ...r } = (await ask(box, 'search', { q })).result as Record<string, unknown>; return r }
-    expect(await nothing('Quiet')).toEqual(await nothing('zzunknownword'))
-    expect(JSON.stringify(await ask(box, 'search', { q: 'Quiet' }))).not.toMatch(/kept only|left out/)
-    // A call about the kept task takes nothing, whatever it asks for.
-    for (const [op, args] of Object.entries<Record<string, unknown>>({
-      task_get: { id: quiet }, task_update: { id: quiet, title: 'x' }, task_history: { id: quiet }, session_transcript: { id: QUIET_SID },
-      thread_list: { task: quiet }, task_send: { to: quiet, text: 'Ready' }, note_read: { path: `nodes/${quiet}/plan.md` }, api: { method: 'GET', path: `/api/v1/tasks/${quiet}` },
-    })) {
-      const before = records()
-      const r = await ask(box, op, args)
-      expect({ op, ok: r.ok, wrote: records() !== before }).toEqual({ op, ok: false, wrote: false })
-      expect(JSON.stringify(r)).not.toContain('Quiet plan')
     }
     // The passthrough writes where another host's does, and never this companion's own settings.
     const passed = await ask(box, 'api', { method: 'PATCH', path: `/api/v1/tasks/${shed}`, body: { priority: 'immediate' } })
@@ -492,6 +488,49 @@ describe('the companion as its own machine\'s Walnut server', () => {
     expect(fixed.filter(namesMadeTask)).toEqual([])
     expect([mine, LED.open.task].map(namesMadeTask)).toEqual([true, true])
   })
+
+  it('a local task of another is as any other to a session here: read, written to and started, its conversation too', async () => {
+    await settings(true, true)
+    try {
+      const token = (await createDevice('garden-phone')).token
+      pm.modes = { [BOX_SID]: 'default' }
+      const startOne = async (title: string, more: Record<string, unknown>) => {
+        const made = await deviceCall(port, token, 'POST', '/api/v1/tasks', { title, description: 'Notes on the ferns', ...more })
+        const id = (made.body.task?.id ?? made.body.id) as string
+        const started = await ask(box, 'task_start', { id })
+        const ran = [...pm.runs.values()].filter((r) => r.taskId === id)
+        expect(ran, JSON.stringify(started)).toHaveLength(1)
+        return { id, sid: ran[0]!.sid as string }
+      }
+      const { id: fern, sid } = await startOne('Fern shelf', { project: 'Slipway', local: true })
+      const plain = await startOne('Hose rack', { project: 'Dock' })
+      const history = async (id: string) => JSON.stringify(await ask(box, 'task_history', { id })).replaceAll(id, 'ID')
+      expect(await history(fern)).toBe(await history(plain.id))
+      const untold: string[] = []
+      for (const [op, args, says] of [
+        ['task_get', { id: fern }, 'Notes on the ferns'], ['task_get', { id: quiet }, 'Quiet plan'], ['task_list', { q: 'Fern' }, fern], ['session_list', {}, sid],
+        ['session_transcript', { id: sid }, 'Tidying the beds now.'],
+        ['search', { q: 'Quiet' }, quiet], ['note_read', { path: `nodes/${quiet}/plan.md` }, 'The shady bed.'],
+        ['api', { method: 'GET', path: `/api/v1/tasks/${quiet}` }, 'Quiet plan'],
+      ] as const) {
+        const r = await ask(box, op, args)
+        if (!r.ok || !JSON.stringify(r.result).includes(says)) untold.push(`${op} ${JSON.stringify(args)}: ${JSON.stringify(r).slice(0, 400)}`)
+      }
+      expect(untold).toEqual([])
+      for (const id of [fern, quiet, outside]) {
+        const before = records()
+        expect(await ask(box, 'task_update', { id, description: `Moss under ${id}` })).toMatchObject({ ok: true })
+        expect({ id, wrote: id === fern || await changedSince(before, true) }).toEqual({ id, wrote: true })
+        expect((await getTask(id)).description).toBe(`Moss under ${id}`)
+      }
+      const sent = box.delivered.length
+      expect(await ask(box, 'task_send', { to: fern, text: 'Ready' })).toMatchObject({ ok: true })
+      expect(box.delivered.length).toBe(sent + 1)
+      // It is local still, in the row that goes to the primary too.
+      expect((await getTask(fern)).sync_hold).toMatchObject({ target: SERVICE })
+      expect((await listQueuedOps()).some((op) => op.type === 'create' && op.task.id === fern && !!op.task.sync_hold)).toBe(true)
+    } finally { await settings(true) }
+  }, 60_000)
 
   it('another host gains nothing, and with the switch off this machine has today\'s list', async () => {
     const extra = opsAnsweredHere().filter((op) => !gatewayTakes(op))
@@ -542,6 +581,11 @@ describe('the companion as its own machine\'s Walnut server', () => {
       expect(vault.startsWith(MAC_HOME_DIR)).toBe(true)
       await fs.mkdir(path.join(vault, 'garden'), { recursive: true })
       await fs.writeFile(path.join(vault, 'garden/beds.md'), BEDS)
+      // The service that project syncs to there, with every text it is handed.
+      const sync = createSpySync()
+      ;(await import('../../src/core/integration-registry.js')).registry.register(SERVICE, createMockPlugin({ id: SERVICE, sync }))
+      const judge = await import('../../src/core/private-tasks/privacy-judge.js')
+      judge.setPrivacyJudgeForTest(async () => ({ private: false, reason: 'garden work' }))
       const drain = await import('../../src/core/companion-journal-drain.js')
       await tm.updateTask(far, { title: 'Docs lead, renamed on the Mac' } as never)
       expect(await drain.drainCompanionJournalNow()).not.toBeNull()
@@ -556,6 +600,14 @@ describe('the companion as its own machine\'s Walnut server', () => {
       expect(await note('garden/new.md')).toContain('# New')
       expect(await note('orchard/tracking.md')).toContain('Orchard')
       expect(journal.companionJournalRecords()).toEqual([])
+      // The task that is in the service is changed there; the local one, changed the same way, is not told of.
+      const handed = () => JSON.stringify(Object.values(sync).flatMap((fn) => (fn as { mock?: { calls: unknown[][] } }).mock?.calls ?? []))
+      expect(tasks.find((t) => t.id === quiet)).toMatchObject({ description: `Moss under ${quiet}`, source: 'local' })
+      await vi.waitFor(() => expect(handed()).toContain(`Moss under ${outside}`), 10_000)
+      await (await import('../../src/core/private-tasks/push-check.js')).settlePushChecks()
+      await tm.settleBackgroundPushes()
+      for (const s of [quiet, 'Quiet plan']) expect(handed()).not.toContain(s)
+      judge.setPrivacyJudgeForTest(null)
       const once = JSON.stringify(await all())
       await drain.drainCompanionJournalNow()
       expect(JSON.stringify(await all())).toBe(once)

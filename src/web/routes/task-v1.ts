@@ -737,6 +737,12 @@ taskV1Router.post('/tasks/:id/start-queue/start', async (req: Request, res: Resp
       if (sendTaskManagerError(res, err)) return
       throw err
     }
+    if (role() === 'replica') {
+      // A task to run on the companion's own machine: the same answer as its Start (leader/start-here.ts).
+      const { startOnOwnMachine } = await import('../../core/leader/start-here.js')
+      const own = await startOnOwnMachine({ ref: task.id, body: {}, req })
+      if (own) { res.status(own.status).json(own.body); return }
+    }
     const { startQueuedNow } = await import('../../core/sessions/start-queue.js')
     const { SessionExistsError } = await import('../../core/sessions/task-start.js')
     const { QuickStartError } = await import('../../core/sessions/quick-start.js')

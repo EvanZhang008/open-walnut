@@ -515,7 +515,12 @@ describe('a task the companion journaled while this server was away', () => {
     const { createDevice, listDeviceRecords } = await import('../../src/core/device-auth.js');
     await createDevice('pier-phone');
     const actor = { kind: 'device', deviceId: (await listDeviceRecords()).find((d) => d.name === 'pier-phone')!.id };
-    await drainOf([create(8, 'host-orphan-8', { actor, notLocal: true, placement: { project: PROJECT, parentTaskId: 'gone-parent-1' } })], [], 'build-box');
+    // It waits for that parent first (create-below-local.test.ts); here the wait is over.
+    const { _setHandoverBackoffForTesting } = await import('../../src/core/offline-handover.js');
+    _setHandoverBackoffForTesting([1, 1], { notYetTries: 0 });
+    try {
+      await drainOf([create(8, 'host-orphan-8', { actor, notLocal: true, placement: { project: PROJECT, parentTaskId: 'gone-parent-1' } })], [], 'build-box');
+    } finally { _setHandoverBackoffForTesting(null); }
     expect(await getTask('host-orphan-8')).toMatchObject({ source: 'local', sync_hold: { state: 'unjudged' } });
     expect(pushed.map((t) => t.id)).not.toContain('host-orphan-8');
   });

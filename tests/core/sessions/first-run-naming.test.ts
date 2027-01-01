@@ -50,23 +50,24 @@ describe('guard: every new-task title and folder-project name goes through the r
     const kick = qs.indexOf('refineShortTitle(id, wordsTitle, words)')
     const ownDir = qs.indexOf('if (inOwnTaskDir) {')
     expect(kick).toBeGreaterThan(0)
-    const ownDirEnd = qs.indexOf('\n    }\n', ownDir)
+    const ownDirEnd = qs.indexOf('\n  }\n', ownDir)
+    expect(ownDirEnd).toBeGreaterThan(ownDir)
     expect(kick).toBeGreaterThan(ownDirEnd)
   })
   it('a person\'s typed words title every New task, from any folder; an Ask, a command or an agent do not', () => {
     const qs = src('core/sessions/quick-start.ts')
     // The words title is decided by who typed, not only by the folder.
     expect(qs).toMatch(/const personTyped = isPersonSource\(source\) && !isCommandLine\(message\);/)
-    expect(qs).toMatch(/\(inOwnTaskDir \|\| !askAgent && \(personTyped \|\| folderNamesNoWork\(cwd, home\)\)\) && !params\.taskTitle\?\.trim\(\) \? titleFromWords\(message\)/)
+    expect(qs).toMatch(/\(inOwnTaskDir \|\| !askAgent && \(personTyped \|\| folderNamesNoWork\(cwd, home\)\)\) && !o\.taskTitle\?\.trim\(\) \? titleFromWords\(message\)/)
     // Still refined in the background: the launch auto-title takes the words title as its placeholder.
     expect(qs).toMatch(/\?\? \(launchWordsTitle && updatedTask\.title === launchWordsTitle \? launchWordsTitle : undefined\)/)
   })
   it('every title a new task is created with is the caller\'s, the words title or the placeholder', () => {
     // A new title source added beside these three would skip the rule above.
     const qs = src('core/sessions/quick-start.ts')
-    expect(qs).toMatch(/const title = params\.taskTitle\?\.trim\(\) \|\| wordsTitle \|\| placeholderTitle;/)
-    expect(qs.match(/const title = params\./g)?.length).toBe(1)
-    expect(qs.match(/addTask\(\{[^}]*?\btitle\b/gs)?.length ?? 0).toBeLessThanOrEqual(1)
+    expect(qs).toMatch(/const title = o\.taskTitle\?\.trim\(\) \|\| wordsTitle \|\| placeholderTitle;/)
+    expect(qs.match(/const title = (?:o|params)\./g)?.length).toBe(1)
+    expect(qs.match(/addTask(?:Idempotently)?\(\{[^}]*?\btitle\b/gs)?.length ?? 0).toBeLessThanOrEqual(1)
   })
   it('the folder project name comes from folderBaseName on the server, and ensureFolderProject passes the home', () => {
     expect(src('core/sessions/folder-project.ts')).toMatch(/const base = folderBaseName\(cwd, home\)/)

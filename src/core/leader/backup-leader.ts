@@ -14,10 +14,10 @@
  * between hosts with `leader.deliver`.
  */
 
-import fsp from 'node:fs/promises'
 import path from 'node:path'
 import { log } from '../../logging/index.js'
-import { decideTakeover, type WitnessEntry, type WitnessReport } from './takeover.js'
+import { behindOf, createLastWord } from './last-word.js'
+import { decideTakeover, hostsSayAway, type WitnessEntry, type WitnessReport } from './takeover.js'
 
 /** The primary's own alias on the bridge registry: its daemon, never a host this leads. */
 const PRIMARY_ALIAS = '__local__'
@@ -30,6 +30,8 @@ export interface LeaderHeartbeat {
   restartingMs?: unknown
   /** The primary's switch host_runs_sessions is on (protocol.ts LeaderHeartbeatFrame). */
   hostRunsSessions?: unknown
+  /** The tasks it changed since the last whole round of the task copy (protocol.ts LeaderHeartbeatFrame). */
+  tasksBehind?: unknown
 }
 
 export interface BackupLeaderDeps {
@@ -38,7 +40,7 @@ export interface BackupLeaderDeps {
   /** Hosts with a live bridge right now. */
   hosts: () => string[]
   request: (host: string, cmd: string, params: Record<string, unknown>, timeoutMs: number) => Promise<Record<string, unknown>>
-  /** Where the Walnut id survives a restart (null: keep it in memory only). */
+  /** Where the Walnut id and the primary's last word survive a restart, last-word.ts (null: keep them in memory only). */
   stateFile: string | null
   /**
    * Whether this box, leading `host`, answers a wait that was in flight to the primary (an
@@ -108,26 +110,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   /** Claims on their way to a host, until this box recorded what the host answered (claimSettled). */
   const claiming = new Map<string, Promise<void>>()
   let ticking: Promise<void> | null = null
-  let loaded = false
-
-  async function load(): Promise<void> {
-    if (loaded || !deps.stateFile) { loaded = true; return }
-    loaded = true
-    try {
-      const raw = JSON.parse(await fsp.readFile(deps.stateFile, 'utf8')) as { walnutId?: unknown }
-      if (typeof raw.walnutId === 'string' && !walnutId) walnutId = raw.walnutId
-    } catch { /* first start */ }
-  }
-
-  async function persistWalnut(id: string): Promise<void> {
-    if (!deps.stateFile) return
-    try {
-      await fsp.mkdir(path.dirname(deps.stateFile), { recursive: true })
-      await fsp.writeFile(deps.stateFile, JSON.stringify({ walnutId: id }), { mode: 0o600 })
-    } catch (err) {
-      log.leader.warn('backup leader: could not save the Walnut id', { error: err instanceof Error ? err.message : String(err) })
-    }
-  }
+  /** What the primary's last heartbeat said of the task copy here, over a restart too where nothing can have been missed. */
+  const word = createLastWord({ stateFile: deps.stateFile, bootAt })
 
   /** A heartbeat from the primary's own bridge (events-v1 trusts only that one). */
   function noteHeartbeat(hb: LeaderHeartbeat): void {
@@ -136,10 +120,8 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     hostRunsSessions = hb.hostRunsSessions === true
     const ms = typeof hb.restartingMs === 'number' && hb.restartingMs > 0 ? Math.min(hb.restartingMs, MAX_RESTART_MS) : 0
     restartingUntil = ms > 0 ? lastHeartbeatAt + ms : null
-    if (typeof hb.walnutId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(hb.walnutId) && hb.walnutId !== walnutId) {
-      walnutId = hb.walnutId
-      void persistWalnut(hb.walnutId)
-    }
+    if (typeof hb.walnutId === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(hb.walnutId)) walnutId = hb.walnutId
+    void word.heard(behindOf(hb.tasksBehind), lastHeartbeatAt, walnutId)
   }
 
   const modesOf = async (host: string): Promise<{ engineModes?: Record<string, string> }> => {
@@ -213,9 +195,10 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
   }
 
   async function tickOnce(): Promise<void> {
-    await load()
+    walnutId ??= await word.load()
     const now = deps.now()
-    const primaryLastSeenAt = lastHeartbeatAt ?? bootAt
+    const heardAt = lastHeartbeatAt
+    const primaryLastSeenAt = heardAt ?? bootAt
     const quiet = now - primaryLastSeenAt
     const windowMs = Math.max(deps.takeoverMs, restartingUntil && restartingUntil > now ? restartingUntil - primaryLastSeenAt : 0)
     const hosts = deps.hosts().filter((h) => h !== PRIMARY_ALIAS)
@@ -227,7 +210,14 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
     if (hosts.length === 0 && leading.size === 0) return
     const reports = await witnesses(hosts)
+    // Never of a beat that came during this round, and never by this box's own silence alone.
+    const noteAway = async (): Promise<void> => {
+      if (quiet < windowMs || lastHeartbeatAt !== heardAt || !walnutId) return
+      if (hostsSayAway(reports, walnutId, (h) => leading.has(h), deps.takeoverMs)) await word.away([...leading.keys()], walnutId)
+    }
     noteHeard(new Set(reports.filter((r) => !r.error).map((r) => r.host)), now)
+    // Before a claim: a host's book names the primary again only until this box leads it anew.
+    if (walnutId) await word.checkBack(reports, walnutId)
     const decision = decideTakeover({
       now, takeoverMs: deps.takeoverMs, primaryLastSeenAt,
       ...(restartingUntil ? { restartingUntil } : {}),
@@ -245,15 +235,17 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
         leading.delete(host)
         if (had) log.leader.info('backup leader: gave the lead back', { host, epoch: had.epoch, ledMs: now - had.since, reason: decision.reason })
       }
+      await noteAway()
       return
     }
-    if (decision.action !== 'claim') return
-    if (!walnutId) { walnutId = decision.walnutId; void persistWalnut(decision.walnutId) }
+    if (decision.action !== 'claim') return await noteAway()
+    if (!walnutId) { walnutId = decision.walnutId; void word.save(walnutId) }
     for (const { host, epoch } of decision.claims) {
       const claim = claimHost(host, decision.walnutId, epoch, quiet)
       claiming.set(host, claim)
       try { await claim } finally { if (claiming.get(host) === claim) claiming.delete(host) }
     }
+    await noteAway()
   }
 
   /** One claim of `host`'s lead; never throws. The lead is recorded in the same step its grant is read. */
@@ -329,7 +321,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  return { noteHeartbeat, tick, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
+  return { noteHeartbeat, tasksBehind: word.now, tick, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
 }
 
 export type BackupLeader = ReturnType<typeof createBackupLeader>

@@ -32,7 +32,7 @@ export interface CwdWrite {
 }
 
 /** The task writers of task-manager.ts. */
-const WRITERS = ['addTask', 'addTaskFull', 'addTasksBulk', 'updateTask', 'updateTaskRaw', 'updateTasksBulk'];
+const WRITERS = ['addTask', 'addTaskIdempotently', 'addTaskFull', 'addTasksBulk', 'updateTask', 'updateTaskRaw', 'updateTasksBulk'];
 const CALL = new RegExp(`\\b(${WRITERS.join('|')})\\(`, 'g');
 const ASSIGN = /\b\w+\.cwd\s*=(?!=)/g;
 /** A create input or a patch typed as one: its object is a task write wherever it is. */

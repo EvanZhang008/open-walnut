@@ -88,7 +88,7 @@ describe('the companion takes a task write only when the Mac will', () => {
     const ELSEWHERE: Record<string, string> = {
       source: 'a local choice is the row\'s sync_hold here', private_asked: 'with source: the same sync_hold, its `asked: private`', program_run: 'its tag', program_owner: 'stamped on the leader alone',
       cwd: 'the Mac works a session\'s folder out again as it makes the task; the web and the phone send none', cwd_place: 'with cwd',
-      localUnknown: 'set by the Mac alone, as it takes a record', asyncPush: 'how the call runs', _skipPluginOps: 'how the call runs', explicitId: 'the record\'s task id', createdByOp: 'the record\'s op id', createdAt: 'the record\'s time',
+      localUnknown: 'set by the Mac alone, as it takes a record', localAbove: 'with localUnknown', asyncPush: 'how the call runs', _skipPluginOps: 'how the call runs', explicitId: 'the record\'s task id', createdByOp: 'the record\'s op id', createdAt: 'the record\'s time',
     }
     const known = new Set<string>([...QUEUEABLE_TASK_FIELDS, ...WHOLE_ROW_CREATE_FIELDS, ...Object.keys(ELSEWHERE)])
     expect(names.filter((n) => !known.has(n)), 'a create kept in the journal would lose it: add it to WHOLE_ROW_CREATE_FIELDS').toEqual([])

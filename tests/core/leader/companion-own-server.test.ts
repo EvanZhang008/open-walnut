@@ -9,7 +9,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-companion-own-server'))
 
-import { answersAsOwnServer, isOwnServerOp, linkFailed, needsPrimaryOf, withoutKept, wroteNothing } from '../../../src/core/leader/companion-own-server.js'
+import { answersAsOwnServer, isOwnServerOp, linkFailed, needsPrimaryOf, wroteNothing } from '../../../src/core/leader/companion-own-server.js'
 import { ownMachineReadNeeds, ownMachineReads, ownMachineWriteTaken, type OwnMachineNeed } from '../../../src/replica/companion-own-reads.js'
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { runOnce } from '../../../src/ops/op-calls.js'
@@ -59,28 +59,6 @@ describe('whether a refused write wrote nothing', () => {
     expect(await call(['a', 'b'])).toBe(false)
     expect(await wroteNothing(undefined)).toBe(false)
     expect(await wroteNothing(newCallId())).toBe(false)
-  })
-})
-
-describe('a task kept off the machine', () => {
-  const kept = { tasks: new Set(['mquiet01-aaaa']), sessions: new Set(['11111111-2222-4333-8444-555555555555']) }
-
-  it('its rows leave every list and every count, and the answer says nothing of it', () => {
-    const answer = { count: 3, page: { total: 9 }, tasks: [{ id: 'mgarden1-bbbb', subtasks: [{ id: 'mquiet01-aaaa', title: 'Quiet' }] }, { id: 'mquiet01-aaaa' }, { id: 'mbeds001-cccc', note: 'see /tasks/mquiet01-aaaa' }] }
-    const told = withoutKept(answer, kept)!
-    // The very answer of a store that holds no such task: a search tells nobody that a hidden one has the word.
-    expect(told).toEqual({ count: 1, page: { total: 9 }, tasks: [{ id: 'mgarden1-bbbb', subtasks: [] }] })
-    expect(withoutKept({ results: [{ taskId: 'mquiet01-aaaa', snippet: 'tulips' }], queryTokens: ['tulips'] }, kept)).toEqual({ results: [], queryTokens: ['tulips'] })
-  })
-
-  it('an answer that is about it is not given at all, a session of it too', () => {
-    expect(withoutKept({ content: 'Session 11111111-2222-4333-8444-555555555555 said so' }, kept)).toBeNull()
-    expect(withoutKept({ byTask: { 'mquiet01-aaaa': 1 } }, kept)).toBeNull()
-  })
-
-  it('with nothing kept the answer is the very same', () => {
-    const answer = { tasks: [{ id: 'mquiet01-aaaa' }] }
-    expect(withoutKept(answer, { tasks: new Set(), sessions: new Set() })).toBe(answer)
   })
 })
 

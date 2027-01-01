@@ -27,7 +27,7 @@ import { wireTurns } from './wire-turns.js'
 import { HASH_SLICE, PUT_BATCH_BYTES, PUT_TIMEOUT_MS, UNSUPPORTED_REST_MS, sha12 } from './kind.js'
 import { putRow, type KindManifest, type KindRoundResult, type LeaderKind } from './kind-leader.js'
 import { DigestMap, entryHash48 } from './search-digest.js'
-import { takenBy, type KindState } from './replica-status.js'
+import { peekKindState, takenBy, type KindState } from './replica-status.js'
 import type { ReplicaTarget } from './replica-targets.js'
 
 /** A delta of more rows than this goes as a manifest round instead. */
@@ -131,6 +131,12 @@ export const _entryMapBuildsForTesting = (): number => entryMapBuilds
 /** The target took this manifest whole (a manifest round that held nothing back): later rounds may go as deltas. */
 export function noteManifestTaken(st: KindState, manifest: KindManifest<unknown>): void {
   if (st.manifest === manifest.hash) taken.set(st, entriesMap(manifest))
+}
+
+/** What a target took of a kind in the last round it confirmed, key to hash; undefined: not known. */
+export function takenOf(targetId: string, kind: string): ReadonlyMap<string, string> | undefined {
+  const st = peekKindState(targetId, kind)
+  return st ? taken.get(st) : undefined
 }
 
 /** Nothing is known of what the target holds (a kind turned off there): the next round sends a manifest. */

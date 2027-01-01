@@ -871,6 +871,9 @@ export interface StartQueueEntry {
   /** It waits for its own pod to be ready (core/pods/start.ts); the pod's own words are on `task.pod`.
    *  An older Walnut replays it once, on an ordinary host. */
   wait_for_pod?: true;
+  /** It waits until the cloud companion's machine said whether it started the task while this Mac was away
+   *  (offline-merge/companion-start-wait.ts). An older Walnut replays it once. */
+  wait_for_companion?: true;
   /** Why the work waits for a Mac in particular (hosts/mac-tools-place.ts macToolsNeed: "it is tagged
    *  mac-only"): the status and task_get's execution say it. An older Walnut ignores it. */
   mac_why?: string;
@@ -891,6 +894,8 @@ export interface StartQueueEntry {
   /** The start as asked (SessionStartParams fields, minus the task and the caller). */
   params: {
     message?: string;
+    /** `message` as a draft's start built it (its cards, hints and images): what the session is sent. An older Walnut sends `message`. */
+    builtMessage?: string;
     cwd?: string;
     host?: string;
     model?: string;

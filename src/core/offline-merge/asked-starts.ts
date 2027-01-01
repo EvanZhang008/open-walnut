@@ -52,13 +52,16 @@ import { journalCallId } from '../../lib/op-call-id.js';
 import type { Task } from '../types.js';
 import type { JournalActorLike } from './journal-actor.js';
 import { COMPANION_HANDOVER_HOST as COMPANION_HOST } from '../companion-journal-drain.js';
-import { CLOUD_BOX_HOST_ALIAS, cloudBoxRefusal } from '../hosts/cloud-box-host.js';
-import { companionConfigured } from './companion-read.js';
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
+import {
+  START_WAIT_MS, _resetJournalsReadForTesting, companionHostsNone, journalLeft, journalReadAt, keepsNoJournal, letterUnread, ranElsewhere, readJournalSoon,
+} from './journals-read.js';
+import { startingKept } from './companion-start-wait.js';
 
 /** The journal kind. */
 export const START_ASKED_KIND = 'start-asked';
 /** How long a kept start waits for its task to reach this Mac before its asker is told it never did. */
-export const TASK_WAIT_MS = 30 * 60_000;
+export const TASK_WAIT_MS = START_WAIT_MS;
 /** A run again while one waits for its task. */
 const RETRY_MS = 60_000;
 /** The first run after boot (the stores have settled). */
@@ -154,53 +157,6 @@ export function keepAskedStart(s: Omit<AskedStart, 'keptAt'>): Promise<boolean> 
   });
 }
 
-/**
- * Hosts whose last drain left records on them (offline-handover.ts): their starts wait for the rest.
- * `null`: any record may be left. A set: only records of these tasks are left, each waiting for
- * what is not here yet, so only those tasks' starts wait (a close's wait can last many minutes, and
- * held every start asked of its host while it did).
- */
-const drainsLeftRecords = new Map<string, ReadonlySet<string> | null>();
-/** When a drain of each journal last ended (this Mac's clock): with drainsLeftRecords, what of it is known here. In memory: after a restart it is read again. */
-const drainEndedAt = new Map<string, number>();
-/** Machines whose link keeps no journal, or that no link reaches at all: none of theirs is waited for. */
-const noJournal = new Set<string>();
-
-/**
- * A drain ended (offline-handover.ts): `pending`, records are still on the host. `names`: every name
- * its journal goes by (the link's host key, its aliases, ledger.ts journalNamesOf), so a start whose
- * record another name drained waits for it too, and a later drain under any name clears it.
- * `onlyCloses`: the tasks whose waiting records are all that is left (HandoverResult.waitsOnCloses).
- */
-export function noteDrainEnded(names: readonly string[], pending: boolean, onlyCloses?: readonly string[]): void {
-  const left = onlyCloses ? new Set(onlyCloses) : null;
-  for (const n of names) {
-    if (pending) drainsLeftRecords.set(n, left); else drainsLeftRecords.delete(n);
-    drainEndedAt.set(n, Date.now());
-    noJournal.delete(n);
-  }
-}
-
-/**
- * A machine ran the task itself: its session's record was read and waits for the task there. Named by the
- * record, never by where the task would start now, which a changed setting may have moved since. The
- * record names the task by the id the companion minted.
- */
-async function ranElsewhere(taskId: string): Promise<boolean> {
-  const { resolveTaskId } = await import('./apply-fields.js');
-  for (const left of drainsLeftRecords.values()) {
-    for (const id of left ?? []) if (id === taskId || resolveTaskId(COMPANION_HOST, id) === taskId) return true;
-  }
-  return false;
-}
-
-/** The journal `host` runs a drain now, or its last one left a record that may be of this task. */
-export async function journalLeft(host: string, taskId: string): Promise<boolean> {
-  const { handoverRunningFor } = await import('../offline-handover.js');
-  const left = drainsLeftRecords.get(host);
-  return (left !== undefined && (left === null || left.has(taskId))) || handoverRunningFor(host);
-}
-
 /** The other machine task_start would run this start on, null for this Mac, undefined when it cannot be told now. */
 async function machineOf(s: AskedStart, task: Task): Promise<string | null | undefined> {
   try {
@@ -218,13 +174,10 @@ async function machineOf(s: AskedStart, task: Task): Promise<string | null | und
   }
 }
 
-/** The companion's own machine started no session of this Walnut: no companion is set up, or it said that it hosts none. */
-const companionHostsNone = async (): Promise<boolean> => cloudBoxRefusal() !== null || !(await companionConfigured());
-
 /** The journal of `host` was not read to where it says whether that machine started the task of `s`. */
 async function journalUnread(host: string, s: AskedStart): Promise<boolean> {
-  if (noJournal.has(host)) return false;
-  return await journalLeft(host, s.taskId) || (drainEndedAt.get(host) ?? 0) < Math.min(s.askedAt, s.keptAt);
+  if (keepsNoJournal(host)) return false;
+  return await journalLeft(host, s.taskId) || journalReadAt(host) < Math.min(s.askedAt, s.keptAt);
 }
 
 /**
@@ -238,36 +191,6 @@ async function unreadMachines(s: AskedStart, task: Task): Promise<Array<string |
     if (host === undefined || (host && await journalUnread(host, s))) out.push(host);
   }
   return out;
-}
-
-/** Read `host`'s journal now (its link is dialled if it is down). Not awaited: a dial can take long, and the drain it brings runs the kept starts again (offline-handover.ts). */
-function readJournalSoon(host: string, taskId: string): void {
-  const none = (): void => { noJournal.add(host); void runAskedStarts(`no journal on ${host}`); };
-  void (async () => {
-    const { link } = await import('../hosts/link.js');
-    const conn = await link(host);
-    if (conn.hasCapability('offline-host-v1')) conn.drainJournalSoon();
-    else none();
-  })().catch(async (err: unknown) => {
-    const noHost = err instanceof Error && (err.name === 'UnknownHostError' || err.name === 'DoorOnlyHostError');
-    // The companion's machine becomes a host here some time after a boot: no host yet is no "none" while a companion is set up.
-    const later = host === CLOUD_BOX_HOST_ALIAS && !(await companionHostsNone());
-    if (noHost && !later) none();
-    else log.session.info('asked starts: a machine that may have started the task does not answer yet', { taskId, host, error: err instanceof Error ? err.message : String(err) });
-  });
-}
-
-/** The user hears that a start ran though a machine that may have started the task was never read: once, in a letter of its own. */
-async function letterUnread(s: AskedStart, taskId: string, hosts: readonly string[]): Promise<void> {
-  const [{ ConflictLog }, { closeDrainLog, openDrainLog, sendConflictLetter }] = await Promise.all([import('./conflict-log.js'), import('./letter.js')]);
-  const conflicts = new ConflictLog(COMPANION_HOST, WALNUT_HOME);
-  openDrainLog(conflicts.drainId);
-  try {
-    conflicts.addDurable([{ kind: 'started-unread', seq: 0, opId: s.opId, recordKind: START_ASKED_KIND, taskId, field: hosts.join(', ') }]);
-    await sendConflictLetter(conflicts);
-  } finally {
-    closeDrainLog(conflicts.drainId);
-  }
 }
 
 /** The kept ask is still `s` (no later ask of its task replaced it meanwhile). */
@@ -371,7 +294,7 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     if (inTime && await ranElsewhere(s.taskId)) return 'wait';
     const machines = await unreadMachines(s, task);
     unread = machines.filter((h): h is string => h !== undefined);
-    if (inTime && machines.length) { for (const h of unread) readJournalSoon(h, s.taskId); return 'wait'; }
+    if (inTime && machines.length) { for (const h of unread) readJournalSoon(h, s.taskId, () => { void runAskedStarts(`no journal on ${h}`); }); return 'wait'; }
   }
   // The journal read meanwhile may have brought the task its session.
   if (await alreadyStarted((await exactTask(s.taskId)) ?? task)) {
@@ -405,13 +328,14 @@ async function runOne(s: AskedStart): Promise<'done' | 'wait'> {
     log.session.info('asked starts: the start was called off or its task closed meanwhile; not started', { taskId: task.id, host: s.hostKey });
     return 'done';
   }
-  const r = await outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) }));
+  // What this Mac's own start of the task would wait for was read above, or waited out.
+  const r = await startingKept(task.id, () => outsideCallerScope(() => executeOp('task_start', { ...s.args, id: task.id }, { ...opts, callId, ...(s.unproven ? { callerUnproven: true } : {}) })));
   // A start still coming up (start_unconfirmed) goes on by itself; one that met a session (its asker
   // started it a moment ago) is that start: neither is a failure to tell.
   if (r.ok || r.code === 'start_unconfirmed' || r.code === 'session_exists') {
     log.session.info('asked starts: a start asked while away ran', { taskId: task.id, host: s.hostKey, opId: s.opId, ...(unread.length ? { unread } : {}), ...(r.ok ? {} : { code: r.code }) });
     if (unread.length && (r.ok || r.code !== 'session_exists')) {
-      await letterUnread(s, task.id, unread).catch((err: unknown) => log.session.warn('asked starts: the letter of a start that ran before a machine was read was not sent', { taskId: task.id, unread, error: err instanceof Error ? err.message : String(err) }));
+      await letterUnread(START_ASKED_KIND, s.opId, task.id, unread).catch((err: unknown) => log.session.warn('asked starts: the letter of a start that ran before a machine was read was not sent', { taskId: task.id, unread, error: err instanceof Error ? err.message : String(err) }));
     }
     return 'done';
   }
@@ -543,9 +467,7 @@ export function _resetAskedStartsForTesting(): void {
   loading = null;
   chain = Promise.resolve();
   again = false;
-  drainsLeftRecords.clear();
-  drainEndedAt.clear();
-  noJournal.clear();
+  _resetJournalsReadForTesting();
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
 }

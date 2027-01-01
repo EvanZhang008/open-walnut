@@ -62,6 +62,7 @@ import {
   launchErrorCodeOf,
   performMobileLaunch,
   validateMobileLaunchBody,
+  MOBILE_DRAFT_TIER,
 } from '../../core/sessions/mobile-launch.js'
 import { CWD_MISSING_CODE, QuickStartError } from '../../core/sessions/quick-start.js'
 import { log } from '../../logging/index.js'
@@ -364,7 +365,9 @@ sessionLaunchV1Router.get('/sessions/launch-options', async (_req: Request, res:
       // a silent fallback: the user still picks the host.
       const { launchOptionsWhenPrimaryOffline } = await import('../../core/cloud-exec.js')
       const { getConfig } = await import('../../core/config-manager.js')
-      const degraded = launchOptionsWhenPrimaryOffline(await getConfig(), hasCapability('cloud-exec'))
+      // Its machine as the primary's own host, where this companion starts sessions of the primary there.
+      const { ownMachineLaunchOptions } = await import('../../core/leader/start-doors.js')
+      const degraded = await ownMachineLaunchOptions() ?? launchOptionsWhenPrimaryOffline(await getConfig(), hasCapability('cloud-exec'))
       if (degraded) {
         log.web.info('launch-options: primary offline, offering cloud exec host')
         res.status(200).json(degraded)
@@ -431,6 +434,21 @@ sessionLaunchV1Router.post('/sessions', async (req: Request, res: Response, next
       // honest 503 the relay already returns.
       const { resolveLaunchTarget, launchHostForCore } = await import('../../core/cloud-exec.js')
       const { getConfig } = await import('../../core/config-manager.js')
+      // For the companion's own machine while it leads: started there, or why not (leader/start-doors.ts).
+      const { launchOnOwnMachine } = await import('../../core/leader/start-doors.js')
+      const own = await launchOnOwnMachine(req, {
+        ...input, source: startRouteSource('mobile-launch', req), taskMeta: { pinTier: MOBILE_DRAFT_TIER, ...(input.sync ? { sync: input.sync } : {}) },
+        needsPrimary: [input.walnutAgent && 'a new chat', input.fromProject && 'a start from a project', input.voice && 'a start by voice'],
+      })
+      if (own?.kind === 'answer') {
+        const { sessionId, taskId, title, started } = own.body
+        if (started !== true) { res.status(own.status).json(own.body); return }
+        const { seedLaunchedSession } = await import('../../core/sessions/launch-seed.js')
+        seedLaunchedSession(String(sessionId), { host: String(input.host), cwd: input.cwd, ...(input.model ? { model: input.model } : {}) })
+        res.status(201).json({ sessionId, taskId, title })
+        return
+      }
+      if (own?.kind === 'made') req.body = { ...req.body, taskId: own.taskId }
       const target = resolveLaunchTarget(input.host, input.cwd, await getConfig(), true)
       if (target.kind === 'refused') {
         sendError(res, 400, 'cloud_exec_unavailable', target.message)

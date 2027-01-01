@@ -12,7 +12,9 @@
  *   - a task whose create was decided here and is gone, one this server made, and one a third machine made
  *     are refused at once: nothing is waited for that cannot come;
  *   - an id this server had to change for the companion's create is followed;
- *   - a session of a kind this server does not know is left running and named in a letter.
+ *   - a session of a kind this server does not know is left running and named in a letter;
+ *   - a task this server made, which the companion's own machine started because this server said it takes that:
+ *     adopted, beside a session started here too when there is one, and never ended, whichever came first.
  */
 import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
@@ -503,5 +505,72 @@ describe('a companion set up anew', () => {
     await drain(journal(COMPANION, [createRec(oldId, 'Quay kept')], { taskQueue: 0, journalId: `first-${HOST}` }))
     await again(box, 3)
     expect(await getSessionByClaudeId(old)).toMatchObject({ taskId: oldId })
+  })
+})
+
+describe('a task this server made, started by the companion\'s own machine', () => {
+  const BOX = '__cloudbox__'
+  const ownTask = async (title: string) => (await addTask({ title, project: 'Quay', description: 'Two coats' })).task.id
+  const started = async (id: string, host = BOX) => {
+    const s = sid()
+    const rec = runRec(s, id, host, { primaryTask: true })
+    const box = journal(host, [rec])
+    return { s, rec, box }
+  }
+
+  it('is taken over as the task\'s session, once, however often it is drained', async () => {
+    const id = await ownTask('Quay tar')
+    const { s, rec, box } = await started(id)
+    await drain(box)
+    expect(box.pending).toEqual([])
+    expect(await getSessionByClaudeId(s)).toMatchObject({ taskId: id, host: BOX })
+    expect(await getTask(id)).toMatchObject({ exec_session_id: s, phase: 'IN_PROGRESS' })
+    await drain(journal(BOX, [rec]))
+    expect((await getSessionsForTask(id)).map((r) => r.claudeSessionId)).toEqual([s])
+    expect(stopped(s)).toEqual([])
+    expect(entriesOf(rec.opId)).toEqual([])
+  })
+
+  it('and started here too: both sessions stay, the second on a task of its own, and a letter asks which to keep', async () => {
+    const id = await ownTask('Quay winch')
+    const here = sid()
+    await createSessionRecord(here, id, 'Quay', '/srv/quay', { host: 'devbox', initialProcessStatus: 'running' })
+    await linkSession(id, here)
+    const { s, rec, box } = await started(id)
+    await drain(box)
+    await new Promise((r) => setImmediate(r))
+    expect(box.pending).toEqual([])
+    expect(stopped(s)).toEqual([])
+    expect((await getSessionsForTask(id)).map((r) => r.claudeSessionId)).toEqual([here])
+    const second = await getSessionByClaudeId(s)
+    expect(second).toMatchObject({ host: BOX })
+    expect(second!.taskId).not.toBe(id)
+    expect(await getTask(second!.taskId!)).toMatchObject({ title: 'Quay winch (second session)', project: 'Quay', source: 'local' })
+    const [entry] = entriesOf(rec.opId)
+    expect(entry).toMatchObject({ kind: 'second-session', taskId: id, replica: second!.taskId })
+    expect(conflictNeedsUser(entry!)).toBe(true)
+    // Asked again (its ack was lost): no third task, no second letter.
+    await drain(journal(BOX, [rec]))
+    expect(entriesOf(rec.opId)).toHaveLength(1)
+    expect((await getSessionsForTask(second!.taskId!)).map((r) => r.claudeSessionId)).toEqual([s])
+  })
+
+  it('deleted here since: said, and the session is left running', async () => {
+    const id = await ownTask('Quay rope')
+    await deleteTask(id)
+    const { s, rec, box } = await started(id)
+    await drain(box)
+    await new Promise((r) => setImmediate(r))
+    expect(stopped(s)).toEqual([])
+    expect(entriesOf(rec.opId)[0]!.reason).toContain(`its session ${s} on ${BOX} is left running`)
+  })
+
+  it('no other machine may claim it: refused, and ended as any run it had no right to', async () => {
+    const id = await ownTask('Quay sail')
+    const { s, rec, box } = await started(id, 'devbox')
+    await drain(box)
+    expect(await getSessionByClaudeId(s)).toBeNull()
+    expect(entriesOf(rec.opId)[0]).toMatchObject({ kind: 'refused' })
+    expect((await getSessionsForTask(id))).toEqual([])
   })
 })

@@ -30,7 +30,6 @@ async function refused(refusal: Refusal, call: { name?: string; args?: Record<st
     sessions: async () => [],
     findTask: async (id) => ({ id, title: 'Garden' }),
     ownServerOf: async () => call.ownServer !== false,
-    keptOffOwnMachine: async () => ({ tasks: new Set(), sessions: new Set() }),
     // As the executor keeps a call that named its id: the writes it sent are on its record.
     executeOp: async (op, given, ctx) => (ctx.callId
       ? runOnce(ctx.callId, op, given, ctx.callerSid, async () => ({ ...answer, retry: true }), Date.now, () => Array.from({ length: call.writes ?? 1 }, (_, i) => `${ctx.callId}-${i}`))

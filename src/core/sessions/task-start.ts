@@ -31,12 +31,15 @@ import { folderHostNow } from './folder-host.js';
 import { nodeRecord } from './folder-record.js';
 import { namedModeFields } from './imported-mode.js';
 import { keptStartFields, usedUpStart, withKeptStart } from './kept-start.js';
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 
 export interface SessionStartParams {
   taskIdPrefix: string;
   /** Original human action time, preserved across workspace replay. */
   requestedAt?: string;
   message?: string;
+  /** `message` as a draft's start built it already (cards, hints and images beside the escaped words): sent as it is (draft-start-wait.ts). */
+  builtMessage?: string;
   /** The uuid the first message's user line goes out under (a client's own send id, v4): the same
    *  send again after a restart finds the line under it (send-once.ts) and is never sent twice. */
   firstLineUuid?: string;
@@ -407,6 +410,8 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
   try {
     result = await startSessionForTaskNow(params, picked);
   } catch (err) {
+    // A queued start that still waits for the companion's machine: its entry holds all it named.
+    if (params.queuedAt && (err as Error | null)?.name === 'CompanionUnreadError') throw err;
     const { HostsFullError, SERVER_STOPPING_REASON } = await import('./host-admission.js');
     if (err instanceof HostsFullError) {
       const d = err.detail;
@@ -454,6 +459,7 @@ async function startOrWait(params: SessionStartParams): Promise<SessionStartResu
     throw err;
   }
   if (!result.queued) await (await import('./start-queue.js')).queuedStartOvertaken(result.taskId, params);
+  if (!result.queued && picked.companionUnread) (await import('../offline-merge/companion-start-wait.js')).tellRanUnread(result.taskId);
   if (!params.callerSid?.trim()) await (await import('../recent-task-touch.js')).recordRecentTaskTouch(result.taskId, params.source, params.requestedAt);
   return result;
 }
@@ -493,6 +499,8 @@ interface StartFacts {
   /** The start as asked, once it is a task's own first start whose values are valid (kept-start.ts). */
   asked?: SessionStartParams;
   taskId?: string;
+  /** It ran though the companion's machine, which may have started the task, was not read in time. */
+  companionUnread?: boolean;
 }
 
 /**
@@ -653,6 +661,19 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
   // that host's one reserved slot. In no workspace: it is not made on a host with no room.
   const relief = await import('./host-relief.js');
   if (params.fixesHost !== undefined) await relief.recordFixesHost(task, params.fixesHost);
+  // The cloud companion's machine may have started it while this Mac was away: its journal first (offline-merge/companion-start-wait.ts).
+  if (!area && !params.ownMove && !(params.byPerson && params.queuedAt)) {
+    const { COMPANION_WAIT_REASON, CompanionUnreadError, INLINE_WAIT_MS, companionStartWait } = await import('../offline-merge/companion-start-wait.js');
+    const step = await companionStartWait(task, params.queuedAt ? 0 : INLINE_WAIT_MS);
+    if (step === 'wait') {
+      const unread = new CompanionUnreadError(task.id);
+      if (params.queuedAt) throw unread;
+      if (params.startAttemptId) throw new QuickStartError(unread.message, 503);
+      const { queueStart } = await import('./start-queue.js');
+      return queueStart(asked, task.id, { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON, wait: 'companion' });
+    }
+    picked.companionUnread = step === 'go-unread';
+  }
   const reliefPlan = ownStart ? await relief.reliefPlanFor(task, params, engine, !unnamedPlace) : undefined;
   if (reliefPlan && reliefPlan.how !== 'usual') {
     params = { ...params, host: reliefPlan.host, noWorkspace: true, workspace: undefined, ...(unnamedPlace ? { cwd: undefined } : {}) };
@@ -972,7 +993,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
           ? undefined : await ownerOf(task, params.callerProgram);
         // Escaped as a queued send is (hints/hint-format.ts): a pasted Walnut block stays plain words.
         const { escapeHintTags } = await import('../hints/hint-format.js');
-        const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(escapeHintTags(startBody), {
+        const framedStart = params.source === 'engine-switch' ? startBody : frameStartText(params.builtMessage ?? escapeHintTags(startBody), {
           source: params.message?.trim() ? params.source : 'task-description', ...(params.callerSid ? { callerSid: params.callerSid } : {}),
           // A plugin job its host vouched for: its App's job starts the task (send-frame.ts), never "Walnut (caller:external)".
           ...(caller?.kind === 'external' && !caller.app && params.callerJob ? { job: params.callerJob } : {}),

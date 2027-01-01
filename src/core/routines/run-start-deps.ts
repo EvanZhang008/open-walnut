@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, StartQueueEntry, Task } from '../types.js';
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { isServerStopping } from '../server-stopping.js';
 import { cliHostOf } from '../sessions/session-row-owner.js';
 import { folderRecord } from '../sessions/folder-record.js';
@@ -111,6 +112,54 @@ export function defaultRunStartDeps(): RunStartDeps {
         source: launch.source, ...(launch.walnutAgent ? { walnutAgent: true } : {}),
         ...(launch.agentId ? { agentId: launch.agentId } : {}),
       });
+      type Wait = Pick<StartQueueEntry, 'host' | 'reason' | 'mac_why' | 'wait_for_host' | 'wait_for_slot' | 'wait_for_companion'>;
+      /** Keep the run in the start queue, with what it waits for; null: another run waits there already. */
+      const wait = async (what: Wait): Promise<{ task: Task; launch?: RoutineLaunch; continued?: string; queued?: true } | null> => {
+        const { ensureRoutineQueueDataVersion } = await import('./capacity-data-version.js');
+        await ensureRoutineQueueDataVersion();
+        const task = await quickStartSession({ ...quick(), deferStart: true,
+          ...(opts.existingTaskId ? { existingTaskId: opts.existingTaskId } : {}),
+        });
+        // The task had a conversation and the message went into it: nothing is left to wait for.
+        const continued = continuedSessionOf(task);
+        if (continued) return { task, launch, continued };
+        const { updateTaskRaw, getTask } = await import('../task-manager.js');
+        // Bind before publishing the durable queue, so boot cannot replay an unbound batch twice.
+        const { isTriageRunTask } = await import('../triage/runs.js');
+        if (isTriageRunTask(task)) {
+          const { bindTriageClaim } = await import('../triage/state.js');
+          await bindTriageClaim(task.id, Date.now());
+        }
+        await updateTaskRaw(task.id, (cur) => cur.phase === 'COMPLETE' || cur.start_queue ? null : {
+          start_queue: { at: new Date().toISOString(), parent_id: task.id, caller_sid: '',
+            ...what, routine: launch,
+            ...(opts.preassignedSessionId ? { routine_session_id: opts.preassignedSessionId } : {}),
+            params: { message: launch.message, cwd: launch.cwd, ...(launch.host ? { host: launch.host } : {}), ...(launch.model ? { model: launch.model } : {}), expectReply: false } },
+          ...(opts.record ? { routine_start: { ...opts.record, waited_for_slot: true as const } } : {}),
+        }, { source: 'start-queue', emitEvent: true, push: false });
+        const waiting = await getTask(task.id);
+        if (!waiting.start_queue) throw new Error('The routine run was closed before its capacity wait was recorded');
+        // A second fire on one target is still owed, not silently replaced by the first wait.
+        // Its caller retains the fire and retries after the accepted entry has started.
+        return waiting.start_queue.routine?.message === launch.message ? { task: waiting, queued: true } : null;
+      };
+      // The cloud companion's machine may have started the task while this Mac was away (offline-merge/companion-start-wait.ts):
+      // asked here once, before a place or its entry is taken, and never waited for in line. A queued run stays as it is
+      // until then; any other goes into the queue, since only a trigger's daemon would bring it again. Start now runs it.
+      const companion = opts.existingTaskId ? await import('../offline-merge/companion-start-wait.js') : null;
+      let unread = false;
+      if (companion && !(opts.queuedAt && opts.byPerson)) {
+        const { getTask } = await import('../task-manager.js');
+        const target = await getTask(opts.existingTaskId!).catch(() => null);
+        const step = target ? await companion.companionStartWait(target, 0) : 'go';
+        if (step === 'wait') {
+          const unreadYet = new companion.CompanionUnreadError(opts.existingTaskId!);
+          const kept = opts.queuedAt ? null : await wait({ host: CLOUD_BOX_HOST_ALIAS, reason: companion.COMPANION_WAIT_REASON, wait_for_companion: true });
+          if (!kept) throw unreadYet;
+          return kept;
+        }
+        unread = step === 'go-unread';
+      }
       let slot: (holdMs?: number) => void;
       try {
         const admitted = await admitRoutineLaunch(launch, {
@@ -131,37 +180,11 @@ export function defaultRunStartDeps(): RunStartDeps {
         const macWait = error instanceof NoMacHostError && error.outOfReach.length > 0
           && await mayWaitForMachine(opts.queuedAt, () => !opts.byPerson) ? error : null;
         if (!macWait && (!(error instanceof HostsFullError) || opts.queuedAt)) throw error;
-        const wait = macWait
+        const kept = await wait(macWait
           ? { host: MAC_WAIT_SELECTOR, reason: waitReason(macWait.outOfReach), wait_for_host: true as const, ...(macWait.why ? { mac_why: macWait.why } : {}) }
-          : { host, reason: (error as InstanceType<typeof HostsFullError>).detail.reason, wait_for_slot: true as const };
-        const { ensureRoutineQueueDataVersion } = await import('./capacity-data-version.js');
-        await ensureRoutineQueueDataVersion();
-        const task = await quickStartSession({ ...quick(), deferStart: true,
-          ...(opts.existingTaskId ? { existingTaskId: opts.existingTaskId } : {}),
-        });
-        // The task had a conversation and the message went into it: nothing is left to wait for a slot.
-        const continued = continuedSessionOf(task);
-        if (continued) return { task, launch, continued };
-        const { updateTaskRaw, getTask } = await import('../task-manager.js');
-        // Bind before publishing the durable queue, so boot cannot replay an unbound batch twice.
-        const { isTriageRunTask } = await import('../triage/runs.js');
-        if (isTriageRunTask(task)) {
-          const { bindTriageClaim } = await import('../triage/state.js');
-          await bindTriageClaim(task.id, Date.now());
-        }
-        await updateTaskRaw(task.id, (cur) => cur.phase === 'COMPLETE' || cur.start_queue ? null : {
-          start_queue: { at: new Date().toISOString(), parent_id: task.id, caller_sid: '',
-            ...wait, routine: launch,
-            ...(opts.preassignedSessionId ? { routine_session_id: opts.preassignedSessionId } : {}),
-            params: { message: launch.message, cwd: launch.cwd, ...(launch.host ? { host: launch.host } : {}), ...(launch.model ? { model: launch.model } : {}), expectReply: false } },
-          ...(opts.record ? { routine_start: { ...opts.record, waited_for_slot: true as const } } : {}),
-        }, { source: 'start-queue', emitEvent: true, push: false });
-        const waiting = await getTask(task.id);
-        if (!waiting.start_queue) throw new Error('The routine run was closed before its capacity wait was recorded');
-        // A second fire on one target is still owed, not silently replaced by the first wait.
-        // Its caller retains the fire and retries after the accepted entry has started.
-        if (waiting.start_queue.routine?.message !== launch.message) throw error;
-        return { task: waiting, queued: true };
+          : { host, reason: (error as InstanceType<typeof HostsFullError>).detail.reason, wait_for_slot: true as const });
+        if (!kept) throw error;
+        return kept;
       }
       let claimedRecord: RoutineStart | undefined;
       let takenEntry: StartQueueEntry | null | undefined;
@@ -182,10 +205,12 @@ export function defaultRunStartDeps(): RunStartDeps {
       }
       let started = false;
       try {
-        const task = await quickStartSession({ ...quick(),
+        const start = () => quickStartSession({ ...quick(),
           ...(opts.preassignedSessionId ? { preassignedSessionId: opts.preassignedSessionId } : {}),
           ...(opts.existingTaskId ? { existingTaskId: opts.existingTaskId } : {}),
         });
+        const task = await (companion ? companion.startingKept(opts.existingTaskId!, start) : start());
+        if (unread) companion!.tellRanUnread(task.id);
         if (claimedRecord) (await routineRunStarter()).resumeFromCapacity(task.id, claimedRecord);
         const continued = continuedSessionOf(task);
         // A trigger's fire that waited is out now: its record says so, no longer that it waits.

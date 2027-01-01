@@ -128,7 +128,7 @@ async function refuseStarted(taskId: string): Promise<void> {
   const { EngineSwitchError } = await import('../sessions/engine-switch.js');
   const { getTask } = await import('../task-manager.js');
   const { isTaskStarting } = await import('../sessions/task-start.js');
-  const { isQuickStarting } = await import('../sessions/quick-start.js');
+  const { isQuickStarting } = await import('../sessions/starting-now.js');
   const { taskConversation } = await import('../sessions/task-session-claim.js');
   if (await taskConversation(taskId)) throw new EngineSwitchError('This task has started meanwhile: move it again, with its session', 409, 'task_started');
   if (isTaskStarting(taskId) || isQuickStarting(taskId) || (await getTask(taskId)).workspace?.pending_start) {

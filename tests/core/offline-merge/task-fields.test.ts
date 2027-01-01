@@ -6,7 +6,7 @@
  * replayed once, a taken id re-minted with later records following it, moves by
  * anchor, an unpaired device dropped and lettered.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-task-fields'))
@@ -128,6 +128,7 @@ describe('mergeText', () => {
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask, deleteTask, createFolder, getProjectRecord, togglePin, listTasks } from '../../../src/core/task-manager.js'
+import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { _setLedgerFileForTesting } from '../../../src/core/offline-merge/ledger.js'
@@ -179,6 +180,8 @@ async function newTask(title: string, extra: Record<string, unknown> = {}): Prom
   return (await addTask({ title, project: 'Acme', ...extra } as Parameters<typeof addTask>[0])).task.id
 }
 
+/** The session these records name is known here: a create of one that is not waits for it (create-below-local.test.ts). */
+beforeAll(async () => { await createSessionRecord(SID, '', '', '/home/user/work', { host: 'marina' } as never) })
 beforeEach(() => {
   _resetOfflineHandoverForTesting()
   _setHandoverBackoffForTesting([])
@@ -353,6 +356,7 @@ describe('the drain applies task-create and task-move', () => {
   })
 
   it('a create whose parent is gone lands top level and is listed', async () => {
+    _setHandoverBackoffForTesting([], { notYetTries: 0 }) // the wait for that parent is over
     const out = await drain([createRec('mint0000aaaabbbbcccc04', { title: 'Lost child' }, { project: 'Acme', parentTaskId: 'gone-parent-2' }, { actor: { kind: 'trigger', id: 'trg-1' } })])
     expect((await getTask('mint0000aaaabbbbcccc04')).parent_task_id ?? '').toBe('')
     expect(entriesOf(out.drainIds)).toMatchObject([{ kind: 'parent-refused', taskId: 'mint0000aaaabbbbcccc04' }])

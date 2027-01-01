@@ -134,6 +134,10 @@ afterEach(() => _setHandoverBackoffForTesting(null))
 describe('every thrower of WaitsApart says whether its input is not here yet', () => {
   /** File -> its throw sites: how many say `notYet`, how many do not, and why those do not. */
   const PLACED: Record<string, { notYet: number; plain: number; why: string }> = {
+    'src/core/offline-merge/apply-v2.ts': {
+      notYet: 1, plain: 0,
+      why: 'a task whose maker or a task above it is not here yet: another journal brings it, and past the bound it is filed local (thenTaken)',
+    },
     'src/core/offline-merge/held-close-ships.ts': {
       notYet: 2, plain: 5,
       why: 'not yet: the read has not ended, or its host is away now. Plain: the read was made and failed (no session record, no transcript, a stretch not read back, a subagent\'s transcript not found, stopped past its deadline)',

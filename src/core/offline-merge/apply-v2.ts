@@ -23,7 +23,8 @@ import { log } from '../../logging/index.js';
 import { WALNUT_HOME } from '../../constants.js';
 import type { ConflictEntry, ConflictLog } from './conflict-log.js';
 import { unqueueableFields, type FieldWrite } from './task-fields.js';
-import { RefusedWrite, replayFailure } from './patch-check.js';
+import { RefusedWrite, replayFailure, WaitsApart } from './patch-check.js';
+import { thisMachine } from '../own-machine.js';
 import { frozenFieldTimes } from '../task-field-times.js';
 import { isPluginRunTask } from '../types.js';
 import { recordRemap } from './ledger.js';
@@ -33,7 +34,9 @@ import { applyFields, closeTimeOf, entryBase, exactTask, opKeyOf, pairValidator,
 import { actorOptions, actorRules, createCaller, opWriteFields, type JournalActorLike } from './journal-actor.js';
 import type { ExperimentalFeatureId } from '../experimental.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
+import { START_PRIMARY_KIND } from '../leader/primary-task.js';
 import { COMPANION_FIELDS_KIND, CREATES_SAY_NOT_LOCAL } from './companion-task-fields.js';
+import { aboveCreate } from './kept-with.js';
 
 export { RefusedWrite, replayFailure };
 
@@ -68,7 +71,7 @@ export const LEGACY_HOST_DRAINS_CAP = 32;
  * Kinds only a host made after that cap rose writes: no host that keeps the first LEGACY_HOST_DRAINS_CAP
  * knows them, so they go after every kind such a host may write, and it loses nothing by dropping them.
  */
-export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed'] as const;
+export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed', START_PRIMARY_KIND] as const;
 /** The one of them a host's drain names too, beside the kinds (drainedV2Kinds). */
 const KEYED_CREATES: (typeof NEWER_HOST_KINDS)[number] = 'task-create-keyed';
 
@@ -181,11 +184,12 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   const kinds: string[] = APPLIED_V2_KINDS.filter((k) => !switched.includes(k) || ((on(SWITCHED_V2_KINDS[k]) || (k === LED_STATE_KIND && closing)) && confirmed(k)));
   if (closing && kinds.includes(LED_STATE_KIND)) kinds.push((await import('../approvals/led-asks.js')).LED_ASKS_CLOSING);
   // The companion's journal alone: this Mac merges the fields only the companion writes
-  // (companion-task-fields.ts). A word, not a record kind; no host is told it.
+  // (companion-task-fields.ts). A word, not a record kind; no host is told it. And it takes over a task of its
+  // own that the companion's machine started (leader/primary-task.ts asks before it starts one).
   // A host hands a private or keyed create only to a Mac whose drain says it files it as such
   // (offline-journal-core.ts isKeyed). A word too, not a kind.
   if (journal !== COMPANION_HANDOVER_HOST) return journal === undefined ? kinds : [...kinds, KEYED_CREATES];
-  return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND];
+  return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND, START_PRIMARY_KIND];
 }
 /**
  * What `leader.configure {drains}` names: the kinds, plus device actors this Mac checks, plus
@@ -217,7 +221,8 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
  * the companion's own machine starts one for it only for a Mac that says so), plus `task-create-keyed` (a
  * `task-create` record's `private` keeps its task off outside services in every project, and its
  * `createdByKey`, proven by its `createKey`, is the one task of that idempotency key: applyTaskCreate; a host takes a create that asks
- * either only for a Mac that says so). Without the kinds of
+ * either only for a Mac that says so), plus `task-start-primary` (the companion's own machine may start a task
+ * this Mac made itself, one with no session and nothing queued: apply-session.ts, companion-start-wait.ts). Without the kinds of
  * SWITCHED_V2_KINDS: no host writes one (only the companion's journal carries `approval-state`,
  * and its own drain names it), so what a host is told is the same with the experiment on or off.
  */
@@ -253,6 +258,8 @@ export interface V2Context {
   /** This batch's cache of re-minted create ids (old id -> the id minted here); the ledger keeps them. */
   remap: Map<string, string>;
   result: { replayed: number; skipped: number };
+  /** This record waited for what is not here as long as it may (WaitsApart thenTaken): it is applied without it. */
+  waitedOut?: true;
   /** The host's link, for a note record's bodies (`offline.blob`). */
   conn?: { send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> };
 }
@@ -381,12 +388,13 @@ const CREATE_FIELDS = new Set(['title', 'description', 'priority', 'due_date', '
  * whose record is a person's (`device`). A record of theirs that
  * does not say is held off outside services (AddTaskInput localUnknown). A session's create on a host
  * that asks for local only is refused there, so one without a word was not asked. `private`: its maker
- * called the task private, which online holds it in every project (AddTaskInput private_asked).
+ * called the task private, which online holds it in every project (AddTaskInput private_asked). The companion's own
+ * `localOnly` is never its maker's ask: a task above it was local there.
  */
-function localChoiceOf(ctx: V2Context, record: V2Record): { source?: 'local'; private_asked?: true; localUnknown?: true } {
+function localChoiceOf(ctx: V2Context, record: V2Record): { source?: 'local'; private_asked?: true; localUnknown?: true; localAbove?: true } {
   if (record.private === true) return { source: 'local', private_asked: true };
-  if (record.localOnly === true) return { source: 'local' };
-  if (record.notLocal === true) return {};
+  if (record.localOnly === true) return ctx.hostKey === COMPANION_HANDOVER_HOST ? { localAbove: true } : { source: 'local' };
+  if (record.notLocal === true || record.asAbove === true) return {};
   const kind = (record.actor as { kind?: unknown } | undefined)?.kind;
   // A routine's run a host started: local, as every routine's run is online (routines/run-start-deps.ts).
   if (kind === 'trigger') return { source: 'local' };
@@ -412,27 +420,32 @@ async function applyTaskCreate(ctx: V2Context, record: V2Record): Promise<void> 
   let id = resolveTaskId(ctx.hostKey, minted, ctx.remap);
   let existing = await exactTask(id);
   const same = (t: { created_by_op?: string }) => !!t.created_by_op && (t.created_by_op === record.opId || t.created_by_op === mark);
+  // What is above it decides how private it is, whatever the record says: one that is not here yet is waited
+  // for, and a task filed without it is local.
+  const above = existing && same(existing) ? null
+    : await aboveCreate(record.actor, placement.parentTaskId ? resolveTaskId(ctx.hostKey, placement.parentTaskId, ctx.remap) : undefined, placement.project);
+  if (above?.is === 'unknown' && !ctx.waitedOut) throw new WaitsApart(`the task ${id} waits: ${above.missing} is not known on ${thisMachine()} yet`, { notYet: true, thenTaken: true });
   if (existing && !same(existing)) {
-    // A collision: another task holds the id. The new id is in the ledger and the entry on
-    // disk BEFORE the task exists, so a retry after any failure finds this same id.
-    const fresh = await remintId();
-    const entry = { ...entryBase(record), kind: 'create-collision' as const, taskId: fresh, reason: `the id ${minted} was taken here; the task is ${fresh}` };
-    ctx.conflicts.addDurable([entry]);
-    try {
-      recordRemap(ctx.hostKey, WALNUT_HOME, minted, fresh);
-    } catch (err) {
-      ctx.conflicts.retract([entry]);
-      throw err;
-    }
-    ctx.remap.set(minted, fresh);
-    id = fresh;
-    existing = null;
+  // A collision: another task holds the id. The new id is in the ledger and the entry on
+  // disk BEFORE the task exists, so a retry after any failure finds this same id.
+  const fresh = await remintId();
+  const entry = { ...entryBase(record), kind: 'create-collision' as const, taskId: fresh, reason: `the id ${minted} was taken here; the task is ${fresh}` };
+  ctx.conflicts.addDurable([entry]);
+  try {
+    recordRemap(ctx.hostKey, WALNUT_HOME, minted, fresh);
+  } catch (err) {
+    ctx.conflicts.retract([entry]);
+    throw err;
   }
+  ctx.remap.set(minted, fresh);
+  id = fresh;
+  existing = null;
+}
   // That this journal's record is that task, kept before it exists as a re-mint is: its session and its
   // later writes are the task's, whoever made the row (made-while-away.ts madeBy).
   if (mark && id === minted) recordRemap(ctx.hostKey, WALNUT_HOME, minted, minted);
   // The one that lost its key to another payload is a task of its own, under its op alone.
-  if (!existing) await createTask(ctx, record, id, fields, placement, id === minted ? mark : undefined);
+  if (!existing) await createTask(ctx, record, id, fields, placement, above ?? { is: 'open' }, id === minted ? mark : undefined);
   // The fields addTask does not take (note, summary, phase, unread, ...), merged like a
   // task-fields write over the born row and idempotent by the op key: a replay after this
   // write failed (or a crash before it) still lands them, once.
@@ -453,7 +466,7 @@ async function applyTaskCreate(ctx: V2Context, record: V2Record): Promise<void> 
  */
 async function createTask(
   ctx: V2Context, record: V2Record, id: string, fields: Record<string, unknown>,
-  placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string }, mark?: string,
+  placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string }, above: Awaited<ReturnType<typeof aboveCreate>>, mark?: string,
 ): Promise<void> {
   const { decidePlacement, createTimeFolder } = await import('../sessions/caller-placement.js');
   const { applyCreateRules, placeBesideCaller, ProjectElsewhereError } = await import('../sessions/create-rules.js');
@@ -472,10 +485,12 @@ async function createTask(
   // and taken back when addTask fails: each retry would list it again.
   let parentEntry: ConflictEntry | undefined;
   if (decision.parentTaskId && !(await exactTask(decision.parentTaskId))) {
-    parentEntry = { ...entryBase(record), kind: 'parent-refused', taskId: id, field: 'parent_task_id', replica: decision.parentTaskId, reason: `the parent task ${decision.parentTaskId} no longer exists; the task is top level` };
-    ctx.conflicts.addDurable([parentEntry]);
+    parentEntry = { ...entryBase(record), kind: 'parent-refused', taskId: id, field: 'parent_task_id', replica: decision.parentTaskId, reason: `the parent task ${decision.parentTaskId} is not on ${thisMachine()}; the task is top level and kept local` };
     delete decision.parentTaskId;
+  } else if (above.is === 'unknown') {
+    parentEntry = { ...entryBase(record), kind: 'parent-refused', taskId: id, field: 'parent_task_id', ...(placement.parentTaskId ? { replica: placement.parentTaskId } : {}), reason: `${above.missing} did not reach ${thisMachine()}, so whether the task is private is not known; it is kept local until you send it` };
   }
+  if (parentEntry) ctx.conflicts.addDurable([parentEntry]);
   const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined);
   let rules: Awaited<ReturnType<typeof applyCreateRules>>;
   try {
@@ -519,8 +534,9 @@ async function createTask(
     ...(str(fields.sprint) ? { sprint: String(fields.sprint) } : {}),
     ...(stampedFolder ?? {}),
     ...(pluginOnly ? { plugin_only: pluginOnly } : {}),
-    // Its parent, whose own choice it would have taken (a subtask of a local task is local), is gone: nobody can say.
-    ...(parentEntry && record.localOnly !== true ? { localUnknown: true as const } : localChoiceOf(ctx, record)),
+    // What is above it, whose own choice it would have taken (a subtask of a local task is local), did not come: nobody can say.
+    ...localChoiceOf(ctx, record),
+    ...(parentEntry ? { localAbove: true as const, ...(record.localOnly !== true && record.private !== true ? { localUnknown: true as const } : {}) } : above.is === 'kept' ? { localAbove: true as const } : {}),
     explicitId: id,
     ...(mark ?? record.opId ? { createdByOp: mark ?? record.opId } : {}),
     // The moment it was made where it was made (a phone's task keeps its time).

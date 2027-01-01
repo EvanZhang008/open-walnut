@@ -207,12 +207,13 @@ describe('what a create says about outside services', () => {
     expect(await said.port.taskCreate(said.write(), PHONE, { title: 'Forged', not_local: true })).toMatchObject({ status: 503 })
   })
 
-  it('a subtask in its local parent\'s project says local too, before the parent can move or go; elsewhere, under a lead or under a synced parent it does not', async () => {
+  it('a subtask with a local task above it says local too, in any project, before that one can move or go; under a lead or under a synced parent it does not', async () => {
     const r = rig([INHERITED_PROJECT_CAP, CREATE_LOCAL_CAP])
     const parents: Record<string, Partial<TaskRow>> = {
       'mlocal-0001': { source: 'local', sync_hold: { state: 'chosen' } }, 'mlead-0001': { source: 'local', org_role: 'lead' },
       'msynced-0001': { source: 'tracker' }, 'mchecking-0001': { source: 'local', sync_hold: { state: 'checking' } },
-      'munseen-0001': {},
+      'munseen-0001': {}, 'munjudged-0001': { source: 'local', sync_hold: { state: 'unjudged' } },
+      'mplain-0001': { source: 'local' }, 'mbelow-0001': { source: 'tracker', parent_task_id: 'mlocal-0001' }, 'morphan-0001': { source: 'tracker', parent_task_id: 'mgone-0001' },
     }
     for (const [id, extra] of Object.entries(parents)) r.copy.set(id, { id, title: 'Parent', phase: 'TODO', project: 'Marina', ...extra } as TaskRow)
     const under = async (parent_task_id: string, project: string) => {
@@ -221,10 +222,19 @@ describe('what a create says about outside services', () => {
       return rec.localOnly ? 'local' : rec.notLocal ? 'not local' : 'no word'
     }
     expect(await under('mlocal-0001', 'Marina')).toBe('local')
-    expect(await under('mlocal-0001', 'Elsewhere')).toBe('not local')
+    expect(await under('mlocal-0001', 'Elsewhere')).toBe('local')
+    expect(await under('mbelow-0001', 'Marina')).toBe('local')
+    // Local with no mark of its own: so is its subtask beside it, and no other.
+    expect(await under('mplain-0001', 'Marina')).toBe('local')
+    expect(await under('mplain-0001', 'Elsewhere')).toBe('not local')
     expect(await under('mlead-0001', 'Marina')).toBe('not local')
     expect(await under('msynced-0001', 'Marina')).toBe('not local')
     expect(await under('mchecking-0001', 'Marina')).toBe('no word')
+    expect(await under('munjudged-0001', 'Marina')).toBe('no word')
+    expect(await under('morphan-0001', 'Marina')).toBe('no word')
+    // A session whose task this host does not see.
+    await r.port.taskCreate(r.write(), { kind: 'session', sid: 'abababab-7777-4777-8777-0000000000ff' }, { title: 'Whose', project: 'Marina' })
+    expect(r.records().at(-1)).not.toHaveProperty('notLocal')
     // A copy that does not carry the parent's source (a host that keeps no full copy), and a parent made away: this host cannot know.
     expect(await under('munseen-0001', 'Marina')).toBe('no word')
     await r.port.taskCreate(r.write(), PHONE, { title: 'Made away', project: 'Marina' }, { localOnly: true })

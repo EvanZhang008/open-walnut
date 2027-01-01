@@ -216,8 +216,12 @@ export function journalTaskCreate(input: {
   taskId: string
   fields: Record<string, unknown>
   placement: { parentTaskId?: string; project?: string; groupId?: string; tier?: string }
-  /** Its maker did not ask for local only: a Mac keeps a record that does not say so off outside services. */
-  notLocal?: true
+  /**
+   * What this box knew of outside services (offline-merge/kept-with.ts reads it). `notLocal`: its maker did not ask for
+   * local only and no task above it is local. `localOnly`: one is. `asAbove`: its maker did not ask, and how
+   * private the tasks above it are is for the Mac to say. None: kept off outside services.
+   */
+  says?: 'notLocal' | 'localOnly' | 'asAbove'
   /** Proven original human action, carried through the journal's replay. */
   humanTouchAt?: string
   /** The session whose create this was (a worker's, in its own project): the Mac's drain files it beside it. */
@@ -226,7 +230,7 @@ export function journalTaskCreate(input: {
   if (!macDrains('task-create')) return null
   const r = journalOf().append(COMPANION_JOURNAL_HOME, {
     kind: 'task-create', taskId: input.taskId, fields: input.fields, placement: input.placement,
-    ...(input.notLocal ? { notLocal: true } : {}),
+    ...(input.says ? { [input.says]: true } : {}),
     ...(input.humanTouchAt ? { humanTouchAt: input.humanTouchAt } : {}),
   }, { opId: input.opId, limit: true, ...(input.actor ? { actor: input.actor } : {}) })
   if (r.ok) {
@@ -621,6 +625,13 @@ let telling = false
  * whole timeout (2026-11-22: a reply waited 15 s on the companion after the Mac woke).
  */
 let askAgain: { why: string; always: boolean } | null = null
+/**
+ * The Mac's bridge connected and it has not read the journal since: asked again like a waiting record, though none
+ * waits. Its "taken" says only that a read began: one that failed as the Mac booted (its modules still loading, a
+ * connection cut) was never tried again, so for as long as that link lasted the Mac named no kinds here, and what
+ * waits for this read on either side waited on (2026-12-31).
+ */
+let readOwed = false
 
 /**
  * Tell the Mac that records wait (`server.journal.due` over the primary relay, the
@@ -631,10 +642,12 @@ let askAgain: { why: string; always: boolean } | null = null
  * `always`: ask with nothing waiting too. The bridge connecting asks so: the drain
  * is how this box learns which kinds the Mac drains (a Mac that never drained gets
  * no record, so it would never be asked), and a Mac that updated may drain more.
- * An older Mac refuses the action; nothing else happens.
+ * It is asked again until it has read (readOwed). An older Mac refuses the action; nothing else happens.
  */
 export async function tellMacJournalDue(why: string, always = false): Promise<boolean> {
-  if (!onCompanion() || (!always && !companionJournalDue())) return false
+  if (!onCompanion()) return false
+  if (always) readOwed = true
+  if (!readOwed && !companionJournalDue()) return false
   if (telling) {
     askAgain = { why, always: always || askAgain?.always === true }
     return false
@@ -644,6 +657,7 @@ export async function tellMacJournalDue(why: string, always = false): Promise<bo
     const { callPrimaryControl } = await import('../web/routes/v1-control-relay.js')
     const r = await callPrimaryControl('server.journal.due', '__server__', { records: companionJournalRecords().length }, 15_000)
     if (r.ok) log.session.info('companion journal: asked the Mac to drain', { why, records: companionJournalRecords().length })
+    else if (r.failure.kind === 'needs_upgrade') readOwed = false
     else if (why !== 'sweep') log.session.info('companion journal: the Mac did not take the ask', { why, kind: r.failure.kind })
     return r.ok
   } catch {
@@ -722,6 +736,7 @@ export async function drainCompanionJournal(kinds: string[] | null, after?: numb
   const writes = [...SWITCHED_KINDS_WRITTEN, CREATES_SAY_NOT_LOCAL]
   const holds = await kindsStillHeld()
   if (out.error) return { ok: false, ...out, writes, holds }
+  readOwed = false
   if (out.records.length) log.session.info('companion journal: drained', { records: out.records.length, more: out.more, firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
   // A yes he took back is handed out as that (approvals/mac-asks-away.ts).
   if (out.records.some((r) => r.kind === 'approval-answer')) out.records = (await import('./approvals/mac-asks-away.js')).markWithdrawnYes(out.records, companionJournalRecords())
@@ -788,5 +803,6 @@ export function _resetCompanionJournalForTesting(): void {
   try { journal?.close() } catch { /* closed */ }
   journal = null
   drains = null
+  readOwed = false
   listeners.clear()
 }

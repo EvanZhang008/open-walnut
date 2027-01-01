@@ -55,7 +55,8 @@ const DOORS: Record<string, RegExp> = {
 /** Every start that hands a session its first message: what escapes the person's words in it, or why it is left as it is. */
 const STARTS: Record<string, { n: number; escapes: RegExp } | { n: number; why: string }> = {
   'src/core/sessions/quick-start.ts': { n: 1, escapes: /sessionMessage = escapeHintTags\(sessionMessage\);/ },
-  'src/core/sessions/task-start.ts': { n: 1, escapes: /frameStartText\(escapeHintTags\(startBody\), \{/ },
+  // A draft's kept start hands on what quick-start.ts built, its words escaped there (above).
+  'src/core/sessions/task-start.ts': { n: 1, escapes: /frameStartText\(params\.builtMessage \?\? escapeHintTags\(startBody\), \{/ },
   'src/web/routes/session-chat.ts': { n: 1, escapes: /message: escapeHintTags\(data\.message\),/ },
   'src/core/sessions/session-controls.ts': { n: 1, escapes: /\)\.escapeHintTags\(userRequest\)\}`;/ },
   'src/core/sessions/personal-ai-lane.ts': { n: 2, why: 'the chat turn hands it its first message escaped (lane-turn.ts, below)' },

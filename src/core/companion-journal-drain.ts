@@ -5,8 +5,8 @@
  * postToCloudJournal), host key `companion`, journal v2.
  *
  * The companion asks for it (`server.journal.due`, session-controls.ts) when its
- * bridge to this Mac connects and on its 60 s sweep while records wait, as its
- * queues flush; a call while a drain runs joins it.
+ * bridge to this Mac connects, and again (on its 60 s sweep, on this Mac's frames) while
+ * records wait or this Mac has not read since; a call while a drain runs joins it.
  */
 
 import { log } from '../logging/index.js';
@@ -31,7 +31,7 @@ export async function drainCompanionJournalNow(): Promise<HandoverResult | null>
     if (!result.held) (await import('./approvals/led-relay.js')).noteLedOwnerAnswered();
     return result;
   } catch (err) {
-    // The records stay on the companion; it asks again on its next sweep.
+    // The records stay on the companion; it asks again until this Mac has read them (companion-journal.ts readOwed).
     log.session.warn('companion journal: the drain did not finish', { error: err instanceof Error ? err.message : String(err) });
     return null;
   }

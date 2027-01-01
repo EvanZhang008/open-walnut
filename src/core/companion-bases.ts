@@ -154,6 +154,12 @@ export async function versionJudgedHere(idRef: string, field: (typeof TEXTS)[num
   return await (await import('./replication/task-replica-store.js')).taskReplicaHoldsRow(task.id) ? expectedHash : undefined
 }
 
+/** The task came whole from the Mac's copy, whatever was written to it here since. */
+export function hasWholeBase(id: string): boolean {
+  const base = companionBaseOf(id)
+  return !!base && TEXTS.every((f) => isWhole(base, f, base[f]))
+}
+
 /** The tasks are gone here (deleted, or removed by the copy): no base kept for them. */
 export function forgetCompanionBases(ids: readonly string[]): void {
   if (ids.length === 0) return

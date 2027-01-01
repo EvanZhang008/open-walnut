@@ -495,8 +495,8 @@ its own), through its own routes, over its copies and its journal:
   no word that nothing left, a second write, a call with no id) says "do NOT run it
   again". What that process manager keeps itself (its triggers, its Board writes, its letters, its
   MEMORY.md appends) the companion never journals, so nothing is in two journals;
-- a task kept off hosts is in no answer, nor said to be missing from one (a search that says "a row was left
-  out" tells that the hidden task holds the word), and a call about it takes nothing;
+- a local task is read, written and started there like any other, by the person and by every session: local means
+  only that the task never goes to an outside service;
 - its `leader.claim` says `ownServer`, and the process manager then asks it for tasks (`task_list`,
   `task_get`, `task_get_bulk`) and sessions (`session_list`) before its slice, with the fields its journal holds laid over the answer
   (`offline-host-core.ts` withHeldHere); another read of the same data says what is held and not in it.
@@ -524,7 +524,7 @@ its own), through its own routes, over its copies and its journal:
   `engine_direct`, off by default). A change of the switch reaches the host with the next `leader.witness`: until
   then the older word holds. Off or never said: a message for one waits for the Mac, as before
   (`docs/plan/walnut-control-plane.md`, "A session of any engine").
-Starting a new session there waits for the Mac but for the next paragraph. Every other host gets what it got.
+Starting a new session there waits for the Mac but for the next three paragraphs. Every other host gets what it got.
 E2E: `tests/e2e/companion-own-machine-ops-e2e.test.ts` (a new `host` row with no case there fails).
 
 **A task's session starts on the companion's own machine while the companion leads** (experiment
@@ -557,6 +557,48 @@ machine (`task_create`, `task_start`) and for the person (`POST /api/v1/tasks/:i
   also after a restart with the switch off; one that never started any asks nobody) lists what
   runs there until the Mac's copy names it (`src/core/leader/own-started.ts`, joined in
   `src/core/companion-sessions.ts` alone), so the phone sees it, writes to it and stops it.
+**Every door a start goes through asks that one core** (`src/core/leader/start-here.ts` `coreAsk`), and hears one
+of three things: started here, kept for the Mac, or why not. The doors, those that do not and why, are the list
+in `tests/core/leader/start-doors-guard.test.ts`, which fails on a new one. A press that makes its task too (the
+phone's New Session, the web draft; `start-doors.ts`) is one press however often it is sent: the task's id comes
+from the press id (`press:<id>`, the web's `sessionId` or `x-walnut-op-id`), the session's from both. The machine
+checks it first (`leader.start` with `check`: every rule, nothing written), so a refused press leaves no
+task behind; it never keeps one for the Mac, since a person's press says no at once. The Mac, back in the middle,
+finds the same task by the press (`pressTakenAway`). A press with no id (the phone's New Session today) is a new
+press each time. What only the Mac does (a workspace of its own, images, a voice session, a start question, an
+engine other than Claude Code) is `start_needs_mac`.
+
+**A task the Mac made itself starts there too, its first start alone** (`primary-task.ts`), where all of this holds; else
+the Mac is needed, with which of them it was:
+- the Mac says that it takes such a session (`task-start-primary` in its drains), else `mac_too_old`;
+- that machine's process manager knows it (`leader-start-primary-v1`), since its journal record says `primaryTask`;
+- the copy of the task on the companion is whole and no older than the Mac's last word: each heartbeat names the tasks
+  whose row, or whose sessions' rows, are not what the companion took in its last confirmed round, and those with a
+  start under way (`tasksBehind`, `src/core/replication/copy-behind.ts`, compared with the stores, so no writer has to
+  report its change; `many` past 200 or before the first round). A write that puts a task behind sends a beat at once
+  (`src/core/leader/copy-word.ts`). A store it cannot read within a second
+  makes the word `many`, never a late beat. The companion keeps the last word on disk (`src/core/leader/last-word.ts`): after its own
+  restart it still holds when the last beat was under 45 s before (`SHORT_BREAK_MS`, the bound of a short break on both sides), or when the
+  Mac was away already before the companion went down and no host it led then has a leader book that names the Mac again; else it is
+  not known until the Mac said it once more. Else `copy_behind`;
+- it is open, not private, has no session, nothing queued and no workspace of its own.
+Back, the Mac starts no task without a session before it read that machine's journal since it may have been away
+(`offline-merge/companion-start-wait.ts`; 45 s without the companion counts as away): 10 seconds with its caller on
+the line, then in the start queue (`wait_for_companion`, the task says why, Start now runs it), 30 minutes at
+most (time asleep does not count; a link just back has a minute to bring the journal, counted from its first return, so one that
+breaks again and again adds none), then it starts, and one
+letter for that absence names the machine that was not read, however many starts there were. A start that waited there for something else, and a
+routine's run, keep their place in the queue the same way when their turn comes meanwhile, and a routine fired straight at a task goes
+into it. A draft's start of an existing
+task takes the same way (`src/core/sessions/draft-start-wait.ts`: its first message is kept as built; an app that needs a
+session id at once is told to try again). A task made since the Mac was last away (`created_at` after its boot, the link's
+return and its last sleep), or with no companion that may lead, never waits. If both started it all the same (the wait ran out, or the person pressed
+Start now), neither session is ended: the one from the companion goes on a task of its own beside it ("<title>
+(second session)") and a letter lets the person pick. That second task, like everything the merge makes from a task's
+words, is as private as the task and every task above it, from its first write; how private it is could not be read:
+made local (`src/core/offline-merge/kept-with.ts` bornOf; every maker is walked by `kept-with.test.ts`). Tests: `tests/core/offline-merge/companion-start-wait.test.ts`,
+`drain-session-other-journal.test.ts` (both orders), `tests/e2e/companion-start-doors-e2e.test.ts`.
+
 A session whose record the Mac leaves waiting for its task goes on being answered on its machine, by its own
 calls alone, where that machine has a Walnut server of its own (`follower-entry-core.ts` mayWrite). The
 companion's own machine has none once the Mac leads again: until the Mac read the companion's journal, what a
@@ -893,7 +935,7 @@ A host of an older build knows neither: its first 200 records are read, and it s
 
 A start the companion kept also waits, up to 30 minutes, for a machine whose record says it ran the task,
 for the journal of the companion's own machine (it may have started the task itself, whatever machine the task
-would start on now), and for the one of the machine it would run on (`asked-starts.ts` unreadMachines). When
+would start on now), and for the one of the machine it would run on (`asked-starts.ts` unreadMachines, `journals-read.ts`). When
 the 30 minutes run out it starts all the same, and a letter says which machine could not be read. Test: `tests/core/offline-merge/drain-session-other-journal.test.ts`.
 
 **The leader's message to a session stopped on another host starts it there** (`leader.deliver {start}`,

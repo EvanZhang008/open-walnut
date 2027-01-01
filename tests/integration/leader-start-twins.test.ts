@@ -287,6 +287,30 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     expect(r.clis()).toEqual([sid])
   }, 60_000)
 
+  it('only checked: every refusal of a start, and nothing is started or kept; a task of the primary\'s own needs its word, and the record says whose it is', async () => {
+    const r = await rig()
+    const sid = randomUUID()
+    expect(await r.start({ sid, check: true })).toMatchObject({ ok: true, checked: true })
+    expect(await r.start({ check: true, cwd: '/no/such/folder' })).toMatchObject({ ok: false, nothingStarted: true, detail: { why: 'cwd_missing' } })
+    expect(await r.start({ check: true, mode: 'made-up' })).toMatchObject({ ok: false, nothingStarted: true })
+    expect(await r.list()).toMatchObject({ sessions: [], starting: [] })
+    // The same start, for real, after its check.
+    expect(await r.start({ sid, primaryTask: true })).toMatchObject({ ok: true, sid })
+    await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+    expect(r.clis()).toEqual([sid])
+    const mac = await r.mac()
+    const records = (await cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS] })).records as Array<Record<string, any>>
+    expect(records.find((x) => x.kind === 'session' && x.sid === sid)).toMatchObject({ run: 'task', primaryTask: true })
+    mac.close()
+
+    const full = await rig({ liveLimit: 0 })
+    expect(await full.start({ check: true })).toMatchObject({ ok: false, nothingStarted: true, detail: { why: 'machine_full' } })
+    const older = await rig({ drains: MAC_DRAINS.filter((k) => k !== 'task-start-primary') })
+    expect(await older.start({ primaryTask: true })).toMatchObject({ ok: false, nothingStarted: true, detail: { why: 'mac_too_old' } })
+    expect(await older.start({ check: true })).toMatchObject({ ok: true, checked: true })
+    expect([...full.clis(), ...older.clis()]).toEqual([])
+  }, 120_000)
+
   it('one place left and two starts of one moment: one starts, the other is left to the primary', async () => {
     const r = await rig({ liveLimit: 1 })
     const [a, b] = await Promise.all([r.start(), r.start({ taskId: 'mtasknew-0003' })])

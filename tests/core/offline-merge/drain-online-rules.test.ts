@@ -8,7 +8,7 @@
  *   - a drained depends_on is checked like online (no self, target exists, no cycle);
  *   - an away create follows the online create rules (create-rules.ts).
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 import { loadScaled } from '../../helpers/load-timeout-scale.js'
@@ -136,6 +136,8 @@ const createRec = (taskId: string, fields: Record<string, unknown>, placement: R
 const newTask = async (title: string, extra: Record<string, unknown> = {}): Promise<string> =>
   (await addTask({ title, project: 'Acme', ...extra } as never)).task.id
 
+/** The session's own task is here: a create of a session whose task is not waits for it (create-below-local.test.ts). */
+beforeAll(async () => { await addTask({ title: 'The caller', project: 'Acme', explicitId: 'task-of-the-caller' } as never) })
 beforeEach(() => {
   _resetOfflineHandoverForTesting(); _resetHostClocksForTesting(); _setHandoverBackoffForTesting([1, 1])
   told.length = 0; callers.clear(); titleModel.answers.clear(); titleModel.asked.length = 0

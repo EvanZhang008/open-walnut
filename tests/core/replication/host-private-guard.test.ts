@@ -228,6 +228,7 @@ function testTexts(): string {
 describe('a held task reaches the host it runs on: no copy is filtered by the set of every host', () => {
   /** Reads the whole kept set for no host's copy, each with why. */
   const WHOLE_SET: Record<string, string> = {
+    'src/core/offline-merge/kept-with.ts': 'filters no copy: a new task or a letter made from a task\'s words is as private as it, wherever that task runs',
     'src/core/replication/kinds/local-tasks.ts': 'the rows of every host\'s list; each host\'s own part is cut by keptOnly in hostManifest',
   }
   it('every module that reads the kept set asks for one host\'s part of it', () => {

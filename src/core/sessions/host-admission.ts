@@ -236,8 +236,10 @@ export const EARLIER_STARTS_REASON = 'earlier automatic starts are waiting for a
 export async function queuedStartFirst(key: string, counts: (t: Task) => boolean): Promise<boolean> {
   const [{ taskStoreSnapshot }, { tasksByIdOf }, q, { isOrgEnabled }] = await Promise.all([
     import('../task-manager.js'), import('../tasks-by-id.js'), import('./start-queue.js'), import('../org/org-enabled.js')]);
+  const { waitsForJournal } = await import('../offline-merge/companion-start-wait.js');
   const all = await taskStoreSnapshot();
-  const waiting = all.filter((t) => t.phase !== 'COMPLETE' && t.start_queue?.wait_for_slot && meansHost(t.start_queue.host ?? LOCAL_HOST, key) && counts(t));
+  // One that had its turn and waits for the companion's journal takes no slot until that came.
+  const waiting = all.filter((t) => t.phase !== 'COMPLETE' && t.start_queue?.wait_for_slot && !waitsForJournal(t.id) && meansHost(t.start_queue.host ?? LOCAL_HOST, key) && counts(t));
   if (waiting.length === 0) return false;
   const byId = tasksByIdOf(all);
   const [switches, orgOn] = await Promise.all([q.queuedRoutineSwitches(), isOrgEnabled()]);

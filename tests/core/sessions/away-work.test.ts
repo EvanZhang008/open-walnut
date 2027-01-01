@@ -11,7 +11,7 @@ const m = vi.hoisted(() => ({
 }))
 vi.mock('../../../src/core/sessions/owner-stop.js', () => ({ ownerConnection: async () => ({ connected: m.connected, linkUpSince: m.up, journalTaken: async () => m.taken }) }))
 vi.mock('../../../src/core/offline-merge/companion-read.js', () => ({ companionConfigured: async () => m.companion !== null, readCompanionNow: async () => { m.reads++; return m.companion === true } }))
-vi.mock('../../../src/core/offline-merge/asked-starts.js', () => ({ journalLeft: async (host: string) => m.leftOn.has(host) }))
+vi.mock('../../../src/core/offline-merge/journals-read.js', () => ({ journalLeft: async (host: string) => m.leftOn.has(host) }))
 vi.mock('../../../src/core/offline-handover.js', () => ({ handoverOver: async (host: string) => { await m.drains.get(host) } }))
 vi.mock('../../../src/core/sessions/session-stop.js', () => ({ sessionStops: { flush: async (host: string) => { m.flushed.push(`stops:${host}`) } } }))
 vi.mock('../../../src/core/sessions/task-complete-stop.js', () => ({ flushTaskCompleteStops: async (host: string) => { m.flushed.push(`tasks:${host}`) } }))

@@ -22,6 +22,7 @@ const NOT_A_LAUNCH: Record<string, string> = {
   'src/core/sessions/task-start.ts': 'defines recordedCwd / recordedPlace',
   'src/core/sessions/caller-placement.ts': 'compares a caller cwd with the default, to decide what a create records',
   'src/core/sessions/folder-project.ts': 'maps a folder to the project that declares it',
+  'src/core/leader/start-doors.ts': 'offers the folders of the projects that name the companion\'s own machine as their host, so each folder is that machine\'s; the start checks the one it is asked for',
   'src/core/workspaces/fresh-siblings.ts': 'offers the project folder to its host as a repository to compare mains with, never as a launch folder',
 }
 

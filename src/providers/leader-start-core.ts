@@ -16,7 +16,11 @@
  *     the companion's own (offline-host-core.ts onCompanionMachine), so a companion that claims more than
  *     it is starts nothing on another host;
  *   - for a start, the primary said it takes over a session whose task another journal made
- *     (`task-start-companion`), and no session of the task is known here, running, stopped or starting.
+ *     (`task-start-companion`), or, for a task of the primary's own (`primaryTask`), that it takes one of
+ *     those (`task-start-primary`), and no session of the task is known here, running, stopped or starting.
+ *
+ * `check: true` runs every check of a start and starts nothing: the companion asks it before it makes the
+ * task a press is for, so a start refused here leaves no task behind.
  *
  * What settles whether a task started here is its `session` record in this journal. So a refusal says
  * `nothingStarted` when it came before anything was written for this very start, and only then may the
@@ -79,19 +83,26 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     const there = deps.offline.sessionsOfTask(home, taskId)
     const other = underWay.get(key) ?? there.find((s) => s !== sid)
     if (other !== undefined && other !== sid) return no('this task has a session on this machine already', { errorKind: 'session_exists', existing: other })
+    const primaryTask = cmd.primaryTask === true
     // This very start, asked again, is not refused here: the starter answers it from its record.
-    if (!there.includes(sid) && !underWay.has(key) && !(deps.leaderBook.drainsFor(home) ?? []).includes('task-start-companion')) {
-      return before('your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
+    if (!there.includes(sid) && !underWay.has(key) && !(deps.leaderBook.drainsFor(home) ?? []).includes(primaryTask ? 'task-start-primary' : 'task-start-companion')) {
+      return before(`your Mac runs an older Walnut that cannot take over a session started on the cloud companion's machine${primaryTask ? ' for a task it made itself' : ''}`, { errorKind: 'needs_leader', detail: { why: 'mac_too_old' } })
+    }
+    const fields = {
+      run: 'task', sid, taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, modeNamed: cmd.modeNamed, model: cmd.model, effort: cmd.effort,
+      context: cmd.context, taskToken: cmd.taskToken, firstMessage: cmd.firstMessage, messageId: cmd.messageId,
+      host: deps.offline.hostOf(home), ...(cmd.actor !== undefined ? { actor: cmd.actor } : {}),
+    }
+    const by = { person: cmd.person === true, ...(primaryTask ? { primaryTask } : {}) }
+    if (cmd.check === true) {
+      const r = await deps.entry.start(home, { ...fields, check: true }, by)
+      return r.ok ? r : before(r.error.replace(/^follower\.start: /, ''), r.extra ?? {})
     }
     // The first ask of this start clears the mark; asked again meanwhile, it is that same start.
     const first = !underWay.has(key)
     if (first) underWay.set(key, sid)
     try {
-      const r = await deps.entry.start(home, {
-        run: 'task', sid, taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, modeNamed: cmd.modeNamed, model: cmd.model, effort: cmd.effort,
-        context: cmd.context, taskToken: cmd.taskToken, firstMessage: cmd.firstMessage, messageId: cmd.messageId,
-        host: deps.offline.hostOf(home), ...(cmd.actor !== undefined ? { actor: cmd.actor } : {}),
-      }, { person: cmd.person === true })
+      const r = await deps.entry.start(home, fields, by)
       if (r.ok) return r
       const { ran, ...extra } = r.extra ?? {}
       const error = r.error.replace(/^follower\.start: /, '')

@@ -29,6 +29,7 @@ export type ConflictKind =
   | 'given-up'        // the write threw three times; it and later writes of its task are attached
   | 'waiting'         // nothing is decided: a session a host started waits there for its task (offline-handover.ts tellOfWait)
   | 'started-unread'  // a start kept while away ran here before every machine that may have started the task was read (asked-starts.ts); `field`: those machines
+  | 'second-session'  // a task this Mac started was started on the companion's machine too: both sessions stay, that one on a task of its own; `replica`: that task's id
   | 'actor-dropped'   // the device that made it is no longer paired with this Mac
   | 'parent-refused'  // a parent link the Mac refused (missing, a cycle, too deep)
   | 'create-collision'// a created task's id was taken; it got a new id

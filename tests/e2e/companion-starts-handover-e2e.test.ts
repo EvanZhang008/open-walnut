@@ -11,6 +11,9 @@
  * And a task whose project runs on another machine, started for the companion's: while the restarted companion
  * does not lead its own machine yet, a session of that other machine (a stand-in link, devbox) asks for its
  * start too. It keeps none, and the Mac, back and reading the companion's journal first, starts none.
+ *
+ * And tasks the Mac made itself, started there from the phone, one of them after the companion restarted: the Mac, back and not yet able to read that
+ * machine's journal, starts none by itself; one the person starts here all the same keeps both sessions.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
@@ -26,9 +29,12 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, listTasks, setProjectMetadata } from '../../src/core/task-manager.js'
 import { getSessionByClaudeId, listSessions } from '../../src/core/session-tracker.js'
+import { drainStartQueue } from '../../src/core/sessions/start-queue.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
 import { getInstanceId } from '../../src/core/device-auth.js'
+import { sendLeaderHeartbeat } from '../../src/core/leader/primary-leader.js'
+import { tasksBehind } from '../../src/core/replication/copy-behind.js'
 import { fakeLedHost, type FakeLedHost } from '../helpers/led-asks-host.js'
 import type { WebSocket } from 'ws'
 
@@ -270,5 +276,71 @@ describe('new work on the companion\'s own machine, the Mac away', () => {
     expect(count(stream(sid), '"type":"result"')).toBe(0)
     await waitFor(async () => (await getSessionByClaudeId(sid))!.process_status === 'running', 30_000, 'the Mac to find it running')
     expect(count(stream(sid), '"type":"result"')).toBe(0)
+  }, 900_000)
+
+  it('a task the Mac made itself: started there while it is away, waited for by the Mac\'s own Start, and taken over once; in a real clash both sessions stay', async () => {
+    const mac = (p: string, body: unknown = {}) => fetch(`http://127.0.0.1:${primaryPort}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+    const own = (await addTask({ title: 'Tar the hull', project: 'Dock', description: 'Two coats' })).task.id
+    const twice = (await addTask({ title: 'Oil the winch', project: 'Dock', description: 'All of it' })).task.id
+    const late = (await addTask({ title: 'Wind the clock', project: 'Dock', description: 'Once' })).task.id
+    for (const id of [own, twice, late]) await waitFor(() => boxHolds(id), 120_000, 'the companion\'s copy of it')
+    // Its last word: nothing changed since the copy.
+    const whole = async () => { const word = await tasksBehind(); return Array.isArray(word) && ![own, twice, late].some((id) => word.includes(id)) }
+    // Heard there, not only sent: what is on its way when the Mac leaves is lost with it.
+    const heardAt = async () => Number((await phone('GET', '/api/leader')).body.primaryLastSeenAt ?? 0)
+    await waitFor(async () => {
+      if (!(await whole())) return false
+      const since = Date.now()
+      if (!(await sendLeaderHeartbeat())) return false
+      for (let i = 0; i < 50 && await heardAt() < since; i++) await new Promise((r) => setTimeout(r, 100))
+      return await heardAt() >= since && await whole()
+    }, 120_000, 'the companion to hear that its copy is whole')
+    macLeaves()
+    const awaySince = Date.now()
+    await waitFor(leads, 90_000, 'the companion to lead its machine')
+    const start = async (id: string) => {
+      const r = await phone('POST', `/api/v1/tasks/${id}/start`, { message: 'snapshot-long-turn:900000' })
+      expect(r, JSON.stringify(r)).toMatchObject({ status: 200, body: { taskId: id, started: true } })
+      return String(r.body.sessionId)
+    }
+    const a = await start(own), b = await start(twice)
+    await waitFor(() => [a, b].every((sid) => stream(sid).includes('"state":"running"')), 60_000, 'both to run')
+    // The Mac was away before the companion went down: what it said last still counts, and the third starts too.
+    await replica.restart()
+    await waitFor(leads, 120_000, 'the companion to lead again')
+    const c = await start(late)
+    await waitFor(() => stream(c).includes('"state":"running"'), 60_000, 'the third to run')
+
+    // The Mac is back, and cannot read that machine's journal yet: its own Start waits, and says why.
+    await waitFor(() => Date.now() - awaySince > 50_000, 60_000, 'the Mac to have been away long enough')
+    macReturns(MACHINE_DOOR)
+    const waits = await mac(`/api/v1/tasks/${own}/start`, { message: 'snapshot-clean-turn:from-the-mac' }).then((r) => r.json()) as Record<string, any>
+    expect(waits, JSON.stringify(waits)).toMatchObject({ started: false })
+    expect((await getTask(own)).start_queue).toMatchObject({ wait_for_companion: true })
+    await drainStartQueue()
+    expect((await getTask(own)).start_queue).toMatchObject({ wait_for_companion: true })
+    expect((await listSessions()).filter((s) => s.taskId === own)).toEqual([])
+    // The person will not wait for the other one, and starts it on this Mac.
+    await mac(`/api/v1/tasks/${twice}/start`, { message: 'snapshot-clean-turn:here-too', host: '__local__', cwd: base })
+    const now = await mac(`/api/v1/tasks/${twice}/start-queue/start`)
+    expect(now.status, await now.clone().text()).toBe(202)
+    const here = await waitFor(async () => (await getTask(twice)).session_id, 60_000, 'its session on this Mac')
+
+    macReturns()
+    await waitFor(async () => (await getSessionByClaudeId(a))?.taskId === own && (await getSessionByClaudeId(c))?.taskId === late && !!(await getSessionByClaudeId(b)), 180_000, 'the Mac to take them over')
+    expect((await listSessions()).filter((s) => s.taskId === own).map((s) => s.claudeSessionId)).toEqual([a])
+    // The words of the Start that waited went into the session that was there.
+    // Tests run no queue of their own (tests/setup/runtime-dir-isolation.ts): one pass.
+    await drainStartQueue()
+    expect((await getTask(own)).start_queue ?? null).toBeNull()
+    expect((await listSessions()).filter((s) => s.taskId === own).map((s) => s.claudeSessionId)).toEqual([a])
+    // The clash: this Mac's stays the task's, the other one has a task of its own, and neither was ended.
+    expect((await listSessions()).filter((s) => s.taskId === twice).map((s) => s.claudeSessionId)).toEqual([here])
+    const second = await getTask((await getSessionByClaudeId(b))!.taskId!)
+    expect(second.title).toBe('Oil the winch (second session)')
+    expect(stream(b)).not.toContain('"type":"result"')
+    await waitFor(async () => !holds(path.join(replica.daemonDirOf(), 'offline-host'), twice).length, 60_000, 'nothing left there')
+    expect((await listSessions()).filter((s) => s.taskId === late).map((s) => s.claudeSessionId)).toEqual([c])
+    for (const sid of [a, b, c]) await phone('POST', `/api/v1/sessions/${sid}/terminate`, {})
   }, 900_000)
 })

@@ -100,31 +100,32 @@ export async function waitForHostSlot(params: SessionStartParams, detail: HostsF
  * for a Mac that placement chose (capable-host-wait.ts waitForMac) keeps no host, so the replay
  * is placed again.
  */
-export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host' | 'pod'; placed?: boolean; macWhy?: string }, detail?: HostsFullDetail): Promise<SessionStartResult> {
+export async function queueStart(params: SessionStartParams, taskId: string, what: { host: string; reason: string; wait: 'slot' | 'host' | 'pod' | 'companion'; placed?: boolean; macWhy?: string }, detail?: HostsFullDetail): Promise<SessionStartResult> {
   const { getTask, updateTaskRaw } = await import('../task-manager.js');
   const { getSessionByClaudeId } = await import('../session-tracker.js');
   const caller = params.callerSid ? await getSessionByClaudeId(params.callerSid).catch(() => null) : null;
   const unknownCaller = !!params.callerSid && !caller?.taskId;
   // A pod is already on its way for the task: an outside caller's start waits for it, capped like any unproven one.
-  if (unknownCaller && what.wait !== 'pod') throw new Error('An automatic slot wait needs its asking task');
+  if (unknownCaller && what.wait !== 'pod' && what.wait !== 'companion') throw new Error('An automatic slot wait needs its asking task');
   const entry: StartQueueEntry = {
     at: new Date().toISOString(), parent_id: caller?.taskId ?? taskId, caller_sid: caller?.claudeSessionId ?? '',
     ...(params.callerUnproven || unknownCaller ? { caller_unproven: true as const } : {}),
     // The outside program that asked it (core/program-owner.ts): the hash of its key, never the key.
     ...(params.callerProgram ? { caller_program: { label: params.callerProgram.label, host: params.callerProgram.host, key_hash: params.callerProgram.keyHash } } : {}),
     ...(!caller ? { source: params.source } : {}),
-    host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : what.wait === 'pod' ? { wait_for_pod: true as const } : { wait_for_host: true as const }),
+    host: what.host, reason: what.reason, ...(what.wait === 'slot' ? { wait_for_slot: true as const } : what.wait === 'pod' ? { wait_for_pod: true as const } : what.wait === 'companion' ? { wait_for_companion: true as const } : { wait_for_host: true as const }),
     ...(what.macWhy ? { mac_why: what.macWhy } : {}),
     params: {
       // A wait for a machine keeps where it asked to run: the selector and its folder as chosen.
-      ...(what.wait === 'host' && !what.placed ? {
-        host: what.host,
+      ...(what.wait === 'companion' || (what.wait === 'host' && !what.placed) ? {
+        ...(what.wait === 'host' ? { host: what.host } : params.host !== undefined ? { host: params.host } : {}),
         ...(params.cwd !== undefined ? { cwd: params.cwd } : {}),
         ...(params.createCwd ? { createCwd: true } : {}), ...(params.cwdChosen ? { cwdChosen: true } : {}),
       } : {}),
       // A pod asked for by name is asked for again by the replay (core/pods/start.ts).
       ...(what.wait === 'pod' && params.host !== undefined ? { host: params.host } : {}),
       ...(params.message !== undefined ? { message: params.message } : {}),
+      ...(params.builtMessage !== undefined ? { builtMessage: params.builtMessage } : {}),
       ...(params.model !== undefined ? { model: params.model } : {}),
       ...(params.mode !== undefined ? { mode: params.mode } : {}),
       ...(params.effort !== undefined ? { effort: params.effort } : {}),
@@ -133,6 +134,7 @@ export async function queueStart(params: SessionStartParams, taskId: string, wha
       ...(params.replyTimeoutSecs !== undefined ? { replyTimeoutSecs: params.replyTimeoutSecs } : {}),
       ...(params.handsOn !== undefined ? { handsOn: params.handsOn } : {}),
       ...(params.noWorkspace ? { noWorkspace: true } : {}),
+      ...(what.wait === 'companion' && params.workspace ? { workspace: params.workspace } : {}),
     },
   };
   await updateTaskRaw(taskId, (cur) => cur.phase === 'COMPLETE' || cur.last_start?.state === 'starting' ? null
@@ -508,6 +510,10 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       if (entry.wait_for_host && err instanceof HostsFullError) { out.held.push(t.id); return; }
       // Its pod is still opening (core/pods/start.ts); one that failed starts elsewhere instead of throwing.
       if (entry.wait_for_pod && (err as Error | null)?.name === 'PodNotReadyError') { out.held.push(t.id); return; }
+      // The cloud companion's machine may have started it (offline-merge/companion-start-wait.ts): its turn is not over,
+      // whatever it waited for before.
+      if ((err as Error | null)?.name === 'CompanionUnreadError') { out.held.push(t.id); return; }
+      if (entry.wait_for_companion && err instanceof HostsFullError) { out.held.push(t.id); return; }
       if (entry.wait_for_pod && err instanceof HostsFullError) { out.held.push(t.id); return; }
       const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;
       if (hostWait && await hostWait.stillWaitingForHost(entry, err, t.id)) { out.held.push(t.id); return; }

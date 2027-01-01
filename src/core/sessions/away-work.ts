@@ -89,7 +89,7 @@ async function read(host: string, connection?: HostLink): Promise<AwayWork> {
 /** Whether a record of the time away that may be of `taskId` is still to be read: one its drain left where it was. */
 export async function awayWorkLeft(host: string, taskId: string): Promise<boolean> {
   const [{ journalLeft }, { COMPANION_HANDOVER_HOST }, { handoverOver }] = await Promise.all([
-    import('../offline-merge/asked-starts.js'), import('../companion-journal-drain.js'), import('../offline-handover.js')])
+    import('../offline-merge/journals-read.js'), import('../companion-journal-drain.js'), import('../offline-handover.js')])
   // A drain that runs just now says what it leaves when it is over.
   await Promise.all([handoverOver(host, AWAY_READ_MS), companionOpenSince.has(host) ? undefined : handoverOver(COMPANION_HANDOVER_HOST, AWAY_READ_MS)])
   const ofTask = `${host} ${taskId}`

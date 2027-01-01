@@ -6,7 +6,7 @@
  * whose second row write failed, a forward the Mac refused whose retry was journaled,
  * and per-field times on every write path.
  */
-import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterAll } from 'vitest'
 import fs from 'node:fs'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
@@ -18,6 +18,7 @@ vi.mock('../../../src/core/sessions/session-send-core.js', async (importOriginal
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask, listTasks, updateTaskRaw, updateTasksBulk, ensureProject, deleteProject } from '../../../src/core/task-manager.js'
+import { createSessionRecord } from '../../../src/core/session-tracker.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../../src/core/offline-merge/host-clock.js'
 import { fieldTimeOf } from '../../../src/core/task-field-times.js'
@@ -27,6 +28,7 @@ import { WALNUT_HOME } from '../../../src/constants.js'
 import { bus, EventNames } from '../../../src/core/event-bus.js'
 
 const SID = 'dddddddd-4444-4444-8444-444444444444'
+const MAKER = 'dddddddd-5555-4555-8555-555555555555'
 let seqN = 500
 let opN = 0
 const op = (): string => `op-dc-${(++opN).toString(16).padStart(12, '0')}`
@@ -72,6 +74,8 @@ const fieldsRec = (taskId: string, fields: Record<string, unknown>, over: Record
   v: 2, seq: ++seqN, at: Date.now(), kind: 'task-fields', opId: op(), rev: 1, actor: { kind: 'session', sid: SID }, op: 'task_update', taskId, fields, ...over,
 })
 
+/** The session that makes tasks here is known: a create of one that is not waits for it (create-below-local.test.ts). */
+beforeAll(async () => { await createSessionRecord(MAKER, '', '', '/home/user/work', { host: 'marina' } as never) })
 beforeEach(() => { _resetOfflineHandoverForTesting(); _resetHostClocksForTesting(); _setHandoverBackoffForTesting([1, 1]); vi.restoreAllMocks() })
 afterAll(() => { _setHandoverBackoffForTesting(null); closeDb() })
 
@@ -268,7 +272,7 @@ describe('creates made away', () => {
     const owner = (await addTask({ title: 'Owner', project: 'Acme', explicitId: minted } as never)).task.id
     const other = (await addTask({ title: 'Other', project: 'Acme' } as never)).task.id
     const now = Date.now()
-    const create = { v: 2, seq: ++seqN, at: now, kind: 'task-create', opId: op(), rev: 1, actor: { kind: 'session', sid: SID }, taskId: minted, fields: { title: 'Away create' }, placement: {} }
+    const create = { v: 2, seq: ++seqN, at: now, kind: 'task-create', opId: op(), rev: 1, actor: { kind: 'session', sid: MAKER }, taskId: minted, fields: { title: 'Away create' }, placement: {} }
     const blocker = fieldsRec(other, { title: { base: 'Other', value: 'Other renamed' } }, { at: now })
     const rename = fieldsRec(minted, { title: { base: 'Away create', value: 'Away renamed' } }, { at: now + 10 })
     const d = daemon('marina', [create, blocker, rename])
@@ -323,7 +327,7 @@ describe('a forward the Mac refused, retried through the journal', () => {
 
   it('a create a restart cut on the Mac: lettered, and the later records of that task are given up in the same drain, never retried', async () => {
     const minted = 'mintcut00000000001'
-    const create = { v: 2, seq: ++seqN, at: Date.now(), kind: 'task-create', opId: op(), rev: 1, actor: { kind: 'session', sid: SID }, taskId: minted, fields: { title: 'Cut create' }, placement: {} }
+    const create = { v: 2, seq: ++seqN, at: Date.now(), kind: 'task-create', opId: op(), rev: 1, actor: { kind: 'session', sid: MAKER }, taskId: minted, fields: { title: 'Cut create' }, placement: {} }
     recordApplied({ hostKey: 'marina', home: WALNUT_HOME, opId: String(create.opId), rev: 1 }, { outcome: 'cut', source: 'http', route: 'POST /api/tasks', detail: 'cut' })
     const later = fieldsRec(minted, { title: { base: 'Cut create', value: 'Renamed away' } })
     const d = daemon('marina', [create, later])

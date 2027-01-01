@@ -5373,7 +5373,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // Who made the write (user-ask-park.ts TaskWriter): the Mac lets only a person's park through.
           by?: import('../core/user-ask-park.js').TaskWriter
           // task:created of a worker's subtask on this companion (api-v1.ts): the worker's session.
-          callerSid?: string; humanTouchAt?: string
+          callerSid?: string; makerUnknown?: boolean; humanTouchAt?: string
           // task:reordered payload (whole-list order, no per-row snapshot).
           project?: string; taskIds?: string[]; pins?: boolean
         }
@@ -5389,6 +5389,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
               type: 'create', task: data.task,
               ...(typeof data.humanTouchAt === 'string' ? { humanTouchAt: data.humanTouchAt } : {}),
               ...(typeof data.callerSid === 'string' && data.callerSid ? { callerSid: data.callerSid } : {}),
+              ...(data.makerUnknown === true ? { makerUnknown: true } : {}),
             })
           }
         } else if (event.name === EventNames.TASK_REORDERED) {

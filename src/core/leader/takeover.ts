@@ -61,6 +61,18 @@ function entryFor(r: WitnessReport, walnutId: string): WitnessEntry | undefined 
   return (r.walnuts ?? []).find((w) => w.walnutId === walnutId)
 }
 
+/** The host heard the primary within the window: its word that the primary is up. */
+const hears = (e: WitnessEntry, windowMs: number): boolean => e.primaryConnected || e.primaryHeardAgoMs < windowMs
+
+/**
+ * The hosts agree that the primary is away: one this companion leads says so, and none says it hears it. The
+ * companion's own silence alone is no such word: it may have stood still itself, or lost only its own link.
+ */
+export function hostsSayAway(reports: readonly WitnessReport[], walnutId: string, leads: (host: string) => boolean, windowMs: number): boolean {
+  const said = reports.flatMap((r) => { const entry = r.error ? undefined : entryFor(r, walnutId); return entry ? [{ host: r.host, entry }] : [] })
+  return said.some((s) => leads(s.host)) && !said.some((s) => hears(s.entry, windowMs))
+}
+
 export function decideTakeover(input: TakeoverInput): TakeoverDecision {
   const walnutId = pickWalnutId(input.walnutId, input.reports)
   const quietMs = input.now - input.primaryLastSeenAt
@@ -110,7 +122,7 @@ export function decideTakeover(input: TakeoverInput): TakeoverDecision {
   }
   // A single witness that still hears the primary means the primary is up and
   // only its link to this companion is down: lead nothing new.
-  const hearing = candidates.find((c) => c.entry.primaryConnected || c.entry.primaryHeardAgoMs < input.takeoverMs)
+  const hearing = candidates.find((c) => hears(c.entry, input.takeoverMs))
   if (hearing) {
     return { action: 'wait', walnutId, reason: `${hearing.host} still hears the primary` }
   }

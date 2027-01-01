@@ -6,7 +6,7 @@
  * refused with 400 cwd_missing and the draft comes back with its words.
  *
  * The class is "a path that files a task and starts its session". This test enumerates, from the
- * source, every file that both files a task (addTask) and emits the session start, and fails when a
+ * source, every file that both files a task (addTask, addTaskIdempotently) and emits the session start, and fails when a
  * new one appears until it is listed here with why its folder cannot be a gone one.
  */
 import { describe, expect, it } from 'vitest'
@@ -21,7 +21,7 @@ const ROOT = path.resolve(import.meta.dirname, '../../..')
 
 /** Files that file a task and start its session, and how a gone folder is kept out. */
 const STARTERS: Record<string, string> = {
-  'src/core/sessions/quick-start.ts': 'a new task: checks missingStartFolder before addTask (CWD_MISSING_CODE); an existing task keeps the spawn\'s remake and "Continue in a new folder"',
+  'src/core/sessions/quick-start.ts': 'a new task: checks missingStartFolder before addLaunchTask (CWD_MISSING_CODE); an existing task keeps the spawn\'s remake and "Continue in a new folder"',
   'src/core/sessions/session-controls.ts': 'a fork: the folder is the running session\'s own; a gone one takes "Continue in a new folder"',
   'src/core/sessions/personal-ai-lane.ts': 'the Personal AI lane runs in Walnut\'s own folder, which Walnut makes',
 }
@@ -40,7 +40,7 @@ describe('a start whose folder is gone files no task', () => {
     const found = walk(path.join(ROOT, 'src'))
       .filter((f) => {
         const src = fs.readFileSync(f, 'utf-8')
-        return /\baddTask\(/.test(src) && /EventNames\.SESSION_START\b/.test(src)
+        return /\baddTask(?:Idempotently)?\(/.test(src) && /EventNames\.SESSION_START\b/.test(src)
       })
       .map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
       .sort()
@@ -51,7 +51,7 @@ describe('a start whose folder is gone files no task', () => {
     const src = fs.readFileSync(path.join(ROOT, 'src/core/sessions/quick-start.ts'), 'utf-8')
     const body = src.slice(src.indexOf('export async function quickStartSession('))
     const check = body.indexOf('missingStartFolder(')
-    const file = body.indexOf('addTask(')
+    const file = body.indexOf('addLaunchTask(')
     expect(check).toBeGreaterThan(0)
     expect(file).toBeGreaterThan(check)
   })

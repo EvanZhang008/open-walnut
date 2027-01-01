@@ -64,7 +64,7 @@ import { createOfflineHostCore, OFFLINE_MAX_RECORDS, type DeliverResult, type Ho
 import { applyHostSliceDelta } from './host-slice-delta-core.js'
 import { createJournalMigration, createOfflineJournal } from './offline-journal-core.js'
 import { createHostJournal } from './host-journal-core.js'
-import { LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY, createLeaderBook } from './leader-core.js'
+import { LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY, createLeaderBook } from './leader-core.js'
 import { createLeaderStart } from './leader-start-core.js'
 import { createWalnutScope } from './walnut-scope-core.js'
 import { createServedWalnuts } from './served-walnuts-core.js'
@@ -1027,12 +1027,12 @@ const BRIDGE_ALLOWED_COMMANDS = new Set([
  * ask-again-v1: the companion's "ask again" for a wait on an approval the Mac keeps is passed to
  * the caller as it is (follower-gateway-core.ts ASK_AGAIN_CAPABILITY).
  * leader-deliver-start-v1: a message the companion routes here may start a session stopped here
- * (leader-core.ts LEADER_DELIVER_START_CAPABILITY); leader-start-v1 and
- * leader-host-sessions-v1: LEADER_START_CAPABILITY and LEADER_HOST_SESSIONS_CAPABILITY there.
+ * (leader-core.ts LEADER_DELIVER_START_CAPABILITY); leader-start-v1, leader-start-primary-v1 and
+ * leader-host-sessions-v1: LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY and LEADER_HOST_SESSIONS_CAPABILITY there.
  * engine-direct-v1: the direct commands and leader.control mean a session of any engine (engine-direct.ts).
  */
 const BRIDGE_HIDDEN_CAPS = KEEPS_SESSIONS ? [] : (daemonEnv.WALNUT_BRIDGE_HIDE_CAPS ?? '').split(',').map((x) => x.trim())
-const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, ENGINE_DIRECT_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
+const BRIDGE_CAPABILITIES = ['bridge-stream-v1', 'send-dedupe-v1', 'send-lost-line-v1', 'session-permission-v1', 'feature-relay-v1', 'stt-preview-v1', 'thread-box-v1', 'leader-control-v2', ASK_AGAIN_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, ENGINE_DIRECT_CAPABILITY, ...(socketPeerPidReady() ? [CALLER_PROOF_CAPABILITY] : [])].filter((c) => !BRIDGE_HIDDEN_CAPS.includes(c))
 
 /**
  * What a follower socket (the host server) may ask ('follower-v1'): who leads,

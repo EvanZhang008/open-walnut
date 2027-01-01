@@ -138,7 +138,7 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/start-queue.ts updateTaskRaw via patch via droppedRoutine()',
   ],
   program_owner: [
-    'src/web/routes/api-v1.ts const createInput',
+    'src/web/routes/api-v1.ts addTaskIdempotently via createInput',
   ],
   // Written by an older version's Claude to Claude transfer only: read now, never written.
   transfer: [

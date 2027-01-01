@@ -33,7 +33,7 @@
  */
 
 import { Router, type Request, type Response, type NextFunction } from 'express'
-import { role } from '../../core/server-role.js'
+import { isFollower, role } from '../../core/server-role.js'
 import type { Task } from '../../core/types.js'
 import { matchIdRef, missingIsNull } from '../../lib/id-ref.js'
 import { bus, EventNames } from '../../core/event-bus.js'
@@ -415,6 +415,12 @@ orgV1Router.put('/org/settings', async (req: Request, res: Response, next: NextF
 // navigates; the page follows the task's `org_start` and its session.
 orgV1Router.post('/org/nodes/:id/start', async (req: Request, res: Response, next: NextFunction) => {
   try {
+    if (isFollower() && req.body?.auto !== true) {
+      // Start pressed for one on the companion's own machine: the same answer as any task's Start (leader/start-here.ts).
+      const { startOnOwnMachine } = await import('../../core/leader/start-here.js')
+      const own = await startOnOwnMachine({ ref: String(req.params.id), body: {}, req })
+      if (own) { res.status(own.status).json(own.body); return }
+    }
     primaryOnly('An org node is started')
     // A test window on the real Walnut (an automated browser) starts no CLI for the user's nodes.
     if (await isTestRunRequest(req)) {

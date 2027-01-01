@@ -45,6 +45,7 @@
   "CodexLaunchError",
   "CodexTurnError",
   "CompanionPairingUnreadable",
+  "CompanionUnreadError",
   "CompanionUsesError",
   "ConfigBusyError",
   "ConfigUnreadableError",

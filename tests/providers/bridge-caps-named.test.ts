@@ -12,9 +12,9 @@ import { BRIDGE_CAPS } from '../helpers/bridge-caps.js'
 import { ASK_AGAIN_CAPABILITY } from '../../src/providers/follower-gateway-core.js'
 import { CALLER_PROOF_CAPABILITY } from '../../src/providers/gateway-core.js'
 import { ENGINE_DIRECT_CAPABILITY } from '../../src/providers/engine-direct-capability.js'
-import { LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY } from '../../src/providers/leader-core.js'
+import { LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../src/providers/leader-core.js'
 
-const NAMED: Record<string, string> = { ASK_AGAIN_CAPABILITY, CALLER_PROOF_CAPABILITY, ENGINE_DIRECT_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY }
+const NAMED: Record<string, string> = { ASK_AGAIN_CAPABILITY, CALLER_PROOF_CAPABILITY, ENGINE_DIRECT_CAPABILITY, LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY }
 
 /** The words of the list in the daemon's source, a constant as its value; caller-proof-v1 said on its condition is left out. */
 function bridgeCapsOf(source: string): string[] {

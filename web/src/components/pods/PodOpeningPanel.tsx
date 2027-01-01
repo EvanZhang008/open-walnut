@@ -1,7 +1,8 @@
 /**
- * The column of a launch whose session waits for a Kubernetes pod of its own (docs/reference/kubernetes-pods.md):
- * the pod's own words from the task row while it opens, Start now (on the task's usual machine) and Cancel, and
- * the real session's column the moment the session starts, in the pod or, when none could open, elsewhere.
+ * The column of a launch that waits in the start queue: for a Kubernetes pod of its own (docs/reference/kubernetes-pods.md),
+ * or for the cloud companion's machine to say whether it started the task while this computer was away. It shows the
+ * wait's own words from the task row, Start now (for a pod: on the task's usual machine) and Cancel, and turns into
+ * the real session's column the moment the session starts, in the pod or elsewhere.
  * Keyed like a workspace launch's column (preparing-columns.ts), so it outlives a reload.
  */
 import { useEffect, useRef, useState } from 'react';
@@ -16,6 +17,8 @@ import { NoticeStatus } from '@/components/common/NoticeCard';
 import { PendingHeader } from '@/components/sessions/PendingSessionPanel';
 import { WorkspacePreparingPanel } from '@/components/workspaces/WorkspacePreparingPanel';
 import { refusedStartWords } from '@/components/tasks/StartQueueLine';
+import { useServerPlatform } from '@/hooks/useHostDisplayLabel';
+import { startQueueWords } from '@/utils/start-queue-words';
 import { POD_CLUSTER_LABEL } from '@/utils/host-display-label';
 import '@/styles/pods.css';
 
@@ -31,19 +34,30 @@ interface Props {
   onSessionReady: (sessionId: string) => void;
 }
 
-/** The column of a start that waits: for its pod, or for its isolated workspace. */
-export function LaunchWaitPanel({ pod, launchError, ...props }: Props & { pod?: boolean; launchError?: string }) {
+/** The start queue's entry, when this column stands for it: a wait for a pod, or for a machine's answer. */
+function columnEntry(task: Task | null | undefined) {
+  const q = task?.start_queue;
+  return q?.wait_for_pod || q?.wait_for_companion ? q : null;
+}
+
+/** The column of a start that waits: in the start queue, or for its isolated workspace. */
+export function LaunchWaitPanel({ queued, launchError, ...props }: Props & { queued?: boolean; launchError?: string }) {
   const task = useStoreTask(props.taskId) ?? props.initialTask;
-  const latched = useRef(!!pod);
-  if (task?.start_queue?.wait_for_pod) latched.current = true;
+  const latched = useRef(!!queued);
+  if (columnEntry(task)) latched.current = true;
   return latched.current && !launchError ? <PodOpeningPanel {...props} /> : <WorkspacePreparingPanel {...props} launchError={launchError} />;
 }
 
 function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady }: Props) {
+  useServerPlatform();
   const storeTask = useStoreTask(taskId);
   const [ownTask, setOwnTask] = useState<Task | null>(initialTask ?? null);
   const task = storeTask ?? ownTask;
-  const queued = task?.start_queue?.wait_for_pod ? task.start_queue : null;
+  const queued = columnEntry(task);
+  // Which wait it was stays known once the entry is gone: the header goes on naming the pod's cluster, or no machine.
+  const machine = useRef(false);
+  if (queued) machine.current = !queued.wait_for_pod;
+  const forMachine = machine.current;
   const [openedAt] = useState(() => Date.now());
   const done = useRef(false);
   const closeRef = useRef(onClose);
@@ -99,13 +113,13 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
 
   const refused = task && !queued ? refusedStartWords(task) : '';
   const failed = !!refused || (settled && !queued);
-  const label = failed ? 'The session did not start' : queued ? 'Opening a pod for this task…' : 'Starting the session…';
-  const detail = failed ? refused.replace(/^Did not start:\s*/, '') || 'Start it from its task.' : queued ? task?.pod?.message ?? queued.reason : undefined;
+  const label = failed ? 'The session did not start' : queued ? forMachine ? 'Waiting for a machine…' : 'Opening a pod for this task…' : 'Starting the session…';
+  const detail = failed ? refused.replace(/^Did not start:\s*/, '') || 'Start it from its task.' : queued ? forMachine ? startQueueWords(queued) : task?.pod?.message ?? queued.reason : undefined;
   const words = message ?? queued?.params.message;
   return (
     <div className="session-panel pending-session-panel pod-opening-panel" data-testid="pod-opening-panel" data-task-id={taskId} data-state={failed ? 'failed' : queued ? 'opening' : 'starting'}>
-      <PendingHeader cwd={task?.title ?? ''} dirName={task?.title ?? 'New task'} hostTag={POD_CLUSTER_LABEL} onClose={onClose}
-        status={<NoticeStatus tone={failed ? 'error' : 'live'} className="session-panel-badge">{failed ? 'Failed' : queued ? 'Opening…' : 'Starting…'}</NoticeStatus>} />
+      <PendingHeader cwd={task?.title ?? ''} dirName={task?.title ?? 'New task'} hostTag={forMachine ? undefined : POD_CLUSTER_LABEL} onClose={onClose}
+        status={<NoticeStatus tone={failed ? 'error' : 'live'} className="session-panel-badge">{failed ? 'Failed' : queued ? forMachine ? 'Waiting…' : 'Opening…' : 'Starting…'}</NoticeStatus>} />
       {words?.trim() && (
         <div className="pending-session-prompt">
           <div className="session-msg session-msg-user">
@@ -119,13 +133,13 @@ function PodOpeningPanel({ taskId, initialTask, message, onClose, onSessionReady
         <div className="pending-session-info">
           <span className="pending-session-label" data-testid="pod-opening-label">{label}</span>
           {detail && <span className="pod-opening-words" data-testid="pod-opening-detail">{detail}</span>}
-          {queued && !failed && <span className="pod-opening-words">It takes a few minutes. You can close this; the task starts by itself.</span>}
+          {queued && !failed && <span className="pod-opening-words">{forMachine ? '' : 'It takes a few minutes. '}You can close this; the task starts by itself.</span>}
           {error && <span className="pod-opening-words" role="alert">{error} <NoticeClose onClose={() => setError(null)} label="Hide this line" testId="pod-opening-error-close" /></span>}
         </div>
         {queued && !failed && (
           <div className="pending-session-actions">
-            <button type="button" className="btn" disabled={busy} data-testid="pod-opening-start-now" title="Start it now on the machine it would use without a pod"
-              onClick={() => { void act(() => startQueuedNow(taskId)); }}>Start now without a pod</button>
+            <button type="button" className="btn" disabled={busy} data-testid="pod-opening-start-now" title={forMachine ? 'Start it now, without waiting for the answer' : 'Start it now on the machine it would use without a pod'}
+              onClick={() => { void act(() => startQueuedNow(taskId)); }}>{forMachine ? 'Start now' : 'Start now without a pod'}</button>
             <button type="button" className="btn btn-ghost" disabled={busy} data-testid="pod-opening-cancel" title="Give up this start: the task stays, not started"
               onClick={() => { void act(() => cancelQueuedStart(taskId), onClose); }}>Cancel</button>
           </div>

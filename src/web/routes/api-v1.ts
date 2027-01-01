@@ -71,7 +71,8 @@ import { assertLockedNoteDelete } from '../../core/notes/locked-note-moves.js'
 import { LockedNoteError, assertFileNotLocked, assertNotLockedText, noteForReader } from '../../core/notes/locked-note.js'
 import { isPersonInOwnWindow, noSessionIsPerson } from './person-caller.js'
 import { keepStoreWork } from '../../lib/kept-work.js'
-import { callerSidOrOutside } from './changed-by.js'
+import { callerSidHeader, callerSidOrOutside } from './changed-by.js'
+import { namesSession } from '../../core/plugins/plugin-caller.js'
 import { isNotesExtrasPath, noteRelOf, resolveNotePath } from '../../core/notes/note-paths.js'
 import { getNotesTree, invalidateNotesTree } from '../../core/notes-tree.js'
 import { emitSse as emitChannelSse, attachSse, closeAllSseChannels } from '../sse-channels.js'
@@ -3194,10 +3195,10 @@ apiV1Router.post('/tasks', async (req: Request, res: Response, next: NextFunctio
       })
       // On the companion (no folders) a worker's subtask in its own project names the session,
       // so the Mac files it beside the parent's folder when it takes the create.
-      const fromWorker = isCompanion() && decision.placeBesideCaller && caller.kind === 'worker'
-        && task.parent_task_id === caller.task.id
-        ? { callerSid: caller.session.id }
-        : {}
+      const fromWorker = !isCompanion() ? {}
+        : decision.placeBesideCaller && caller.kind === 'worker' && task.parent_task_id === caller.task.id ? { callerSid: caller.session.id }
+        // A session this box knows nothing of made it: whose subtask it is, and how private that one, is not known here.
+        : caller.kind === 'unknown' && !pluginOnly && namesSession(callerSidHeader(req)) ? { makerUnknown: true } : {}
       await (await import('../../core/recent-task-touch.js')).recordRecentTaskTouch(task.id, (await import('../../core/sessions/send-sent-by.js')).routeSource('mobile', req), task.created_at)
       bus.emit(EventNames.TASK_CREATED, { task, ...fromWorker, ...((await import('../../core/sessions/send-sent-by.js')).routeSource('mobile', req) === 'mobile' ? { humanTouchAt: task.created_at } : {}) }, ['web-ui'], { source: 'api-v1' })
       if (titleShortenedFrom) {

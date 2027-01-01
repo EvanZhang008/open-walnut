@@ -371,6 +371,12 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
     const fromProject = await quickStartBodyFromProject(req.body as Record<string, unknown>)
     if (fromProject && 'refuse' in fromProject) { res.status(fromProject.refuse.status).json(fromProject.refuse.body); return }
     if (fromProject) req.body = fromProject.body
+    // The same press, taken by the companion while this server was away (leader/start-doors.ts): its task, never a second.
+    if (!isFollower() && !req.body?.taskId && req.body?.sessionId) {
+      const taken = await (await import('../../core/leader/start-doors.js')).pressTakenAway(req.body.sessionId)
+      if (taken?.sessionId) { res.json({ ...taken, task: await getTask(taken.taskId) }); return }
+      if (taken) req.body = { ...req.body, taskId: taken.taskId }
+    }
     // `host: 'pod:<backend>'`: the task gets a pod of its own (core/pods/start.ts). Until then it is
     // filed where its folder is (`podFrom`, the machine the draft's folder is on), and it starts there if no pod opens.
     const podHost = typeof req.body?.host === 'string' && req.body.host.startsWith('pod:') ? req.body.host as string : undefined
@@ -671,6 +677,24 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
       return
     }
 
+    // For the companion's own machine while it leads: started there, or why not (leader/start-doors.ts).
+    if (isFollower() && host) {
+      const { launchOnOwnMachine } = await import('../../core/leader/start-doors.js')
+      const own = await launchOnOwnMachine(req, {
+        ...(typeof req.body.sessionId === 'string' ? { id: req.body.sessionId } : {}), host, cwd, message, taskId: existingTaskId, project, projectFromFolder, taskMeta,
+        mode, ...(namesModel ? { model } : {}), effort: launchEffort, engine, source: startRouteSource('quick-start', req),
+        needsPrimary: [images?.length && 'images', intent && 'a repair of Walnut', !!req.body.workspace && 'a workspace of its own', createCwd === true && 'making the folder', isWalnutAgent && 'a chat with an agent'].map((x) => x || undefined),
+      })
+      if (own?.kind === 'answer') {
+        const { error, taskId: startedTask, sessionId, title: _title, started, ...rest } = own.body as { error?: { code: string; message: string }; taskId?: string; sessionId?: string; title?: string; started?: boolean }
+        if (error) { res.status(own.status).json({ ...rest, error: error.message, code: error.code, ...(startedTask ? { taskId: startedTask } : {}) }); return }
+        res.status(own.status).json({ ...rest, taskId: startedTask, task: await getTask(startedTask!), ...(started ? { sessionId } : {}) })
+        return
+      }
+      // The primary answered between: it starts the task this press made, never a second.
+      if (own) { res.status(503).json({ error: 'Your Mac just came back. Start again in a moment.', code: 'needs_leader', taskId: own.taskId }); return }
+    }
+
     // The host gate runs here, before the images are written and before the cwd
     // mkdir (ensureCwd dials the host): a refused Start leaves no file and no
     // remote directory behind. quickStartSession is told it already ran.
@@ -832,6 +856,7 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         // Resolved above, the project's default and the global one included.
         engineDecided: true,
         preassignedSessionId,
+        keepsWaiting: true,
         ...(wsPlan?.defer || podHost ? { deferStart: true, preassignedSessionId: undefined } : {}),
         ...(overrideReadiness === true ? { overrideReadiness: true } : {}),
         hostGate: { checked: true },
@@ -874,7 +899,13 @@ sessionsRouter.post('/quick-start', async (req: Request, res: Response, next: Ne
         rememberAskModelPick(rawModel, existingTaskId)
       }
       // The task already had its conversation: the message continued it.
-      const { continuedSessionOf } = await import('../../core/sessions/quick-start.js')
+      const { continuedSessionOf, queuedStartOf } = await import('../../core/sessions/quick-start.js')
+      // It waits for the cloud companion's machine, kept in the start queue: no session yet, so no id.
+      const waits = queuedStartOf(updatedTask)
+      if (waits) {
+        res.json({ taskId: updatedTask.id, task: updatedTask, queued: { reason: waits } })
+        return
+      }
       const continuedSid = continuedSessionOf(updatedTask)
       if (continuedSid) {
         res.json({ taskId: updatedTask.id, task: updatedTask, sessionId: continuedSid, continued: true })

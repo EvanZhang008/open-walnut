@@ -153,6 +153,9 @@ export interface RoutineStartFields {
  * task): the same fill as a routine run's, from the same plain-session template, with the
  * task's id and title put into the Mac's context.
  */
+/** `primaryTask`: the task is one the Mac made itself (leader-start-core.ts), and the record says so. `check`: planned to see whether it would start, nothing written. */
+export interface TaskStartHow { primaryTask?: boolean; check?: boolean }
+
 export interface TaskStartFields {
   sid: string
   taskId: string
@@ -190,7 +193,7 @@ export interface HostStartPlan {
     /** A routine's run (clock-host-start-v1): not an ask, so the Mac adopts it as the routine's session. */
     routine?: { id: string; slotMs: number }
     /** A plain session of a task made here while the Mac was away: not an ask, not a routine's run. */
-    run?: 'task' }
+    run?: 'task'; primaryTask?: true }
 }
 
 export type HostStartRefusal = { ok: false; code: string; message: string; detail?: Record<string, unknown>; retryAfterMs?: number }
@@ -240,7 +243,7 @@ export interface HostStart {
   /** The same fill for a routine run, from the routine template (its own folder, no persona, no tool lists). Never throws. */
   planRoutine(home: string, raw: RoutineStartFields, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** The same fill for a plain session of a task made here while the Mac is away (`run: 'task'`). Never throws. */
-  planTask(home: string, raw: TaskStartFields, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal
+  planTask(home: string, raw: TaskStartFields, hostKey: string, o?: TaskStartHow): { ok: true; plan: HostStartPlan } | HostStartRefusal
   /** Every check `plan` makes (the limits too), with no taskId needed and nothing written: null when it passes. */
   precheck(home: string, raw: unknown): HostStartRefusal | null
   /** The start of `sid` is under way: counted in these limits, and in the machine's places (start-places.ts). Returns the release. */
@@ -693,14 +696,14 @@ export function createHostStart(deps: HostStartDeps): HostStart {
    * `run: 'task'`, so the Mac adopts it as the task's own session (never an ask, never a
    * routine's run).
    */
-  function planTask(home: string, raw: TaskStartFields, hostKey: string): { ok: true; plan: HostStartPlan } | HostStartRefusal {
-    return planPlain(home, raw, hostKey, 'task start', { run: 'task' })
+  function planTask(home: string, raw: TaskStartFields, hostKey: string, o: TaskStartHow = {}): { ok: true; plan: HostStartPlan } | HostStartRefusal {
+    return planPlain(home, raw, hostKey, 'task start', { run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}) }, o.check)
   }
 
   /** The plain-session fill both share; `marks` is what the record says it is (null: refused as bad). */
   function planPlain(
     home: string, raw: RoutineStartFields | TaskStartFields, hostKey: string, what: string,
-    marks: { routine: { id: string; slotMs: number } } | { run: 'task' } | null,
+    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true } | null, check?: boolean,
   ): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     try {
       const t = templateOf(home, 'routine')
@@ -741,7 +744,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
       }
       const blocked = limits(home)
       if (blocked) return blocked
-      const file = context && t.persona === 'file' ? personaFile(home, sid, context) : ''
+      const file = context && t.persona === 'file' && !check ? personaFile(home, sid, context) : ''
       const args = fill(t, { sid, mode, modeNamed: raw.modeNamed, cwd, model, ...(effort ? { effort } : {}), tools: {}, persona: { replace: false, text: '', appendText: context, file, contextFile: '' } })
       return {
         ok: true,

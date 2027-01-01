@@ -1107,7 +1107,7 @@ export function statusInputOf(task: Task, facts: StatusFacts, nowMs = Date.now()
     status: task.status,
     hasSession: own.length > 0 || !!task.session_id,
     ...(task.last_start?.state === 'starting' || main?.errorReason === 'awaiting_spawn' ? { startInFlight: true } : {}),
-    ...(task.start_queue ? { startQueue: { host: task.start_queue.host, reason: (task.start_queue.wait_for_pod ? task.pod?.message : undefined) ?? task.start_queue.reason, ...(task.start_queue.wait_for_pod ? { wait_for_pod: true as const } : {}), ...(task.start_queue.mac_why ? { mac_why: task.start_queue.mac_why } : {}), ...(task.start_queue.paced ? { paced: true as const } : {}) } } : {}),
+    ...(task.start_queue ? { startQueue: { host: task.start_queue.host, reason: (task.start_queue.wait_for_pod ? task.pod?.message : undefined) ?? task.start_queue.reason, ...(task.start_queue.wait_for_pod ? { wait_for_pod: true as const } : {}), ...(task.start_queue.wait_for_companion ? { wait_for_companion: true as const } : {}), ...(task.start_queue.mac_why ? { mac_why: task.start_queue.mac_why } : {}), ...(task.start_queue.paced ? { paced: true as const } : {}) } } : {}),
     ...(task.last_start?.state === 'failed' && task.last_start.error ? { startFailed: task.last_start.error } : {}),
     processStatus: anyRunning ? 'running' : main?.processStatus,
     outliving: [...new Set(own.flatMap(([, s]) => s.outliving ?? []))],

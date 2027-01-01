@@ -26,7 +26,7 @@
  *     record by the same rules (its session's queued patches first; a patch queued
  *     behind its records waits for the ack);
  *   - the trigger asks the Mac (`server.journal.due`) only while records wait,
- *     unless asked to always;
+ *     unless asked to always; then it asks on until the Mac has read;
  *   - the journal and the kinds the Mac drains survive a restart of the module;
  *   - a task answered while its op still waits for a Mac that just left survives one too:
  *     the Mac's next copy keeps its row, and the op goes to the Mac once.
@@ -441,6 +441,33 @@ describe('the Mac comes back', () => {
       expect(relayCalls).toEqual([])
       expect(await tellMacJournalDue('bridge-connected', true)).toBe(true)
       expect(relayCalls.map((c) => c.action)).toEqual(['server.journal.due'])
+    } finally {
+      relayOverride = null
+      await drainCompanionJournal(null)
+    }
+  })
+
+  it('a Mac that took the ask and did not read is asked again until it has; one too old for it is not', async () => {
+    const answers = (a: Awaited<ReturnType<Relay>>) => { relayOverride = (async () => a) as Relay }
+    relayCalls.length = 0
+    try {
+      // Taken, and its read broke off there; then the link was cut in the middle of an ask.
+      answers({ ok: true, result: { started: true } })
+      expect(await tellMacJournalDue('bridge-connected', true)).toBe(true)
+      answers({ ok: false, failure: { kind: 'bridge_offline', message: 'timed out' } })
+      expect(await tellMacJournalDue('bridge-activity')).toBe(false)
+      answers({ ok: true, result: { started: true } })
+      expect(await tellMacJournalDue('sweep')).toBe(true)
+      expect(relayCalls).toHaveLength(3)
+      // It reads, with nothing there: no more asks.
+      expect(await postToCloudJournal('offline.drain', { home: WALNUT_HOME, kinds: [...APPLIED_V2_KINDS] })).toMatchObject({ ok: true })
+      expect(await tellMacJournalDue('sweep')).toBe(false)
+      expect(relayCalls).toHaveLength(3)
+
+      answers({ ok: false, failure: { kind: 'needs_upgrade', message: 'Unknown control action: server.journal.due' } })
+      expect(await tellMacJournalDue('bridge-connected', true)).toBe(false)
+      expect(await tellMacJournalDue('sweep')).toBe(false)
+      expect(relayCalls).toHaveLength(4)
     } finally {
       relayOverride = null
     }

@@ -17,9 +17,9 @@
  *     letters) it answers before anything reaches here, and no route here journals one: a write is in
  *     one journal only;
  *   - an op the gateway takes from every host (backup-gateway.ts takenFromEveryHost) is answered as for any
- *     host: this rule adds ops and changes none, but for the next line;
- *   - a task kept off this machine stays so (keptOffOwnMachine, withoutKept): the companion holds
- *     every task for the phone, a session here is told none of a kept one.
+ *     host: this rule adds ops and changes none;
+ *   - a local task is a task like any other here: "local" means "not to an outside service", and this is one of
+ *     the user's own machines.
  *
  * Any other host's call is answered as before. Behind the experiment `companion_own_machine`, read
  * from the companion's copy of the primary's settings.
@@ -149,67 +149,4 @@ export function mayHaveRunWords(name: string, message: string | undefined): stri
 /** A write whose refusal leaves open whether it went out. */
 export function linkFailed(r: { ok: boolean; code?: string }): boolean {
   return !r.ok && r.code === LINK_FAILED_CODE
-}
-
-/** The tasks kept off this machine, and their sessions (replication/host-private.ts). */
-export interface KeptOff { tasks: Set<string>; sessions: Set<string> }
-
-/**
- * What is kept off this machine now. Whether a kept task lives here is read from the companion's
- * copy of the primary's sessions, every row of it (an archived one and one stopped long ago are still
- * the task's), never its own session store, which holds only its own. Before that copy came, from the
- * sessions a list can show: no session is read by its id then (companion-own-reads.ts 'session-rows').
- */
-export async function keptOffOwnMachine(sessions: () => Promise<ReadonlyArray<{ id: string; host: string; task_id?: string }>>): Promise<KeptOff> {
-  const [tm, { hostPrivacyOf, keptFromHosts, privacyForTarget }] = await Promise.all([import('../task-manager.js'), import('../replication/host-private.js')])
-  const rows = (await tm.taskStoreForReplica()).tasks
-  if (!rows.some((t) => keptFromHosts(t))) return { tasks: new Set(), sessions: new Set() }
-  const [{ copyKindHeld }, { readCompanionSessionPlaces }] = await Promise.all([import('../replication/kinds/gate.js'), import('../replication/kinds/sessions.js')])
-  const at = await copyKindHeld('sessions')
-    ? await readCompanionSessionPlaces()
-    : (await sessions()).map((s) => ({ claudeSessionId: s.id, taskId: s.task_id ?? '', host: s.host }))
-  const p = await privacyForTarget(hostPrivacyOf(rows, at as Parameters<typeof hostPrivacyOf>[1]), { id: CLOUD_BOX_HOST_ALIAS })
-  return { tasks: new Set(p.tasks), sessions: new Set(p.sessions) }
-}
-
-/** Ids in a text: the runs a task or session id is made of (host-private.ts ID_TOKEN). */
-const ID_TOKEN = /[A-Za-z0-9][A-Za-z0-9-]{5,}/g
-
-function names(v: unknown, kept: KeptOff): boolean {
-  if (typeof v === 'string') {
-    for (const m of v.matchAll(ID_TOKEN)) if (kept.tasks.has(m[0]) || kept.sessions.has(m[0])) return true
-    return false
-  }
-  if (Array.isArray(v)) return v.some((x) => names(x, kept))
-  if (v && typeof v === 'object') return Object.entries(v).some(([k, x]) => names(k, kept) || names(x, kept))
-  return false
-}
-
-/** The numbers beside a list that count its rows, lowered with it. */
-const ROW_COUNTS = ['count', 'total', 'shown', 'matched'] as const
-
-/**
- * An answer without the rows that name a kept task (its text or a path in it too, as a host's copies
- * leave such a file out: replication/host-private.ts textKeptFromHosts): each list loses those rows,
- * at any depth, and the numbers that count them. The answer says nothing of it: a search for a word
- * that says "one more row, kept from you" has told that a hidden task holds that word. Null: what is
- * left still names one, so none is given.
- */
-export function withoutKept(answer: Record<string, unknown>, kept: KeptOff): Record<string, unknown> | null {
-  if (kept.tasks.size === 0 && kept.sessions.size === 0) return answer
-  const strip = (v: unknown): unknown => {
-    // A row is dropped for what it says itself; its own lists are stripped first.
-    if (Array.isArray(v)) return v.map(strip).filter((x) => !names(x, kept))
-    if (!v || typeof v !== 'object') return v
-    const out: Record<string, unknown> = {}
-    let left = 0
-    for (const [k, x] of Object.entries(v)) {
-      out[k] = strip(x)
-      if (Array.isArray(x)) left += x.length - (out[k] as unknown[]).length
-    }
-    if (left) for (const k of ROW_COUNTS) if (typeof out[k] === 'number') out[k] = Math.max(0, (out[k] as number) - left)
-    return out
-  }
-  const out = strip(answer) as Record<string, unknown>
-  return names(out, kept) ? null : out
 }

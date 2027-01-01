@@ -21,7 +21,7 @@ describe('the kinds the Mac names to a host fit what the host keeps', () => {
   })
 
   it('the kinds only newer hosts write come right before the companion\'s, after every kind an older host may write', () => {
-    expect(NEWER_HOST_KINDS).toEqual(['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed'])
+    expect(NEWER_HOST_KINDS).toEqual(['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed', 'task-start-primary'])
     expect(MAC_DRAINS.slice(-(COMPANION_ONLY_V2_KINDS.length + NEWER_HOST_KINDS.length))).toEqual([...NEWER_HOST_KINDS, ...COMPANION_ONLY_V2_KINDS])
   })
 

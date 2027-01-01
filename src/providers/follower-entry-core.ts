@@ -307,8 +307,10 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
    * template, then its `session` record. `check: true` runs the checks only (the replica
    * journals the ask's task after they pass; `unmade: true`: the task's create is still to come and takes a place too). `by.person`: a person asked for it on a device this host
    * cannot name (leader-start-core.ts), which passes a full machine as a device's start does.
+   * `by.primaryTask`: the task is one the Mac made itself, which its record then says; from the same
+   * caller alone, never a field of the command.
    */
-  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean } = {}): Promise<FollowerAnswer> {
+  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean; primaryTask?: boolean } = {}): Promise<FollowerAnswer> {
     if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.start', 'start the ask through it')
     if (!deps.ownsDir()) return notOwner('follower.start')
     // `ran`: a process of that id is or was here, so this start may be the one that made it (leader-start-core.ts).
@@ -334,9 +336,11 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     const taskRun = cmd.run === 'task'
     if (taskRun) {
       const room = offline.checkTaskStart(home, sid, cmd.actor, by.person, check ? cmd.unmade === true ? 2 : 1 : undefined)
-      if (!room.ok || check) return room.ok ? ok({ sid, checked: true }) : startAnswer(startRefusal(room.error))
+      if (!room.ok) return startAnswer(startRefusal(room.error))
+      // Asked before its task is made: no folder and no template to plan with yet.
+      if (check && cmd.unmade === true) return ok({ sid, checked: true })
     }
-    if (check) {
+    if (check && !taskRun) {
       const refusal = hostStart.precheck(home, cmd)
       if (refusal) return startAnswer(startRefusal(refusal))
       const room = offline.checkSession(home, sid, cmd.actor, false, 1)
@@ -344,8 +348,10 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       return ok({ sid, checked: true })
     }
     const hostKey = typeof cmd.host === 'string' ? cmd.host : ''
-    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey) : hostStart.plan(home, cmd, hostKey)
+    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey, { primaryTask: by.primaryTask, check }) : hostStart.plan(home, cmd, hostKey)
     if (!planned.ok) return startAnswer(startRefusal(planned))
+    // A task's start is checked by its plan whole: its folder, its mode, the template.
+    if (check) return ok({ sid, checked: true })
     const p = planned.plan
     const answer = hostStart.once(home, p.sid, () => startHostAsk(home, p, cmd, by.person))
     if (answer === 'taken') return taken

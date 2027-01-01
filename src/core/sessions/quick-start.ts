@@ -29,8 +29,8 @@ import { heuristicShortTitle } from './task-title-brake.js';
 import { ownWordsOf } from './own-words.js';
 import { ASK_WALNUT_PROJECT, GENERAL_AGENT_ID, askProjectFor, resolveAskAgent, stampedAgentId, type AskAgentRef } from './ask-agent.js';
 import { folderRecord } from './folder-record.js';
-import { refNamesId } from '../../lib/id-ref.js';
 import { namedModeFields } from './imported-mode.js';
+import { noteStarting } from './starting-now.js';
 
 export interface QuickStartTaskMeta {
   /** Start the new task already marked unread. */
@@ -197,6 +197,12 @@ export interface QuickStartParams {
    */
   deferStart?: boolean;
   /**
+   * The caller can answer with a start that is kept: one that waits for the cloud companion's machine goes
+   * into the start queue as the task page's does, with Start now there (queuedStartOf reads it). Without
+   * it such a start is refused with 503.
+   */
+  keepsWaiting?: boolean;
+  /**
    * A new task with no folder (`cwd` empty, this machine) starts in its own task directory
    * (src/lib/task-dir.ts), made right after the task is filed: the browser extension's New
    * task, which has no folder picker. A host, an existing task or an Ask Walnut launch
@@ -313,6 +319,13 @@ export function continuedSessionOf(task: Task): string | undefined {
   return continuedSessions.get(task);
 }
 
+const queuedStarts = new WeakMap<Task, string>();
+
+/** Why the start a quickStartSession() call asked for waits in the start queue (`keepsWaiting`); undefined when it started. */
+export function queuedStartOf(task: Task): string | undefined {
+  return queuedStarts.get(task);
+}
+
 /**
  * The launch values of a project that sets launch defaults, for a caller that resolved none, or
  * undefined (no project, or one with none). A caller that minted its session id has promised it,
@@ -357,9 +370,176 @@ async function projectDefaultsLaunch(params: QuickStartParams, model: string | u
   };
 }
 
-/** The existing tasks a quick start is starting now: a move of one waits for its session instead (transfer/move-unstarted.ts). */
-const quickStarting = new Map<string, number>();
-export const isQuickStarting = (taskId: string): boolean => [...quickStarting.keys()].some((k) => refNamesId(k, taskId, false));
+/**
+ * What a launch that makes its own task says of it. `key`: the press this launch is, so the same press
+ * sent again is the same task (task-create-idempotency.ts).
+ */
+export interface LaunchTaskInput {
+  message: string; cwd: string; host?: string; project: string; projectFromFolder?: boolean; taskTitle?: string;
+  taskMeta?: QuickStartTaskMeta; source: string; walnutAgent?: boolean; askAgent?: AskAgentRef; inOwnTaskDir?: boolean;
+  /** The launch's own session titles the task from its words, so no fast model has to. */
+  launchTitles?: boolean;
+  key?: string;
+}
+
+/** The task a launch makes: one rule for this server's own launches and the cloud companion's (leader/start-doors.ts). */
+export async function addLaunchTask(o: LaunchTaskInput): Promise<{ task: Task; cwd: string; project: string; wordsTitle: string; reused: boolean }> {
+  const { message, host, taskMeta, source, walnutAgent, askAgent, inOwnTaskDir } = o;
+  let { cwd, project } = o;
+  // Normal mode: create new task. Ask Walnut gets its own placeholder — the
+  // generic one is "Session: <basename(cwd)>", which for WALNUT_HOME reads
+  // "Session: .open-walnut" (the data dir's name means nothing to the user).
+  const placeholderTitle = askAgent ? askProjectFor(askAgent) : defaultSessionTaskTitle(cwd);
+  // A task in its own directory has no folder to name it: the person's own words do, at once,
+  // cut as the title brake cuts (the board, search and approvals read it; review round 5: every
+  // such task read "Session: <its id>" until a model titled it, and never when none did).
+  // So does a folder whose name is only an id (a Demo's home is named by its generation id:
+  // review round 2 read "Session: 501afb78-..."), which tells the person nothing. And so does
+  // every New task a PERSON typed a first message into (the draft, the phone's New task), from
+  // any folder: "Session: Projects" for "Second task" said only where it runs (review round 2).
+  // "Session: <folder>" stays for a launch with no words, a slash command, an Ask, or one an
+  // agent or a routine made (its own words are not the person's; the launch auto-title names it).
+  const home = !host || host === '__local__' ? os.homedir() : undefined;
+  const personTyped = isPersonSource(source) && !isCommandLine(message);
+  const wordsTitle = (inOwnTaskDir || !askAgent && (personTyped || folderNamesNoWork(cwd, home))) && !o.taskTitle?.trim() ? titleFromWords(message) : '';
+  const title = o.taskTitle?.trim() || wordsTitle || placeholderTitle;
+  // A folder-derived project is decided HERE, not trusted from the draft:
+  // the folder's own project, else a new one named after the folder, made
+  // unique against the registry and created with the folder stamped on it
+  // (ensureFolderProject; the rule is in folder-project.ts). The draft shows
+  // the same answer, but an older window, or two drafts on two same-named
+  // folders, can carry a name another folder already owns. Only a
+  // folder-derived pick may bind a folder, and an EXISTING row's folder is
+  // never rewritten. A rare addTask failure leaves an empty (reusable)
+  // project behind, which is harmless next to failing the launch.
+  //
+  // Any other name a launcher carries can be one the human has since DELETED:
+  // the draft column remembers its last pick for as long as the tab lives,
+  // so a launch from a stale draft could re-create a deleted project.
+  // Resolve first (read-only): a removed project becomes Inbox, a renamed
+  // one follows to its survivor. Deliberately NOT a
+  // create: minting the row here with a 'local' claim would take the name
+  // away from whichever provider would otherwise claim it.
+  if (project && o.projectFromFolder) {
+    const own = (await ensureFolderProject(cwd, host, `${source}:launch`)).name;
+    if (own !== project) {
+      log.web.info(`${source}: folder project decided by the server`, { cwd, host, from: project, to: own || 'Inbox' });
+    }
+    project = own;
+  } else if (project) {
+    const resolved = await resolveProjectForWrite(project, `${source}:launch`);
+    if (resolved.blocked) {
+      log.web.warn(`${source}: launch project was deleted — filing the task in the Inbox`, { project });
+      project = INBOX_PROJECT;
+    } else {
+      if (resolved.name !== project) {
+        log.web.info(`${source}: launch project resolved`, { from: project, to: resolved.name });
+      }
+      project = resolved.name;
+    }
+  }
+  // Pin decision, made BEFORE the create so the task is born pinned in one
+  // write: `null` = the caller explicitly opted out (the launcher's unpin
+  // gesture, a routine run); anything else joins the board.
+  const pinNewTask = taskMeta?.pinTier !== null;
+  // Tier resolved to a value addTask will accept, BEFORE the create, so the
+  // pin AND its tier land in ONE store write (the old create → setFocusTier
+  // pair could half-land and silently drop the task into Satellite).
+  //
+  // Deliberately LENIENT here, unlike the task-create REST edges: the
+  // launcher persists the last tier in localStorage, so after the user
+  // deletes that tier in Settings a stale ct_* arrives on every launch. That
+  // is a stale remembered pick, not a caller error — downgrade it to
+  // Satellite (what setFocusTier used to self-heal it to) rather than failing
+  // the launch. See the matching note in web/routes/sessions.ts.
+  let bornTier: string | undefined;
+  if (pinNewTask && taskMeta?.pinTier && taskMeta.pinTier !== 'satellite') {
+    // A remembered pick may also be a retired built-in ('backlog'): it lands
+    // in that tier's successor rather than Satellite.
+    const requested = migrateFocusTier(taskMeta.pinTier);
+    const known = ['focus', 'wait'].includes(requested)
+      || (await getCustomTiers()).some((t) => t.id === requested);
+    if (known) bornTier = requested;
+    else {
+      log.web.warn(`${source}: unknown pinTier on launch, filing in Satellite`, {
+        tier: taskMeta.pinTier,
+      });
+    }
+  }
+  let task: Task;
+  let reused = false;
+  try {
+    // ONE store write: cwd/priority/dates ride the create instead of a
+    // follow-up updateTask. Every task op is a whole-store read-modify-write
+    // behind one lock, so each op this path sheds is real launch latency —
+    // under machine load the old create → update → tier → re-read chain
+    // convoyed to 20-30s of "Starting…" (2026-08-26).
+    const { addTaskIdempotently } = await import('../task-create-idempotency.js');
+    ({ task, reused } = await addTaskIdempotently({
+      title,
+      project,
+      // A launch is local unless its creator picked the project's service (the draft's Sync chip).
+      ...(taskMeta?.sync === 'project' ? {} : { source: 'local' as const }),
+      // The folder and the host the launch runs it on (Task.cwd_place; no host: this machine).
+      ...folderRecord(cwd, host ?? '__local__'),
+      // 'none' is a sentinel meaning "don't write priority" — lets a caller
+      // omit the field without clearing an existing value.
+      ...(taskMeta?.priority && taskMeta.priority !== 'none' ? { priority: taskMeta.priority } : {}),
+      // Dates ride the create too (route already validated they parse).
+      ...(taskMeta?.due_date ? { due_date: taskMeta.due_date } : {}),
+      ...(taskMeta?.start_date ? { start_date: taskMeta.start_date } : {}),
+      ...(taskMeta?.end_date ? { end_date: taskMeta.end_date } : {}),
+      // The draft's Pure leader row: On or Off rides the create; Auto is no value.
+      ...(typeof taskMeta?.pure_leader === 'boolean' ? { pure_leader: taskMeta.pure_leader } : {}),
+      ...(pinNewTask ? { pinned: true } : {}),
+      ...(bornTier ? { focus_tier: bornTier } : {}),
+      // The per-task Personal-AI marker — task lists key the amber title on
+      // THIS, never on the project name (an ordinary task filed under the
+      // same project must not light up).
+      ...(walnutAgent ? { walnut_agent: true } : {}),
+      // Whose ask (absent for the Personal AI): the drawer's per-agent list
+      // and the drift repair read it back.
+      ...(askAgent && askAgent.id !== GENERAL_AGENT_ID ? { agent_id: askAgent.id } : {}),
+    // The press as it was sent, for a press sent again; never the title and tier worked out from it.
+    }, o.key, { message, cwd: o.cwd, host, project: o.project, taskMeta, taskTitle: o.taskTitle }));
+  } catch (err) {
+    // Client-supplied project seed the registry rejects — a caller error, not
+    // a server fault. Name gate (path separators etc.) → 400; provider-claimed
+    // project → 409, same mapping as every other addTask route.
+    if (err instanceof InvalidProjectNameError) throw new QuickStartError(err.message, 400);
+    if (err instanceof ProjectSourceConflictError) throw new QuickStartError(err.message, 409);
+    throw err;
+  }
+  if (inOwnTaskDir) {
+    // The folder the task runs in is its own directory, named after its id, so it is made
+    // and recorded now, with the placeholder the launch auto-title looks for (its basename).
+    const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
+    const made = await ensureTaskDirOnHost(task.id, '__local__');
+    if ('error' in made) throw new QuickStartError(`The new task's own directory could not be made: ${made.error}`, made.status);
+    cwd = made.path;
+    ({ task } = await updateTask(task.id, { ...folderRecord(cwd, '__local__'), ...(o.taskTitle?.trim() || wordsTitle ? {} : { title: defaultSessionTaskTitle(cwd) }) }, { source }));
+  }
+  // Refined in the background, only while the task still wears the words: by the launch
+  // auto-title below (the session's own model, the path that used to replace "Session: <folder>"),
+  // else, for a cut of longer words, by Walnut's fast model (every words title, not only a task in
+  // its own directory).
+  const launchWordsTitle = wordsTitle && task.title === wordsTitle ? wordsTitle : '';
+  const launchTitles = o.launchTitles && !!message.trim() && !!launchWordsTitle;
+  const words = wordsTitle ? ownWordsOf(message) : '';
+  if (wordsTitle && wordsTitle !== words && !launchTitles && !reused) {
+    const id = task.id;
+    void import('./task-title-brake.js').then(({ refineShortTitle }) => refineShortTitle(id, wordsTitle, words));
+  }
+  // One rare follow-up write left: `unread` doesn't ride AddTaskInput. The
+  // tier no longer needs one — it rode the create above.
+  const wantsUnread = taskMeta?.unread === true && !reused;
+  if (wantsUnread) {
+    await updateTask(task.id, { unread: true }, { source });
+  }
+  // Common path (no unread): the addTask return IS the final task — skip the
+  // whole-store re-read that used to run on every launch.
+  return { task: wantsUnread ? await getTask(task.id) : task, cwd, project, wordsTitle: launchWordsTitle, reused };
+}
 
 export async function quickStartSession(params: QuickStartParams): Promise<Task> {
   // As it was given (a prefix may do): the task itself is read only behind the host gate.
@@ -371,15 +551,14 @@ export async function quickStartSession(params: QuickStartParams): Promise<Task>
     const error = 'This task is moving right now. Try again in a moment.';
     throw new QuickStartError(error, 409, { error, code: 'switch_in_progress' });
   }
-  quickStarting.set(id, (quickStarting.get(id) ?? 0) + 1);
+  const done = noteStarting(id);
   try {
     const task = await startQuickly(params);
     // One put off (its workspace is made first) starts later, with the note and on the host it was moved to.
-    if (!params.deferStart) await (await import('../transfer/start-host.js')).useUpStartHost(task.id).catch(() => {});
+    if (!params.deferStart && !queuedStarts.has(task)) await (await import('../transfer/start-host.js')).useUpStartHost(task.id).catch(() => {});
     return task;
   } finally {
-    const left = quickStarting.get(id)! - 1;
-    if (left > 0) quickStarting.set(id, left); else quickStarting.delete(id);
+    done();
   }
 }
 
@@ -683,6 +862,23 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     // holds a conversation continues it; one whose start never got a turn is
     // retired here and replaced by the session below.
     const { continueTaskConversation, conversationToContinue } = await import('./task-session-claim.js');
+    // The cloud companion's machine may have started it while this Mac was away: its journal first
+    // (offline-merge/companion-start-wait.ts). A deferred start asks when it really starts.
+    if (!params.deferStart) {
+      const { COMPANION_WAIT_REASON, INLINE_WAIT_MS, CompanionUnreadError, companionStartWait, tellRanUnread } = await import('../offline-merge/companion-start-wait.js');
+      const step = await companionStartWait(updatedTask, INLINE_WAIT_MS);
+      if (step === 'wait') {
+        if (!params.keepsWaiting) throw new QuickStartError(new CompanionUnreadError(updatedTask.id).message, 503);
+        const { keepDraftStart } = await import('./draft-start-wait.js');
+        const kept = await keepDraftStart(updatedTask, {
+          words: `${params.imagePrefix ?? messagePrefix ?? ''}${namingMessage}`, built: sessionMessage, host, cwd, model, mode, effort: pickedEffort, engine,
+          cwdChosen: params.cwdChosen, callerSid: params.callerSid, callerUnproven: params.callerUnproven, source,
+        });
+        queuedStarts.set(kept, COMPANION_WAIT_REASON);
+        return kept;
+      }
+      if (step === 'go-unread') tellRanUnread(updatedTask.id);
+    }
     const found = await conversationToContinue(updatedTask.id, { retire: true });
     const conversation = found?.record;
     if (!conversation && (!host || host === '__local__' || host === 'local')) {
@@ -733,156 +929,11 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
       return continuedTask;
     }
   } else {
-    // Normal mode: create new task. Ask Walnut gets its own placeholder — the
-    // generic one is "Session: <basename(cwd)>", which for WALNUT_HOME reads
-    // "Session: .open-walnut" (the data dir's name means nothing to the user).
-    const placeholderTitle = askAgent ? askProjectFor(askAgent) : defaultSessionTaskTitle(cwd);
-    // A task in its own directory has no folder to name it: the person's own words do, at once,
-    // cut as the title brake cuts (the board, search and approvals read it; review round 5: every
-    // such task read "Session: <its id>" until a model titled it, and never when none did).
-    // So does a folder whose name is only an id (a Demo's home is named by its generation id:
-    // review round 2 read "Session: 501afb78-..."), which tells the person nothing. And so does
-    // every New task a PERSON typed a first message into (the draft, the phone's New task), from
-    // any folder: "Session: Projects" for "Second task" said only where it runs (review round 2).
-    // "Session: <folder>" stays for a launch with no words, a slash command, an Ask, or one an
-    // agent or a routine made (its own words are not the person's; the launch auto-title names it).
-    const home = !host || host === '__local__' ? os.homedir() : undefined;
-    const personTyped = isPersonSource(source) && !isCommandLine(message);
-    const wordsTitle = (inOwnTaskDir || !askAgent && (personTyped || folderNamesNoWork(cwd, home))) && !params.taskTitle?.trim() ? titleFromWords(message) : '';
-    const title = params.taskTitle?.trim() || wordsTitle || placeholderTitle;
-    // A folder-derived project is decided HERE, not trusted from the draft:
-    // the folder's own project, else a new one named after the folder, made
-    // unique against the registry and created with the folder stamped on it
-    // (ensureFolderProject; the rule is in folder-project.ts). The draft shows
-    // the same answer, but an older window, or two drafts on two same-named
-    // folders, can carry a name another folder already owns. Only a
-    // folder-derived pick may bind a folder, and an EXISTING row's folder is
-    // never rewritten. A rare addTask failure leaves an empty (reusable)
-    // project behind, which is harmless next to failing the launch.
-    //
-    // Any other name a launcher carries can be one the human has since DELETED:
-    // the draft column remembers its last pick for as long as the tab lives,
-    // so a launch from a stale draft could re-create a deleted project.
-    // Resolve first (read-only): a removed project becomes Inbox, a renamed
-    // one follows to its survivor. Deliberately NOT a
-    // create: minting the row here with a 'local' claim would take the name
-    // away from whichever provider would otherwise claim it.
-    if (project && params.projectFromFolder) {
-      const own = (await ensureFolderProject(cwd, host, `${source}:launch`)).name;
-      if (own !== project) {
-        log.web.info(`${source}: folder project decided by the server`, { cwd, host, from: project, to: own || 'Inbox' });
-      }
-      project = own;
-    } else if (project) {
-      const resolved = await resolveProjectForWrite(project, `${source}:launch`);
-      if (resolved.blocked) {
-        log.web.warn(`${source}: launch project was deleted — filing the task in the Inbox`, { project });
-        project = INBOX_PROJECT;
-      } else {
-        if (resolved.name !== project) {
-          log.web.info(`${source}: launch project resolved`, { from: project, to: resolved.name });
-        }
-        project = resolved.name;
-      }
-    }
-    // Pin decision, made BEFORE the create so the task is born pinned in one
-    // write: `null` = the caller explicitly opted out (the launcher's unpin
-    // gesture, a routine run); anything else joins the board.
-    const pinNewTask = taskMeta?.pinTier !== null;
-    // Tier resolved to a value addTask will accept, BEFORE the create, so the
-    // pin AND its tier land in ONE store write (the old create → setFocusTier
-    // pair could half-land and silently drop the task into Satellite).
-    //
-    // Deliberately LENIENT here, unlike the task-create REST edges: the
-    // launcher persists the last tier in localStorage, so after the user
-    // deletes that tier in Settings a stale ct_* arrives on every launch. That
-    // is a stale remembered pick, not a caller error — downgrade it to
-    // Satellite (what setFocusTier used to self-heal it to) rather than failing
-    // the launch. See the matching note in web/routes/sessions.ts.
-    let bornTier: string | undefined;
-    if (pinNewTask && taskMeta?.pinTier && taskMeta.pinTier !== 'satellite') {
-      // A remembered pick may also be a retired built-in ('backlog'): it lands
-      // in that tier's successor rather than Satellite.
-      const requested = migrateFocusTier(taskMeta.pinTier);
-      const known = ['focus', 'wait'].includes(requested)
-        || (await getCustomTiers()).some((t) => t.id === requested);
-      if (known) bornTier = requested;
-      else {
-        log.web.warn(`${source}: unknown pinTier on launch, filing in Satellite`, {
-          tier: taskMeta.pinTier,
-        });
-      }
-    }
-    let task: Task;
-    try {
-      // ONE store write: cwd/priority/dates ride the create instead of a
-      // follow-up updateTask. Every task op is a whole-store read-modify-write
-      // behind one lock, so each op this path sheds is real launch latency —
-      // under machine load the old create → update → tier → re-read chain
-      // convoyed to 20-30s of "Starting…" (2026-08-26).
-      ({ task } = await addTask({
-        title,
-        project,
-        // A launch is local unless its creator picked the project's service (the draft's Sync chip).
-        ...(taskMeta?.sync === 'project' ? {} : { source: 'local' as const }),
-        // The folder and the host the launch runs it on (Task.cwd_place; no host: this machine).
-        ...folderRecord(cwd, host ?? '__local__'),
-        // 'none' is a sentinel meaning "don't write priority" — lets a caller
-        // omit the field without clearing an existing value.
-        ...(taskMeta?.priority && taskMeta.priority !== 'none' ? { priority: taskMeta.priority } : {}),
-        // Dates ride the create too (route already validated they parse).
-        ...(taskMeta?.due_date ? { due_date: taskMeta.due_date } : {}),
-        ...(taskMeta?.start_date ? { start_date: taskMeta.start_date } : {}),
-        ...(taskMeta?.end_date ? { end_date: taskMeta.end_date } : {}),
-        // The draft's Pure leader row: On or Off rides the create; Auto is no value.
-        ...(typeof taskMeta?.pure_leader === 'boolean' ? { pure_leader: taskMeta.pure_leader } : {}),
-        ...(pinNewTask ? { pinned: true } : {}),
-        ...(bornTier ? { focus_tier: bornTier } : {}),
-        // The per-task Personal-AI marker — task lists key the amber title on
-        // THIS, never on the project name (an ordinary task filed under the
-        // same project must not light up).
-        ...(walnutAgent ? { walnut_agent: true } : {}),
-        // Whose ask (absent for the Personal AI): the drawer's per-agent list
-        // and the drift repair read it back.
-        ...(askAgent && askAgent.id !== GENERAL_AGENT_ID ? { agent_id: askAgent.id } : {}),
-      }));
-    } catch (err) {
-      // Client-supplied project seed the registry rejects — a caller error, not
-      // a server fault. Name gate (path separators etc.) → 400; provider-claimed
-      // project → 409, same mapping as every other addTask route.
-      if (err instanceof InvalidProjectNameError) throw new QuickStartError(err.message, 400);
-      if (err instanceof ProjectSourceConflictError) throw new QuickStartError(err.message, 409);
-      throw err;
-    }
-    if (inOwnTaskDir) {
-      // The folder the task runs in is its own directory, named after its id, so it is made
-      // and recorded now, with the placeholder the launch auto-title looks for (its basename).
-      const { ensureTaskDirOnHost } = await import('./task-dir-place.js');
-      const made = await ensureTaskDirOnHost(task.id, '__local__');
-      if ('error' in made) throw new QuickStartError(`The new task's own directory could not be made: ${made.error}`, made.status);
-      cwd = made.path;
-      ({ task } = await updateTask(task.id, { ...folderRecord(cwd, '__local__'), ...(params.taskTitle?.trim() || wordsTitle ? {} : { title: defaultSessionTaskTitle(cwd) }) }, { source }));
-    }
-    // Refined in the background, only while the task still wears the words: by the launch
-    // auto-title below (the session's own model, the path that used to replace "Session: <folder>"),
-    // else, for a cut of longer words, by Walnut's fast model (every words title, not only a task in
-    // its own directory).
-    launchWordsTitle = wordsTitle && task.title === wordsTitle ? wordsTitle : '';
-    const launchTitles = !!preassignedSessionId && !isAcpEngine(engine) && !!message.trim() && !!launchWordsTitle;
-    const words = wordsTitle ? ownWordsOf(message) : '';
-    if (wordsTitle && wordsTitle !== words && !launchTitles) {
-      const id = task.id;
-      void import('./task-title-brake.js').then(({ refineShortTitle }) => refineShortTitle(id, wordsTitle, words));
-    }
-    // One rare follow-up write left: `unread` doesn't ride AddTaskInput. The
-    // tier no longer needs one — it rode the create above.
-    const wantsUnread = taskMeta?.unread === true;
-    if (wantsUnread) {
-      await updateTask(task.id, { unread: true }, { source });
-    }
-    // Common path (no unread): the addTask return IS the final task — skip the
-    // whole-store re-read that used to run on every launch.
-    updatedTask = wantsUnread ? await getTask(task.id) : task;
+    const made = await addLaunchTask({
+      message, cwd, host, project, projectFromFolder: params.projectFromFolder, taskTitle: params.taskTitle, taskMeta, source,
+      walnutAgent, askAgent, inOwnTaskDir, launchTitles: !!preassignedSessionId && !isAcpEngine(engine),
+    });
+    ({ task: updatedTask, cwd, project, wordsTitle: launchWordsTitle } = made);
   }
 
   await (await import('../recent-task-touch.js')).recordRecentTaskTouch(updatedTask.id, source, new Date(requestTs).toISOString());

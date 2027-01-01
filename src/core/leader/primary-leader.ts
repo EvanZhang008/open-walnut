@@ -27,6 +27,7 @@ import { LEADER_HEARTBEAT_KIND, LEADER_HEARTBEAT_MS, LEADER_RESTART_GRACE_MS, ty
 import { isFollower } from '../server-role.js'
 import { doorsClosed, onceOutwardDoorsOpened } from './switch/doors.js'
 import { lastWokeAt, sleepLedgerNow } from '../../lib/sleep-ledger.js'
+import { copyWord, watchCopyWord } from './copy-word.js'
 import { machineFullWake, type FullWake } from './machine-full-wake.js'
 
 export interface HostLeaderState {
@@ -239,6 +240,7 @@ async function heartbeatFrame(restartingMs?: number): Promise<LeaderHeartbeatFra
     backup: await backupLeaderAllowed(),
     ...(restartingMs ? { restartingMs } : {}),
     ...(await hostRunsSessionsAnyNow() ? { hostRunsSessions: true as const } : {}),
+    ...await copyWord(),
   }
 }
 
@@ -260,7 +262,8 @@ export function startLeaderHeartbeat(): { stop: () => void } {
   heartbeatTimer = setInterval(beat, every)
   heartbeatTimer.unref?.()
   beat()
-  return { stop: () => { if (heartbeatTimer) clearInterval(heartbeatTimer); heartbeatTimer = null } }
+  const unwatch = watchCopyWord(sendLeaderHeartbeat)
+  return { stop: () => { unwatch(); if (heartbeatTimer) clearInterval(heartbeatTimer); heartbeatTimer = null } }
 }
 
 /** Whether this process beats its regular heartbeat now (startLeaderHeartbeat ran, nothing stopped it). */

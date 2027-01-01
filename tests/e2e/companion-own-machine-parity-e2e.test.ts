@@ -6,8 +6,8 @@
  *     with it off: the approval ops, a watch and a Brief go through routes no other host's server serves;
  *   - a refused write is told as "nothing taken" only where that is known (each refusal: tests/core/backup-gateway-own-machine.test.ts);
  *   - a field the primary never takes from here refuses the whole write, through `api` too;
- *   - an old session of a task kept off hosts (archived, or stopped long ago) is read by nobody, and
- *     a task's sessions are all of them or none.
+ *   - a task's sessions are all of them or none, and an old one (archived, or stopped long ago) is read by
+ *     its id, a local task's too.
  *
  * Real: the server (cloud mode), its backup leader, the bridge, the gateway, the op registry, the
  * routes and the copies' stores. The machine's process manager is a stand-in (helpers/led-asks-host.ts).
@@ -31,7 +31,7 @@ const env = vi.hoisted(() => {
 
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
-import { addTask, updateTaskRaw } from '../../src/core/task-manager.js'
+import { addTask, getTask, updateTaskRaw } from '../../src/core/task-manager.js'
 import { updateConfig } from '../../src/core/config-manager.js'
 import { createDevice } from '../../src/core/device-auth.js'
 import { closeAllBridges } from '../../src/web/ws/bridge-registry.js'
@@ -53,7 +53,7 @@ const SID = (n: number) => `11111111-2222-4333-8444-5555555558${String(n).padSta
 const BOX_SID = SID(1), FAR_SID = SID(2), OLD_SID = SID(3), QUIET_OLD = SID(4), QUIET_LONG_AGO = SID(5)
 const now = new Date(Date.now() - 60_000).toISOString()
 const LONG_AGO = '2026-08-01T08:00:00.000Z'
-const OLD_WORDS = 'The quiet beds nobody should see'
+const OLD_WORDS = 'The quiet beds come last'
 let port = 0, phone = ''
 let mine = '', far = '', quiet = ''
 let box: FakeLedHost
@@ -64,7 +64,7 @@ async function fill(kind: { key(r: never): string; hash(r: never): string }, f: 
   await f.sync({ entries: rows.map((r) => ({ k: kind.key(r as never), h: kind.hash(r as never) })), asOf: Date.now() } as never)
   expect(await f.put({ rows, last: true } as never)).toMatchObject({ ok: true })
 }
-const turn = (on: boolean) => fill(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { threads: true, task_threads: true, companion_owns_asks: true, [OWN_MACHINE_EXPERIMENT]: on } }])
+const turn = (on: boolean, more: Record<string, boolean> = {}) => fill(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { threads: true, task_threads: true, companion_owns_asks: true, [OWN_MACHINE_EXPERIMENT]: on, ...more } }])
 const session = (sid: string, taskId: string, host: string, more: Record<string, unknown> = {}) => ({ claudeSessionId: sid, taskId, project: 'Acme', host, process_status: 'running', startedAt: now, lastActiveAt: now, messageCount: 3, cwd: '/home/user/work', ...more })
 const putSessions = () => fill(SESSIONS_KIND as never, sessionsFollower() as never, [
   session(BOX_SID, mine, '__cloudbox__'), session(FAR_SID, far, 'build-box'),
@@ -193,7 +193,24 @@ describe('with the switch on', () => {
     expect(list.body.approvals.map((a: { what: string }) => a.what)).toContain('Push the seeds two')
   }, 300_000)
 
-  it('an approval whose words name a task kept off hosts still gives its command the token it waits with', async () => {
+  it('a watch on a local task, and the Brief of one, are written here as any other\'s', async () => {
+    const was = (await getTask(mine)).sync_hold ?? null
+    const local = { target: 'local', state: 'chosen', by: 'user', asked: 'private', reason: 'Kept local', at: new Date().toISOString() }
+    try {
+      await updateTaskRaw(mine, { sync_hold: local } as never, { source: 'test' })
+      expect((await getTask(quiet)).sync_hold).toBeTruthy()
+      // With Threads on the Brief is off, and its write says so and writes nothing.
+      await turn(true, { threads: false })
+      const watch = await ask('task_watch', { id: quiet, every: '3h' })
+      expect(watch, JSON.stringify(watch)).toMatchObject({ ok: true })
+      expect((await getTask(quiet)).watch).toMatchObject({ by: mine })
+      const brief = await ask('brief_write', { content: '## Now\n\nThinning the ferns.\n\n## Needs you\n\nNothing.\n\n## Next\n\nMulch.\n' })
+      expect(brief, JSON.stringify(brief)).toMatchObject({ ok: true })
+      expect((await getTask(mine)).brief?.text).toContain('Thinning the ferns.')
+    } finally { await turn(true); await updateTaskRaw(mine, { sync_hold: was } as never, { source: 'test' }) }
+  }, 60_000)
+
+  it('an approval whose words name a local task gives its command the token it waits with', async () => {
     const r = await ask('approval_request', { what: 'Publish the plan', detail: `It follows /tasks/${quiet}`, why: 'It is done' })
     expect(r, JSON.stringify(r)).toMatchObject({ ok: true, result: { waitToken: expect.any(String) } })
   }, 60_000)
@@ -233,14 +250,14 @@ describe('with the switch on', () => {
     }
   }, 60_000)
 
-  it('with it, a task\'s sessions are all of them, and an old session of a kept task is read by nobody', async () => {
+  it('with it, a task\'s sessions are all of them, and an old session of a local task is read by its id', async () => {
     await putSessions()
     const own = await ask('task_sessions', { id: mine })
     expect(own.ok, JSON.stringify(own)).toBe(true)
     expect(JSON.stringify(own.result)).toContain(OLD_SID)
-    for (const sid of [QUIET_OLD, QUIET_LONG_AGO]) for (const r of [await ask('session_transcript', { id: sid }), await api('GET', `/api/v1/sessions/${sid}/transcript`), await ask('task_history', { id: sid })]) {
-      expect(r.ok, JSON.stringify(r)).toBe(false)
-      expect(JSON.stringify(r)).not.toContain(OLD_WORDS)
+    for (const sid of [QUIET_OLD, QUIET_LONG_AGO]) for (const r of [await ask('session_transcript', { id: sid }), await api('GET', `/api/v1/sessions/${sid}/transcript`)]) {
+      expect(r.ok, JSON.stringify(r)).toBe(true)
+      expect(JSON.stringify(r.result)).toContain(OLD_WORDS)
     }
   }, 60_000)
 })

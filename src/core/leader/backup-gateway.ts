@@ -56,15 +56,12 @@ import { COMPANION_FIELD_OPS } from '../offline-merge/companion-task-fields.js'
 import { planCompanionFieldCall } from './companion-field-calls.js'
 import { notTakenForLog, type NotTakenWhy } from './not-taken-why.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
-import { isOwnServerOp, linkFailed, mayHaveRunWords, needsPrimaryOf, withoutKept, wroteNothing, type KeptOff } from './companion-own-server.js'
-import { keptLocalRefusal } from '../../replica/kept-local-calls.js'
+import { isOwnServerOp, linkFailed, mayHaveRunWords, needsPrimaryOf, wroteNothing } from './companion-own-server.js'
 import { takeOwnMachineWrites } from './own-machine-writes.js'
 import { noteTurnGoesOn } from './stopped-turns.js'
 import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY } from '../../providers/wait-hand-core.js'
-import type { RelayedCall } from '../peers/gateway-answer.js'
 import { holdRelayedThreadWrites, releaseRelayedThreadWrites } from '../../replica/threads-overlay.js'
 import { threadsCopyAsOf } from '../replication/kinds/threads-follower.js'
-import { NEEDS_LEADER_MESSAGE } from '../replication/needs-leader.js'
 
 export interface GatewayRequestFrame {
   relayId?: unknown
@@ -152,8 +149,6 @@ export interface BackupGatewayDeps {
    * false: only a running session takes a message through here, as before.
    */
   startsStoppedOn?: (host: string) => Promise<boolean>
-  /** What is kept off this box's own machine (companion-own-server.ts keptOffOwnMachine), for a call it answers so. */
-  keptOffOwnMachine?: () => Promise<KeptOff>
 }
 
 /**
@@ -359,7 +354,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
   }
 
   /** task_send from a session on `host` to a session that does not run there. */
-  async function routeSend(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>, ownServer: boolean): Promise<Outcome> {
+  async function routeSend(host: string, frame: GatewayRequestFrame, args: Record<string, unknown>): Promise<Outcome> {
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
     if (args.in_reply_to !== undefined) return needsPrimary('answer_not_held', 'Answering a request this host does not hold')
     const forPrimary = sendFieldsForPrimary(args)
@@ -396,11 +391,6 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     // This box's list may be behind what runs there: a session it shows running is started too when it stopped since.
     const start = !!target && !!deps.startsStoppedOn && await deps.startsStoppedOn(bridgeAliasOf(target.host))
     if (!target || !(live || start)) return needsPrimary('no_running_session', `"${to}" has no running session; starting one`)
-    // A task kept off this box's own machine: its process manager holds the message for the primary, as on any host.
-    if (ownServer) {
-      const kept = await deps.keptOffOwnMachine?.()
-      if (!kept || kept.sessions.has(target.id) || (target.task_id && kept.tasks.has(target.task_id))) return notTaken('own_machine', NEEDS_LEADER_MESSAGE)
-    }
     if (target.id === callerSid) return { ok: false, code: 'self_send', message: 'target resolves to the calling session itself' }
     const caller = asRecord(frame.caller)
     const alias = bridgeAliasOf(target.host)
@@ -569,9 +559,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       }, frame)
     }
     // What this box's own machine kept while nobody led: this box's to hold, as that machine's Walnut server.
-    if (frame.capability === OWN_TASK_WRITES_CAPABILITY && deps.keptOffOwnMachine && deps.ownServerOf && await deps.ownServerOf(host)) {
-      const kept = await deps.keptOffOwnMachine()
-      return { ok: true, result: { ...await takeOwnMachineWrites(payload.writes, (op, args, sid) => refusedAsKept({ ...frame, callerSid: sid, payload: { name: op } }, args, kept, false)) } }
+    if (frame.capability === OWN_TASK_WRITES_CAPABILITY && deps.ownServerOf && await deps.ownServerOf(host)) {
+      return { ok: true, result: { ...await takeOwnMachineWrites(payload.writes) } }
     }
     if (frame.capability === OWN_ANSWERS_CAPABILITY && deps.ownServerOf && await deps.ownServerOf(host)) {
       const [{ answersNow }, { listOps }] = await Promise.all([import('./companion-answers.js'), import('../../ops/index.js')])
@@ -588,7 +577,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     const added = ownServer && !takenFromEveryHost(name) && isOwnServerOp(name)
     const refusedTest = gatewayTakes(name) || added ? await testRunRefusal(name) : null
     if (refusedTest) return refusedTest
-    if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args, ownServer)
+    if (name === 'task_send' || name === 'session_send') return routeSend(host, frame, args)
     // A session on this very machine, for a task to run here: the start route decides (start-here.ts). Any other is answered below.
     // A script or a terminal there is no session: it starts nothing here, as anywhere else while the primary is away.
     const callerSid = typeof frame.callerSid === 'string' ? frame.callerSid : ''
@@ -617,7 +606,7 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       threadsHeld = holdRelayedThreadWrites(frame.threadWrites, frame.threadWritesCut, threadsCopyAsOf())
     } else if (!(LEADER_OPS as readonly string[]).includes(name) && !added && !startsHere) return needsPrimary('op', name ? `"${name}"` : 'That call')
     if (name in COMPANION_FIELD_OPS) {
-      const planned = await planCompanionFieldCall(deps, name, args, frame, host)
+      const planned = await planCompanionFieldCall(ownServer ? { ...deps, keptFromHosts: async () => false } : deps, name, args, frame, host)
       if ('notTaken' in planned) return needsPrimary('companion_field', planned.notTaken)
       args = planned.args
     }
@@ -627,10 +616,6 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       const refused = await ownCloseRefusal(name, args, frame)
       if (refused) return refused
     }
-    // A task kept off that machine: a call about one takes nothing, as on any host's own server, which
-    // leaves an approval's asker ops out of this (kept-local-calls.ts KEPT_LOCAL_EXEMPT_OPS): the asker's own words.
-    const kept = ownServer ? await keptOff(raw, args, !!ledAsk) : null
-    if (kept && 'ok' in kept) return kept
     // The caller's call id (src/lib/op-call-id.ts): a resend runs it once here too.
     const callId = isCallId(payload.callId) ? payload.callId : undefined
     // A session reads a receipt or capped content, held to what its client keeps (ops/answer.ts), as
@@ -674,36 +659,12 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
     if (!r.ok) return { ok: false, code: 'internal', message: r.message ?? `${name} failed`, ...(r.result !== undefined ? { detail: r.result } : {}), ...(api ? { api } : {}) }
     const result = r.result && typeof r.result === 'object' && !Array.isArray(r.result) ? r.result as Record<string, unknown> : { value: r.result }
-    const told = kept && !ledAsk ? withoutKept(result, kept) : result
-    if (!told) {
-      if (await readsOnly(name, args)) return readNeedsPrimary('This names a task that is kept only on your Mac; it is answered there.')
-      // The write ran: never "took nothing", which would run it again.
-      return { ok: true, result: { outcome: `${name} was done. Its answer is left out: it names a task that is kept only on your Mac.`, next: 'Do not run it again.', viaLeader: true } }
-    }
-    return { ok: true, result: { ...told, viaLeader: true } }
+    return { ok: true, result: { ...result, viaLeader: true } }
   }
 
   /** A read of its own machine only the primary answers: final, since that machine's process manager holds no read. */
   function readNeedsPrimary(message: string): Outcome {
     return { ok: false, code: 'needs_leader', message, detail: { why: 'own_machine', final: true }, api: { status: 503, code: 'needs_leader' } }
-  }
-
-  /** What is kept off this box's own machine, or the refusal of a call about it (replica/kept-local-calls.ts, as a host's own server asks). */
-  async function keptOff(frame: GatewayRequestFrame, args: Record<string, unknown>, ledAsks: boolean): Promise<KeptOff | Outcome> {
-    // Not known is not "nothing kept": nothing is answered then.
-    if (!deps.keptOffOwnMachine) return notTaken('own_machine', NEEDS_LEADER_MESSAGE)
-    const kept = await deps.keptOffOwnMachine()
-    const refused = refusedAsKept(frame, args, kept, ledAsks)
-    return refused ? notTaken('own_machine', String(refused.error ?? NEEDS_LEADER_MESSAGE)) : kept
-  }
-
-  /** The one check of what a call of that machine names, made now or kept there before this box led. */
-  function refusedAsKept(frame: GatewayRequestFrame, args: Record<string, unknown>, kept: KeptOff, ledAsks: boolean): Record<string, unknown> | null {
-    const call: RelayedCall = {
-      relayId: Number(frame.relayId), capability: 'tools.call', payload: { ...asRecord(frame.payload), args },
-      callerSid: typeof frame.callerSid === 'string' ? frame.callerSid : '',
-    }
-    return keptLocalRefusal(call, kept, false, { ledAsks })
   }
 
   /** The call changes nothing: a readonly op, or the passthrough's GET. */
@@ -806,8 +767,6 @@ export async function handleBackupGatewayFrame(host: string, frame: GatewayReque
     startedAlready,
     startKeptWhy,
     startsStoppedOn: async (h) => (await import('./companion-own-server.js')).startsStoppedSessions(h, registry.bridgeHasCapability),
-    keptOffOwnMachine: async () => (await import('./companion-own-server.js')).keptOffOwnMachine(
-      async () => (await (await import('../session-projection.js')).readSessionProjection())?.sessions ?? []),
     executeOp: async (name, args, ctx) => {
       const [{ executeOp }, { hostOrigin }, { withAnswerBy }, { gatewayHubTimeoutMs }] = await Promise.all([
         import('../../ops/index.js'), import('../../lib/caller-origin.js'), import('../../lib/answer-by.js'), import('../../providers/gateway-core.js'),

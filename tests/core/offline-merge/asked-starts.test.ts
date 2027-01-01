@@ -44,6 +44,7 @@ vi.mock('../../../src/core/hosts/link.js', () => ({
 
 vi.mock('../../../src/core/human-inbox/store.js', () => ({ sendLetter: async (l: { subject: string; markdown: string }) => { h.letters.push(l); return { id: 'letter-1' } } }))
 vi.mock('../../../src/core/server-role.js', () => ({ role: () => h.role }))
+vi.mock('../../../src/core/replication/host-private.js', () => ({ hostPrivacyNow: async () => ({ tasks: new Set(), sessions: new Set() }) }))
 vi.mock('../../../src/lib/leader-clocks.js', () => ({ homeWritesStopped: () => false }))
 vi.mock('../../../src/core/offline-handover.js', () => ({ handoverRunningFor: (host: string) => h.running.has(host) }))
 vi.mock('../../../src/core/offline-merge/apply-fields.js', () => ({
@@ -77,9 +78,10 @@ vi.mock('../../../src/ops/index.js', () => ({
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import {
-  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, noteDrainEnded, runAskedStarts, startAskedStarts, type AskedStart,
+  MAX_ASK_AGE_MS, TASK_WAIT_MS, _resetAskedStartsForTesting, askedStarts, keepAskedStart, runAskedStarts, startAskedStarts, type AskedStart,
 } from '../../../src/core/offline-merge/asked-starts.js'
 
+import { noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
 import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
 

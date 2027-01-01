@@ -16,6 +16,7 @@ import { conflictLetterIn, type ConflictLetter } from '../human-inbox/walnut-let
 import type { LetterLang } from '../human-inbox/walnut-letters/languages.js';
 import { conflictLetterMark, conflictLogFrom, removeConflictLog, unsentConflictLogs, type ConflictLog, type ConflictLogFile } from './conflict-log.js';
 import { LEDGER_TTL_MS } from './ledger.js';
+import { conflictNeedsUser } from './letter-rules.js';
 
 export type { ConflictLetter };
 export {
@@ -70,12 +71,13 @@ async function sendOnce(logRef: ConflictLog): Promise<boolean> {
     return true;
   }
   try {
-    const { sendLetter } = await import('../human-inbox/store.js');
+    const [{ sendLetter }, { letterTasks }] = await Promise.all([import('../human-inbox/store.js'), import('./kept-with.js')]);
+    const taskRefs = await letterTasks(letter.taskRefs, logRef.data.entries.filter(conflictNeedsUser), letter.markdown);
     const sent = await sendLetter({
       subject: letter.subject,
       type: 'review',
       markdown: letter.markdown,
-      ...(letter.taskRefs.length ? { taskRefs: letter.taskRefs } : {}),
+      ...(taskRefs.length ? { taskRefs } : {}),
       sender: { sessionId: 'external', host: logRef.data.hostKey },
     });
     logRef.markSent((sent as { id?: string }).id);

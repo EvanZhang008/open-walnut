@@ -42,7 +42,9 @@ import { drainRecoveryKey, noteDrainErrorRaised, noteDrainSettled } from './offl
 import { homeWritesStopped } from '../lib/leader-clocks.js';
 import { registerHostHandOffWait } from './host-handoff-wait.js';
 import { getSessionByClaudeIdSync } from './session-tracker.js';
-import { noteDrainEnded, runAskedStarts } from './offline-merge/asked-starts.js';
+import { runAskedStarts } from './offline-merge/asked-starts.js';
+import { noteDrainEnded } from './offline-merge/journals-read.js';
+import { companionJournalRead } from './offline-merge/companion-start-wait.js';
 import { companionConfigured, companionEmptyAsOf, companionReplacedSince, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
@@ -292,6 +294,7 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
     // A stop that waited for this journal is looked at (sessions/away-work.ts).
     if (taken) journalDrained(names, conn.hostKey === COMPANION_HANDOVER_HOST);
     void runAskedStarts(`drain:${conn.hostKey}`);
+    companionJournalRead(conn.hostKey);
   };
   job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses, r.held !== true), () => afterDrain(true, undefined, false));
   return job;
@@ -610,7 +613,7 @@ interface Batch {
   awaited: Map<string, string>;
   /** The seqs left for those sessions: their own records and what they did (`offline.ack` `waits`). */
   waits: Set<number>;
-  /** Tasks whose create this drain read and left on the host: they are on their way, whatever the companion says. */
+  /** Tasks whose create this drain read and left on the host: they are on their way, whatever the companion says, and what was done to them waits behind it. */
   createsLeft: Set<string>;
   /** A record of this drain was left on the host. */
   left: boolean;
@@ -626,7 +629,7 @@ interface Batch {
   kinds: readonly string[];
 }
 
-/** A create left behind (its maker waits for its own task): a session started for that task waits for it. */
+/** A create left behind (its maker, or what is above it, is not here yet): all that is of that task waits for it. */
 function noteCreateLeft(batch: Batch, record: OfflineRecord): void {
   const task = (record as { kind?: unknown }).kind === 'task-create' ? recordTask(batch, record) : undefined;
   if (task) batch.createsLeft.add(task);
@@ -642,14 +645,14 @@ function noteAwaited(batch: Batch, record: OfflineRecord, left: boolean): void {
 
 /** The task a record waits for with its session (Batch.awaited): it is of that session, or of that task. The run's own record goes its own way. */
 function awaitedTaskOf(batch: Batch, record: OfflineRecord): string | undefined {
-  if (batch.awaited.size === 0 || taskRunSession(record as { kind?: unknown })) return undefined;
+  if ((batch.awaited.size === 0 && batch.createsLeft.size === 0) || taskRunSession(record as { kind?: unknown })) return undefined;
   const r = record as { sid?: unknown; callerSid?: unknown; fromSessionId?: unknown; toSessionId?: unknown; toTaskId?: unknown; actor?: { sid?: unknown }; row?: { fromSessionId?: unknown; toSessionId?: unknown } };
   for (const sid of [r.sid, r.callerSid, r.fromSessionId, r.toSessionId, r.actor?.sid, r.row?.fromSessionId, r.row?.toSessionId]) {
     const task = typeof sid === 'string' ? batch.awaited.get(sid) : undefined;
     if (task !== undefined) return task || 'unknown';
   }
   const task = recordTask(batch, record) ?? (typeof r.toTaskId === 'string' ? r.toTaskId : undefined);
-  return task && [...batch.awaited.values()].includes(task) ? task : undefined;
+  return task && (batch.createsLeft.has(task) || [...batch.awaited.values()].includes(task)) ? task : undefined;
 }
 
 /**
@@ -953,7 +956,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
     // A rerun before the backoff ran out (a host.slice push) takes no attempt. A record that waits
     // apart (WaitsApart) is left where it is, and the records behind it go on.
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, Math.max(0, fail.nextAt - Date.now()));
-    if (fail.apart && fail.freeFor) batch.notYet.set(record.seq, fail.freeFor);
+    if (fail.apart && fail.freeFor) { batch.notYet.set(record.seq, fail.freeFor); if (isCreate(record)) batch.waits.add(record.seq); }
     if (fail.apart && row) batch.apartRows.set(row, record.seq);
     return fail.apart ? 'leave' : 'stop';
   }
@@ -1022,6 +1025,8 @@ function letterNotWritten(
   }
   return false;
 }
+
+const isCreate = (record: OfflineRecord): boolean => (record.kind as string) === 'task-create';
 
 interface TakeState {
   retryKey: string;
@@ -1218,6 +1223,7 @@ async function applyTaken(
     held: import('./offline-merge/ledger.js').Reserved | null;
     fail: { count: number; nextAt: number; reason: string; notYet?: number; notYetAll?: number; told?: true; since?: number; unbounded?: true } | undefined;
   },
+  waitedOut = false,
 ): Promise<'ack' | 'stop' | 'leave'> {
   const host = batch.conn.hostKey;
   const opId = recordOpId(record);
@@ -1234,7 +1240,7 @@ async function applyTaken(
       // judges "a newer edit" against the task as it was before this drain wrote to it:
       // this record was queued before that one, so its write is never the newer edit.
       if (taskId && !batch.baseline.has(taskId)) await keepBaseline(batch.baseline, taskId);
-      await applyV2({ hostKey: host, at: record.at + batch.offset, offset: batch.offset, conflicts: batch.conflicts, remap: batch.remap, result: batch.result, conn: batch.conn }, record as unknown as V2Record);
+      await applyV2({ hostKey: host, at: record.at + batch.offset, offset: batch.offset, conflicts: batch.conflicts, remap: batch.remap, result: batch.result, conn: batch.conn, ...(waitedOut ? { waitedOut: true as const } : {}) }, record as unknown as V2Record);
     }
     // Every entry the apply wrote is on disk already (addDurable); this is the round's no-op.
     batch.conflicts.flush();
@@ -1270,6 +1276,8 @@ async function applyTaken(
       if (callerSid) batch.unapplied.push({ callerSid, op: opName, taskId: taskId ?? '', reason });
       return 'ack';
     }
+    // What it waits for did not come in time: it is applied without it, as its kind says (WaitsApart thenTaken).
+    if (err instanceof WaitsApart && err.thenTaken && !waitedOut && !freeWaits(fail, true).early) return applyTaken(batch, record, st, true);
     owned?.finish(null);
     const count = (fail?.count ?? 0) + 1;
     // An old daemon's watermark cannot leave a message behind: there it waits like any other record.
@@ -1282,11 +1290,7 @@ async function applyTaken(
       const onItsWay = run && !!taskId && batch.createsLeft.has(taskId);
       // What another place was to bring was waited for without a bound, so those waits spend none of these.
       const unbounded = byCompanion || onItsWay;
-      const before = fail?.unbounded && !unbounded ? undefined : fail;
-      const stretch = before?.notYet && Date.now() - before.nextAt < NOT_YET_GAP_MS ? before.notYet : 0;
-      const notYet = err.notYet ? stretch + 1 : fail?.notYet ?? 0;
-      const notYetAll = (before?.notYetAll ?? 0) + (err.notYet ? 1 : 0);
-      const early = err.notYet === true && notYet <= notYetTries && notYetAll <= notYetTotal;
+      const { notYet, notYetAll, early } = freeWaits(fail?.unbounded && !unbounded ? undefined : fail, err.notYet === true, fail?.notYet);
       const since = fail?.since ?? mark();
       const over = byCompanion && !onItsWay && emptyAsOf > since && !companionReplacedSince(record.at + batch.offset);
       const free = unbounded ? !over : early;
@@ -1323,6 +1327,14 @@ async function applyTaken(
   }
 }
 
+/** A record's free waits with this one (`isOne`), and whether they are still within their bound (NOT_YET_TRIES, NOT_YET_TOTAL). */
+function freeWaits(before: { nextAt: number; notYet?: number; notYetAll?: number } | undefined, isOne: boolean, had = before?.notYet): { notYet: number; notYetAll: number; early: boolean } {
+  const stretch = before?.notYet && Date.now() - before.nextAt < NOT_YET_GAP_MS ? before.notYet : 0;
+  const notYet = isOne ? stretch + 1 : had ?? 0;
+  const notYetAll = (before?.notYetAll ?? 0) + (isOne ? 1 : 0);
+  return { notYet, notYetAll, early: isOne && notYet <= notYetTries && notYetAll <= notYetTotal };
+}
+
 /**
  * A record whose input is not here yet (WaitsApart): left on the host while it waits, so the records
  * behind it drain on ('leave'; v2 acks name their seqs), tried again on the backoff, each wait a line
@@ -1352,9 +1364,11 @@ async function waitApart(
   const run = taskRunSession(record as { kind?: unknown }) !== null;
   const waited = { ...(st.notYet ? { notYet: st.notYet, notYetAll: st.notYetAll } : {}), since: st.since, ...(st.unbounded ? { unbounded: true as const } : {}) };
   // A run of a task, as long as it waits, or a session's close of a task it names, for its free waits: only
-  // that task's starts wait for it (HandoverResult.waitsOnCloses).
-  const freeFor = (run || (st.callerOnly && st.free)) && st.taskId ? st.taskId : undefined;
+  // that task's starts wait for it (HandoverResult.waitsOnCloses). So for a create that waits for what is above it.
+  const create = isCreate(record);
+  const freeFor = (run || create || (st.callerOnly && st.free)) && st.taskId ? st.taskId : undefined;
   if (freeFor) batch.notYet.set(record.seq, freeFor);
+  if (create) batch.waits.add(record.seq);
   if (st.free) {
     if (run) readCompanionSoon();
     if (st.tell && !(await tellOfWait(batch, record, st))) return 'stop';

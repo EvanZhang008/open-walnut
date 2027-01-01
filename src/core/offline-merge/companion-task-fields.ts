@@ -35,7 +35,8 @@ export const COMPANION_FIELDS_KIND = 'task-fields-watch-brief'
 
 /**
  * In the companion's drain answers (`writes`): a new task whose maker asked for local only never goes in a `task-create`
- * record there, and every record says so (`notLocal`). A Mac names `task-create` to this box only once
+ * record there, and every record says what this box knew of the tasks above it (`notLocal`, `localOnly`, `asAbove`:
+ * core/companion-journal.ts). A Mac names `task-create` to this box only once
  * it read the word (offline-merge/apply-v2.ts drainedV2Kinds).
  */
 export const CREATES_SAY_NOT_LOCAL = 'task-create-says-not-local'

@@ -47,7 +47,7 @@
  *      session ids, group_id) are NEVER written back onto the primary row.
  */
 
-import { INBOX_PROJECT, isInboxProject, projectOrInbox } from './inbox-project.js';
+import { INBOX_PROJECT, isInboxProject, projectOrInbox, sameProject } from './inbox-project.js';
 import fsp from 'node:fs/promises';
 import path from 'node:path';
 import { CLOUD_MODE, TASKS_DIR } from '../constants.js';
@@ -78,6 +78,8 @@ export type TaskOp =
        *  made in the worker's own project, which the Mac files beside its parent's folder (the
        *  companion holds no folders). */
       callerSid?: string;
+      /** A session the companion did not know made it: what is above it is not known, so it is filed local. */
+      makerUnknown?: true;
       /** A proven person create, at its original time (never the replay's time). */
       humanTouchAt?: string;
     }
@@ -450,26 +452,32 @@ export async function applyTaskOp(op: TaskOp): Promise<ApplyTaskOpResult> {
     if (rest.plugin_only) bornSource = 'local';
     else {
       const { getConfig } = await import('./config-manager.js');
-      const { decideBirth } = await import('./private-tasks/birth.js');
+      const { decideBirth, notSaidHold } = await import('./private-tasks/birth.js');
       const { PARENT_KEPT_LOCAL_REASON } = await import('./private-tasks/hold-owner.js');
       const { privacyJudgeAvailable } = await import('./private-tasks/sync-gate.js');
       const { syncRulesFor } = await import('./private-tasks/provider-rules.js');
       const config = await getConfig();
-      // A subtask of a parent kept local is kept local too, as addTask does.
+      // A subtask of a parent kept local, or under one kept local further up, is kept local too, as addTask does. What is
+      // above it may not be here yet, and this write does not wait: it is then local until the person sends it.
       const parent = rest.parent_task_id ? await tm.getTask(rest.parent_task_id).catch(() => null) : null;
       const parentKept = parent?.source === 'local' && parent.org_role !== 'lead'
         && ['private', 'chosen', 'unjudged'].includes(parent.sync_hold?.state ?? '');
+      const { localAboveHere } = await import('./private-tasks/above.js');
+      const above = op.type === 'create' && op.makerUnknown ? 'unknown' : await localAboveHere(rest.parent_task_id ? [rest.parent_task_id] : []);
+      // A parent being checked: its subtask in its project is born checked, and follows it (sync-gate.ts).
+      const unknown = above === 'unknown' || (above === 'checking' && !(parent?.sync_hold?.state === 'checking' && sameProject(parent.project, snapshotProject)));
+      const keptAbove = parentKept || above === 'kept' || unknown;
       const rules = await syncRulesFor(config, primarySource);
       const decided = decideBirth(primarySource, { title: rest.title ?? '', description: rest.description, note: rest.note }, rules, {
-        explicitLocal: replicaHold?.state === 'chosen' || parentKept,
+        explicitLocal: replicaHold?.state === 'chosen' || keptAbove,
         // The companion holds every Local create; only one its maker called private keeps its hold where nothing syncs.
-        privateAsked: replicaHold?.asked === 'private' || parentKept, canJudge: privacyJudgeAvailable(rules),
+        privateAsked: replicaHold?.asked === 'private' || keptAbove, canJudge: privacyJudgeAvailable(rules),
       });
       if (parentKept && decided.hold?.state === 'chosen' && replicaHold?.state !== 'chosen') decided.hold = { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON };
       // A companion that does not say it was a plain Local pick (an older one) may have held a private ask.
       if (decided.hold?.at_birth && !replicaHold?.at_birth) delete decided.hold.at_birth;
       bornSource = decided.source;
-      bornHold = decided.hold;
+      bornHold = unknown && primarySource !== 'local' && replicaHold?.state !== 'chosen' ? notSaidHold(primarySource, new Date().toISOString()) : decided.hold;
     }
     // created_by_op and the op key: the companion's journal record of the same create
     // (slice 3d, a live send that landed after its deadline) is then skipped by the

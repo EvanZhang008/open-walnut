@@ -12,6 +12,8 @@
  *     name its App too, or a session treats its message as one from an unidentified process.
  */
 
+import { isExternalCallerSid } from '../../providers/gateway-core.js'
+
 const PREFIX = 'plugin:'
 const names = new Map<string, string>()
 
@@ -30,6 +32,11 @@ export function pluginCallerName(callerSid: string | undefined): string | undefi
   if (!callerSid?.startsWith(PREFIX)) return undefined
   const id = callerSid.slice(PREFIX.length)
   return id ? pluginAppName(id) : undefined
+}
+
+/** A caller id that names a session: neither none, nor an outside program, nor an installed App. */
+export function namesSession(callerSid: string | undefined): callerSid is string {
+  return !!callerSid && !isExternalCallerSid(callerSid) && !callerSid.startsWith(PREFIX)
 }
 
 /** The envelope sender fields of a vouched job (peers/envelope-kit.ts EnvelopeSender `app` + `appJob`). */

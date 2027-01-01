@@ -26,9 +26,6 @@ import type { Task } from '../types.js'
 
 interface HandedWrite { seq: number; opId: string; rev: number; at: number; op: 'task_update' | 'task_complete'; taskId: string; sid: string; fields: Record<string, Required<Pick<FieldWrite, 'base' | 'value' | 'at'>>> }
 
-/** Why the call that made the write would take nothing here (a task kept on the primary, by any argument that names it); null: it may go. */
-export type RefusesCall = (op: string, args: Record<string, unknown>, callerSid: string) => unknown
-
 /** What this companion holds now: the records by seq, and the fields of one that a newer write here stands over. */
 export interface OwnMachineWritesTaken { taken: number[]; leftOut?: Record<number, string[]> }
 
@@ -54,7 +51,7 @@ const writtenAfter = (field: string, at: number, timeOf: (f: string) => number):
   (SETTLED_BY[field] ?? [field]).some((f) => timeOf(f) > at)
 
 /** The records this companion holds now, in the order they were made: after one of a task that is not taken, no later one of it is. */
-export async function takeOwnMachineWrites(writes: unknown, refuses: RefusesCall): Promise<OwnMachineWritesTaken> {
+export async function takeOwnMachineWrites(writes: unknown): Promise<OwnMachineWritesTaken> {
   const taken: number[] = []
   const leftOut: Record<number, string[]> = {}
   const stopped = new Set<string>()
@@ -66,8 +63,7 @@ export async function takeOwnMachineWrites(writes: unknown, refuses: RefusesCall
       continue
     }
     if (stopped.has(w.taskId)) continue
-    const values = Object.fromEntries(Object.entries(w.fields).map(([k, f]) => [k, f.value]))
-    const r = refuses(w.op, w.op === 'task_complete' ? { id: w.taskId } : { id: w.taskId, ...values }, w.sid) ? { why: 'kept off this machine' } : await take(w)
+    const r = await take(w)
     if ('why' in r) {
       stopped.add(w.taskId)
       log.leader.info('companion: a task write its own machine kept stays there for the primary', { op: w.op, taskId: w.taskId, fields: Object.keys(w.fields), why: r.why })

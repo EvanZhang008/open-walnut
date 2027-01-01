@@ -1,0 +1,116 @@
+/**
+ * Which machines' journals this Mac has read, and to where: what a start here asks before it runs, so a
+ * task a machine started while this Mac was away never gets a second session. Two readers: a start the
+ * companion kept (asked-starts.ts), and this Mac's own start of a task of its own the companion may have
+ * started on its machine (companion-start-wait.ts).
+ *
+ * In memory: after a restart every journal is read again before it says anything.
+ */
+
+import { WALNUT_HOME } from '../../constants.js';
+import { log } from '../../logging/index.js';
+import { COMPANION_HANDOVER_HOST as COMPANION_HOST } from '../companion-journal-drain.js';
+import { CLOUD_BOX_HOST_ALIAS, cloudBoxRefusal } from '../hosts/cloud-box-host.js';
+import { companionConfigured } from './companion-read.js';
+
+/** The longest a start waits for a machine that may have run its task: past it the start runs, and a letter names the machine. */
+export const START_WAIT_MS = 30 * 60_000;
+
+/**
+ * Hosts whose last drain left records on them (offline-handover.ts): their starts wait for the rest.
+ * `null`: any record may be left. A set: only records of these tasks are left, each waiting for
+ * what is not here yet, so only those tasks' starts wait (a close's wait can last many minutes, and
+ * held every start asked of its host while it did).
+ */
+const drainsLeftRecords = new Map<string, ReadonlySet<string> | null>();
+/** When a drain of each journal last ended (this Mac's clock): with drainsLeftRecords, what of it is known here. */
+const drainEndedAt = new Map<string, number>();
+/** Machines whose link keeps no journal, or that no link reaches at all: none of theirs is waited for. */
+const noJournal = new Set<string>();
+
+/**
+ * A drain ended (offline-handover.ts): `pending`, records are still on the host. `names`: every name
+ * its journal goes by (the link's host key, its aliases, ledger.ts journalNamesOf), so a start whose
+ * record another name drained waits for it too, and a later drain under any name clears it.
+ * `onlyCloses`: the tasks whose waiting records are all that is left (HandoverResult.waitsOnCloses).
+ */
+export function noteDrainEnded(names: readonly string[], pending: boolean, onlyCloses?: readonly string[]): void {
+  const left = onlyCloses ? new Set(onlyCloses) : null;
+  for (const n of names) {
+    if (pending) drainsLeftRecords.set(n, left); else drainsLeftRecords.delete(n);
+    drainEndedAt.set(n, Date.now());
+    noJournal.delete(n);
+  }
+}
+
+/** When a drain of `host`'s journal last ended here; 0: none since this server started. */
+export const journalReadAt = (host: string): number => drainEndedAt.get(host) ?? 0;
+
+/** `host` keeps no journal, or there is no such machine: nothing of it is waited for. */
+export const keepsNoJournal = (host: string): boolean => noJournal.has(host);
+
+/**
+ * A machine ran the task itself: its session's record was read and waits for the task there. Named by the
+ * record, never by where the task would start now, which a changed setting may have moved since. The
+ * record names the task by the id the companion minted.
+ */
+export async function ranElsewhere(taskId: string): Promise<boolean> {
+  const { resolveTaskId } = await import('./apply-fields.js');
+  for (const left of drainsLeftRecords.values()) {
+    for (const id of left ?? []) if (id === taskId || resolveTaskId(COMPANION_HOST, id) === taskId) return true;
+  }
+  return false;
+}
+
+/** The last drain of `host`'s journal stopped before its end: a record of any task may be left there. */
+export const drainCutShort = (host: string): boolean => drainsLeftRecords.get(host) === null;
+
+/** The last drain of `host`'s journal left a record of this very task there. */
+export const recordLeftOf = (host: string, taskId: string): boolean => drainsLeftRecords.get(host)?.has(taskId) === true;
+
+/** The journal `host` runs a drain now, or its last one left a record that may be of this start's task. */
+export async function journalLeft(host: string, taskId: string): Promise<boolean> {
+  const { handoverRunningFor } = await import('../offline-handover.js');
+  const left = drainsLeftRecords.get(host);
+  return (left !== undefined && (left === null || left.has(taskId))) || handoverRunningFor(host);
+}
+
+/** The companion's own machine started no session of this Walnut: no companion is set up, or it said that it hosts none. */
+export const companionHostsNone = async (): Promise<boolean> => cloudBoxRefusal() !== null || !(await companionConfigured());
+
+/** Read `host`'s journal now (its link is dialled if it is down). Not awaited: a dial can take long, and the drain it brings runs what waits for it. `none`: that machine keeps no journal, so nothing of it is waited for any more. */
+export function readJournalSoon(host: string, taskId: string, none: () => void): void {
+  const keepsNone = (): void => { noJournal.add(host); none(); };
+  void (async () => {
+    const { link } = await import('../hosts/link.js');
+    const conn = await link(host);
+    if (conn.hasCapability('offline-host-v1')) conn.drainJournalSoon();
+    else keepsNone();
+  })().catch(async (err: unknown) => {
+    const noHost = err instanceof Error && (err.name === 'UnknownHostError' || err.name === 'DoorOnlyHostError');
+    // The companion's machine becomes a host here some time after a boot: no host yet is no "none" while a companion is set up.
+    const later = host === CLOUD_BOX_HOST_ALIAS && !(await companionHostsNone());
+    if (noHost && !later) keepsNone();
+    else log.session.info('a machine that may have started the task does not answer yet', { taskId, host, error: err instanceof Error ? err.message : String(err) });
+  });
+}
+
+/** The user hears that a start ran though a machine that may have started the task was never read: once, in a letter of its own. */
+export async function letterUnread(recordKind: string, opId: string | undefined, taskId: string, hosts: readonly string[]): Promise<void> {
+  const [{ ConflictLog }, { closeDrainLog, openDrainLog, sendConflictLetter }] = await Promise.all([import('./conflict-log.js'), import('./letter.js')]);
+  const conflicts = new ConflictLog(COMPANION_HOST, WALNUT_HOME);
+  openDrainLog(conflicts.drainId);
+  try {
+    conflicts.addDurable([{ kind: 'started-unread', seq: 0, ...(opId ? { opId } : {}), recordKind, taskId, field: hosts.join(', ') }]);
+    await sendConflictLetter(conflicts);
+  } finally {
+    closeDrainLog(conflicts.drainId);
+  }
+}
+
+/** Tests only. */
+export function _resetJournalsReadForTesting(): void {
+  drainsLeftRecords.clear();
+  drainEndedAt.clear();
+  noJournal.clear();
+}

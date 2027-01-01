@@ -5,7 +5,7 @@
  * say "this folder on that host", so the task's next fresh start went back to the old host's
  * folder; a new writer of `cwd` alone would bring that back for its tasks. The scan
  * (tests/helpers/task-cwd-writes.ts) reads src/ for the task writers' patches (addTask,
- * addTaskFull, addTasksBulk, updateTask, updateTaskRaw, updateTasksBulk), the variables and
+ * addTaskIdempotently, addTaskFull, addTasksBulk, updateTask, updateTaskRaw, updateTasksBulk), the variables and
  * helpers those patches are built from, create inputs and typed patches, and task-manager's own
  * `task.cwd =` writes.
  */
@@ -19,7 +19,7 @@ const KNOWN = [
   'src/core/session-hooks/builtins.ts updateTask',
   'src/core/sessions/adopt-search-session.ts addTask',
   'src/core/sessions/caller-placement.ts addTask via input via stampedFolder via createTimeFolder() from src/core/offline-merge/apply-v2.ts',
-  'src/core/sessions/caller-placement.ts const createInput via stampedFolder via createTimeFolder() from src/web/routes/api-v1.ts',
+  'src/core/sessions/caller-placement.ts addTaskIdempotently via createInput via stampedFolder via createTimeFolder() from src/web/routes/api-v1.ts',
   'src/core/sessions/engine-switch-resume.ts updateTaskRaw',
   'src/core/sessions/engine-switch-watch.ts updateTaskRaw',
   'src/core/sessions/engine-switch.ts updateTaskRaw',
@@ -29,7 +29,7 @@ const KNOWN = [
   'src/core/sessions/folder-gone.ts updateTask',
   'src/core/sessions/lane-ask-link.ts addTask',
   'src/core/sessions/lane-ask-link.ts addTasksBulk via creates',
-  'src/core/sessions/quick-start.ts addTask',
+  'src/core/sessions/quick-start.ts addTaskIdempotently',
   'src/core/sessions/quick-start.ts updateTask',
   'src/core/task-manager.ts addTask row',
   'src/core/task-manager.ts task.cwd =',

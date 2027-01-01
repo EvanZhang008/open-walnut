@@ -53,6 +53,8 @@ import { opWriteFields } from '../core/offline-merge/journal-actor.js'
 import { createdRow, mintTaskId, type CreateMarks } from '../core/offline-merge/task-row-fold.js'
 import type { CallerPlacement } from '../core/sessions/caller-placement.js'
 import { projectOrInbox } from '../core/inbox-project.js'
+import { localAbove, type AboveRow } from '../core/private-tasks/above.js'
+import { namesSession } from '../core/plugins/plugin-caller.js'
 import { CREATE_LOCAL_CAP, INHERITED_PROJECT_CAP, placeAwayCreate, plainCaller } from './away-create-placement.js'
 import { KEYED_CREATE_CAP, sortCreateBody } from './away-create-fields.js'
 import { createdByKey, createPayloadOf, isMailSourceKey, KEY_CONFLICT_WORDS, taskIdForKey, validateIdempotencyKey } from '../core/task-create-key.js'
@@ -349,21 +351,23 @@ export function createWritePort(deps: WritePortDeps): WritePort {
   }
 
   /**
-   * What a create that asked for nothing says about outside services. A subtask filed in its parent's
-   * project takes the parent's choice (task-manager.ts addTask parentHere), as this host shows it now: the
-   * parent can be gone or moved by the drain. One still being checked, or whose choice this host cannot see, says
-   * nothing, and the leader decides.
+   * What a create that asked for nothing says about outside services, by what this host shows of the tasks
+   * above it now (private-tasks/above.ts): a parent can be gone or moved by the drain. A session whose task
+   * this host does not see, a task above with no copy here (or one without its source, on a host that keeps no
+   * full copy, or made away and not taken yet), or one still being checked: nothing, and the leader decides.
    */
-  async function asItsParent(placement: { parentTaskId?: string; project?: string; inheritedProject?: string }): Promise<{ local_only?: true; not_local?: true }> {
-    if (!placement.parentTaskId) return { not_local: true }
+  async function asWhatIsAbove(actor: WriteActor, placement: { parentTaskId?: string; project?: string; inheritedProject?: string }): Promise<{ local_only?: true; not_local?: true }> {
+    if (!placement.parentTaskId) return actor.kind === 'session' && namesSession(actor.sid) ? {} : { not_local: true }
+    const row = async (id: string) => { const r = await deps.task(id); return typeof r?.source === 'string' ? r as AboveRow : null }
+    const above = await localAbove([placement.parentTaskId], row)
+    if (above === 'unknown' || above === 'checking') return {}
     const parent = await deps.task(placement.parentTaskId)
+    // A parent no check could judge yet is local for now: its subtask takes that from it at the leader, and goes with it.
+    if (above === 'kept') return (parent?.sync_hold as { state?: string } | undefined)?.state === 'unjudged' ? {} : { local_only: true }
+    // A local parent with no mark of its own: a subtask in its project is local as it is (task-manager.ts addTask parentHere).
     const project = (v: unknown) => projectOrInbox(typeof v === 'string' ? v : undefined).trim().toLowerCase()
     const named = placement.project ?? placement.inheritedProject
-    // No copy of it, one without its source (a host that keeps no full copy), or one made away and not taken yet.
-    if (typeof parent?.source !== 'string') return {}
-    if (parent.source !== 'local' || parent.org_role === 'lead' || (named !== undefined && project(named) !== project(parent.project))) return { not_local: true }
-    const state = (parent.sync_hold as { state?: string } | undefined)?.state
-    return state === 'checking' || state === 'unjudged' ? {} : { local_only: true }
+    return parent?.source === 'local' && parent.org_role !== 'lead' && (named === undefined || project(named) === project(parent.project)) ? { local_only: true } : { not_local: true }
   }
 
   /**
@@ -485,7 +489,7 @@ export function createWritePort(deps: WritePortDeps): WritePort {
         ...(all.order !== undefined ? { order: all.order } : {}),
         // An older daemon refuses a field it does not know: it gets no word, and the leader holds the task.
         // One asked private says so itself (KEYED_CREATE_CAP, checked above), whatever its parent is.
-        ...(asks.private ? { private: true } : deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : await asItsParent(placement) : {}),
+        ...(asks.private ? { private: true } : deps.capabilities?.()?.includes(CREATE_LOCAL_CAP) === true ? opts?.localOnly ? { local_only: true } : await asWhatIsAbove(actor, placement) : {}),
         // The key itself proves to the leader that this host asked with it (task-create-key.ts); no reader is given it.
         ...(key ? { created_by_key: key.mark, create_key: asks.key } : {}),
       }

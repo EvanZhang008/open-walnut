@@ -50,6 +50,7 @@ import { log } from '../logging/index.js'
 import { meterRemoteWait, nameStreamHost, ownPartOfRemoteCall } from '../core/remote-wait.js'
 import { doorsClosed, leaderPermitActive, onceOutwardDoorsOpened, outwardDoorRefusal } from '../core/leader/switch/doors.js'
 import { ownBridgeHeld } from '../core/leader/own-bridge-hold.js'
+import { SHORT_BREAK_MS } from '../core/leader/protocol.js'
 import { BridgePushRetry } from './bridge-push-retry.js'
 import { BridgeDialWatch } from './bridge-dial-watch.js'
 import { HoldNews, holdLog } from './daemon-hold-news.js'
@@ -925,6 +926,7 @@ export class DaemonConnection {
   /** Dialled straight to a daemon's URL (connectDirect): no ssh path to fall back on. */
   private _dialledDirect = false
   private _disconnectedSince: number | null = null
+  private _lastLongBreak: { from: number; to: number } | null = null
   /** The same outage in awake time, which is what a session is given up on (awake-down-clock.ts). */
   private _awakeDown = new AwakeDownClock()
   /** Looks at the down clock while the link is down, so its sum follows awake time with no session checking it (host-lost.ts reads it). */
@@ -2036,6 +2038,8 @@ export class DaemonConnection {
   /** When a byte last came on any of this link's sockets (a check's progress after a signal: startProbe). */
   private _lastByteAt = 0
   get disconnectedSince(): number | null { return this._disconnectedSince }
+  /** The last loss of this link, back since, that was long enough for the companion to lead in it (offline-merge/companion-start-wait.ts). */
+  get lastLongBreak(): { from: number; to: number } | null { return this._lastLongBreak }
   /**
    * The latest moment this server may have written to the daemon on its session socket, read only: `open` while the link
    * is up (it may be writing now), else when it went down; null before it ever came up. The daemon counts this Walnut heard
@@ -2558,6 +2562,7 @@ export class DaemonConnection {
       if (changed) this._refusedSince = 0
       this._drainSeenAt = 0
       if (changed) wakeHostLink(`daemon:${this.hostKey}`)
+      if (this._disconnectedSince !== null && Date.now() - this._disconnectedSince >= SHORT_BREAK_MS) this._lastLongBreak = { from: this._disconnectedSince, to: Date.now() }
       this._disconnectedSince = null
       // Rows that waited for this link count that wait out of their delivery (delivery-latency.ts).
       noteHostLinkUp(this.hostKey)

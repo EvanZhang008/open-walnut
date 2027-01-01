@@ -40,19 +40,16 @@ import { addTask, setProjectMetadata, updateTaskRaw } from '../../src/core/task-
 import { createDevice } from '../../src/core/device-auth.js'
 import { bridgeForHost, closeAllBridges } from '../../src/web/ws/bridge-registry.js'
 import { getBackupLeader } from '../../src/core/leader/backup-leader.js'
-import { OWN_MACHINE_EXPERIMENT } from '../../src/core/leader/companion-own-server.js'
-import { STARTS_SESSIONS_EXPERIMENT } from '../../src/core/leader/own-started.js'
 import { _resetOwnStartedForTesting } from '../../src/core/leader/own-started.js'
-import { CONFIG_KIND, configFollower } from '../../src/core/replication/kinds/config.js'
 import { SESSIONS_KIND, sessionsFollower } from '../../src/core/replication/kinds/sessions.js'
 import { companionJournalRecords } from '../../src/core/companion-journal.js'
 import { LEADER_START_CAPABILITY } from '../../src/providers/leader-core.js'
 import { newCallId } from '../../src/lib/op-call-id.js'
 import { PROGRAM_CLIENT } from '../../src/lib/tool-answer-size.js'
 import { waitFor } from '../helpers/poll-wait.js'
+import { BOX, createStandInPm, fillCopy, startsSwitch } from '../helpers/own-machine-pm.js'
 import { deviceCall, fakeLedHost, macDrains, type FakeLedHost } from '../helpers/led-asks-host.js'
 
-const BOX = '__cloudbox__'
 const BOX_SID = '11111111-2222-4333-8444-555555555801'
 const FAR_SID = '11111111-2222-4333-8444-555555555802'
 const now = new Date(Date.now() - 60_000).toISOString()
@@ -61,42 +58,8 @@ let box: FakeLedHost, devbox: FakeLedHost
 const sockets = new Set<WebSocket>()
 const tokens = new Map<string, string>()
 
-/** The stand-in process manager: what it started, what it was asked, and how it answers a start. */
-const pm = {
-  asked: [] as Array<Record<string, any>>,
-  commands: [] as Array<Record<string, any>>,
-  runs: new Map<string, Record<string, any>>(),
-  /** Starts under way there, by task. */
-  starting: new Map<string, string>(),
-  modes: { [BOX_SID]: 'accept' } as Record<string, string>,
-  /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. */
-  start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
-}
-function answer(cmd: Record<string, any>, alias: string): Record<string, unknown> | 'silent' | null | undefined {
-  if (alias !== BOX) return undefined
-  pm.commands.push(cmd)
-  if (cmd.cmd === 'leader.sessions') return { sessions: [...pm.runs.values()], starting: [...pm.starting].map(([taskId, sid]) => ({ sid, taskId })), modes: pm.modes }
-  if (cmd.cmd !== 'leader.start') return undefined
-  pm.asked.push(cmd)
-  const no = (errorKind: string, error: string, extra: Record<string, unknown> = {}) => ({ ok: false, errorKind, error, ...extra })
-  if (pm.start === 'full') return no('needs_leader', 'this machine runs its live session limit (2); it starts once your Mac is back', { detail: { why: 'machine_full' }, nothingStarted: true })
-  if (pm.start === 'old_primary') return no('needs_leader', 'your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { nothingStarted: true })
-  const other = [...pm.runs.values()].find((r) => r.taskId === cmd.taskId && r.sid !== cmd.sid)
-  if (other) return no('session_exists', 'this task has a session on this machine already', { existing: other.sid })
-  if (pm.start === 'failed') return no('internal', 'spawn failed')
-  if (pm.start === 'slow') { pm.starting.set(cmd.taskId, cmd.sid); return 'silent' }
-  const again = pm.runs.has(cmd.sid)
-  pm.runs.set(cmd.sid, { sid: cmd.sid, taskId: cmd.taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, startedAt: Date.now(), state: 'working' })
-  if (pm.start === 'lost') return null
-  if (pm.start === 'broke') return no('internal', 'spawn failed')
-  return { sid: cmd.sid, taskId: cmd.taskId, mode: cmd.mode, cwd: cmd.cwd, ...(again ? { duplicate: true } : {}) }
-}
-
-async function fill(kind: { key(r: never): string; hash(r: never): string }, f: { sync(x: never): Promise<unknown>; put(x: never): Promise<unknown> }, rows: unknown[]): Promise<void> {
-  await f.sync({ entries: rows.map((r) => ({ k: kind.key(r as never), h: kind.hash(r as never) })), asOf: Date.now() } as never)
-  expect(await f.put({ rows, last: true } as never)).toMatchObject({ ok: true })
-}
-const turn = (on: boolean) => fill(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { [OWN_MACHINE_EXPERIMENT]: true, [STARTS_SESSIONS_EXPERIMENT]: on } }])
+/** The stand-in process manager of this machine (helpers/own-machine-pm.ts). */
+const { pm, answer } = createStandInPm(() => ({ [BOX_SID]: 'accept' }))
 
 const ask = (host: FakeLedHost, name: string, args: Record<string, unknown>, o: { callId?: string; sid?: string } = {}) => host.call(name, args, {
   ...(o.sid ? { sid: o.sid } : {}), frame: { threadWrites: [], payload: { name, args, callId: o.callId ?? newCallId(), client: PROGRAM_CLIENT } },
@@ -147,8 +110,8 @@ beforeAll(async () => {
   await setProjectMetadata('Dock', { default_host: BOX, default_cwd: '/home/user/dock' })
   await setProjectMetadata('Sails', { default_host: 'devbox', default_cwd: '/home/user/sails' })
   const row = (sid: string, taskId: string, host: string) => ({ claudeSessionId: sid, taskId, project: 'Dock', host, process_status: 'running', startedAt: now, lastActiveAt: now, messageCount: 3, mode: 'plan', cwd: '/home/user/dock' })
-  await fill(SESSIONS_KIND as never, sessionsFollower() as never, [row(BOX_SID, lead, BOX), row(FAR_SID, far, 'devbox')])
-  await turn(true)
+  await fillCopy(SESSIONS_KIND as never, sessionsFollower() as never, [row(BOX_SID, lead, BOX), row(FAR_SID, far, 'devbox')])
+  await startsSwitch(true)
   await link([LEADER_START_CAPABILITY])
   await macDrains(['task-fields', 'task-create', 'task-move', 'start-asked', 'start-dropped'])
 }, 180_000)
@@ -164,7 +127,7 @@ afterAll(async () => {
   else process.env.WALNUT_LEADER_TAKEOVER_MS = env.takeover
 }, 60_000)
 
-beforeEach(() => { pm.asked = []; pm.commands = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = { [BOX_SID]: 'accept' } })
+beforeEach(() => { pm.reset() })
 
 describe('a task to run on the companion\'s own machine, the primary away', () => {
   it('a session makes one: it starts there at once, no looser than that session, and nothing is kept', async () => {
@@ -354,11 +317,11 @@ describe('where it may have started, nothing is kept and the caller hears so', (
     await waitFor(() => pm.starting.has(id), 10_000, 'the start to go out')
     try {
       for (const on of [true, false]) {
-        await turn(on)
+        await startsSwitch(on)
         _resetOwnStartedForTesting()
         expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 504, code: 'start_unconfirmed' } })
       }
-    } finally { await turn(true) }
+    } finally { await startsSwitch(true) }
     expect(kept(id)).toBe(0)
     pm.starting.clear()
     expect(execution(await ask(devbox, 'task_start', { id }))).toMatchObject({ kept_for_mac: true })
@@ -456,7 +419,7 @@ describe('as before', () => {
     const id = await record()
     await start(id)
     const sid = String(pm.asked[0]!.sid)
-    await turn(false)
+    await startsSwitch(false)
     _resetOwnStartedForTesting()
     try {
       expect((await user('GET', '/api/v1/sessions')).body.sessions.some((s: { id: string }) => s.id === sid)).toBe(true)
@@ -464,7 +427,7 @@ describe('as before', () => {
       expect(pm.commands.find((c) => c.cmd === 'leader.control')).toMatchObject({ action: 'stop', sid })
       expect(await ask(devbox, 'task_start', { id })).toMatchObject({ ok: false, api: { status: 409, code: 'session_exists' } })
       expect(kept(id)).toBe(0)
-    } finally { await turn(true) }
+    } finally { await startsSwitch(true) }
   })
 
   it('with the switch off, and nothing of it left there, the process manager is never asked for them', async () => {
@@ -472,14 +435,14 @@ describe('as before', () => {
     await ask(devbox, 'task_start', { id: await record() })
     pm.commands = []
     _resetOwnStartedForTesting()
-    await turn(false)
+    await startsSwitch(false)
     try {
       const id = await record()
       await user('GET', '/api/v1/sessions')
       expect(execution(await start(id))).toMatchObject({ kept_for_mac: true })
       await ask(devbox, 'task_start', { id: await record() })
       expect(pm.commands.filter((c) => c.cmd === 'leader.sessions')).toEqual([])
-    } finally { await turn(true) }
+    } finally { await startsSwitch(true) }
   })
 
   it('with the switch off a start is kept; what runs goes on, and gets no kept start beside it', async () => {
@@ -487,7 +450,7 @@ describe('as before', () => {
     await start(running)
     const id = await record()
     pm.asked = []
-    await turn(false)
+    await startsSwitch(false)
     try {
       const r = await start(id)
       expect(execution(r)).toMatchObject({ kept_for_mac: true })
@@ -498,7 +461,7 @@ describe('as before', () => {
       expect(pm.asked).toHaveLength(0)
       expect(kept(running)).toBe(0)
       expect((await user('GET', '/api/v1/sessions')).body.sessions.some((s: { task_id?: string }) => s.task_id === running)).toBe(true)
-    } finally { await turn(true) }
+    } finally { await startsSwitch(true) }
   })
 
   it('an older process manager on this machine: kept, with why', async () => {

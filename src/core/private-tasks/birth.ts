@@ -45,6 +45,11 @@ export function wordsReason(entry: string): string {
   return `It matches the hard rule "${entry}"`;
 }
 
+/** The hold of a task made while this computer was away of which nobody can say whether it was to stay local: only a person sends it. */
+export function notSaidHold(target: TaskSource, at: string): SyncHold {
+  return { target, state: 'unjudged', asked: 'unknown', reason: 'Made while this computer was away, and whether it was to stay local was not kept', at };
+}
+
 /**
  * The source and hold of a task about to be created with `target` as its project's outside
  * service ('local': it syncs nowhere). `explicitLocal`: the creator asked for Local. `privateAsked`: it

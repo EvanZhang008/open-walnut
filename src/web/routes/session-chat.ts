@@ -52,6 +52,7 @@ import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 import { boxRefOf, pressOfWire, threadPressOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { pressedAt } from '../../core/org/held-press.js'
+import { isFollower } from '../../core/server-role.js'
 import { refusal } from '../../lib/coded-refusal.js'
 
 /**
@@ -95,6 +96,18 @@ export function registerSessionChatRpc(): void {
     }
 
     log.web.info('session start via RPC', { taskId: data.taskId, host: data.host, cwd: data.cwd, mode: data.mode })
+    if (isFollower() && rpcCallerIsPerson()) {
+      // For the companion's own machine while it leads: started there, or why not (leader/start-doors.ts).
+      const text = (k: string) => (typeof data[k] === 'string' && data[k] ? data[k] as string : undefined)
+      const { launchAs } = await import('../../core/leader/start-doors.js')
+      const own = await launchAs({ person: true, unproven: false }, {
+        message: data.message, cwd: text('cwd') ?? '', host: text('host'), taskId: text('taskId'), project: text('project'),
+        mode: text('mode'), model: text('model'), effort: text('effort'), engine: text('engine'), needsPrimary: [!text('cwd') && !text('taskId') && 'a start that names no folder'], source: 'web-ui',
+      })
+      const error = own?.kind === 'answer' ? own.body.error as { message?: string } | undefined : own ? { message: 'Your Mac just came back. Start again in a moment.' } : undefined
+      if (error) throw new Error(error.message)
+      if (own) return
+    }
     // One session per task (core/sessions/one-session-per-task.ts): a start for a
     // task that already holds a conversation continues it.
     if (typeof data.taskId === 'string' && data.taskId) {

@@ -57,8 +57,14 @@ export class WaitsApart extends Error {
    * on: what it holds back on its host is let go only by its ack.
    */
   readonly untilDone?: () => Promise<void>;
-  constructor(message: string, opts: { notYet?: boolean; untilDone?: () => Promise<void> } = {}) {
+  /**
+   * Set (with `notYet`): past the bound of its free waits the record is not given up but applied as it is,
+   * with V2Context `waitedOut` (a task whose maker or parent never came: apply-v2.ts applyTaskCreate).
+   */
+  readonly thenTaken?: boolean;
+  constructor(message: string, opts: { notYet?: boolean; untilDone?: () => Promise<void>; thenTaken?: boolean } = {}) {
     super(message);
+    if (opts.thenTaken) this.thenTaken = true;
     if (opts.notYet) this.notYet = true;
     if (opts.untilDone) this.untilDone = opts.untilDone;
   }

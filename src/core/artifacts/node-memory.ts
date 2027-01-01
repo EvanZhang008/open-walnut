@@ -458,6 +458,11 @@ export async function readNodeMemory(taskId: string): Promise<AgentMemory | unde
   return publicOf(await changeNodeMemory(taskId, () => null));
 }
 
+/** The row this task was last sent as (what a read that fails for a moment keeps, never "no memory"), or itself. */
+export function lastReplicaRow<T extends object>(t: T): T {
+  return (projected.get(t)?.row as T | undefined) ?? t;
+}
+
 /**
  * The task rows a follower's copy gets (replication/task-replica.ts): each row of a task with a
  * MEMORY.md carries it as `agent_memory`, as rows did before the file, so a replica (the companion,
@@ -469,8 +474,6 @@ const projected = new WeakMap<object, { mtimeMs: number; size: number; row: obje
 /** A file that is not there (as opposed to one that could not be read now). */
 const gone = (err: unknown): boolean => (err as NodeJS.ErrnoException)?.code === 'ENOENT' || (err as NodeJS.ErrnoException)?.code === 'ENOTDIR';
 export async function replicaRows<T extends { id: string }>(tasks: readonly T[]): Promise<readonly T[]> {
-  /** The row this task was last sent as: what a read that fails for a moment keeps, never "no memory". */
-  const last = (t: T): T => (projected.get(t)?.row as T | undefined) ?? t;
   // Both layouts (nodeMemoryIds): the folder by task id alone is empty in the one tree by project, and every
   // follower then read each MEMORY.md as empty while the leader was away (2026-12-09).
   let ids: Set<string>;
@@ -478,7 +481,7 @@ export async function replicaRows<T extends { id: string }>(tasks: readonly T[])
     ids = new Set(await nodeMemoryIds({ strict: true }));
   } catch {
     // The folders could not be listed now (too many open files, a disk error): each row as it was last sent.
-    return tasks.map(last);
+    return tasks.map(lastReplicaRow);
   }
   if (!ids.size) return tasks;
   const out: T[] = [];
@@ -498,7 +501,7 @@ export async function replicaRows<T extends { id: string }>(tasks: readonly T[])
     } catch (err) {
       // Not there: no memory. Not readable now: the row as it was last sent, and nothing remembered, so the
       // next round reads again (it was kept as "no memory" until the file changed).
-      out.push(gone(err) ? t : last(t));
+      out.push(gone(err) ? t : lastReplicaRow(t));
     }
   }
   return out;

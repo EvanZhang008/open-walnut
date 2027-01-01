@@ -82,7 +82,7 @@ import { isDerivedTag, namesDerivedTag, normalizeTags } from './tag-model.js';
 import { linkTargetOfTag, newLinkTags, relabelLinkTags, mergeLinkNames, MAX_AUTO_LINKS } from './link-tags.js';
 import { forgetLinks, keepEnds, recordLinks, type LinkRecord } from './link-record.js';
 import { recordRemoteLink, findLiveClaimants, getRemoteLink, isRemoteIdBlocked } from './task-remote-links.js';
-import { decideBirth } from './private-tasks/birth.js';
+import { decideBirth, notSaidHold } from './private-tasks/birth.js';
 import { holdWhenProjectLocal, ownHold, projectOwnsHold, projectOwnsTaskHold, PARENT_KEPT_LOCAL_REASON, PARENT_MADE_LOCAL_REASON } from './private-tasks/hold-owner.js';
 import { syncRulesFor } from './private-tasks/provider-rules.js';
 import { isPrivateTaskBlocked } from './private-tasks/sync-guard.js';
@@ -1753,6 +1753,13 @@ let writersWaitingForInit = 0;
 /** Their order: each takes its place on the lock after the one before it. */
 let initQueue: Promise<unknown> = Promise.resolve();
 
+const taskWriteListeners = new Set<() => void>();
+/** Called after every locked section of this process's task store, whether or not its write raises an event. Returns the stop. */
+export function onTaskStoreWrite(cb: () => void): () => void {
+  taskWriteListeners.add(cb);
+  return () => { taskWriteListeners.delete(cb); };
+}
+
 function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
   const prev = writeLock;
   let resolve: () => void;
@@ -1801,6 +1808,7 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
         if (taskStoreCacheSeeded === seededAtStart && totalChanges() !== changesAtStart) invalidateTaskStoreCache();
       } finally {
         resolve!();
+        for (const cb of taskWriteListeners) { try { cb(); } catch { /* one listener never stops the others */ } }
       }
     });
 }
@@ -2801,6 +2809,9 @@ export interface AddTaskInput {
   /** Whether its maker asked for local only was lost on the way here (offline-merge/apply-v2.ts): bound for an
    *  outside service, it is held until a person sends it. */
   localUnknown?: boolean;
+  /** A task above it, in whatever project, is kept local (private-tasks/above.ts), or with `localUnknown` may be:
+   *  it is born local and stays so in every project. */
+  localAbove?: boolean;
   /** Its maker said the task is private (task_create `local: true`), with `source: 'local'`: it carries
    *  its hold whatever its project (private-tasks/birth.ts). A bare `source: 'local'` is also a launch's
    *  default, so alone it marks nothing in a project that syncs nowhere. */
@@ -4928,7 +4939,8 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
       const explicitLocal = input.source === 'local';
       // A subtask of a held parent is held the same way: a private parent's work is private.
       const parentHold = parentHere?.source === 'local' && parentHere.org_role !== 'lead' ? parentHere.sync_hold : undefined;
-      const parentKept = parentHold?.state === 'private' || parentHold?.state === 'chosen' || parentHold?.state === 'unjudged';
+      const itsParentKept = parentHold?.state === 'private' || parentHold?.state === 'chosen' || parentHold?.state === 'unjudged';
+      const parentKept = itsParentKept || input.localAbove === true;
       const target = source !== 'local' ? source
         // The Inbox syncs nowhere: a parent still being checked there has nothing to hand down.
         : inInbox ? 'local'
@@ -4940,12 +4952,13 @@ export async function addTask(input: AddTaskInput): Promise<{ task: Task; syncRe
         canJudge: privacyJudgeAvailable(rules), now,
       });
       source = decided.source;
-      syncHold = decided.hold && !explicitLocal && parentHold && decided.hold.state === 'chosen'
+      // Only a hold taken from that very parent goes with the parent's (hold-tending.ts).
+      syncHold = decided.hold && !explicitLocal && itsParentKept && decided.hold.state === 'chosen'
         ? { ...decided.hold, from_parent: true, reason: PARENT_KEPT_LOCAL_REASON }
         : decided.hold;
-      if (input.localUnknown && target !== 'local' && (!syncHold || syncHold.state === 'checking' || syncHold.from_parent)) {
+      if (input.localUnknown && target !== 'local' && (!syncHold || syncHold.state === 'checking' || syncHold.from_parent || input.localAbove)) {
         source = 'local';
-        syncHold = { target, state: 'unjudged', asked: 'unknown', reason: 'Made while this computer was away, and whether it was to stay local was not kept', at: now };
+        syncHold = notSaidHold(target, now);
       }
     }
 

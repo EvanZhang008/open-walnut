@@ -37,7 +37,7 @@ export const NOT_TAKEN_WHY = {
   led_ask_not_now: { passes: 'soon', says: 'an ask for the user\'s yes this box could not make at that moment: too many open, or its store was not ready' },
   op: { passes: 'no', says: 'an op this box does not run for a host' },
   companion_field: { passes: 'no', says: 'a field this box writes only when the primary merges it, or a task it may not tell of' },
-  own_machine: { passes: 'no', says: 'a call of this box\'s own machine that its route leaves to the primary, or about a task kept off it' },
+  own_machine: { passes: 'no', says: 'a call of this box\'s own machine that its route leaves to the primary' },
   own_close: { passes: 'no', says: 'a session\'s close of its own task: the primary\'s, with the checks it makes' },
 } as const satisfies Record<string, { passes: RefusalPasses; says: string }>
 

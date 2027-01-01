@@ -91,7 +91,7 @@ const FLUSH_BATCH_MAX = 100;
  *  scope an update (see TaskOp in task-outbox.ts); the two reorder kinds carry
  *  whole-list ordering (no per-row LWW clock). */
 export type TaskOpInput =
-  | { type: 'create'; task: Task; callerSid?: string; humanTouchAt?: string }
+  | { type: 'create'; task: Task; callerSid?: string; makerUnknown?: boolean; humanTouchAt?: string }
   | { type: 'update'; task: Task; touched?: string[]; append?: { note?: string }; fields?: TaskFieldWrites; by?: TaskWriter; report?: CarriedReport }
   | { type: 'delete'; id: string }
   | { type: 'reorder'; project: string; taskIds: string[] }
@@ -108,7 +108,7 @@ export function buildTaskOp(op: TaskOpInput): TaskOp {
     case 'reorder-pins':
       return { opId, type: 'reorder-pins', at, taskIds: op.taskIds };
     case 'create':
-      return { opId, type: 'create', at, task: op.task, ...(op.callerSid ? { callerSid: op.callerSid } : {}), ...(op.humanTouchAt ? { humanTouchAt: op.humanTouchAt } : {}) };
+      return { opId, type: 'create', at, task: op.task, ...(op.callerSid ? { callerSid: op.callerSid } : {}), ...(op.makerUnknown ? { makerUnknown: true as const } : {}), ...(op.humanTouchAt ? { humanTouchAt: op.humanTouchAt } : {}) };
     case 'update':
       return {
         opId, type: 'update', at, task: op.task,
@@ -605,6 +605,17 @@ export function createRecordOf(task: Task): { fields: Record<string, unknown>; p
   };
 }
 
+/**
+ * What this box says of outside services for a task whose maker did not ask for local only (one that did never
+ * comes here: rowNeedsWholeCreate): by the tasks above it as they are here. Nothing when who made it is not known here.
+ */
+async function saysOfLocal(op: Extract<TaskOp, { type: 'create' }>): Promise<{ says?: 'notLocal' | 'localOnly' | 'asAbove' }> {
+  if (op.makerUnknown) return {};
+  const { localAboveHere } = await import('./private-tasks/above.js');
+  const above = await localAboveHere(op.task.parent_task_id ? [op.task.parent_task_id] : []);
+  return { says: above === 'open' ? 'notLocal' : above === 'kept' ? 'localOnly' : 'asAbove' };
+}
+
 /** Slice 3d: a task born here while the Mac does not answer goes into the journal as `task-create`. */
 async function journalCreate(op: Extract<TaskOp, { type: 'create' }>): Promise<boolean> {
   // Its local-only mark and the like ride the whole row alone: the queue keeps it, and a start kept for it waits (asked-starts.ts).
@@ -616,7 +627,7 @@ async function journalCreate(op: Extract<TaskOp, { type: 'create' }>): Promise<b
     // older Mac would refuse it under its old rule, and the companion already applied the new one.
     return journalTaskCreate({
       opId: op.opId, taskId: op.task.id, ...createRecordOf(op.task),
-      notLocal: true, // one made local only never comes here (rowNeedsWholeCreate, above)
+      ...await saysOfLocal(op),
       ...(op.humanTouchAt ? { humanTouchAt: op.humanTouchAt } : {}),
       ...(op.callerSid ? { actor: { kind: 'session' as const, sid: op.callerSid } } : {}),
     })?.ok === true;

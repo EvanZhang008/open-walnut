@@ -63,6 +63,7 @@
  * since nothing here will ever look at it. An ask's stamp is written only once its record is.
  */
 
+import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { isInboxProject } from '../inbox-project.js';
 import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
@@ -128,14 +129,15 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     throw new RefusedWrite(`session ${sid} on ${ctx.hostKey} is of a kind of run ${thisMachine()} does not know (${String(record.run)}); it was not taken over and is left running there`);
   }
   const run = taskRunSession(record) !== null;
+  const ownTask = isOwnTaskRun(record, ctx.hostKey);
   const minted = String(record.taskId ?? '');
   const taskId = run ? runTaskId(ctx.hostKey, minted, ctx.remap) : resolveTaskId(ctx.hostKey, minted, ctx.remap);
   const task = await taskOrNull(taskId);
   if (!task || task.id !== taskId) {
-    if (run && taskId && !createDecided(record.opId)) throw new WaitsApart(`the task of session ${sid} (${taskId}) has not reached ${thisMachine()}`, { notYet: true });
+    if (run && !ownTask && taskId && !createDecided(record.opId)) throw new WaitsApart(`the task of session ${sid} (${taskId}) has not reached ${thisMachine()}`, { notYet: true });
     throw new RefusedWrite(`the task of that ask (${taskId}) is not on ${thisMachine()}`);
   }
-  const whose = run ? whoseRunTask(ctx.hostKey, task) : madeBy(ctx.hostKey, task) ? 'run' : 'other';
+  const whose = ownTask ? 'run' : run ? whoseRunTask(ctx.hostKey, task) : madeBy(ctx.hostKey, task) ? 'run' : 'other';
   if (whose === 'unknown') {
     throw new RefusedWrite(`session ${sid} on ${ctx.hostKey} works for a task whose origin ${thisMachine()} no longer knows (${taskId}); it was not taken over and is left running there`, { leavesRunning: true });
   }
@@ -144,7 +146,12 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   }
   // A run the host started from the routine template: a routine's, or a plugin job's new task's.
   if (record.routine !== undefined) return await adoptRun(ctx, record, sid, task, routineOf(record));
-  if (run) return await adoptRun(ctx, record, sid, task, null);
+  if (run) {
+    return await adoptRun(ctx, record, sid, task, null).catch((err: unknown) => {
+      if (!ownTask || !(err instanceof Error) || err.name !== 'TaskSessionTakenError') throw err;
+      return adoptBeside(ctx, record, sid, task);
+    });
+  }
   const agentId = agentOf(record);
   const cwd = typeof record.cwd === 'string' && record.cwd.startsWith('/') ? record.cwd : undefined;
   const mode = await allowedMode(ctx.hostKey, record.mode, sid);
@@ -210,8 +217,12 @@ async function stampAsk(task: import('../types.js').Task, record: V2Record): Pro
   await updateTaskRaw(task.id, { walnut_agent: true, ...(agentId !== 'general' ? { agent_id: agentId } : {}) }, { source: 'offline-handover' });
 }
 
+type RunRecord = { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown; primaryTask?: unknown };
+/** A run of one of this Mac's own tasks, started by the companion's machine because this Mac said it takes that (`task-start-primary`). */
+const isOwnTaskRun = (record: RunRecord, hostKey: string): boolean => record.primaryTask === true && hostKey === CLOUD_BOX_HOST_ALIAS && taskRunSession(record) !== null;
+
 /** The session of a `run: 'task'` record a host started alone (its id), or null for any other record. */
-export function taskRunSession(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown }): string | null {
+export function taskRunSession(record: RunRecord): string | null {
   if (record.kind !== 'session' || record.run !== 'task' || record.routine !== undefined) return null;
   return typeof record.sid === 'string' && SID_RE.test(record.sid) ? record.sid : null;
 }
@@ -220,10 +231,11 @@ export function taskRunSession(record: { kind?: unknown; run?: unknown; routine?
  * The letter's words for a refused or given-up run whose CLI is ended (endRefusedRun), or '': that it is
  * asked to end, what stays true when its host does not answer, and how to get back to what it did.
  */
-export function refusedRunWords(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown; cwd?: unknown }, hostKey: string): string {
+export function refusedRunWords(record: RunRecord & { cwd?: unknown }, hostKey: string): string {
   const sid = taskRunSession(record);
   if (!sid) return '';
   const cwd = typeof record.cwd === 'string' && record.cwd ? ` in ${record.cwd}` : '';
+  if (isOwnTaskRun(record, hostKey)) return `; its session ${sid} on ${hostKey} is left running. To go on from it, run "claude --resume ${sid}"${cwd} on ${hostKey}`;
   return `; its session ${sid} on ${hostKey} is being ended (it goes on there if ${hostKey} cannot be reached). Its conversation and its files stay there: to go on from it, run "claude --resume ${sid}"${cwd} on ${hostKey}`;
 }
 
@@ -237,7 +249,9 @@ export function _setEndAgainForTesting(ms: readonly number[] | null): void { end
  * server never signals a pid). Not awaited: the drain goes on whatever the daemon answers. A host that
  * gave no answer (its link went down as the drain ended) is asked again a few times.
  */
-export function endRefusedRun(record: { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown }, hostKey: string, asked = 0): void {
+export function endRefusedRun(record: RunRecord, hostKey: string, asked = 0): void {
+  // A start of a task this Mac made itself: it did what this Mac said it may, so it is never ended for it.
+  if (isOwnTaskRun(record, hostKey)) return;
   const sid = taskRunSession(record);
   if (!sid) return;
   void (async () => {
@@ -312,6 +326,28 @@ async function adoptRun(
   ctx.result.replayed++;
   if (routine) log.session.info('offline handover: adopted a routine run the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, jobId: routine.id, slotMs: routine.slotMs, mode, model });
   else log.session.info('offline handover: adopted the session of a task a plugin job created while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, mode, model });
+}
+
+/**
+ * This Mac started its own task too, so the task has its session. The companion's machine did work in
+ * the other one, and a task holds one session: that session stays, on a task of its own beside this one
+ * (under the same parent, as private as this one: kept-with.ts), and the letter asks the person which to
+ * keep. Neither is ended.
+ */
+async function adoptBeside(ctx: V2Context, record: V2Record, sid: string, task: import('../types.js').Task): Promise<void> {
+  const [{ addTaskIdempotently }, { bus, EventNames }, { bornOf }] = await Promise.all([import('../task-create-idempotency.js'), import('../event-bus.js'), import('./kept-with.js')]);
+  const { task: beside, reused } = await addTaskIdempotently({
+    title: `${task.title} (second session)`, project: task.project, ...await bornOf(task),
+    description: `This session was started on the cloud companion's machine while ${thisMachine()} was away, for the task "${task.title}" (${task.id}), which was started on ${thisMachine()} too.`,
+    // The session alone says which create this is: the first task's words may change before a retry.
+  }, `second-session:${sid}`, { sid });
+  if (!reused) {
+    bus.emit(EventNames.TASK_CREATED, { task: beside }, ['web-ui'], { source: 'offline-handover' });
+    // Before the adoption: once the session's record is here, a drain cut after it says no more of this one.
+    ctx.conflicts.addDurable([{ kind: 'second-session', seq: record.seq, ...(record.opId ? { opId: record.opId } : {}), recordKind: 'session', taskId: task.id, replica: beside.id }]);
+  }
+  await adoptRun(ctx, record, sid, beside, null);
+  log.session.warn('offline handover: a task was started here and on the companion\'s machine; both sessions are kept', { taskId: task.id, secondTaskId: beside.id, sessionId: sid });
 }
 
 /**

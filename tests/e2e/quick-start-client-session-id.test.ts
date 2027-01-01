@@ -23,6 +23,9 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-qs-client-si
 import { WALNUT_HOME } from '../../src/constants.js'
 import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { startServer, stopServer } from '../../src/web/server.js'
+import { addLaunchTask } from '../../src/core/sessions/quick-start.js'
+import { pressTakenAway } from '../../src/core/leader/start-doors.js'
+import { updateConfig } from '../../src/core/config-manager.js'
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js'
 
 const MOCK_CLI = path.resolve(import.meta.dirname, '../providers/mock-claude.mjs')
@@ -89,5 +92,23 @@ describe('quick-start client-supplied session id', () => {
     expect(res.sessionId).toBeTruthy()
     expect(res.sessionId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i)
     expect(res.sessionId).not.toContain('passwd')
+  })
+  // The companion made this press's task while this server was away (leader/start-doors.ts), and the page sends it again here.
+  it('a press the companion took while this server was away finds its task: one task, one session', async () => {
+    const cwd = path.join(WALNUT_HOME, 'qs-taken-away')
+    await fs.mkdir(cwd, { recursive: true })
+    const press = 'a4c81d5e-2b3f-4a6c-9d7e-1f2a3b4c5d6e'
+    const { task } = await addLaunchTask({ message: 'Coil the ropes', cwd, project: '', source: 'web', key: `press:${press}` } as never)
+    // Switch off: as before, the press knows nothing of it.
+    expect(await pressTakenAway(press)).toBeNull()
+    await updateConfig({ experimental: { companion_starts_sessions: true } } as never)
+    expect(await pressTakenAway(press)).toEqual({ taskId: task.id })
+    const first = await quickStart({ cwd, message: '', sessionId: press })
+    expect(first).toMatchObject({ status: 200, taskId: task.id })
+    const again = await quickStart({ cwd, message: '', sessionId: press })
+    expect(again).toMatchObject({ status: 200, taskId: task.id, sessionId: first.sessionId })
+    // Another press is a task of its own.
+    const other = await quickStart({ cwd, message: '', sessionId: 'b5d92e6f-3c4a-4b7d-8e8f-2a3b4c5d6e7f' })
+    expect(other.taskId).not.toBe(task.id)
   })
 })

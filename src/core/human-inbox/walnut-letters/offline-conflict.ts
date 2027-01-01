@@ -71,7 +71,8 @@ interface Words {
     refused: (reason: string) => string;
     givenUp: (reason: string) => string;
     waiting: (reason: string) => string;
-    startedUnread: (machines: string) => string;
+    startedUnread: (machines: string, own: boolean) => string;
+    secondSession: (task: string, link: string) => string;
     actorDropped: (reason?: string) => string;
     parentRefused: (reason: string) => string;
     createCollision: (reason: string) => string;
@@ -137,7 +138,8 @@ const WORDS: ByLang<Words> = {
       refused: (reason) => `the Mac refused a change made while away: ${clause(reason)}.`,
       givenUp: (reason) => `could not apply: ${clause(reason)}.`,
       waiting: (reason) => `waits, nothing of it is lost: ${clause(reason)}.`,
-      startedUnread: (machines) => `your Mac started it, though what ran on ${machines} could not be read. If it was started there too, that second session is ended once it can be read, and a letter tells you so.`,
+      startedUnread: (machines, own) => `your Mac started it, though what ran on ${machines} could not be read. If it was started there too, ${own ? 'both sessions are kept' : 'that second session is ended'} once it can be read, and a letter tells you so.`,
+      secondSession: (task, link) => `it was started twice: on your Mac, and on the cloud companion's machine while your Mac was away. Both sessions are kept. The second one is on a task of its own, [${task}](${link}). Keep the one you want and complete the other.`,
       actorDropped: (reason) => `a change from a device that is no longer paired was not applied${reason ? ` (${reason})` : ''}.`,
       parentRefused: (reason) => `the parent link was not applied: ${clause(reason)}.`,
       createCollision: (reason) => `a task created while away got a new id (${reason}).`,
@@ -199,7 +201,8 @@ const WORDS: ByLang<Words> = {
       refused: (reason) => `Mac 拒绝了离线期间的一处改动：${reason}。`,
       givenUp: (reason) => `无法应用：${reason}。`,
       waiting: (reason) => `正在等待，内容都还在：${reason}。`,
-      startedUnread: (machines) => `Mac 已经启动了它，但没能读到 ${machines} 上运行过什么。如果那边也启动过，等读到以后，那个多出来的会话会被结束，并会有一封信告诉你。`,
+      startedUnread: (machines, own) => `Mac 已经启动了它，但没能读到 ${machines} 上运行过什么。如果那边也启动过，等读到以后，${own ? '两个会话都会留着' : '那个多出来的会话会被结束'}，并会有一封信告诉你。`,
+      secondSession: (task, link) => `它被启动了两次：一次在 Mac 上，一次是 Mac 不在时在云端那台机器上。两个会话都留着，第二个放在单独的任务里：[${task}](${link})。留下你要的那个，把另一个完成即可。`,
       actorDropped: (reason) => `一台已不再配对的设备所做的改动没有应用${reason ? `（${reason}）` : ''}。`,
       parentRefused: (reason) => `父任务链接没有应用：${reason}。`,
       createCollision: (reason) => `离线期间新建的一个任务换了新 id（${reason}）。`,
@@ -248,7 +251,8 @@ function itemLine(w: Words, e: ConflictEntry, drainId: string): string {
     case 'task-field': return i.taskField(fieldName(w, e.field), e.kept === 'replica', p(e.mac), p(e.replica));
     case 'task-deleted': return i.taskDeleted(fieldName(w, e.field), p(e.replica));
     case 'waiting': return i.waiting(reasonOf(w, e));
-    case 'started-unread': return i.startedUnread(String(e.field ?? '').replace(CLOUD_BOX_HOST_ALIAS, () => w.companionMachine));
+    case 'second-session': return i.secondSession(String(e.replica ?? ''), taskLink(String(e.replica ?? '')));
+    case 'started-unread': return i.startedUnread(String(e.field ?? '').replace(CLOUD_BOX_HOST_ALIAS, () => w.companionMachine), e.recordKind === 'start');
     case 'refused': return `${i.refused(reasonOf(w, e))}${e.bodiesLost ? w.lost : ''}`;
     case 'given-up': return `${i.givenUp(reasonOf(w, e))}${e.bodiesLost ? w.lost : w.attached}`;
     case 'actor-dropped': return i.actorDropped(e.reason ? p(e.reason) : undefined);
@@ -327,12 +331,13 @@ export function conflictLetterIn(lang: LetterLang, file: ConflictLogFile): Confl
     body += line;
     links.push(entryLink);
     if (e.taskId) { links.push(taskLink(e.taskId)); if (!taskRefs.includes(e.taskId)) taskRefs.push(e.taskId); }
+    if (e.kind === 'second-session' && typeof e.replica === 'string' && !taskRefs.includes(e.replica)) taskRefs.push(e.replica);
     shown++;
   }
   if (shown < n) body += w.moreLine(n - shown, all);
   body += settledLine;
   if (shown < n || settled > 0) links.push(all);
-  return { subject: only ? only.subject(n) : w.subject(n), markdown: body, taskRefs: taskRefs.slice(0, 20), links, needed: n, listed: shown, settled };
+  return { subject: only ? only.subject(n) : w.subject(n), markdown: body, taskRefs, links, needed: n, listed: shown, settled };
 }
 
 const SAMPLE_BASE = { v: 2 as const, home: '/tmp/walnut-sample', startedAt: '2026-11-02T00:00:00.000Z' };
@@ -359,7 +364,7 @@ export const OFFLINE_CONFLICT = letterKind<ConflictLogFile>({
     },
     {
       ...SAMPLE_BASE, drainId: 'd-sample-3', hostKey: 'companion',
-      entries: [{ kind: 'started-unread', seq: 0, recordKind: 'start-asked', taskId: 't-5', field: '__cloudbox__' }],
+      entries: [{ kind: 'started-unread', seq: 0, recordKind: 'start-asked', taskId: 't-5', field: '__cloudbox__' }, { kind: 'second-session', seq: 1, recordKind: 'session', taskId: 't-5', replica: 't-6' }],
     },
     {
       ...SAMPLE_BASE, drainId: 'd-sample-2', hostKey: 'dev-box',

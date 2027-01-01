@@ -377,6 +377,7 @@ export const REARMING: Record<string, Clock[]> = {
     'same',
     ['none', 'The wait for the window\'s jobs to end before its log line: memory and a log line.'],
   ],
+  'src/core/offline-merge/apply-session.ts': [['none', 'The next ask to end a run that was not adopted, whose host gave no answer (endRefusedRun: 5 s, a minute, five minutes): a stop sent to that host and a log line, nothing in the home.']],
   'src/core/offline-merge/ledger.ts': [['gated', 'The applied-ops ledger\'s prune (armPrune): a minute after the ledger opens, then hourly, deletes rows past 30 days from cache/applied-ops.sqlite in batches of 1 to 8 rows up to 20 s apart; each batch asks homeWritesStopped() first, and a stopped home waits for the next hour.']],
   'src/core/session-channel/handed-sessions.ts': [['gated', 'The prune of the handed queue rows (armLinesPrune): ten minutes after the first note of a store open, then hourly, deletes session_host_lines rows past 30 days from sessions.sqlite, 100 rows a transaction 250 ms apart; the tick asks homeWritesStopped() once its background turn is granted and before each batch, and a stopped home waits for the next hour.']],
   'src/core/leader/switch/setup-follow.ts': [['gated', 'The setup saved from Settings > Remote Hosts, followed after the restart (followSetupAtBoot): every 60 s for 10 tries, then every 5 min, while a witness of it is missing; no end before this server first led, 30 tries once it led; each try asks homeWritesStopped() first, sets the witnesses up and writes local/leader-switch/setup.json.']],

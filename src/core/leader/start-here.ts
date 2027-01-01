@@ -8,6 +8,9 @@
  * and the person. A session on another host asks as before, whatever it names, and so does a caller that
  * is no session (a script, a terminal): neither starts anything here.
  *
+ * Which task: one made here since the primary went away, or one of the primary's own with no session, on
+ * the terms of primary-task.ts. A press that makes its task too comes through start-doors.ts.
+ *
  * What keeps a task to one session. Its start is a `session` record in the process manager's journal or
  * a `start-asked` in this one, never both, and the first written stands:
  *   - a start kept already is said again, and starts nothing here (keptForPrimary);
@@ -23,7 +26,7 @@
 import crypto from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js'
-import { LEADER_START_CAPABILITY } from '../../providers/leader-core.js'
+import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../providers/leader-core.js'
 import { isExternalCallerSid } from '../../providers/gateway-core.js'
 import { fromHost } from '../hosts/session-host-origin.js'
 import type { StartCaller } from '../sessions/delegated-mode.js'
@@ -31,12 +34,13 @@ import { sessionExistsWords } from '../sessions/one-session-per-task.js'
 import type { SessionMode } from '../types.js'
 import type { ReplicaWriteResult } from '../../replica/dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor } from '../../replica/write-port.js'
-import { TASK_START_CAP, awayStartCore, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
+import { TASK_START_CAP, awayStartCore, type StartAsk, type StartCoreDeps, type StartWrite } from '../../replica/start-core.js'
 import { answersAsOwnServer } from './companion-own-server.js'
 import {
   MAY_HAVE_STARTED_CODE, START_NOT_KNOWN_CODE, journalKeptStart, keptForPrimary, madeWhileAway, mayHaveStartedWords, noteStartHere, startNotKnownWords,
 } from './start-kept.js'
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
+import { primaryTaskRefusal } from './primary-task.js'
 import { noteStartsMade } from './starts-mark.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
@@ -54,14 +58,16 @@ async function askStart(params: Record<string, unknown>, timeoutMs: number): Pro
   const taskId = String(params.taskId)
   // It never reached the process manager, so nothing says whether the task runs already: not started, and not kept
   // either, while that machine is waited for (own-started.ts outOfReach). After that the start is the primary's.
-  const notAsked = (why: string): StartReply => (ownStarted().outOfReach()
+  const notAsked = (why: string): StartReply => (ownStarted().outOfReach() || params.check === true
     ? refused('needs_leader', `the part of ${MACHINE} that runs your Mac's sessions does not answer`, true, { why: 'machine_not_reached' })
     : refused(START_NOT_KNOWN_CODE, startNotKnownWords(taskId), true, { why }))
   const [{ getBackupLeader }, { bridgeRequest, bridgeForHost, bridgeHasCapability, BridgeOfflineError }] = await Promise.all([import('./backup-leader.js'), import('../../web/ws/bridge-registry.js')])
   const leader = await getBackupLeader()
   const lead = leader?.leadFor(CLOUD_BOX_HOST_ALIAS)
   if (!leader || !lead) return notAsked('not_leading')
-  if (bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected && !bridgeHasCapability(CLOUD_BOX_HOST_ALIAS, LEADER_START_CAPABILITY)) {
+  // An older one would start what it is only to check, and not know a task of the primary's own from one made here.
+  const needed = params.check === true || params.primaryTask === true ? LEADER_START_PRIMARY_CAPABILITY : LEADER_START_CAPABILITY
+  if (bridgeForHost(CLOUD_BOX_HOST_ALIAS).connected && !bridgeHasCapability(CLOUD_BOX_HOST_ALIAS, needed)) {
     return refused('needs_leader', `the part of ${MACHINE} that runs your Mac's sessions is an older Walnut that cannot start one for the companion`, true, { why: 'daemon_needs_upgrade' })
   }
   let r: Record<string, unknown>
@@ -69,7 +75,7 @@ async function askStart(params: Record<string, unknown>, timeoutMs: number): Pro
     r = await bridgeRequest(CLOUD_BOX_HOST_ALIAS, 'leader.start', { walnutId: lead.walnutId, epoch: lead.epoch, ...params }, timeoutMs)
   } catch (err) {
     // No link: nothing was sent. Anything else went out, and its answer did not come.
-    if (err instanceof BridgeOfflineError) return notAsked('not_linked')
+    if (err instanceof BridgeOfflineError || params.check === true) return notAsked('not_linked')
     log.leader.warn('companion: a start on this machine got no answer; it may have started', { taskId, sid: params.sid, error: err instanceof Error ? err.message : String(err) })
     return refused(MAY_HAVE_STARTED_CODE, mayHaveStartedWords(taskId), false)
   }
@@ -98,6 +104,12 @@ function writeOf(asker: Asker): CompanionWrite {
       const taskId = String(params.taskId)
       const { actor: by, host: _host, ...start } = params
       const actor = by as WriteActor | undefined
+      // The person's device is known to this companion alone: its id would name nobody on the primary.
+      const who = actor?.kind === 'session' ? { actor } : { person: true }
+      if (start.check === true) {
+        const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
+        return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail }
+      }
       const mark = await keptForPrimary(taskId) ? null : noteStartHere(taskId)
       if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
       try { await noteStartsMade() } catch (err) {
@@ -105,8 +117,6 @@ function writeOf(asker: Asker): CompanionWrite {
         log.leader.error('companion: could not write down that it starts a session on this machine; it starts none', { taskId, error: err instanceof Error ? err.message : String(err) })
         return { kind: 'refused', code: 'needs_leader', message: 'the cloud companion could not write to its disk', detail: { why: 'start_not_noted', nothingStarted: true } }
       }
-      // The person's device is known to this companion alone: its id would name nobody on the primary.
-      const who = actor?.kind === 'session' ? { actor } : { person: true }
       // Whatever broke before an answer, the call is over: what became of its start is the process manager's to say.
       const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000).catch((err: unknown) => { mark.end(); throw err })
       if (!r.ok && r.nothingStarted) mark.drop()
@@ -221,6 +231,7 @@ const core = awayStartCore<CompanionWrite>({
   request: async () => ({}),
   projectMeta: async (project) => (await import('../task-manager.js')).getProjectMetadata(project),
   madeHere: madeWhileAway,
+  primaryTask: primaryTaskRefusal,
   keptAlready: keptForPrimary,
   sessionExists: (task) => sessionExistsWords(task).message,
   keeps: (refused) => refused.code !== START_NOT_KNOWN_CODE && (refused.detail as { nothingStarted?: unknown } | undefined)?.nothingStarted === true,
@@ -230,46 +241,74 @@ const core = awayStartCore<CompanionWrite>({
 })
 
 /**
- * Whether a start of `ref` is this companion's to answer: this is its own machine, the switch is on,
- * and the task was made here while it leads, or has its session here already (then the switch may be
- * off: what runs goes on, and its start is never kept beside it).
+ * Whether a start of `ref` is this companion's to answer: this is its own machine and the switch is on
+ * (what it may not start, the core says with why), or the task was made here and has its session here
+ * already (then the switch may be off: what runs goes on, and its start is never kept beside it).
  */
 export async function startsOnOwnMachine(ref: string): Promise<TaskRow | null> {
   if (!(await answersAsOwnServer(CLOUD_BOX_HOST_ALIAS))) return null
   const task = await findTask(ref)
-  if (!task || !(await madeWhileAway(task.id))) return null
+  if (!task) return null
   if (await startsSessionsHere()) return task
+  if (!(await madeWhileAway(task.id))) return null
   return (await taskStarted(task.id)).state === 'session' ? task : null
+}
+
+/** Who asks for a start here: the person, or a session of this machine by the link its call came through. */
+export interface StartAsker { person: boolean; sid?: string; unproven: boolean }
+
+/** The asker of a request, or null: one that starts nothing here (a script, a terminal, a session of another machine). */
+export async function startAskerOf(req: IncomingMessage): Promise<StartAsker | null> {
+  const [{ requestCaller }, { requestOrigin }] = await Promise.all([import('../sessions/request-caller.js'), import('../../web/middleware/request-origin.js')])
+  const trust = requestCaller(req)
+  const unproven = trust.callerUnproven === true
+  if (!trust.callerSid && !unproven && !trust.callerJob) return { person: true, unproven }
+  // A session counts by the link its call came through, never by a name it gives; a script or a terminal is none.
+  const own = !!trust.callerSid && !trust.outside && !isExternalCallerSid(trust.callerSid) && await fromHost(CLOUD_BOX_HOST_ALIAS, requestOrigin(req))
+  return own ? { person: false, sid: trust.callerSid!, unproven } : null
+}
+
+const OP_ID_RE = /^[A-Za-z0-9_-]{1,80}$/
+/** The id one press goes by: the one its client gives it (`own`), else its request's. */
+export function pressIdOf(req: IncomingMessage, own?: unknown): string | undefined {
+  const given = own ?? req.headers['x-walnut-op-id']
+  return typeof given === 'string' && OP_ID_RE.test(given) ? given : undefined
 }
 
 /** A start asked of this companion's API, as its request reads. */
 export interface OwnStartRequest { ref: string; body: Record<string, unknown>; req: IncomingMessage }
 
 /** The start route's answer on the companion, or null: not its own to start, answered as before. */
-export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Promise<Extract<PortAnswer, { answered: false }> | null> {
-  const [{ requestCaller }, { requestOrigin }] = await Promise.all([import('../sessions/request-caller.js'), import('../../web/middleware/request-origin.js')])
-  const trust = requestCaller(req)
-  const person = !trust.callerSid && !trust.callerUnproven && !trust.callerJob
-  // A session counts by the link its call came through, never by a name it gives; a script or a terminal is none.
-  const own = !!trust.callerSid && !trust.outside && !isExternalCallerSid(trust.callerSid) && await fromHost(CLOUD_BOX_HOST_ALIAS, requestOrigin(req))
-  if (!person && !own) return null
-  const task = await startsOnOwnMachine(ref)
-  if (!task) return null
-  const taskId = task.id
-  if (await keptOffThisMachine(taskId)) return toCaller(needsLeaderAnswer('task_kept_local', 'This task is kept only on your Mac; starting it needs your Mac.') as Said, task, person)
-  const actor: WriteActor = own ? { kind: 'session', sid: trust.callerSid! } : { kind: 'device', deviceId: 'person' }
-  const unproven = trust.callerUnproven === true
-  const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
-    : { kind: 'session', mode: (await ownStarted().now())?.modes[trust.callerSid!] as SessionMode | undefined }
-  const given = req.headers['x-walnut-op-id']
-  const asked = typeof given === 'string' && /^[A-Za-z0-9_-]{1,80}$/.test(given) ? given : undefined
-  const opId = asked ?? `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
-  const answer = await core.start(writeOf({ opId, person, unproven, ...(own ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven })
-  if (answer.answered) return null
-  return toCaller(answer, task, person)
+export async function startOnOwnMachine({ ref, body, req }: OwnStartRequest): Promise<Said | null> {
+  const asker = await startAskerOf(req)
+  return asker && startAs(asker, { ref, body, opId: pressIdOf(req) })
 }
 
-type Said = Extract<PortAnswer, { answered: false }>
+/** One start as `asker`'s, whatever door it came through (start-doors.ts), or null: not this companion's to answer. */
+export async function startAs(asker: StartAsker, { ref, body, opId: given }: { ref: string; body: Record<string, unknown>; opId?: string }): Promise<Said | null> {
+  const task = await startsOnOwnMachine(ref)
+  if (!task) return null
+  const answer = await core.start(...await coreAsk(asker, task.id, body, given))
+  if (answer.answered) return null
+  return toCaller(answer, task, asker.person)
+}
+
+/** The start of a task that is not made yet, `asker`'s: null when it would run here, else why not. Nothing is written. */
+export async function checkStartAs(asker: StartAsker, { pending, body, opId }: { pending: TaskRow; body: Record<string, unknown>; opId: string }): Promise<Said | null> {
+  const [w, ask] = await coreAsk(asker, pending.id, body, opId)
+  const answer = await core.check(w, { ...ask, pending })
+  return answer.answered || answer.status < 300 ? null : toCaller(answer, pending, asker.person)
+}
+
+async function coreAsk({ person, sid, unproven }: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined): Promise<[CompanionWrite, StartAsk]> {
+  const actor: WriteActor = sid ? { kind: 'session', sid } : { kind: 'device', deviceId: 'person' }
+  const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
+    : { kind: 'session', mode: (await ownStarted().now())?.modes[sid!] as SessionMode | undefined }
+  const opId = given ?? `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`
+  return [writeOf({ opId, person, unproven, ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
+}
+
+export type Said = Extract<PortAnswer, { answered: false }>
 
 /** The core's answer as its caller reads it: the session a task has already, a start as the app reads one, and what the person does next. */
 async function toCaller(answer: Said, task: TaskRow, person: boolean): Promise<Said> {
@@ -291,9 +330,3 @@ async function toCaller(answer: Said, task: TaskRow, person: boolean): Promise<S
 
 /** Words that may be a refusal's inner clause, as a sentence of their own. */
 const sentence = (words: string): string => `${words.charAt(0).toUpperCase()}${words.slice(1).replace(/[.\s]+$/, '')}.`
-
-async function keptOffThisMachine(taskId: string): Promise<boolean> {
-  const { keptOffOwnMachine } = await import('./companion-own-server.js')
-  const kept = await keptOffOwnMachine(async () => (await (await import('../session-projection.js')).readSessionProjection())?.sessions ?? [])
-  return kept.tasks.has(taskId)
-}

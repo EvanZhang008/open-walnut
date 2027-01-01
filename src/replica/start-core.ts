@@ -11,11 +11,13 @@
  *   - never looser than the caller's own mode (the ceiling, before anything of the task is read);
  *   - a task has one start at a time, and one start that runs once however often it is asked (its
  *     session id comes from its op id);
- *   - a task with a session here continues it; one whose session is elsewhere, or whose create the
- *     primary has already, is the primary's;
+ *   - a task with a session here continues it; one whose session is elsewhere is the primary's, and so is
+ *     one whose create the primary has already, unless its answerer may start those too (`primaryTask`);
  *   - it starts here only when it is to run here: the machine the start names, else its project's;
  *   - what cannot start here is kept for the primary, once, and the answer says why; where the start may
- *     have run it is never kept too (`keeps`): a task has its session here or a kept start, not both.
+ *     have run it is never kept too (`keeps`): a task has its session here or a kept start, not both. A start
+ *     of the primary's own task is never kept: the primary takes a kept start for a task made away alone;
+ *   - `check` asks all of it of a task that is not made yet, and makes and starts nothing.
  */
 import crypto from 'node:crypto'
 import { projectOrInbox } from '../core/inbox-project.js'
@@ -110,6 +112,8 @@ export interface StartAsk {
   caller: StartCaller
   /** Its machine could not prove the session it names (lib/caller-unproven.ts). */
   unproven: boolean
+  /** `check` only: the task as it would be made. */
+  pending?: TaskRow
 }
 
 export interface TaskSession { sid: string; host?: string | null; startedAt?: string }
@@ -148,6 +152,11 @@ export interface StartCoreDeps<W extends StartWrite> {
   projectMeta(project: string): Promise<Record<string, unknown> | null>
   /** Whether this host's journal holds the task's create still (its first start here is the Mac's to adopt). */
   madeHere(taskId: string): boolean | Promise<boolean>
+  /**
+   * A task `madeHere` says no to: null when its first start may run here all the same (the primary said it
+   * takes one, core/leader/primary-task.ts), else the answer. Absent: it never may.
+   */
+  primaryTask?(task: TaskRow): Promise<PortAnswer | null>
   /** A start of it is kept for the Mac already: said again, nothing starts here beside it. Absent: the journal's own dedupe says so. */
   keptAlready?(taskId: string): Promise<boolean>
   /** The Mac's words for a start of a task already started or starting (one-session-per-task.ts sessionExistsWords). */
@@ -173,6 +182,14 @@ export interface StartCoreDeps<W extends StartWrite> {
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 
+/** What becomes of a start that cannot run here: kept for the primary where it may be, else its refusal. */
+type Keep = (refusal: PortAnswer) => Promise<PortAnswer>
+/** Where a start runs here, and how. */
+interface Place {
+  host: string; cwd: string; meta: Record<string, unknown> | null; mode: SessionMode | undefined; job: VouchedJob | null
+  keep: Keep; primaryTask: boolean; check: boolean
+}
+
 /**
  * A start's session id, from its op id: the same call asked again (its call id gives the same op
  * id) names the same session, which the daemon starts once (follower.start dedupes by id).
@@ -182,7 +199,13 @@ export function startSessionId(opId: string, taskId: string): string {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-${(8 + (parseInt(h[16]!, 16) & 3)).toString(16)}${h.slice(17, 20)}-${h.slice(20, 32)}`
 }
 
-export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { start(w: W, ask: StartAsk): Promise<PortAnswer> } {
+export interface StartCore<W extends StartWrite> {
+  start(w: W, ask: StartAsk): Promise<PortAnswer>
+  /** Whether a start of a task not made yet (`ask.pending`) would run here: 200 when it would, else its answer. Writes nothing. */
+  check(w: W, ask: StartAsk & { pending: TaskRow }): Promise<PortAnswer>
+}
+
+export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): StartCore<W> {
   const machine = deps.machine ?? 'this host'
   const here = (s: TaskSession) => !!deps.hostKey && str(s.host) === deps.hostKey
   const latest = (list: TaskSession[]) => [...list].sort((a, b) => str(b.startedAt).localeCompare(str(a.startedAt)))[0]
@@ -217,6 +240,12 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     }
   }
 
+  async function check(w: W, ask: StartAsk & { pending: TaskRow }): Promise<PortAnswer> {
+    const capped = await capAwayStart(ask.caller, str(ask.body.mode), { unproven: ask.unproven })
+    if ('refused' in capped) return capped.refused
+    return runHere(w, ask, { mode: capped.mode, job: null, task: ask.pending, primaryTask: false })
+  }
+
   async function startFree(w: W, asked: StartAsk, capped: SessionMode | undefined, job: VouchedJob | null): Promise<PortAnswer> {
     const { body: b, actor, taskId } = asked
     const task = await deps.task(taskId)
@@ -241,9 +270,20 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
       return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
     }
     if (sessions.length) return needsLeaderAnswer('task_runs_elsewhere', 'This task\'s session runs on another machine; starting it needs your Mac.')
-    // Only a task whose create this host's journal still holds: the Mac adopts a session started here for no other.
-    if (!(await deps.madeHere(taskId))) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
+    // A task whose create this host's journal still holds, or one of the Mac's own that it said it takes a session of.
+    const primaryTask = !(await deps.madeHere(taskId))
+    if (primaryTask) {
+      if (!deps.primaryTask) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
+    }
     if (await deps.keptAlready?.(taskId)) return { answered: false, status: 202, body: { ...keptStartAnswer(taskId, 'its start was kept for your Mac already'), offline: true } }
+    return runHere(w, asked, { mode: capped, job, task, primaryTask })
+  }
+
+  /** A task with no session anywhere that may start here: where it is to run, and what cannot be kept for the Mac. */
+  async function runHere(w: W, asked: StartAsk, o: { mode: SessionMode | undefined; job: VouchedJob | null; task: TaskRow; primaryTask: boolean }): Promise<PortAnswer> {
+    const { body: b, actor, taskId } = asked
+    const { mode: capped, job, task, primaryTask } = o
+    const message = str(b.message)
     // `expect_reply: false` asks for nothing: no reply is what a start here gives anyway.
     const extra = Object.keys(b).filter((k) => !START_KEYS.has(k) && b[k] !== undefined && !(k === 'expect_reply' && b[k] === false))
     // From here on the task is this host's own create, and a start it cannot run here is kept for the Mac (keepForMac):
@@ -251,7 +291,9 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     // only when the body named one (the ceiling above passed it): an implied mode stays implied, for the Mac.
     const ask: Record<string, unknown> = { ...askedStartArgs(b), ...(asked.unproven ? { unproven: true } : {}) }
     if (ask.mode !== undefined) { if (capped) ask.mode = capped; else delete ask.mode }
-    const mac = (refusal: PortAnswer) => keepForMac(w, actor, taskId, ask, refusal)
+    // Nothing is kept of a task that is not made yet, nor of one the Mac made (asked-starts.ts takes a start of its writer's own).
+    const keep: Keep = asked.pending || primaryTask ? async (refusal) => refusal : (refusal) => keepForMac(w, actor, taskId, ask, refusal)
+    const mac = keep
     if (extra.length) return mac(needsLeaderAnswer('start_needs_mac', `${extra.join(', ')} can only be used while your Mac answers; nothing was started.`, { fields: extra }))
     if (str(b.host) && str(b.host) !== deps.hostKey) return mac(needsLeaderAnswer('task_runs_elsewhere', 'Starting on another machine needs your Mac.'))
     const engine = str(b.engine)
@@ -259,16 +301,20 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     const project = str(task.project)
     // The Inbox ('' on an older row) has settings like any project.
     const meta = await deps.projectMeta(projectOrInbox(project))
-    // The machine the start names, else its project's.
-    if (!deps.hostKey || (str(b.host) || str(meta?.default_host)) !== deps.hostKey) {
-      return mac(needsLeaderAnswer('task_runs_elsewhere', 'This task\'s project runs its sessions on another machine; starting it needs your Mac.'))
+    // The machine the start names, else the one the primary recorded for its own task (the folder it was given
+    // lives there), else its project's.
+    const own = primaryTask ? str((task.cwd_place as { host?: unknown } | null | undefined)?.host) : ''
+    if (!deps.hostKey || (str(b.host) || own || str(meta?.default_host)) !== deps.hostKey) {
+      return mac(needsLeaderAnswer('task_runs_elsewhere', `This task${own ? '' : '\'s project'} runs its sessions on another machine; starting it needs your Mac.`))
     }
-    const cwd = str(b.cwd) || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
+    const cwd = str(b.cwd) || (own === deps.hostKey ? str(task.cwd) : '') || str(defaultCwdOnHost(meta as { default_cwd?: string; default_host?: string } | null, deps.hostKey))
     if (!cwd) return mac(needsLeaderAnswer('no_folder', `This task's project names no folder on ${machine}; starting it needs your Mac.`))
+    const no = primaryTask ? await deps.primaryTask?.(task) : null
+    if (no) return no
     if (deps.capabilities()?.includes(TASK_START_CAP) !== true) return mac(needsLeaderAnswer('daemon_needs_upgrade', NO_START_CAP))
     // The brake: no more live sessions here, counting the starts under way, than this host's
     // memory allows. Counted and taken with no await between, so two starts never share a slot.
-    const at = { host: deps.hostKey, cwd, meta, mode: capped, job, ask }
+    const at: Place = { host: deps.hostKey, cwd, meta, mode: capped, job, keep, primaryTask, check: !!asked.pending }
     if (!deps.liveLimit) return startHere(w, actor, b, task, taskId, message, at)
     const limit = deps.liveLimit()
     const list = await liveHere(deps)
@@ -310,16 +356,16 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     return { answered: false, status: 202, body: { ...keptStartAnswer(taskId, why || 'your Mac is away'), offline: true } }
   }
 
-  async function startHere(w: W, actor: WriteActor, b: Record<string, unknown>, task: TaskRow, taskId: string, message: string, at: { host: string; cwd: string; meta: Record<string, unknown> | null; mode: SessionMode | undefined; job: VouchedJob | null; ask: Record<string, unknown> }): Promise<PortAnswer> {
+  async function startHere(w: W, actor: WriteActor, b: Record<string, unknown>, task: TaskRow, taskId: string, message: string, at: Place): Promise<PortAnswer> {
     const { host, cwd, meta } = at
     let fresh: FreshClaudeStart | null
     try {
       fresh = await deps.freshStart({ host, cwd, task, meta })
     } catch (err) {
       deps.log('warn', 'replica: a task start could not build its session context', { taskId, error: err instanceof Error ? err.message : String(err) })
-      return keepForMac(w, actor, taskId, at.ask, needsLeaderAnswer('context_needs_mac', `${machine.charAt(0).toUpperCase()}${machine.slice(1)} could not build the task's session context; starting it needs your Mac.`))
+      return at.keep(needsLeaderAnswer('context_needs_mac', `${machine.charAt(0).toUpperCase()}${machine.slice(1)} could not build the task's session context; starting it needs your Mac.`))
     }
-    if (!fresh) return keepForMac(w, actor, taskId, at.ask, needsLeaderAnswer('engine_needs_mac', 'This task\'s project runs another engine; starting it needs your Mac.'))
+    if (!fresh) return at.keep(needsLeaderAnswer('engine_needs_mac', 'This task\'s project runs another engine; starting it needs your Mac.'))
     const first = message || str(task.description) || str(task.title)
     // The ceiling's mode (the one asked for, or the caller's own under a ceiling) is named; else the project's.
     const mode = at.mode ?? fresh.mode
@@ -332,13 +378,14 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
       ...(model ? { model } : {}), ...(effort ? { effort } : {}),
       // The first words framed with their source (deps.frame: a job's App or automation, a session's peer note).
       context: fresh.context, taskToken: START_TASK_TOKEN, firstMessage: await deps.frame(first, actor, at.job),
-      host, actor,
+      host, actor, ...(at.primaryTask ? { primaryTask: true } : {}), ...(at.check ? { check: true } : {}),
     }, { timeoutMs: START_TIMEOUT_MS })
     if (r.kind === 'answered') return { answered: true }
+    if (at.check) return r.kind === 'refused' ? refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs) : { answered: false, status: 200, body: { checked: true } }
     if (r.kind === 'refused') {
       deps.log('warn', 'replica: a task start was refused by the host', { taskId, sessionId: sid, code: r.code, error: r.message })
       const refusal = refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
-      return deps.keeps?.(r) ? keepForMac(w, actor, taskId, at.ask, refusal) : refusal
+      return deps.keeps?.(r) ? at.keep(refusal) : refusal
     }
     const startedSid = typeof r.reply.sid === 'string' ? r.reply.sid : sid
     deps.started({ sid: startedSid, taskId, cwd, mode, title: str(task.title) || taskId, project: str(task.project) })
@@ -346,5 +393,5 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): { s
     return { answered: false, status: 200, body: { taskId, sessionId: startedSid, started: true, offline: true } }
   }
 
-  return { start }
+  return { start, check }
 }

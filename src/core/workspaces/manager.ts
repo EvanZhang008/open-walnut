@@ -140,6 +140,7 @@ const realDeps: WorkspaceManagerDeps = {
       source: pending.source ?? 'workspace', engine: pending.engine as never, callerSid: pending.caller_sid, callerUnproven: pending.caller_unproven === true,
       ...(pending.engine_decided ? { engineDecided: true } : {}),
       ...(pending.session_id ? { preassignedSessionId: pending.session_id } : {}),
+      keepsWaiting: true,
     })
   },
   async forget(taskId, jobId) {

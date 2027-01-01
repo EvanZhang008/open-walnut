@@ -2268,10 +2268,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         pendingQuickStartRef.current = result.taskId;
       }
       // The host makes the task's workspace first: the launch waits in a column of its own, as a first Start does.
-      if (result.preparing || result.opening_pod || result.workspaceError) {
+      if (result.preparing || result.opening_pod || result.queued || result.workspaceError) {
         if (pendingQuickStartRef.current === result.taskId) pendingQuickStartRef.current = null;
         if (pendingQuickStartMetaRef.current?.id === meta.id) pendingQuickStartMetaRef.current = null;
-        rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: meta.message ?? '', error: result.workspaceError, ...(result.opening_pod ? { pod: true } : {}) });
+        rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: meta.message ?? '', error: result.workspaceError, ...(result.opening_pod || result.queued ? { queued: true } : {}) });
         setSessionColumns(prev => replaceSessionColumn(prev, meta.id, workspacePendingColumnId(result.taskId)));
         return;
       }
@@ -3362,10 +3362,10 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
         }
         // The host is making the task's isolated workspace: this launch waits in a
         // column of its own (WorkspacePreparingPanel), freeing the one in-flight slot.
-        if (result.preparing || result.opening_pod || result.workspaceError) {
+        if (result.preparing || result.opening_pod || result.queued || result.workspaceError) {
           if (pendingQuickStartRef.current === result.taskId) pendingQuickStartRef.current = null;
           if (pendingQuickStartMetaRef.current?.id === pendingColId) pendingQuickStartMetaRef.current = null;
-          rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: text, error: result.workspaceError, ...(result.opening_pod ? { pod: true } : {}) });
+          rememberWorkspaceLaunch(result.taskId, { task: result.task as never, message: text, error: result.workspaceError, ...(result.opening_pod || result.queued ? { queued: true } : {}) });
           setSessionColumns(prev => replaceSessionColumn(prev, pendingColId, workspacePendingColumnId(result.taskId)));
           void fetchWorkingDirs().catch(() => { /* chips stay hidden until the next launch */ });
           return;
@@ -4230,7 +4230,7 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
                 ) : null
               ) : workspacePendingTaskId(sid) ? (
                 <LaunchWaitPanel key={sid}
-                  pod={workspaceLaunchInfo(workspacePendingTaskId(sid)!).pod}
+                  queued={workspaceLaunchInfo(workspacePendingTaskId(sid)!).queued}
                   taskId={workspacePendingTaskId(sid)!}
                   initialTask={workspaceLaunchInfo(workspacePendingTaskId(sid)!).task}
                   message={workspaceLaunchInfo(workspacePendingTaskId(sid)!).message}

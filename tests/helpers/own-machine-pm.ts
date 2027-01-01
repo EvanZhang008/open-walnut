@@ -1,0 +1,59 @@
+/**
+ * The process manager of the companion's own machine, for the tests of the sessions the companion starts
+ * there: a stand-in that keeps the rules of providers/leader-start-core.ts (one session of a task, the same
+ * start asked again is that start), and writes down what it was asked. And the primary's copies, filled as
+ * its rounds fill them. A test file mocks src/constants.js before it imports this.
+ */
+import { expect } from 'vitest'
+import { CONFIG_KIND, configFollower } from '../../src/core/replication/kinds/config.js'
+import { OWN_MACHINE_EXPERIMENT } from '../../src/core/leader/companion-own-server.js'
+import { STARTS_SESSIONS_EXPERIMENT } from '../../src/core/leader/own-started.js'
+
+export const BOX = '__cloudbox__'
+
+export function createStandInPm(modes: () => Record<string, string>) {
+  /** What it started, what it was asked, and how it answers a start. */
+  const pm = {
+    asked: [] as Array<Record<string, any>>,
+    /** The starts it was only to check. */
+    checked: [] as Array<Record<string, any>>,
+    commands: [] as Array<Record<string, any>>,
+    runs: new Map<string, Record<string, any>>(),
+    /** Starts under way there, by task. */
+    starting: new Map<string, string>(),
+    modes: modes(),
+    /** `lost`: it starts, and its link ends before it answers. `broke`: its start broke off. `failed`: the same, and nothing of it is there. `slow`: under way, no answer yet. */
+    start: 'ok' as 'ok' | 'full' | 'old_primary' | 'lost' | 'broke' | 'failed' | 'slow',
+    reset(): void { pm.asked = []; pm.checked = []; pm.commands = []; pm.start = 'ok'; pm.starting.clear(); pm.modes = modes() },
+  }
+  function answer(cmd: Record<string, any>, alias: string): Record<string, unknown> | 'silent' | null | undefined {
+    if (alias !== BOX) return undefined
+    pm.commands.push(cmd)
+    if (cmd.cmd === 'leader.sessions') return { sessions: [...pm.runs.values()], starting: [...pm.starting].map(([taskId, sid]) => ({ sid, taskId })), modes: pm.modes }
+    if (cmd.cmd !== 'leader.start') return undefined
+    ;(cmd.check === true ? pm.checked : pm.asked).push(cmd)
+    const no = (errorKind: string, error: string, extra: Record<string, unknown> = {}) => ({ ok: false, errorKind, error, ...extra })
+    if (pm.start === 'full') return no('needs_leader', 'this machine runs its live session limit (2); it starts once your Mac is back', { detail: { why: 'machine_full' }, nothingStarted: true })
+    if (pm.start === 'old_primary') return no('needs_leader', 'your Mac runs an older Walnut that cannot take over a session started on the cloud companion\'s machine', { nothingStarted: true })
+    const other = [...pm.runs.values()].find((r) => r.taskId === cmd.taskId && r.sid !== cmd.sid)
+    if (other) return no('session_exists', 'this task has a session on this machine already', { existing: other.sid })
+    if (cmd.check === true) return { sid: cmd.sid, checked: true }
+    if (pm.start === 'failed') return no('internal', 'spawn failed')
+    if (pm.start === 'slow') { pm.starting.set(cmd.taskId, cmd.sid); return 'silent' }
+    const again = pm.runs.has(cmd.sid)
+    pm.runs.set(cmd.sid, { sid: cmd.sid, taskId: cmd.taskId, title: cmd.title, cwd: cmd.cwd, mode: cmd.mode, startedAt: Date.now(), state: 'working' })
+    if (pm.start === 'lost') return null
+    if (pm.start === 'broke') return no('internal', 'spawn failed')
+    return { sid: cmd.sid, taskId: cmd.taskId, mode: cmd.mode, cwd: cmd.cwd, ...(again ? { duplicate: true } : {}) }
+  }
+  return { pm, answer }
+}
+
+/** One whole round of a kind's copy. */
+export async function fillCopy(kind: { key(r: never): string; hash(r: never): string }, f: { sync(x: never): Promise<unknown>; put(x: never): Promise<unknown> }, rows: unknown[]): Promise<void> {
+  await f.sync({ entries: rows.map((r) => ({ k: kind.key(r as never), h: kind.hash(r as never) })), asOf: Date.now() } as never)
+  expect(await f.put({ rows, last: true } as never)).toMatchObject({ ok: true })
+}
+
+/** The primary's switch, as the copy of its settings says it. */
+export const startsSwitch = (on: boolean): Promise<void> => fillCopy(CONFIG_KIND as never, configFollower() as never, [{ key: 'experimental', value: { [OWN_MACHINE_EXPERIMENT]: true, [STARTS_SESSIONS_EXPERIMENT]: on } }])
