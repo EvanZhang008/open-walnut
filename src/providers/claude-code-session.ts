@@ -17231,6 +17231,9 @@ export class SessionRunner {
         sessionId: sid,
         messageId: queued.id,
         message: data.message,
+        // The line as it is stored, Walnut's blocks and all: a panel already open on this session shows it as a
+        // reload does (useSessionSend.ts queuedRowText), never with the words meant for the model.
+        queuedText: data.message,
         source: 'session-start',
         ledgered: true,
       }, ['main-ai'], { source: 'session-start' })
