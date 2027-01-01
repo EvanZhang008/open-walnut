@@ -36,7 +36,8 @@ export async function threadsPopUpOn(): Promise<boolean> {
  * newer write names no `ask` is judged by its choices alone (a summary's first line is no stable question), and else it is the
  * same question only in the same words: buttons such as "Approve" and "Not now" fit any question, and his press under the old
  * one must never approve the new. In other words it is the same one only when the agent says so (`said`, or `one` below, from
- * undecided.ts oneWaiting or the id it names); likeness of words says nothing.
+ * undecided.ts oneWaiting or the id it names); likeness of words says nothing. Said to be new, it is another in the very same words
+ * too (ask-id-words.ts, rule 1); the same write sent twice names the one it put before it comes here (threads-store.ts askedAgainAs).
  */
 function asksAnother(prev: OrgThread, t: OrgThread, said?: 'same' | 'new'): boolean {
   const about = (x: OrgThread) => `${x.ask ?? ''}\n${cardSays(x)?.text ?? ''}`;

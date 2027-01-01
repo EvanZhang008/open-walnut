@@ -24,6 +24,7 @@ import { sessionRunner } from '../../src/providers/claude-code-session.js'
 import { createSessionRecord, updateSessionRecord } from '../../src/core/session-tracker.js'
 import { pressWire } from '../../src/core/org/box-ref.js'
 import { threadsDbOnNow } from '../../src/core/org/threads-backend.js'
+import { applyReplyCards } from '../../src/core/org/reply-card.js'
 import { readThreads } from '../../src/core/org/threads-store.js'
 import { settleUserStatusSync, syncUserStatuses } from '../../src/core/user-status-sync.js'
 
@@ -54,6 +55,13 @@ async function gardenOf(his: boolean): Promise<Node> {
 const settled = async (w: Node) => { for (let i = 0; i < 4; i++) { await settleUserStatusSync(); await syncUserStatuses(new Set([w.id])); await settleUserStatusSync() } }
 const report = async (w: Node, q: Question, askId?: string) => {
   await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'needs', ask: q.ask, ask_more: q.more, ask_kind: 'single', ask_options: q.picks, user_kind: 'user_own', user_kind_why: 'He works in the garden himself', ...(askId ? { ask_id: askId } : {}) }, w.sid)
+  await settled(w)
+}
+/** A turn of the task ends on a card line that asks `q`, `words` above it. `began`: when the turn did. */
+const line = async (w: Node, card: string, q: Question, words: string, more: string, began = new Date().toISOString()) => {
+  await new Promise((r) => setTimeout(r, 20)); const endedAt = new Date().toISOString()
+  const text = `${words}\n\n<walnut-card thread="${card}" needs="you" ask="${q.ask}" options="${q.picks.join('; ')}" kind="user_own" why="The hedge is his own" latest="Hedge"${more}/>`
+  await applyReplyCards({ task: await getTask(w.id), sessionId: w.sid, reply: text, replies: [text], endedAt, prevEndedAt: began, turn: { after: began, upTo: endedAt } } as never)
   await settled(w)
 }
 const stored = async (w: Node): Promise<Any[]> => (await readThreads(w.id)).threads as Any[]
@@ -112,6 +120,33 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     expect(tin).toEqual([{ ask: TIN.ask, id: two, pick: how === 'presses' ? 'The green tin' : undefined, acted: true, options: TIN.picks }])
     // The first keeps his answer to it, or has none.
     expect(got.filter((r) => r.ask === TREE.ask && r.pick).map((r) => [r.id, r.pick, r.options])).toEqual(was === 'answered' ? [[one, 'Apple', TREE.picks]] : [])
+  })
+
+  // The report asks one; a later turn puts another on a card, in the very same words, and says it is new.
+  it.each((['a thread_update', 'a card line'] as const).flatMap((door) => (['another card', 'the card that shows it'] as const).map((on) => [door, on] as const)))('%s puts a new question in the words of the report\'s, on %s: both wait, each under its id, and his press on one leaves the other', async (door, on) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
+    await report(w, SHED); const shed = (await getTask(w.id)).status_report!.ask_id!
+    const shown = (await stored(w)).find((t) => t.reportAsk?.id === shed)!.id
+    const card = on === 'another card' ? (await call('POST', `/api/v1/tasks/${w.id}/threads/open`, { title: 'The hedge', text: 'The hedge is high.', reply: 'It is measured.', from: 'task', state: 'answered' }, w.sid)).thread.id : shown
+    await new Promise((r) => setTimeout(r, 20)); const began = new Date().toISOString(); await updateSessionRecord(w.sid, { turnEnds: { last: began } } as never); await new Promise((r) => setTimeout(r, 20))
+    if (door === 'a thread_update') await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: HEDGE.more, decision: 'new', user_kind: 'user_own', user_kind_why: 'He works in the garden himself' }, w.sid)
+    else await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began)
+    await settled(w)
+    const hedge = (await stored(w)).find((t) => t.id === card)!.askId
+    expect(hedge).toMatch(/^ask-/); expect(hedge).not.toBe(shed)
+    const both = async () => { const r = (await getTask(w.id)).status_report!; return [r.state === 'needs' ? r.ask_id : undefined, (await asked(w)).filter((x) => !x.acted && x.id === hedge).length] }
+    expect(await both()).toEqual([shed, 1])
+    // Its next report says its own question again, with no id: still that one.
+    await report(w, SHED); expect(await both()).toEqual([shed, 1])
+    // A later line that asks it with other words, however it says so: the card's own question has them, and the report's is as it was.
+    for (const [i, more] of ['', ' covers="yes"', ' decision="same"'].entries()) {
+      const words = `I cut the hedge on day ${i + 1}.`
+      await line(w, card, HEDGE, words, more)
+      expect((await stored(w)).find((t) => t.id === card), more || 'nothing said').toMatchObject({ askId: hedge, reply: words }); expect(await both(), more || 'nothing said').toEqual([shed, 1])
+    }
+    const t = (await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads.find((x: Any) => x.id === card)
+    await answers(w, { ...t, askId: hedge, options: HEDGE.picks.map((label) => ({ label })) }, 'No')
+    expect(await both()).toEqual([shed, 0])
   })
 
   it.each(['on his thread', 'on a card Walnut opened'] as const)('%s: the very same words said to be a new question are one, with an id of its own, and his press is stored on that', async (where) => {

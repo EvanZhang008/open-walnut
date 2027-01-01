@@ -108,7 +108,7 @@ export function askWords(t: OrgThread, patch: ThreadPatch, by: ThreadWriter): st
   const same = patch.decision === 'same', ask = patch.ask?.trim() || (same ? t.ask?.trim() : undefined);
   if (by === 'human' || patch.reply !== undefined || (patch.state ?? t.state) !== 'needs' || !(t.ask?.trim() || itsMessage(t)) || !(ask || same)) return undefined;
   const its = summaryIsTheDecisions(t);
-  if (!same && !isItsQuestion(t, ask!)) return its ? '' : undefined;
+  if (!same && (patch.decision === 'new' || !isItsQuestion(t, ask!))) return its ? '' : undefined;
   const labels = Array.isArray(patch.options) ? patch.options.map((o: unknown) => String((typeof o === 'string' ? o : (o as { label?: unknown } | null)?.label) ?? '')) : undefined;
   return (!(its && descriptionOf(t)?.trim()) && wordsAsked(t, same, labels)) || undefined;
 }

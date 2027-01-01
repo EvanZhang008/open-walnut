@@ -8,6 +8,8 @@ import { choicesRead, namesNoQuestion } from '../../lib/card-question.js';
 import { replyPartText } from './reply-part.js';
 import { THREAD_ASK_MAX, type OrgThread } from './threads-model.js';
 import { withoutAsk } from './thread-text-stands.js';
+import { putTwice } from './ask-alike.js';
+import { opAskedThisTurn, opWroteThisTurn, type TurnBound } from './reply-card-op.js';
 import { asksDecision, oneWaiting, questionsOn } from './undecided.js';
 import { LINE_PARTS } from '../../lib/card-line-words.js';
 
@@ -18,12 +20,23 @@ export type DecisionThread = Pick<OrgThread, 'id' | 'title' | 'titled' | 'state'
  * The decision this line asks is already up on its thread (the same question and choices): the
  * check at the turn's end wrote it and its hold was lost (a check that outlived its time, a restart
  * between the two), or an earlier turn's line is repeated. Written again it is refused as an ask
- * already up, or rewrites a card he has seen. Pure.
+ * already up, or rewrites a card he has seen. One the line calls new is another question in the very same words too
+ * (ask-id-words.ts, rule 1), or the one that waits ends with no answer and nobody hears of it: it is up already only as the same write
+ * sent twice, with every word he reads there, or as what this turn's own op put up, which the line of that turn draws. Pure.
  */
-export function askedAlready(t: Pick<OrgThread, 'state' | 'closed' | 'ask' | 'options'>, c: CardTag): boolean {
-  if (t.closed || t.state !== 'needs' || !sameAskAs(t, c)) return false;
-  return sameChoices(t, c);
+export function askedAlready(t: DecisionThread, c: CardTag, op?: TurnBound): boolean {
+  if (t.closed || t.state !== 'needs' || !sameAskAs(t, c) || !sameChoices(t, c)) return false;
+  if (c.decision !== 'new' || opPutIt(t, op)) return true;
+  return putBefore(t, c) === t.askId;
 }
+
+/** The id of the question waiting on `t` that the line calls new and put there before, in every word he reads (ask-alike.ts putTwice). Its choices have no lines under them, so those are not compared. */
+export const putBefore = (t: DecisionThread, c: CardTag): string | undefined => (c.decision !== 'new' || t.closed ? undefined
+  : putTwice({ ...t, messages: t.messages ?? [] } as OrgThread, (was) => ({ ...was, ask: sameAskAs(was, c) ? was.ask : c.ask, ask_more: lineWords(c), ask_options: sameChoices({ options: was.ask_options as OrgThread['options'] }, c) ? was.ask_options : [] })));
+
+/** This turn's own op put the question `t` asks: by the time it waits since, or, beside one that waited there before, by its own message's. */
+const opPutIt = (t: DecisionThread, op?: TurnBound): boolean => opAskedThisTurn(t, op)
+  || (!!op?.since && opWroteThisTurn(t, op) && questionsOn({ ...t, messages: t.messages ?? [] }).some((r) => !!r.askId && r.askId === t.askId && r.at > op.since!));
 
 /** The line asks the question its thread asks, or asked last (his answer leaves it there). Pure. */
 export const sameAskAs = (t: Pick<OrgThread, 'ask'>, c: Pick<CardTag, 'ask'>): boolean => (t.ask ?? '').trim() === (c.ask ?? '').slice(0, cutEnd(c.ask ?? '', THREAD_ASK_MAX)).trim();
@@ -41,10 +54,10 @@ export const lineWords = (c: CardTag): string => c.summary?.trim() || replyPartT
 /** The line gave no ask= of its own (lib/card-question.ts). */
 export const asksNothingNew = (c: CardTag): boolean => c.decision !== 'new' && namesNoQuestion(c);
 
-/** The line read on its thread: one it calls new that waits there in these very words is that one, asked again (2026-12-26: read as up already, its new words were dropped). */
-export const onItsThread = (t: DecisionThread, line: CardTag): CardTag => {
+/** The line read on its thread: one it calls new that is up there already is that one (askedAlready). */
+export const onItsThread = (t: DecisionThread, line: CardTag, op?: TurnBound): CardTag => {
   const { decision, ...same } = line;
-  return decision === 'new' && askedAlready(t, line) ? same : line;
+  return decision === 'new' && askedAlready(t, line, op) ? same : line;
 };
 
 /** The line gives these choices, in any order. */
@@ -85,15 +98,15 @@ export const givesItsChoices = (t: DecisionThread, c: CardTag): boolean =>
  * words, links or numbers are compared: a reply's closing line names a run where the question names a change, and took the
  * question off his card. Asked in other words with those choices, or none, it is told how to ask another (asksUnheard). Pure.
  */
-export function asksAnother(t: DecisionThread, line: CardTag): boolean {
-  const c = onItsThread(t, line);
+export function asksAnother(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
+  const c = onItsThread(t, line, op);
   if (t.closed || t.state !== 'needs' || namesSame(t, c)) return false;
   return c.decision === 'new' || (!!c.options?.length && !!t.options?.length && !theseChoices(t.options.map((o) => o.label), c));
 }
 
 /** A line that yields gave an ask= that is not the text of the question that waits, or choices to a question that has none without saying it is that one: it may be another decision, which he does not see. Pure. */
-export function asksUnheard(t: DecisionThread, line: CardTag): boolean {
-  const c = onItsThread(t, line);
+export function asksUnheard(t: DecisionThread, line: CardTag, op?: TurnBound): boolean {
+  const c = onItsThread(t, line, op);
   return !saysSame(t, c) && (asksNothingNew(c) ? !!c.options?.length && !t.options?.length : !sameAskAs(t, c));
 }
 

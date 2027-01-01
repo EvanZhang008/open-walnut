@@ -116,7 +116,9 @@ export function cardDecision(
   const last = !own && report?.last_ask && stillRemembered(report.last_ask, nowMs) ? report.last_ask : null;
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
-  if (mem && isDecisionId(mem.id) && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
+  // Said before to be another than the report asks in these words (ask-apart.ts apartFromCard), the card's own stays so in every later line.
+  const apart = !!now && !!report?.ask_apart?.some((id) => holdsDecisionId(now, id));
+  if (mem && isDecisionId(mem.id) && !apart && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
   if (now && isDecisionId(now.askId)) return { id: now.askId, how: askIdHow(now) };
   return { id: mintAskId(), how: 'certain' };
 }

@@ -94,6 +94,7 @@ import { inReplyTurn, mergedState, wordsKey, type ReplyTurn } from './thread-que
 import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, validMerged } from './thread-merged-record.js';
 import { carryAnswer, normalizedAnswerOff } from './thread-answer-off.js';
 import { sharedAnswerStays, takeAnswerOff } from './answer-comes-off.js';
+import type { AskRead } from '../ask-decision.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
 import { isTold, normalizeRequestFields, numberedHolds, stillHis, validReplies, validTno, type RequestThread } from './thread-requests.js';
 import { artifactsJoined, asideNow } from './thread-message-fields.js';
@@ -1771,9 +1772,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
       next.snoozed = { until: his ? until : new Date(Math.max(Date.parse(until), Date.parse(at) + SNOOZE_MIN_MS)).toISOString(), at, by: his ? 'human' : by, ...(his ? snoozeOver(cur, at) : {}), ...(saidAt ? { wordsAt: saidAt } : {}) };
     }
   }
+  // Said to be new, its question is another one in the very same words too (ask-id-words.ts, rule 1).
+  const anotherAsk = next.ask !== cur.ask || (patch.decision === 'new' && isStr(patch.ask) && !!patch.ask.trim());
   if (patch.options !== undefined) {
     // Named the same question, its labels alone keep what each leads to; any other question has only the lines written for it.
-    const names = patch.decision === 'same' || (isStr(patch.ask) && !!patch.ask.trim() && next.ask === cur.ask);
+    const names = patch.decision === 'same' || (isStr(patch.ask) && !!patch.ask.trim() && !anotherAsk);
     const options = names ? detailsKept(optionsOf(patch.options), cur.options ?? []) : optionsOf(patch.options);
     if (options.length && next.state !== 'needs') throw new ThreadError('bad_input', 400, 'options go with needs you: he picks one while it waits on him.');
     if (options.length) next.options = options; else delete next.options;
@@ -1782,11 +1785,11 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   // Its kind is its needs' too: the one this write names. A write that names none keeps it while the same question waits; another question, or a thread that begins to wait, never takes an older one.
   if (next.state !== 'needs') { delete next.options; delete next.userKind; }
   else {
-    const kind = by === 'human' ? undefined : kindNamed(patch); if (kind) next.userKind = kind; else if (handing || next.ask !== cur.ask) delete next.userKind;
+    const kind = by === 'human' ? undefined : kindNamed(patch); if (kind) next.userKind = kind; else if (handing || anotherAsk) delete next.userKind;
     // A question has only the choices written for it: another one put with none never shows the one before's, where a press would
     // answer the wrong thing. Only a write that names it the same question (decision "same", or its id) carries them over.
     const same = patch.decision === 'same' || holdsDecisionId(cur, patch.decision);
-    if (patch.options === undefined && next.ask !== cur.ask && !same) delete next.options;
+    if (patch.options === undefined && anotherAsk && !same) delete next.options;
   }
   if (patch.tasks !== undefined) { const l = taskList(patch.tasks); if (l.length) next.tasks = l; else delete next.tasks; }
   if (patch.drop_tasks?.length && next.tasks) { const l = next.tasks.filter((x) => !patch.drop_tasks!.includes(x)); if (l.length) next.tasks = l; else delete next.tasks; }
@@ -2483,6 +2486,10 @@ export interface OpenThreadInput {
    */
   ask?: string;
 }
+
+/** The question a write puts, as the card would keep it: what a question that waits is compared with, for the same write sent twice (ask-alike.ts putTwice). Undefined: it puts none. */
+export const askPut = (patch: Pick<ThreadPatch, 'state' | 'ask' | 'reply' | 'options'>): AskRead | undefined => (!patch.ask?.trim() || (patch.state ?? 'needs') !== 'needs' ? undefined
+  : { state: 'needs', ask: clip(patch.ask, THREAD_ASK_MAX), ask_more: patch.reply, ask_options: optionsOf(patch.options ?? []) });
 
 /** A thread's options from a write, or a ThreadError naming what is wrong with them. */
 function optionsOf(raw: unknown): AskOption[] {

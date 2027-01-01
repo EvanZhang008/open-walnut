@@ -71,6 +71,7 @@ const WRITES: Record<string, Array<{ what: string; case: Case; re: RegExp }>> = 
   'src/core/org/thread-report-ask.ts': [
     { what: 'askTakenBack: one taken ask asked again on the report it was taken from, the ones his word settled taken off, the others kept', case: 'asks it again', re: /status_report: takenAskedBack\(now, back, settled, / },
     { what: 'askNowOnThread: a card takes the ask off the stored report, under the id the card holds when its words alone found it', case: 'takes', re: /const asked = asCard\(cur\.status_report\);\s*return \{ status_report: takenOff\(stampSaidDecision\(withoutOwnAsk\(asked\), asked\), asked, held\.id, / },
+    { what: 'keepApartFromCard: the stored report with one more card\'s question that is not its own (ask_apart)', case: 'keeps the stored report', re: /next = apartFromCard\(cur\.status_report, t, since\); return next && next !== cur\.status_report \? \{ status_report: next \} : null/ },
   ],
 }
 

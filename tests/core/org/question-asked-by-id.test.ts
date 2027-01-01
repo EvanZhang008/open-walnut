@@ -16,6 +16,7 @@ import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import * as store from '../../../src/core/org/threads-store.js'
 import { othersAskNote } from '../../../src/core/org/asked-answer.js'
+import { replyOnThread } from '../../../src/core/org/thread-reply.js'
 import { applyReplyCards, resetHeldCards } from '../../../src/core/org/reply-card.js'
 import { applyNeedsCard } from '../../../src/core/org/reply-card-decision.js'
 import { resetToldRefusals } from '../../../src/core/org/reply-card-told.js'
@@ -186,19 +187,103 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toContain(`${before.askId} "${ASK}", not answered yet`)
     })
 
-    it.each<[string, () => Promise<unknown>]>([
-      ['decision="same"', () => op({ ...gate, decision: 'same' })], ['its id', async () => op({ ...gate, decision: (await read(id)).askId })],
-      ['its id in supersedes', async () => op({ ...gate, supersedes: [(await read(id)).askId!] })], ['covers', async () => op({ ...gate, covers: (await read(id)).replyAt })],
-      ['decision="same" on a line', () => ends(gateLine(' decision="same"'), 34, 30)], ['covers="yes" on a line', () => ends(gateLine(' covers="yes"'), 34, 30)],
-    ])('put in other words with %s, it is that one: one question waits, and the older words stay on the card', async (_n, write) => {
+    // Said to be new, it is another question whatever its words (ask-id-words.ts, rule 1): ended by its words, the first was never answered and its agent heard nothing.
+    const SECOND = 'The second bed needs seed of its own.', sameChoices = ['Order it', 'Not yet'], others = ['Order two bags', 'Wait for spring']
+    const inItsWords = (options: string[]) => ({ ask: ASK, reply: SECOND, options: options.map((label, i) => ({ label, ...(i === 0 ? { recommended: true } : {}) })), decision: 'new' as const })
+    const lineInItsWords = (options: string[], words = SECOND) => `${words}\n\n<walnut-card thread="${id}" needs="you" ask="${ASK}" options="${options.join('; ')}" kind="spending" why="It is a choice about the garden." latest="Seed" decision="new"/>`
+    const open = async () => statusItemsOf(await read(id) as never).flatMap((x) => (messageStatus(x.item, Date.now()) === 'decide' && x.reply ? [x.reply.r] : [])).sort((a, b) => (a.at < b.at ? -1 : 1))
+    it.each<[string, string[], () => Promise<unknown>]>([
+      ['a thread_update', sameChoices, () => op(inItsWords(sameChoices))], ['a thread_update with other choices', others, () => op(inItsWords(others))],
+      ['a card line', sameChoices, () => ends(lineInItsWords(sameChoices), 34, 30)], ['a card line with other choices', others, () => ends(lineInItsWords(others), 34, 30)],
+    ])('the very same question said to be new by %s is another: both wait, each with its id, words and choices', async (_n, options, write) => {
       const before = await read(id)
       await write()
-      expect(await waits()).toEqual([[GATE, PAINT]])
-      const older = (await said()).filter((r) => r.text.includes(WHOLE))
-      expect(older).toHaveLength(1)
-      expect(hisOwnAct(older[0]!.acted?.how)).toBe(false)
-      expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toBeUndefined()
+      const now = await open(), after = await read(id)
+      expect(now.map((r) => [r.ask, r.text.replace(ASK, '').trim(), r.options])).toEqual([[ASK, WHOLE, sameChoices], [ASK, SECOND, options]])
+      expect(now[0]!.askId).toBe(before.askId)
+      expect(now[1]!.askId).toBe(after.askId)
+      expect(after.askId).not.toBe(before.askId)
+      expect(othersAskNote(before, after, { state: 'needs', ask: ASK, decision: 'new' })).toContain(before.askId)
     })
+
+    const LONG = `${'The far bed is wide and dry. '.repeat(900)}End.`
+    it.each<[string, () => Promise<unknown>]>([
+      ['a thread_update', () => op(inItsWords(sameChoices))], ['a card line', () => ends(lineInItsWords(sameChoices), 34, 30)], ['a card line under a very long text', () => ends(lineInItsWords(sameChoices, LONG), 34, 30)],
+    ])('%s that says so, sent twice, asks it once', async (_n, write) => {
+      await write()
+      const first = (await open()).map((r) => r.askId)
+      expect(first).toHaveLength(2)
+      await write()
+      expect((await open()).map((r) => r.askId)).toEqual(first)
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['a thread_update', () => op({ ...inItsWords(sameChoices), reply: WHOLE })], ['a card line', () => ends(lineInItsWords(sameChoices, WHOLE), 34, 30)],
+    ])('%s that says so of all he reads there already is that write again', async (_n, write) => {
+      const before = await read(id)
+      await write()
+      expect((await open()).map((r) => r.askId)).toEqual([before.askId])
+    })
+
+    it('a line that draws the one its own turn just put by a thread_update, both called new, asks no third', async () => {
+      await op(inItsWords(sameChoices))
+      const two = (await open()).map((r) => r.askId)
+      await ends(lineInItsWords(sameChoices, 'Two small bags are enough.'), 34, 28)
+      expect((await open()).map((r) => r.askId)).toEqual(two)
+    })
+
+    it('put by a line on a card of its own, in the words of the one that waits here, it is not taken for that one', async () => {
+      const other = (await writes('What of the far bed?', 33)).thread.id, before = await read(id)
+      await ends(lineInItsWords(sameChoices).replace(id, other), 33, 30)
+      expect((await open()).map((r) => r.askId)).toEqual([before.askId])
+      expect(await read(other)).toMatchObject({ state: 'needs', ask: ASK })
+      expect((await read(other)).askId).not.toBe(before.askId)
+    })
+
+    // A says "the first", B the one put beside it in the same words.
+    it.each<[string, object]>([['with other words', { reply: 'The far bed is smaller than I said.' }], ['with other choices', { reply: SECOND, options: [{ label: 'One bag' }, { label: 'Two bags' }] }]])('a later thread_update in those words %s, that says not which it is, is of the card\'s own alone', async (_n, more) => {
+      await op(inItsWords(sameChoices))
+      const both = (await open()).map((r) => r.askId)
+      await op({ ask: ASK, ...more })
+      const now = await open()
+      expect(now.map((r) => r.askId)).toContain(both[0])
+      expect(now.find((r) => r.askId === both[0])).toMatchObject({ text: expect.stringContaining(WHOLE) })
+      expect(now).toHaveLength(2)
+    })
+
+    it.each<[string, string, () => Promise<unknown>]>([
+      ['in the same words', 'a thread_update', () => op(inItsWords(sameChoices))], ['in the same words', 'a card line', () => ends(lineInItsWords(sameChoices), 34, 30)],
+      ['in other words', 'a thread_update', () => op({ ...gate, decision: 'new' })], ['in other words', 'a card line', () => ends(gateLine(' decision="new"'), 34, 30)],
+    ])('the first write comes again after a question %s is up by %s: no third', async (_w, _n, write) => {
+      await write()
+      const two = (await open()).map((r) => r.askId).sort()
+      await op({ ...inItsWords(sameChoices), reply: WHOLE })
+      expect((await open()).map((r) => r.askId).sort()).toEqual(two)
+      await ends(lineInItsWords(sameChoices, WHOLE), 29, 27)
+      expect((await open()).map((r) => r.askId).sort()).toEqual(two)
+    })
+
+    it.each([[1, 'the newer'], [0, 'the older']])('his press on one of the two (%i, %s) leaves the other waiting', async (at) => {
+      await op(inItsWords(sameChoices))
+      const both = await open()
+      vi.setSystemTime(NOW - 20 * 60_000)
+      await replyOnThread({ viewer: NODE, node: NODE, threadId: id, text: 'Order it', by: 'human', at: ago(20), askId: both[at]!.askId, pick: 'Order it' } as never)
+      expect((await open()).map((r) => r.askId)).toEqual([both[1 - at]!.askId])
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+    ['decision="same"', () => op({ ...gate, decision: 'same' })], ['its id', async () => op({ ...gate, decision: (await read(id)).askId })],
+    ['its id in supersedes', async () => op({ ...gate, supersedes: [(await read(id)).askId!] })], ['covers', async () => op({ ...gate, covers: (await read(id)).replyAt })],
+    ['decision="same" on a line', () => ends(gateLine(' decision="same"'), 34, 30)], ['covers="yes" on a line', () => ends(gateLine(' covers="yes"'), 34, 30)],
+  ])('put in other words with %s, it is that one: one question waits, and the older words stay on the card', async (_n, write) => {
+    const before = await read(id)
+    await write()
+    expect(await waits()).toEqual([[GATE, PAINT]])
+    const older = (await said()).filter((r) => r.text.includes(WHOLE))
+    expect(older).toHaveLength(1)
+    expect(hisOwnAct(older[0]!.acted?.how)).toBe(false)
+    expect(othersAskNote(before, await read(id), { state: 'needs', ask: GATE })).toBeUndefined()
+  })
   })
 
   // `supersedes`: what it says is read from the card after the write. Every question it did not end waits on, and the task hears so.

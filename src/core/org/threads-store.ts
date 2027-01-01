@@ -37,7 +37,7 @@ import { walnutLetterLanguage as letterLang } from '../human-inbox/walnut-letter
 import {
   ackSeenFor, checkMovable, markSnoozesEnded, putSnoozes, heldNamedOf, patchCarriesMore, addMovedMessages, carryHisWords, withHisWordsFrom, closeAskOf, credentialFreeTitles, notReacted, reactedSince, deliveryOpen, emptyThreads, enteredNeeds, fileMessage, keepMergedIds, markClosesTold, markRechecked, mergeThreads, movedAway, moveStands, deliverySid, moveThreadIn, moveThreadOut, normalizeThreads, openThread, patchHandsToUser, relocateThreadOut, sentToSession, setAnswers, splitMessageInto, splitThreadMessage, stampLegacyReplyAt, ThreadError, threadIdNow, updateThread, 
   type FileMessageInput, type FileMessageResult, type MergeOptions, type MoveEnd, type OpenThreadInput, type ThreadAskOwner, type ThreadMoveKind, type ThreadSnoozed, type OrgThread, type UpdateOpts, type ThreadAnswer, type ThreadDelivery, type ThreadMessage, type ThreadPatch, type ThreadState, type ThreadRecheck, type ThreadsFile, type ThreadTextSource, type ThreadWriter,
-  type MergedId,
+  type MergedId, askPut,
 } from './threads-model.js';
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
@@ -68,6 +68,7 @@ import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { heldForHisAct } from './thread-answer-facts.js';
 import { sameEnd } from './one-reply.js';
 import { sameQuestionText, says } from './thread-text-stands.js';
+import { putTwice } from './ask-alike.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
@@ -496,7 +497,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   };
   const stepRequests = (read: ThreadsFile): ThreadsFile => {
     const made = stepCore(read);
-    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, file: opts.file, replaces: opts.replaces, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
+    const r = withRequests(read, made, { node: taskId, marks: numberMarksNow(taskId), at: reqAt, acts: opts.acts ?? null, move: opts.move ?? null, said, asked: opts.asked ?? null, over: opts.over, spoke: opts.spoke, file: opts.file, replaces: opts.replaces, decides: opts.decides, readTo: opts.readTo, items: opts.items ?? null, turn, standIn, twins: (live, before) => endTwins(live, before, reqAt, { standIn, there: opts.there }), ...(points ? { points } : {}) });
     advanceNumberMarks(taskId, r.marks);
     saidRefused = r.refused; saidAnswered = r.answered;
     // The write's answer is the thread as stored, its numbers and replies on it. A door that needs
@@ -943,7 +944,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...asGiven } = patch;
   // One that waits beside the card's own, put again in its very words with the same choices and no id, is that one shown again, under its own id: a write repeated.
-  const given = by === 'human' || asGiven.decision !== undefined || !asGiven.ask?.trim() ? asGiven : await askedAgainAs(taskId, id, asGiven);
+  const given = by === 'human' || (asGiven.decision !== undefined && asGiven.decision !== 'new') || !asGiven.ask?.trim() ? asGiven : await askedAgainAs(taskId, id, asGiven);
   const at = new Date().toISOString();
   // A summary (a reply with `covers`), or a plain reply beside a decision that waits, is one new message and no write of the card's own words: out of the patch before any reader of it.
   const coveredMod = given.covers !== undefined || (by !== 'human' && given.reply?.trim() && given.state === undefined) ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
@@ -1830,10 +1831,17 @@ const withoutSame = (decides: Decides | undefined, id: string): Decides | undefi
 async function askedAgainAs(taskId: string, id: string, patch: ThreadPatch): Promise<ThreadPatch> {
   const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
   if (!cur || cur.closed) return patch;
+  // Said to be new, it is another than any that waits, whatever its words (ask-id-words.ts, rule 1), or the very write that put one, sent twice.
+  if (patch.decision === 'new') {
+    const put = askPut(patch), twice = put && putTwice(cur, () => put);
+    return twice ? { ...patch, decision: twice as `ask-${string}` } : patch;
+  }
   const labels = (xs: readonly unknown[] | undefined): string => (xs ?? []).map((o) => (typeof o === 'string' ? o : String((o as { label?: unknown } | null)?.label ?? ''))).sort().join('\u0001');
   // Choices left out are the card's own kept (a line leaves out the ones the card has already), as the write keeps them.
   const options = (patch.options ?? cur.options) as readonly unknown[] | undefined;
-  const again = questionsOn(cur).find((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
+  // The card's own is meant where it has those words and choices too: of two that wait in the same words, no other.
+  const owns = sameQuestionText(cur, patch) && labels(cur.options as readonly unknown[] | undefined) === labels(options);
+  const again = owns ? undefined : questionsOn(cur).find((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
   return again ? { ...patch, decision: again.askId as `ask-${string}` } : patch;
 }
 

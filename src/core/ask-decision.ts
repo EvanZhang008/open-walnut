@@ -226,12 +226,16 @@ export function optionsChanged(was: Pick<AskMemory, 'kind' | 'options'>, now: Pi
   return a.kind !== b.kind || labels(a.options) !== labels(b.options);
 }
 
+/** What he reads of a question: a report's own fields, or a card's given as those (org/ask-alike.ts cardRead). */
+export type AskRead = Pick<StatusReport, 'state' | 'ask' | 'ask_more' | 'ask_kind' | 'ask_options'>;
+
 /**
  * What tells a question said to be "new" from the same write sent twice: all he reads of it is the same, what is told with it and the choices too, and
  * the first still waits. Two that differ anywhere are two, or his yes to one thing would count for the other. Pure.
  */
-export function sentTwice(was: StatusReport, now: StatusReport): boolean {
-  const read = (r: StatusReport): string => JSON.stringify([r.ask, r.ask_more, r.ask_kind === 'multi', ...(r.ask_options ?? []).flatMap((o) => [o.label, o.detail, !!o.recommended])].map((x) => (typeof x === 'boolean' ? x : exactWords(x))));
+export function sentTwice(was: AskRead, now: AskRead): boolean {
+  // Each text once: an explanation that only says the question again is none.
+  const read = (r: AskRead): string => JSON.stringify([[...new Set([r.ask, r.ask_more].map(exactWords))].filter(Boolean), r.ask_kind === 'multi', ...(r.ask_options ?? []).flatMap((o) => [exactWords(o.label), exactWords(o.detail), !!o.recommended])]);
   return was.state === 'needs' && !!was.ask?.trim() && read(was) === read(now);
 }
 

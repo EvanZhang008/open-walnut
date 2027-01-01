@@ -11,7 +11,7 @@
  * replaced; one nothing was done to, asked again before he had read it at all (2027-01-01), is behind the line, as not read.
  *
  * An earlier version is an asking of the same decision on the card: by its id, or, where his words between gave it a new one, by
- * the very same question. One he decided by a choice ends it: the same question after that is asked for the next time. Words that all
+ * the very same question once that one is over: two that both wait are two questions (ask-id-words.ts, rule 1). One he decided by a choice ends it: the same question after that is asked for the next time. Words that all
  * stand in the ones he reads now are no version behind them.
  *
  * On the card only the newest wording of a question stands as a message; one that was only taken over by the next (wordingsOn) is left
@@ -57,9 +57,9 @@ const askedOn = ({ opener, messages }: Card): ThreadReply[] => [opener, ...(Arra
   .flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter(wasQuestion)
   .sort((a, b) => a.at.localeCompare(b.at) || a.filedAt.localeCompare(b.filedAt));
 
-/** Of `asks`, what was put before `now` as the same question: by its id, by a wording taken over by it (`gone`), or in the very same words. */
+/** Of `asks`, what was put before `now` as the same question: by its id, by a wording taken over by it (`gone`), or, once over, in the very same words. */
 const putBefore = (now: ThreadReply, asks: readonly ThreadReply[], gone: (r: ThreadReply) => boolean): ThreadReply[] =>
-  asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || sameQuestionText(r, now));
+  asks.slice(0, asks.indexOf(now)).filter((r) => gone(r) || (!!r.askId && r.askId === now.askId) || (decisionSettled(r) && sameQuestionText(r, now)));
 
 /** One he decided by a choice ends the versions before it. */
 const sinceChoice = (rs: ThreadReply[], not: (r: ThreadReply) => boolean = () => false): ThreadReply[] => rs.slice(rs.map((x) => (not(x) ? undefined : x.acted?.how)).lastIndexOf('choice') + 1);

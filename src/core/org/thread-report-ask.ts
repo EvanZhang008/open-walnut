@@ -41,7 +41,7 @@ import { answerContextOf, ASK_OVER, askedOnCard, isDecisionId, mintAskId, readDe
 import { choiceShapes } from './ask-card.js';
 import { askedExactly, declaresTaskDecision, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { asksHim, asksOwn, decisionOn, hadByAnother, inNeeds, needsThreadOf, openTaskAsk, putUpByTask, reportWords } from './card-decision.js';
-import { withApart } from './ask-apart.js';
+import { apartFromCard, withApart } from './ask-apart.js';
 import { eachMessageRead } from './reads-nothing.js';
 import { endedUnanswered, owedSinceAsk, repliesOn } from './thread-return.js';
 import { ownItemOf, type ActionItem } from '../action-needed.js';
@@ -905,6 +905,17 @@ export async function askOnNeedsThread(taskId: string, report: StatusReport): Pr
     return takenOff(withoutOwnAsk(report), asked, held.id, new Date().toISOString());
   } catch {
     return given;
+  }
+}
+
+/** A write put the question of card `id` as a new one: the task's report says it is not the one it asks in the same words (ask-apart.ts apartFromCard), before askNowOnThread joins the two. Never throws. */
+export async function keepApartFromCard(taskId: string, id: string, since: string | undefined): Promise<void> {
+  try {
+    const [{ updateTaskRaw }, { readThreads }] = await Promise.all([import('../task-manager.js'), import('./threads-store.js')]);
+    const t = (await readThreads(taskId)).threads.find((x) => x.id === id);
+    await updateTaskRaw(taskId, (cur) => { const next = apartFromCard(cur.status_report, t, since); return next && next !== cur.status_report ? { status_report: next } : null; }, { emitEvent: true, source: 'status-report' });
+  } catch (err) {
+    log.task.warn('a card\'s new question was not told apart from the report\'s in the same words', { taskId, threadId: id, error: err instanceof Error ? err.message : String(err) });
   }
 }
 

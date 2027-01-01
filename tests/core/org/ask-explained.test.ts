@@ -112,7 +112,6 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     'task_report_set that names the card': [onCard, (m) => report(m, { ask: OTHER_WORDS, same_as: T })],
     'thread_update': [onCard, (m) => update({ state: 'needs', ask: ASK, reply: m })],
     'a card line': [onCard, (m) => line({ summary: m })],
-    'a card line that calls it new': [onCard, (m) => line({ summary: m, decision: 'new' })],
     'the report\'s own question, on his thread': [() => report(FIRST), (m) => report(m)],
     'the report\'s own question, on the thread Walnut opened for it': [async () => { await patchThread(id, T, { close: 'dropped' } as Any, 'human'); await report(FIRST) }, (m) => report(m)],
     'the report\'s own question, on a thread the agent wrote on in between': [async () => { await report(FIRST); await later(); await update({ state: 'answered', reply: 'The mill has two woods.' }); await derive() }, (m) => report(m)],

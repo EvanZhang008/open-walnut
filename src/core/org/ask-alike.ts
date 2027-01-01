@@ -6,9 +6,13 @@
  */
 import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
-import { isDecisionId, type AskMemory, type DecisionWords } from '../ask-decision.js';
+import { isDecisionId, sentTwice, type AskMemory, type AskRead, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
-import { asksDecision, keptDecisions, leftBeside } from './undecided.js';
+import { descriptionOf, splitEarlier, type Described } from './thread-reply-view.js';
+import { bare } from './thread-text-stands.js';
+import { THREAD_ANSWER_MAX, clipTo } from './thread-answer-max.js';
+import { asksDecision, keptDecisions, leftBeside, questionsOn } from './undecided.js';
+import { choicesOf } from './thread-ask-choices.js';
 import { asQuestion } from './kept-served.js';
 
 /** What of a decision line is compared. */
@@ -64,6 +68,26 @@ export const CLOSE_CARD = 'Close that card with close_why';
 export function endOnCard(t: OrgThread, id: string): string {
   const alone = endsAlone(t, id);
   return alone ? `Another question waits there too, so end this one alone: thread_update ${JSON.stringify({ id: t.id, ...alone })}` : CLOSE_CARD;
+}
+
+/** The words of a write as a message keeps them, cut where it cuts them, without the marks of their look. */
+const asKept = (words: string | undefined): string => bare(clipTo(words ?? '', THREAD_ANSWER_MAX));
+
+/** All he reads of the question card `t`, in needs, asks, as the one rule for a write sent twice compares it (ask-decision.ts sentTwice). Pure. */
+export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): AskRead => ({
+  state: 'needs', ask: t.ask, ask_more: bare(splitEarlier(descriptionOf(t) ?? '').head),
+  ask_options: (t.options ?? []).map(({ label, detail, recommended }) => ({ label, detail, recommended })) as AskRead['ask_options'],
+});
+
+/**
+ * The id of the question waiting on `t` that `now` is the very write of, sent twice (ask-decision.ts sentTwice): the card's own, or one that
+ * waits beside it, for a write may come again after the next question is up. `now`: all he reads of the write, or how that stands beside
+ * the question compared. Undefined: it is another question. Pure.
+ */
+export function putTwice(t: OrgThread, now: (was: AskRead) => AskRead): string | undefined {
+  const own = inNeeds(t) ? [{ id: t.askId, was: cardRead(t) }] : [];
+  const all = [...own, ...questionsOn(t).map((r) => ({ id: r.askId, was: { state: 'needs', ask: r.ask ?? r.text, ask_more: bare(r.text), ask_options: choicesOf(r) } as AskRead }))];
+  return all.find(({ id, was }) => { const it = now(was); return !!id && sentTwice(was, { ...it, ask_more: asKept(it.ask_more) }); })?.id;
 }
 
 /** The decision a thread waits on the user for, as a line or the task's own ask is compared with it. */

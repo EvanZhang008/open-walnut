@@ -18,15 +18,16 @@ afterAll(() => requestSwitches(false))
 
 const at = (min: number) => new Date(Date.parse('2026-12-20T08:00:00.000Z') + min * 60_000).toISOString()
 const WHY = 'About the farm: each would do there.'
-const ASKS = [
+const FARM = [
   { ask: 'What colour is the farm gate?', labels: ['Green gate', 'White gate'] },
   { ask: 'When do we sow the beans?', labels: ['In May', 'In June'] },
   { ask: 'Which cart do we take?', labels: ['Hand cart', 'Horse cart'] },
 ]
+const ASKS = FARM
 const HIS = 'What about the farm?', DONE = 'All three are noted in the farm book.'
 
-interface Made { /** How many questions. */ n: number; /** Answered, by place, in the order he did. */ done: readonly number[]; /** Each question's explanation. */ why?: (i: number) => string; /** All put at one moment. */ together?: boolean; /** In words of his own, by place. */ typed?: Record<number, string>; /** The agent's reply after. */ reply?: string; /** No reply has an id, as on an old thread. */ old?: boolean; more?: (i: number) => object }
-function farm({ n, done, why = () => WHY, together = false, typed = {}, reply, old = false, more = () => ({}) }: Made): OrgThread {
+interface Made { /** What each asks: its own question by default. */ asks?: typeof FARM; /** How many questions. */ n: number; /** Answered, by place, in the order he did. */ done: readonly number[]; /** Each question's explanation. */ why?: (i: number) => string; /** All put at one moment. */ together?: boolean; /** In words of his own, by place. */ typed?: Record<number, string>; /** The agent's reply after. */ reply?: string; /** No reply has an id, as on an old thread. */ old?: boolean; more?: (i: number) => object }
+function farm({ n, done, why = () => WHY, together = false, typed = {}, reply, old = false, more = () => ({}), asks: ASKS = FARM }: Made): OrgThread {
   const when = (i: number) => at(20 + done.indexOf(i)), says = (i: number) => typed[i] ?? ASKS[i]!.labels[1]!
   // The last one he has not answered is the card's own question; those before it stand beside it.
   const waits = ASKS.slice(0, n).map((_, i) => i).filter((i) => !done.includes(i)).at(-1)
@@ -113,6 +114,23 @@ describe('questions with one explanation under one message', () => {
   it('one question put again in other words, its explanation the same, is one question: it stands once', () => {
     const page = drawn(farm({ n: 2, done: [1], more: (i) => (i ? { replaces: 'A1' } : {}) }))
     expect(page.questions.map(([ask, , pick]) => [ask, pick])).toEqual([[ASKS[1]!.ask, 'In June']])
+  })
+})
+
+describe('questions in the very same words, said to be different ones', () => {
+  const asks = [FARM[1]!, FARM[1]!, FARM[1]!]
+  it.each([[[]], [[0]], [[1]], [[2]], [[2, 0]], [[0, 1, 2]]])('answered %j: each that waits asks him by its own id, and his answer stands on its own alone', (done) => {
+    for (const why of [() => WHY, (i: number) => `${WHY} That is bed ${i + 1}.`]) {
+      const raw = farm({ n: 3, done, asks, why }), page = drawn(raw), waits = [0, 1, 2].filter((i) => !done.includes(i)), id = (i: number) => `rp-00000000000${i + 1}`
+      expect(page.pieces.filter((x) => x.p.asks).map((x) => [x.each.asks, x.each.status]), 'beside the one in the decision box').toEqual(waits.slice(0, -1).map((i) => [id(i), 'decide']))
+      expect(page.pieces.filter((x) => answerOf(x).chose).map((x) => [x.each.asks, answerOf(x).chose!.pick])).toEqual([...done].sort().map((i) => [id(i), 'In June']))
+      expect(earlierAsksOf(raw), 'one that waits too is no earlier version of the newest').toEqual([])
+    }
+  })
+  it('his own message after the first, before the second: the first is still no earlier version of it', () => {
+    const raw = farm({ n: 2, done: [], asks }) as unknown as { messages: object[] }
+    raw.messages.push({ id: 'tm-000000000019', at: new Date(Date.parse(at(5)) + 30_000).toISOString(), text: 'How deep is the bed?', via: 'chat', req: 2, replies: [] })
+    expect(earlierAsksOf(raw)).toEqual([])
   })
 })
 

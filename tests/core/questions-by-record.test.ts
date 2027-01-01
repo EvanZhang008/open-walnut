@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { askDecisionQuestion, besideAsks, pointsElsewhere, readDeclared, stampSaidDecision } from '../../src/core/ask-decision.js'
 import { closeOf } from '../../src/core/open-ask-kept.js'
-import { withApart } from '../../src/core/org/ask-apart.js'
+import { apartFromCard, withApart } from '../../src/core/org/ask-apart.js'
 import { looseTaken, takenAgain, takenOff, takenOnCard, withoutAnswered, withoutTaken } from '../../src/core/org/ask-taken-report.js'
 import { keepThreadDecisions, stampAskIds } from '../../src/core/org/thread-popup-rules.js'
 import type { OrgThread, ThreadsFile } from '../../src/core/org/threads-model.js'
@@ -131,6 +131,19 @@ describe('a question put again while another was asked since', () => {
     expect(said({ ask_more: shed.ask_more })).toBe('ask-shed99')
     const told = (detail: string): Partial<StatusReport> => ({ ask_more: shed.ask_more, ask_kind: 'single', ask_options: [{ id: '1', label: 'Yes', detail }] })
     expect(said(told('Cut the hedge'), { ...shed, ...told('Paint the shed') })).not.toBe('ask-shed99')
+  })
+  it('a card\'s new question is not the one the report asks in the same words, but for one turn\'s two doors and a write sent twice', () => {
+    const shed: StatusReport = { state: 'needs', ask: 'Go ahead?', ask_more: 'I paint the shed.', ask_id: 'ask-shed99', at: T(4) }
+    const card = (more: object = {}) => ({ id: 'th-abc124', title: 'The hedge', state: 'needs', ask: 'Go ahead?', askId: 'ask-hedge1', needsAt: T(6), reply: 'I cut the hedge.', messages: [], createdAt: T(0), updatedAt: T(6), ...more }) as unknown as OrgThread
+    expect(apartFromCard(shed, card(), T(5))?.ask_apart).toEqual(['ask-hedge1'])
+    // The turn that reported it put the card too, or nobody knows when its turn began.
+    expect(apartFromCard(shed, card(), T(3))).toBeUndefined()
+    expect(apartFromCard(shed, card(), undefined)).toBeUndefined()
+    // Asked since an earlier turn, it is that turn's, however often it was reported again.
+    expect(apartFromCard({ ...shed, at: T(5.5), ask_since: shed.at }, card(), T(5))?.ask_apart).toEqual(['ask-hedge1'])
+    expect(apartFromCard(shed, card({ reply: shed.ask_more }), T(5))).toBeUndefined()
+    expect(apartFromCard(shed, card({ ask: 'Which hedge?' }), T(5))).toBeUndefined()
+    expect(apartFromCard(shed, card({ askId: shed.ask_id }), T(5))).toBeUndefined()
   })
   it('said to be new, it is none of those in the same words on a card or in a refused close, and keeps that when it is put again', () => {
     const hedge: StatusReport = { state: 'needs', ask: 'Go ahead?', ask_more: 'I cut the hedge.', ask_id: 'new', at: T(6) }

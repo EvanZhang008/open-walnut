@@ -49,6 +49,7 @@ import { pickedAlone, pickOf, type RepickThread } from './thread-repick.js';
 import { waitingDecisions } from './thread-decision-waits.js';
 import { FIRST_ROUND, answeredByHim, isTold, answerMark, answerReply, actSettlesDecision, decisionSettled, askStands, carriesWords, isPointerThread, normalizeRequestFields, openerReply, postReplies, requestKey, requestOn, requestsOf, roundLetter, standingAsk, validTno, actedOn, type ReplyAct, type RequestFields, type RequestThread, type ThreadReply } from './thread-requests.js';
 import { Edit, type Msg } from './thread-requests-edit.js';
+import type { Decides } from './held-over.js';
 import { answerBeforeAskNow } from './answer-before-ask-switch.js';
 import { ASK_OVER, type AskOver } from '../ask-decision.js';
 import type { ThreadWriter } from './thread-message-types.js';
@@ -108,6 +109,8 @@ export interface WithRequestsOpts {
   file?: { thread: string; put: (e: Edit) => void };
   /** The ids the agent's `supersedes` names on the card it writes: the questions of that card among them are over (undecided-write.ts endReplaced). */
   replaces?: { thread: string; ids: readonly string[] };
+  /** What the write says of the decision it puts on a card: the one that waits there, or another (WriteOpts.decides). */
+  decides?: Decides;
   /** The node whose file this is. */
   node: string;
   /** The marks the node holds (thread-numbers.ts). */
@@ -258,7 +261,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
       const checked = line ? validateSaid(e, line, before, homesNow) : null;
       if (checked) refused.push(...checked.refused);
       if (checked?.place) placedLines.add(e.t.id);
-      const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo);
+      const waits = fileReplies(e, before && !isPointerThread(before) ? before : undefined, madeHere, o.at, reshaped.get(e) ?? null, line, o.said != null, checked?.place ?? null, o.turn ?? null, curThreads, o.asked ?? null, !!o.spoke?.has(e.t.id), line?.readTo ?? o.readTo, o.decides?.get(e.t.id) === 'new');
       if (waits !== undefined) answered.push(e.t.id);
       if (waits) refused.push(waitsSaid(e.t.id, waits));
       const bare = before && e.t.by !== 'human' ? bareAskNote(before, e.t) : null;

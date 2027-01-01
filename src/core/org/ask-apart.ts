@@ -4,10 +4,10 @@
  * card and a report written in one turn get an id each for one question, and are joined by their words. So the
  * report keeps which ones it is not (StatusReport.ask_apart).
  */
-import { besideAsks, readDeclared, sentTwice } from '../ask-decision.js';
+import { besideAsks, isDecisionId, readDeclared, sentTwice } from '../ask-decision.js';
 import { askedInWords } from '../same-ask.js';
 import type { StatusReport } from '../user-status.js';
-import { askedExactly, decisionsAsked } from './ask-alike.js';
+import { askedExactly, cardRead, decisionsAsked, inNeeds } from './ask-alike.js';
 import { sameDecisionId, shownAskId } from './ask-id-words.js';
 import { reportWords } from './card-decision.js';
 import type { OrgThread } from './threads-model.js';
@@ -29,4 +29,17 @@ function onCards(said: StatusReport, prev: StatusReport | null | undefined, thre
   const words = reportWords(said, undefined);
   return threads.flatMap((t) => [t, ...decisionsAsked(t)]).filter((as) => !!as.needsAt && !!prev && as.needsAt <= prev.at && askedExactly(as, words))
     .flatMap((as) => shownAskId(as) ?? []);
+}
+
+/**
+ * The other way round: a write put the question of card `t` as a new one, in the very words of the question the task's `report` asks already.
+ * `report` with that card's id among those it is not; undefined where it is the same one: put by the turn that reported it (`since`: when
+ * the turn before ended), or the same write sent twice. Without it the report's question goes to the card, and ends unanswered. Pure.
+ */
+export function apartFromCard(report: StatusReport | null | undefined, t: OrgThread | undefined, since: string | undefined): StatusReport | undefined {
+  if (report?.state !== 'needs' || !report.ask_id || !t || !inNeeds(t) || !since || (report.ask_since ?? report.at) > since) return undefined;
+  if (!askedExactly(t, reportWords(report, undefined)) || sentTwice(report, cardRead(t))) return undefined;
+  const id = shownAskId(t);
+  if (sameDecisionId(id, report.ask_id)) return undefined;
+  return !isDecisionId(id) || report.ask_apart?.includes(id) ? report : { ...report, ask_apart: [...(report.ask_apart ?? []), id] };
 }
