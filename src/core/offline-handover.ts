@@ -1859,15 +1859,22 @@ async function applyRecord(
       const asked = endCauseOf({ by: askerFrom(record.by), why: 'asked' });
       const workedSince = Date.parse(waiting?.work?.at ?? '') > Date.parse(waiting?.requestedAt ?? '');
       const cause = waiting && !workedSince && (record.idle === true || !waiting.doneAt) && outranks(endCauseOf(waiting), asked) ? endCauseOf(waiting) : asked;
-      await updateSessionRecord(record.sid, { stopRequest: {
-        id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
-        ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
-      } });
-      // Theirs, or maybe theirs: it waits for a person's word here too, as a Stop pressed on this server does.
-      if (cause.by === 'human' || cause.by === UNKNOWN_ASKER) {
+      // Theirs, or maybe theirs: it waits for a person's word here too, as a Stop pressed on this server does, unless
+      // they wrote to its task after it. Before the stop itself: a retry that finds that one passes over the record.
+      const task = existing.taskId ? await (await import('./task-manager.js')).getTask(existing.taskId).catch(() => null) : null;
+      const waits = (cause.by === 'human' || cause.by === UNKNOWN_ASKER) && !(Date.parse(task?.person_wrote?.at ?? '') > record.at + offset);
+      if (waits) {
         const { keepPersonStopMadeAway } = await import('./sessions/person-stop.js');
         await keepPersonStopMadeAway(record.sid, { id: record.stopRequestId, at: record.requestedAt, by: cause.by === 'human' ? 'person' : 'unknown', how: 'session' });
       }
+      await updateSessionRecord(record.sid, {
+        stopRequest: {
+          id: record.stopRequestId, requestedAt: record.requestedAt, by: cause.by, why: cause.why, state: 'pending', doneAt: new Date(record.at + offset).toISOString(),
+          ...(again && Date.parse(again.at) > Date.parse(record.requestedAt) ? { again } : {}),
+        },
+        // The session went on after the stop that waited, which nothing will confirm now: its hold is over.
+        ...(!waits && workedSince && existing.personStop?.id === waiting?.id ? { personStop: undefined } : {}),
+      });
       stopsToRun.set(host, (stopsToRun.get(host) ?? new Map<string, string>()).set(record.sid, record.stopRequestId));
       result.replayed++;
       log.session.info('offline handover: a stop made while this Mac was away is recorded', { host, sessionId: record.sid, stopRequestId: record.stopRequestId, by: askerFrom(record.by) });

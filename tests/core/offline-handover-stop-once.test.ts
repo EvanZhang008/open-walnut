@@ -22,17 +22,19 @@ vi.mock('../../src/providers/daemon-connection.js', async (importOriginal) => ({
 }))
 
 import { WALNUT_HOME } from '../../src/constants.js'
-import { _resetOfflineHandoverForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
+import { _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting, runOfflineHandover } from '../../src/core/offline-handover.js'
 import { _resetHostClocksForTesting, _setHostClockForTesting } from '../../src/core/offline-merge/host-clock.js'
 import { personMessageDelivered } from '../../src/core/sessions/person-delivery.js'
 import { _resetAwayWorkForTesting } from '../../src/core/sessions/away-work.js'
 import { _setFirstStopLookForTesting, sessionStops, STOP_OVERTAKEN, STOP_UNCLEAR } from '../../src/core/sessions/session-stop.js'
 import { enqueueMessage, getQueue, resetCache } from '../../src/core/session-message-queue.js'
 import { _resetSessionTrackerForTesting, createSessionRecord, getSessionByClaudeId, updateSessionRecord } from '../../src/core/session-tracker.js'
-import { heldByPersonStop } from '../../src/core/sessions/person-stop.js'
+import * as personStop from '../../src/core/sessions/person-stop.js'
+import { addTask } from '../../src/core/task-manager.js'
 import { stopWasAsked } from '../../src/core/sessions/end-cause.js'
 import type { OfflineRecord } from '../../src/providers/offline-host-core.js'
 
+const { heldByPersonStop } = personStop
 const S = 'cccccccc-1111-4222-8333-888888888888'
 const STOP = 'aaaaaaaa-1111-4111-8111-888888888888'
 const LATER = 'bbbbbbbb-1111-4111-8111-888888888888'
@@ -87,6 +89,7 @@ beforeEach(async () => {
 })
 afterEach(async () => {
   _resetOfflineHandoverForTesting()
+  _setHandoverBackoffForTesting(null)
   _setFirstStopLookForTesting(null)
   _resetAwayWorkForTesting()
   _resetHostClocksForTesting()
@@ -193,11 +196,37 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(heldByPersonStop(await row())).toBeNull()
   })
 
-  it('what they wrote after that stop waits here already: it is not held for another word', async () => {
-    await enqueueMessage(S, 'and then this', { id: 'qm-after', sentBy: 'person', source: 'phone', relayTaken: true })
+  it('a person stopped it away, it worked on and a script stopped that: the hold of their stop is over too', async () => {
+    await makeHost({ fence: LATER, pid: null }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord, resume(2), { ...stop(3, LATER), by: 'agent' } as unknown as OfflineRecord)
+    expect(await row()).toMatchObject({ stopRequest: { id: LATER, state: 'confirmed' } })
+    expect(heldByPersonStop(await row())).toBeNull()
+  })
+
+  it('a message of theirs that waits here, sent before the stop and queued after it, takes nothing from the hold', async () => {
+    await enqueueMessage(S, 'from before the stop', { id: 'qm-late', sentBy: 'person', source: 'phone', relayTaken: true })
+    await makeHost({ fence: STOP, pid: null }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
+    expect(heldByPersonStop(await row())).toMatchObject({ id: STOP, by: 'person', how: 'session' })
+  })
+
+  it.each([['after', 5_000, null], ['before', -5_000, STOP]] as const)('they wrote to it %s the stop, as its task already says: held by what came last', async (_name, ms, held) => {
+    const { task } = await addTask({ title: 'Prune the orchard', project: 'Orchard' })
+    await updateSessionRecord(S, { taskId: task.id })
+    await personMessageDelivered({ sessionId: S, taskId: task.id, at: Date.parse(AT) + 1_000 + ms, via: 'companion-send-direct', messageId: 'qm-direct', reached: 'cli' })
     await makeHost({ fence: STOP, pid: null }).drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
     expect(await row()).toMatchObject({ status_reason: 'user_terminated' })
-    expect(heldByPersonStop(await row())).toBeNull()
+    expect(heldByPersonStop(await row())?.id ?? null).toBe(held)
+  })
+
+  it('the hold that could not be written fails the record, and the retry writes it', async () => {
+    const mark = vi.spyOn(personStop, 'keepPersonStopMadeAway').mockRejectedValueOnce(new Error('disk full'))
+    const host = makeHost({ fence: STOP, pid: null })
+    await host.drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
+    expect((await row()).stopRequest).toBeUndefined()
+    _setHandoverBackoffForTesting(null)
+    await host.drain({ ...stop(1), by: 'human' } as unknown as OfflineRecord)
+    mark.mockRestore()
+    expect(heldByPersonStop(await row())?.id).toBe(STOP)
+    expect((await row()).stopRequest).toMatchObject({ id: STOP, state: 'confirmed' })
   })
 
   it('a person\'s Stop that waits here stays theirs, though a task stopped it over there after them', async () => {

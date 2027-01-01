@@ -116,12 +116,11 @@ export async function markPersonStop(sessionId: string, by: PersonStop['by'], ho
  * A person ended this session's turn, or stopped it whole (`how`), through the companion while this Mac was
  * away: the same mark, under the id and time of that press. A whole stop's goes again when the session is
  * found to have gone on since (session-stop.ts confirm). False when it stands already, or he stopped the
- * session here since, or what he wrote after it waits here already.
+ * session here since. What waits in the queue says nothing of it: a message sent before the press can be
+ * queued here after it.
  */
 export async function keepPersonStopMadeAway(sessionId: string, stop: { id: string; at: string; by?: PersonStop['by']; how?: PersonStop['how'] }): Promise<boolean> {
   if ((await import('./judge-of.js')).judgeOf(sessionId) === 'host') return false;
-  const { getQueue } = await import('../session-message-queue.js');
-  if ((await getQueue(sessionId)).some((m) => m.sentBy === 'person' && Date.parse(m.enqueuedAt) > Date.parse(stop.at))) return false;
   const { updateSessionRecordConditionally } = await import('../session-tracker.js');
   const kept = await updateSessionRecordConditionally(sessionId, { personStop: { id: stop.id, at: stop.at, by: stop.by ?? 'person', how: stop.how ?? 'turn' } },
     (row) => !row.personStop || (row.personStop.id !== stop.id && Date.parse(row.personStop.at) < Date.parse(stop.at)), { judgeStub: true }) !== null;

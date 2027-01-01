@@ -106,6 +106,12 @@ it('an interrupt keeps that session waiting for his next word, once, and no othe
   expect(await personStopNow(S)).toBeNull()
 })
 
+it('a message sent before the interrupt and queued here after it takes nothing from the hold', async () => {
+  await put('qm-mobile-1', 'Sent before the interrupt')
+  await drain(act(1, { act: 'interrupt' }))
+  expect(await personStopNow(S)).toMatchObject({ id: ACT })
+})
+
 it('his words to it after another stop do not end that one', async () => {
   await drain(act(1, { act: 'interrupt', actId: OTHER }))
   await drain(act(2, { act: 'spoke' }))
