@@ -7,8 +7,14 @@ import { expect, type Page } from '@playwright/test'
 
 export const MIN = 60_000
 
+/** What a page said of moving itself, for the words of a walk that fails. */
+const said = new WeakMap<Page, string[]>()
+
 /** The clock is the walk's, and the page is hidden as `setHidden` says, on every load of this tab. */
 export async function hidesOnDemand(page: Page): Promise<void> {
+  const own: string[] = []
+  said.set(page, own)
+  page.on('console', (m) => { if (/newer build|build served/.test(m.text())) own.push(m.text()) })
   await page.clock.install()
   await page.addInitScript(() => {
     // A page that is being left is hidden to its own last listeners, as the browser has it.
@@ -80,7 +86,7 @@ export async function findsTheBuild(page: Page, lines: readonly string[]): Promi
 export async function movesItself(page: Page): Promise<void> {
   await setHidden(page, true)
   await timePasses(page, 10 * MIN + 1_000)
-  await expect.poll(() => isFirstPage(page), { timeout: 30_000, message: 'the hidden page moved itself' }).toBe(false)
+  await expect.poll(async () => ((await isFirstPage(page)) ? said.get(page)!.slice(-3).join(' | ') || 'it said nothing' : 'moved'), { timeout: 30_000, message: 'the hidden page moved itself' }).toBe('moved')
   await page.waitForLoadState('load')
   // Longer than any hold of the list or the chat: they end before he is back.
   await page.clock.runFor(30_000)

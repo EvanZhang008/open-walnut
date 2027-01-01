@@ -32,6 +32,8 @@ const COMMON_NAMES = new Set([
   'browser-extension', 'demo-terminal-stop.json', 'replica', 'cache', 'tmp', 'models', 'components', '.walnut-obsidian-search',
   '.smart-env', '.git', '.gitignore', 'logs', 'hook-errors.log', 'stt-debug', 'recordings', 'recording-state.json', 'bin',
   '.last-compaction', 'op-calls', 'quiet.json', 'focus-spaces.json',
+  // One word, on or off: none of the user's data.
+  'self-move',
 ])
 
 describe('every top-level home name is judged', () => {

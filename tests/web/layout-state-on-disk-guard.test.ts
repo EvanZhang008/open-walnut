@@ -65,6 +65,7 @@ const SESSION_FILES: Record<string, string> = {
   'components/drawing/drawing-store.ts': "the id of this tab, so two open tabs never write over each other's unsaved drawing; the drafts themselves are in localStorage",
   'utils/scroll-debug.ts': 'a debug timer',
   'utils/stale-assets.ts': 'reload bookkeeping of one tab',
+  'utils/window-report.ts': 'reads whether a load this tab made by itself failed its check, to say so to the server',
   'utils/self-move-back.ts': 'reads the row Home and the Org list stood at from the note of a load this tab made by itself',
   'utils/window-own.ts': 'what this window showed of the shared layout, for the one page that comes after a load it makes by itself; a restart reads the record as before',
   'boot-guard-inline.ts': "the reloads of this tab's start that lost a file, counted so a lossy link gets the Try again screen instead of a loop",
