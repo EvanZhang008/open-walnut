@@ -198,7 +198,7 @@ const COMPARES: Record<string, Array<{ what: string; re: RegExp }>> = {
     { what: 'withTakenExplained: the card that took the ask still asks it, by the taken ask\'s own words', re: /decisionOn\(\[t\], takenWords\(taken\)\)/ },
   ],
   'src/core/org/ask-taken.ts': [
-    { what: 'carrierOf: a taken ask still carried by a card, here or where the card went, never one under another decision id', re: /const words = takenWords\(taken\);\s*for \(let rest = threads; ;\) \{\s*const on = decisionOn\(rest, words\);\s*if \(!on \|\| !holdsOther\(on\.as, taken\.ask\.ask_id\)\) return on\?\.card \?\? null;/ },
+    { what: 'carrierOf: a taken ask still carried by a card, here or where the card went, never one under another decision id, unless the card\'s own earlier asking of the taken one stands for it', re: /const words = takenWords\(taken\);\s*for \(let rest = threads; ;\) \{\s*const on = decisionOn\(rest, words\);\s*if \(!on \|\| !holdsOther\(on\.as, taken\.ask\.ask_id\) \|\| stoodFor\(on, taken\.ask\.ask_id\)\) return on\?\.card \?\? null;/ },
   ],
 }
 

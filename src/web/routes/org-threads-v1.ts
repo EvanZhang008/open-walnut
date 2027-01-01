@@ -301,6 +301,15 @@ export async function callerOf(req: Request): Promise<ThreadCaller> {
 
 
 /**
+ * `t` as it asks him after `patch`: where that is what its task's report asks too, the report leaves the question to the card in the same call, as
+ * after a card line (reply-card-decision.ts). Left to the next status pass, it had two ids till then, and his pick on the card left the report's waiting.
+ */
+async function askedOnce(node: string, t: OrgThread, patch: ThreadPatch, by: ThreadWriter): Promise<OrgThread> {
+  if (patch.state !== 'needs' || by === 'human' || !await (await import('../../core/org/thread-report-ask.js')).askNowOnThread(node)) return t
+  return (await readThreads(node)).threads.find((x) => x.id === t.id) ?? t
+}
+
+/**
  * The turn of the calling node session whose reply is under way (reply-card.ts replyTurnOf): a merge
  * or a move it makes mid-turn carries his words of that turn, which its reply answers (mergedState).
  * Undefined for him, Walnut, or a caller with no session.
@@ -1271,6 +1280,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
       const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, hisWords, snoozeSaidAt, ...placed, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
+      thread = await askedOnce(there.node, thread, patch, by)
       await noteNodeHandOff(task.id, by, was, patch, thread)
       // The holder hears that another task wrote its thread (core/org/thread-holder-told.ts).
       if (by.startsWith('task:') && by !== `task:${there.node}`) await (await import('../../core/org/thread-holder-told.js')).tellHolder(there.node, by.slice(5), was ?? there.thread, thread)
@@ -1289,6 +1299,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, snoozeSaidAt, ...placed, ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
+    thread = await askedOnce(task.id, thread, patch, by)
     await noteNodeHandOff(task.id, by, was, patch, thread)
   }
   if (titles) thread = await writeRequestCalls(...titledAt)

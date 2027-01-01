@@ -60,7 +60,8 @@ import { askTakenBack, closedOnHisWord } from './thread-report-ask.js';
 import { saysWhatItAsks, takenAsksOf, takenWords, type AskTaken } from './ask-taken-report.js';
 import { asideNotByHim, asksHim, asksOwn, decisionOn } from './card-decision.js';
 import { isDecisionId } from '../ask-decision.js';
-import { holdsDecisionId, shownAskId } from './ask-id-words.js';
+import { pressedQuestion } from './pressed-question.js';
+import { holdsDecisionId, shownAskId, sameDecisionId } from './ask-id-words.js';
 import { askedExactly } from './ask-alike.js';
 
 export { takenWords };
@@ -81,10 +82,15 @@ function carrierOf(threads: readonly OrgThread[], taken: AskTaken): OrgThread | 
   const words = takenWords(taken);
   for (let rest = threads; ;) {
     const on = decisionOn(rest, words);
-    if (!on || !holdsOther(on.as, taken.ask.ask_id)) return on?.card ?? null;
+    if (!on || !holdsOther(on.as, taken.ask.ask_id) || stoodFor(on, taken.ask.ask_id)) return on?.card ?? null;
     rest = rest.filter((t) => t !== on.card);
   }
 }
+/**
+ * The card asked the taken question itself, and asks it again in the same words under the id it has now: one question with it (pressed-question.ts
+ * standsFor). Taken for another, it went up once more beside the card, and his pick there left that one waiting.
+ */
+const stoodFor = (on: { card: OrgThread; as: OrgThread }, id: string | undefined): boolean => isDecisionId(id) && sameDecisionId(pressedQuestion(on.card, '', { ask: id })?.id, shownAskId(on.as));
 const carriesTaken = (threads: readonly OrgThread[], taken: AskTaken): boolean => !!carrierOf(threads, taken);
 /** The card holds a decision for certain, and it is not `id`. */
 const holdsOther = (t: OrgThread, id: string | undefined): boolean => isDecisionId(id) && isDecisionId(shownAskId(t)) && !holdsDecisionId(t, id);
