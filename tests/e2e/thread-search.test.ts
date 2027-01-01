@@ -20,7 +20,7 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-thread-searc
 import { WALNUT_HOME } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { ensureProjectLead } from '../../src/core/org/org-store.js'
-import { fileThreadMessage, mergeThread, patchThread, markClosedThreads, writeThreadsFor } from '../../src/core/org/threads-store.js'
+import { fileThreadMessage, mergeThread, patchThread, writeThreadsFor } from '../../src/core/org/threads-store.js'
 import { getSearchV2Index } from '../../src/core/search/wiring.js'
 import { THREAD_DOC_KIND } from '../../src/core/search/thread-docs.js'
 import { getThreadSearchIndex, threadSearchIndexPath } from '../../src/core/search/thread-search-index.js'
@@ -111,15 +111,29 @@ describe('thread search on a real server', () => {
     }, { timeout: 15_000, interval: 100 })
   }, 40_000)
 
-  it('a closed thread is found marked closed; once its week is over, it is gone', async () => {
+  it('a closed thread is found marked closed, also once its week is over: no list shows it, its id opens it whole, and it can be reopened', async () => {
     await patchThread(lead, blueberry, { close: 'dropped' }, 'human')
-    await vi.waitFor(async () => expect((await threadRows('blueberry pine mulch'))[0]?.thread).toMatchObject({ threadId: blueberry, closed: true, done: true }), { timeout: 15_000, interval: 100 })
-    await markClosedThreads()
+    const hit = { threadId: blueberry, closed: true, done: true }, found = async () => (await threadRows('blueberry pine mulch'))[0]?.thread
+    await vi.waitFor(async () => expect(await found()).toMatchObject(hit), { timeout: 15_000, interval: 100 })
     const past = new Date(Date.now() - 8 * 24 * 3600_000).toISOString()
     await writeThreadsFor(lead, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === blueberry ? { ...t, closed: { ...t.closed!, at: past } } : t)) }, out: null }))
-    await markClosedThreads()
-    await vi.waitFor(async () => expect(await threadRows('blueberry pine mulch')).toEqual([]), { timeout: 15_000, interval: 100 })
-  }, 40_000)
+    const api = async (to: string, body?: unknown) => { const r = await fetch(`http://127.0.0.1:${port}/api/v1${to}`, body ? { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) } : {}); return { status: r.status, body: await r.json() as any } }
+    const listed = async () => (await api(`/tasks/${lead}/threads`)).body.threads.map((t: { id: string }) => t.id)
+    expect(await listed()).not.toContain(blueberry)
+    // The index is made again from nothing: it still holds it.
+    await fileThreadMessage(lead, { text: 'Does the blackcurrant need netting?', via: 'chat', at: new Date().toISOString() })
+    await vi.waitFor(async () => expect((await threadRows('blackcurrant netting')).length).toBe(1), { timeout: 15_000, interval: 100 })
+    expect(await found()).toMatchObject(hit)
+    await switchTo(false)
+    await switchTo(true)
+    await vi.waitFor(async () => expect(await found()).toMatchObject(hit), { timeout: 15_000, interval: 100 })
+    expect((await api(`/threads/${blueberry}/holder`)).body).toMatchObject({ thread_id: blueberry, task_id: lead, closed: true })
+    const one = await api(`/tasks/${lead}/threads/${blueberry}`)
+    expect([one.status, one.body.thread.id, !!one.body.thread.closed, one.body.thread.messages.length > 0]).toEqual([200, blueberry, true, true])
+    expect(await listed()).not.toContain(blueberry)
+    expect((await api(`/tasks/${lead}/threads/${blueberry}`, { reopen: true })).status).toBe(200)
+    expect(await listed()).toContain(blueberry)
+  }, 60_000)
 
   it('the switch off finds nothing and deletes the thread index; on again brings it back', async () => {
     await fileThreadMessage(lead, { text: 'Do the raspberry canes need a trellis wire?', via: 'chat', at: new Date().toISOString() })

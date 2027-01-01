@@ -350,13 +350,23 @@ export function readStored(node: string, t: { id: string; messages: readonly unk
   return loadNode(node, { rows }).file.threads[0]
 }
 
-/** A thread of the node that a read leaves out: closed past its week. Undefined when the node stores none by this id. */
-export function storedPastWeek(node: string, id: string): OrgThread | undefined {
+/** A thread of the node by its id, in sight or not. Undefined when the node stores none. */
+export function storedThread(node: string, id: string): OrgThread | undefined {
   const h = threadsDb()
   const head = h.prepare('SELECT id, pos, body FROM threads WHERE node = ? AND id = ?').get(node, id) as ThreadRow | undefined
   if (!head) return undefined
   const msgs = h.prepare('SELECT body FROM thread_messages WHERE node = ? AND thread_id = ? ORDER BY seq').pluck().all(node, id) as string[]
   return loadNode(node, { rows: { heads: [head], byThread: new Map([[id, msgs]]) } }).file.threads[0]
+}
+
+/** The ids of the node's closed threads past their week, which a read leaves out. */
+export function pastWeekIds(node: string): string[] {
+  return threadsDb().prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? ORDER BY pos').pluck().all(node, keepFrom(false)) as string[]
+}
+
+/** Of those, the ids whose thread is `id` or holds it as one merged into it: its body names it (OrgThread.was). */
+export function pastWeekNaming(node: string, id: string): string[] {
+  return threadsDb().prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? AND (id = ? OR instr(body, ?) > 0)').pluck().all(node, keepFrom(false), id, `"${id}"`) as string[]
 }
 
 /** Whether the node stores a closed thread past its week, which a read leaves out. */

@@ -117,9 +117,9 @@ const TAKES: Record<string, [number, string]> = {
   'thread-unmerge.ts': [3, 'a merge taken back: each message and reply goes home to its own card'],
   'threads-merge.ts': [1, 'read only: the messages to add'],
   'threads-model.ts': [3, 'a card that arrives in the place of its own pointer or copy, whose words it takes; a message split out to a card of its own (two lines)'],
-  'threads-store.ts': [2, 'a move that could not finish: the copy goes, the card stays where it was; nothing was written to the copy since'],
+  'threads-store.ts': [3, 'a move that could not finish: the copy goes, the card stays where it was; nothing was written to the copy since (the third only reads: what is out of sight)'],
   'threads-sync.ts': [1, 'the same card twice in one file: the first stays'],
-  'threads-week.ts': [1, 'read only: what is in sight; the write puts the rest back'],
+  'threads-week.ts': [3, 'what is in sight, and a named card a write left as it was: the write puts the rest back'],
   'undecided-write.ts': [1, 'a question that goes back to the card it came from'],
   'organize/guards.ts': [1, 'read only: what a write is compared with'],
 }

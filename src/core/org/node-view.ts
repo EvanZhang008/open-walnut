@@ -30,6 +30,7 @@ import { clockFactsHold } from './view-clock.js';
 import { switchEpoch } from '../switch-epoch.js';
 import { sameTreeShape, taskByIdIn, treeShapeBuilds, treeShapeIdOf } from '../task-tree-index.js';
 import { markThreadsReadOnly } from './thread-kept.js';
+import { threadsNamed } from './threads-named.js';
 import { registerMemoryHolder, registerSampleNote } from '../observability/memory-ledger.js';
 import { keptViewsReading } from './node-view-memory.js';
 import { readerCounts, type NodeViewReader, type ReaderCounts } from './node-view-readers.js';
@@ -195,7 +196,8 @@ async function viewNow(taskId: string, opts: NodeViewOpts & { tasks?: readonly T
     try { return (await computeNodeView(taskId, threads, all, opts)).view; } finally { by.computeMs += performance.now() - t0; }
   }
   noteList(all);
-  const key = `${taskId}\u0000${opts.carry === false ? 0 : 1}`;
+  // A call that names a card out of sight (threads-named.ts) has a view of its own: it takes nobody's place.
+  const key = `${taskId}\u0000${opts.carry === false ? 0 : 1}${[...threadsNamed()].filter((id) => source.some((t) => t.id === id && t.closed)).sort().map((id) => `\u0000${id}`).join('')}`;
   const now = Date.now();
   prune(now);
   const hit = kept.get(key);

@@ -28,7 +28,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'core/sessions/session-send-core.ts#performSessionSend': 'the question of the task an answer is for, as its sender named it',
   'core/sessions/ask-withdraw.ts#withdrawAskAnswer': 'the record of an answer taken back keeps the id that answer had',
   'ask-named-again.ts#reportNow': 'an answer given in his place goes by the id of the question his task says it is',
-  'thread-reply.ts#replyOnThread': 'his answer from an older page goes by the id the question has now',
+  'thread-reply.ts#replyThere': 'his answer from an older page goes by the id the question has now',
   'thread-requests-replies.ts#askOf': 'a request\'s reply event names the ask it shows',
   'thread-requests-replies.ts#sameAskRenamed': 'a request\'s reply that asks the card\'s own decision follows its id',
   'thread-requests.ts#derivedOf': 'a request\'s reply view names the ask it shows',
@@ -42,7 +42,7 @@ const NOT_CARD: Readonly<Record<string, string>> = {
   'pressed-question.ts#chosenInBox': 'his message names the question of the box he chose in, beside the card\'s own (OnQuestion)',
   'pressed-question.ts#repickedBy': 'a pick he changed from an older page names the decision it was made on',
   'threads-model.ts#fileMessage': 'his message names the question his send says it answers (OnQuestion)',
-  'thread-capture.ts#prepareThreadCapture': 'his press on a card of a task below carries the question it names, for that card to file with it',
+  'thread-capture.ts#captureOf': 'his press on a card of a task below carries the question it names, for that card to file with it',
   'core/approvals/led-state.ts#journalLedAskState': 'an approval\'s journal row',
 }
 

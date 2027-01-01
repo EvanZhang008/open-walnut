@@ -43,6 +43,7 @@ import { cardReadNow } from './card-read-now.js';
 import { reactedOwed, reactsOnly } from './message-reactions.js';
 import type { OrgThread, ThreadMessage, ThreadsFile } from './threads-model.js';
 import { lastEndRead, lastTurnEnd, recordedEndBefore } from '../sessions/turn-ends.js';
+import { namingThreads, threadIdsIn } from './threads-named.js';
 import { noteStopSent } from './reply-card-again.js';
 
 export const MAX_CARD_NUDGES = 2;
@@ -254,7 +255,7 @@ export async function cardLinesAtStop(callerSid: string | undefined, tail: unkno
   let timer: ReturnType<typeof setTimeout> | undefined;
   // It goes on after its time ran out: the turn's end waits for it a moment, for the lines it read.
   const turn = { gaveUp: false };
-  const run = check(sid, tail, nowMs, turn);
+  const run = namingThreads(threadIdsIn(tail), () => check(sid, tail, nowMs, turn));
   noteStopCheck(sid, turn, run);
   try {
     return await Promise.race([

@@ -174,7 +174,7 @@ describe('no write of a threads file goes around the push', () => {
     }
     expect(callers(/\bdbMutateThreads\s*\(/)).toEqual([path.join('core', 'org', 'threads-store.ts')])
     const body = fs.readFileSync(path.resolve('src/core/org/threads-store.ts'), 'utf8')
-    expect(body).toContain('await dbMutateThreads(taskId, step, threadsDbOnNow)')
+    expect(body).toContain('await dbMutateThreads(taskId, step, threadsDbOnNow, named)')
   })
 
   it('no other file under src/ touches the threads directory', () => {

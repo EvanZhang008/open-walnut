@@ -2523,10 +2523,15 @@ change; a move or merge of his own from before reads the same, by "you".
   for a question the thread asks no more stand under the card in a field of their own that says so
   (`thread-box-reply.tsx` `WordsAtEnd`), and go as a reply, never as an answer.
 
-**A closed thread is never deleted.** A week after its close it is out of sight: no reader and no write
-by id finds it (`threads-week.ts` for a file, `threads-db.ts` `readNodeRows` for the database), and it
-stays stored with every word, for it may hold his words or an answer that stand nowhere else. Until
-2027-01-01 a sweep deleted it then, and past 200 on a node sooner. An older release still does both on
+**A closed thread is never deleted.** A week after its close it is out of sight: no list, count or
+reminder holds it (`threads-week.ts` for a file, `threads-db.ts` `readNodeRows` for the database), and it
+stays stored with every word, for it may hold his words or an answer that stand nowhere else. It stays his
+to find. A call that names it by its id reads it and writes on it (`threads-named.ts`: a request with the id
+in its path, its query or as a value of its body, the lookup behind a link, his reply, a turn's card lines), and a search
+finds it (`search/thread-index.ts`). Reopened it is an open thread. One written on and left closed is in
+sight for a week more; a title, its line of where it stands (`latest`), a mark or his closing it once more leaves it
+where it is. Until
+2027-01-01 a sweep deleted it after the week, and past 200 on a node sooner. An older release still does both on
 the data it opens. Nothing takes a thread or a message out of the store but the places listed, with a reason each, in
 `tests/core/org/threads-never-deleted-guard.test.ts`.
 

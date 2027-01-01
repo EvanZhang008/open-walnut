@@ -11,8 +11,8 @@ breaking changes).
 - After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
   Their words are kept
 - Earlier versions deleted a closed thread, with its messages, seven days after it was closed, or sooner when one task
-  had more than 200 closed threads. This version keeps them in its data; after seven days the page still does not
-  show or open them. If git is installed, the data folder keeps its own history, and a deleted thread can usually
+  had more than 200 closed threads. This version keeps them in its data; after seven days a closed
+  thread leaves the list, and a search or a link still opens it, closed, to read or to reopen. If git is installed, the data folder keeps its own history, and a deleted thread can usually
   still be read there: run
   `git -C ~/.open-walnut log --oneline --stat -S"a word from the thread" -- org/threads`, then
   `git -C ~/.open-walnut show <newest commit listed>~1:org/threads/<task id>.json`. Do not copy the old file back:

@@ -56,6 +56,7 @@ import { asksThere, picksChoice } from './thread-return.js';
 import { idOverPlace, placeOf, pressedQuestion } from './pressed-question.js';
 import { pressOf, pressedOnThread } from './thread-pressed.js';
 import { pressedButtonLine, type PressedButton } from '../pressed-button.js';
+import { namingThreads } from './threads-named.js';
 
 // His own words in a message: thread-row-words.ts (pure, shared with the web's chat match).
 export { userWordsOf, type UserWords } from './thread-row-words.js';
@@ -257,7 +258,13 @@ async function ownedPlace(taskId: string, input: { threadId?: string; key?: stri
   return (await import('./thread-id-place.js')).namedPlace(taskId, input.threadId, owner).catch(() => undefined);
 }
 
-export async function prepareThreadCapture(input: {
+/** What a send files: the thread it names is there for it, and for the write that follows, also past its week (threads-named.ts). */
+export async function prepareThreadCapture(input: Parameters<typeof captureOf>[0]): Promise<ThreadCapture | null> {
+  const names = input.threadId ? [input.threadId] : [], plan = await namingThreads(names, () => captureOf(input));
+  return plan && names.length ? { ...plan, commit: (...args) => namingThreads(names, () => plan.commit(...args)) } : plan;
+}
+
+async function captureOf(input: {
   task: (AskingTaskOf & { threads_on?: boolean }) | null | undefined;
   message: string;
   inChat: boolean;

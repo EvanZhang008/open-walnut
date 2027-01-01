@@ -66,6 +66,7 @@ import type { ForNowTurn } from './thread-for-now.js';
 import { fenceTurn, fencedTurn, notRead, queuedLines } from './reply-queued.js';
 import { keepReadMark, noteRead, noteTurnRead, readBefore, replyTurnOf, resetReadMarks, turnAgain, type ReadMarkRecord } from './reply-turn-read.js';
 import { turnThreadsOn, writtenByTurn } from './turn-wrote.js'; import { givenBy, noteLinesTold } from './lines-told.js';
+import { namingThreads, threadIdsIn } from './threads-named.js';
 import { noteEndRead } from '../sessions/turn-ends.js';
 import { turnReadOf, type HisRows } from './turn-read-his.js';
 import { acceptedLines, endCardWrite, saidAgain } from './reply-card-end.js';
@@ -452,7 +453,8 @@ export function turnEndedWith(given: { task: Task | null | undefined; sessionId:
       // A send this turn made on its host hands its thread on at that host's drain: the filing waits for it (bounded), asked synchronously, so with none due or running it takes no step more.
       const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;
       if (handOffs) await handOffs;
-      const wrote = cards ? await applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), ...(input.settledOnly || !input.window ? {} : { window: input.window }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(end.since ? { turnSince: end.since } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), ...(input.replyRow && !input.settledOnly ? { replyRow: input.replyRow } : {}), forNow }) : undefined; if (wrote?.held?.length) forNow.held = wrote.held;
+      // A card a line names is there for the turn's end also past its week (threads-named.ts).
+      const wrote = cards ? await namingThreads([input.reply, ...input.replies ?? []].flatMap(threadIdsIn), () => applyReplyCards({ task, sessionId, reply: input.settledOnly ? undefined : input.reply, ...(input.settledOnly || !input.replies ? {} : { replies: input.replies }), ...(input.settledOnly || !input.replyIds ? {} : { replyIds: input.replyIds }), ...(input.settledOnly || !input.window ? {} : { window: input.window }), endedAt, ...(input.settledOnly ? { wordless: true } : {}), ...(again?.filedAt ? { again: again.filedAt } : {}), ...(turn ? { turn } : {}), ...(input.prevEndedAt ? { prevEndedAt: input.prevEndedAt } : {}), ...(end.since ? { turnSince: end.since } : {}), ...(input.record ? { record: input.record } : {}), ...(input.trace !== undefined ? { trace: input.trace } : {}), ...(outrun ? { outrun: true } : {}), ...(input.earlierUnread && !input.settledOnly ? { earlierUnread: true } : {}), ...(input.replyRow && !input.settledOnly ? { replyRow: input.replyRow } : {}), forNow })) : undefined; if (wrote?.held?.length) forNow.held = wrote.held;
     } finally {
       if (!input.settledOnly) noteEndWritten(sessionId, Date.parse(endedAt));
       // Settled at every end, an outrun one for the messages it read alone (ForNowTurn.outrun): a withheld end too (a helper still runs), whose reply placed his thread or whose mark would outlive it,

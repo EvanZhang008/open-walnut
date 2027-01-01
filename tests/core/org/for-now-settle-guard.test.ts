@@ -73,7 +73,7 @@ describe('every way a turn end reaches or skips the settle of the threads his me
   it('the one entry settles in one place, inside the finally of its queued write, after the lines', () => {
     expect(ENTRY.match(/\bawait settle\(\)/g)).toHaveLength(1)
     expect(ENTRY).toMatch(/const settle = async \(\) => \{[^\n]*\bsettleForNow\(forNow\)/)
-    const lines = ENTRY.indexOf('await applyReplyCards(')
+    const lines = ENTRY.indexOf('=> applyReplyCards(')
     const fin = ENTRY.indexOf('} finally {', lines)
     expect(lines).toBeGreaterThan(0)
     expect(fin, 'the settle runs in the finally, so a write that throws still settles').toBeGreaterThan(lines)

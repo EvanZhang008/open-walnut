@@ -51,6 +51,7 @@ function count(re: RegExp, only?: RegExp): Record<string, number> {
 
 /** Each place a close is stored whole, and why it is not a node's close without his reaction (or that it applies the rule). */
 const DIRECT_DOORS: Record<string, { n: number; what: string }> = {
+  'src/core/org/threads-week.ts': { n: 1, what: 'the time of the close a card out of sight already had, put back where a write closed it once more: no close of its own' },
   'src/core/org/threads-model.ts': { n: 6, what: 'normalizeThread (2, an older file read as written), his reaction close (preserveReaction), a close (an agent\'s by the rule itself), a move to another node, and the told mark' },
   'src/core/org/ask-threads.ts': { n: 1, what: 'Walnut closes the thread of a task question that ended, with how it ended, and by the task when the task ended it (open-ask-kept.ts)' },
   'src/core/human-inbox/sign-in-card.ts': { n: 2, what: 'the sign-in card: his own press on it, or nothing left to sign in to (Walnut\'s own card, no words of a node on it)' },

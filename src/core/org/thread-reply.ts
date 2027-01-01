@@ -31,6 +31,7 @@ import { rowsHeTookBack } from '../sessions/person-row-guard.js';
 import { ambientStandIn } from '../sessions/stand-in-client.js';
 import { marksOnly } from '../../lib/threads-change.js';
 import { idOverPlace, NO_PLACE } from './pressed-question.js';
+import { namingThreads } from './threads-named.js';
 
 const GATHER_MS = 1_500;
 const SWEEP_MS = 5 * 60_000;
@@ -100,7 +101,10 @@ export interface ThreadReplyInput {
 }
 
 /** File the reply on the owner's thread, pending, and line up the owner's one wake. */
-export async function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
+export function replyOnThread(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
+  return namingThreads([input.threadId], () => replyThere(input));
+}
+async function replyThere(input: ThreadReplyInput): Promise<FileMessageResult & { node: string }> {
   const store = await import('./threads-store.js');
   const file = await store.readThreads(input.node), cur = file.threads.find((t) => t.id === threadIdNow(file, input.threadId));
   // From a page that draws the question by an id its task said is this one's too.

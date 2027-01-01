@@ -44,7 +44,7 @@ describe('the requests layer sits in the one threads write', () => {
     const fn = store.slice(store.indexOf('async function mutateThreads<R>('), store.indexOf('export async function writeThreadsFor'))
     expect(fn).toMatch(/withRequests\(read, made,/)
     expect(fn).toMatch(/dbMutateThreads\(taskId, step,/)
-    expect(fn).toMatch(/updateJsonFile<unknown>\(file, null, \(raw\) => writeInSight\(normalizeThreads\(raw, taskId, titleLang\), step\)/)
+    expect(fn).toMatch(/updateJsonFile<unknown>\(file, null, \(raw\) => writeInSight\(normalizeThreads\(raw, taskId, titleLang\), step, named\)/)
   })
 
   it('the layer numbers every message last, on every write (a move too), with what a door named by id', () => {

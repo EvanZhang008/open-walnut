@@ -27,10 +27,11 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, isOwnWrite, holdsPastWeek, loadNode, markDirty, markParents, nodeRow, noteOwnWrite, readEveryNodeOffThread, readNodeForCheck, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, storedPastWeek, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, isOwnWrite, holdsPastWeek, loadNode, markDirty, markParents, nodeRow, noteOwnWrite, pastWeekIds, pastWeekNaming, readEveryNodeOffThread, readNodeForCheck, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, storedThread, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict, withMessagesOf } from './threads-merge.js'
+import { inSight, namesIt, writeBeside } from './threads-week.js'
 import { CLOSED_KEEP_MS, closedSinceMs, normalizeThreads, ThreadError, type OrgThread, type ThreadsFile } from './threads-model.js'
 import { copyCallerCounter, registerMemoryHolder, OBJECT_BYTES, jsonCellCount } from '../observability/memory-ledger.js'
 import { freezeReadForTests } from './frozen-read.js'
@@ -1099,10 +1100,10 @@ export const THREADS_DB_BUSY = 'The Threads database was held by another writer 
 /**
  * One node's read-modify-write: `step` gets the node's threads and returns the next ones; only what
  * changed is written, judged by each thread's text against what was loaded (a mutation that changed
- * an object in place is caught too). `step` throwing writes nothing. `step` runs once.
+ * an object in place is caught too). `step` throwing writes nothing. `step` runs once. `named`: the cards it gets also past their week (threads-named.ts).
  */
-export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
-  const write = { node, done: mutateNow(node, step, stillOn) }
+export async function dbMutateThreads(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean, named: ReadonlySet<string> = new Set()): Promise<boolean> {
+  const write = { node, done: mutateNow(node, step, stillOn, named) }
   inflight.add(write)
   try { return await write.done } finally { inflight.delete(write) }
 }
@@ -1117,11 +1118,19 @@ export const noteThreadsWrite = copyCallerCounter('threadsWrites', 1, 8)
 /** Of its own, so the line begins with syncFromJson: the counter leaves out the function that calls it. */
 function noteFileTakenIn(): void { noteThreadsWrite() }
 
-/** A card written again under the id of one stored past its week (threads-week.ts writeInSight) keeps that one's messages too. */
-function keepingPast(node: string, snap: NodeSnapshot, next: ThreadsFile): ThreadsFile {
+/** The node's closed threads past their week that `named` names (threads-week.ts namesIt), and the ids of all of them. A name a card of `seen` has is looked for no further. */
+export const dbPastWeek = (node: string, named: ReadonlySet<string>, seen: readonly OrgThread[] = []): OrgThread[] => {
+  const left = [...named].filter((id) => !seen.some((t) => namesIt(t, new Set([id]))))
+  // A record of a merge names the card it went into no surer than that card names it: both are looked for.
+  return [...new Set(left.flatMap((id) => { const t = storedThread(node, id); return t && !t.mergedInto ? [id] : pastWeekNaming(node, id) }))].flatMap((id) => { const t = storedThread(node, id); return t && namesIt(t, named) ? [t] : [] })
+}
+export const dbPastWeekIds = pastWeekIds
+
+/** A card written again under the id of one stored past its week (threads-week.ts writeInSight) keeps that one's messages too, but one the step was `given`. */
+function keepingPast(node: string, snap: NodeSnapshot, next: ThreadsFile, given: readonly OrgThread[]): ThreadsFile {
   let kept = false
   const threads = next.threads.map((t) => {
-    const past = snap.rows.has(t.id) ? undefined : storedPastWeek(node, t.id)
+    const past = snap.rows.has(t.id) || given.some((g) => g.id === t.id) ? undefined : storedThread(node, t.id)
     const own = past ? withMessagesOf(t, past) : t
     if (own !== t) kept = true
     return own
@@ -1130,7 +1139,7 @@ function keepingPast(node: string, snap: NodeSnapshot, next: ThreadsFile): Threa
 }
 
 /** false: the experiment went off before the write began; nothing was written (the caller writes the file). */
-async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean): Promise<boolean> {
+async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, stillOn: () => boolean, named: ReadonlySet<string>): Promise<boolean> {
   // The node's turn in a boot read under way first: the step then gets the node from the cache, whole
   // (a node the read left, or one it never held, is loaded in the transaction below, as before).
   // So a write that is a node's first use after a start runs as a write after a read: it stores the
@@ -1152,8 +1161,8 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
   let done: { wrote: boolean; stored: ReturnType<typeof storedForm> }
   try {
     done = threadsDb().transaction(() => {
-      const snap = current(node)
-      const stored = storedForm(node, snap, keepingPast(node, snap, step(snap.file)))
+      const snap = current(node), beside = named.size ? dbPastWeek(node, named, snap.file.threads) : []
+      const stored = storedForm(node, snap, keepingPast(node, snap, writeBeside(snap.file, beside, step), beside))
       return { wrote: writeNode(node, snap, stored.file, stored.unchanged), stored }
     })()
   } catch (err) {
@@ -1171,7 +1180,9 @@ async function mutateNow(node: string, step: (cur: ThreadsFile) => ThreadsFile, 
     noteThreadsWrite()
     // Before the caller gets its answer, which may hold some of these objects. A write leaves every
     // thread it holds at its index (writeNode).
-    keepCache(node, stored.file, stored.file.threads.map((_, i) => i), stored.texts)
+    // A card past its week the write named and left so is in no reader's list: the node is loaded again.
+    if (named.size && inSight(stored.file).file !== stored.file) dropCache(node)
+    else keepCache(node, stored.file, stored.file.threads.map((_, i) => i), stored.texts)
     changed(node)
     // No wait between writes (stopping, or a test's setting): the call returns once its file holds it.
     if (exportEveryMs() === 0) await exportWaiting(node)

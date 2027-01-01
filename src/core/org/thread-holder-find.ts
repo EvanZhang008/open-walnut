@@ -22,6 +22,7 @@ import fs from 'node:fs/promises'
 import { movedAway, type OrgThread } from './threads-model.js'
 import { log } from '../../logging/index.js'
 import { pendingFilings } from './thread-filings.js'
+import { namingThreads } from './threads-named.js'
 
 export interface ThreadHolder { node: string; thread: OrgThread }
 
@@ -55,7 +56,11 @@ const missKey = (id: string, skip?: string): string => `${skip ?? ''}\u0000${id}
  * miss with no walk, unless a filing is still on its way; a miss is kept for MISS_KEEP_MS, while no
  * filing is pending, so the turn's end does not walk again for what its Stop check found missing.
  */
-export async function findThreadHolders(ids: readonly string[], skip?: string): Promise<Map<string, ThreadHolder | null>> {
+export function findThreadHolders(ids: readonly string[], skip?: string): Promise<Map<string, ThreadHolder | null>> {
+  // One past its week is found as well (threads-named.ts).
+  return namingThreads(ids, () => holdersOf(ids, skip))
+}
+async function holdersOf(ids: readonly string[], skip?: string): Promise<Map<string, ThreadHolder | null>> {
   const out = new Map<string, ThreadHolder | null>()
   const store = await import('./threads-store.js')
   const { useThreadsDb, writeThreadsLeftovers } = await import('./threads-backend.js')

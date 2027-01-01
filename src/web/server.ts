@@ -3792,6 +3792,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
   app.use('/api/v1', (await import('./routes/brief-v1.js')).briefV1Router)
   // The sweep of a Threads view (experiment threads_sweep): /org/threads-sweep/..., never read as a thread id.
   app.use('/api/v1', (await import('./routes/org-threads-sweep-v1.js')).orgThreadsSweepV1Router)
+  // A card a request names by its id is there for it also past its week (core/org/threads-named.ts): before every router of Threads.
+  app.use('/api/v1', (await import('./routes/threads-named-by-request.js')).threadsNamedByRequest)
   // Compact: several replies he has not read on one thread, combined into one (experiment threads_compact, core/org/thread-compact-run.ts).
   app.use('/api/v1', (await import('./routes/org-threads-compact-v1.js')).orgThreadsCompactV1Router)
   // Organize: the key at the top of a node's Threads and its four actions (experiment threads_organize, core/org/organize/).

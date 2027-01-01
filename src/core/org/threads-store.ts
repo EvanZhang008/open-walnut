@@ -41,7 +41,8 @@ import {
 } from './threads-model.js';
 import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
-import { inSight, writeInSight } from './threads-week.js';
+import { inSight, namesIt, writeInSight } from './threads-week.js';
+import { threadsNamed } from './threads-named.js';
 import { wordsTakenBack } from './thread-take-back.js';
 import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
@@ -70,7 +71,7 @@ import { sameQuestionText, says } from './thread-text-stands.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
-import { dbMarkParents, dbMutateThreads, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
+import { dbMarkParents, dbMutateThreads, dbPastWeek, dbPastWeekIds, dbPutOnThreads, dbPrefetchFileChecks, dbReadThreads, dbRewriteNode, dbStoredNode, dbThreadNodes, dbThreadsVersion, flushNodeExport, jsonNodes, noteThreadsWrite, threadsJsonFile as threadsFile, VIEW_KEEP_MS, type Rewritten, type StoredThreads } from './threads-sync.js';
 import { freezeReadForTests } from './frozen-read.js';
 import { askOwnerKept, askOwnerOf, askOwnerTask, asksNow } from './thread-task-ask.js';
 import { forgetPointerThreads, pointersOf } from './node-view-compute.js';
@@ -221,11 +222,40 @@ async function readStoredThreads(taskId: string, readErrors?: 'throw'): Promise<
   return threadsAsKept(taskId, readErrors);
 }
 async function threadsAsKept(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
-  const file = threadsFile(taskId);
-  if (await useThreadsDb()) return handedOut(sharedShown(await dbReadThreads(taskId)));
+  const named = threadsNamed();
+  if (await useThreadsDb()) { const seen = sharedShown(await dbReadThreads(taskId)); return handedOut(withNamed(seen, named, () => dbPastWeek(taskId, named, seen.threads))); }
+  const stored = await wholeFile(taskId, readErrors), seen = sharedShown(stored);
+  return handedOut(withNamed(seen, named, () => stored.threads.filter((t) => namesIt(t, named) && !seen.threads.includes(t))));
+}
+
+/** A node's file whole, the closed cards out of sight too, as every reader of this version shares it. */
+async function wholeFile(taskId: string, readErrors?: 'throw'): Promise<ThreadsFile> {
   await jsonReady(taskId);
   const lang = await letterLang();
-  return handedOut(sharedShown(await readJsonFileShaped(file, null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS, ...(readErrors ? { readErrors } : {}) })));
+  return readJsonFileShaped(threadsFile(taskId), null, (raw) => freezeReadForTests(normalizeThreads(raw, taskId, lang)), { keepMs: VIEW_KEEP_MS, ...(readErrors ? { readErrors } : {}) });
+}
+
+/** A shared list with the cards out of sight the call running now names (threads-named.ts) at its end: one object per list and names, so the views kept by it hold. */
+const namedKept = new WeakMap<ThreadsFile, Map<string, ThreadsFile>>();
+function withNamed(seen: ThreadsFile, named: ReadonlySet<string>, pastOf: () => readonly OrgThread[]): ThreadsFile {
+  if (!named.size) return seen;
+  const key = [...named].sort().join(' '), kept = namedKept.get(seen) ?? new Map<string, ThreadsFile>();
+  const hit = kept.get(key);
+  if (hit) return hit;
+  const here = new Set(seen.threads.map((t) => t.id)), past = pastOf().filter((t) => !here.has(t.id)).map((t) => recordsShown(t));
+  const file = past.length ? freezeReadForTests({ ...seen, threads: [...seen.threads, ...past] }) : seen;
+  if (kept.size >= NAMED_KEPT) kept.clear();
+  namedKept.set(seen, kept.set(key, file));
+  return file;
+}
+const NAMED_KEPT = 50;
+
+/** The closed cards of a node that are out of sight, by id, and `read`: some of them whole. For the search, which holds them too (search/thread-index.ts). */
+export async function threadsPastWeek(taskId: string): Promise<{ ids: readonly string[]; read: (ids: readonly string[]) => Promise<readonly OrgThread[]> }> {
+  if (isFollower()) return { ids: [], read: async () => [] };
+  if (await useThreadsDb()) return { ids: dbPastWeekIds(taskId), read: async (ids) => dbPastWeek(taskId, new Set(ids)) };
+  const stored = await wholeFile(taskId), seen = new Set(sharedShown(stored).threads.map((t) => t.id)), past = stored.threads.filter((t) => !seen.has(t.id));
+  return { ids: past.map((t) => t.id), read: async (ids) => past.filter((t) => ids.includes(t.id)) };
 }
 
 /**
@@ -502,16 +532,16 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     // A decision waiting on him gets its id, so a reply names the ask it answers (thread-popup.ts).
     return back(threadsPopUpNow() ? stampAskIds(cur, file, decides, one) : file);
   };
-  const file = threadsFile(taskId);
+  const file = threadsFile(taskId), named = threadsNamed();
   let fileWritten = false;
   // A question of the card's own takes the place of the item it holds (held-over.ts): the write stops at it with nothing written, the item is ended, and it goes on.
   await endingItems(taskId, itemsEnded, (words) => new ThreadError('bad_input', 409, words), async () => {
     // false: the experiment went off before the database write began, so the file takes it.
-    if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow)))) {
+    if (!((await useThreadsDb()) && (await dbMutateThreads(taskId, step, threadsDbOnNow, named)))) {
       await jsonReady(taskId);
       let same = false;
       try {
-        await updateJsonFile<unknown>(file, null, (raw) => writeInSight(normalizeThreads(raw, taskId, titleLang), step), { onUnchanged: () => { same = true; } });
+        await updateJsonFile<unknown>(file, null, (raw) => writeInSight(normalizeThreads(raw, taskId, titleLang), step, named), { onUnchanged: () => { same = true; } });
         fileWritten = !same;
       } finally {
         // The shared read goes now, not at the next stamp check. A write that changed no byte left the

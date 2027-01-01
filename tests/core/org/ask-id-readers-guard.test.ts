@@ -97,7 +97,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/reply-card-asks.ts#saysSame': 1,
   'src/core/org/thread-questions-lost.ts#askedIn': 2,
   'src/core/org/thread-questions-lost.ts#questionsLost': 5,
-  'src/core/org/thread-reply.ts#replyOnThread': 5,
+  'src/core/org/thread-reply.ts#replyThere': 5,
   'src/core/org/thread-answer-replaced.ts#draftReplaced': 2,
   'src/core/org/ask-earlier.ts#earlierAsksOf': 3,
   'src/core/org/thread-requests-replies.ts#askedHere': 4,
@@ -148,7 +148,7 @@ describe('every reader of a card\'s raw decision id, read from the source', () =
 
   it('finds the readers it knows, scanning both trees', () => {
     expect(sites.length).toBeGreaterThan(20)
-    expect(sites.some((s) => s.key === 'src/core/org/thread-reply.ts#replyOnThread')).toBe(true)
+    expect(sites.some((s) => s.key === 'src/core/org/thread-reply.ts#replyThere')).toBe(true)
     // web/src is scanned too; it holds no reader since the request view's DecisionCard was retired (2026-12-20).
     expect(files.some((p) => p.includes(`${path.sep}web${path.sep}src${path.sep}`))).toBe(true)
   })

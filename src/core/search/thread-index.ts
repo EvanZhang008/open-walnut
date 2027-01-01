@@ -5,7 +5,8 @@
  *   - every write of a node's threads (org/threads-written.ts, told by the one threads write) queues
  *     that node; its sync serializes the node's threads (thread-docs.ts), upserts each document (an
  *     unchanged one costs a hash compare) and removes every other document of the node: a merge, a
- *     move, a split, a delete and a re-keying by numbers all come out right with no case of their own
+ *     move, a split, a delete and a re-keying by numbers all come out right with no case of their own.
+ *     A closed card past its week stays found: its documents are kept though no list shows it
  *   - a sweep over every node with threads and every node the index still holds: at start, when the
  *     switch turns on or off, after a rebuild, and with the periodic file sweep (a node whose shared
  *     parsed threads did not change since its last sync costs nothing there)
@@ -17,7 +18,7 @@
  * a thread search says by-meaning is not ready (threadsByMeaningReady).
  */
 import { MISSING_VEC_SCAN_LIMIT, type BackfillVectorsResult, type Doc, type MissingVecCursor, type SearchIndex } from '../../lib/hybrid-search/index.js';
-import { prefetchThreadReads, readThreads, threadTaskIds } from '../org/threads-store.js';
+import { prefetchThreadReads, readThreads, threadTaskIds, threadsPastWeek } from '../org/threads-store.js';
 import { withReadScope } from '../read-scope.js';
 import { taskStoreSnapshot } from '../task-manager.js';
 import { onThreadsWritten } from '../org/threads-written.js';
@@ -39,6 +40,10 @@ function nodeRefs(index: SearchIndex, node: string): string[] {
     .all(THREAD_DOC_KIND, prefix, `${node}0`) as Array<{ ref: string }>;
   return rows.map((r) => r.ref);
 }
+
+const threadOfRef = (ref: string): string => ref.split('/')[1] ?? '';
+/** Of each node, the closed cards past their week that were read for the index already: one with no document (a merge's record) is not read again at each sync. */
+const wordless = new Map<string, ReadonlySet<string>>();
 
 /** The nodes the index holds thread documents of. */
 function indexedNodes(index: SearchIndex): Set<string> {
@@ -144,11 +149,18 @@ export async function syncThreadNodes(
     const changes: Array<Doc | string> = [];
     const read: Array<[node: string, file: unknown]> = [];
     for (const node of group) {
-      const keep = new Set<string>();
+      const keep = new Set<string>(), refs = nodeRefs(index, node);
+      let past: ReadonlySet<string> = new Set();
       if (on) {
         const file = await readThreads(node);
         if (opts.skipUnchanged && lastSynced.get(node) === file) continue;
-        for (const t of file.threads) {
+        // A closed card past its week, which no list shows (org/threads-week.ts), is found here: what it says changes no more, so its
+        // documents stay as they are, and only one that has none yet is read.
+        const closed = await threadsPastWeek(node), held = new Set(refs.map(threadOfRef)), bare = wordless.get(node) ?? new Set<string>();
+        past = new Set(closed.ids);
+        const older = await closed.read(closed.ids.filter((id) => !held.has(id) && !bare.has(id)));
+        wordless.set(node, new Set([...bare, ...older.map((t) => t.id)].filter((id) => past.has(id))));
+        for (const t of [...file.threads, ...older]) {
           for (const doc of threadToDocs(t, { taskId: node, title: titles.get(node) })) {
             changes.push(doc);
             keep.add(doc.ref);
@@ -157,8 +169,9 @@ export async function syncThreadNodes(
         read.push([node, file]);
       } else {
         lastSynced.delete(node);
+        wordless.delete(node);
       }
-      for (const ref of nodeRefs(index, node)) if (!keep.has(ref)) changes.push(ref);
+      for (const ref of refs) if (!keep.has(ref) && !past.has(threadOfRef(ref))) changes.push(ref);
     }
     for (let at = 0; at < changes.length; at += THREAD_SYNC_YIELD_EVERY) {
       const batch = changes.slice(at, at + THREAD_SYNC_YIELD_EVERY);

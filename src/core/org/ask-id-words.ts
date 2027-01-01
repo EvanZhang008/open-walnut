@@ -276,7 +276,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/thread-status5.ts#askHasChoices': { how: 'own', why: 'a reply of the card takes the card\'s own choices only for the decision the card asks' },
   'src/core/org/thread-requests.ts#standingAsk': { how: 'own', why: 'one question of a Request stored twice, told from two' },
   'src/core/org/thread-requests.ts#derivedOf': { how: 'own', why: 'the card\'s request view names the ask it shows' },
-  'src/core/org/thread-reply.ts#replyOnThread': { how: 'own', why: 'his reply names the ask his card showed (its needs or the task ask it holds); stale when the card asks another now' },
+  'src/core/org/thread-reply.ts#replyThere': { how: 'own', why: 'his reply names the ask his card showed (its needs or the task ask it holds); stale when the card asks another now' },
   'src/core/sessions/given-back.ts#answeredBy': { how: 'own', why: 'the questions of the same card his message answered, by the names the card keeps them under' },
   'src/core/sessions/given-back.ts#pressedBefore': { how: 'own', why: 'the question of the same card whose choice he pressed, before the answer it keeps' },
   'src/core/org/same-question.ts#spokeOf': { how: 'own', why: 'the question of the same card his message speaks to' },

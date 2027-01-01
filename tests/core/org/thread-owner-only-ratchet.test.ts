@@ -55,11 +55,12 @@ const WRITERS: Record<string, string> = {
 // openNodeThreadChecks: openNodeThread's refusals alone, nothing written.
 // ThreadChangedError: the refusal of a merge decided on an earlier read (mergeThread's `when`), nothing written.
 // storedThreads: a node as it is stored, for that one change, nothing written.
+// threadsPastWeek: a node's closed cards out of sight, for the search index, nothing written.
 // askThreadsPlaced: the task's ask placed on a copy of its own file (ask_threads, ask-threads.ts), nothing written.
 // prefetchThreadReads: a read's file checks of the nodes it is about to read, sent at once (read-scope.ts), nothing written.
 // threadsForCopy, threadsFromCopy: a node as stored, for a host's copy of it, and that copy read there (replication/kinds/threads.ts), nothing written.
 // tellSnoozesOver: tells the pages that the time of a snooze came (an event alone), nothing written.
-const READERS = ['tellSnoozesOver', 'threadsForCopy', 'threadsFromCopy', 'storedThreads', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads']
+const READERS = ['tellSnoozesOver', 'threadsForCopy', 'threadsFromCopy', 'storedThreads', 'threadsPastWeek', 'threadTaskIds', 'readThreads', 'threadsVersion', 'withTaskAsks', 'nodeView', 'listThreadNodes', 'threadHolder', 'hasOpenDeliveries', 'openNodeThreadChecks', 'ThreadChangedError', 'askThreadsPlaced', 'prefetchThreadReads']
 
 describe('every export of the threads store is classified', () => {
   it('a new export fails until it says how it keeps one record', () => {

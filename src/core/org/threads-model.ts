@@ -171,8 +171,8 @@ const MATTER_HOMES: readonly MatterHome[] = ['quote', 'recent'];
 
 /**
  * A closed thread is in sight this long: long enough to undo a mistaken Acknowledge, reopen it, or
- * link a new ask back to it. After that no reader and no write finds it, and it stays stored for
- * good (threads-week.ts): a card may hold his words or an answer that stand nowhere else. Nothing
+ * link a new ask back to it. After that no list shows it, and it stays stored for
+ * good (threads-week.ts), found by its id and by a search: a card may hold his words or an answer that stand nowhere else. Nothing
  * deletes a card for its age or their number. Guard: tests/core/org/threads-never-deleted-guard.test.ts.
  */
 export const CLOSED_KEEP_MS = 7 * 24 * 3600_000;
