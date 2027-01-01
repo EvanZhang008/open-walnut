@@ -10,6 +10,7 @@ import { DraftLanes, LANE_MAX_MS, openRecorderLane, testLaneMaxMs } from '@/util
 import { holdDictationMic, holdLiveTake } from '@/utils/dictation-live';
 import { blobToBase64 } from '@/utils/blob-base64';
 import { useState, useRef, useCallback, useEffect } from 'react';
+import { useLeanCallback } from './useLeanCallback';
 import {
   transcribeAudio, draftTranscribe, saveRecording, retranscribeRecording, warmupStt,
   isAwayDraftFailure, isRetryableDraftFailure, sttFailureMessage, SttTranscribeError,
@@ -1272,13 +1273,13 @@ export function useSpeechToText({ onTranscribe, onDraft, onRefine, onTake, langu
     return (!!recorder && recorder.state !== 'inactive') || busyRenderedRef.current;
   }, []);
 
-  const isOpen = useCallback(() => {
+  const isOpen = useLeanCallback(() => {
     const recorder = mediaRecorderRef.current;
     return (openingRef.current && !cancelOpenRef.current) || (!!recorder && recorder.state !== 'inactive');
   }, []);
-  const sure = useCallback(() => heardRef.current.sure(), []);
+  const sure = useLeanCallback(() => heardRef.current.sure(), []);
   // A level nobody can read says nothing, so his words might be there.
-  const heard = useCallback(() => {
+  const heard = useLeanCallback(() => {
     const recorder = mediaRecorderRef.current;
     if (recorder && recorder.state !== 'inactive') return !analyserAttachedRef.current || heardRef.current.heard();
     return !openingRef.current && busyRenderedRef.current && !discardedRef.current;
