@@ -43,6 +43,7 @@ import path from 'node:path'
 import { normalizeNotePath, resolveNotePath } from '../../core/notes/note-paths.js'
 import { notePathBefore } from '../../core/notes/note-path-moves.js'
 import { NOTE_ATTACHMENT_DIR } from '../../core/notes/attachment-dir.js'
+import { linkedFileMime } from '../../core/notes/linked-files.js'
 
 // The attachment-type allowlist lives in notes-v2.ts (ATTACHMENT_MIME) —
 // single source of truth; this module only resolves paths.
@@ -83,6 +84,36 @@ async function buildIndex(): Promise<string[]> {
   return files
 }
 
+/**
+ * The vault's linked files (core/notes/linked-files.ts), which the tree does not list: read from
+ * the tree's folders. Only for a note that names one by its name alone.
+ */
+let linkedIndex: { at: number; files: Promise<string[]> } | null = null
+function linkedFileIndex(): Promise<string[]> {
+  if (!linkedIndex || Date.now() - linkedIndex.at >= INDEX_TTL_MS) {
+    const files = listLinkedFiles()
+    linkedIndex = { at: Date.now(), files }
+    files.catch(() => { linkedIndex = null })
+  }
+  return linkedIndex.files
+}
+
+async function listLinkedFiles(): Promise<string[]> {
+  const { getNotesTree } = await import('../../core/notes-tree.js')
+  const { tree } = await getNotesTree()
+  const dirs = ['']
+  const walk = (nodes: typeof tree): void => {
+    for (const node of nodes) if (node.type === 'folder') { dirs.push(node.path); walk(node.children ?? []) }
+  }
+  walk(tree)
+  const lists = await Promise.all(dirs.map(async (dir) => {
+    const abs = resolveNotePath(dir || '.', { allowRoot: true, verbatim: true })
+    const names = abs ? await fsp.readdir(abs).catch(() => [] as string[]) : []
+    return names.filter((n) => !n.startsWith('.') && linkedFileMime(n)).map((n) => (dir ? `${dir}/${n}` : n))
+  }))
+  return lists.flat()
+}
+
 async function vaultIndex(forceRebuild = false): Promise<string[]> {
   if (!forceRebuild && cachedIndex && Date.now() - cachedAt < INDEX_TTL_MS) return cachedIndex
   // Coalesce concurrent rebuilds: an image-heavy note opens 20+ requests in the
@@ -104,6 +135,7 @@ async function vaultIndex(forceRebuild = false): Promise<string[]> {
 export function invalidateAttachmentIndex(): void {
   cachedIndex = null
   cachedAt = 0
+  linkedIndex = null
 }
 
 /**
@@ -238,6 +270,9 @@ function noteRelativePath(raw: string, notePath: string | undefined, exact = fal
   return segments.length ? segments.join('/') : null
 }
 
+/** `./x` and `../x` say where: the note's own folder comes before a vault path of that name. */
+const saysBesideTheNote = (raw: string): boolean => /^\s*\.{1,2}\//.test(raw)
+
 export interface ResolveOptions {
   /**
    * Only the paths the reference names: beside the note, or that exact vault
@@ -277,6 +312,8 @@ export function resolveAttachmentInIndex(
   }
   // A markdown image means "beside the note" first; an embed that names a vault
   // path means that path first (Obsidian), then beside the note.
+  const beside = !opts.exact && saysBesideTheNote(raw) ? relativeHit() : null
+  if (beside) return beside
   if (opts.exact) {
     const hit = opts.only === 'vault' ? null : relativeHit()
     if (hit || opts.only === 'note') return hit
@@ -333,6 +370,8 @@ export async function resolveAttachmentPath(
   //    embed naming a vault path means that path first (Obsidian), so a same-named
   //    file beside the note never takes its place (2026-11-05 review), then the
   //    note's folder, then the vault-wide match.
+  const beside = !opts.exact && saysBesideTheNote(raw) ? await relativeHit() : null
+  if (beside) return beside
   if (opts.exact) {
     const hit = opts.only === 'vault' ? null : await relativeHit()
     if (hit || opts.only === 'note') return hit
@@ -374,9 +413,10 @@ async function resolveVaultPath(raw: string, notePath?: string): Promise<string 
   //    only when the first pass could actually have been stale (a cold/expired
   //    cache already walked the vault, and repeating that walk finds nothing new).
   const firstPassWasFresh = !cachedIndex || Date.now() - cachedAt >= INDEX_TTL_MS
-  const passes: boolean[] = firstPassWasFresh ? [false] : [false, true]
+  const linked = !!linkedFileMime(cleaned)
+  const passes: boolean[] = linked || firstPassWasFresh ? [false] : [false, true]
   for (const forceRebuild of passes) {
-    const index = await vaultIndex(forceRebuild)
+    const index = linked ? await linkedFileIndex() : await vaultIndex(forceRebuild)
     for (let start = 0; start < segments.length; start++) {
       const hits = matchSuffix(index, segments.slice(start).join('/'))
       if (!hits.length) continue

@@ -461,20 +461,15 @@ searchMemoryV1Router.delete('/favorites/notes', async (req: Request, res: Respon
 // these formalize the internal /api/notes-v2 paths iOS already calls, reusing
 // the extracted notes-v2 operation functions (NotesOpError → frozen shape).
 
-// GET /api/v1/notes/attachment?path=[&note=] — attachment bytes (image/PDF/Office).
+// GET /api/v1/notes/attachment?path=[&note=] — the bytes of a file a note names (image, PDF, Office, and the
+// recordings, text and archives of core/notes/linked-files.ts).
 // `note` is the vault path of the embedding note; it only breaks duplicate-name
 // ties (a real vault has the same image filename in many `_attachment/` dirs).
 searchMemoryV1Router.get('/notes/attachment', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { readNoteAttachment, NotesOpError, attachmentHeaders } = await import('./notes-v2.js')
+    const { sendNoteAttachment, NotesOpError } = await import('./notes-v2.js')
     try {
-      const { buffer, mime, contentDisposition } = await readNoteAttachment(req.query.path, req.query.note, req.query.exact, req.query.decode)
-      res.setHeader('Content-Type', mime)
-      res.setHeader('Content-Length', buffer.length)
-      res.setHeader('Cache-Control', 'public, max-age=3600')
-      res.setHeader('Content-Disposition', contentDisposition)
-      for (const [name, value] of Object.entries(attachmentHeaders(mime))) res.setHeader(name, value)
-      res.send(buffer)
+      await sendNoteAttachment(req, res)
     } catch (err) {
       if (err instanceof NotesOpError) {
         const code = err.statusCode === 404 ? 'not_found' : err.statusCode === 413 ? 'too_large' : 'bad_request'

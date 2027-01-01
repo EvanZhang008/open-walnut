@@ -198,6 +198,16 @@ describe('notes, memory and skills the box does not keep (cloud_bridge.keep)', (
     const v2 = await api('/api/notes-v2/search?q=friday&mode=string')
     expect(v2.status).toBe(200)
     expect(v2.body.partial).toEqual({ why: 'not_kept_here', message: 'Some notes are kept only on your Mac, so they are not in these results.' })
+    // A recording is in no copy, so the box's disk is asked: the choice holds for the file FOUND, however it was named.
+    for (const [rel, text] of [['acme/Vendors/sample.m4a', 'LEFT OUT'], ['acme/Vendors/lone.m4a', 'LEFT OUT'], ['Open/sample.m4a', 'OPEN']]) {
+      await fs.mkdir(path.dirname(path.join(NOTES_DIR, rel)), { recursive: true })
+      await fs.writeFile(path.join(NOTES_DIR, rel), text)
+    }
+    const take = (ref: string, note: string) => api(`/api/v1/notes/attachment?path=${encodeURIComponent(ref)}&note=${encodeURIComponent(note)}`)
+    for (const ref of ['acme/Vendors/sample.m4a', 'Imports/lone.m4a', 'lone.m4a', './lone.m4a']) expect(why(await take(ref, 'acme/plan.md')), ref).toEqual(NOT_KEPT)
+    expect(why(await take('./sample.m4a', 'acme/Vendors/list.md'))).toEqual(NOT_KEPT)
+    expect((await take('./sample.m4a', 'Open/plan.md')).status).toBe(200)
+    expect((await take('sample.m4a', 'Open/plan.md')).status).toBe(200)
     expect(v2.body.results.map((r: { path: string }) => r.path)).not.toContain('Acme/vendors.md')
     expect((await api('/api/v1/notes/search?q=friday&mode=string')).body.partial).toMatchObject({ why: 'not_kept_here' })
     expect((await api('/api/search?q=friday&slim=1')).body.partial).toMatchObject({ why: 'not_kept_here' })

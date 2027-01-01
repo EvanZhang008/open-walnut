@@ -190,10 +190,10 @@ describe('GET /api/notes-v2/attachment', () => {
     expect(res.headers['content-type']).toContain('application/pdf');
   });
 
-  it('rejects a disallowed type (txt)', async () => {
-    await fs.writeFile(path.join(NOTES_DIR, 'evil.txt'), 'x');
+  it('rejects a disallowed type (yaml)', async () => {
+    await fs.writeFile(path.join(NOTES_DIR, 'evil.yaml'), 'x');
     const app = createApp();
-    const res = await request(app).get('/api/notes-v2/attachment').query({ path: 'evil.txt' });
+    const res = await request(app).get('/api/notes-v2/attachment').query({ path: 'evil.yaml' });
     expect(res.status).toBe(400);
   });
 
@@ -204,6 +204,103 @@ describe('GET /api/notes-v2/attachment', () => {
     expect(res.headers['content-type']).toContain('image/svg+xml');
     expect(res.headers['content-security-policy']).toMatch(/^sandbox;.*default-src 'none'/);
     expect(res.headers['x-content-type-options']).toBe('nosniff');
+  });
+
+  describe('files a note links to that Notes does not show', () => {
+    const get = (p: string, note = 'Bakery/Orders.md') => request(createApp()).get('/api/notes-v2/attachment').query({ path: p, note });
+
+    it('serves each type as a download, whole or a range of it', async () => {
+      const { LINKED_FILE_MIME } = await import('../../../src/core/notes/linked-files.js');
+      await fs.mkdir(path.join(NOTES_DIR, 'Bakery'), { recursive: true });
+      for (const ext of Object.keys(LINKED_FILE_MIME)) {
+        await fs.writeFile(path.join(NOTES_DIR, 'Bakery', `sample \u4e00.${ext}`), `bytes of ${ext}`);
+        const res = await get(`sample%20\u4e00.${ext}`).buffer(true).parse((r, done) => {
+          const parts: Buffer[] = []; r.on('data', (c) => parts.push(c)); r.on('end', () => done(null, Buffer.concat(parts)));
+        });
+        expect(res.status, ext).toBe(200);
+        expect(res.body.toString(), ext).toBe(`bytes of ${ext}`);
+        expect(res.headers['content-type'], ext).toBe(LINKED_FILE_MIME[ext]);
+        expect(res.headers['content-disposition'], ext).toMatch(/^attachment; filename\*=UTF-8''sample%20%E4%B8%80\./);
+        expect(res.headers['x-content-type-options'], ext).toBe('nosniff');
+      }
+      const part = await get('sample \u4e00.txt').set('Range', 'bytes=0-4');
+      expect(part.status).toBe(206);
+      expect(part.text).toBe('bytes');
+    });
+
+    it('a link that says \"here\" opens the file beside the note before one of that name at the top', async () => {
+      await writeNote('same.m4a', 'TOP LEVEL');
+      await writeNote('Bakery/same.m4a', 'HERE');
+      const length = async (ref: string) => Number((await get(ref).buffer(true)).headers['content-length']);
+      expect(await length('./same.m4a')).toBe(4);
+      expect(await length('same.m4a')).toBe(9);
+      const { resolveAttachmentInIndex } = await import('../../../src/web/routes/notes-attachment.js');
+      const index = ['same.pdf', 'Bakery/same.pdf'];
+      expect(resolveAttachmentInIndex('./same.pdf', 'Bakery/Orders.md', index)).toBe('Bakery/same.pdf');
+      expect(resolveAttachmentInIndex('same.pdf', 'Bakery/Orders.md', index)).toBe('same.pdf');
+    });
+
+    it('a range past the end is refused with that status, and nothing says when the file was written', async () => {
+      await writeNote('Bakery/short.csv', 'a,b');
+      const past = await get('short.csv').set('Range', 'bytes=100-200');
+      expect(past.status).toBe(416);
+      expect(past.body.error).toBeTruthy();
+      const whole = await get('short.csv');
+      expect(whole.headers['last-modified']).toBeUndefined();
+      expect(whole.headers['cache-control']).toContain('no-transform');
+    });
+
+    it('a saved web page is never served as a page', async () => {
+      await writeNote('Bakery/page.html', '<script>1</script>');
+      const res = await get('page.html');
+      expect(res.headers['content-type']).toBe('application/octet-stream');
+      expect(res.headers['content-disposition']).toMatch(/^attachment/);
+    });
+
+    it('finds one by its name alone in another folder, nearest the note first', async () => {
+      await writeNote('Bakery/Old/_attachment/bell.m4a', 'NEAR');
+      await writeNote('Else/_attachment/bell.m4a', 'FAR');
+      const res = await get('bell.m4a').buffer(true);
+      expect(res.status).toBe(200);
+      expect(Number(res.headers['content-length'])).toBe(4);
+      const { getNotesTree } = await import('../../../src/core/notes-tree.js');
+      expect(JSON.stringify((await getNotesTree()).tree)).not.toContain('bell.m4a');
+    });
+
+    it('never serves what is outside the vault, a secret, a private key or an unknown type', async () => {
+      await writeNote('Bakery/config.yaml', 'token: x');
+      await writeNote('Bakery/server.key', 'PRIVATE');
+      await writeNote('Bakery/tool.command', 'echo');
+      await writeNote('.backup/old/export.json', '{}');
+      expect((await get('.backup/old/export.json')).status).toBe(404);
+      const secret = path.join(WALNUT_HOME, 'device-auth.json');
+      const outside = path.join(WALNUT_HOME, 'auth-profiles.json');
+      await fs.writeFile(outside, '{"k":"v"}');
+      await fs.symlink(outside, path.join(NOTES_DIR, 'Bakery', 'linked.json')).catch(() => {});
+      for (const ref of ['config.yaml', 'server.key', 'tool.command']) expect((await get(ref)).status, ref).toBe(400);
+      for (const ref of ['../../auth-profiles.json', '../../../etc/hosts.txt', secret, 'linked.json']) expect((await get(ref)).status, ref).toBe(404);
+    });
+
+    it('a note folder that is a link into the artifacts tree serves its files', async () => {
+      const real = path.join(WALNUT_HOME, 'artifacts', 'notes', 'n_1', 'files');
+      await fs.mkdir(path.join(real, '_attachment'), { recursive: true });
+      await fs.writeFile(path.join(real, '_attachment', 'sample.m4a'), 'REAL');
+      await fs.mkdir(NOTES_DIR, { recursive: true });
+      await fs.symlink(real, path.join(NOTES_DIR, 'Library'));
+      const res = await get('_attachment/sample.m4a', 'Library/Shelves.md').buffer(true);
+      expect(res.status).toBe(200);
+      expect(Number(res.headers['content-length'])).toBe(4);
+    });
+
+    it('a document over 50 MB on this disk is sent whole', async () => {
+      const size = 51 * 1024 * 1024;
+      await fs.mkdir(path.join(NOTES_DIR, 'Bakery'), { recursive: true });
+      const fh = await fs.open(path.join(NOTES_DIR, 'Bakery', 'catalog.pdf'), 'w');
+      await fh.truncate(size); await fh.close();
+      const res = await request(createApp()).head('/api/notes-v2/attachment').query({ path: 'catalog.pdf', note: 'Bakery/Orders.md' });
+      expect(res.status).toBe(200);
+      expect(Number(res.headers['content-length'])).toBe(size);
+    });
   });
 
   it('resolves a markdown image the way the note means it: relative to its folder, percent-decoded', async () => {

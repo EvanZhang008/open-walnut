@@ -70,6 +70,12 @@ async function pendingPastes(): Promise<Map<string, string>> {
   return out
 }
 
+/** The folders and notes the user leaves out of the box (keep-rule.ts). */
+async function keptOffTheBox(): Promise<readonly string[]> {
+  const { companionHostReplica, COMPANION_REPLICA_HOME } = await import('./companion-host-replica.js')
+  return companionHostReplica()?.list(COMPANION_REPLICA_HOME, 'notes')?.keep?.exclude ?? []
+}
+
 /**
  * The file an embed names, as the box shows it: a picture pasted here first, then the
  * copy. `null` when the copy is held and names no such file; `undefined` when the box
@@ -98,8 +104,7 @@ export async function companionAttachmentRead(raw: string, notePath?: string, op
   }
   if (!rel) {
     // A miss: the Mac's when the picture may be in what the box leaves out, else a broken link.
-    const { companionHostReplica, COMPANION_REPLICA_HOME } = await import('./companion-host-replica.js')
-    const exclude = companionHostReplica()?.list(COMPANION_REPLICA_HOME, 'notes')?.keep?.exclude ?? []
+    const exclude = await keptOffTheBox()
     const { pictureMayBeLeftOut } = await import('./replication/keep-rule.js')
     return pictureMayBeLeftOut(raw, notePath, exclude) ? 'not_kept' : null
   }
@@ -111,6 +116,16 @@ export async function companionAttachmentRead(raw: string, notePath?: string, op
   }
   const bytes = await c.readFile(HOME, rel)
   return bytes ? { rel, bytes } : null
+}
+
+/**
+ * What the user keeps off the box, for a file its copy never carries (notes/linked-files.ts):
+ * `'all'` with the pictures and files turned off for it, else the folders and notes left out.
+ */
+export async function companionAttachmentsExcluded(): Promise<'all' | readonly string[]> {
+  if (!onCompanion()) return []
+  if (theCopy().isOff(HOME)) return 'all'
+  return keptOffTheBox()
 }
 
 /** Is `rel` a file the box shows (a paste here or the copy)? For a paste's name check. */

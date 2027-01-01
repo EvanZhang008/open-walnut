@@ -35,6 +35,7 @@ import {
   withNoteId,
 } from '../../core/parse-frontmatter.js'
 import { resolveAttachmentPath, invalidateAttachmentIndex } from './notes-attachment.js'
+import { linkedFileMime } from '../../core/notes/linked-files.js'
 import {
   getNotesTree,
   invalidateNotesTree,
@@ -375,10 +376,11 @@ function rfc5987Encode(s: string): string {
 
 const MAX_ATTACHMENT_SIZE = MAX_SERVED_ATTACHMENT_BYTES // 50 MB (mirror local-image)
 
+/** Where a note's attachment is: its bytes from a replica's copy, or a file on this disk. */
+type FoundAttachment = { name: string; mime: string; inline: boolean; linked: boolean } & ({ bytes: Buffer } | { file: string })
+
 /**
- * Resolve + read a vault attachment for streaming. Shared by this router's
- * GET /attachment and GET /api/v1/notes/attachment. Throws NotesOpError for
- * every failure; the caller writes the headers/body.
+ * Find the file a note names. Every failure is a NotesOpError.
  *
  * Resolution (see resolveAttachmentPath) tries the exact vault-relative path,
  * then the same with a legacy `Notion/` root stripped, then the longest matching
@@ -389,21 +391,23 @@ const MAX_ATTACHMENT_SIZE = MAX_SERVED_ATTACHMENT_BYTES // 50 MB (mirror local-i
  * resolveAttachmentPath enforces the same traversal/escape guard + vault
  * containment as resolveNotePath, and only returns an existing regular file.
  */
-export async function readNoteAttachment(raw: unknown, notePath?: unknown, exactParam?: unknown, decodeParam?: unknown): Promise<{
-  buffer: Buffer
-  mime: string
-  /** Browser-renderable → serve inline; Office docs → download. */
-  contentDisposition: string
-}> {
+async function findNoteAttachment(raw: unknown, notePath?: unknown, exactParam?: unknown, decodeParam?: unknown): Promise<FoundAttachment> {
   if (!raw || typeof raw !== 'string') throw new NotesOpError('path required', 400)
 
-  // Reject a disallowed extension up-front (before any fs touch). No SVG.
+  // Reject a disallowed extension up-front (before any fs touch).
   // An Obsidian size suffix (`![[x.png|300]]`) is part of the embed, not the
   // filename — strip it before reading the extension or every sized embed 400s.
   // A markdown image (exact) may hold a `|` in its file name; only an embed's starts a size.
   const exactRef = exactParam === '1' || exactParam === true || exactParam === 'note' || exactParam === 'vault'
-  const reqExt = path.extname(exactRef ? raw : raw.split('|')[0]).slice(1).toLowerCase()
-  if (!ATTACHMENT_MIME[reqExt]) throw new NotesOpError('File type not allowed', 400)
+  const asked = exactRef ? raw : raw.split('|')[0]
+  const kind = (name: string): Omit<FoundAttachment, 'bytes' | 'file'> => {
+    const ext = path.extname(name).slice(1).toLowerCase()
+    const mime = Object.hasOwn(ATTACHMENT_MIME, ext) ? ATTACHMENT_MIME[ext] : undefined
+    const type = mime ?? linkedFileMime(name)
+    if (!type) throw new NotesOpError('File type not allowed', 400)
+    return { name: path.basename(name), mime: type, inline: INLINE_EXTS.has(ext), linked: !mime }
+  }
+  const { linked } = kind(asked)
 
   // A replica reads its copy of the Mac's files once that copy is held: the cloud companion
   // its own, with the pictures pasted on it (core/companion-attachment-copy.ts), a host
@@ -414,52 +418,105 @@ export async function readNoteAttachment(raw: unknown, notePath?: unknown, exact
   const only: 'note' | 'vault' | undefined = exactParam === 'note' || exactParam === 'vault' ? exactParam : undefined
   // `decode=0`: the path as given only, never its percent-decoded spelling.
   const opts = { exact: exactParam === '1' || exactParam === true || !!only, only, asWritten: decodeParam === '0' }
-  const { companionAttachmentRead } = await import('../../core/companion-attachment-copy.js')
-  let copied = await companionAttachmentRead(raw, note, opts)
-  if (copied === undefined) copied = await (await import('../../replica/attachment-source.js')).replicaAttachmentRead(raw, note, opts)
-  // What the user keeps from this replica is the Mac's: never a 404 for it (core/replication/keep-rule.ts).
-  if (copied === 'not_kept') {
+  const notKept = async (): Promise<never> => {
     const { NeedsLeaderError } = await import('../../core/replication/needs-leader.js')
     throw new NeedsLeaderError('not_kept_here', 'This picture or file is kept only on your Mac.')
   }
+  const { companionAttachmentRead, companionAttachmentsExcluded } = await import('../../core/companion-attachment-copy.js')
+  if (linked) return findLinkedFile()
+  let copied = await companionAttachmentRead(raw, note, opts)
+  if (copied === undefined) copied = await (await import('../../replica/attachment-source.js')).replicaAttachmentRead(raw, note, opts)
+  // What the user keeps from this replica is the Mac's: never a 404 for it (core/replication/keep-rule.ts).
+  if (copied === 'not_kept') return notKept()
   if (copied === null) throw new NotesOpError('Attachment not found', 404)
-  if (copied) {
-    const cext = path.extname(copied.rel).slice(1).toLowerCase()
-    const cmime = ATTACHMENT_MIME[cext]
-    if (!cmime) throw new NotesOpError('File type not allowed', 400)
-    if (copied.bytes.length > MAX_ATTACHMENT_SIZE) throw new NotesOpError('File too large', 400)
-    return {
-      buffer: copied.bytes, mime: cmime,
-      contentDisposition: INLINE_EXTS.has(cext) ? 'inline' : `attachment; filename*=UTF-8''${rfc5987Encode(path.posix.basename(copied.rel))}`,
+  if (copied) return { ...kind(copied.rel), bytes: copied.bytes }
+
+  const file = await resolveAttachmentPath(raw, note, opts)
+  if (!file) throw new NotesOpError('Attachment not found', 404)
+  return { ...kind(file), file }
+
+  /**
+   * No replica's copy carries a linked file (core/notes/linked-files.ts), so the disk git sync
+   * wrote is asked, and what the user keeps off this box is judged on the file that was FOUND:
+   * a name can lead to a folder the note did not say.
+   */
+  async function findLinkedFile(): Promise<FoundAttachment> {
+    const excluded = await companionAttachmentsExcluded()
+    if (excluded === 'all') return notKept()
+    const at = await resolveAttachmentPath(raw as string, note, opts)
+    // Notes live under the vault root or, through links in it, under the artifacts tree.
+    const { artifactsDir } = await import('../../core/artifacts/paths.js')
+    const [real, ...roots] = await Promise.all([at ?? '', notesRoot(), artifactsDir()].map((p) => (p ? fsp.realpath(p).catch(() => null) : null)))
+    if (!at || !real) {
+      const { pictureMayBeLeftOut } = await import('../../core/replication/keep-rule.js')
+      if (pictureMayBeLeftOut(raw as string, note, excluded)) return notKept()
+      throw new NotesOpError('Attachment not found', 404)
     }
+    const places = roots.flatMap((r) => (r && real.startsWith(r + path.sep) ? [real.slice(r.length + 1).split(path.sep).join('/')] : []))
+    places.push(path.relative(notesRoot(), at).split(path.sep).join('/'))
+    const { leftOut } = await import('../../core/replication/keep-rule.js')
+    if (places.some((p) => leftOut(p, excluded))) return notKept()
+    // Plain text and data can be a secret's file, by its own name or through a link out of the
+    // vault; a hidden folder (a backup, a tool's own) is not notes.
+    const { isSecretPath } = await import('./file-content.js')
+    const hidden = places.some((p) => p.split('/').some((seg) => seg.startsWith('.')))
+    if (places.length < 2 || hidden || isSecretPath(at) || isSecretPath(real)) throw new NotesOpError('Attachment not found', 404)
+    // The file that was judged is the one sent, whatever a link in the path says by then.
+    return { ...kind(at), file: real }
   }
+}
 
-  const fullPath = await resolveAttachmentPath(
-    raw,
-    typeof notePath === 'string' ? notePath : undefined,
-    opts,
-  )
-  if (!fullPath) throw new NotesOpError('Attachment not found', 404)
+const attachmentDisposition = (a: { name: string; inline: boolean }): string =>
+  a.inline ? 'inline' : `attachment; filename*=UTF-8''${rfc5987Encode(a.name)}`
 
-  const ext = path.extname(fullPath).slice(1).toLowerCase()
-  const mime = ATTACHMENT_MIME[ext]
-  if (!mime) throw new NotesOpError('File type not allowed', 400)
+/** The bytes of a vault attachment, at most MAX_ATTACHMENT_SIZE: the routes send a file on disk as a stream instead. */
+export async function readNoteAttachment(raw: unknown, notePath?: unknown, exactParam?: unknown, decodeParam?: unknown): Promise<{
+  buffer: Buffer
+  mime: string
+  /** Browser-renderable → serve inline; Office docs → download. */
+  contentDisposition: string
+}> {
+  const found = await findNoteAttachment(raw, notePath, exactParam, decodeParam)
+  const size = 'bytes' in found ? found.bytes.length : (await fsp.stat(found.file)).size
+  if (size > MAX_ATTACHMENT_SIZE) throw new NotesOpError('File too large', 400)
+  const buffer = 'bytes' in found ? found.bytes : await fsp.readFile(found.file)
+  return { buffer, mime: found.mime, contentDisposition: attachmentDisposition(found) }
+}
 
-  let stat: import('fs').Stats
-  try {
-    stat = await fsp.stat(fullPath)
-  } catch (err: any) {
-    if (err.code === 'ENOENT') throw new NotesOpError('Attachment not found', 404)
-    throw err
+/**
+ * Answer a GET of a note's attachment: this router's and `GET /api/v1/notes/attachment`. A file on
+ * disk is streamed, whatever its size (a video, a scanned book), and a range of it can be asked for.
+ */
+export async function sendNoteAttachment(req: Request, res: Response): Promise<void> {
+  const found = await findNoteAttachment(req.query.path, req.query.note, req.query.exact, req.query.decode)
+  res.setHeader('Content-Type', found.mime)
+  // A linked text changes in place, so it is read again each time; never compressed on the way,
+  // or a range of it would be a range of something else.
+  res.setHeader('Cache-Control', found.linked ? 'private, no-cache, no-transform' : 'public, max-age=3600')
+  // Inline so the browser renders PDF/images in-page; the rest downloads with its real filename.
+  res.setHeader('Content-Disposition', attachmentDisposition(found))
+  for (const [name, value] of Object.entries(attachmentHeaders(found.mime))) res.setHeader(name, value)
+  if ('bytes' in found) {
+    res.setHeader('Content-Length', found.bytes.length)
+    res.send(found.bytes)
+    return
   }
-  if (!stat.isFile()) throw new NotesOpError('Attachment not found', 404)
-  if (stat.size > MAX_ATTACHMENT_SIZE) throw new NotesOpError('File too large', 400)
-
-  const buffer = await fsp.readFile(fullPath)
-  const contentDisposition = INLINE_EXTS.has(ext)
-    ? 'inline'
-    : `attachment; filename*=UTF-8''${rfc5987Encode(path.basename(fullPath))}`
-  return { buffer, mime, contentDisposition }
+  const { file } = found
+  await new Promise<void>((resolve, reject) => {
+    // No Last-Modified: it counts whole seconds, and a file written twice in one would stay the old one.
+    res.sendFile(file, { dotfiles: 'allow', cacheControl: false, lastModified: false }, (err?: NodeJS.ErrnoException & { status?: number }) => {
+      if (!err) return resolve()
+      if (res.headersSent) {
+        // The reader left, or the disk failed mid-file: an ended connection says the file is not whole.
+        res.destroy()
+        return resolve()
+      }
+      for (const name of ['Content-Type', 'Cache-Control', 'Content-Disposition', 'Content-Security-Policy']) res.removeHeader(name)
+      if (err.status === 404) reject(new NotesOpError('Attachment not found', 404))
+      else if (err.status && err.status < 500) reject(new NotesOpError('That part of the file cannot be sent', err.status))
+      else reject(err)
+    })
+  })
 }
 
 // GET /api/notes-v2/attachment?path=<vault-relative path in the vault>
@@ -468,15 +525,7 @@ export async function readNoteAttachment(raw: unknown, notePath?: unknown, exact
 //              `note` / `vault`: only that one, so the editor knows which it drew)
 notesV2Router.get('/attachment', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { buffer, mime, contentDisposition } = await readNoteAttachment(req.query.path, req.query.note, req.query.exact, req.query.decode)
-    res.setHeader('Content-Type', mime)
-    res.setHeader('Content-Length', buffer.length)
-    res.setHeader('Cache-Control', 'public, max-age=3600')
-    // Inline so the browser renders PDF/images in-page; Office docs download
-    // (with their real filename) since the browser can't render them.
-    res.setHeader('Content-Disposition', contentDisposition)
-    for (const [name, value] of Object.entries(attachmentHeaders(mime))) res.setHeader(name, value)
-    res.send(buffer)
+    await sendNoteAttachment(req, res)
   } catch (err) {
     if (err instanceof NotesOpError) {
       res.status(err.statusCode).json({ error: err.message })

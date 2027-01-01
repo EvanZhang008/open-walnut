@@ -156,6 +156,15 @@ describe('the pictures and files of the notes on the box', () => {
     expect((await get('Acme/huge.pdf')).status).toBe(404)
     expect((await get('Acme/_attachment/nothing.png')).status).toBe(404)
     expect((await get('Acme/_attachment/raw.bin')).status).toBe(400)
+    // A recording is in no copy: the disk git sync wrote answers, and only for a note that names it.
+    await put('Acme/_attachment/sample.m4a', 'recording')
+    for (const flavor of ['web', 'v1'] as const) {
+      const take = await get('_attachment/sample.m4a', flavor, 'Acme/plan.md')
+      expect(take).toMatchObject({ status: 200, type: 'audio/mp4' })
+      expect(take.bytes.toString()).toBe('recording')
+      expect((await get('_attachment/none.m4a', flavor, 'Acme/plan.md')).status).toBe(404)
+    }
+    expect(await postToCloudHostReplica('attachments.status', {})).toMatchObject({ entries: 4 })
     // Put the box's disk back as the Mac's (both sides share it here).
     await put('Acme/_attachment/logo.png', png('acme logo'))
     await put('Beta/_attachment/Untitled.png', png('beta untitled'))

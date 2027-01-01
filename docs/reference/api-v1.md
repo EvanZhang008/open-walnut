@@ -235,7 +235,7 @@ path on the companion".
 | POST | `/api/v1/notifications/dismiss` | Dismiss some/all (cloud relays) |
 | GET | `/api/v1/favorites` | Favorite projects + notes |
 | POST/DELETE | `/api/v1/favorites/notes` | Add/remove a note favorite |
-| GET/POST | `/api/v1/notes/attachment` | Read / paste-upload a vault attachment |
+| GET/POST | `/api/v1/notes/attachment` | Read / paste-upload a vault attachment. Additive (2027-01): the GET also answers recordings, video, text, data and archives a note names (`src/core/notes/linked-files.ts`), as downloads; a file on the server's disk is streamed at any size and takes `Range`. An older server answers 400 for those types |
 | POST | `/api/v1/notes/move` | Rename/move a note or attachment |
 | POST | `/api/v1/notes/folder` | Create a vault folder |
 | GET | `/api/v1/routines?includeDisabled=&view=` | List routines (cloud relays). `view=row`: each without its prompts, what its fires said and its run log |

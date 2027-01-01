@@ -13,14 +13,22 @@ final class NoteFileReferenceTests: XCTestCase {
     func testATapOnAFileNamesIt() {
         let note = "First line\n- see ![[_attachment/Garden plan.pdf|300]] and [the sheet](files/seed%20list.xlsx)\n[[Minutes.docx]]"
         XCTAssertEqual(tapped("Garden", in: note), "_attachment/Garden plan.pdf")
-        XCTAssertEqual(tapped("the sheet", in: note), "files/seed list.xlsx")
+        XCTAssertEqual(tapped("the sheet", in: note), "./files/seed list.xlsx")
         XCTAssertEqual(tapped("Minutes", in: note), "Minutes.docx")
         XCTAssertNil(tapped("First", in: note))
         XCTAssertNil(tapped(" and ", in: note))
     }
 
+    func testARecordingATextAndAnArchiveOpenToo() {
+        let note = "[oven bell](_attachment/bell_1.m4a) ![[clip.MOV]] [[seeds.csv]] [[all.zip]] [page](old%20page.html)"
+        XCTAssertEqual(NoteFileReference.all(in: note), ["./_attachment/bell_1.m4a", "clip.MOV", "seeds.csv", "all.zip", "./old page.html"])
+        XCTAssertEqual(tapped("oven bell", in: note), "./_attachment/bell_1.m4a")
+        XCTAssertEqual(MarkdownSerializer.serialize(
+            frontmatter: nil, attributed: MarkdownAttributed.parse(note, maxImageWidth: 300).attributed), note)
+    }
+
     func testOtherReferencesStayText() {
-        for note in ["![[photo.png]]", "[[Another note]]", "[site](https://example.com/a.pdf)", "plain plan.pdf", ""] {
+        for note in ["![[photo.png]]", "[[Another note]]", "[site](https://example.com/a.pdf)", "[site](//example.com/a.csv)", "plain plan.pdf", ""] {
             for index in 0...note.utf16.count { XCTAssertNil(NoteFileReference.at(index, in: note), "\(note) at \(index)") }
         }
     }
@@ -30,7 +38,7 @@ final class NoteFileReferenceTests: XCTestCase {
         let note = "See [the plan](_attachment/plan_v2.pdf), [[my_plan_v3.docx]] and _really_ ![[_attachment/a_b_c.pdf]]"
         let attributed = MarkdownAttributed.parse(note, maxImageWidth: 300).attributed
         let drawn = attributed.string
-        XCTAssertEqual(NoteFileReference.all(in: drawn), ["_attachment/plan_v2.pdf", "my_plan_v3.docx", "_attachment/a_b_c.pdf"])
+        XCTAssertEqual(NoteFileReference.all(in: drawn), ["./_attachment/plan_v2.pdf", "my_plan_v3.docx", "_attachment/a_b_c.pdf"])
         XCTAssertFalse(drawn.contains("_really_"), "the italic beside them is still one")
         XCTAssertEqual(MarkdownSerializer.serialize(frontmatter: nil, attributed: attributed), note)
         for word in ["the plan", "my_plan", "a_b_c"] {

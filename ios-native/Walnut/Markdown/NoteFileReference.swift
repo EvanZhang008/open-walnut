@@ -7,8 +7,13 @@ enum NoteFileReference {
     private static let pattern = try? NSRegularExpression(
         pattern: #"!?\[\[([^\]\n|]+)(?:\|[^\]\n]*)?\]\]|(?<!!)\[[^\]\n]*\]\(([^)\n]+)\)"#)
 
-    /// The types the server's note attachment route serves (ATTACHMENT_MIME in src/web/routes/notes-v2.ts), pictures aside.
-    private static let served: Set<String> = ["pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx"]
+    /// The types the server's note attachment route serves, pictures aside: ATTACHMENT_MIME in src/web/routes/notes-v2.ts
+    /// and src/core/notes/linked-files.ts (kept the same by tests/ios/note-file-types-parity-guard.test.ts).
+    private static let served: Set<String> = [
+        "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx",
+        "m4a", "mp3", "wav", "aac", "aiff", "caf", "mp4", "m4v", "mov",
+        "txt", "log", "srt", "csv", "tsv", "json", "html", "htm", "zip", "epub", "rtf", "pages", "numbers",
+    ]
 
     /// A link to such a file, for the note's inline parser: no groups, and matched before the
     /// underscores in a file's name can read as italics.
@@ -43,8 +48,10 @@ enum NoteFileReference {
             let inner = match.range(at: 1).location != NSNotFound
             let raw = ns.substring(with: match.range(at: inner ? 1 : 2)).trimmingCharacters(in: .whitespaces)
             // A web address opens as one; its ending says nothing about a file in the vault.
-            guard !raw.contains("://") else { return nil }
-            let path = inner ? raw : raw.removingPercentEncoding ?? raw
+            guard !raw.contains("://"), !raw.hasPrefix("//") else { return nil }
+            // A Markdown link starts from the note's own folder, and "./" tells the server so.
+            let bare = raw.hasPrefix("/") || raw.hasPrefix("./") || raw.hasPrefix("../")
+            let path = inner ? raw : (bare ? "" : "./") + (raw.removingPercentEncoding ?? raw)
             return isFile(path) ? (match.range, path) : nil
         }
     }
