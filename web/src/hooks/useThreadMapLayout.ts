@@ -1,4 +1,5 @@
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type RefObject } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, type RefObject } from 'react';
+import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { useThreadMapCollapsed } from '@/hooks/useThreadMapCollapsed';
 import {
   MAP_PANEL_MIN_BOX, mapHasContent, mapPanelWidth, mapRows, mapShapeFor, type MapRowsInput, type ThreadMapShape,
@@ -73,7 +74,8 @@ export function useThreadMapLayout(
 
   // Width only: the height changes on every push and pop, and state here
   // re-renders the whole timeline (the map measures its own height).
-  const [width, setWidth] = useState(0);
+  // Every observer starts by telling the size it finds, which the measure above it has just set.
+  const [width, setWidth] = useSetOnChange(0);
   useLayoutEffect(() => {
     const el = containerRef.current;
     if (!visible || !el) return;
