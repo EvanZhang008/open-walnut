@@ -259,8 +259,17 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // with all its rows, in one piece before the first frame, and nothing above a row could tell its
   // first draw from a second one. The load still adopts it (its cursor, its refs, its check against
   // the server): rows equal to the ones held change nothing. tests/web/history-first-draw.test.ts.
-  // Read by each state's lazy start, once, in the one render that mounts the chat.
-  const atMount = () => (sessionId ? getHistoryCache(sessionId) : undefined);
+  //
+  // What the first draw says is what the load says once it adopted the copy, all of it: the rows, what
+  // is above them (the count and the ref the older read asks), their gaps, and that their check with
+  // the server is still to come. Rows drawn as if their load were over are taken for the whole answer
+  // by what decides once per mount, in that commit's layout effects: a kept place above them was given
+  // up, and a phone landed on the last turn of an old copy. A new state of this hook that the load
+  // writes from the copy starts from it here too (tests/web/history-first-draw-load.test.ts).
+  // One read for all of them, in the render that mounts the chat, kept for the load's first run: the
+  // chats mounted beside this one can push the copy out of the cache before its own effect runs.
+  const [first] = useState(() => ({ copy: sessionId ? getHistoryCache(sessionId) : undefined }));
+  const atMount = () => first.copy;
   const [messages, messagesRef, setMessages] = useHeldState<SessionHistoryMessage[]>(() => atMount()?.messages ?? [], keepEqual);
   // The commit that put an open's full read on screen (session-open-latency.ts chatCurrent: the
   // open is current at the frame after it, drawn). A read that left the rows as they were (keepEqual
@@ -279,7 +288,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     else commitWaitRef.current.push(then);
   }).current;
   const [loading, setLoading] = useState(false);
-  const [phase2Pending, phase2PendingRef, setPhase2Pending] = useHeldState(false);
+  const [phase2Pending, phase2PendingRef, setPhase2Pending] = useHeldState(() => !!atMount());
   const [olderLoading, setOlderLoading] = useSetOnChange(false);
   /** "Load earlier turns" clicked while the open's full read was still on its way. */
   const olderQueuedRef = useRef(false);
@@ -326,8 +335,8 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   // Lazy tail load: how many messages exist BEFORE messages[0] at the source
   // (`?tail=` slice). cursor space includes them; planDeltaMerge gets this as
   // baseOffset so its length guard still adds up.
-  const baseOffsetRef = useRef(0);
   const [olderHidden, setOlderHidden] = useSetOnChange<number>(() => atMount()?.baseOffset ?? 0);
+  const baseOffsetRef = useRef(olderHidden);
   const [olderWindowed, olderWindowedRef, setOlderWindowed] = useHeldState(false);
   const [olderUnavailable, setOlderUnavailable] = useSetOnChange(false);
   const [olderUnavailableWhy, setOlderUnavailableWhy] = useSetOnChange<string | null>(null);
@@ -335,13 +344,7 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
   const pagedSessionRef = useRef<string | null>(null);
   // Gaps inside the held rows (history-gap.ts). The ref is what folds read, so a
   // fold in the same tick as the previous one sees its gaps.
-  const [gaps, setGapsState] = useState<HistoryGap[]>(() => { const kept = atMount(); return kept ? liveGaps(kept.messages, kept.gaps) : []; });
-  const gapsRef = useRef<HistoryGap[]>(gaps);
-  const setGaps = (next: HistoryGap[]) => {
-    if (next.length === 0 && gapsRef.current.length === 0) return;
-    gapsRef.current = next;
-    setGapsState(next);
-  };
+  const [gaps, gapsRef, setGaps] = useHeldState<HistoryGap[]>(() => { const kept = atMount(); return kept ? liveGaps(kept.messages, kept.gaps) : []; }, keepEqual);
   const [gapStatus, gapStatusRef, setGapStatus] = useHeldState<Record<string, GapFillState>>(NO_GAP_STATUS);
   // afterKeys already filled automatically once: a shrunk gap is not new work.
   const gapAutoFilledRef = useRef(new Set<string>());
@@ -514,7 +517,6 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
       setOlderUnavailable(false);
       setOlderUnavailableWhy(null);
       setOlderPageSeq(0);
-      setGaps([]);
       setGapStatus(NO_GAP_STATUS);
       gapAutoFilledRef.current = new Set();
     }
@@ -742,10 +744,12 @@ export function useSessionHistory(sessionId: string | null, version = 0, enabled
     // turn's end, the fork divider left the chat until a reload (2026-12-23).
     // The memory cache's copy says it itself (adoptCachedRows): cleared here first, a chat already drawn
     // from that copy would draw once more for a value that ends where it began.
-    const cached = getHistoryCache(sessionId);
+    const cached = getHistoryCache(sessionId) ?? first.copy;
+    first.copy = undefined;
     if (!cached) {
       setForkBoundaryIndex(undefined);
       setEarlierInSource(false);
+      setGaps([]);
     }
     setEarlierNotReadable(null);
 

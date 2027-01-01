@@ -16,16 +16,24 @@
  *  - no row draws in any commit after it: not for the hook's load, not for the server's answer that
  *    says the same, not for what the panel measures or reads once it is mounted.
  *
+ * The rows are drawn with their load still on its way (tests/web/history-first-draw-load.test.ts), and
+ * what the open decides once waits for it:
+ *  - a reading place kept above the rows the page holds has the older rows asked for;
+ *  - a phone lands by the rows the server answers with, not by the copy it opened from. Where it
+ *    lands is for a browser (tests/e2e/browser/chat-opened-from-memory-place.spec.ts).
+ *
  * The chat's box and what stands in it then mount in ONE commit, so a part inside the box cannot
- * read the box's ref in its layout effect: the last test holds the question map to that.
+ * read the box's ref in its layout effect: the last test holds the question map to that (before the
+ * change it is red only because the map did not hand out that measure).
  */
 import { afterAll, beforeAll, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/ws', async () => ({ wsClient: (await import('./helpers/panel-net')).wsClient }))
-vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
+const said = vi.hoisted(() => ({ hear: null as ((line: string) => void) | null }))
+vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: (_from: string, line: string) => { said.hear?.(line) }, warn: () => {}, error: () => {} } }))
 
 import { hearCommits } from './helpers/commit-read'
-import { installPanelDom } from './helpers/panel-dom'
+import { installPanelDom, setMedia } from './helpers/panel-dom'
 import { addSession, net, resetNet } from './helpers/panel-net'
 import { holdTimers, releaseTimers } from './helpers/panel-clock'
 import type { PanelRig } from './helpers/panel-rig'
@@ -33,6 +41,8 @@ import type { PanelRig } from './helpers/panel-rig'
 const HOME = 'sess-garden-home'
 const NODE = 'sess-garden-node'
 const LONG = 'sess-garden-long'
+const ABOVE = 'sess-garden-above'
+const PHONE = 'sess-garden-phone'
 const ROWS = `SessionMessageBubble@`
 
 vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-17T10:29:58.000Z') })
@@ -90,6 +100,58 @@ it.each([NODE, LONG])('a chat the page holds is mounted with its rows, and no ro
   expect(again.shown, 'the chat shows its messages').toBeGreaterThan(3)
   expect(again.toMount, 'rows drawn by the commit that mounts the chat: each one it shows, once').toBe(again.shown)
   expect(again.after, 'rows drawn in the commits after it').toBe(0)
+}, 120_000)
+
+/** A chat of `n` short rows on the server. */
+const chatOf = (sid: string, n: number) => Array.from({ length: n }, (_, i) => ({
+  role: i % 2 ? 'assistant' : 'user', msgId: `${sid}-m${i}`, timestamp: new Date(Date.UTC(2026, 11, 17, 8, i)).toISOString(),
+  text: i % 2 ? `Row ${i} is weeded.` : `Is row ${i} weeded?`,
+}))
+
+it('a reading place kept above the rows the page holds: the older rows are asked for', async () => {
+  const { setPlace } = await import('../../web/src/components/sessions/reading-place')
+  const { setHistoryCache } = await import('../../web/src/cache/session-cache')
+  addSession(ABOVE, 'sorrel')
+  const all = chatOf(ABOVE, 60)
+  net.histories.set(ABOVE, all)
+  // A read that names a tail brings the last 20 rows and the whole count, as the server's lazy tail does.
+  const real = globalThis.fetch
+  const wholeReads: string[] = []
+  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url, 'http://localhost')
+    if (!url.pathname.endsWith(`/${ABOVE}/history`) || url.searchParams.has('raw')) return real(input, init)
+    if (!url.searchParams.has('tail')) { wholeReads.push(url.search); return real(input, init) }
+    return new Response(JSON.stringify({ messages: all.slice(-20), total: 60, cursor: 60 }), { status: 200, headers: { 'content-type': 'application/json' } })
+  }) as typeof fetch
+  try {
+    setPlace(ABOVE, '', { rows: [{ id: `${ABOVE}-m5`, top: 10, height: 40 }], width: 0, atBottom: false, at: Date.now() })
+    setHistoryCache(ABOVE, { messages: all.slice(-20).map((m) => ({ ...m })) as never, msgCount: 60, baseOffset: 40 })
+    await rig.go(`/org?node=${ABOVE}`)
+    expect(wholeReads.length, 'reads of the whole history, for the row the reader was on').toBe(1)
+    await rig.go('/')
+  } finally { globalThis.fetch = real }
+}, 120_000)
+
+it('a phone never decides where the chat lands on the copy it opened from, which lacks the newest turn', async () => {
+  const { setHistoryCache, getHistoryCache } = await import('../../web/src/cache/session-cache')
+  const { isPhoneLayout, PHONE_LAYOUT_QUERY } = await import('../../web/src/hooks/usePhoneLayout')
+  addSession(PHONE, 'fennel')
+  const all = chatOf(PHONE, 8)
+  net.histories.set(PHONE, all)
+  setMedia(PHONE_LAYOUT_QUERY, true)
+  expect(isPhoneLayout()).toBe(true)
+  // The rows held at each decision. Nothing is laid out here, so a landing that waits for the answer finds no turn
+  // taller than the screen and decides nothing.
+  const heldAt: number[] = []
+  said.hear = (line) => { if (line.startsWith('phone turn start')) heldAt.push(getHistoryCache(PHONE)?.messages.length ?? 0) }
+  try {
+    // The copy lacks the newest question and its answer.
+    setHistoryCache(PHONE, { messages: all.slice(0, 6).map((m) => ({ ...m })) as never, msgCount: 6, baseOffset: 0 })
+    await rig.go(`/org?node=${PHONE}`)
+    expect(getHistoryCache(PHONE)?.messages.length, 'the answer came').toBe(all.length)
+    expect(heldAt.filter((n) => n < all.length), 'decisions made on fewer rows than the answer has').toEqual([])
+    await rig.go('/')
+  } finally { said.hear = null; setMedia(PHONE_LAYOUT_QUERY, false) }
 }, 120_000)
 
 it('the question map measures the chat box when both mount in one commit', async () => {

@@ -1,0 +1,169 @@
+/**
+ * Where the reader stands in a chat opened again while the page still holds its messages.
+ *
+ * Such a chat is drawn with the held rows at once, and the server's answer comes after
+ * (web/src/hooks/useSessionHistory.ts). Where it opens is decided once per open, so it is decided on
+ * the answer, never on the held rows as if they were all there is:
+ *  - a reading place above the rows held: the older rows are read, and the chat comes back to it;
+ *  - on a phone, a long turn that came while the chat was closed opens at its start;
+ *  - a reader who scrolled away while the answer was on its way stays where he went.
+ *
+ * One chat, its record and its history answered here, so each answer can be held back. By counts, with
+ * no layout: tests/web/history-first-draw.test.ts.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { waitForBoardList } from './home-navigation-helpers'
+import { taskRowFromSearch } from './home-search-open'
+import { PHONE } from './phone-helpers'
+import { sessionPanel } from './threads-helpers'
+import { isolateUiPrefs } from './todo-panel-helpers'
+import { wheelOver } from './wheel-seen'
+
+const SID = 'pw-question-recovery-session'
+const TASK = 'pw-task-question-recovery'
+const TITLE = 'Question recovery fixture'
+
+interface Row { role: string; text: string; timestamp: string; msgId: string }
+const iso = (agoMs: number) => new Date(Date.now() - agoMs).toISOString()
+/** `n` paragraphs: a turn of this many is taller than the screen. */
+const long = (n: number, of: string) => Array.from({ length: n }, (_, i) => `Paragraph ${i + 1} of ${of}. ${'The beds get water in the morning. '.repeat(8)}`).join('\n\n')
+const turn = (i: number, agoMs: number, answer = `Answer ${i}.`): Row[] => [
+  { role: 'user', text: `Question ${i} about the garden`, timestamp: iso(agoMs), msgId: `u-${i}` },
+  { role: 'assistant', text: answer, timestamp: iso(agoMs - 1_000), msgId: `a-${i}` },
+]
+
+/** Answers held back until `release`. */
+function gate() {
+  let open = () => {}
+  const shut = new Promise<void>((go) => { open = go })
+  return { shut, release: open }
+}
+
+/** The chat's server: `rows` is its transcript now; `held` keeps back the answers of the open's own reads, `wholeHeld` those of the whole history. */
+async function serveChat(page: Page, rows: Row[]) {
+  const chat = { rows, held: null as Promise<void> | null, wholeHeld: null as Promise<void> | null, whole: 0 }
+  await page.route(`**/api/sessions/${SID}`, (r) => r.fulfill({ json: {
+    session: { claudeSessionId: SID, taskId: TASK, project: 'Walnut', process_status: 'idle', mode: 'bypass', startedAt: iso(1e7), lastActiveAt: iso(5_000), messageCount: rows.length, title: TITLE },
+    pendingPermissions: [],
+  } }))
+  await page.route(`**/api/sessions/${SID}/history**`, async (r) => {
+    const asked = new URL(r.request().url()).searchParams
+    const all = [...chat.rows]
+    const since = asked.get('since')
+    const tail = Number(asked.get('tail') ?? 0)
+    if (since === null && !tail) { chat.whole++; await chat.wholeHeld } else await chat.held
+    const messages = since !== null ? all.slice(Number(since)) : tail ? all.slice(-tail) : all
+    await r.fulfill({ json: { messages, cursor: all.length, total: all.length, delta: since !== null } }).catch(() => { /* its chat closed meanwhile */ })
+  })
+  return chat
+}
+
+/** A row's top edge below its chat box's top edge, and how far the box stands from its end. */
+const standsAt = (box: Locator, id: string) => box.evaluate((el, row) => {
+  const r = el.querySelector(`[data-message-id="${row}"]`)
+  return { top: r ? Math.round(r.getBoundingClientRect().top - el.getBoundingClientRect().top) : null, fromEnd: Math.round(el.scrollHeight - el.clientHeight - el.scrollTop) }
+}, id)
+
+test.describe('at a desk', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+  const panelOf = (page: Page) => sessionPanel(page, SID)
+  const close = async (page: Page) => {
+    await panelOf(page).getByRole('button', { name: 'Close session panel' }).click()
+    await expect(panelOf(page)).toHaveCount(0)
+  }
+  const open = async (page: Page) => {
+    await (await taskRowFromSearch(page, 'Question recovery', TASK)).locator('.todo-item-title').click()
+    await expect(panelOf(page).locator('.session-history [data-message-id]').first()).toBeAttached({ timeout: 30_000 })
+  }
+
+  test('a kept place above the rows held: the older rows are read and the chat comes back to it', async ({ page }) => {
+    test.setTimeout(120_000)
+    await isolateUiPrefs(page)
+    // 460 rows: an open holds the last 400, and the place is above them.
+    const chat = await serveChat(page, Array.from({ length: 230 }, (_, i) => turn(i + 1, 5_000_000 - i * 20_000)).flat())
+    await page.addInitScript((sid) => {
+      localStorage.setItem(`walnut:reading-place.v1:${sid}`, JSON.stringify({ '': { rows: [{ id: 'u-3', top: 160, height: 60 }], width: 0, atBottom: false, at: Date.now() } }))
+    }, SID)
+    // Closed while the whole history was still on its way: the page holds the last 400 rows.
+    const whole = gate()
+    chat.wholeHeld = whole.shut
+    await page.goto(`/?s1=${SID}`)
+    await waitForBoardList(page)
+    const box = panelOf(page).locator('.session-history')
+    await expect(box.locator('[data-message-id]').first()).toBeAttached({ timeout: 30_000 })
+    await expect.poll(() => chat.whole, { message: 'reads of the whole history, the first open', timeout: 15_000 }).toBe(1)
+    await close(page)
+
+    await open(page)
+    whole.release()
+    await expect(box.locator('[data-message-id="u-3"]')).toBeAttached({ timeout: 30_000 })
+    await expect.poll(async () => Math.abs(((await standsAt(box, 'u-3')).top ?? 1e6) - 160), { message: 'the kept row at its kept height (160 px)' }).toBeLessThanOrEqual(30)
+  })
+
+  test('a reader who scrolled away while the answer was on its way stays where he went', async ({ page }) => {
+    test.setTimeout(120_000)
+    await isolateUiPrefs(page)
+    const chat = await serveChat(page, [1, 2, 3, 4, 5, 6].flatMap((i) => turn(i, 900_000 - i * 10_000, long(8, `answer ${i}`))))
+    await page.goto(`/?s1=${SID}`)
+    await waitForBoardList(page)
+    const box = panelOf(page).locator('.session-history')
+    await expect(box.locator('[data-message-id="a-6"]')).toBeAttached({ timeout: 30_000 })
+    await close(page)
+    const answer = gate()
+    chat.held = answer.shut
+    chat.rows = [...chat.rows, ...turn(7, 60_000, long(8, 'answer 7'))]
+    await open(page)
+    await expect.poll(async () => (await standsAt(box, 'a-6')).fromEnd, { message: 'opened at its end' }).toBeLessThanOrEqual(2)
+    // A host may take half a minute. From 15 s on no pin to the end runs (load-bottom-pin.ts PIN_MAX_MS), nor
+    // hears that he scrolled: nothing may take the chat to its end for him then.
+    await page.waitForTimeout(15_500)
+    await wheelOver(page, box, -1_200)
+    await expect.poll(async () => (await standsAt(box, 'a-5')).fromEnd, { message: 'he scrolled away' }).toBeGreaterThan(900)
+    // The chat's box changes its height while the answer is out (a composer that grows, a smaller window).
+    await page.setViewportSize({ width: 1440, height: 840 })
+    await page.waitForTimeout(800) // past the follow that waits for a quiet 250 ms
+    const before = await standsAt(box, 'a-5')
+    expect(before.fromEnd, 'still away from the end, in px').toBeGreaterThan(800)
+
+    answer.release()
+    await expect(box.locator('[data-message-id="a-7"]')).toBeAttached({ timeout: 30_000 })
+    await page.waitForTimeout(800) // past the follow that waits for a quiet 250 ms
+    const after = await standsAt(box, 'a-5')
+    expect(after.top, 'the row he reads is still drawn').not.toBeNull()
+    expect(Math.abs(after.top! - before.top!), `moved by the answer, in px (${JSON.stringify({ before, after })})`).toBeLessThanOrEqual(4)
+  })
+})
+
+test.describe('on a phone', () => {
+  test.use({ viewport: PHONE.viewport, screen: PHONE.screen, deviceScaleFactor: PHONE.deviceScaleFactor, isMobile: true, hasTouch: true, userAgent: PHONE.userAgent })
+
+  test('a long turn that came while the chat was closed opens at its start', async ({ page }) => {
+    test.setTimeout(120_000)
+    await isolateUiPrefs(page)
+    await page.addInitScript(() => { try { localStorage.setItem('open-walnut-home-chat-visible', 'false') } catch { /* storage off */ } })
+    const chat = await serveChat(page, [1, 2, 3, 4, 5].flatMap((i) => turn(i, 900_000 - i * 10_000, i < 5 ? undefined : long(24, 'answer 5'))))
+    await page.goto(`/?s1=${SID}`)
+    const panel = page.locator(`.main-page-session-column.is-mobile-active .session-panel[data-session-id="${SID}"]`)
+    const box = panel.locator('.session-history')
+    await expect(box.locator('[data-message-id="a-5"]')).toBeAttached({ timeout: 30_000 })
+    await expect.poll(async () => Math.abs(((await standsAt(box, 'u-5')).top ?? 1e6) - 8), { message: 'the first open stands at the start of its last turn' }).toBeLessThanOrEqual(12)
+    await page.goBack()
+    await expect(panel).toHaveCount(0)
+
+    const answer = gate()
+    chat.held = answer.shut
+    chat.rows = [...chat.rows, ...turn(6, 60_000, long(24, 'answer 6'))]
+    await page.locator('.todo-search-input').tap()
+    await page.keyboard.type('Question recovery')
+    const found = page.locator('.phone-search-row', { hasText: TITLE }).first()
+    await expect(found).toBeVisible({ timeout: 30_000 })
+    await found.tap()
+    await expect(box.locator('[data-message-id="a-5"]')).toBeAttached({ timeout: 30_000 })
+    answer.release()
+    await expect(box.locator('[data-message-id="a-6"]')).toBeAttached({ timeout: 30_000 })
+    // Past the landing's own window (phone-turn-start.ts), so what it reads is where the chat stays.
+    await page.waitForTimeout(3_000)
+    const at = await standsAt(box, 'u-6')
+    expect(Math.abs((at.top ?? 1e6) - 8), `the newest question at the top of the screen (${JSON.stringify(at)})`).toBeLessThanOrEqual(12)
+  })
+})
