@@ -45,6 +45,7 @@ vi.mock('@/api/notes-v2', () => ({
     if (content == null) throw new ApiError(404, 'Note not found');
     return { content, updatedAt: '2026-11-11T00:00:00.000Z', contentHash: hashOf(content) };
   },
+  noteSaveLanded: async () => ({ landed: false }),
   saveNoteContent: async (p: string, content: string, expectedHash?: string) => {
     if (disk.saveGate) await disk.saveGate;
     if (disk.offline) throw new TypeError('Failed to fetch');
@@ -69,6 +70,11 @@ vi.mock('@/utils/markdown', () => ({ entityRefsToMarkdownLinks: (s: string) => s
 vi.mock('@/components/notes/notes-content-preprocess', () => ({ normalizeForEditor: (s: string) => s }));
 vi.mock('@/components/notes/editor-keep-source', () => ({
   markdownKeepingSource: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  untouchedMarkdown: (_ed: unknown, seed: string) => seed,
+  quickMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  readAhead: () => {},
+  leavingMarkdown: (ed: { storage: { markdown: { getMarkdown: () => string } } }) => ed.storage.markdown.getMarkdown(),
+  hasTypedSource: () => false,
   loadsAs: () => false,
 }));
 

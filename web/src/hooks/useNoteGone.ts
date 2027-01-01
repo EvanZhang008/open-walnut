@@ -5,6 +5,7 @@ import { splitFrontmatter, withoutNoteId } from '@/components/notes/frontmatter'
 import { noteProtectionOf } from '@/components/notes/locked-note';
 import { keepOtherText } from '@/components/notes/locked-note-saves';
 import { dropCopy, keepCopy } from '@/components/notes/unsaved-copies';
+import type { SentText } from '@/components/notes/unsaved-words';
 import { KEEP_SAVING_LIMIT_MS, untilAnswered } from '@/api/keep-saving';
 import { log } from '@/utils/log';
 import type { PendingExternalChange } from '@/hooks/useNoteContent';
@@ -38,6 +39,8 @@ export interface HeldDraft {
   stillThere?: boolean;
   /** Other texts of this note held before this one: each is kept beside the note once the hold ends. */
   older?: string[];
+  /** Its saves nobody answered: for its copy only, a reload of this tab holds the text without them. */
+  sent?: readonly SentText[];
 }
 
 /**
@@ -83,7 +86,7 @@ function writeHeld(): void {
   const s = heldStore();
   if (!s) return;
   try {
-    if (heldDrafts.size) s.setItem(HELD_KEY, JSON.stringify(Object.fromEntries(heldDrafts)));
+    if (heldDrafts.size) s.setItem(HELD_KEY, JSON.stringify(Object.fromEntries([...heldDrafts].map(([path, d]) => [path, { ...d, sent: undefined }]))));
     else s.removeItem(HELD_KEY);
   } catch { /* a full or blocked storage keeps the text in memory only */ }
 }

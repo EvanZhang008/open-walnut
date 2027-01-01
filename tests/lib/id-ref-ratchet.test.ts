@@ -39,6 +39,7 @@ const ALLOWED: Allowed[] = [
   { file: 'src/lib/hybrid-search/index.ts', match: 'row.ref.startsWith(p)', reason: 'a search scope over doc refs: each prefix is a whole owner id with its closing slash (thread-docs.ts threadScopePrefixes), never a cut id' },
   { file: 'src/core/org/reply-part-answers.ts', match: 'whole.startsWith(said)', reason: 'the words of a decision, whether the card\'s whole text begins with what the turn said: no id' },
   { file: 'src/core/org/thread-one-shape-run.ts', match: 'id.toLowerCase().startsWith(s)', reason: 'what a repair run leaves as it is: a name that begins two ids leaves both out and the report counts them, so wider is safe' },
+  { file: 'web/src/utils/markdown-copy-source.ts', match: 'sign.startsWith(said)', reason: 'the marks of a line of a note, whether one spelling of it begins as the other does: no id' },
   { file: 'web/src/components/tasks/TodoPanel.tsx', match: 'id.startsWith(ownPrefix)', reason: 'tier label row ids built from a fixed prefix' },
   { file: 'web/src/components/tasks/TaskDetailEdits.tsx', match: 't.id.startsWith(needle)', reason: 'dependency picker search, lists every hit' },
   { file: 'web/src/stores/entity-label-store.ts', match: 'x.startsWith(ref)', reason: 'cache invalidation: any id a cached ref could name; wider is safe' },

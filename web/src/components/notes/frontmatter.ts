@@ -51,6 +51,11 @@ export function joinFrontmatter(frontmatter: string, body: string): string {
   return frontmatter ? frontmatter + body : body;
 }
 
+/** The id the server gave the note (its frontmatter's `id:` line), which stays with it under any name; null when it has none yet. */
+export function noteIdOf(raw: string): string | null {
+  return /^id:[ \t]*["']?([^"'\s]+)["']?[ \t]*\r?$/m.exec(splitFrontmatter(raw).frontmatter)?.[1] ?? null;
+}
+
 /** The note's bytes without the `id:` line the server stamps on a save: the same text compares equal before and after. */
 export function withoutNoteId(raw: string): string {
   const { frontmatter, body } = splitFrontmatter(raw);

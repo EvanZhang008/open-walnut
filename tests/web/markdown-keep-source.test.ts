@@ -6,6 +6,7 @@
  * serializer makes of `original`; `current` is that plus the user's edit.
  */
 import { describe, it, expect } from 'vitest';
+import { typedOverSource } from '../../web/src/utils/markdown-copy-source';
 import { keepUntouchedSource } from '../../web/src/utils/markdown-keep-source';
 
 const original = [
@@ -46,5 +47,15 @@ describe('keepUntouchedSource', () => {
 
   it('a file the serializer leaves alone is written as the editor has it', () => {
     expect(keepUntouchedSource('a\n', 'a\n', 'a b\n')).toBe('a b\n');
+  });
+});
+
+describe('typedOverSource, for the copy of a page that is gone', () => {
+  it('a tenth item, which moves the numbers above it in, is no change to them', () => {
+    const items = (n: number, line: (i: number) => string) => Array.from({ length: n }, (_, i) => line(i + 1));
+    const source = `${items(9, (i) => `${i}) item ${i}`).join('\n')}\n`;
+    const spelled = items(9, (i) => `${i}. item ${i}`).join('\n');
+    const current = items(10, (i) => `${i < 10 ? ' ' : ''}${i}. item ${i}`).join('\n');
+    expect(typedOverSource(source, spelled, current)).toBe(`${source}10) item 10\n`);
   });
 });

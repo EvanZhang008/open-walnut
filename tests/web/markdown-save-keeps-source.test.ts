@@ -31,10 +31,6 @@ const RAW_READS: Record<string, { count: number; why: string }> = {
     why: 'getValue hands the body to markdownKeepingSource; setValue and the clean check only compare',
   },
   'components/notes/NotesEditor.tsx': { count: 1, why: 'the external content sync compares, it does not save' },
-  'components/notes/MarkdownEditorPanel.tsx': {
-    count: 3,
-    why: 'the raw (source) view mirrors and compares the doc; its edits reach disk through the hook that saves',
-  },
   'components/notes/editor-merge.ts': { count: 1, why: 'after a merge, compares the merged body with the doc before reloading it' },
   'components/notes/extensions/markdown-copy.ts': { count: 2, why: 'Markdown for the clipboard, not for disk' },
 }
@@ -83,6 +79,25 @@ describe('every editor surface that saves Markdown keeps the source bytes', () =
   it('the list holds no module that no longer reads it', () => {
     const stale = Object.keys(RAW_READS).filter((f) => (reads.get(f) ?? 0) < RAW_READS[f].count)
     expect(stale, 'lower the count or drop the entry').toEqual([])
+  })
+
+  it('the quick read goes nowhere without the source bytes put back in it', () => {
+    const src = (f: string) => code(fs.readFileSync(path.join(ROOT, f), 'utf8'))
+    const readers = walk(ROOT).filter((f) => /\bquickMarkdown\s*\(/.test(code(fs.readFileSync(f, 'utf8')))).map((f) => path.relative(ROOT, f).split(path.sep).join('/'))
+    expect(readers.sort()).toEqual(['components/notes/editor-keep-source.ts', 'hooks/useNoteContent.ts'])
+    // As a note is left: the raw view's text as it stands, else what every save writes, made and checked by the same code.
+    const keep = src('components/notes/editor-keep-source.ts')
+    expect(keep).toMatch(/const leavingMarkdown = \(ed: Editor, written: string \| null\): string => waitingRawText\(ed\) \?\? markdownKeepingSource\(ed, written\);/)
+    expect(keep.match(/\bquickMarkdown\s*\(/g), 'what the editor makes of it goes into the merge of a save alone').toHaveLength(1)
+    expect(keep).toMatch(/const current = quickMarkdown\(ed\);\s*c\.text = mergedByLines\([^;]*\) \?\? builtByBlocks\([^;]*\) \?\? current;/)
+    // For the copy of unsaved words: stored with what the editor makes of the note untouched, never handed to a save.
+    expect(src('hooks/useNoteContent.ts').match(/\bquickMarkdown\s*\(/g)).toHaveLength(1)
+    expect(src('hooks/useNoteContent.ts')).toMatch(/quickMarkdown\(live\);\s*const seed = writtenBody\(\);\s*const loadedAs = [^;]*untouchedMarkdown\(live, seed\);/)
+    // The one reader of copies takes a copy's words from wordsOf, which puts the source bytes back and compares line by line (its results: tests/web/notes-roundtrip/keep-source-any-edit.test.ts).
+    const recover = src('components/notes/recover-unsaved.ts')
+    expect(recover).toMatch(/function wordsOf\([^)]*\)[^]*?const kept = typedOverSource\([^;]*\);[^;]*sameNote\(kept, body\) \? joinFrontmatter\(frontmatter, kept\) : md\);[^]*?\n}/)
+    expect(recover).toMatch(/const md = wordsOf\(copy\);/)
+    expect(recover, 'no other use of the text as it is stored').not.toMatch(/\bcopy\.md\b/)
   })
 
   it('every module that saves editor Markdown goes through markdownKeepingSource', () => {

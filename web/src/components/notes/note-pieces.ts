@@ -119,6 +119,15 @@ class Pieces {
     return read.tokens;
   }
 
+  /** Reads `text` and writes it and `doc` a few blocks at a time, so that a save soon after has little left to do. */
+  *ahead(text: string, doc: Doc): Generator<void, void> {
+    yield* this.cutting(text);
+    for (const p of this.read(text).pieces) { this.blocksOf(p); yield; }
+    for (const { type, content: { content } } of [this.doc(text), doc]) {
+      for (let to = 20; to < content.length + 20; to += 20) { this.spell(type.create(null, content.slice(0, to))); yield; }
+    }
+  }
+
   private read(text: string): Read {
     let read = this.reads.get(text);
     if (read) this.reads.delete(text);
@@ -142,11 +151,17 @@ class Pieces {
   }
 
   private cut(text: string): Piece[] {
+    const work = this.cutting(text);
+    for (;;) { const step = work.next(); if (step.done) return step.value; }
+  }
+
+  private *cutting(text: string): Generator<void, Piece[]> {
     const places = [...text.matchAll(START)].filter((m) => starts(m[1]!)).map((m) => m.index + m[0].length);
     const pieces: Piece[] = [];
     for (let from = 0, to: number; from < text.length || !pieces.length; from = to) {
       to = this.endOf(text, from, places.filter((p) => p > from)) ?? text.length;
       pieces.push(this.piece(text.slice(from, to), ''));
+      yield;
     }
     // The least used go first.
     for (const [key, p] of this.known) {

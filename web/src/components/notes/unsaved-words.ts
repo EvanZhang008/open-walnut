@@ -23,7 +23,18 @@ export const UNREAD_HASH = 'unread';
  * A text already sent whose answer is not known: `landed` is what the note holds if that save got
  * through, `text` the words of this editor that are in it. Found in the note, it is no one else's change.
  */
-export interface SentText { text: string; landed: string }
+export interface SentText {
+  text: string;
+  landed: string;
+  /** Each time it was sent: whether it got through can be asked later, by a page that never had the answer (noteSaveLanded). */
+  saves?: SaveId[];
+}
+
+/** In place of a text sent that is not known any more (a copy leaves the longest ones out): no note is it. */
+export const TEXT_NOT_KNOWN = '\u0000';
+
+/** A save of a note: the op id it goes out under, and the path it goes to. */
+export interface SaveId { op: string; at: string }
 
 /** The same words, whether or not the server has stamped the note's id on them. */
 export const sameText = (a: string, b: string | null | undefined): boolean => b != null && withoutNoteId(a) === withoutNoteId(b);
@@ -54,12 +65,16 @@ export const pauseBeforeRead = async (merges: number): Promise<void> => {
   if (ms) await new Promise((r) => { setTimeout(r, ms); });
 };
 
-/** Editors whose panel shows the note as raw text: puts the raw text not flushed yet into the editor. */
-const rawText = new WeakMap<Editor, () => void>();
+/** Editors whose panel shows the note as raw text. `flush` puts the raw text not flushed yet into the editor, `text` only says it (null: none waits). */
+interface RawText { flush: () => void; text: () => string | null }
+const rawText = new WeakMap<Editor, RawText>();
 
-export function bindRawText(editor: Editor, flush: () => void): void { rawText.set(editor, flush); }
+export function bindRawText(editor: Editor, raw: RawText): void { rawText.set(editor, raw); }
+
+/** The raw view's text the editor does not have yet, read without putting it in: null when it has all of it. */
+export const waitingRawText = (editor: Editor): string | null => rawText.get(editor)?.text() ?? null;
 
 /** Every read of an editor's text goes through this first (markdownKeepingSource), so the raw view's last keys are in it. */
 export function settleRawText(editor: Editor): void {
-  if (!editor.isDestroyed) rawText.get(editor)?.();
+  if (!editor.isDestroyed) rawText.get(editor)?.flush();
 }

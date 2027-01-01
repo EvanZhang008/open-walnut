@@ -62,6 +62,8 @@ const KNOWN: Record<string, 'client' | 'raw' | 'local'> = {
   // An Acknowledge of a decision still in its ten seconds: a letter's and a Board choice's leave through the client; one on a
   // thread is kept until the server took it (kept-writes.ts), so a send cut off by the page's end is made by the next page.
   'components/org/ack-grace.ts': 'client',
+  // The words typed in a note and not saved: a copy goes to localStorage first, then the note's save goes through the client.
+  'components/notes/unsaved-copies.ts': 'client',
 }
 
 function walk(dir: string): string[] {
