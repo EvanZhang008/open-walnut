@@ -9,10 +9,9 @@
  * open while things were handled. What should be drawn is worked out here from the made-up timeline alone, never by the page's own code.
  * Real React on a DOM; invented garden words.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { createElement, act } from '../../web/node_modules/react/index.js'
-import { createRoot } from '../../web/node_modules/react-dom/client.js'
 
 vi.hoisted(() => { class S { m = new Map<string, string>(); getItem(k: string) { return this.m.has(k) ? this.m.get(k)! : null } setItem(k: string, v: string) { this.m.set(k, String(v)) } removeItem(k: string) { this.m.delete(k) } clear() { this.m.clear() } key(i: number) { return [...this.m.keys()][i] ?? null } get length() { return this.m.size } }
   const g = globalThis as any; Object.defineProperty(g, 'Storage', { value: S, configurable: true, writable: true }); Object.defineProperty(g, 'localStorage', { value: new S(), configurable: true, writable: true }) })
@@ -25,6 +24,20 @@ const plain = (text: string) => `<p>${String(text ?? '').replace(/&/g, '&amp;').
 vi.mock('@/utils/markdown', async (orig) => ({ ...(await orig<Record<string, unknown>>()), renderMarkdownWithRefs: plain, renderMarkdown: plain }))
 vi.mock('@/utils/log', () => ({ log: { debug: () => {}, info: () => {}, warn: () => {}, error: () => {} } }))
 
+// The page this DOM draws, there before react-dom loads: it reads whether a document hears `input` once, as it loads, and without that his typing reaches no field.
+{
+  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
+  const g = globalThis as unknown as Record<string, unknown>
+  Object.assign(g, { window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
+  g.getComputedStyle = (el: Element) => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : k === 'overflowY' && layout && el.hasAttribute('data-pane') ? 'auto' : '') })
+  g.requestAnimationFrame = (fn: () => void) => { if (layout) queueMicrotask(fn); return 1 }
+  g.cancelAnimationFrame = () => {}
+  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
+  const plainRect = dom.window.Element.prototype.getBoundingClientRect
+  dom.window.Element.prototype.getBoundingClientRect = function rect(this: Element) { const r = layout?.(this); return r ? ({ ...r, height: r.bottom - r.top, left: 0, right: 0, width: 0 } as DOMRect) : plainRect?.call(this) ?? ({ top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0 } as DOMRect) }
+}
+const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { MemoryRouter } = await import('../../web/node_modules/react-router-dom')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { ConversationList } = await import('../../web/src/components/org/ThreadTimeList')
@@ -51,18 +64,6 @@ const ON = ['threads', 'threads_ack_stays', 'threads_ack_clear', 'threads_ack_ev
 let folds = false
 /** Where a pane's middle is, for the test of what he reads: none, and he reads nothing. */
 let layout: ((el: Element) => { top: number; bottom: number } | undefined) | null = null
-beforeAll(() => {
-  const dom = parseHTML('<!DOCTYPE html><html><head></head><body></body></html>')
-  const g = globalThis as unknown as Record<string, unknown>
-  Object.assign(g, { window: dom.window, document: dom.document, Element: dom.window.Element, HTMLElement: dom.window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
-  g.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
-  g.getComputedStyle = (el: Element) => new Proxy({}, { get: (_o, k) => (k === 'getPropertyValue' ? () => '' : k === 'overflowY' && layout && el.hasAttribute('data-pane') ? 'auto' : '') })
-  g.requestAnimationFrame = (fn: () => void) => { if (layout) queueMicrotask(fn); return 1 }
-  g.cancelAnimationFrame = () => {}
-  g.fetch = async () => new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } })
-  const plainRect = dom.window.Element.prototype.getBoundingClientRect
-  dom.window.Element.prototype.getBoundingClientRect = function rect(this: Element) { const r = layout?.(this); return r ? ({ ...r, height: r.bottom - r.top, left: 0, right: 0, width: 0 } as DOMRect) : plainRect?.call(this) ?? ({ top: 0, bottom: 0, height: 0, left: 0, right: 0, width: 0 } as DOMRect) }
-})
 let root: { render: (n: unknown) => void; unmount: () => void } | null = null, host: HTMLElement, hideAll: () => void = () => {}
 const shut = async () => {
   if (root) await act(async () => { root!.unmount() })
@@ -451,10 +452,28 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect(bad).toEqual([])
   })
 
+  /** He types on in the field of `draft`: a field tells what comes into it while it is drawn, and nothing of words it is drawn with. */
+  const write = async (row: Row, view: View, draft: string) => {
+    writeDraft(draft, 'And')
+    await draw({ ...row }, view)
+    const its = () => host.querySelector<HTMLTextAreaElement>(`textarea[data-draft-key="${draft}"]`)
+    if (!its()) await press('li[data-request] [data-testid="org-thread-box-reply"]')
+    const field = its()!
+    let proto: object | null = Object.getPrototypeOf(field), set: ((this: HTMLTextAreaElement, v: string) => void) | undefined
+    while (proto && !set) { set = Object.getOwnPropertyDescriptor(proto, 'value')?.set; proto = Object.getPrototypeOf(proto) }
+    await act(async () => { set!.call(field, 'And the far bed?'); field.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('input', { bubbles: true })) })
+    writeDraft(draft, 'And the far bed?')
+    await draw({ ...row }, view)
+  }
+  /** He begins words in the field of `draft` while the last answer, unread yet, stands over it, and leaves. */
+  const begin = async (all: readonly Said[], view: View, draft: string) => {
+    await write(thread(all.map((x, i) => (i === all.length - 1 && x.kind === 'read' ? { ...x, kind: 'unread' as const } : x))), view, draft)
+    await shut()
+  }
   it('words of his that did not go keep their Request open, in the field he wrote them in, with the answer he was writing on over it', async () => {
     const all = (['his', 'read', 'his', 'read'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), draft = boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12')
+    await begin(all, 'the List', draft)
     sayNotSent(draft, ID, 'Not sent. Your words are still here.')
-    writeDraft(draft, 'And the far bed?')
     await draw(thread(all), 'the List')
     expect(drawn(all), text(host)).toEqual(['Acknowledged', 'his 2', 'read 3'])
     expect(request()!.querySelectorAll('textarea, [data-testid$="-input"]').length, text(host)).toBeGreaterThan(0)
@@ -478,7 +497,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
   it.each(FIELDS.filter((x) => light || !x.only).flatMap((x) => (['the List', 'By conversation'] as const).map((view) => [x.field, view, x] as const)))('words not sent in %s field stay with what they are on, %s', async (_field, view, { said, key, keeps }) => {
     const row = thread(said), draft = key(row, said)
     for (const [what, end] of [['the page just loaded', () => {}] as (typeof ENDS)[number], ...ENDS]) {
-      writeDraft(draft, 'And the far bed?')
+      await begin(said, view, draft)
       await draw(row, view)
       await act(async () => { end() })
       const got = drawn(said)
@@ -510,6 +529,64 @@ describe.each(LOOKS)('%s', (_look, light) => {
     await act(async () => { writeDraft(boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12'), 'And the far bed?') })
     await draw({ ...thread(said) }, 'the List')
     expect(drawn(said)).toEqual(was)
+  })
+
+  // What he was writing on is known after the card is drawn anew (another view, another task, a reload) by what is kept beside his words alone.
+  const own = boxReplyDraftKey(ID, 'tm-0a1b2c3d7f12')
+  it.each(['the List', 'By conversation'] as const)('what was in the line as he began words stays in it, drawn anew and after his Hide all: %s', async (view) => {
+    const said = kinds('his unread his read')
+    await draw(thread(said), view)
+    const was = drawn(said)
+    expect(was).toEqual(['his 0', 'unread 1', 'Acknowledged'])
+    await write(thread(said), view, own)
+    await shut()
+    await draw(thread(said), view)
+    expect([drawn(said), fieldsOf(own)], 'drawn anew').toEqual([was, 1])
+    await act(async () => { hideAll() })
+    expect([drawn(said), fieldsOf(own)], 'Hide all').toEqual([was, 1])
+    await shut()
+    await draw(thread(said), view)
+    expect([drawn(said), fieldsOf(own)], 'drawn anew once more').toEqual([was, 1])
+  })
+
+  it.each(['the List', 'By conversation'] as const)('words kept with nothing on what they were written on open nothing: %s', async (view) => {
+    const said = kinds('his unread his read')
+    writeDraft(own, 'And the far bed?')
+    await draw(thread(said), view)
+    expect([drawn(said), fieldsOf(own)]).toEqual([['his 0', 'unread 1', 'Acknowledged'], 1])
+  })
+
+  it.each(['the List', 'By conversation'] as const)('what stood open as he began words stands again with them, drawn anew, though he acknowledged it since and another came: %s', async (view) => {
+    const said = kinds('his read his unread'), more = [...said, ...kinds('his read his read his unread').slice(4).map((x) => ({ ...x, kind: x.n === 4 ? 'his' as const : 'unread' as const }))], read = (x: Said) => x.n === 3
+    await draw(thread(said), view)
+    await write(thread(said), view, own)
+    await draw(thread(said, read), view)
+    await shut()
+    await draw(thread(said, read), view)
+    expect(drawn(said)).toEqual(['Acknowledged', 'his 2', 'unread 3'])
+    await draw(thread(more, read), view)
+    await act(async () => { noteReleased([ID]) })
+    expect(drawn(more), 'one more came').toEqual(['Acknowledged', 'his 2', 'unread 3', 'his 4', 'unread 5'])
+    await shut()
+    await draw(thread(more, read), view)
+    expect(drawn(more), 'one more came, drawn anew').toEqual(['Acknowledged', 'his 2', 'unread 3', 'his 4', 'unread 5'])
+    await act(async () => { writeDraft(own, '') })
+    await shut()
+    await draw(thread(more, read), view)
+    expect(drawn(more), 'his words are gone').toEqual(['Acknowledged', 'his 4', 'unread 5'])
+  })
+
+  it('what he read in the line he opened as he began words: nothing moves as he types, and it stands with them drawn anew', async () => {
+    const said = kinds('his unread his read')
+    await draw(thread(said), 'the List')
+    await press('li[data-request] [data-testid="org-request-read"]')
+    const open = drawn(said)
+    expect(open).toEqual(['his 0', 'unread 1', expect.stringMatching(/^Acknowledged/), 'his 2', 'read 3'])
+    await write(thread(said), 'the List', own)
+    expect(drawn(said), 'as he types').toEqual(open)
+    await shut()
+    await draw(thread(said), 'the List')
+    expect(drawn(said), 'drawn anew').toEqual(['his 0', 'unread 1', 'his 2', 'read 3'])
   })
 
   it('a Request whose result is still to come is one line that says WIP', async () => {

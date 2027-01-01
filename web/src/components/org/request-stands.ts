@@ -133,16 +133,30 @@ function overIt(held: Held, things: readonly Thing[], x: Thing): Thing[] {
   return [...new Set([...said, ...(last?.his && !(said.length && has(last)) ? [last] : [])])];
 }
 
+/** Of `things`, top to bottom, the one right over their Request's own field where those `on` says stand: the last, or an answer before his own words. Pure. */
+function rightOver(things: readonly Thing[], on: (x: Thing) => boolean): Thing | undefined {
+  const last = things.at(-1), all = things.filter(on);
+  return last && on(last) ? last : all.filter((x) => !x.his).at(-1) ?? all.at(-1);
+}
+
 /**
- * The one of `things` that words in their Request's own field are written on: the last that stands, an answer before his own words, for that is right
- * over the field and nothing opens as he types. On a card drawn anew, where nothing has stood yet, the last answer: he sees what he was writing on. Pure.
+ * What words he begins now in their Request's own field are written on, by its names, where `shows` says what is drawn: kept beside them (words-begun.ts
+ * `over`), for a card drawn anew has nothing else to know it by. A question goes by its own name: its place on the card is the next one's too. Pure.
  */
-export function overField(held: Held, things: readonly Thing[]): string | undefined {
-  const wroteOn = (x: Thing): boolean => namesOf(x).some((n) => held.wrote.has(n));
-  const stood = (x: Thing): boolean => x.wants || !!x.aside || standsHere(held, namesOf(x)) || wroteOn(x);
-  const last = things.at(-1), all = things.some((x) => recordOf(held, namesOf(x)) || wroteOn(x)) ? things.filter(stood) : [];
-  if (last && stood(last)) return last.id;
-  return (all.filter((x) => !x.his).at(-1) ?? all.at(-1) ?? things.filter((x) => !x.his).at(-1) ?? last)?.id;
+export function writtenOver(things: readonly Thing[], shows: (id: string) => boolean): string[] {
+  const x = rightOver(things, (y) => shows(y.id)), names = x ? namesOf(x) : [];
+  return [...new Set(x?.asks && names.length > 1 ? names.slice(1) : names)];
+}
+
+/**
+ * Those of `things` that words in their Request's own field keep open, by their ids: what stood right over it as he began them (`over`: writtenOver), in
+ * this drawing and in every later one, and what stands there now, for nothing goes from over the field as he types. What is in the line opens for neither.
+ * `opened`: he opened the line, so what he reads in it is over the field already: taken out of it, the line would change under him as he types. Pure.
+ */
+export function overField(held: Held, things: readonly Thing[], over: ReadonlySet<string>, opened = false): ReadonlySet<string> {
+  const stood = (x: Thing): boolean => x.wants || !!x.aside || standsHere(held, namesOf(x)) || namesOf(x).some((n) => held.wrote.has(n));
+  const began = things.filter((x) => (!opened || stood(x)) && namesOf(x).some((n) => over.has(n))), now = rightOver(things, stood);
+  return new Set([...began, ...(now ? [now] : [])].map((x) => x.id));
 }
 
 /** Which of `things` stand open now, by their ids; what the rule lets go of is kept for its minute. Edits `held.stood` itself. */

@@ -8,7 +8,7 @@
  * Which boxes it holds is request-runs.ts; each is still a box of the card, its words drawn by the boxes' own renderer
  * (`words`). While he looks nothing joins a card or leaves it (drawn-open.ts firstDrawn).
  */
-import { Fragment, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Fragment, useCallback, useContext, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -45,7 +45,7 @@ import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, saidInPlace, type SentInPlace } from './sent-in-place';
 import { answersIn, besidePick, saidWith } from './decision-answer';
 import { answerOf, asksOf, didOf, isIn, isThrough, leftOf, namesOf, pieceNames, piecesOf, servedIn, type Piece } from './request-pieces';
-import { answeredIn, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, useStandsEnd, waitsInLine, type Thing } from './request-stands';
+import { answeredIn, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, useStandsEnd, waitsInLine, writtenOver, type Thing } from './request-stands';
 import { Pictures } from '@/components/common/PictureStrip';
 import { ackAnswersPatch, readsSeveral } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
@@ -56,6 +56,7 @@ import { fromThreads } from './thread-merged-show';
 import { bodyWithoutTitle } from './thread-tldr';
 import { HandedTo } from './thread-handed-to';
 import { CardWriteFailure, failureHere } from './thread-write-failure';
+import { begunWith } from './words-begun';
 import { markUnread, type CardLeave } from './useLeaveCard';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-requests.css';
@@ -236,7 +237,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // On the lighter card each answer has its own Reply, with its own words in it, so a Request has a field of its own only where decisions wait in it (`owns`); what is typed there is kept from the first of them on.
   const decisions = useRef(false), ownDraft = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined;
   if (fields.size) decisions.current = true;
-  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at && (!light || decisions.current) ? to : null, boxes, id, ownDraft);
+  // What stands right over its own field, as drawn last: what the words he begins there are written on.
+  const overNow = useRef<readonly string[]>([]), writesOn = useCallback(() => overNow.current, []);
+  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at && (!light || decisions.current) ? to : null, boxes, id, ownDraft, writesOn);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const sentHere = (m: OrgThreadMessage) => sentAs(m) ?? fromFoot.find((s) => filedAs(s, m));
@@ -277,15 +280,16 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const things = placed.flatMap((g): Thing[] => ('node' in g ? [{ id: g.key, names: g.names, answered: answersOf(g.names ?? []), under: storedUnder(g.names ?? []), his: false, asks: true, aside: g.aside, holds: !!g.of && unsentFor(g.of).length > 0, wants: g.waits && !g.aside && !(choseHere && g.key === DECISION_BOX), picture: g.picture }]
     : g.items.map((x) => ('m' in x ? { id: x.m.id, names: [...(sentHere(x.m)?.ids ?? [])], his: true, wants: waitsAlone(x.m) && !waitsInLine(held, [x.m.id, ...(sentHere(x.m)?.ids ?? [])]), sent: !!sentHere(x.m) }
       : { id: x.x.key, names: pieceNames(x.x), answered: answersOf(pieceNames(x.x)), his: x.x.own && x.x.b.kind === 'opener' && hisOpener(t.opener), asks: x.x.each.asks !== undefined, aside: x.x.each.status === 'wait', wants: asksOf(x.x, (a) => cardRead || pressed.includes(x.x.key) || greys.includes(x.x.b.key) && a.id === x.x.b.ack?.id), under: storedUnder(storedNames(x.x)), holds: (light && draftHolds(draftOf(x.x))) || asksWith(x.x), acks: x.x.each.acks }))));
-  // In the Request's own field, which is on what stands right over it.
-  const inField = repliesIn(t, boxes).some((k) => !ownReplies.has(k)) ? overField(held, things) : undefined;
-  for (const x of things) if (x.id === inField) x.holds = true;
+  // In the Request's own field, which is on what stood right over it as he began them.
+  const inField = repliesIn(t, boxes).filter((k) => !ownReplies.has(k)), on = inField.length ? overField(held, things, new Set(inField.flatMap((k) => begunWith(k)?.over ?? [])), held.turns.get(innerLine(t.id, id))) : null;
+  for (const x of things) if (on?.has(x.id)) x.holds = true;
   const asks = things.some((x) => x.wants), stands = standing(held, things), root = useRef<HTMLLIElement>(null);
   useStandsEnd(t.id, held, things, root, onFreed);
   // Opened from its own line he reads all of it, and so is an item of By conversation, and messages in no Request in a line he opened (`laid`).
   const puts = !opened && !laid && !held.opened;
   const [ackOpen, setAckOpen] = useLine(innerLine(t.id, id), (puts || !!opened) && things.some((x) => !stands.has(x.id)));
   const shows = (id: string): boolean => !puts || ackOpen || stands.has(id), first = puts ? things.find((x) => !stands.has(x.id))?.id : undefined;
+  overNow.current = writtenOver(things, shows);
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
   const grey = (isGrey && !asks && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
   const doneIn = puts && things.some((x) => !x.his && !x.wants && !x.aside && stands.has(x.id));
@@ -383,7 +387,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}
         {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone. */}
         <StandReadyContext.Provider value={reply.standReady}>{parted}</StandReadyContext.Provider>
-        {light && <LeftReplies t={t} run={boxes} to={to} mine={all.filter((x) => shows(x.key) && !askedIn(t, x.b, x.p)).map(draftOf).concat(ownKey && ownDraft ? ownDraft : [])} />}
+        {light && <LeftReplies t={t} run={boxes} to={to} mine={all.filter((x) => shows(x.key) && !askedIn(t, x.b, x.p)).map(draftOf).concat(ownKey && ownDraft ? ownDraft : [])} over={writesOn} />}
         {!lastRow && plainWip}
         {light && last.shared && <span className="org-request-shared">one reply to this and another thread</span>}
         {lastRow && <><BoxLast />

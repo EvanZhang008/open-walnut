@@ -7,7 +7,8 @@
  * reads the box as it is drawn. `newest`: the time of the last message the box drew then, so his reply names the
  * message he had over it and not one that came while he typed (box-reply-ref.ts boxReplyRef). `card`: every entry
  * the card drew then, for words that answer its decision, which read the whole card (stay-seen.ts). `drewTo`: how far the card
- * went then, as the server said on it (`drawn_to`), which his send says to the server: what was filed after it stays unread.
+ * went then, as the server said on it (`drawn_to`), which his send says to the server: what was filed after it stays unread. `over`: what stood
+ * right over a Request's own field then, by its names, which his words keep open wherever they are drawn (request-stands.ts overField).
  */
 import type { OrgThread } from '@/api/org-threads';
 import { clearDraft, readDraftJson, writeDraftJson } from '@/utils/drafts';
@@ -33,20 +34,21 @@ const seenKey = (draft: string): string => `${draft}:seen`;
 const isAck = (x: unknown): x is Ack => !!x && typeof (x as Ack).id === 'string' && typeof (x as Ack).at === 'string';
 
 /** What he had before him as he began the words of `draft`, as kept beside it. */
-export function begunWith(draft: string): { key: string; at: string | null; newest?: string; card?: Ack[]; drewTo?: string } | null {
+export function begunWith(draft: string): { key: string; at: string | null; newest?: string; card?: Ack[]; drewTo?: string; over?: string[] } | null {
   const v = readDraftJson<unknown>(seenKey(draft));
   if (!v || typeof v !== 'object') return null;
   const o = v as Record<string, unknown>;
   if (typeof o.key !== 'string' || !(o.at === null || typeof o.at === 'string')) return null;
-  return { key: o.key, at: o.at, ...(typeof o.newest === 'string' ? { newest: o.newest } : {}), ...(typeof o.drewTo === 'string' ? { drewTo: o.drewTo } : {}), ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}) };
+  return { key: o.key, at: o.at, ...(typeof o.newest === 'string' ? { newest: o.newest } : {}), ...(typeof o.drewTo === 'string' ? { drewTo: o.drewTo } : {}), ...(Array.isArray(o.card) ? { card: o.card.filter(isAck) } : {}), ...(Array.isArray(o.over) ? { over: o.over.filter((x): x is string => typeof x === 'string') } : {}) };
 }
 
-/** The field shows `value` now: its first words fix what he had before him; emptied, it is free again. */
-export function noteBegun(draft: string, value: string, box: SeenBox | null, card?: readonly Ack[], drewTo?: string): void {
+/** The field shows `value` now: its first words fix what he had before him; emptied, it is free again. Words kept with no `over` take what stands over them now. */
+export function noteBegun(draft: string, value: string, box: SeenBox | null, card?: readonly Ack[], drewTo?: string, over?: readonly string[]): void {
+  const was = value.trim() ? begunWith(draft) : null;
   if (!value.trim()) forgetBegun(draft);
-  else if (!begunWith(draft)) {
+  else if (was) { if (over && !was.over) putBegun(draft, { ...was, over: [...over] }); } else {
     const newest = box ? newestOf(box) : undefined;
-    writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(newest ? { newest } : {}), ...(card ? { card } : {}), ...(drewTo ? { drewTo } : {}) });
+    writeDraftJson(seenKey(draft), { key: box?.key ?? '', at: box?.ack?.at ?? null, ...(newest ? { newest } : {}), ...(card ? { card } : {}), ...(drewTo ? { drewTo } : {}), ...(over ? { over } : {}) });
   }
 }
 

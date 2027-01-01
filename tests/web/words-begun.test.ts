@@ -8,7 +8,7 @@ vi.mock('@/utils/drafts', () => ({
   writeDraftJson: (k: string, v: unknown) => { kept.set(k, v) },
   clearDraft: (k: string) => { kept.delete(k) },
 }))
-const { asBegun, forgetBegun, moveBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
+const { asBegun, begunWith, forgetBegun, moveBegun, noteBegun } = await import('../../web/src/components/org/words-begun')
 
 const D = 'thread-reply:th-pond:tm-1'
 const box = (at: string | null, key = 'k1') => ({ key, ack: at === null ? null : { id: 'description', at } })
@@ -44,6 +44,23 @@ describe('a reply reads what he had before him at its first letter', () => {
     noteBegun(D, '  ', box('2026-01-01T10:05'))
     noteBegun(D, 'A', box('2026-01-01T10:05'))
     expect(asBegun(D, box('2026-01-01T10:05')).ack?.at).toBe('2026-01-01T10:05')
+  })
+  it('what stood over the field at his first letter is kept with his words, goes with them, and ends with them', () => {
+    noteBegun(D, 'W', box(null), undefined, undefined, ['rp-1'])
+    noteBegun(D, 'Which', box(null), undefined, undefined, ['rp-2'])
+    expect(begunWith(D)?.over).toEqual(['rp-1'])
+    moveBegun(D, 'card')
+    expect([begunWith(D), begunWith('card')?.over]).toEqual([null, ['rp-1']])
+    noteBegun('card', '', null)
+    noteBegun('card', 'A', null, undefined, undefined, [])
+    expect(begunWith('card')?.over, 'nothing stood').toEqual([])
+    noteBegun('card', 'As', null, undefined, undefined, ['rp-3'])
+    expect(begunWith('card')?.over, 'nothing stood, and it stays so').toEqual([])
+  })
+  it('words kept with nothing on what stood over them take what does as he goes on', () => {
+    noteBegun(D, 'W', box('2026-01-01T10:00'))
+    noteBegun(D, 'Wh', box('2026-01-01T10:05'), undefined, undefined, ['rp-1'])
+    expect(begunWith(D)).toMatchObject({ at: '2026-01-01T10:00', over: ['rp-1'] })
   })
   it('his words move to the card\'s field as the decision leaves: what he had before him goes with them', () => {
     noteBegun(D, 'W', box('2026-01-01T10:00', 'decision'))

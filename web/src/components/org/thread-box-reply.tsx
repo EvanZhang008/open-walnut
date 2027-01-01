@@ -145,11 +145,11 @@ function answering(to: BoxReplyTo, box: ThreadBox, ask: string | undefined): Box
 }
 
 /** One more field under a box: words he began elsewhere, while the box's own field has some. `gone`: for a question no longer asked, which is said under it, and keeps its room once they went; `waits`: for one that waits still and this card does not draw, which they answer. */
-export function MoreReply({ t, b, to, run, draft, gone, waits }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean; waits?: OrgThread | undefined }) {
+export function MoreReply({ t, b, to, run, draft, gone, waits, over }: { t: OrgThread; b: Box; to: BoxReplyTo; run: readonly Box[]; draft: string; gone?: boolean; waits?: OrgThread | undefined; /** useBoxReply. */ over?: (() => readonly string[]) | undefined }) {
   const kept = waits && keptQuestionOf(waits), box = kept?.box, ask = kept?.id;
   // By that question's own name, as from its own field (KeptAnswer.tsx): the one the card draws waits on.
   const door = useMemo(() => (box ? answering(to, box, ask) : to), [to, box, ask]);
-  return <>{useBoxReply(t, b, door, run, undefined, draft).field}{gone && <FieldNote note={{ text: waits ? answersLine(waits.ask ?? '') : GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
+  return <>{useBoxReply(t, b, door, run, undefined, draft, over).field}{gone && <FieldNote note={{ text: waits ? answersLine(waits.ask ?? '') : GONE_LINE, ...(draftHolds(draft) ? {} : { hidden: true }) }} failure={null} />}</>;
 }
 
 /**
@@ -179,8 +179,8 @@ export function WordsAtEnd({ t, asks, one = false, boxes, to }: { t: OrgThread; 
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
  * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it.
- * `only`: that draft alone, one more field. */
-export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
+ * `only`: that draft alone, one more field. `over`: what stands right over the Request's field now, by its names (request-stands.ts writtenOver). */
+export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, over?: () => readonly string[]): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? '' : repliesIn(t, run).join('\n')));
@@ -290,7 +290,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
   const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open || asMessage ? null : fieldStays(field, readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
-    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t));
+    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.());
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
@@ -306,7 +306,7 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
     onWay.current++;
     const ok = await to.send(asBegun(draft, at, !!wrote), text, images).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
     if (ok && mine) settle(mine, 'taken');
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t)); }
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.()); }
     // Words he typed while it was on its way stay, in the open field; so does the field he is in and typed nothing in yet, unseen under what he sent.
     if (!ok) back(); else if (holds()) makeRoom(mine); else if (!inside() && !onWay.current) setOpen(false);
     return ok;
@@ -340,6 +340,6 @@ export function useBoxReply(t: OrgThread, b: Box, to: BoxReplyTo | null | undefi
           onWords={onWords} /></div>
         {said}
       </div>
-    ) : said}</>}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} />)}</>,
+    ) : said}</>}{!only && more.current.map((k) => <MoreReply key={k} t={t} b={b} to={to} run={run} draft={k} over={over} />)}</>,
   };
 }
