@@ -372,19 +372,20 @@ export function typedOverSource(original: string, normalized: string, current: s
   return out.map((l, i) => (i === out.length - 1 ? l.replace(/\r$/, '') : cr && !l.endsWith('\r') && orig.at(-1)!.text === l ? l + cr : l)).join('\n');
 }
 
-/** `typed` in a source view, which knows no line ends but `\n`, with the line ends `source` has: its own on each line that is still there, its usual one on a new line. */
+/** `typed` in a source view, which knows no line ends but `\n`, with the line ends `source` has (`\r\n`, `\n` or a `\r` alone): its own on each line that is still there, its usual one on a new line. */
 export function withLineEnds(source: string, typed: string): string {
   if (!source.includes('\r')) return typed;
-  const lines = source.split(/(?<=\n)/);
-  const usual = (source.match(/\r\n/g)?.length ?? 0) * 2 > lines.length - 1 ? '\r\n' : '\n';
-  const plain = lines.map((l) => l.replace(/\r?\n$/, ''));
-  const now = typed.split('\n');
-  const parts = stepsOf(plain, now, (l) => l);
+  const lines = source.split(/\r\n|\r|\n/); // one more than there are line ends, as in `now`: what is after the last one is a line too
+  const own = source.match(/\r\n|\r|\n/g)!;
+  const count = (end: string): number => own.filter((e) => e === end).length;
+  const usual = ['\n', '\r\n', '\r'].reduce((a, b) => (count(b) > count(a) ? b : a));
+  const now = typed.split(/\r\n|\r|\n/);
+  const parts = stepsOf(lines, now, (l) => l);
   const ends: string[] = [];
   let at = 0;
   for (const part of parts) {
     if (part.removed) { at += part.value.length; continue; }
-    for (const _ of part.value) ends.push(part.added ? usual : lines[at++].match(/\r?\n$/)?.[0] ?? usual);
+    for (const _ of part.value) ends.push(part.added ? usual : own[at++] ?? usual);
   }
   return now.map((l, i) => l + (i === now.length - 1 ? '' : ends[i])).join('');
 }

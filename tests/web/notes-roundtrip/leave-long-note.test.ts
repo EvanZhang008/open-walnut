@@ -2,9 +2,9 @@
  * A note is left (the page goes, another note, Home) with words not saved: what is sent has every one of them and
  * the note's own bytes everywhere else: letter for letter what a save writes when nobody leaves. And the note is not
  * loaded into an editor for it, however long it is. That takes as long as opening it, and the person waits for the
- * click or the reload (2026-12-31: 83 ms in the rendered view and 196 ms in the raw view, at 50,000 characters).
+ * click or the reload (measured: 83 ms in the rendered view and 196 ms in the raw view, at 50,000 characters).
  *
- * Until 2026-12-31 it was written with no check, and a line under a last line that looks blank was in no file and
+ * It was once written with no check, and a line under a last line that looks blank was in no file and
  * no copy, and a list line that is only an emoji was gone or there twice.
  *
  * The real hook, panel and editor; the server is a map.

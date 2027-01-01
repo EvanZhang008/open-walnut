@@ -6,7 +6,7 @@
  * and every line nobody touched has the bytes it had. A copy whose save landed never goes into the note
  * again, whatever became of the note since (recover-unsaved.ts whatLanded).
  *
- * Until 2026-12-31 words went into a save or a copy only after half a second without a key, and nothing
+ * Words once went into a save or a copy only after half a second without a key, and nothing
  * ran as the page went: a sentence and a reload lost the sentence.
  *
  * Real React over linkedom; the notes API is a fake disk. IndexedDB is a map whose writes stop landing

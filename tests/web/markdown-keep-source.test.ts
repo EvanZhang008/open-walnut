@@ -6,7 +6,7 @@
  * serializer makes of `original`; `current` is that plus the user's edit.
  */
 import { describe, it, expect } from 'vitest';
-import { typedOverSource } from '../../web/src/utils/markdown-copy-source';
+import { typedOverSource, withLineEnds } from '../../web/src/utils/markdown-copy-source';
 import { keepUntouchedSource } from '../../web/src/utils/markdown-keep-source';
 
 const original = [
@@ -50,6 +50,25 @@ describe('keepUntouchedSource', () => {
     const typed = (source: string): string => source.replace('only with a test.', 'only with a test. Checked by hand.').replace(/- two(\r?\n)/, (line, end: string) => `${line}- three${end}`);
     for (const source of [original.replaceAll('\n', '\r\n'), original.replaceAll('\n', '\r\n').replace('# Ledger\r\n', '# Ledger\n')]) {
       expect(keepUntouchedSource(source, normalized, current)).toBe(typed(source));
+    }
+  });
+
+  it('the source view changes no line end of a line nobody typed in: of two or three kinds, a CR alone, blank lines last', () => {
+    expect(withLineEnds('a\r\n\r\nb\r\nc\n\n', 'aZ\n\nb\nc\n\n')).toBe('aZ\r\n\r\nb\r\nc\n\n');
+    expect(withLineEnds('a\rb\nc\n\nend\n', 'a\nb\nc\n\nendX\n')).toBe('a\rb\nc\n\nendX\n');
+    let s = 11;
+    const upTo = (n: number): number => { s = (s * 1_103_515_245 + 12_345) % 2_147_483_648; return Math.floor((s / 2_147_483_648) * n); };
+    for (let i = 0; i < 5_000; i++) {
+      // A line each of its own, so that it is plain which one is which; a blank one only last, where the two were mixed up.
+      const lines = Array.from({ length: 1 + upTo(6) }, (_, k) => ({ text: `line ${k}`, end: ['\n', '\r\n', '\r'][upTo(3)] }));
+      for (let blank = upTo(3); blank > 0; blank--) lines.push({ text: '', end: ['\n', '\r\n'][upTo(2)] });
+      const source = lines.map((l) => l.text + l.end).join('');
+      const view = source.replace(/\r\n?/g, '\n'), at = upTo(6);
+      const got = withLineEnds(source, view.replace(`line ${at}\n`, `line ${at} typed\n`));
+      const ends = (text: string): string[] => text.match(/\r\n|\r|\n/g) ?? [];
+      const untouched = (_: string, k: number): boolean => k !== at;
+      expect(ends(got).filter(untouched), JSON.stringify(source)).toEqual(ends(source).filter(untouched));
+      expect(got.replace(/\r\n?/g, '\n')).toBe(view.replace(`line ${at}\n`, `line ${at} typed\n`));
     }
   });
 

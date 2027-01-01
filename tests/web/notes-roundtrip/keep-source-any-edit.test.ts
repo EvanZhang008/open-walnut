@@ -4,7 +4,7 @@
  * (the real panel with the real editor in it), and in the copy of a page that crashed. As a note is left:
  * leave-long-note.test.ts.
  *
- * Until 2026-12-31 a line diff paired the note's own spelling with the editor's, and took one blank line for
+ * A line diff once paired the note's own spelling with the editor's, and took one blank line for
  * another where two follow each other: a paragraph that was typed in was then saved twice, and one that was
  * deleted came back.
  */
