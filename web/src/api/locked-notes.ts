@@ -6,17 +6,21 @@
  * text is read and saved like any note's (notes-v2), by the person only.
  */
 import { apiPost } from './client';
-import { proof, vaultCall, VaultApiError } from './vault';
+import { proof, quietHeader, vaultCall, VaultApiError } from './vault';
 import { busyWaitOf, throwingWhileUnlockBusy } from '../../../src/core/vault/unlock-retry';
 import type { KdfParams } from '../../../src/core/vault/crypto';
 
 export interface LockedNoteText { content: string; contentHash: string; updatedAt: string; path: string }
 export interface LockedNoteSaved { contentHash: string; updatedAt: string; path: string }
 
+/** `quiet`: the page makes the call by itself, so it does not keep Passwords unlocked (vault.ts quietHeader). */
+export interface LockedNoteCall { quiet?: boolean }
+
 export const lockedNotesApi = {
-  read: (path: string) => vaultCall<LockedNoteText>('POST', '/vault/notes/read', { path }),
-  save: (path: string, content: string, expectedHash: string) =>
-    vaultCall<LockedNoteSaved>('POST', '/vault/notes/save', { path, content, expectedHash }),
+  read: (path: string, call: LockedNoteCall = {}) =>
+    vaultCall<LockedNoteText>('POST', '/vault/notes/read', { path }, 20_000, quietHeader(call.quiet)),
+  save: (path: string, content: string, expectedHash: string, call: LockedNoteCall = {}) =>
+    vaultCall<LockedNoteSaved>('POST', '/vault/notes/save', { path, content, expectedHash }, 20_000, quietHeader(call.quiet)),
   lock: (path: string, expectedHash?: string) =>
     vaultCall<LockedNoteSaved>('POST', '/vault/notes/lock', { path, ...(expectedHash ? { expectedHash } : {}) }),
   removeLock: (path: string, expectedHash?: string) =>

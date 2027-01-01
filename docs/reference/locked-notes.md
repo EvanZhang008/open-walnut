@@ -192,7 +192,9 @@ its hash). Lock all ends every ask, waiting or approved.
   no unlock waits in the page's memory (never storage) and goes once an unlock comes back. Every
   save is written to that memory before it is sent and dropped only when it is saved, so a note
   switch, a failed save or a Passwords lock loses nothing; a reload asks first while one waits.
-  While the server is away, what waits is sent again after a growing wait until it is saved.
+  While the server is away, what waits is sent again after a growing wait until it is saved. What
+  the page sends by itself (such a resend, a read after another window's save) is no use of
+  Passwords, so it never keeps it unlocked.
 - Another window's save merges into the open editor at once, the cursor kept
   (`web/src/components/notes/editor-merge.ts`, shared with plain notes). An edit that cannot merge
   comes back on the next Show with "Keep mine" or "Use the other version".

@@ -11,11 +11,12 @@
  * A waiting edit is saved, merged three ways with the newest text, while this window has an
  * unlock: at once, again after a growing wait for as long as the server cannot be reached or fails,
  * and whenever an unlock comes back. It names the version it was made on, so however late it lands
- * it writes over no one. One that cannot merge waits for the next Show, which shows it. A rename takes it along, a delete drops it, and a reload or a restart
- * asks first (holdUnsavedWork).
+ * it writes over no one. What the page sends by itself is no use of Passwords: it never keeps it
+ * unlocked. An edit that cannot merge waits for the next Show, which shows it. A rename takes an
+ * edit along, a delete drops it, and a reload or a restart asks first (holdUnsavedWork).
  */
 import { threeWayMerge } from '@open-walnut/three-way-merge';
-import { lockedNotesApi, type LockedNoteText } from '@/api/locked-notes';
+import { lockedNotesApi, type LockedNoteCall, type LockedNoteText } from '@/api/locked-notes';
 import { resendWaitMs } from '@/api/keep-saving';
 import { VaultApiError, isLockedError, onVaultSessionChange, vaultSession } from '@/api/vault';
 import '@/api/vault-live';
@@ -43,17 +44,17 @@ const words = (err: unknown) => operationErrorWords(err instanceof Error ? err.m
 
 const failed = (err: unknown): Sent => ({ status: 'error', message: words(err), again: !(err instanceof VaultApiError) || err.status >= 500 });
 
-/** Send one save, sealed. Never shows the sheet. */
-export async function sendLockedEdit(path: string, text: string, hash: string): Promise<Sent> {
+/** Send one save, sealed. Never shows the sheet. `quiet`: sent by the page itself, not by the person typing. */
+export async function sendLockedEdit(path: string, text: string, hash: string, call: LockedNoteCall = {}): Promise<Sent> {
   if (!vaultSession()) return { status: 'locked' };
   try {
-    const r = await lockedNotesApi.save(path, text, hash);
+    const r = await lockedNotesApi.save(path, text, hash, call);
     return { status: 'saved', hash: r.contentHash, updatedAt: r.updatedAt };
   } catch (err) {
     if (isLockedError(err)) return { status: 'locked' };
     if (!(err instanceof VaultApiError && err.status === 409 && err.code === 'conflict')) return failed(err);
     try {
-      return { status: 'stale', theirs: await lockedNotesApi.read(path) };
+      return { status: 'stale', theirs: await lockedNotesApi.read(path, { quiet: true }) };
     } catch (e) {
       return isLockedError(e) ? { status: 'locked' } : failed(e);
     }
@@ -64,29 +65,6 @@ export async function sendLockedEdit(path: string, text: string, hash: string): 
 export function mergeEdit(edit: LockedEdit, theirs: string): string | null {
   const m = threeWayMerge(edit.base, edit.text, theirs, { idFrom: 'theirs' });
   return m.ok ? m.merged : null;
-}
-
-/**
- * Save an edit no editor holds, merged with the newest text when another save came first. Not saved:
- * 'again' (the server was away or failed, or this unlock ended), 'kept' (the server refused it: the
- * next Show shows it), 'conflict'.
- */
-async function saveDetached(path: string, edit: LockedEdit): Promise<'saved' | 'again' | 'kept' | 'conflict'> {
-  let cur = edit;
-  for (let merges = 0; ; merges++) {
-    const r = await sendLockedEdit(path, cur.text, cur.hash);
-    if (r.status === 'saved') return 'saved';
-    if (r.status !== 'stale') return r.status === 'locked' || r.again ? 'again' : 'kept';
-    let { theirs } = r;
-    if (merges >= 3) {
-      await pauseBeforeRead(merges);
-      try { theirs = await lockedNotesApi.read(path); } catch { return 'again'; }
-    }
-    if (theirs.content === cur.text) return 'saved';
-    const merged = mergeEdit(cur, theirs.content);
-    if (merged == null) return 'conflict';
-    cur = { text: merged, base: theirs.content, hash: theirs.contentHash };
-  }
 }
 
 /**
@@ -104,6 +82,48 @@ function pathOf(entry: Waiting): string | null {
   return null;
 }
 
+/** `path` waits for nothing any more, or for something else. */
+function drop(path: string): void {
+  clearTimeout(waiting.get(path)?.timer); // it holds the text
+  waiting.delete(path);
+}
+
+/** `entry` waits at `path`, in place of what waited there. */
+function put(path: string, entry: Waiting): void {
+  drop(path);
+  waiting.set(path, entry);
+}
+
+/**
+ * Save an edit no editor holds, merged with the newest text when another save came first. Not saved:
+ * 'again' (the server was away or failed, or this unlock ended), 'kept' (the server refused it, or
+ * it waits here no more), 'conflict'. Only the first send may count as the person's (`typed`).
+ */
+async function saveDetached(e: Waiting, typed: boolean): Promise<'saved' | 'again' | 'kept' | 'conflict'> {
+  for (let merges = 0; ; merges++) {
+    const path = pathOf(e);
+    if (path == null) return 'kept'; // taken by Show, replaced or deleted while it was out
+    const { edit } = e;
+    const r = await sendLockedEdit(path, edit.text, edit.hash, { quiet: !typed || merges > 0 });
+    if (r.status === 'saved') return 'saved';
+    if (r.status !== 'stale') {
+      const moved = pathOf(e) !== path; // renamed meanwhile: refused at the old path only
+      return r.status === 'locked' || r.again || moved ? 'again' : 'kept';
+    }
+    let { theirs } = r;
+    if (merges >= 3) {
+      await pauseBeforeRead(merges);
+      try { theirs = await lockedNotesApi.read(path, { quiet: true }); } catch { return 'again'; }
+    }
+    if (theirs.content === edit.text) return 'saved';
+    const merged = mergeEdit(edit, theirs.content);
+    if (merged == null) return 'conflict';
+    // Kept as merged: should its answer be lost, the next try knows this text as its own, and does
+    // not merge the words into a note that has them.
+    e.edit = { text: merged, base: theirs.content, hash: theirs.contentHash };
+  }
+}
+
 let wired = false;
 function wire(): void {
   if (wired) return;
@@ -118,10 +138,15 @@ function wire(): void {
   });
 }
 
-/** Keep `edit` for `path` until it is saved (it replaces an older one, made before it), and try now. */
-export function keepUnsavedEdit(path: string, edit: LockedEdit): void {
+/**
+ * Keep `edit` for `path` until it is saved (it replaces an older one, made before it), and try now.
+ * `typed`: an open editor held it until now, so this first send is the person's own use of Passwords.
+ */
+export function keepUnsavedEdit(path: string, edit: LockedEdit, { typed = false }: { typed?: boolean } = {}): void {
   wire();
-  waiting.set(path, { edit, owner: null, busy: false, conflict: false, tries: 0 });
+  const entry: Waiting = { edit, owner: null, busy: false, conflict: false, tries: 0 };
+  put(path, entry);
+  saveWaiting(entry, typed);
   flushUnsavedEdits();
 }
 
@@ -137,7 +162,7 @@ export function keepOtherText(path: string, text: string): void {
 export function holdSending(path: string, edit: LockedEdit, owner: symbol): object {
   wire();
   const entry: Waiting = { edit, owner, busy: true, conflict: false, tries: 0 };
-  waiting.set(path, entry);
+  put(path, entry);
   return entry;
 }
 
@@ -150,7 +175,7 @@ export function settleSending(token: object, saved: boolean): void {
   entry.busy = false;
   const path = pathOf(entry);
   if (path == null) return;
-  if (saved || entry.owner) { waiting.delete(path); return; }
+  if (saved || entry.owner) { drop(path); return; }
   flushUnsavedEdits();
 }
 
@@ -163,7 +188,7 @@ export function releaseSending(owner: symbol): void {
 export function takeUnsavedEdit(path: string): LockedEdit | null {
   const e = waiting.get(path);
   if (!e || e.owner) return null;
-  waiting.delete(path);
+  drop(path);
   return e.edit;
 }
 
@@ -173,20 +198,19 @@ export function flushUnsavedEdits(): void {
 }
 
 /** Save `e` now, unless it is on its way, held by a panel, or waits for an unlock or the next Show. */
-function saveWaiting(e: Waiting): void {
-  const path = pathOf(e);
-  if (path == null || e.owner || e.busy || e.conflict || !vaultSession()) return;
+function saveWaiting(e: Waiting, typed = false): void {
+  if (pathOf(e) == null || e.owner || e.busy || e.conflict || !vaultSession()) return;
   clearTimeout(e.timer);
   e.busy = true;
-  void saveDetached(path, e.edit).then((how) => {
+  void saveDetached(e, typed).then((how) => {
     e.busy = false;
     const at = pathOf(e);
     if (at == null) return;
-    if (how === 'saved') waiting.delete(at);
+    if (how === 'saved') drop(at);
     else if (how === 'conflict') {
       e.conflict = true;
       log.info('notes', 'a kept change to a locked note met a newer one; it shows on the next Show', { path: at });
-    } else if (how === 'again' || at !== path) { // renamed meanwhile: refused at the old path only
+    } else if (how === 'again') {
       e.timer = setTimeout(() => saveWaiting(e), resendWaitMs(e.tries++));
     }
   });
@@ -205,19 +229,22 @@ export function onLockedNotePathChange(fn: (change: LockedPathChange) => void): 
 /** A note renamed or moved: its waiting edit goes with it, and its open panel saves there. */
 export function moveUnsavedEdits(from: string, to: string): void {
   const e = waiting.get(from);
-  if (e) { waiting.delete(from); waiting.set(to, e); }
+  if (e) {
+    drop(from);
+    put(to, e);
+    saveWaiting(e); // refused at the old path before the page knew of the rename, nothing else sends it
+  }
   for (const fn of [...pathListeners]) fn({ match: (p) => p === from, to });
 }
 
 /** Notes deleted: their waiting edits go too, and their open panels keep nothing more. */
 export function dropUnsavedEdits(match: (path: string) => boolean): void {
-  for (const p of [...waiting.keys()]) if (match(p)) waiting.delete(p);
+  for (const p of [...waiting.keys()]) if (match(p)) drop(p);
   for (const fn of [...pathListeners]) fn({ match, to: null });
 }
 
 /** Test hook. */
 export function resetLockedNoteSavesForTest(): void {
-  for (const e of waiting.values()) clearTimeout(e.timer);
-  waiting.clear();
+  for (const p of [...waiting.keys()]) drop(p);
   pathListeners.clear();
 }
