@@ -147,7 +147,7 @@ const stateOf = async (w: Walk): Promise<Raw> => {
 function willSay(w: Walk, when: string, say: string, gate?: string): void {
   w.replies += 1
   const f = path.join(scripts, w.session, `${w.replies}.json`)
-  fs.writeFileSync(`${f}.part`, JSON.stringify({ when, say: say.replaceAll('{thread}', w.thread), ...(gate ? { gate } : {}) }))
+  fs.writeFileSync(`${f}.part`, JSON.stringify({ when, say: say.replaceAll('{thread}', () => w.thread), ...(gate ? { gate } : {}) }))
   fs.renameSync(`${f}.part`, f)
 }
 /** He writes on the card, by the phone's own two calls (OrgThreadsStore.followUp). */
