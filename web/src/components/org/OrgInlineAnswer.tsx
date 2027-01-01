@@ -46,7 +46,8 @@ import { openLetterFor } from './org-answer-shape';
 import { useChoiceHeld, useHoldsPresses } from './useAckStay';
 import { useDecided } from './useDecided';
 import { usePickChange } from './pick-change';
-import { answerTakenBack } from './kept-question';
+import { answerTakenBack, boxAskOf } from './kept-question';
+import { askedAgain } from './thread-decided';
 import { decidesHere } from '@open-walnut/thread-view';
 import { forgetBegun, hadTo, hadToAnswer, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
@@ -73,9 +74,11 @@ const ALWAYS = () => true;
 /**
  * A thread's own choices (OrgThread.options, core/org/thread-options.ts), on its card and on the card
  * of a thread below: AskOptions, and a click is his answer in words, the label. Once one went the
- * buttons stay off until the thread's choices change (its answer is in, its card is about to read
+ * buttons stay off while it is that question, with those choices (its answer is in, its card is about to read
  * working), so a second click never answers twice; a failed send turns them on again, and so does
  * his answer taken back (answerTakenBack): the same choices ask him again, and nothing could be pressed.
+ * The question is known by its name (boxAskOf), and one put once more by his answer to it before that (askedAgain): by the choices
+ * alone another question with a Yes and a No was taken for the one he had answered, and took no press (2027-01-01).
  */
 export function ThreadOptions({ thread, onAnswer }: {
   thread: OrgThread;
@@ -86,8 +89,8 @@ export function ThreadOptions({ thread, onAnswer }: {
   const oneCard = useExperimental('threads_one_card');
   // Only a decision asked in this list (decidesHere): a completed task's card below offers none.
   const options = oneCard && decidesHere(thread) ? thread.options ?? [] : [];
-  const sig = `${thread.id}:${options.map((o) => `${o.id}=${o.label}`).join('|')}`;
-  const [went, setWent] = useState<{ sig: string; was: OrgThread } | null>(null), busy = went?.sig === sig && !answerTakenBack(went.was, thread);
+  const sig = JSON.stringify([thread.id, boxAskOf(thread), options.map((o) => [o.id, o.label])]);
+  const [went, setWent] = useState<{ sig: string; was: OrgThread } | null>(null), busy = went?.sig === sig && !answerTakenBack(went.was, thread) && !askedAgain(thread, went.was);
   const decided = useDecided(thread.id);
   const change = usePickChange(options, decided?.change, decided?.goesOut);
   if (!options.length) return null;
