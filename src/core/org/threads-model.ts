@@ -95,7 +95,7 @@ import { mergedAway, mergeKeptOf, normalizeMergedRecord, threadsAfterMerge, vali
 import { carryAnswer, normalizedAnswerOff } from './thread-answer-off.js';
 import { sharedAnswerStays, takeAnswerOff } from './answer-comes-off.js';
 import { fileAnswer, THREAD_ANSWER_MAX, verifiedSource, withSource, type ThreadAnswer, type ThreadTextSource } from './thread-answer-write.js';
-import { isTold, normalizeRequestFields, numberedHolds, stillHis, validTno, type RequestThread } from './thread-requests.js';
+import { isTold, normalizeRequestFields, numberedHolds, stillHis, validReplies, validTno, type RequestThread } from './thread-requests.js';
 import { artifactsJoined, asideNow } from './thread-message-fields.js';
 import { leftBefore, unnamedAnswer } from './unnamed-answer.js';
 import { HANDED_TO_MAX } from './thread-handed-on.js';
@@ -2066,7 +2066,7 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
   // A thread of its own came in, not a chat message filed onto the card.
   const named = !!from.titled || (opts.record !== false && !from.forNow && !from.chatOnly);
   // What either card was before his messages says nothing of the two together (ThreadMessage.cardWas): at work, it stays so.
-  const messages = [...into.messages, ...moved].map(({ cardWas, ...m }) => (cardWas && !named ? { ...m, cardWas } : m)).sort((a, b) => a.at.localeCompare(b.at));
+  const messages = [...waitingHere(into, from, at, opts.replyTurn), ...moved].map(({ cardWas, ...m }) => (cardWas && !named ? { ...m, cardWas } : m)).sort((a, b) => a.at.localeCompare(b.at));
   const wasIds = [...new Set([fromId, ...(from.was ?? []), ...(into.was ?? [])])].filter((id) => id !== intoId).slice(0, THREAD_WAS_MAX);
   // The phone buzz either one gave this absence stays with the merged thread (push/thread-push.ts).
   const needsBuzzedAt = [into.needsBuzzedAt, from.needsBuzzedAt].filter((x): x is string => !!x).sort().pop();
@@ -2162,6 +2162,18 @@ function arrived(from: OrgThread, into: OrgThread, at: string, turn: ReplyTurn |
   // The moving card's own words on top (thread-merge-carry.ts applyCarry): their time.
   const over = top === 'into' ? '' : top === 'opener' ? from.opener?.at ?? '' : from.replyAt ?? from.updatedAt;
   return from.messages.map((m) => (m.answer || m.at >= s || (m.arrivedAt ?? '') >= at || inReplyTurn(m, turn) || (over && reachedAt(m) <= over) ? m : { ...m, arrivedAt: at }));
+}
+
+/**
+ * The messages of `into` as `from` joins them: one that waits there has the answers of `from` beside it now, and none of them was written for it.
+ * It reached the card they make at the merge (`arrivedAt`, as in arrived), so only words after that stand for it. Not one the merging reply answers.
+ * The Undo leaves that time: it waited then, so nothing before it is its answer there either.
+ */
+function waitingHere(into: OrgThread, from: OrgThread, at: string, turn: ReplyTurn | undefined): ThreadMessage[] {
+  const said = [from.opener, ...from.messages].flatMap((h) => validReplies((h as { replies?: unknown } | undefined)?.replies)).reduce((a, r) => (r.at > a ? r.at : a), from.replyAt ?? '');
+  if (!into.messages.some((m) => said > reachedAt(m))) return into.messages;
+  const waits = new Set(unansweredOf({ ...into, state: 'answered' } as unknown as Status5Thread));
+  return into.messages.map((m) => (waits.has(m.id) && said > reachedAt(m) && !inReplyTurn(m, turn) ? { ...m, arrivedAt: at } : m));
 }
 
 /** `next` says where it stands in `card`'s line. */

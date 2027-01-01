@@ -39,6 +39,11 @@ async function turn(reply: string): Promise<void> {
   await applyReplyCards({ task: { id: writer, title: 'Pond', threads_on: true } as never, sessionId: `sid-${n}`, reply, replies: [reply], endedAt, turn: { after: lastEnd, upTo: endedAt } as never })
   lastEnd = endedAt
 }
+/** Takes the merge into `into` back, as his Undo does. */
+async function undo(into: string): Promise<void> {
+  const f = (await file()).threads, c = (await undoableOf(f as never, f as never, Date.now())).get(into)?.find((x: { kind: string }) => /merge/.test(x.kind)) as { kind: string; at: string; thread?: string }
+  await undoThreadChange(writer, into, { kind: c.kind, at: c.at, ...(c.thread ? { thread: c.thread } : {}) } as never, 'human' as never)
+}
 const line = (id: string, state: string) => `<walnut-card thread="${id}" state="${state}" latest="Looked at"/>`
 
 describe.each([['the files', false], ['the database', true]])('on %s', (_name, db) => {
@@ -67,8 +72,34 @@ describe.each([['the files', false], ['the database', true]])('on %s', (_name, d
     expect(was).toEqual([{ stored: 'working', waits: 1 }, { stored: 'answered', waits: 0 }])
     await store.mergeThread(writer, c[from], into, `task:${writer}` as never, {} as never)
     expect(await now(into)).toEqual({ stored: 'working', waits: 1 })
-    const f = (await file()).threads, undo = (await undoableOf(f as never, f as never, Date.now())).get(into)?.find((x: { kind: string }) => /merge/.test(x.kind)) as { kind: string; at: string; thread?: string }
-    await undoThreadChange(writer, into, { kind: undo.kind, at: undo.at, ...(undo.thread ? { thread: undo.thread } : {}) } as never, 'human' as never)
+    await undo(into)
     expect([await now(c.waits), await now(c.done)]).toEqual(was)
+  })
+
+  it.each([['its wip line above the question', true], ['its wip line below the question', false]])('a card with two results, newer than his question, into the one he waits on, %s: his question still waits', async (_what, before) => {
+    const waits = await asks('How is the birch?')
+    await turn(`The birch is fine.\n\n${line(waits, 'done')}`)
+    if (before) await turn(line(waits, 'wip'))
+    await asks('How old is the birch?', waits)
+    if (!before) await turn(line(waits, 'wip'))
+    const other = await asks('How is the ash?')
+    await turn(`The ash is fine.\n\n${line(other, 'done')}`)
+    await turn(`The ash was cut.\n\n${line(other, 'done')}`)
+    expect(await now(waits)).toEqual({ stored: 'working', waits: 1 })
+    const was = (await file()).threads.find((x) => x.id === waits)!.messages
+    await store.mergeThread(writer, other, waits, `task:${writer}` as never, {} as never)
+    expect(await now(waits)).toEqual({ stored: 'working', waits: 1 })
+    await undo(waits)
+    const back = (await file()).threads.find((x) => x.id === waits)!.messages
+    expect([back.map((m) => m.text), await now(waits)]).toEqual([was.map((m) => m.text), { stored: 'working', waits: 1 }])
+    // Merged once more after the Undo, and with a third card: what was written before is still no answer to it.
+    const third = await asks('How is the cedar?')
+    await turn(`The cedar is fine.\n\n${line(third, 'done')}`)
+    await store.mergeThread(writer, third, waits, `task:${writer}` as never, {} as never)
+    await undo(waits)
+    for (const id of [third, other]) await store.mergeThread(writer, id, waits, `task:${writer}` as never, {} as never)
+    expect(await now(waits)).toEqual({ stored: 'working', waits: 1 })
+    await turn(`The birch is nine years old.\n\n${line(waits, 'done')}`)
+    expect((await now(waits)).waits).toBe(0)
   })
 })
