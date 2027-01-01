@@ -18,6 +18,7 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 import { RECOVER_AFTER_SWEEPS, daemonUpdateWaitHealthSettled, _resetDaemonUpdateWaitHealthForTesting, daemonUpdateWaitItem, daemonUpdateWaitKey, forgetDaemonUpdateWaits, noteDaemonUpdateWait } from '../../../src/core/hosts/daemon-update-wait-health.js'
 import { BEHIND_HEALTH_MS, LONG_POSTPONE_MS, LONG_SKIP_MS, WAIT_CLOCKS, WAIT_HEALTH, endUpdateWait, noteUpdateWait, type DaemonUpdateWait, type DaemonUpdateWaitKind } from '../../../src/providers/daemon-update-wait.js'
 import { audienceOf } from '../../../src/core/notifications/audience.js'
+import { keepHappeningByCategory } from '../../../src/core/notifications/health-investigate.js'
 import { setAcpUpgradeHoldFileForTest } from '../../../src/providers/acp-upgrade-hold.js'
 
 const T = new Date(2026, 10, 24, 9, 0).getTime()
@@ -123,6 +124,27 @@ describe('Walnut Health for an update that waits long', () => {
     for (const kind of kinds) noteDaemonUpdateWait(`b-${kind}`, { kind, why: 'why', since: T + BEHIND_HEALTH_MS - 60_000, expected: 'b', behindSince: T }, T + BEHIND_HEALTH_MS)
     await vi.waitFor(() => expect(raised).toHaveLength(kinds.length), { timeout: 10_000 })
     expect(raised.map((i) => i.host).sort()).toEqual(kinds.map((k) => `b-${k}`).sort())
+  })
+
+  // Such a host stays behind until somebody asks, so a warning would ring the alarm a day after every update.
+  it('class guard: a day behind for a wait the person chose is a state the errors alarm does not count; for any other wait it is a warning that it counts', async () => {
+    const kinds = (Object.keys(WAIT_CLOCKS) as DaemonUpdateWaitKind[])
+    const at = T + BEHIND_HEALTH_MS
+    const counted = (kind: DaemonUpdateWaitKind): boolean => {
+      const item = daemonUpdateWaitItem('box-two', 'Box two', { kind, why: 'why', since: T, expected: 'b', behindSince: T }, true, at)
+      const record = { ...item, id: 'n-1', timestamp: at, lastTimestamp: at + 2 * 3600_000, occurrences: 9 }
+      return keepHappeningByCategory([record as never], at + 2 * 3600_000).length > 0
+    }
+    expect(kinds.filter((k) => !counted(k)).sort()).toEqual(['held', 'test-pod', 'turned-off'])
+  })
+
+  it('a host behind by its setting, then by a fault, is raised again as a warning; back to its setting, as a state', async () => {
+    const wait = (kind: DaemonUpdateWaitKind): DaemonUpdateWait => ({ kind, why: 'why', since: T + BEHIND_HEALTH_MS, expected: 'b', behindSince: T })
+    for (const [i, kind] of (['held', 'held', 'no-binary', 'no-binary', 'held'] as const).entries()) noteDaemonUpdateWait('box-three', wait(kind), T + BEHIND_HEALTH_MS + i * 60_000)
+    await vi.waitFor(() => expect(raised).toHaveLength(3), { timeout: 10_000 })
+    await settle()
+    expect(raised.map((i) => i.severity)).toEqual(['info', 'warning', 'info'])
+    expect(recovered).toEqual([])
   })
 
   it('a pod for tests keeps an older build for a day by design: a day behind is no item', async () => {

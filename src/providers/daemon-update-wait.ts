@@ -162,7 +162,8 @@ export const WAIT_HEALTH: Record<DaemonUpdateWaitKind, number | null> = {
 /**
  * A host behind this server's build this long reaches Walnut Health whatever it waits for, the person's
  * own hold and the host's steady facts included: an automatic update lands within hours (the 2 h gap,
- * the 3 h bound), so a day behind is a host left behind, never one on its way.
+ * the 3 h bound), so a day behind is a host left behind, never one on its way. One held by the
+ * person's choice is told as a state, which rings no alarm (daemon-update-wait-health.ts waitAsChosen).
  */
 export const BEHIND_HEALTH_MS = 24 * 3600_000
 

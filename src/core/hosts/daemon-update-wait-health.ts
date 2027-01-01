@@ -19,7 +19,7 @@
 import type { NewNotification } from '../notifications/store.js'
 import { isTestPod } from '../pods/test-pod-name.js'
 import { healthConditions, hostLabel } from '../notifications/health-items.js'
-import { daemonUpdateWaitSentence, forgetUpdateWait, keepBehindSeen, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
+import { daemonUpdateWaitSentence, forgetUpdateWait, keepBehindSeen, sinceTime, updateBehindIsLong, updateWaitEnded, updateWaitIsLong, WAIT_CLOCKS, type DaemonUpdateWait } from '../../providers/daemon-update-wait.js'
 
 const conditions = healthConditions('daemon-update-wait')
 /** Sweeps in a row with no wait before the item recovers (the sweep runs every minute). */
@@ -34,6 +34,16 @@ export function daemonUpdateWaitKey(hostKey: string): string {
   return `daemon-update-wait:${hostKey}`
 }
 
+/**
+ * A wait the person chose (WAIT_CLOCKS, where a new kind of wait must name its class). A host behind
+ * for one is a state to read on the Health page: nothing failed and nothing ends it but a request, so
+ * at `warning` the alarm on errors that keep happening (health-investigate.ts) would ring for it a day
+ * after every update, for good. A daemon kept for another Walnut is none: it may lack what this build needs.
+ */
+function waitAsChosen(w: DaemonUpdateWait): boolean {
+  return WAIT_CLOCKS[w.kind] === 'own-choice'
+}
+
 /** `behind`: raised because the host is a day behind this server's build (updateBehindIsLong), not for the wait itself. */
 export function daemonUpdateWaitItem(hostKey: string, label: string, w: DaemonUpdateWait, behind = false, now: number = Date.now()): NewNotification {
   const sentence = daemonUpdateWaitSentence(label, w, now)
@@ -42,7 +52,7 @@ export function daemonUpdateWaitItem(hostKey: string, label: string, w: DaemonUp
     : ''
   return {
     kind: 'operation-error',
-    severity: 'warning',
+    severity: behind && waitAsChosen(w) ? 'info' : 'warning',
     title: behind ? `The Walnut server on ${label} has been behind this Walnut's build for over a day` : `The Walnut server on ${label} still waits for its update`,
     body: `${sentence}.${behindWords} Its sessions keep running on the Walnut server it has.`,
     detail: `Walnut update of ${hostKey} to ${w.expected} waits (${w.kind}) since ${new Date(w.since).toISOString()}${w.behindSince !== undefined ? `, behind since ${new Date(w.behindSince).toISOString()}` : ''}: ${w.why}`,
@@ -78,7 +88,8 @@ export function noteDaemonUpdateWait(hostKey: string, wait: DaemonUpdateWait | n
   const behind = !long && !!wait && !isTestPod(hostKey) && updateBehindIsLong(wait, now)
   if (wait && (long || behind)) {
     // A host behind is raised once for as long as it stays behind: each new build it waits for is no new item.
-    const tag = long ? `${wait.expected}@${wait.since}` : `behind@${wait.behindSince}`
+    // Once more when what holds it turns from a setting into a fault, or back: the item's severity changes.
+    const tag = long ? `${wait.expected}@${wait.since}` : `behind@${wait.behindSince}${waitAsChosen(wait) ? ':as-chosen' : ''}`
     if (was && was !== 'clear' && was.tag === tag) { was.misses = 0; return }
     hosts.set(hostKey, { tag, misses: 0 })
     void conditions.raise(daemonUpdateWaitKey(hostKey), async () => daemonUpdateWaitItem(hostKey, await hostLabel(hostKey), wait, behind, now))
