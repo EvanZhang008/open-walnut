@@ -116,7 +116,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const way of WAYS) test(`an opti
   await expect(update).not.toHaveAttribute('data-needs-him', '')
   await still(was, 'once the server has it')
   await expect(option('Willow'), 'his pick stands').toHaveAttribute('data-chosen', 'true')
-  await expect(option('Reed')).toBeDisabled()
+  await expect(option('Reed'), 'and is his to change till the agent goes on with it').toBeEnabled()
   await expect(card.getByTestId('org-thread-state').first()).toHaveText('Needs you')
   await shot(page, `${w}-${way}-2-taken`)
   await armHold(page, 0)
