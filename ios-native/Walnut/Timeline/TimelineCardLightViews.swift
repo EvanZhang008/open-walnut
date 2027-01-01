@@ -82,8 +82,6 @@ struct TimelineCardBubble: View {
 /// this row, which keeps its place in here whatever the card turns into.
 struct TimelineCardLightFoot<Field: View>: View {
     let foot: TimelineCardFoot
-    /// The real field stands in it.
-    var open = false
     let act: (TimelineCardAct) -> Void
     @ViewBuilder let box: (MessageBoxEdge) -> Field
 
@@ -101,7 +99,7 @@ struct TimelineCardLightFoot<Field: View>: View {
                     box(light.own ? .bare : .outlined)
                 }
             }
-            if light.keys { TimelineCardKeys(foot: foot, light: light, open: open, act: act) }
+            if light.keys { TimelineCardKeys(foot: foot, light: light, act: act) }
         }
     }
 }
@@ -126,7 +124,6 @@ struct TimelineCardStand: View {
 struct TimelineCardKeys: View {
     let foot: TimelineCardFoot
     let light: TimelineCardLight
-    var open = false
     let act: (TimelineCardAct) -> Void
 
     var body: some View {
@@ -136,10 +133,10 @@ struct TimelineCardKeys: View {
             if TimelineCardTap.shared.card == foot.card || UIAccessibility.isVoiceOverRunning { dots }
         } keys: {
             TimelineCardKey(foot: foot, look: .light, act: act)
-            // One he writes on stays.
+            // One he writes on stays (`TimelineCollectionController.mayFold`).
             if light.did {
                 OrgLightDone(from: light.since.map(AppClock.onDeviceClock), id: "chat.card.did.\(foot.spot)",
-                             onFold: light.folds && !open && !OrgLight.hasWords(foot.draftKey) ? { act(.fold([foot.foldKey])) } : nil)
+                             onFold: light.folds ? { act(.fold([foot.foldKey])) } : nil)
                     .accessibilityLabel("\(OrgStatusWords.acknowledged): \(foot.name)")
             }
         }

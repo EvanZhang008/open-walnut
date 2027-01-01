@@ -35,7 +35,7 @@ extension ChatCardFact.Answer {
     /// It has nothing left for him here: its minute runs.
     var ends: Bool { snoozed == nil && (handled || (tells && !wip)) }
     /// It may go into the one line of what he is through with: never one the server has as unread, not even after his press.
-    var folds: Bool { ends && !unread }
+    var folds: Bool { ends && !unread && !waits }
 }
 
 /// Of a card in the new look, on each of its rows.

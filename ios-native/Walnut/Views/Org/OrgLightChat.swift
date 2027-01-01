@@ -25,8 +25,9 @@ enum OrgLightChat {
     /// Whether both are send `key`. Nil: one of them does not know its send.
     private static func sends(_ row: ChatMessage, _ key: String?) -> Bool? {
         guard let key, !key.isEmpty else { return nil }
-        if [row.walnutMessageId, row.clientMessageId, row.messageId].contains(key) { return true }
-        return row.walnutMessageId == nil && row.clientMessageId == nil ? nil : false
+        let ids = [row.walnutMessageId, row.clientMessageId, row.messageId].compactMap { $0 }
+        if ids.contains(key) { return true }
+        return ids.isEmpty ? nil : false
     }
     private static func said(_ s: String) -> String { squashed(MessageAboutTag.strip(CardTagLines.strip(s))) }
 

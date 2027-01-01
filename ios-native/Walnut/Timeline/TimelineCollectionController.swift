@@ -802,6 +802,7 @@ extension TimelineCollectionController: TimelineCellActionDelegate {
             }
         case .card(.write(let foot, let speaks)):
             writeInCard(foot, speaks: speaks)
+        case _ where !mayFold(action): break
         case .toggleExpanded(let rowID):
             pendingToggle = (rowID, CACurrentMediaTime() + Self.toggleHoldSeconds)
             onAction(action)

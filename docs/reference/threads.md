@@ -1030,7 +1030,9 @@ With it off the page is as before.
   (`OrgLightOptions.swift`, the Card view's too), and a box for a new Request at the card's foot. Each keeps its own draft. A choice the reader
   presses takes what stands in that last row with it (`AnswerFields`). What the words are for is fixed with the first of them, or as the mic
   starts, and kept beside them (`OrgLightWriting.swift`), so a draft opened again answers what it was written for. A box that is in use
-  (`OrgLightCard.usedKey`) stays mounted in its place, and its Request does not fold, whatever comes to the card.
+  (`OrgLightCard.usedKey`) stays mounted in its place, and nothing that holds it folds (`OrgLightCard.Request.inUse`), whatever comes to the
+  card. Words left under a question stay with it: in the box of the row it has by now, or in the card's own where it is gone
+  (`OrgThreadFollowUpDraft.follows`).
 - **The chat's cards** (`Timeline/TimelineCardLight*.swift`) draw the same parts: the choices, the outlined box, the row of time and keys, the ring,
   the line of handled ones. Another question of a thread than its one says what it asks there, with "Open thread". A card being written has the
   room of a Request's title from its first word on. They fold one at a time, each looked at on the screen as it is then, and never one the

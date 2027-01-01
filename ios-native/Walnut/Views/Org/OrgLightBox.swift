@@ -180,7 +180,11 @@ struct OrgLightBox: View {
 
     /// What he typed in the last row goes with the choice he presses. On a question he answered already that row holds a reply: it stays.
     private func pick(_ option: OrgThread.Option) {
-        fields.press(row.state == .decides ? [acts.draft(box.key)] : []) { words, images, draft in await acts.pick(row, option, words, images, draft) }
+        let goes: @MainActor (String, [SelectedImage], String?) async -> Bool = { words, images, draft in await acts.pick(row, option, words, images, draft) }
+        // Words written for another question, which this one took the row of, are no part of his choice on it.
+        let began = OrgThreadFollowUpDraft.lock(card: acts.draft(box.key)), its = began == nil || began == OrgKeysBelow.decisionLock(row.decision?.question)
+        guard its else { return fields.press([], send: goes) }
+        fields.press(row.state == .decides ? [acts.draft(box.key)] : []) { await goes($0, $1, $2) }
     }
 
     private func note(_ words: String, id: String) -> some View {

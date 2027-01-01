@@ -73,6 +73,7 @@ extension OrgDecisionAcks {
             // Not one try was made: it is all his again here.
             if !outcome.went, KeptWrites.isKept(w.id) {
                 KeptWrites.drop(w.id)
+                self.gaveBack(h.key)
                 returns()
             } else if outcome.went { leaves() }
             h.became(outcome)

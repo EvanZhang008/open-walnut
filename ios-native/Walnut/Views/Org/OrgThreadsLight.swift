@@ -245,6 +245,8 @@ extension OrgThreadsView {
         acts.enters = { row in if let row { lightPage.pressed(OrgLight.id(t.id, row.box.key)) } }
         acts.begins = { row, draft, anew in
             guard let row else {
+                // Words of a question that is gone from the card came here with what they are for.
+                if !anew, let was = OrgLightWriting.kept(draft) { return was }
                 OrgThreadFollowUpDraft.setLock("card", card: draft)
                 return nil
             }
@@ -312,8 +314,6 @@ extension OrgThreadsView {
     func lightBegins(_ t: OrgThread, _ row: OrgLightCard.Row, in draft: String? = nil, anew: Bool = false) -> OrgLightWriting {
         let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: t.id), draft = draft ?? OrgThreadFollowUpDraft.boxKey(card: card, box: row.box.key)
         if !anew, let was = OrgLightWriting.kept(draft) { return was }
-        // Words left there for a question that is over are none for this one.
-        OrgThreadFollowUpDraft.rehomeAnswer(card: card, open: OrgThreadReads(thread: t, shared: [], now: Date()).decisionLock)
         // Of words that stand there already only what they were begun for is known: they answer no other question.
         let question = OrgKeysBelow.decisionLock(row.decision?.question), lock = !anew && OrgLight.hasWords(draft) ? OrgThreadFollowUpDraft.lock(card: draft) : nil
         let answers = row.state == .decides && (lock == nil || lock == question)

@@ -33,4 +33,34 @@ struct OrgLightWriting: Codable, Equatable {
               one.lock == OrgThreadFollowUpDraft.lock(card: draft, drafts: drafts) else { return nil }
         return one.writing
     }
+
+    /// The same words in another box: of `row`, where one is given.
+    func moved(into draft: String, to row: OrgLightCard.Row? = nil, on t: OrgThread? = nil) -> OrgLightWriting {
+        var reply = reply
+        if let row, let t { reply = OrgLightCard.drawn(row.box, t) }
+        return .init(what: what, card: card, box: row?.box.key ?? box, reply: reply, asked: asked, names: names, draftKey: draft)
+    }
+}
+
+extension OrgThreadFollowUpDraft {
+    /// Words left in the box of the card's question stay with the question they were written for. They are where it stands; where it has
+    /// another row of `c` by now they go to that one's box, and where it is gone from the card to the card's own, with what they are for.
+    /// Never into a box that holds others. `card`: the key of the card's own box.
+    @MainActor
+    static func follows(_ c: OrgLightCard, on t: OrgThread, card: String, drafts: ComposerDrafts = .shared) {
+        let from = boxKey(card: card, box: OrgThreadBoxes.decisionKey)
+        guard drafts.holds(from), let began = lock(card: from, drafts: drafts) else { return }
+        let rows = c.requests.flatMap(\.rows), w = OrgLightWriting.kept(from, drafts: drafts)
+        let row: OrgLightCard.Row? = if let w { c.takes(w, on: t) ?? rows.first { OrgLightCard.drawn($0.box, t) == w.reply || (w.asked != nil && $0.decision?.question == w.asked) } } else {
+            rows.first { r in
+                let asks = r.decision.map { OrgKeysBelow.decisionLock($0.question) }
+                return began == r.box.key || (asks != nil && (began == asks || began == asks.map(afterChoice)))
+            }
+        }
+        let into = row.map { boxKey(card: card, box: $0.box.key) } ?? card
+        guard into != from, !drafts.holds(into) else { return }
+        rehome([from], into: into, drafts: drafts)
+        if let w { w.moved(into: into, to: row, on: t).keep(began, drafts: drafts) } else { setLock(began, card: into, drafts: drafts) }
+        setLock(nil, card: from, drafts: drafts)
+    }
 }

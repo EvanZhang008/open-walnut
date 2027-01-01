@@ -22,7 +22,11 @@ extension OrgThreadCard {
                 .walnutTouchRoom(WalnutTouchRoom(top: 1))
             }
             if !c.past.isEmpty {
-                OrgLightHandled(open: past, id: "org.thread.boxes.earlier") { list?.hold(card: row); his.set([OrgLightCard.pastKey], open: !past) }
+                OrgLightHandled(open: past, id: "org.thread.boxes.earlier") {
+                    guard !past || !c.past.contains(where: { $0.inUse(his, holds: { OrgLight.hasWords(acts.draft($0)) }) }) else { return }
+                    list?.hold(card: row)
+                    his.set([OrgLightCard.pastKey], open: !past)
+                }
                 if past { requests(c.past, acts) }
             }
             ForEach(c.approvals) { a in
@@ -59,10 +63,21 @@ extension OrgThreadCard {
         .overlay(alignment: .topTrailing) { if testMarked { DebugRevealMarker(threadId: t.id) } }
         .overlay(alignment: .topLeading) { if highlighted { DebugRevealMarker(threadId: t.id, visible: true, outlineOf: highlightFocus) } }
         #endif
-        .onChange(of: decisionLock ?? "", initial: true) { rehomeAnswer() }
+        .onChange(of: questions(c), initial: true) { wordsFollow(c) }
         .modifier(OrgWholeWords(thread: t, wants: c.boxes.map { $0.clippedBesideUpdate || c.requests.contains { $0.rows.contains { $0.box.cut } } } ?? false, onWhole: onWhole))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("org.thread.\(t.id)")
+    }
+
+    private var inQuestion: Bool { his.isOpen([OrgLightCard.usedKey(OrgThreadBoxes.decisionKey, own: true), OrgLightCard.usedKey(OrgThreadBoxes.decisionKey, own: false)]) }
+    /// Which question stands in which row, and whether he is in the box of the card's own.
+    private func questions(_ c: OrgLightCard) -> [String] {
+        c.requests.flatMap(\.rows).compactMap { r in r.decision.map { "\(r.box.key)\n\($0.question ?? "")" } } + [inQuestion ? "used" : ""]
+    }
+    /// Words he left in the box of the card's question go where that question stands now, never while he is in it or they are on their way.
+    private func wordsFollow(_ c: OrgLightCard) {
+        guard canFollowUp, !closed, !inQuestion, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey) else { return }
+        OrgThreadFollowUpDraft.follows(c, on: t, card: followUpKey)
     }
 
     private func requests(_ list: [OrgLightCard.Request], _ acts: OrgLightActs, after: Bool = false, live: OrgCardStreamLive.BoxLive? = nil, in writing: String? = nil) -> some View {

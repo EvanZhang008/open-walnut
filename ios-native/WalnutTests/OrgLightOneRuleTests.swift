@@ -61,13 +61,16 @@ final class OrgLightOneRuleTests: XCTestCase {
             let b = try box(id, t)
             return OrgLightCard.Row(box: b, state: .reads(try XCTUnwrap(b.ack)), titled: OrgThreadRequestTitle.of(b), name: "x")
         }
-        func seen(_ rows: [OrgLightCard.Row]) -> [String] { judge.seen(of: .init(id: "p", thread: t, rows: rows, name: "x")).map(\.id) }
+        func seen(_ rows: [OrgLightCard.Row], beside: Bool = false) -> [String] { judge.seen(of: .init(id: "p", thread: t, rows: rows, name: "x"), beside: beside).map(\.id) }
         XCTAssertFalse(judge.reads(rows[1].box, on: t.id))
         XCTAssertEqual(seen([rows[1]]), [rows[1].box.ack?.id])
         XCTAssertEqual(OrgThreadBoxes.ackEdit(rows[1].box), .ackAnswers([try XCTUnwrap(rows[1].box.ack)]))
         XCTAssertEqual(seen(rows), [rows[0].box.ack?.id], "a press that reads nothing")
+        XCTAssertEqual(seen(rows, beside: true), [], "the press on a question read one beside it that he has not had")
+        XCTAssertEqual(seen([rows[1]], beside: true), [])
         judge.saw(try XCTUnwrap(.init(rows[1].box, on: t.id)))
         XCTAssertEqual(seen(rows), [rows[1].box.ack?.id], "it reads one he has not had beside one he has")
+        XCTAssertEqual(seen(rows, beside: true), [rows[1].box.ack?.id])
     }
 
     func testWordsToTheWholeThreadNameNoMessageOfIt() {
@@ -113,8 +116,69 @@ final class OrgLightOneRuleTests: XCTestCase {
         XCTAssertEqual(at([a, asks], used: ("a", false)), "a", "a question that came took the box he is in")
         XCTAssertEqual(at([try row("a", true)], used: ("a", false)), "a", "its own answer came as a question")
         XCTAssertNil(at([a, try row("q", false)], used: ("q", true)), "he is in the question's row still, though it is over")
-        // The server names the Request later: its box is no other for that.
-        XCTAssertEqual(OrgLightCard.Request(id: "#0", name: "x", rows: [a]).writeKey, OrgLightCard.Request(id: "rq-1", name: "x", rows: [a, b]).writeKey)
+    }
+
+    func testARequestKeepsItsPlaceWhateverComesIntoIt() {
+        func row(_ id: String) -> OrgLightCard.Row {
+            let b = OrgThreadBoxes.Box(key: id, kind: .answer, messages: [], text: "The first one.", at: "2026-01-01T09:10:00.000Z")
+            return .init(box: b, state: .plain, titled: OrgThreadRequestTitle.of(b), name: id)
+        }
+        func card(_ all: [(id: String, rows: [String])], after was: OrgLightCard = .init()) -> OrgLightCard {
+            var c = OrgLightCard(requests: all.map { .init(id: $0.id, name: "x", rows: $0.rows.map(row)) })
+            c.keepsPlaces(of: was)
+            return c
+        }
+        let first = card([("rq-1", ["b"])])
+        XCTAssertEqual(card([("rq-1", ["a", "b"])], after: first).requests[0].writeKey, first.requests[0].writeKey, "one from before came in")
+        XCTAssertEqual(OrgLightCard.Request(id: "rq-1", name: "x", rows: [row("a")]).place, "rq-1")
+        // The server names it later, and it stands where it stood from then on.
+        let sent = card([("rq-1", ["b"]), ("mine", ["mine"])]), named = card([("rq-1", ["b"]), ("rq-2", ["mine", "c"])], after: sent)
+        XCTAssertEqual(named.requests.map(\.id), ["rq-1", "rq-2"])
+        XCTAssertEqual(named.requests.map(\.place), ["rq-1", "mine"])
+        XCTAssertEqual(card([("rq-1", ["b"]), ("rq-2", ["a", "mine"])], after: named).requests.map(\.place), ["rq-1", "mine"])
+        // Another that came is a place of its own.
+        XCTAssertEqual(card([("rq-1", ["b"]), ("rq-3", ["d"])], after: first).requests.map(\.place), ["rq-1", "rq-3"])
+    }
+
+    func testARequestWhoseBoxIsInUseNeverFolds() {
+        let b = OrgThreadBoxes.Box(key: "a", kind: .answer, messages: [], text: "The first one.", at: "2026-01-01T09:10:00.000Z"), his = OrgListVisit.Card()
+        let q = OrgLightCard.Request(id: "rq-1", name: "x", rows: [.init(box: b, state: .plain, titled: OrgThreadRequestTitle.of(b), name: "x")])
+        XCTAssertFalse(q.inUse(his, holds: { _ in false }))
+        XCTAssertTrue(q.inUse(his, holds: { $0 == "a" }), "it holds words of his")
+        for own in [true, false] {
+            his.set([OrgLightCard.usedKey("a", own: own)], open: true)
+            XCTAssertTrue(q.inUse(his, holds: { _ in false }))
+            his.set([OrgLightCard.usedKey("a", own: own)], open: false)
+        }
+        // The chat's card: its box can be in another row than its keys.
+        XCTAssertTrue(TimelineCardFold.inUse("c", open: "c", holds: false))
+        XCTAssertTrue(TimelineCardFold.inUse("c", open: nil, holds: true))
+        XCTAssertFalse(TimelineCardFold.inUse("c", open: "d", holds: false))
+    }
+
+    /// Words he left under a question go where that question stands, with what they are for, and never under the next one.
+    func testWordsLeftUnderAQuestionFollowIt() throws {
+        let t = try thread(), drafts = ComposerDrafts.shared, card = "one-rule-card", from = OrgThreadFollowUpDraft.boxKey(card: card, box: OrgThreadBoxes.decisionKey)
+        let other = OrgThreadFollowUpDraft.boxKey(card: card, box: "tm-aaaa01"), lock = OrgKeysBelow.decisionLock("First or last?")
+        func clears() { for key in [card, from, other] { drafts.clear(key); OrgThreadFollowUpDraft.setLock(nil, card: key) } }
+        defer { clears() }
+        func row(_ key: String, _ question: String) -> OrgLightCard.Row {
+            let b = OrgThreadBoxes.Box(key: key, kind: key == OrgThreadBoxes.decisionKey ? .decision : .answer, messages: [], text: question, at: "2026-01-01T09:10:00.000Z")
+            return .init(box: b, state: .decides, decision: .init(options: [], question: question), titled: OrgThreadRequestTitle.of(b), name: "x")
+        }
+        for (rows, to) in [([row(OrgThreadBoxes.decisionKey, "First or last?")], from), ([row("tm-aaaa01", "First or last?"), row(OrgThreadBoxes.decisionKey, "Which names?")], other),
+                           ([row(OrgThreadBoxes.decisionKey, "Which names?")], card)] {
+            clears()
+            drafts.setDraft("First, with a third", key: from)
+            OrgLightWriting(what: .answer, card: t.id, box: OrgThreadBoxes.decisionKey, reply: "as it was", asked: "First or last?", names: .init(id: "ask-1"), draftKey: from).keep(lock)
+            OrgThreadFollowUpDraft.follows(.init(requests: [.init(id: "rq-1", name: "x", rows: rows)]), on: t, card: card)
+            XCTAssertEqual([from, other, card].filter(drafts.holds), [to])
+            let w = OrgLightWriting.kept(to)
+            XCTAssertEqual(w?.asked, "First or last?", to)
+            XCTAssertEqual(w?.names?.id, "ask-1")
+            XCTAssertEqual(w?.draftKey, to)
+            XCTAssertEqual(OrgThreadFollowUpDraft.lock(card: to), lock)
+        }
     }
 
     // MARK: - A press taken back while its pictures are made ready
@@ -143,6 +207,13 @@ final class OrgLightOneRuleTests: XCTestCase {
         XCTAssertTrue(kept)
         acks.undo("two")
         XCTAssertEqual(KeptWrites.all(), [])
+
+        // His Undo comes once they are kept, and before whoever waits for that goes on.
+        XCTAssertTrue(acks.press("three", .init(on: nil, words: { _ in nil }, send: { _ in }, made: { .init(words: .init(sessionId: "s", messageId: "m-three", text: "First")) },
+                                                kept: { _ in Task { @MainActor in acks.undo("three") } })))
+        let late = await acks.made("three")
+        XCTAssertNil(acks.stages["three"])
+        XCTAssertFalse(late, "the box lets go of words that came back to it")
     }
 
     // MARK: - The chat's cards
@@ -163,6 +234,13 @@ final class OrgLightOneRuleTests: XCTestCase {
         a.acknowledged = true
         XCTAssertTrue(a.ends, "its minute runs from his press")
         XCTAssertFalse(a.folds)
+        // An older server names no status.
+        var older = t
+        older.status5 = nil
+        var waits = try XCTUnwrap(try facts(older).answers.first { $0.ackAt != nil })
+        XCTAssertTrue(waits.unread)
+        waits.acknowledged = true
+        XCTAssertFalse(waits.folds)
         t.status5?.messages?[first] = "acknowledged"
         let read = try XCTUnwrap(try facts(t).answers.first { $0.reply == first })
         XCTAssertTrue(read.folds)
@@ -187,6 +265,9 @@ final class OrgLightOneRuleTests: XCTestCase {
         func said(_ key: String) -> ChatCardFact.Said { .init(id: "tm-1", key: key, words: "ok", at: "2026-01-01T09:00:00.000Z") }
         XCTAssertTrue(said("send-1").isSame(as: row("2026-01-01T09:30:00.000Z", sent: "send-1"), on: "th-1"))
         XCTAssertFalse(said("send-1").isSame(as: row("2026-01-01T09:00:00.000Z", sent: "send-2"), on: "th-1"), "another send of the same words")
+        var posted = row("2026-01-01T09:00:00.000Z")
+        posted.messageId = "send-2"
+        XCTAssertFalse(said("send-1").isSame(as: posted, on: "th-1"), "its row names its send in another field")
         XCTAssertTrue(said("").isSame(as: row("2026-01-01T09:00:20.000Z", sent: "send-2"), on: "th-1"), "older data has no send to go by")
         XCTAssertFalse(said("").isSame(as: row("2026-01-01T09:20:00.000Z", sent: "send-2"), on: "th-1"), "the same words later")
     }

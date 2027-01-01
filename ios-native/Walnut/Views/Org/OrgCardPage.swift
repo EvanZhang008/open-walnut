@@ -332,11 +332,12 @@ extension OrgThreadsView {
     /// The field for `p` is on the screen.
     private func cardOpens(_ p: OrgCardFlow.Part) {
         guard p.unsent == nil, let row = cardRow(p) else { return }
+        let card = OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: p.thread.id)
+        if let c = lightPage.card(p.thread.id) { OrgThreadFollowUpDraft.follows(c, on: p.thread, card: card) }
         guard p.question != nil else {
             lightBegins(p.thread, row)
             return
         }
-        OrgThreadFollowUpDraft.rehomeAnswer(card: OrgThreadFollowUpDraft.key(nodeId: store.taskId, threadId: p.thread.id), open: OrgThreadReads(thread: p.thread, shared: [], now: Date()).decisionLock)
         OrgThreadFollowUpDraft.toCard(OrgCardTarget(thread: p.thread, row: row), nodeId: store.taskId)
     }
 
@@ -380,7 +381,7 @@ extension OrgThreadsView {
     private func cardAckDecision(_ p: OrgCardFlow.Part) {
         guard let row = p.question, let d = row.decision else { return }
         let page = cardPage, on = OrgLightCard.on(row.box, of: p.thread, visit: lightPage.visit(p.thread.id).id), key = OrgDecisionAck.key(d.asked, on: p.thread)
-        var seen = OrgHadOnScreen.shared.seen(of: p)
+        var seen = OrgHadOnScreen.shared.seen(of: p, beside: true)
         guard let keys = decisionAck(p.thread, d.asked, on: on, told: { outcome in
             // Kept for his Mac, it has its one id still.
             page.became(p, outcome, noteAt: key) { SendAttemptIds.id(key, fingerprint: "") }

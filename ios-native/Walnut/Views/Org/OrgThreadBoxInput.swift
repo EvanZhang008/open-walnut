@@ -200,8 +200,10 @@ extension OrgThreadFollowUpDraft {
         let from = boxKey(card: card, box: OrgThreadBoxes.decisionKey)
         guard let began = lock(card: from, drafts: drafts), began != open, began != open.map(afterChoice),
               !drafts.draft(from).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !drafts.images(from).isEmpty else { return }
+        let w = drafts.holds(card) ? nil : OrgLightWriting.kept(from, drafts: drafts)
         if drafts.draft(card).isEmpty, drafts.images(card).isEmpty { setLock(began, card: card, drafts: drafts) }
         rehome([from], into: card, drafts: drafts)
+        w?.moved(into: card).keep(began, drafts: drafts)
         if !drafts.holds(from) { setLock(nil, card: from, drafts: drafts) }
     }
 

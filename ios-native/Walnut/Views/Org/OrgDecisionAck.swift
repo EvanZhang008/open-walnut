@@ -211,6 +211,8 @@ final class OrgDecisionAcks: LifecycleSuspendable {
     @ObservationIgnored private var out: [String: KeptWrites.Write] = [:]
     /// Those whose words are still being made.
     @ObservationIgnored private var making: [String: Task<Bool, Never>] = [:]
+    /// The presses someone waits for (`made`), while nothing of them was given back.
+    @ObservationIgnored private var settling: Set<UUID> = []
     @ObservationIgnored private var timers: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let wait: Double
     /// How one goes and how its decision is read, for a letter's page and a task's card. Seams for WalnutTests.
@@ -270,6 +272,7 @@ final class OrgDecisionAcks: LifecycleSuspendable {
         }
         if waiting.removeValue(forKey: key) != nil { KeptWrites.wake() }
         guard stages[key] == .undoable else { return false }
+        gaveBack(key)
         let its = presses.removeValue(forKey: key)
         if let w = its?.write { KeptWrites.drop(w.id) }
         making[key] = nil
@@ -284,9 +287,15 @@ final class OrgDecisionAcks: LifecycleSuspendable {
     /// The words and pictures of the press under `key` are on disk, asked right after it: they may leave their box. False: he took it
     /// back while they were made, or nothing of them could be kept.
     func made(_ key: String) async -> Bool {
-        if let task = making[key] { return await task.value }
-        return presses[key]?.write.map { KeptWrites.isKept($0.id) } ?? false
+        guard let (_, one, write) = presses[key] else { return false }
+        guard let task = making[key] else { return write.map { KeptWrites.isKept($0.id) } ?? false }
+        settling.insert(one)
+        let kept = await task.value
+        // As it is now: between the last of them and this he can have taken it back.
+        return settling.remove(one) != nil && kept
     }
+    /// What went with the press under `key` is in its box again: whoever waits for `made` may not clear that.
+    func gaveBack(_ key: String) { if let one = presses[key]?.one { settling.remove(one) } }
     /// How his Acknowledge on each question stands on a card: one the server has not answered yet is as good as done, and he can take
     /// it back.
     var shown: [String: Stage] { stages.merging(waiting.mapValues { _ in .undoable }) { $1 } }

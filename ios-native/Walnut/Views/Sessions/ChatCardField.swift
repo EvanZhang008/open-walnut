@@ -48,7 +48,7 @@ struct ChatCardField: View {
     var body: some View {
         Group {
             if drawn.light != nil {
-                TimelineCardLightFoot(foot: drawn, open: true, act: model.act) { field($0) }
+                TimelineCardLightFoot(foot: drawn, act: { if case .fold = $0 { return }; model.act($0) }) { field($0) }
             } else {
                 OrgBoxFieldRow(writing: true) {
                     TimelineCardFootWords(foot: drawn, writing: true)

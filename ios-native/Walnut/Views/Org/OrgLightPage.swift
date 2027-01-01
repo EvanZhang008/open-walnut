@@ -92,6 +92,7 @@ final class OrgLightPage {
             m.input = x
             card = OrgLightCard.of(x)
         }
+        card.keepsPlaces(of: m.card)
         m.card = card
         let rows = card.requests.flatMap(\.rows)
         for r in rows where r.state == .decides || r.change != nil { visits[t.id, default: .init()].asked[OrgLightCard.drawn(r.box, t)] = r.decision }
@@ -165,8 +166,7 @@ final class OrgLightPage {
     }
     /// What of `q` may go behind its line: nothing where he is in a box of it or left words in one, nor what the server has as unread.
     private func goes(_ q: OrgLightCard.Request, _ m: Made, on id: String) -> [OrgLightCard.Row] {
-        let card = visit.card(id)
-        guard !q.rows.contains(where: { m.holdsWords($0.box.key) || card.isOpen([OrgLightCard.usedKey($0.box.key, own: true), OrgLightCard.usedKey($0.box.key, own: false)]) }) else { return [] }
+        guard !q.inUse(visit.card(id), holds: m.holdsWords) else { return [] }
         let served = (m.input?.live ?? m.input?.thread)?.status5?.messages ?? [:]
         return q.standing.filter { r in
             r.settled && !(r.box.named?.id.flatMap { served[$0] }.map { [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains($0) } ?? false)

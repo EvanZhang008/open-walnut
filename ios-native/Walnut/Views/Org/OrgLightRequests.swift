@@ -38,15 +38,34 @@ extension OrgLightCard {
             return free.first { holds($0.box.key) } ?? (hasOwnRow || free.count < rows.filter { !$0.own }.count ? nil : free.first)
         }
 
-        /// What tells it from the card's others for as long as the card stands: the server can name it later (`id`), and a box in it may
-        /// not be made anew for that.
-        var place: String { rows.first?.id ?? id }
+        /// What its views go by for as long as the card is drawn: `id`, or the one it had before the server named it (`keepsPlaces`). Never
+        /// one of its rows, for one from before them can come in.
+        var place: String { stood ?? id }
+        fileprivate(set) var stood: String? = nil
+
+        /// The one question before any of it folds: he is in a box of it (the keyboard, a recording), or left words in one (`holds`).
+        @MainActor
+        func inUse(_ card: OrgListVisit.Card, holds: (_ box: String) -> Bool) -> Bool {
+            rows.contains { holds($0.box.key) || card.isOpen([OrgLightCard.usedKey($0.box.key, own: true), OrgLightCard.usedKey($0.box.key, own: false)]) }
+        }
         /// The place of its parts among the page's (`OrgCardWindow`).
         var headKey: String { "\nreq\n\(place)" }
         var writeKey: String { "\nwrite\n\(place)" }
         var liveKey: String { "\nlive\n\(place)" }
         /// He opened its line (`OrgListVisit.Card.open`).
         var foldKey: String { "\nhandled\n\(place)" }
+    }
+
+    /// A Request the server has named since (`was`: the card as it was drawn) stands in the place it had, with the box he may be in.
+    mutating func keepsPlaces(of was: OrgLightCard) {
+        let now = Set(requests.map(\.id))
+        for i in requests.indices {
+            if let same = was.requests.first(where: { $0.id == requests[i].id }) { requests[i].stood = same.stood; continue }
+            let rows = Set(requests[i].rows.map(\.id))
+            guard let one = was.requests.first(where: { q in !now.contains(q.id) && q.rows.contains { rows.contains($0.id) } }),
+                  !requests[..<i].contains(where: { $0.place == one.place }) else { continue }
+            requests[i].stood = one.place
+        }
     }
 
     /// The places of the card's own parts, and its line for the Requests that are handled whole.
@@ -78,7 +97,7 @@ extension OrgLightCard {
         for r in rows {
             if let i = r.request.flatMap({ n in at.firstIndex { $0 == n } }) ?? under(r) { out[i].rows.append(r); continue }
             at.append(r.request)
-            out.append(Request(id: r.request.map { requests.list[$0].id ?? "#\($0)" } ?? r.id, title: r.titled.title, about: r.titled.about, name: r.name, rows: [r]))
+            out.append(Request(id: r.request.map { requests.list[$0].id ?? requests.list[$0].ids.first ?? "#\($0)" } ?? r.id, title: r.titled.title, about: r.titled.about, name: r.name, rows: [r]))
         }
         for i in out.indices { place(&out[i].rows) }
         return out

@@ -58,7 +58,8 @@ struct ChatCardLighter {
         a.over = b.asksNoMore ?? (b.did == nil ? b.over : nil)
         a.reply = b.named?.reply == nil ? nil : b.named?.id
         if b.status == "wait", let until = b.snoozedUntil { a.snoozed = until }
-        a.unread = [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains(b.status)
+        // An older server names no status: what has a key of its own there waits for him all the same.
+        a.unread = b.status.map { [OrgKeysBelow.Status.read.rawValue, OrgKeysBelow.Status.decide.rawValue].contains($0) } ?? (a.ackAt != nil || a.decides)
         if let status = b.status { a.acknowledged = status == "acknowledged" && !a.decides && a.over == nil }
         if a.tells { a.acknowledged = false }
         a.asksToo = b.status == "decide" && !a.decides

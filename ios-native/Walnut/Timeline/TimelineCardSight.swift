@@ -56,9 +56,17 @@ extension TimelineCollectionController {
 
     private func writes(on card: String?) -> Bool {
         guard let card else { return false }
-        if openField?.drawn.card == card { return true }
-        guard let foot = rows.last(where: { $0.card?.id == card && $0.cardFoot != nil })?.cardFoot else { return false }
-        return ComposerDrafts.shared.holds(foot.draftKey)
+        let foot = rows.last { $0.card?.id == card && $0.cardFoot != nil }?.cardFoot
+        return TimelineCardFold.inUse(card, open: openField?.drawn.card, holds: foot.map { ComposerDrafts.shared.holds($0.draftKey) } ?? false)
+    }
+
+    /// His press that folds: "Acknowledged" on a card, or the line over some that are shown. Not where he is in one of them.
+    func mayFold(_ action: TimelineRowAction) -> Bool {
+        switch action {
+        case .card(.fold(let keys)): !rows.contains { r in r.card?.light.map { keys.contains($0.key) } == true && writes(on: r.card?.id) }
+        case .toggleExpanded(let line): folds.shown[line]?.contains { writes(on: $0) } != true
+        default: true
+        }
     }
 
     /// A tap on the words of an answer shows its three dots, and another takes them away.

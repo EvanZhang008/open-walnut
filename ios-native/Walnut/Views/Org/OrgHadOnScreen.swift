@@ -99,13 +99,14 @@ final class OrgHadOnScreen {
         }.flatMap { i in [i.id] + i.copies.map(\.id) }.filter(OrgDrew.names)
     }
 
-    /// What the Acknowledge of `p` in the Card view reads: the replies of it that ask to be read, each as he saw it, and of several those he has had. One of
-    /// them it always reads: the first, where none was.
-    func seen(of p: OrgCardFlow.Part) -> [OrgThreadAckSeen] {
+    /// What the Acknowledge of `p` in the Card view reads: the replies of it that ask to be read, each as he saw it, and of several those he has had. It
+    /// is their own, so one of them it always reads: the first, where none was. `beside`: the press is on the question of `p`, and reads
+    /// of these only what he has had.
+    func seen(of p: OrgCardFlow.Part, beside: Bool = false) -> [OrgThreadAckSeen] {
         let all = p.rows.compactMap { r in if case .reads(let s) = r.state { (box: r.box, seen: s) } else { nil } }
-        guard all.count > 1 else { return all.map(\.seen) }
+        guard beside || all.count > 1 else { return all.map(\.seen) }
         let had = all.filter { reads($0.box, on: p.thread.id) }
-        return (had.isEmpty ? Array(all.prefix(1)) : had).map(\.seen)
+        return (had.isEmpty && !beside ? Array(all.prefix(1)) : had).map(\.seen)
     }
 
     /// The card's one key for all it draws reads, of several, those he has had; nil: none of them.

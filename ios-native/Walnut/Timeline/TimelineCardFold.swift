@@ -22,9 +22,15 @@ enum TimelineCardFold {
         due.first { $0.at <= now && $0.rows.isDisjoint(with: shown) && !writes($0.card) }?.key
     }
 
+    /// The one question before card `card` goes into a line: he is in its box (`open`: the card whose box is open), whichever of its rows
+    /// that is, or left words there (`holds`). Pure.
+    static func inUse(_ card: String, open: String?, holds: Bool) -> Bool { open == card || holds }
+
     struct Kept: Equatable {
         /// The rows that stand in a closed line, each with that line's row.
         var hid: [String: String] = [:]
+        /// The cards that stand under an open line, by that line's row.
+        var shown: [String: Set<String>] = [:]
         var due: [Due] = []
     }
 
@@ -80,7 +86,10 @@ enum TimelineCardFold {
             let id = lineID(units[i].id), open = expanded.contains(id)
             out.append(line(id, open))
             while i < units.count, done[i] {
-                if open { out += units[i].rows } else { for r in units[i].rows { kept.hid[r.id] = id } }
+                if open {
+                    out += units[i].rows
+                    if let card = units[i].rows.first?.card?.id { kept.shown[id, default: []].insert(card) }
+                } else { for r in units[i].rows { kept.hid[r.id] = id } }
                 units[i].rows = []
                 i += 1
             }

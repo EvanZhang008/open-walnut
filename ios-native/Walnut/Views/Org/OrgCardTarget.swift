@@ -119,8 +119,10 @@ extension OrgThreadFollowUpDraft {
     @MainActor
     static func closes(card: String, drafts: ComposerDrafts = .shared) {
         for one in Set(drafts.holding { $0.hasPrefix(boxKey(card: card, box: "")) }).sorted() {
-            if !drafts.holds(card) { setLock(lock(card: one, drafts: drafts), card: card, drafts: drafts) }
+            let began = lock(card: one, drafts: drafts), w = drafts.holds(card) ? nil : OrgLightWriting.kept(one, drafts: drafts)
+            if !drafts.holds(card) { setLock(began, card: card, drafts: drafts) }
             rehome([one], into: card, drafts: drafts)
+            if let began { w?.moved(into: card).keep(began, drafts: drafts) }
             if !drafts.holds(one) { setLock(nil, card: one, drafts: drafts) }
         }
     }
