@@ -6,8 +6,8 @@
  *
  * The send used to wait for the switch. Past 8 s it was refused ("delivery timed out"), and between the two sessions it
  * waited with no bound, so the gateway gave it up at 20 s (`hub_timeout`) while the message was kept and delivered; the
- * sender sent it again. Pinned: at every moment of the switch the send is answered at once and says the new session
- * gets it, and that session reads each message once.
+ * sender sent it again. Pinned: at every moment of the switch the send is answered while the new session still cannot
+ * start, and says that session gets it; once it may start, it reads each message once.
  *
  * Mocked: constants, the daemon transport, the Claude CLI and the ACP agent, whose start waits for a file.
  */
@@ -40,8 +40,6 @@ import { acpWorkerBundle } from '../helpers/acp-worker-bundle.js'
 
 const REPO = path.resolve(import.meta.dirname, '../..')
 const SENDER = '33333333-2222-3333-4444-0000000000a1'
-/** Well under the 8 s a send is given and the 20 s the gateway waits. */
-const AT_ONCE_MS = 5_000
 const ENV_KEYS = ['CLAUDE_CONFIG_DIR', 'MOCK_CLAUDE_TRANSCRIPT_DIR', 'MOCK_ACP_AGENT_NAME', 'MOCK_ACP_PROMPT_LOG'] as const
 const saved: Record<string, string | undefined> = {}
 let daemon: MockDaemon
@@ -63,13 +61,10 @@ const prompts = (): string[] => {
   return fs.existsSync(log) ? fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => String(JSON.parse(l).text)) : []
 }
 
-interface Sent { at: string; ms: number; ok: boolean; outcome: string; raw: unknown }
+interface Sent { at: string; ok: boolean; outcome: string }
 async function send(at: string, args: Record<string, unknown>): Promise<Sent> {
-  const t0 = Date.now()
   const r = await handleGatewayCapability('tools.call', SENDER, { name: 'task_send', args }, '__local__', { throttle: new PeerThrottle(), cloudMode: false })
-  const sent = { at, ms: Date.now() - t0, ok: r.ok, outcome: r.ok ? String((r.result as { outcome?: unknown }).outcome) : JSON.stringify(r.error), raw: r }
-  if (process.env.SHOW_SENDS) process.stderr.write(`SEND ${at}: ${sent.ms} ms, ok=${sent.ok}: ${sent.outcome}\n`)
-  return sent
+  return { at, ok: r.ok, outcome: r.ok ? String((r.result as { outcome?: unknown }).outcome) : JSON.stringify(r.error) }
 }
 
 beforeAll(async () => {
@@ -122,6 +117,7 @@ describe('task_send to a task that changes its AI', () => {
     }).then((r) => r.json() as Promise<{ state: string; sessionId: string }>)
     const words = (w: string) => ({ to: task.id, text: `Use the ${w} brush.`, title: `The ${w} brush`, expect_reply: false })
     const sends: Array<Promise<Sent>> = []
+    let answers: Sent[]
     try {
       await until('the switch to begin', async () => (await getTask(task.id)).engine_switch?.state === 'switching')
       sends.push(send('as it begins', words('HERON')))
@@ -130,16 +126,15 @@ describe('task_send to a task that changes its AI', () => {
       await until('the new session to start', () => daemon.getCommandHistoryFor('acpStart').length > 0)
       await new Promise((r) => setTimeout(r, 500))
       sends.push(send('while the new one starts', words('TERN')), send('an answer it asked for', { in_reply_to: asked.id, text: 'Nine OSPREY boats.', title: 'Nine boats' }))
-      const late = new Promise<'waits'>((r) => { setTimeout(() => r('waits'), 15_000).unref() })
-      await Promise.race([Promise.all(sends), late])
+      // Every answer comes before the new session may start: a send that waited for the switch is given up by the gateway here.
+      answers = await Promise.all(sends)
+      expect((await getTask(task.id)).engine_switch?.state).toBe('switching')
     } finally { fs.writeFileSync(path.join(scratch, 'open'), '') }
 
     const done = await switching
     expect(done.state).toBe('done')
-    const answers = await Promise.all(sends)
     for (const a of answers) {
       expect(a.ok, `${a.at}: ${a.outcome}`).toBe(true)
-      expect(a.ms, a.at).toBeLessThan(AT_ONCE_MS)
       expect(a.outcome, a.at).toMatch(/Its new session gets the message as soon as it is up.*Do NOT resend/)
     }
     const names = ['HERON', 'PLOVER', 'GULL', 'TERN', 'OSPREY']
