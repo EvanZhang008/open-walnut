@@ -347,6 +347,12 @@ describe('the draft survives the composer going away', () => {
       for (const fn of frames.splice(0)) fn(0)
       expect(storage.getItem('draft:session:gap-new')).toBe('Water the seedl')
       expect(h.last()).toBe('Water the seedl')
+      // The new box could not take the caret in that frame (a busy machine): the keys are kept until it does.
+      expect(removed).not.toContain(listeners[0])
+      press('i')
+      expect(storage.getItem('draft:session:gap-new')).toBe('Water the seedli')
+      at = h.textarea()
+      for (const fn of frames.splice(0)) fn(0)
       expect(removed).toContain(listeners[0])
     } finally {
       delete (doc as unknown as Record<string, unknown>).activeElement

@@ -835,9 +835,11 @@ function ChatInputBody({ onSend, onCommand, onStop, onInterruptSend, onSendInSpl
       if (el.selectionEnd !== at) el.setSelectionRange(at, at);
       return true;
     };
-    // A box not on the page yet (its host draws it in this same commit) takes it a frame later.
-    if (caret()) keys.end();
-    else requestAnimationFrame(() => { caret(); keys.end(); });
+    // A box that cannot take it yet (its host draws it in this same commit, a frame is late on a busy machine) takes it
+    // once it can: given up after one frame, all he typed from then on went nowhere.
+    const until = Date.now() + 1_000;
+    const give = () => { if (caret() || Date.now() >= until) keys.end(); else requestAnimationFrame(give); };
+    give();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [draftKey, arrival]);
 

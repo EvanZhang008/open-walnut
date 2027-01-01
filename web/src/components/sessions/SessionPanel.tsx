@@ -4796,6 +4796,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
             chatLane={!!session?.lane?.startsWith('chat:')}
             earlierSessionsTaskId={(session?.engineSwitch || session?.resumedBySwitch) && session.taskId ? session.taskId : undefined}
             earlierSessionsAt={session?.resumedBySwitch?.at ?? session?.engineSwitch?.at}
+            // On its way to another engine, what waits here waits for that one: the line over the message box names it.
+            leaving={!!engineSwitch.sending || !!engineSwitch.waiting?.length || engineSwitch.server?.state === 'pending' || engineSwitch.server?.state === 'switching'}
             onOpenEarlierSession={onSessionClick}
             forkSourceId={session?.forkedFromSessionId}
             optimisticMessages={optimisticMsgs}

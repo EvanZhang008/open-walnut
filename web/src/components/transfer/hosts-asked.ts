@@ -11,12 +11,17 @@ import type { HostStatus } from '@/api/hosts';
 import { useAllHostStatus } from '@/hooks/useHostStatus';
 
 export const HOSTS_ASKED_MS = 6_000;
-/** Longer than a dial takes to fail; a dial that never ends holds nobody back for good. */
-export const HOSTS_DIALED_MS = 30_000;
+/** Longer than a dial takes to fail (35 s on a busy machine); a dial that never ends holds nobody back for good. */
+export const HOSTS_DIALED_MS = 60_000;
 
 /** On its way to an answer: not there, and nothing that says it cannot be reached. */
 export function beingDialed(s: Pick<HostStatus, 'connected' | 'phase' | 'lastError'>): boolean {
   return !s.connected && !s.lastError && s.phase !== 'idle' && s.phase !== 'failed' && s.phase !== 'off';
+}
+
+/** The dial ended without it, which the window's options say about a second later (server: hostAwayNow): until then it waits too. */
+export function foundAway(s: Pick<HostStatus, 'connected' | 'phase' | 'lastError' | 'lastWoke' | 'firstConnect'>): boolean {
+  return !s.connected && (s.phase === 'failed' || (!!s.lastError && !s.lastWoke && !s.firstConnect));
 }
 
 export function useHostsAsked(options: TransferOptions | null): ReadonlySet<string> {
@@ -34,6 +39,6 @@ export function useHostsAsked(options: TransferOptions | null): ReadonlySet<stri
   return useMemo(() => {
     if (!options) return new Set<string>();
     return new Set(options.hosts.filter((h) => h.alias !== LOCAL_HOST && h.connected !== false
-      && ((h.asking && overFor !== taskId) || (dialsOverFor !== taskId && statuses.some((s) => s.host === h.alias && beingDialed(s))))).map((h) => h.alias));
+      && ((h.asking && overFor !== taskId) || (dialsOverFor !== taskId && statuses.some((s) => s.host === h.alias && (beingDialed(s) || foundAway(s)))))).map((h) => h.alias));
   }, [options, overFor, dialsOverFor, statuses, taskId]);
 }

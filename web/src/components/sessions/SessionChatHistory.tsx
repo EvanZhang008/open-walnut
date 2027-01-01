@@ -522,6 +522,8 @@ interface SessionChatHistoryProps {
   earlierSessionsTaskId?: string;
   /** When its last switch was: another one reads those sessions again. */
   earlierSessionsAt?: string;
+  /** The task is on its way to another engine or host. */
+  leaving?: boolean;
   /** Open one of those earlier sessions in its own panel. */
   onOpenEarlierSession?: (sessionId: string) => void;
   /** The session this one was forked from, for the line that opens it (EarlierInSourceLine). Left out
@@ -892,7 +894,7 @@ export const SessionChatHistory = memo(function SessionChatHistoryShell(props: S
   return <SessionChatHistoryView key={props.remountKey} {...props} kept={props.kept ?? own} />;
 });
 
-const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onReadingUpChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
+const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionId, engine, phase, initialPrompt, sessionCwd, sessionHost, optimisticMessages: sentMessages, queueSync, onMessagesDelivered, onBatchCompleted, onBatchFailed, onDeliveryWaiting, onEditQueued, onDeleteQueued, onAgentQueued, onRetryFailed, onDismissFailed, onFolderMoved, folderGoneHistory, folderGoneBanner, onSessionClick, onFileOpen, onStreamingChange, onReadingUpChange, onAnswerShown, scrollToBottomNonce, onRequestComposerFocus, onQuoteInChat, chatLane, earlierSessionsTaskId, earlierSessionsAt, leaving, onOpenEarlierSession, forkSourceId, publishTimeline, readTimeline, readerPane, workingText, machineAway, fullscreen, emptyHistory, onHistoryShown }: SessionChatHistoryProps) {
   countRender('SessionChatHistory');
   // When this draw began, for a click's clickChatRender and clickChatCommit (chat-draw-clock.ts):
   // ChatDrawFirst, ChatDrawLast (its first and last children) and the layout effect before the
@@ -7297,7 +7299,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         <DeliveryMetaLine status={threadLineOn && m.thread && m.status === 'delivered' ? undefined : m.status} timestamp={m.timestamp} turnRunning={isStreaming} forNextSession={forNextSession} onRetry={() => onRetryFailed?.(m.queueId)} />
         {m.status === 'received' && (
           <>
-            <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : !isStreaming && !m.heldReason && !heldIds.has(m.queueId) && wokenFor(m.timestamp, earlierSessionsAt) ? `Starting ${assistantLabel}…` : 'Queued'}</div>
+            <div className="session-msg-received-badge">{m.changing ? 'Deleting…' : !isStreaming && !leaving && !m.heldReason && !heldIds.has(m.queueId) && wokenFor(m.timestamp, earlierSessionsAt) ? `Starting ${assistantLabel}…` : 'Queued'}</div>
             {!m.changing && (
               <div className="session-msg-queued-actions">
                 <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingId(m.queueId)}>Edit</button>

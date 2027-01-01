@@ -14,8 +14,8 @@
  */
 import { discardDraft, saveOwedWords, shownDraft, takeOvertaken, writeDraft } from './drafts';
 
-interface Follow { from: string; typing: boolean; keys?: CaughtKeys }
-/** New draft key -> the one whose draft it takes over, and whether he was typing in that box. */
+interface Follow { from: string; keys?: CaughtKeys; /** Ends the look for a caret that comes to the old box only now. */ unwatch?: () => void }
+/** New draft key -> the one whose draft it takes over, and the keys he presses in that box meanwhile. */
 const follows = new Map<string, Follow>();
 
 /** Draft key -> the boxes open on it. One whose session takes over another's while it is open turns to no new key: it is told. */
@@ -39,20 +39,37 @@ export function onDraftFollowed(key: string, cb: () => void): () => void {
 
 export function followDraft(from: string, to: string): void {
   if (from === to) return;
-  const at = typeof document === 'undefined' ? null : document.activeElement;
-  const box = at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === from ? at as HTMLTextAreaElement : null;
-  follows.get(to)?.keys?.end();
+  const shown = from;
+  const boxAt = (at: Element | null) => (at?.tagName === 'TEXTAREA' && at.getAttribute('data-draft-key') === shown ? at as HTMLTextAreaElement : null);
+  const box = typeof document === 'undefined' ? null : boxAt(document.activeElement);
+  over(follows.get(to));
   // Replaced again before a box took the words: they are still under the first one's key.
   const first = follows.get(from);
   if (first && first.from !== to && !shownDraft(from).trim()) from = first.from;
-  follows.set(to, { from, typing: !!box, ...(box ? { keys: catchKeys(box, from) } : {}) });
+  const follow: Follow = { from, ...(box ? { keys: catchKeys(box, from) } : {}) };
+  follows.set(to, follow);
+  // The new box is drawn a moment later: one who presses into the old box only in that moment types there too, and his
+  // words went nowhere once it was gone (seen on a busy machine).
+  if (!box && typeof window !== 'undefined') {
+    const onFocus = (e: FocusEvent) => {
+      const late = boxAt(e.target as Element | null);
+      if (late) { follow.unwatch?.(); follow.keys = catchKeys(late, from); }
+    };
+    window.addEventListener('focusin', onFocus, true);
+    follow.unwatch = () => { window.removeEventListener('focusin', onFocus, true); follow.unwatch = undefined; };
+  }
   if (follows.size > 20) {
     const oldest = follows.keys().next().value!;
-    follows.get(oldest)?.keys?.end();
+    over(follows.get(oldest));
     follows.delete(oldest);
   }
   const [tell] = openBoxes.get(to) ?? [];
   tell?.();
+}
+
+function over(follow: Follow | undefined): void {
+  follow?.unwatch?.();
+  follow?.keys?.end();
 }
 
 /** The keys he presses while one box gives way to the other. */
@@ -120,6 +137,7 @@ export function takeFollowedDraft(key: string | null | undefined): { followed: b
   const was = key ? follows.get(key) : undefined;
   if (!key || !was) return { followed: false };
   follows.delete(key);
+  was.unwatch?.();
   const { from, keys } = was;
   // A box holds its last letters a moment before it writes them, while he types without a pause for as long as he does.
   saveOwedWords();

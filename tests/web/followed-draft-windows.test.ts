@@ -92,6 +92,37 @@ const otherWindowMoves = (told = true) => act(async () => {
 })
 const kept = () => [localStorage.getItem(OLD), localStorage.getItem(NEW)]
 
+describe('he presses into the old box after the switch was told and before the new box is drawn', () => {
+  for (const panel of ['one', 'two']) it(`${panel === 'one' ? 'the same box turns' : 'a new box comes'}: it has the caret, and what he types then`, async () => {
+    await show(OLD)
+    caretIn = null // his last press was on the engine picker
+    followDraft(OLD, NEW)
+    caretIn = box(); await say(box(), 'focusin')
+    await show(NEW, panel)
+    expect(page.doc.activeElement).toBe(box())
+    expect(box().getAttribute('data-draft-key')).toBe(NEW)
+  })
+
+  it('a key pressed while neither box has the caret is kept with the words that go along', async () => {
+    await show(OLD)
+    followDraft(OLD, NEW)
+    caretIn = box(); await say(box(), 'focusin')
+    caretIn = null // the old box goes
+    await say(page.doc.body, 'keydown', { key: 'W' })
+    await show(NEW, 'two')
+    expect(box().value).toBe('W')
+  })
+
+  it('a caret he puts in another field meanwhile stays there', async () => {
+    await show(OLD)
+    const other = page.doc.createElement('textarea'); page.doc.body.appendChild(other)
+    followDraft(OLD, NEW)
+    caretIn = other as never; await say(other, 'focusin')
+    await show(NEW, 'two')
+    expect(page.doc.activeElement).toBe(other)
+  })
+})
+
 describe('the task is open in another window, which follows the switch first', () => {
   for (const panel of ['one', 'two']) for (const told of [true, false]) {
     it(`what was typed since goes along, once (${panel === 'one' ? 'the same box turns' : 'a new box comes'}, the other window ${told ? 'heard of' : 'not heard of yet'})`, async () => {

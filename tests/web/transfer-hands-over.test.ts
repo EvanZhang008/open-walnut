@@ -38,7 +38,7 @@ const { ApiError } = await import('../../web/src/api/client')
 const { transferTask } = await import('../../web/src/api/transfer')
 const { deliveryMeta } = await import('../../web/src/components/sessions/delivery-meta')
 const { waitsForNextSession, wokenFor } = await import('../../web/src/components/sessions/queued-wait')
-const { beingDialed } = await import('../../web/src/components/transfer/hosts-asked')
+const { beingDialed, foundAway } = await import('../../web/src/components/transfer/hosts-asked')
 const { MOVE_HELD_REASON, SWITCH_HELD_REASON, EDIT_HELD_REASON, COLD_HOLD_REASON } = await import('../../src/core/relay-fates')
 
 describe('which column a task has', () => {
@@ -187,5 +187,12 @@ describe('a machine being asked', () => {
     const at = (phase: string, more: object = {}) => beingDialed({ connected: false, phase, ...more } as never)
     expect(['ssh', 'probe', 'queued'].map((p) => at(p))).toEqual([true, true, true])
     expect([at('idle'), at('failed'), at('off'), at('ssh', { connected: true }), at('reconnecting', { lastError: 'timed out' })]).toEqual([false, false, false, false, false])
+  })
+
+  it('is one just found away too, until the window\'s options say so', () => {
+    const at = (phase: string, more: object = {}) => foundAway({ connected: false, phase, ...more } as never)
+    expect([at('failed'), at('reconnecting', { lastError: 'timed out' })]).toEqual([true, true])
+    // One whose link only just dropped, or that the machine's own sleep cut, can be picked: a transfer waits for it.
+    expect([at('reconnecting'), at('idle'), at('failed', { connected: true }), at('reconnecting', { lastError: 'timed out', lastWoke: '2026-10-20T10:00:00Z' })]).toEqual([false, false, false, false])
   })
 })
