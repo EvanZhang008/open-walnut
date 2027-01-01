@@ -30,7 +30,7 @@ import { markedAnswer } from './thread-said.js';
 import { askStands, requestsOf, standingAsk, validReplies, type RequestThread, type ThreadReply, type ThreadRequestView } from './thread-requests.js';
 
 type Said = Pick<ThreadMessage, 'at' | 'text' | 'via' | 'images' | 'delivery' | 're' | 'reReplies' | 'replyTo' | 'pressedReply' | 'chose' | 'act' | 'onQuestion' | 'beside' | 'drewTo'>;
-type On = RequestThread & { state?: string; askId?: string };
+type On = RequestThread & { state?: string; askId?: string; needsAt?: string; reportAsk?: { at: string } };
 
 /** `m` is one option of `r`, and nothing more. */
 const alone = (r: ThreadReply, m: Said): boolean => pickedAlone(m, choicesOf(r).map((c) => c.label), r.ask);
@@ -127,6 +127,17 @@ export function drawnTo(t: { opener?: unknown; messages: readonly unknown[]; rep
   }
   // Nothing of the node's yet: what comes first is news all the same.
   return last ?? t.createdAt;
+}
+
+/**
+ * The question `t` waits on him with was put after all he had before him as he began the words of `by`, which name no question: they answer
+ * nothing he saw, so it waits on. By the send's own word (`drewTo`); a client that says nothing of its card is ruled as before. A question
+ * only said anew in place is the one he had. Pure.
+ */
+export function askedSince(t: On, by: Pick<HisAct, 'at' | 'drewTo'>): boolean {
+  if (!by.drewTo) return false;
+  const r = ownAsk(requestsOf(t), t)?.r, at = r ? [r.at, r.filedAt, broughtAt(t, r)].filter((x): x is string => !!x).sort().at(-1) : t.state === 'needs' ? t.needsAt : t.reportAsk?.at;
+  return (!!r?.id && drewNot(by.drewTo).has(r.id)) || (!!at && !stoodThen(at, by));
 }
 
 /** The decisions that wait in `its` and he had before him when he did `by`: the thread's own first, then the newest. */

@@ -885,8 +885,10 @@ A phone reads the switch as `threads_light_card_phone` (`GET /api/v1/config`, `s
   they name holds that pick; the agent's line names each question that ended, by its id). Words at the foot of a Request name no
   question, so where they ended two, or one that had waited beside a question he answered before with no word from the agent since, they are the answer of neither:
   the page draws them as a message of the Request and each of those questions as "No longer asked", never "Replied"
-  (`ended-for-none.ts`, read by `decision-ended.ts` and `decision-answer.ts`). What came after stays his to read, and so does
-  another Request. A press on an option, and words that are only the name of one, read the Request the same way but answer
+  (`ended-for-none.ts`, read by `decision-ended.ts`, `decision-answer.ts` and the chat's cards; a card held at his press, which
+  draws the question as it asked him, carries that verdict with it: `kept-question.ts` `Gave`). What came after stays his to read, and so does
+  another Request. A question put after he began the words (`drewTo`) is not ended by them, in a box or in none, nor is a letter or a Board
+  choice: it waits on, unless the send names it (`request-replied.ts` `askedSince`, `tests/core/org/words-begun-before-question.test.ts`). A press on an option, and words that are only the name of one, read the Request the same way but answer
   that one question alone: another decision waiting there stays (a choice must not leave the update over it still asking to be read).
   So does an option of a letter or a Board choice, and words in its own field, given on the card: the page says so with the answer
   (`threadDrewTo`, how far the card he pressed on went), and `held-thread-model.ts` `readWithItem` reads the Request. Answered in the inbox

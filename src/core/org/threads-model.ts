@@ -140,7 +140,7 @@ import { carriedDecision, mergeCall, shareDecisionId, waitingOn, wayRefusal, typ
 import { withPlaceOf } from './report-said.js';
 import { normalizeCompact } from './thread-compact.js';
 import { OUTDATED_WITH_CLOSE, outdatedHolds, outdatedWhyOf, validOutdated } from './organize/outdated.js';
-import { handledBy, type HisAct } from './request-replied.js';
+import { askedSince, handledBy, type HisAct } from './request-replied.js';
 import { boxAnswersDecision, namesReplyOn, repliedSeen, replyBoxSeen, replyDrawn, replyNamed, requestSeen } from './thread-requests-ack.js';
 import {
   THREAD_CLOSE_HOWS, THREAD_ID_RE, THREAD_SOURCES, type OrgThread, type ThreadClosed, type ThreadOpener, type ThreadSource,
@@ -1078,7 +1078,9 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   // he may never have seen, so nothing of that one is answered, read or taken off by these words (pressed-question.ts).
   // An option that question never offered is no answer to it (a door that could not refuse it: held-send.ts sendRefused): his words, beside what waits.
   const stray = !!target && !inBox && !notHis && (over === 'unknown' || offersNoSuchPick(target, input.press));
-  const said = target && !inBox && !stray ? pressedQuestion(target, text, input.press) : undefined, other = !!said && !said.waits;
+  const said = target && !inBox && !stray ? pressedQuestion(target, text, input.press) : undefined;
+  // So is one that came after all he had before him as he began to write, whichever field of the card he wrote in (request-replied.ts askedSince).
+  const since = !said && !notHis && !!named && named === target && asksThere(named) && askedSince(named as never, message), other = since || (!!said && !said.waits);
   if (other) { message.notLive = true; message.readsNothing = true; }
   const chose = !notHis && choiceReadsNow() && (input.via === 'follow-up' || answersItsLetter) && !inBox && !stray && !!named && named === target && isOpen(named) && !reopened && !other && (named.state === 'needs' || taskAsks);
   if (chose) { message.chose = true; message.notLive = true; message.readsNothing = true; }
@@ -1096,7 +1098,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
   const ruled = stray ? besideAsWritten(message) : besideAgent ? besideAsWritten(message, (notHis ? input.delivery!.by! : input.writer!) as ThreadWriter)
     : !notHis && !inBox && !!named && named === target && isOpen(named) && !input.onCard && !said ? judged(named, message) : message, beside = !!ruled.beside;
   if (ruled !== message) Object.assign(message, ruled);
-  if (!beside && answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (said ? said.pick !== undefined : (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text))) message.picked = true;
+  if (!beside && !since && answerBeforeAskNow() && !toOldLetter && named && isOpen(named) && (said ? said.pick !== undefined : (asksThere(named) || (taskAsks && !inBox)) && picksChoice(named, text))) message.picked = true;
   // A Follow up filed after the fact, or stated not live, may answer an older card than this thread now (ThreadMessage.notLive).
   if (input.via === 'follow-up' && (input.notLive || input.filedLate)) message.notLive = true;
   if (target && (isOpen(target) || reopened)) {
@@ -1116,7 +1118,7 @@ export function fileMessage(file: ThreadsFile, input: FileMessageInput): FileMes
     // A press on an option, or words in a decision's own field, read that Request too, whichever question of the card they name, and answer that one alone.
     const press = said?.id && !notHis && (said.alone || input.via === 'follow-up') ? { onQuestion: { askId: said.id, named: true as const, ...(said.pick !== undefined ? { pick: said.pick } : {}), ...(said.by ? { by: said.by } : {}) } } : undefined;
     const { reads: its, ends, several } = target === named ? handledBy(target as never, { ...message, ...press }) : { reads: [], ends: [], several: undefined }, itsOwn = ends.some((w) => w.own);
-    const answers = !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
+    const answers = !since && !!box && ((!!input.reReplies?.length && boxAnswersDecision(target, box, input.reReplies)) || itsOwn);
     const replied = [...(!boxSeen ? [] : 'id' in boxSeen ? [boxSeen] : boxSeen), ...(its.length ? requestSeen(target, its, message, sharedAnswers(file.threads)) : [])];
     const keepsDecision = (beside || ((inBox || other) && !reopened && !answers)) && target.state === 'needs';
     const { snoozed: _s, closed: _c, options: _o, userKind: _k, ...unasked } = target;

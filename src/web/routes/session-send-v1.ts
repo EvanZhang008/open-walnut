@@ -27,7 +27,7 @@ import { isFollower } from '../../core/server-role.js'
 import { settleSentSaved } from '../../core/sessions/saved-messages.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
 import { dictationOf } from '../../core/stt/dictation-ids.js'
-import { boxRefOf, pressOfWire, threadPressOf } from '../../core/org/box-ref.js'
+import { boxRefOf, drewToUnasked, pressOfWire, threadPressOf } from '../../core/org/box-ref.js'
 
 const SID_RE = /^[A-Za-z0-9_-]+$/
 
@@ -262,7 +262,7 @@ export async function postSessionMessage(req: Request, res: Response, next: Next
     // The 202 is an ordinary accepted send to an older app: its thread Follow up keeps no chat bubble.
     const answer = record.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text, person: asker.person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
+        taskId: record.taskId, text, person: asker.person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}), ...drewToUnasked(namedPress),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(clientMessageId ? { clientId: clientMessageId } : {}),
       })
       : null

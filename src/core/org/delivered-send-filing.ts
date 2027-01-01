@@ -27,6 +27,7 @@
  * words come here (the journal's mark, the host's kept words).
  */
 import type { Task } from '../types.js';
+import { drewToUnasked } from './box-ref.js';
 
 export interface DeliveredSend {
   sessionId: string;
@@ -76,7 +77,7 @@ export async function fileDeliveredSend(input: DeliveredSend): Promise<'filed' |
   let onCard = false;
   const { answerFollowUp } = await import('./follow-up-answer.js');
   const answer = await answerFollowUp({
-    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}) } : {}),
+    taskId: task.id, text: words, person: true, clientId: input.messageId, ...(input.threadId ? { threadId: input.threadId, ...(input.box ? { box: input.box } : {}), ...drewToUnasked(input.press) } : {}),
     ...(input.pictures ? { pictures: input.pictures } : {}),
     inSession: { sessionId: input.sessionId, messageId: input.messageId, sentAt: input.at, file: async (decides) => { await (await capture(decides))?.commit({ told: false }); onCard = true; } },
   });

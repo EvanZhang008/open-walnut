@@ -96,12 +96,14 @@ function Field({ t, owner, leave, onFollowUp, boxes, asks, slot, asMessages = fa
       onSend={async (text, images) => {
         const at = field.at(), shown = targetLineOf(true, at, null, sendTargetOf(at, null, drawnOr()));
         const box = lineBoxOf(key, { ...drawnOr(), decision: boxes.decision }, asks);
+        // A question that came since he began is not what they answer: the send says how far the card went then (core/org/request-replied.ts askedSince).
+        const before = hadTo(t, key);
         const asMessage = foot.send(text, images, box);
         const sent = asMessage ? null : reply.begin(text, { from: holds ? 'line' : 'answer', pictures: !!images?.length, re: box ? boxReplyRef(t, box)?.re : undefined });
         let ok = false;
         try {
           ok = await field.send(() => (box ? replyFromBox(leave, t, box, text, (ref) => onFollowUp(t.id, text, images, ref))
-            : leave.words('follow-up', text, () => onFollowUp(t.id, text, images))));
+            : leave.words('follow-up', text, () => onFollowUp(t.id, text, images, undefined, undefined, undefined, before ? { drewTo: before } : undefined))));
         } catch (e) { foot.failed(asMessage); reply.failed(sent); throw e; }
         if (ok) foot.taken(asMessage); else foot.failed(asMessage);
         if (ok) reply.taken(sent); else reply.failed(sent);

@@ -326,7 +326,7 @@ describe('a box send on a card waiting on his decision', () => {
       ['src/web/routes/session-send-v1.ts', '...(namedBox ? { box: namedBox } : {})'],
       ['src/core/org/delivered-send-filing.ts', 'input.box ? { box: input.box }'],
     ] as const) expect(callsNamed(source(f), ['answerFollowUp'], f).some((call) => call.includes(box)), f).toBe(true)
-    expect(source('src/providers/daemon-connection.ts')).toMatch(/await this\.answerRelayedFollowUp\([^\n]*threadId, box\)/)
+    expect(source('src/providers/daemon-connection.ts')).toMatch(/await this\.answerRelayedFollowUp\([^\n]*threadId, box, framed\)/)
     // Every caller of answerFollowUp is one of these (a new one fails until it passes the box on). held-send.ts names no box:
     // it asks only for a send with none, or one whose place gives way to the question's id, and only finds an answer on record.
     expect(callsNamed(source('src/web/routes/session-chat.ts'), ['lateSendAnswersAnother']).some((call) => call.includes('box: namedBox'))).toBe(true)

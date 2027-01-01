@@ -38,7 +38,7 @@ import { asksBranchOut, branchFromOf, branchOutRequest } from './thread-branch-o
 import { userWordsOf } from './thread-row-words.js';
 import { boxQuestionOf, type BoxRef } from './thread-box-follow-up.js';
 import { NO_REPLY, type PressRef } from './box-ref.js';
-import { handledBy } from './request-replied.js';
+import { askedSince, handledBy } from './request-replied.js';
 import { answeredAll, pickedIn } from './thread-picked.js';
 import { isDecisionAck } from './decision-ack.js';
 import { decisionSettled, validReplies } from './thread-requests.js';
@@ -170,7 +170,7 @@ async function askThreadCapture(task: AskingTaskOf, input: CaptureInput, words: 
     newThreadId: newThreadId(), messageId, at, lang: await walnutLetterLanguage(),
   };
   const inBox = !!input.box && !idOverPlace(target, input.press, placeOf(input.box));
-  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, inBox, input.press);
+  const ended = answerBeforeAskNow() && endsAskThread(target, words.text, inBox, input.press, at);
   const pressed = ended || inBox ? undefined : pressedOnThread(target, words.text, undefined, pressedQuestion(target, words.text, input.press)?.by);
   return {
     hint: { threadId: target.id, title: target.title, created: false, duplicate: false, followUp: !!input.threadId, open: [], closed: [], ...(ended ? { ...(isDecisionAck(words.text) ? { acked: true as const } : { endedAsk: true as const, endedOnly: true as const }), ...endedQuestionOf(target) } : {}), ...(pressed ? { pressed } : {}) },
@@ -197,9 +197,9 @@ async function ackedNothing(taskId: string, input: CaptureInput): Promise<Thread
  * His words on a thread Walnut opened for the task's question, which it still asks him there with choices, pick none of
  * them: they ended that question. Not once he answered it, nor typed in one box of its card (a question about that box). Pure.
  */
-function endsAskThread(t: OrgThread, text: string, inBox: boolean, press?: PressRef): boolean {
+function endsAskThread(t: OrgThread, text: string, inBox: boolean, press: PressRef | undefined, at: string): boolean {
   const options = t.reportAsk?.options ?? [];
-  if (!isAskThread(t) || !options.length || inBox || repliedSinceAsk(t, t.reportAsk!.at)) return false;
+  if (!isAskThread(t) || !options.length || inBox || repliedSinceAsk(t, t.reportAsk!.at) || (press?.ask === undefined && askedSince(t as never, { at, drewTo: press?.drewTo }))) return false;
   // His page says which question he answers and with what: another than this one, or an option of it, ends nothing here.
   const named = pressedQuestion(t, text, press);
   if (named && (!named.waits || named.pick !== undefined)) return false;
@@ -419,7 +419,7 @@ async function captureOf(input: {
     ...(planned.created && planned.thread.chatOnly ? { chatNote: true } : {}),
     ...(waits ? { waits: waits.id } : {}),
     ...(about ? { box: about } : {}),
-    ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map(namedAsk)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
+    ...(isDecisionAck(m.text) ? { acked: true as const, ...(closesNothing(boxThread, m, planned.duplicate) ? { ackedLate: true as const } : {}), ...ackedQuestionOf(boxThread, m) } : itsAsks.length ? { endedAsk: true as const, ...endedQuestions(itsAsks.map(namedAsk)) } : answerBeforeAskNow() && planned.thread.state !== 'needs' && (planned.message.chose || asksThere(boxThread) || endsUndecided(boxThread, planned.message) || endsAskThread(boxThread, words.text, !!input.box, input.press, at)) && !answersAnother && !planned.message.picked ? { endedAsk: true as const, ...endedQuestionOf(boxThread, planned.message) } : {}),
     ...(endedReport.length ? { endedReport: reportEnded(endedReport) } : {}),
     ...(pressed ? { pressed } : {}),
     ...(branched ? { branchedOut: { id: branched.id, title: branched.title } } : {}),

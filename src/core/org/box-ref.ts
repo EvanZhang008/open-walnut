@@ -223,6 +223,9 @@ export function threadBoxOf(x: BoxWireIn & PressWireIn): { threadBox?: BoxRef; t
   return { ...(b ? { threadBox: b } : {}), ...(p ? { threadPress: p } : {}) };
 }
 
+/** Of a send that names no question: how far the card before him went as he began it, {} where his client says nothing of it (request-replied.ts askedSince). Pure. */
+export const drewToUnasked = (p: PressRef | undefined): { drewTo?: string } => (p?.drewTo && p.ask === undefined ? { drewTo: p.drewTo } : {});
+
 /** What his page shows for a late answer to a question its card asks no more (held-press.ts), after "Not sent: ", as every refusal a card's box prints (thread-follow-up-send.ts SAYS_WHY). English UI text. */
 export const QUESTION_CHANGED = 'Not sent: this asks you something else now. Walnut was away when you answered.';
 /** The same for his Acknowledge of a question asked in other words since (held-send.ts acksUnreadThere). */

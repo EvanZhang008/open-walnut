@@ -73,6 +73,14 @@ describe('the relay\'s reply when his words answered a decision', () => {
     expect(answer.calls.every((c) => c.clientId === 'qm-mobile-orchard01')).toBe(true)
   })
 
+  it('says how far the card went as he began them, where they name no question and stand in no box', async () => {
+    answer.next = [letter('queued'), letter('queued')]
+    const drewTo = '2026-05-01T10:10:00.000Z'
+    await relay('qm-mobile-orchard07', { threadDrewTo: drewTo })
+    await relay('qm-mobile-orchard08', { threadDrewTo: drewTo, threadAsk: 'ask-orchard' })
+    expect(answer.calls.map((c) => c.drewTo)).toEqual([drewTo, undefined])
+  })
+
   it('an answer that waited on the companion keeps when he sent it, to the row its delivery makes', async () => {
     answer.next = [letter('queued')]
     const sentAt = Date.now() - 30 * 60_000

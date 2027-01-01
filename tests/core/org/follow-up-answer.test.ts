@@ -69,6 +69,13 @@ beforeEach(() => {
 })
 
 describe('answerFollowUp', () => {
+  it.each([['letter', LETTER_TH], ['choice', CHOICE_TH]])('words begun before a %s came do not answer it; begun with it before him they do', async (kind, threadId) => {
+    expect(await answerFollowUp({ ...base, threadId, text: 'Green', drewTo: at(-5) })).toBeNull()
+    // The letter is only asked whether this very send is on record.
+    expect([h.reply.mock.calls.filter(([, turn]) => !turn.repeatOnly).length, h.choose.mock.calls.length]).toEqual([0, 0])
+    expect(await answerFollowUp({ ...base, threadId, text: 'Green', drewTo: at(0) })).toMatchObject({ kind, threadId })
+  })
+
   it('a person\'s words on a letter\'s thread answer the letter; an agent\'s, or a browser under automation, never', async () => {
     expect(await answerFollowUp({ ...base, threadId: LETTER_TH, text: 'Release it' })).toMatchObject({ kind: 'letter', letterId: 'lt-beans', threadId: LETTER_TH })
     expect(h.reply).toHaveBeenCalledWith('lt-beans', expect.objectContaining({ text: 'Release it', clientId: 'qm-mobile-garden01', whileWaiting: true }), expect.anything())

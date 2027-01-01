@@ -52,6 +52,8 @@ export interface FollowUpArrival {
    * box's Request (request-replied.ts), never to one of another Request, nor to one asked since he sent.
    */
   box?: BoxRef;
+  /** How far that card went as he began them, with no box (PressRef.drewTo): a decision put to him since is not what they answer. */
+  drewTo?: string;
   /** Only find a send already on record by its id (a lost receipt). */
   confirmOnly?: boolean;
   /** His words are in the session already: settle the decision with them, deliver nothing. */
@@ -60,13 +62,17 @@ export interface FollowUpArrival {
   relayed?: import('../sessions/relayed-row.js').RelayedAs;
 }
 
-/** His words typed in `box` answer the letter or Board choice its thread waits with: it waits in that box's Request. */
-async function answersItsRequest(input: FollowUpArrival, box: BoxRef): Promise<boolean> {
+/**
+ * His words are for the letter or Board choice its thread waits with: typed in `box`, where it waits in that box's Request; in no box, where
+ * it was put to him before he began them (request-replied.ts askedSince).
+ */
+async function answersWhatWaits(input: FollowUpArrival, box: BoxRef | undefined): Promise<boolean> {
   const t = (await (await import('./threads-store.js')).threadHolder(input.taskId, input.threadId!))?.thread;
+  if (!box) return !t || !(await import('./request-replied.js')).askedSince(t as never, { at: new Date(input.inSession?.sentAt ?? Date.now()).toISOString(), drewTo: input.drewTo });
   if (!t || !(t.letter || t.choice)) return false;
   const [{ handledBy }, { ofItem }] = await Promise.all([import('./request-replied.js'), import('./undecided.js')]);
   const at = new Date(input.inSession?.sentAt ?? Date.now()).toISOString();
-  const said = { at, text: input.text, via: 'follow-up' as const, re: box.re, ...(input.images?.length ? { images: input.images } : {}), ...(box.replies ? { reReplies: [...box.replies] } : {}), ...(box.reply ? { replyTo: { thread: t.id, id: box.reply }, pressedReply: true as const } : {}) };
+  const said = { at, text: input.text, via: 'follow-up' as const, re: box.re, ...(box.drewTo ? { drewTo: box.drewTo } : {}), ...(input.images?.length ? { images: input.images } : {}), ...(box.replies ? { reReplies: [...box.replies] } : {}), ...(box.reply ? { replyTo: { thread: t.id, id: box.reply }, pressedReply: true as const } : {}) };
   return handledBy(t as never, said).ends.some((w) => ofItem(w.r, t));
 }
 
@@ -75,7 +81,7 @@ export async function answerFollowUp(input: FollowUpArrival): Promise<FollowUpAn
   if (!input.person) return null;
   try {
     // Not on what waits: only a send on record already is found by its id.
-    const aside = !!input.box && !(input.threadId && await answersItsRequest(input, input.box));
+    const aside = (!!input.box || !!(input.threadId && input.drewTo)) && !(input.threadId && await answersWhatWaits(input, input.box));
     // The companion composes the voice block into a voice send: not his words (hint-send.ts upstreamBlocks).
     let text = input.text;
     if (input.inSession || input.relayed) {

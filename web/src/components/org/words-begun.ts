@@ -125,5 +125,5 @@ export function asBegun<B extends SeenBox & { ackId?: string; messages?: Readonl
 export function lineBoxOf<M extends ViewMessage>(draft: string, b: { open: CardBox<M>[]; decision: CardBox<M> | null }, asks: boolean): CardBox<M> | null {
   const to = replyBoxOf(b);
   if (to) return asBegun(draft, to);
-  return !asks ? null : b.decision ? { ...b.decision, ack: null } : { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: '', ack: null };
+  return !asks ? null : b.decision ? { ...b.decision, ack: null, ...(begunWith(draft)?.drewTo ? { drewTo: begunWith(draft)!.drewTo } : {}) } : { key: 'decision', ackId: 'description', kind: 'decision', messages: [], at: '', ack: null };
 }

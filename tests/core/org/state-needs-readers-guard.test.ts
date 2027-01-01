@@ -105,7 +105,7 @@ const LISTED: Readonly<Record<string, readonly [number, Asks]>> = {
   'src/core/org/thread-for-now-propose.ts': [1, 'words'],
   // threadCounts: how many a card asks beside the one it is counted by.
   'src/core/org/thread-groups.ts': [3, 'judge'],
-  'src/core/org/request-replied.ts': [1, 'own'],
+  'src/core/org/request-replied.ts': [2, 'own'],
   // What this write made of the card: a question put is done with, and one that ended by its own item is no word of the agent's.
   'src/core/org/request-records.ts': [2, 'move'],
   'src/core/org/thread-holds.ts': [2, 'own'],

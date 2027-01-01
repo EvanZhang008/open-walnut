@@ -21,6 +21,7 @@ import { mainComposer } from './threads-helpers'
 import { answerTaskList } from './task-list-stub'
 import { beforeAnySend } from './sent-row-time'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { openEndField } from './thread-end-field'
 import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
 import { cardOpenLine, stripCardTags } from '../../../src/lib/card-tag'
 
@@ -62,7 +63,7 @@ async function leadOf(request: APIRequestContext, name: string): Promise<string>
   made.push(id)
   return id
 }
-type Row = { id: string; state: string; ask?: string; messages: Array<{ text: string; re?: string; answers?: unknown }> }
+type Row = { id: string; state: string; ask?: string; messages: Array<{ text: string; re?: string; answers?: unknown; onQuestion?: { askId?: string } }> }
 const stored = async (request: APIRequestContext, task: string, id: string) => ((await (await request.get(`/api/v1/tasks/${task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)
 
 /** The page with the view drawn, and thread `n`'s card on it. */
@@ -316,7 +317,7 @@ async function answeredAndReplied(page: Page, request: APIRequestContext, n: str
   await expect(foot).toBeFocused({ timeout: 30_000 })
   await page.keyboard.press('Shift', { delay: 2_500 })
   const rows = () => panel.locator('.session-history [data-msg-index]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().top)))
-  return { task, panel, card, foot, rows, asks: () => nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' }) }
+  return { task, panel, card, foot, rows, asks: () => asksDig(request, task, n) }
 }
 for (const [i, [w, h]] of AFTER.entries()) test(`above the chat, a question comes after the reply to his answer, his caret in the card: it waits, and stands whole once he left, ${w} x ${h}`, async ({ page, request }) => {
   test.setTimeout(300_000)
@@ -400,6 +401,108 @@ for (const [i, holds] of (['a word', 'letters an input method composes', 'a pict
   expect(await outside(panel, false), 'out of the card').toEqual([])
   await page.keyboard.type(NEXT, { delay: 20 })
   await expect(answer).toHaveValue(NEXT)
+})
+
+/** A card whose agent is done, its answer unread. */
+const doneCard = (n: string, more: object = {}, answer: object = {}) => ({
+  id: idOf(n), title: `Rose bed ${n} ${STAMP}`, titled: true, createdAt: at(60), updatedAt: at(5), latest: REPLIED, state: 'done', doneAt: at(5), reply: REPLIED, replyAt: at(5),
+  messages: [{ id: `tm-0000c3${n}0001`, at: at(50), text: 'what about the rose bed', via: 'chat', sid: MOCK_SESSION_ID, req: 1, round: 'A', readsNothing: true, replies: [{ name: 'A1', id: `rp-0000c3${n}0010`, at: at(5), filedAt: at(5), placed: true, kind: 'answer', from: 'answer', text: REPLIED, ...answer }] }], ...more,
+})
+const asksDig = (request: APIRequestContext, task: string, n: string) => nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options, user_kind: 'user_own', user_kind_why: 'Only he knows the garden' })
+/** What he sent is a message of its own, and the question waits on. */
+async function staysAsked(request: APIRequestContext, task: string, n: string): Promise<void> {
+  const went = async () => ((await stored(request, task, idOf(n)))?.messages ?? []).filter((m) => m.text === 'Leave it by the shed')
+  await expect.poll(async () => (await went()).length, { timeout: 30_000 }).toBe(1)
+  expect((await went()).map((m) => [m.answers, m.onQuestion])).toEqual([[undefined, undefined]])
+  expect((await kept(request, task, n))[1], 'the question waits').toEqual(['waits'])
+  expect((await stored(request, task, idOf(n)))?.state).toBe('needs')
+}
+// What he began before the question came answers nothing he had not seen, however he comes to send it.
+const BEGAN = ['at once', 'after he left the field and came back', 'after a reload'] as const
+/** He finishes the words he began in `foot` and sends them: they are his message, and the question asked since waits on. */
+async function finishes(page: Page, request: APIRequestContext, task: string, n: string, foot: Locator, options: Locator): Promise<void> {
+  await expect(foot).toHaveValue('Leave it')
+  await foot.click()
+  await page.keyboard.press('End')
+  await page.keyboard.type(' by the shed', { delay: 20 })
+  await expect(foot).toHaveValue('Leave it by the shed')
+  await page.keyboard.press('Enter')
+  await staysAsked(request, task, n)
+  await expect(options, 'the question is his to answer').toHaveCount(2, { timeout: 15_000 })
+  await expect(options.first()).toBeEnabled()
+}
+for (const [i, how] of BEGAN.entries()) for (const [k, size] of ([AFTER[0], AFTER[2]] as const).entries()) test(`above the chat, half a sentence in the card's own field is finished after a question came, and sent ${how}: the question waits on, ${size[0]}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `a${i * 2 + k}`, { task, panel, card, foot, asks } = await answeredAndReplied(page, request, n, size)
+  const options = card.getByTestId('org-answer-option')
+  await page.keyboard.type('Leave it', { delay: 20 })
+  await asks()
+  await expect(panel.getByTestId('top-thread-more-asked')).toBeVisible({ timeout: 30_000 })
+  if (how === 'after he left the field and came back') {
+    await leaves(page, panel)
+    // Longer than the card asks itself whether he is on it (org/on-card.ts LOOK_MS).
+    await page.keyboard.press('Shift', { delay: 1_500 })
+  } else if (how === 'after a reload') {
+    await page.reload()
+    await expect(options).toHaveCount(2, { timeout: 60_000 })
+  }
+  if (how !== 'after a reload') await expect(options, 'his words in the field keep the card').toHaveCount(0)
+  await page.screenshot({ path: `${STILLS}/began-before-${i}-${size[0]}-1.png`, animations: 'disabled' })
+  await finishes(page, request, task, n, foot, options)
+  await page.screenshot({ path: `${STILLS}/began-before-${i}-${size[0]}-2.png`, animations: 'disabled' })
+})
+for (const [i, how] of BEGAN.entries()) for (const [k, [w, h]] of SIZES.entries()) test(`in the List, half a sentence in the Reply under an answer is finished after a question came, and sent ${how}: the question waits on, ${w}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `b${i * 2 + k}`, task = await leadOf(request, n)
+  writeLeadThreads(home, task, [doneCard(n)])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const card = await drawView(page, 'list', task, sid, n, { width: w, height: h }), options = card.getByTestId('org-answer-option'), foot = await openEndField(card)
+  await foot.click()
+  await page.keyboard.type('Leave it', { delay: 20 })
+  const key = (await foot.getAttribute('data-draft-key'))!, his = card.locator(`textarea[data-draft-key="${key}"]`)
+  await asksDig(request, task, n)
+  await expect(options).toHaveCount(2, { timeout: 30_000 })
+  await expect(his, 'his caret where he writes').toBeFocused()
+  if (how === 'after he left the field and came back') await his.evaluate((el) => (el as HTMLTextAreaElement).blur())
+  else if (how === 'after a reload') {
+    await expect.poll(() => page.evaluate((x) => localStorage.getItem(x), key)).toContain('Leave it')
+    await page.reload()
+    await expect(options).toHaveCount(2, { timeout: 60_000 })
+  }
+  await page.screenshot({ path: `${STILLS}/began-list-${i}-${w}-1.png`, animations: 'disabled' })
+  await finishes(page, request, task, n, his, options)
+  await page.screenshot({ path: `${STILLS}/began-list-${i}-${w}-2.png`, animations: 'disabled' })
+})
+// The question is asked and his page has not been told as he sends. On a card with nothing left to answer no box takes his words, so the send names no
+// place: the server alone can tell that they were begun before the question.
+for (const [k, [w, h]] of SIZES.entries()) test(`in the List, words on a card he is through with go out as a question comes, before the page has it: the question waits on, ${w}`, async ({ page, request }) => {
+  test.setTimeout(300_000)
+  const n = `f${k}`, task = await leadOf(request, n), read = at(3)
+  writeLeadThreads(home, task, [doneCard(n, { ackedAt: read }, { acted: { how: 'ack', at: read } }), asking(`e${k}`, FIRST, 15)])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_only: true })
+  const card = await drawView(page, 'list', task, sid, n, { width: w, height: h }), options = card.getByTestId('org-answer-option')
+  // He is through with it: one line in a group that starts shut.
+  await page.getByTestId('org-thread-group-head').filter({ hasText: 'WIP' }).click({ timeout: 15_000 })
+  const line = page.locator(`.org-thread-folded[data-thread-id="${idOf(n)}"]`)
+  await expect(line.or(card).first()).toBeVisible({ timeout: 15_000 })
+  if (await line.count()) await line.getByTestId('org-thread-show').click({ timeout: 15_000 })
+  const foot = await openEndField(card)
+  await foot.click()
+  await page.keyboard.type('Leave it', { delay: 20 })
+  let tell = () => {}
+  const told = new Promise<void>((go) => { tell = go })
+  await page.route(`**/api/v1/tasks/${task}/threads?**`, async (route) => { await told; await route.fallback() })
+  await asksDig(request, task, n)
+  await page.keyboard.type(' by the shed', { delay: 20 })
+  await expect(options, 'the page has no question yet').toHaveCount(0)
+  await page.keyboard.press('Enter')
+  await staysAsked(request, task, n)
+  tell()
+  await expect(options, 'the question is his to answer').toHaveCount(2, { timeout: 30_000 })
+  await expect(options.first()).toBeEnabled()
+  await page.screenshot({ path: `${STILLS}/began-untold-${w}.png`, animations: 'disabled' })
 })
 
 // He read the first question to its end: the words and the options of the next one start at their top all the same.

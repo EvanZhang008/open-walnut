@@ -63,6 +63,7 @@ import { ThreadChoiceAnswer, answersChoice } from './ThreadChoiceAnswer';
 import { ThreadLetterAnswer, answersLetter, useAnswersLetter } from './ThreadLetterAnswer';
 import { useSeenAtPress } from './stay-seen';
 import { hadTo, hadToAnswer, lineBoxOf } from './words-begun';
+import { drewTime } from '../../../../src/core/org/box-ref';
 import { ThreadSentWords } from './ThreadSentWords';
 import { TaskChips } from './ThreadTaskChips';
 import { THREAD_CLOSE_LABEL, ThreadFoldedItem, useThreadFold } from './thread-fold';
@@ -309,7 +310,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const followBox = () => { const to = boxReply && lineBoxOf(words.key, { ...drawnBoxes(), decision: boxes.decision }, decides); return to && !t.closed && boxReplyRef(t, to) ? to : null; };
   const followSend = async (text: string, images: ImageAttachment[] | undefined, box: ReturnType<typeof followBox>, said: boolean): Promise<boolean> => {
     setFailed(null);
-    const drewTo = hadToAnswer(t, words.key), press = t.ask_id || drewTo ? { press: { ...(t.ask_id ? { ask: t.ask_id } : {}), ...(drewTo ? { drewTo } : {}) } } : {};
+    // A question that came since he began is not what they answer, so it is not named (core/org/request-replied.ts askedSince).
+    const drewTo = hadToAnswer(t, words.key), ask = drewTo && t.needsAt && t.needsAt > drewTime(drewTo) ? undefined : t.ask_id, press = ask || drewTo ? { press: { ...(ask ? { ask } : {}), ...(drewTo ? { drewTo } : {}) } } : {};
     if (!box) return leave.words('follow-up', text, async () => { const r = await sayBelow(text, images, { seen: seenNow(), ...press }, text.trim()); if (r.why) setFailed(r.why); return r; }, images?.length ?? 0, drewTo);
     // Drawn as at his answer, the card holds no new message: these words stay said under it as sent. Else only while they are on their way.
     const says = said ? undefined : { says: text.trim(), box: !(choiceHeld && !cardHeld) };

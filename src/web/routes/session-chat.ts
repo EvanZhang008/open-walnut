@@ -50,7 +50,7 @@ import type { StepClock } from '../../lib/step-clock.js'
 // 130 ms, and no line said where those went.
 import { sendSteps } from '../../core/sessions/send-steps.js'
 import { followUpThreadOf } from '../../core/org/thread-follow-up-intent.js'
-import { boxRefOf, pressOfWire, threadPressOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
+import { boxRefOf, drewToUnasked, pressOfWire, threadPressOf, QUESTION_CHANGED } from '../../core/org/box-ref.js'
 import { pressedAt } from '../../core/org/held-press.js'
 import { isFollower } from '../../core/server-role.js'
 import { refusal } from '../../lib/coded-refusal.js'
@@ -334,7 +334,7 @@ export function registerSessionChatRpc(): void {
     const holdBox = !namedThread && person ? pressOfWire(data) : undefined
     const answer = record?.taskId
       ? await (await import('../../core/org/follow-up-answer.js')).answerFollowUp({
-        taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}),
+        taskId: record.taskId, text: data.message as string, person, ...(namedThread ? { threadId: namedThread } : {}), ...(namedBox ? { box: namedBox } : {}), ...drewToUnasked(namedPress),
         ...(savedPaths.length ? { images: savedPaths } : {}), ...(ownId ?? userUuid ? { clientId: ownId ?? userUuid } : {}),
         ...(data.confirmLetterAnswer === true ? { confirmOnly: true } : {}),
       })

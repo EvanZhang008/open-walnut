@@ -201,7 +201,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     expect(calls('sentLive')).toEqual(['src/core/org/reads-nothing.ts > readTo', 'src/core/org/thread-old-reads.ts > didRead'])
     for (const why of [...Object.values(ON_ITS_THREAD), ...Object.values(ELSEWHERE)]) expect(why.length).toBeGreaterThan(20)
     // What had stood on his card then is one comparison (stoodThen), of a box's reply, a press and his words on the whole card.
-    expect(calls('stoodThen')).toEqual(['src/core/org/request-replied.ts > hadBefore', 'src/core/org/thread-reacted.ts > hadOn', 'src/core/org/threads-model.ts > recordReaction'])
+    expect(calls('stoodThen')).toEqual(['src/core/org/request-replied.ts > askedSince', 'src/core/org/request-replied.ts > hadBefore', 'src/core/org/thread-reacted.ts > hadOn', 'src/core/org/threads-model.ts > recordReaction'])
   })
 
   /**
@@ -211,7 +211,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
    * thread, its join) keeps `via: 'chat'`, and a new writer fails until it is placed.
    */
   const FOLLOW_UP_WRITERS: Record<string, string> = {
-    'src/core/org/follow-up-answer.ts > answersItsRequest': 'only asks which Request his words would reply to (repliedTo): the send named the thread and a box of it, and nothing is filed',
+    'src/core/org/follow-up-answer.ts > answersWhatWaits': 'only asks which Request his words would reply to (repliedTo): the send named the thread and a box of it, and nothing is filed',
     'src/core/org/thread-capture.ts > askThreadCapture': 'an ask thread\'s reply: follow-up only when the send named the thread (input.threadId)',
     'src/core/org/thread-capture.ts > captureOf': 'a node\'s send: follow-up only when the send named the thread (input.threadId); a card below it named the same way',
     'src/core/org/thread-follow.ts > deliverMovedFollowUp': 'his Follow up on a moved thread, filed where it lives now (reached only from a named send)',
