@@ -335,7 +335,9 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
   let booked: Booked | undefined
   try {
     before = await owedStart(task.id)
-    nameStart(before?.opId ?? opId)
+    // New words are a press of their own until they are in the book below: named as the start that is owed already, a
+    // restart in between would answer them by that start, and they would be nowhere.
+    nameStart(hasWords(body) ? opId : before?.opId ?? opId)
     // In the book before anything is asked, whatever is there already: no answer says that words are taken which are not.
     // Words for a task that has its session and is owed nothing are no start: its answer names the session.
     if (asker.person && hasWords(body) && (before || !(await hasSessionHere(task.id)))) booked = await bookPress(pressed)

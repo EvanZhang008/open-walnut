@@ -29,6 +29,15 @@ const env = vi.hoisted(() => {
   return before
 })
 
+/** Each time a press was named as part of a start (a restart after that answers it by that start): the book on the disk then. */
+const named = vi.hoisted(() => [] as Array<{ op: string; sid: string | undefined; book: string }>)
+vi.mock('../../src/core/offline-merge/ledger.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/core/offline-merge/ledger.js')>()
+  const [{ readFileSync }, { WALNUT_HOME: home }] = await Promise.all([import('node:fs'), import('../../src/constants.js')])
+  const book = (): string => { try { return readFileSync(path.join(home, 'cache', 'journal', 'starts-owed.json'), 'utf8') } catch { return '' } }
+  return { ...real, noteOwnStart: (op: string, start: Parameters<typeof real.noteOwnStart>[1]) => { named.push({ op, sid: start?.sid, book: book() }); real.noteOwnStart(op, start) } }
+})
+
 import { WALNUT_HOME } from '../../src/constants.js'
 import { deleteTask, getTask, taskStoreForReplica } from '../../src/core/task-manager.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
@@ -280,6 +289,22 @@ describe('other words while older ones are owed', () => {
     await waitFor(async () => !(await c.debtOf(id)), 10_000, 'nothing to be owed')
     expect(await onTask(id)).toMatch(/never started: the task was closed[\s\S]*Water the row/)
   }, 30_000)
+})
+
+describe('a press with other words while the first start is owed, cut by a restart', () => {
+  it('is named as part of that start only once its words are on the disk: before, asked again, it is a press of its own', async () => {
+    const first = crypto.randomUUID(), op = crypto.randomUUID()
+    const id = await owes('Water the row', first)
+    c.pm.start = 'ok'
+    named.length = 0
+    expect((await press(id, 'Stake the peas', op)).status).toBe(200)
+    const mine = named.filter((n) => n.op === op)
+    expect(mine[0]).toMatchObject({ sid: startSessionId(op, id) })
+    const asTheFirst = mine.filter((n) => n.sid === startSessionId(first, id))
+    expect(asTheFirst.length).toBeGreaterThan(0)
+    for (const n of asTheFirst) expect(n.book).toContain('Stake the peas')
+    await waitFor(async () => (await given(id)).length === 2, 10_000, 'both to be in it')
+  }, 60_000)
 })
 
 describe('asked again under its id, the machine not linked after a restart', () => {
