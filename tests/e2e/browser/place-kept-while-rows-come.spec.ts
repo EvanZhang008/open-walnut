@@ -335,15 +335,32 @@ async function stoodStill(tab: Tab, stops: Stop[]): Promise<void> {
   }
 }
 
+/** The four chats' transcripts, in the order of SIDS. */
+async function transcripts(): Promise<string[]> {
+  const { fixtureRoot, walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
+  const dirs = [fixtureRoot, walnutHome, path.dirname(walnutHome)].map((root) => path.join(root, '.claude', 'projects')).filter((d) => fs.existsSync(d))
+    .flatMap((d) => fs.readdirSync(d).map((name) => path.join(d, name)))
+  return SIDS.map((sessionId) => {
+    const file = dirs.map((d) => path.join(d, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f))
+    if (!file) throw new Error(`no transcript of ${sessionId}`)
+    return file
+  })
+}
+
+/**
+ * Each case leaves the four chats as it found them: some add turns, and the server keeps the chats for the whole run.
+ * A chat shows its last ten turns. Ten short ones added by the rounds before (`--repeat-each`, a retry) leave it 5,900 px
+ * tall with no question loaded, where it cannot be scrolled 4,800 px over its end and has no map.
+ */
+let asFound: Array<{ file: string; bytes: number }> = []
+test.beforeEach(async () => { asFound = (await transcripts()).map((file) => ({ file, bytes: fs.statSync(file).size })) })
+test.afterEach(() => { for (const { file, bytes } of asFound) if (fs.statSync(file).size > bytes) fs.truncateSync(file, bytes) })
+
 /** Each chat gets a turn at the end of its transcript, with `steps` calls before its answer. */
 async function addTurn(steps = 0): Promise<void> {
   const turn = Date.now().toString(16).padStart(12, '0').slice(-12)
-  const { fixtureRoot, walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))
-  const files = [fixtureRoot, walnutHome, path.dirname(walnutHome)].map((root) => path.join(root, '.claude', 'projects')).filter((d) => fs.existsSync(d))
-    .flatMap((d) => fs.readdirSync(d).map((name) => path.join(d, name)))
-  for (const [i, sessionId] of SIDS.entries()) {
-    const file = files.map((d) => path.join(d, `${sessionId}.jsonl`)).find((f) => fs.existsSync(f))
-    if (!file) throw new Error(`no transcript of ${sessionId}`)
+  for (const [i, file] of (await transcripts()).entries()) {
+    const sessionId = SIDS[i]!
     const uuid = (k: number) => `0e5fc${i}${k.toString(16).padStart(2, '0')}-0000-4aaa-8bbb-${turn}`
     const line = (k: number, type: string, content: unknown) => `${JSON.stringify({ uuid: uuid(k), parentUuid: k ? uuid(k - 1) : null, sessionId, timestamp: new Date().toISOString(), type, message: { role: type, content } })}\n`
     const text = Array.from({ length: 8 }, (_, k) => `Late page ${k} is read after the older ones, and keeps its own slot until the next flush.`).join('\n\n')
@@ -405,7 +422,7 @@ test('read where the rows a load brings begin, a chat is back at the line once t
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
-// Before the cases that add a turn: with that turn as its last screen, a chat hardly grows with its map, and is never too short.
+// With an added turn as its last screen a chat hardly grows with its map, and is never too short: this one reads the chats as they are made.
 test('read just over the end, a chat whose threads come seconds after its rows stands where it was read before they come and after', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
   await allRows(tab)
@@ -667,7 +684,7 @@ test('read in two windows, each comes back to its own place', async ({ baseURL, 
   await send('Target.closeTarget', { targetId: tab.target })
 })
 
-// The last two add a turn to every chat.
+// From here on some cases add a turn to every chat; it is taken off again after each (asFound).
 test('what moved the chat after the last reader scroll is in the place the page keeps', async ({ baseURL, storageState }) => {
   const stops = [JUST_OVER_THE_END, PICTURE, JUST_OVER_THE_END, PICTURE]
   const tab = await openHome(baseURL!, visitorOf(storageState), true)
