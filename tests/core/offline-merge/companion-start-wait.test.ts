@@ -347,6 +347,58 @@ describe('a start the companion may have given to another machine', () => {
     await vi.waitFor(async () => expect(await wait()).toBe('go'))
   })
 
+  it.each([true, false])('its session was read there, the grant not yet: waits past the half hour, asks the companion, says which machine (the switch on: %s)', async (on) => {
+    read()
+    h.gives = on
+    h.on = on
+    let asked = 0
+    _setCompanionForTesting({ configured: async () => true, read: async () => { asked++ } })
+    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'])
+    const t0 = Date.now(), at = vi.spyOn(Date, 'now')
+    try {
+      for (const min of [0, 29, 31, 90]) { at.mockReturnValue(t0 + min * 60_000); expect(await wait(), `after ${min} min`).toBe('wait') }
+    } finally { at.mockRestore() }
+    expect(asked).toBeGreaterThan(0)
+    expect(h.letters).toEqual([])
+    expect(startWaitsOn('mtaskgate-0001')).toEqual({ host: 'devbox', reason: expect.stringMatching(/started it on devbox .*cloud companion has not said/) })
+    // That machine is switched off for good: nothing of it is waited for.
+    h.on = true; h.gives = false; h.cap = false
+    await vi.waitFor(async () => expect(await wait()).toBe('go'))
+    h.on = on; h.gives = on; h.cap = true
+    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'])
+    expect(await wait()).toBe('wait')
+    // What its caller says goes before it: a kept start did its own waiting, a task with its session has nothing to wait for.
+    expect(await startingKept('mtaskgate-0001', () => wait())).toBe('go')
+    expect(await wait(task({ session_id: 'a-session' }))).toBe('go')
+    // The grant comes: that machine is read for it. Or none ever does: its record is settled there. Either ends the wait.
+    given()
+    expect(await wait()).toBe('wait')
+    expect(startWaitsOn('mtaskgate-0001').reason).toContain('gave its start to devbox')
+    await later()
+    noteDrainEnded(['devbox', 'devbox.example.test', 'companion'], false)
+    h.poked = 0
+    companionJournalRead('devbox')
+    await vi.waitFor(() => expect(h.poked).toBeGreaterThan(0))
+    expect(await wait()).toBe('go')
+  })
+
+  it('a record left in the companion\'s own journal, or on its own machine, is no start given elsewhere: bounded as before, and nothing with the switch off', async () => {
+    for (const host of ['companion', BOX]) {
+      _resetJournalsReadForTesting()
+      _setCompanionUnreadSinceForTesting(null)
+      h.on = true
+      read()
+      noteDrainEnded([host], true, ['mtaskgate-0001'])
+      if (host === BOX) {
+        expect(await wait()).toBe('wait')
+        const at = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + START_WAIT_MS + 1_000)
+        try { expect(await wait()).toBe('go-unread') } finally { at.mockRestore() }
+      }
+      h.on = false
+      expect(await wait(), host).toBe('go')
+    }
+  })
+
   it('not known: the companion\'s own journal is read first, with that switch alone, and the wait for it is bounded', async () => {
     read()
     expect(await wait(), 'the switch off: as before').toBe('go')

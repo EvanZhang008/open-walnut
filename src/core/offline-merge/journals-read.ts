@@ -57,17 +57,19 @@ export const journalWholeAt = (host: string): number => drainWholeAt.get(host) ?
 export const keepsNoJournal = (host: string): boolean => noJournal.has(host);
 
 /**
- * A machine ran the task itself: its session's record was read and waits for the task there. Named by the
+ * The machine that ran the task itself, `but` those: its session's record was read and waits for the task there. Named by the
  * record, never by where the task would start now, which a changed setting may have moved since. The
  * record names the task by the id the companion minted.
  */
-export async function ranElsewhere(taskId: string): Promise<boolean> {
+export async function ranOn(taskId: string, but: readonly string[] = []): Promise<string | null> {
   const { resolveTaskId } = await import('./apply-fields.js');
-  for (const left of drainsLeftRecords.values()) {
-    for (const id of left ?? []) if (id === taskId || resolveTaskId(COMPANION_HOST, id) === taskId) return true;
+  for (const [host, left] of drainsLeftRecords) {
+    if (but.includes(host)) continue;
+    for (const id of left ?? []) if (id === taskId || resolveTaskId(COMPANION_HOST, id) === taskId) return host;
   }
-  return false;
+  return null;
 }
+export const ranElsewhere = async (taskId: string): Promise<boolean> => await ranOn(taskId) !== null;
 
 /** The last drain of `host`'s journal stopped before its end: a record of any task may be left there. */
 export const drainCutShort = (host: string): boolean => drainsLeftRecords.get(host) === null;

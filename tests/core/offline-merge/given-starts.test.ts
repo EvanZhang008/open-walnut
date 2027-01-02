@@ -26,6 +26,7 @@ import { conflictDir, readConflictLog, type ConflictEntry } from '../../../src/c
 import { __setOwnerConnectionForTesting } from '../../../src/core/sessions/owner-stop.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
 import { _resetJournalsReadForTesting, noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
+import { companionStartWait } from '../../../src/core/offline-merge/companion-start-wait.js'
 import { _resetGivenStartsForTesting, givenToHost, openGrant, tasksGivenAway } from '../../../src/core/offline-merge/given-starts.js'
 
 const HOST = 'devbox'
@@ -97,6 +98,7 @@ describe('the session of a start the companion gave to a host', () => {
     await drain(host)
     expect(host.pending).toHaveLength(1)
     expect(await getSessionByClaudeId(s)).toBeNull()
+    expect(await companionStartWait((await getTask(id))!, 0), 'a start of it here waits for the grant').toBe('wait')
     await drain(journal(COMPANION, [grant(id)]))
     expect(await openGrant(id), 'its record waits there').toBe(HOST)
     _setHandoverBackoffForTesting([1, 1])

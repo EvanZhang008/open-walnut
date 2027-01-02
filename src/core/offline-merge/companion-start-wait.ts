@@ -18,8 +18,9 @@
  *
  * With the experiment `hosts_start_while_away` the companion may also have given the start to another machine
  * (given-starts.ts). Its own journal says so, so that is waited for too, within the same bound. A machine it is
- * known to have given the start to is waited for without one, whatever the switches say now: only a person's
- * Start now goes past it, which asks nothing here.
+ * known to have given the start to is waited for without one, whatever the switches say now, and so is the
+ * companion's word on a machine whose session of the task was read already: only a person's Start now goes past
+ * either, which asks nothing here.
  */
 
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
@@ -32,7 +33,7 @@ import { clause } from '../../utils/format.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
 import { openGrant, readGivenMachines } from './given-starts.js';
 import { companionConfigured, readCompanionSoon } from './companion-read.js';
-import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, journalWholeAt, keepsNoJournal, letterUnread, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
+import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, journalWholeAt, keepsNoJournal, letterUnread, ranOn, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
 
 /** How long a start with its caller on the line waits for the journal. */
 export const INLINE_WAIT_MS = 10_000;
@@ -43,10 +44,21 @@ export const COMPANION_WAIT_REASON = 'the cloud companion\'s machine may have st
 
 /** What a start that has to wait waits for, as its entry in the start queue keeps it: the machine, and the words. */
 export interface StartWaitsOn { host: string; reason: string }
-const waitsOn = new Map<string, string>();
-export function startWaitsOn(taskId: string): StartWaitsOn {
-  const host = waitsOn.get(taskId);
-  return host ? { host, reason: `the cloud companion gave its start to ${host} while your Mac was away, and ${host} has not said yet whether it runs there` } : { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON };
+const waitsOn = new Map<string, StartWaitsOn>();
+export const startWaitsOn = (taskId: string): StartWaitsOn => waitsOn.get(taskId) ?? { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON };
+
+/**
+ * The machine, other than the companion's own, that is known to have been given a start of the task or to have made
+ * one, and has no end here yet: `grant`, its journal is to be read; else its session was read, and waits for the
+ * companion's word that it gave the start there (apply-session.ts).
+ */
+async function knownElsewhere(taskId: string): Promise<(StartWaitsOn & { grant: boolean }) | null> {
+  const given = await openGrant(taskId);
+  if (given) return { host: given, grant: true, reason: `the cloud companion gave its start to ${given} while your Mac was away, and ${given} has not said yet whether it runs there` };
+  // A start kept elsewhere did its own waiting for that (asked-starts.ts).
+  const ran = waitedAlready.has(taskId) ? null : await ranOn(taskId, [COMPANION_HANDOVER_HOST, ...journalNamesOf(CLOUD_BOX_HOST_ALIAS)]);
+  // A machine switched off since, or removed: nothing of it is waited for.
+  return ran && !journalNamesOf(ran).some(keepsNoJournal) ? { host: ran, grant: false, reason: `a session started it on ${ran} while your Mac was away, and the cloud companion has not said yet that it gave ${ran} the start` } : null;
 }
 
 /** A queued start that still waits for that machine (start-queue.ts holds it). */
@@ -155,7 +167,7 @@ export function companionJournalRead(host: string): void {
     return;
   }
   // A machine a start was given to: what waits for it has its turn again, the companion's machine or not.
-  const given = [...waitsOn].filter(([, h]) => journalNamesOf(host).includes(h));
+  const given = [...waitsOn].filter(([, on]) => journalNamesOf(host).includes(on.host));
   for (const [id] of given) waitsNow.delete(id);
   if (given.length) pokeSoon();
   if (host !== CLOUD_BOX_HOST_ALIAS) return;
@@ -226,12 +238,14 @@ async function waitStep(task: Task, waitMs: number): Promise<'go' | 'go-unread' 
   const ownSession = !!(task.session_id || task.exec_session_id || task.plan_session_id || task.session_ids?.length);
   if (ownSession) { waitsOn.delete(task.id); return 'go'; }
   const until = Date.now() + waitMs;
-  // Known to be given to a machine: no switch and no time limit lets a start go before that one was read.
+  // Known to be given to a machine, or to run there: no switch and no time limit lets a start go before its end is known.
   for (let asked = false; ; asked = true) {
-    const host = await openGrant(task.id);
-    if (!host) { waitsOn.delete(task.id); break; }
-    waitsOn.set(task.id, host);
+    const on = await knownElsewhere(task.id);
+    if (!on) { waitsOn.delete(task.id); break; }
+    const { host, reason, grant } = on;
+    waitsOn.set(task.id, { host, reason });
     if (!asked) readJournalSoon(host, task.id, () => companionJournalRead(host));
+    if (!asked && !grant) readCompanionSoon();
     if (Date.now() >= until) return 'wait';
     await new Promise((r) => setTimeout(r, LOOK_MS));
   }
@@ -245,8 +259,8 @@ async function waitStep(task: Task, waitMs: number): Promise<'go' | 'go-unread' 
   for (let asked = false; ; asked = true) {
     const now = Date.now();
     const what = await unread(task, now, may);
-    // The companion's journal may have named a machine just now.
-    if (may.companion && await openGrant(task.id)) return await waitStep(task, Math.max(0, until - now));
+    // The companion's journal may have named a machine just now, or that machine's its session.
+    if (await knownElsewhere(task.id)) return await waitStep(task, Math.max(0, until - now));
     if (!what) return 'go';
     if (await waitedOut(task.id, now, what)) return 'go-unread';
     if (!asked && may.companion) readCompanionSoon();
