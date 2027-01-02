@@ -224,7 +224,8 @@ for (const [run, width] of WIDTHS.entries()) {
     await center(card(DECIDES))
     await card(DECIDES).getByText('Larch', { exact: true }).last().click()
     await expect(card(DECIDES), 'his choice is taken').toHaveAttribute('data-ack-stay', '', { timeout: 15_000 })
-    await expect(card(DECIDES).getByText('Replied').first()).toBeVisible()
+    // On the lighter card the row under his choice says so, as under an answer (docs/reference/threads.md).
+    await expect(card(DECIDES).locator('[data-decision-box] .org-thread-entry-meta')).toContainText('Acknowledged')
     await ringed(DECIDES, 1)
     await picture(DECIDES, 'chosen-ring')
     await looksThrough(card(THREE))
@@ -243,7 +244,8 @@ test('1568 wide: what he pressed leaves above the line he reads, wherever his po
   const errors: string[] = []
   page.on('pageerror', (e) => errors.push(e.message))
   const { sid } = leads[ABOVE]!
-  await page.setViewportSize({ width: 1568, height: 900 })
+  // Tall enough that with the list at its top the middle line is in the second card, each with its field in sight.
+  await page.setViewportSize({ width: 1568, height: 1100 })
   await isolateUiPrefs(page)
   await page.addInitScript(() => { try { localStorage.setItem('walnut.motion', 'full') } catch { /* storage blocked */ } })
   await pinPageFlags(page, FLAGS)
