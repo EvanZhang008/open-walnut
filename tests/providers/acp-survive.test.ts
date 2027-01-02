@@ -99,6 +99,30 @@ async function until(f: () => boolean, ms = 15_000) {
 }
 const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true } catch { return false } }
 
+describe('a surviving ACP worker whose folder is thrown away', () => {
+  it('ends by itself with its agent, mid-turn too; one whose folder only moved goes on', async () => {
+    const start = async (name: string) => {
+      const d = dirs(name)
+      const a = await daemonProc(d)
+      expect(await a.ask({ op: 'start', params: params(d, `sid-${name}`, true) })).toMatchObject({ ok: true })
+      const { pid } = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)[`sid-${name}`]!
+      groups.leader(pid)
+      void a.ask({ op: 'op', sid: `sid-${name}`, workerOp: 'prompt', params: { commandId: 'acp-prompt:qm-1', walnutMessageId: 'qm-1', text: 'engine-goes-quiet' } }).catch(() => null)
+      await until(() => metas(d, `sid-${name}`, 'turn-started').length > 0)
+      await a.kill()
+      expect(groupAlive(pid)).toBe(true)
+      return { base: d.base, pid }
+    }
+    // The moved one looks first each time: once the other has ended, it has looked since its move.
+    const moved = await start('moved')
+    const gone = await start('thrown')
+    fs.renameSync(moved.base, `${moved.base}-elsewhere`)
+    fs.rmSync(gone.base, { recursive: true, force: true })
+    await until(() => !groupAlive(gone.pid), 25_000)
+    expect(groupAlive(moved.pid)).toBe(true)
+  }, 60_000)
+})
+
 describe('a surviving ACP worker across a daemon kill', () => {
   it('keeps its turn: the result is in the journal once, the tool ran once, the next turn runs on the same worker', async () => {
     const d = dirs('a')

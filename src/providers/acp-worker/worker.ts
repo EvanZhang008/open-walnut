@@ -36,7 +36,7 @@ import type {
   SessionNotification,
   PermissionOptionId,
 } from '@agentclientprotocol/sdk'
-import { AcpJournal, META_ONLY, readJournal } from './journal.js'
+import { AcpJournal, META_ONLY, readJournal, unlinked } from './journal.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { redactSensitiveText } from '../../logging/redact.js'
 import { mergeAcpSpawnEnv, OP_REFUSAL_KINDS, snapshotAcpTurnUsage } from './protocol.js'
@@ -979,6 +979,9 @@ export class AcpWorker {
     }
   }
 
+  /** Nobody can read what this session writes any more (runWorkerMain). */
+  get journalDeleted(): boolean { return this.journal.deleted }
+
   private async opShutdown(): Promise<unknown> {
     this.shuttingDown = true
     this.turnWatch?.end()
@@ -1495,12 +1498,18 @@ export function runWorkerMain(): void {
     })
   }
   if (fifoPath) {
-    readFifoLines(fifoPath, onLine)
-    // No daemon has written for a day and a turn could have run: no one will ever ask again.
+    const pipe = readFifoLines(fifoPath, onLine)
+    let ending = false
     const orphan = setInterval(() => {
-      // Awake time: over a weekend asleep no daemon could write, and it writes again at the wake.
-      if (awakeBetween(lastRequestAt, Date.now()) > SURVIVE_ORPHAN_MS) void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0))
-    }, 60_000)
+      // Its pipe and its journal are both deleted (a trial server's folder, a test's): no daemon can find it again
+      // or read what it does, so it does not wait out the day below.
+      const thrownAway = unlinked(pipe) && worker.journalDeleted
+      // No daemon has written for a day and a turn could have run: no one will ever ask again. Awake time: over a
+      // weekend asleep no daemon could write, and it writes again at the wake.
+      if (ending || !(thrownAway || awakeBetween(lastRequestAt, Date.now()) > SURVIVE_ORPHAN_MS)) return
+      ending = true
+      void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0))
+    }, ORPHAN_LOOK_MS)
     orphan.unref()
     return
   }
@@ -1515,7 +1524,7 @@ export function runWorkerMain(): void {
  * shortly (5 ms after a read that got bytes, up to 50 ms while idle). Neither Bun's stream nor its
  * socket reads a FIFO opened non-blocking, and a blocking read would hold a thread and the exit.
  */
-function readFifoLines(fifoPath: string, onLine: (line: string) => void): void {
+function readFifoLines(fifoPath: string, onLine: (line: string) => void): number {
   // A daemon that restarts in the few ms before this open chmods the pipe to 0200 first: the open
   // fails (EACCES), the worker exits, and the next daemon closes its turn as a crash (known, narrow).
   const fd = fs.openSync(fifoPath, fs.constants.O_RDWR | fs.constants.O_NONBLOCK)
@@ -1545,7 +1554,11 @@ function readFifoLines(fifoPath: string, onLine: (line: string) => void): void {
     setTimeout(tick, idle)
   }
   tick()
+  return fd
 }
+
+/** How often a surviving worker looks whether anyone can still reach it. */
+const ORPHAN_LOOK_MS = 5_000
 
 /** A surviving worker no daemon wrote to for this long ends itself (the daemon's own idle limit with a turn open is 24 h). */
 const SURVIVE_ORPHAN_MS = 25 * 60 * 60 * 1000

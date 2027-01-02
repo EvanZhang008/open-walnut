@@ -61,9 +61,17 @@ export class AcpJournal {
     return this._offset
   }
 
+  /** Its file was deleted: what this worker writes reaches nobody. */
+  get deleted(): boolean { return unlinked(this.fd) }
+
   close(): void {
     try { fs.closeSync(this.fd) } catch { /* already closed */ }
   }
+}
+
+/** An open file whose last name is gone. A moved one still has its name. */
+export function unlinked(fd: number): boolean {
+  try { return fs.fstatSync(fd).nlink === 0 } catch { return false }
 }
 
 export interface JournalReadResult {
