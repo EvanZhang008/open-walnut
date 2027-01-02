@@ -228,6 +228,8 @@ const CASES: Record<string, Case> = {
   task_pin_set: { args: (s) => ({ id: s === 'bare' ? mine : shed, pinned: true }), ...both({ wrote: has('Task pinned') }) },
   task_focus_tier_set: { args: (s) => ({ id: mine, tier: s === 'bare' ? 'focus' : 'wait' }), ...both({ wrote: (r) => [...r.focus_tasks, ...r.wait_tasks].includes(mine) }) },
   task_start: { args: () => ({ id: far }), ...heldHere },
+  // Its session runs on another machine: that one's to stop, or the primary's. One of this machine: companion-own-machine-controls-e2e.test.ts.
+  task_stop: { args: () => ({ id: far }), copies: UNTAKEN, bare: { said: 'no_session', words: /has no session/ } },
   task_start_check: { args: () => ({ mode: 'default' }), ...mac },
   transfer_get: { args: () => ({ id: 'tr-0123456789ab' }), ...both({ said: 'transfer_not_found', words: /No such transfer on this server/ }) },
   task_history: { args: () => ({ id: mine }), copies: { ok: has('Tidying the beds') }, bare: NEEDS },
@@ -318,7 +320,7 @@ async function changedSince(before: string, expected: boolean): Promise<boolean>
 /** How `r` misses what the case wants; null: it does not. */
 function miss(op: string, want: Want, r: LedReply, added: boolean): string | null {
   const said = JSON.stringify(r).slice(0, 420)
-  // An op taken from every host keeps the refusal every host gets: its route's own (tests/e2e/companion-own-machine-parity-e2e.test.ts).
+  // An op taken from every host keeps the refusal every host gets: its route's own (tests/e2e/companion-own-machine-controls-e2e.test.ts..
   if (takenFromEveryHost(op) && (want === NEEDS || (want === UNTAKEN && r.code !== 'hub_unreachable'))) return !r.ok && r.api?.code === 'needs_leader' && /Mac/.test(r.message ?? '') && !added ? null : said
   if (want === NEEDS) return !r.ok && r.code === 'needs_leader' && r.api?.code === 'needs_leader' && (r.detail as { final?: unknown } | undefined)?.final === true && /Mac/.test(r.message ?? '') && !added ? null : said
   if (want === UNTAKEN) return !r.ok && r.code === 'hub_unreachable' && !added ? null : said
@@ -428,8 +430,9 @@ describe('the companion as its own machine\'s Walnut server', () => {
     const list = await box.call('', {}, { frame: { ...FRAME, capability: OWN_ANSWERS_CAPABILITY, payload: {} } })
     expect(list.ok, JSON.stringify(list)).toBe(true)
     const said = list.result as unknown as { answers: string[]; held: string[]; needsPrimary: string[] }
-    // One project's tracking note is made here, another's is not; a resume that changes nothing is no change.
-    const inPart = ['project_tracking_ensure', 'trigger_resume']
+    // One project's tracking note is made here, another's is not; a resume that changes nothing is no change;
+    // a session of this machine is stopped here, another machine's is not.
+    const inPart = ['project_tracking_ensure', 'trigger_resume', 'task_stop']
     const current = new Set(listOps().map((o) => o.name))
     const works = (op: string) => { const w = CASES[op]!.copies; return typeof w === 'object' && ('ok' in w || 'wrote' in w) }
     const ownWay = (op: string) => typeof CASES[op]!.copies === 'object' && 'said' in (CASES[op]!.copies as object) && op !== 'transfer_get'
