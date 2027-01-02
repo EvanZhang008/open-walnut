@@ -110,6 +110,7 @@ describe('his act is read by its mark, decided once when filed', () => {
       'web/src/popout/ext-panel-model.ts': 'an inbound ask (may act on the page)',
       'src/providers/session-act-core.ts': 'what a person did to a session while the primary was away (a Stop, a queued message changed)',
       'src/providers/offline-host-core.ts': 'the same act, read from its journal record',
+      'src/providers/session-stop-facts.ts': 'the same act, read from its journal record',
     }
     const MAY = ['src/core/org/thread-answer-facts.ts actMarked', /* writes it on his Acknowledge of a decision */ 'src/core/org/threads-model.ts fileMessage', 'src/core/org/threads-model.ts normalizeMessage']
     const reads: string[] = []

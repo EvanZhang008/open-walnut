@@ -42,6 +42,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
       journalStats: () => ({ drainable: 2, records: 2 }),
       sessionsOf: (h: string) => (h === HOME ? { host: 'h', asOf: 'now', sessions: [{ sid: 'sid-a' }, { sid: 'sid-b' }] } : null),
       ownerOf: (sid: string) => owners.get(sid),
+      sessionStops: () => new Map([['sid-b', { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' }]]),
       pendingHandover: (_h: string, sid?: string) => st.handover || (sid !== undefined && sid === st.waits),
       deliverHuman: async (...a: unknown[]) => { calls.push(['deliverHuman', ...a]); return ok({ messageId: 'qm-1' }) },
       handleFollowerPeer: async (...a: unknown[]) => { calls.push(['peer', ...a]); return ok({ sent: true }) },
@@ -142,7 +143,20 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(e.sessions('/other')).toEqual({ host: '', asOf: null, sessions: [] })
     const out = e.sessions(HOME) as { sessions: Array<Record<string, unknown>> }
     expect(out.sessions[0]).toMatchObject({ sid: 'sid-a', state: 'working', prompt: { requestId: 'r1', toolName: 'Bash', input: { c: 1 } }, lastActiveAt: '2026-11-01T00:00:00.000Z' })
-    expect(out.sessions[1]).toEqual({ sid: 'sid-b', state: 'stopped' })
+    // The stop that stands over it, and nothing of a turn that was never folded here.
+    expect(out.sessions[1]).toEqual({ sid: 'sid-b', state: 'stopped', stop: { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' } })
+  })
+
+  it('sessions: how the last turn ended, and nothing where the fold does not know', () => {
+    const r = rig(), session = r.deps.session
+    for (const [lastResult, lastTurn] of [
+      [{ isError: false, aborted: false }, 'completed'], [{ isError: false, aborted: true }, 'interrupted'], [{ isError: true, aborted: false }, 'failed'],
+      [{ isError: false }, undefined], [null, undefined],
+    ] as const) {
+      r.deps.session = ((sid: string) => { const s = session(sid); return s && { ...s, foldState: { turnActive: false, lastResult } } }) as typeof session
+      const [a] = (make(r.deps).sessions(HOME) as { sessions: Array<Record<string, unknown>> }).sessions
+      expect([a!.state, a!.lastTurn], JSON.stringify(lastResult)).toEqual(['idle', lastTurn])
+    }
   })
 
   it('send and permission: refused while the leader answers and for another Walnut\'s session; delivered while it is away', async () => {

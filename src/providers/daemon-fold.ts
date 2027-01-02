@@ -75,7 +75,7 @@ export interface SessionSnapshot {
    *  the clearing mechanism. Optional so snapshots from pre-field daemons
    *  keep the old behavior. */
   wakeupAt?: number | null
-  lastResult: { isError: boolean; numTurns?: number; endOffset: number } | null
+  lastResult: { isError: boolean; numTurns?: number; endOffset: number; /** A Stop, or a message that took its place, ended the turn: no error of its own. Absent: folded before this was kept, not known. */ aborted?: boolean } | null
   pid: number | null
   /** Normalized by the daemon's reap when dead (settledTurnEnd below). */
   exitCode: number | null
@@ -522,6 +522,7 @@ export function foldLine(state: FoldState, rawLine: string, lineEndV: number, pa
         : (parsed.is_error === true || next.failedLocalCommand === true) && !aborted,
       ...(typeof numTurns === 'number' ? { numTurns } : {}),
       endOffset: lineEndV,
+      aborted: aborted && !keepsFailure,
     }
     next.trailingIdle = false
   } else if (type === 'assistant') {

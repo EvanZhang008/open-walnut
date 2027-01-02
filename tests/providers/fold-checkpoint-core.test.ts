@@ -339,7 +339,10 @@ describe('fold checkpoint', () => {
     // 2026-12-27: foldLine keeps untoldBg, the background tasks that ended after the model's turn with
     // no turn since. A format 8 checkpoint has none: it folds on from there and counts the ends still
     // to come, and an older daemon drops the field, so the format stays.
-    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: '7d4fc2892347b73e' })
+    // 2027-01-02: foldLine says of each result whether a Stop ended its turn (lastResult.aborted). A format 8
+    // checkpoint says nothing of its last result: read as not known (follower-entry-core.ts sessions), and the
+    // next result says it, so the format stays.
+    expect({ format: FOLD_CHECKPOINT_FORMAT, logicHash }).toEqual({ format: 8, logicHash: 'c052662dd28a0642' })
 
     // The factory's own FORMAT is the one written.
     fs.writeFileSync(jsonl, content(20))

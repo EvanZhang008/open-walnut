@@ -33,7 +33,7 @@ export interface FollowerLiveSession {
   pid?: number | null
   jsonlPath: string
   pendingCtrl?: { reqId: string; toolName?: string; request?: unknown } | null
-  foldState?: { turnActive?: boolean } | null
+  foldState?: { turnActive?: boolean; lastResult?: { isError: boolean; aborted?: boolean } | null } | null
 }
 
 type Log = (level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>) => void
@@ -42,7 +42,7 @@ export interface FollowerEntryDeps<L> {
   fs: { statSync(p: string): { mtime: Date } }
   leaderBook: Pick<LeaderBook, 'recordOf' | 'primaryAgeMs' | 'heardSinceBoot' | 'backupLead'>
   offline: Pick<OfflineHost,
-    | 'journalStats' | 'sessionsOf' | 'sliceRowsOf' | 'ownerOf' | 'pendingHandover' | 'deliverHuman' | 'handleFollowerPeer'
+    | 'journalStats' | 'sessionsOf' | 'sliceRowsOf' | 'ownerOf' | 'pendingHandover' | 'deliverHuman' | 'handleFollowerPeer' | 'sessionStops'
     | 'handleFollowerWaiting' | 'followerTriggers' | 'followerTriggerTest' | 'pendingFor' | 'checkTaskStart' | 'taskStarted'
     | 'checkSession' | 'noteSessionWaiting' | 'noteSession' | 'noteRoutineTask'>
   hostStart: HostStart
@@ -194,6 +194,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   function sessions(home: string): Record<string, unknown> {
     const copy = offline.sessionsOf(home)
     if (!copy) return { host: '', asOf: null, sessions: [] }
+    const stops = offline.sessionStops(home)
     const list = copy.sessions.map((s) => {
       const live = deps.session(s.sid)
       const running = live?.state === 'running'
@@ -204,7 +205,9 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       const prompt = pc && req.subtype === 'can_use_tool'
         ? { requestId: pc.reqId, toolName: pc.toolName || (typeof req.tool_name === 'string' ? req.tool_name : 'tool'), input: req.input ?? {}, ...(typeof req.decision_reason === 'string' ? { reason: req.decision_reason } : {}) }
         : null
-      return { ...s, state: !running ? 'stopped' : live!.foldState?.turnActive ? 'working' : 'idle', ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
+      const ended = live?.foldState?.turnActive ? null : live?.foldState?.lastResult
+      const stop = stops.get(s.sid)
+      return { ...s, state: !running ? 'stopped' : live!.foldState?.turnActive ? 'working' : 'idle', ...(ended && (ended.isError || ended.aborted !== undefined) ? { lastTurn: ended.isError ? 'failed' : ended.aborted ? 'interrupted' : 'completed' } : {}), ...(stop ? { stop } : {}), ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
     })
     return { host: copy.host, asOf: copy.asOf, sessions: list }
   }

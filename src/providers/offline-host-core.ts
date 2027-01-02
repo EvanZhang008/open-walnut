@@ -53,6 +53,7 @@ import type { LeaderHadBook } from './leader-had-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { CLOSE_OPS, bulkWithout, closesOfCall, readAsExecutor, type CloseRow } from '../ops/close-call.js'
+import { sessionStopsOf } from './session-stop-facts.js'
 
 /**
  * Pending records per Walnut a host keeps for its Mac before it refuses a write: a busy day of
@@ -6491,6 +6492,8 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     localCandidate: (home: string, rawCallerSid: string, capability: string, payload: Record<string, unknown>): boolean => localCall(home, rawCallerSid, capability, payload) !== null,
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */
     handleFollowerPeer,
+    /** The stop that stands over each of the home's sessions (session-stop-facts.ts). */
+    sessionStops: (home: string) => sessionStopsOf(recordsOf(home)),
     /** What a leader's answer to a relayed call says of requests, and an answer relayed to it (opened-requests-core.ts). */
     noteLeaderAnswer, noteAnswerRelayed,
     /** A same-host send handed to this host's Walnut server while the server answers: written once, by it or by the relay. */

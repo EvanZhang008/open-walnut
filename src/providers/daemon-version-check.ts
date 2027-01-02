@@ -624,6 +624,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/session-act-core.ts',
   // A stop or an interrupt the companion or this host's own server asks for, one way (session-control-core.ts).
   'src/providers/session-control-core.ts',
+  // The stop that stands over a session here, for the rows its server shows (session-stop-facts.ts).
+  'src/providers/session-stop-facts.ts',
   // The offline search on a host: same rule.
   'src/providers/offline-search-core.ts',
   'src/providers/offline-board-core.ts',

@@ -452,6 +452,7 @@ SOURCES=(
   src/providers/live-settings-core.ts
   src/providers/session-act-core.ts
   src/providers/session-control-core.ts
+  src/providers/session-stop-facts.ts
   src/providers/offline-search-core.ts
   src/providers/offline-board-core.ts
   src/lib/memory-doc-name.ts
