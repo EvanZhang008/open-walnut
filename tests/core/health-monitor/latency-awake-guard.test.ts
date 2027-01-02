@@ -56,7 +56,7 @@ const AWAKE_ONLY: Record<string, { file: string; marker: RegExp; why: string }> 
   },
   'send.delivery.pod': {
     file: 'src/providers/delivery-latency.ts',
-    marker: /const podWait = sleptOrPod - sleptOrNoServer\n/,
+    marker: /const podWait = Math\.min\(wall, unionMs\(\[\.\.\.sleep, \.\.\.noServer, \.\.\.podNow\]\)\) - sleptOrNoServer\n/,
     why: 'the pod\'s share is only what sleep and no server did not already cover',
   },
 }

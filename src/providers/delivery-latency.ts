@@ -37,7 +37,7 @@
 import { serverDownIntervals, sleepIntervals } from '../lib/sleep-ledger.js'
 import { machineStarvedIntervals } from '../core/machine-starved-ledger.js'
 
-export interface DeliveredRow { id: string; enqueuedAt: string; heldSpans?: Interval[] }
+export interface DeliveredRow { id: string; enqueuedAt: string; heldSpans?: Array<Interval & { again?: true }> }
 
 /** What the daemon said instead of writing the line (onFate). */
 export interface KnownLineFate { fate: string; writtenAt?: number }
@@ -116,10 +116,10 @@ export interface DeliveryLatency {
   linkDownMs?: number
   /**
    * The longest a row of the batch waited for its pod to be ready (none of it asleep or without a
-   * server): the longest, not `messageId`'s own, for held rows go together and tie on `deliveryMs`.
+   * server, nor one that was over before it was queued again): the longest, not `messageId`'s own, for held rows go together and tie on `deliveryMs`.
    */
   podWaitMs?: number
-  /** The row's time held out of delivery left out of it (none of it asleep or link down). */
+  /** The row's time held out of delivery left out of it, a pod's wait that was over in it included (none of it asleep or link down). */
   heldMs?: number
   /** The part of `deliveryMs` the machine starved this server (none of it left out above). */
   starvedMs?: number
@@ -207,10 +207,15 @@ export function deliveryLatency(
     const hostAway = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...pod]))
     const out = Math.min(wall, unionMs([...sleep, ...noServer, ...down, ...pod, ...held]))
     const serverDown = sleptOrNoServer - slept
-    const podWait = sleptOrPod - sleptOrNoServer
+    // Of a row that was delivered before and is back (its pod went down again), a wait that was over before
+    // it came back was measured then: counted again, ten short ones read as one of a quarter of an hour.
+    // The one it came back in is still open at that moment, and counts from its start.
+    const back = wall > 0 ? clip(r.heldSpans?.filter((h) => h?.again), enq, to) : []
+    const podNow = pod.filter((i) => !back.some((h) => i.start >= h.start && i.end <= h.end))
+    const podWait = Math.min(wall, unionMs([...sleep, ...noServer, ...podNow])) - sleptOrNoServer
     const linkDown = hostAway - sleptOrPod
     longestPodWait = Math.max(longestPodWait, podWait)
-    const heldOut = out - hostAway
+    const heldOut = out - hostAway + (sleptOrPod - sleptOrNoServer - podWait)
     const ms = Math.max(0, wall - out)
     // The machine's share: starved time the parts left out above did not already cover.
     const starvedIn = wall > 0 ? starvedSpans(enq, to) : []

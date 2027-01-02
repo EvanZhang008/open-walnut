@@ -96,6 +96,21 @@ describe('what the pod wait covers', () => {
       .toEqual({ deliveryMs: MIN, messageId: 'a', wallMs: 37 * MIN, podWaitMs: 34 * MIN, linkDownMs: 2 * MIN })
   })
 
+  it('a message sent again after each of ten losses waits for the last one, not for all of them', () => {
+    // Down for 2 minutes in every 10; each time it is queued again just before the pod is ready.
+    const downs = Array.from({ length: 10 }, (_, k) => ({ start: T + k * 10 * MIN, end: T + (k * 10 + 2) * MIN }))
+    const podWait = (from: number, to: number) => downs.flatMap((d) => span(d.start, d.end)(from, to))
+    const row = { id: 'again', enqueuedAt: iso(T), heldSpans: [{ start: T, end: T + 91 * MIN, again: true as const }] }
+    const lat = deliveryLatency([row], T + 92 * MIN, undefined, { slept: () => [], podWait })
+    expect(lat).toEqual({ deliveryMs: 0, messageId: 'again', wallMs: 92 * MIN, podWaitMs: 2 * MIN, heldMs: 90 * MIN })
+    // One long loss still reads whole, though the row was queued again at its end.
+    const long = deliveryLatency([{ ...row, heldSpans: [{ start: T, end: T + 39 * MIN, again: true as const }] }], T + 40 * MIN, undefined, { slept: () => [], podWait: span(T + 5 * MIN, T + 40 * MIN) })
+    expect(long.podWaitMs).toBe(35 * MIN)
+    // Held for another reason (the person was editing it) is no earlier delivery: the pod's wait in it counts.
+    const first = deliveryLatency([{ ...row, heldSpans: [{ start: T, end: T + 39 * MIN }] }], T + 40 * MIN, undefined, { slept: () => [], podWait: span(T + 5 * MIN, T + 25 * MIN) })
+    expect(first.podWaitMs).toBe(20 * MIN)
+  })
+
   it('a batch reports its longest pod wait, whichever row is its slowest', () => {
     const waits: OutOfPathWaits = { slept: () => [], podWait: span(T - MIN, T + 34 * MIN) }
     const rows = [{ id: 'old', enqueuedAt: iso(T) }, { id: 'new', enqueuedAt: iso(T + 30 * MIN) }]

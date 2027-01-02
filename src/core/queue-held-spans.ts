@@ -36,22 +36,23 @@ import type { QueuedMessage } from './session-queue-store.js';
 import { START_RECOVERY_HELD_REASON } from './relay-fates.js';
 import { folderWaitMark } from './sessions/folder-wait.js';
 
-export interface HeldSpan { start: number; end: number }
+/** `again`: no hold, but the time up to when a row that was delivered before came back to the queue. */
+export interface HeldSpan { start: number; end: number; again?: true }
 
 /** The most spans a row keeps (newest last): a row is held a handful of times at most. */
 export const HELD_SPANS_MAX = 16;
 
 type Holdable = Pick<QueuedMessage, 'heldSpans'>;
 
-function withSpan(spans: HeldSpan[] | undefined, start: number, end: number): HeldSpan[] | undefined {
+function withSpan(spans: HeldSpan[] | undefined, start: number, end: number, again?: true): HeldSpan[] | undefined {
   if (!Number.isFinite(start) || !Number.isFinite(end) || !(end > start)) return spans;
-  const out = [...(spans ?? []), { start, end }];
+  const out = [...(spans ?? []), { start, end, ...(again ? { again } : {}) }];
   return out.length > HELD_SPANS_MAX ? out.slice(-HELD_SPANS_MAX) : out;
 }
 
 /** Record that `row` was held from `start` to `end` (ms), in place. */
-export function addHeldSpan(row: Holdable, start: number, end: number): void {
-  const next = withSpan(row.heldSpans, start, end);
+export function addHeldSpan(row: Holdable, start: number, end: number, again?: true): void {
+  const next = withSpan(row.heldSpans, start, end, again);
   if (next) row.heldSpans = next;
 }
 
@@ -73,7 +74,7 @@ export function noteMeasured(rows: ReadonlyArray<Pick<QueuedMessage, 'id' | 'enq
 export function handedBack(row: Holdable & Pick<QueuedMessage, 'id' | 'enqueuedAt'>, now: number = Date.now()): void {
   const was = measured.get(row.id);
   measured.delete(row.id);
-  if (was === row.enqueuedAt) addHeldSpan(row, Date.parse(row.enqueuedAt), now);
+  if (was === row.enqueuedAt) addHeldSpan(row, Date.parse(row.enqueuedAt), now, true);
 }
 
 /**
@@ -88,7 +89,7 @@ export function queuedAgain(row: Holdable & Pick<QueuedMessage, 'id' | 'enqueued
   }
   // The delivery measured before was the other row's: a slow one from here on counts.
   measured.delete(row.id);
-  addHeldSpan(row, Date.parse(row.enqueuedAt), now);
+  addHeldSpan(row, Date.parse(row.enqueuedAt), now, true);
 }
 
 /** Record the time `row` has been parked so far, unless its hold is the resume path's own. */

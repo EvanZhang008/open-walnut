@@ -615,6 +615,10 @@ from its copy on any backend. So (`src/core/pods/sessions-back.ts`):
   session). A command such as `/compact` is not;
 - once the pod is back, its Walnut server is asked for each one from after that state, and those it has not
   got are queued again under their own line id. Claude Code runs an id once;
+- a pod can go down by itself on a machine that is fine, above all when it reaches its memory limit. Its sessions
+  are told so in the cluster's own words, and that the programs in the snapshot run again: told only that the
+  machine was lost, a session starts the same work again and the pod goes down again within minutes;
+- the word of an earlier loss is not sent again with the next one;
 - a session that was at work goes on without being asked. It is told first that how far it got is not
   certain, and to check what must not be done twice;
 - its old CLI is started again on the conversation (`--resume`), and what the leader had read of its stream

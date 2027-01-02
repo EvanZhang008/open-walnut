@@ -73,6 +73,8 @@ export interface TaskPod {
    * be newer, or could not be used, so it is unpacked beside the work, and no new copy is made until it is.
    */
   back?: { at: string; to: 'copy' | 'snapshot'; snapshot?: string; beside?: true;
+    /** What its cluster said of it as it went down; absent when its machine is known to be gone or nothing was said. */
+    said?: string
     /** When it first could not be put there. */
     since?: string;
     /** The sessions at work as it was lost: they carry on (sessions-back.ts). */

@@ -43,7 +43,7 @@ export interface QueuedMessage {
    * When it was held where no delivery could take it (parked, or out of the queue for a
    * move), epoch ms: its delivery wait leaves these out (queue-held-spans.ts).
    */
-  heldSpans?: Array<{ start: number; end: number }>;
+  heldSpans?: Array<{ start: number; end: number; again?: true }>;
   /** A move took it out of its queue at this time (epoch ms); cleared when it is put back. */
   takenAt?: number;
   /**

@@ -462,7 +462,7 @@ describe('rows whose line may be in a CLI', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const T = Date.parse('2030-01-01T10:00:00.000Z');
-      const took = { start: T, end: T + 600_000 };
+      const took = { start: T, end: T + 600_000, again: true };
       vi.setSystemTime(T);
       for (const id of ['qm-back', 'qm-never', 'qm-again']) await enqueueMessage(SID, id, { id });
       const rows = await markProcessing(SID);

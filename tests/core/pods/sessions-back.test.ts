@@ -67,6 +67,15 @@ describe('a pod that went back to an earlier state', () => {
     await back({ at })
     expect((await getQueue(S)).map((m) => m.heldSpans?.length)).toEqual(rows.map((m) => m.heldSpans?.length))
   })
+  it('the word of an earlier loss is not sent again with the next one', async () => {
+    await deliver('a')
+    for (const min of [3, 2, 1]) {
+      await back({ at: ago(min) })
+      expect(await queued()).toEqual([NOTICE, 'a'])
+      const ids = (await getQueue(S)).map((m) => m.id)
+      await markProcessing(S); await removeProcessed(S, ids)
+    }
+  })
   it('what its CLI once said of that line does not pass for it now', async () => {
     const { awaitLine, noteLineState } = await import('../../../src/providers/line-consumption.js')
     await deliver('a'); noteLineState(S, 'line-a', 'completed')

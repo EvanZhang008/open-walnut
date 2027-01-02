@@ -543,7 +543,7 @@ async function openNow(taskId: string): Promise<void> {
       const { restoreCopy } = await import('./bucket.js')
       const missing = await overLinks(b, pod.name, setup, by, () => restoreCopy(b, pod.name, copy.cwd, pod.bucket!))
       copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older and cannot be opened now; earlier conversations and code are in the older versions of its copy, kept for days (docs/reference/kubernetes-pods.md, "An earlier copy, taken back")` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
-      back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone. A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
+      back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone.${pod.back?.said ? ` Before it went down its cluster said: "${pod.back.said}". If that names a limit of this pod, such as its memory, run less at once than you did.` : ''} A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
     }
     // Lost at work, and what was kept here as an earlier pod of it closed is all there is.
     if (files && pod.back?.working?.length) back = { ...pod.back, ready: { since: pod.saved!.at, text: `This machine was lost, and you are on a new one with what was kept on ${pod.saved!.at}. What you did after that is not here, while what you sent or pushed then did go out: check before you do it again.` } }
@@ -696,6 +696,12 @@ export function driveWake(taskId: string): Promise<void> {
   return job
 }
 
+/**
+ * What its cluster said of a pod that went down, when its machine is not known to be gone: a pod can end by itself,
+ * at its memory limit above all. Quoted, never read as the cause: it can be the last failed step of its cluster.
+ */
+const downSaid = (v: PodView): string | undefined => (v.state === 'crashed' && !v.machine && v.message ? clause(v.message.replace(/\s+/g, ' ').slice(0, 200)) : undefined)
+
 /** What a lost pod goes back to, decided once and written down before anything is done. */
 async function goBackTo(b: PodBackendConfig, taskId: string, view: PodView): Promise<'snapshot' | 'copy'> {
   const { capabilities } = await polledStatus(b)
@@ -708,7 +714,9 @@ async function goBackTo(b: PodBackendConfig, taskId: string, view: PodView): Pro
     && ((await configNow()).pods?.repos ?? []).some((r) => r.name === pod.cwd?.split('/').pop())
     && (await backendWithRoom(b.id)).backend?.id === b.id
   const working = await (await import('./sessions-back.js')).sessionsAtWork(pod.name)
-  await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(working.length ? { working } : {}), ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
+  const said = downSaid(view)
+  if (said) log.session.warn('pods: a pod went down', { taskId, pod: pod.name, said })
+  await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(said ? { said } : {}), ...(working.length ? { working } : {}), ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
   await (await import('./sessions-back.js')).carriedByPod(working)
   return copy ? 'copy' : 'snapshot'
 }
@@ -735,7 +743,9 @@ async function toldBack(b: PodBackendConfig, taskId: string): Promise<void> {
 
 /** The copy beside the snapshot it went back to, when that may be newer; what its sessions are to be told. */
 async function besideSnapshot(b: PodBackendConfig, taskId: string, pod: TaskPod, back: NonNullable<TaskPod['back']>): Promise<NonNullable<typeof back.ready>> {
-  let text = `This machine was lost, and you are back at its last snapshot${back.snapshot ? `, begun ${back.snapshot}` : ''}. What you did after that is not here, while what you sent or pushed then did go out: check before you do it again.`
+  // Told only that its machine was lost, a session ran the same again, and the programs in the snapshot did too: one pod ran
+  // out of memory seven times in two hours (2027-01-02).
+  let text = `${back.said ? `This pod went down, and its cluster said: "${back.said}". You` : 'This machine was lost, and you'} are back at its last snapshot${back.snapshot ? `, begun ${back.snapshot}` : ''}.${back.said ? ' Every program that ran then runs again. If that names a limit of this pod, such as its memory, it is soon reached again: before anything else see what takes it (`free -m`, `ps`), stop what you started and no longer need by its pid (`walnut-stop-tree <pid>`), and run less at once.' : ''} What you did after that is not here, while what you sent or pushed then did go out: check before you do it again.`
   // Meant for the copy, and up on its snapshot all the same: as one that could not be told.
   if ((back.beside || back.to === 'copy') && pod.bucket) {
     // In the task's directory: there the next copy holds it too, should this pod be lost as well.
@@ -753,7 +763,7 @@ async function besideSnapshot(b: PodBackendConfig, taskId: string, pod: TaskPod,
     }
   }
   const ready = { text, ...(back.snapshot ? { since: back.snapshot } : {}) }
-  await say(taskId, { back: { ...back, ready }, note: `This pod's machine was lost at ${back.at}: it is back at its snapshot${back.snapshot ? ` of ${back.snapshot}` : ''}.` })
+  await say(taskId, { back: { ...back, ready }, note: `This pod${back.said ? ` went down at ${back.at} (its cluster said: "${back.said}")` : `'s machine was lost at ${back.at}`}: it is back at its snapshot${back.snapshot ? ` of ${back.snapshot}` : ''}.` })
   return ready
 }
 
@@ -1072,7 +1082,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
   if (pod.back && view.state === 'awake') { await say(task.id, { wants: 'wake' }); void driveWake(task.id); return }
   // It failed to open and could not be dropped then: nothing ran in it, and it holds a place.
   if (pod.state === 'failed' && !pod.ready_at) { await (await import('./closing.js')).dropUnusedPod(b, pod.name); return }
-  if (view.state === 'crashed') { notePodWaiting(pod.name); await step(task.id, { state: 'crashed', message: 'Walnut brings back its last saved state.' }, { wants: 'wake', down: view.machine ?? pod.down ?? 'other' }); void driveWake(task.id); return }
+  if (view.state === 'crashed') { notePodWaiting(pod.name); await step(task.id, { state: 'crashed', message: `${downSaid(view) ? `Its cluster says: "${downSaid(view)}". ` : ''}Walnut brings back its last saved state.` }, { wants: 'wake', down: view.machine ?? pod.down ?? 'other' }); void driveWake(task.id); return }
   if (view.state === 'asleep' || view.state === 'sleeping') {
     await setPodRowOn(pod.name, false)
     if (pod.state !== view.state) await say(task.id, { state: view.state, message: undefined })

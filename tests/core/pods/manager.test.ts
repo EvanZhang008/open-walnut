@@ -705,6 +705,23 @@ describe('a pod whose machine was lost', () => {
     expect(w.notices).toEqual([expect.stringContaining(`last snapshot, begun ${T2}`)])
     expect(podOf().back).toBeUndefined()
   })
+  it('one that went down by itself is told what its cluster said, and that the same programs run again', async () => {
+    vi.spyOn(cluster, 'wake').mockImplementationOnce(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', message: 'killed for exceeding its memory limit', savedAt: T2 }) })
+    await send({ ...whole, changed_at: T1, packed_at: T1, at: T1 }); await awake()
+    expect(w.notices).toEqual([expect.stringMatching(/its cluster said: "killed for exceeding its memory limit"[\s\S]*last snapshot, begun 2030-01-01T00:05[\s\S]*runs again/)])
+    expect(w.notices[0]).not.toContain('This machine was lost')
+    expect(podOf().note).toContain('"killed for exceeding its memory limit"')
+  })
+  it('made again from its copy, it is told too what its cluster said', async () => {
+    vi.spyOn(cluster, 'wake').mockImplementationOnce(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', message: 'killed for exceeding its memory limit', savedAt: T1 }) })
+    await send(whole); await awake()
+    expect(w.notices).toEqual([expect.stringMatching(/made again from the copy[\s\S]*its cluster said: "killed for exceeding its memory limit"/)])
+  })
+  it('one whose machine the cluster says was lost is told that, and nothing more', async () => {
+    vi.spyOn(cluster, 'wake').mockImplementationOnce(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', machine: 'lost', message: 'Its machine was lost.', savedAt: T2 }) })
+    await send({ ...whole, changed_at: T1, packed_at: T1, at: T1 }); await awake()
+    expect(w.notices).toEqual([expect.stringContaining('This machine was lost, and you are back at its last snapshot')])
+  })
   it.each([
     ['the snapshot has no time', undefined, whole],
     ['the copy has no time', T1, { at: T2, talk: 'a', work: 'b' }],

@@ -18,6 +18,9 @@ const MARGIN_MS = 2 * 60_000
 /** With no time for the state it is in: an awake pod is saved more often than this. */
 const UNKNOWN_MS = 30 * 60_000
 
+/** The word of a loss, by the id of its queue row. */
+const NOTICE_ID = 'qm-pod-back-'
+
 type SentRow = Pick<QueuedMessage, 'id' | 'message' | 'enqueuedAt' | 'seq' | 'lineUuid' | 'sentBy' | 'sentAs'> & { at: number }
 
 async function dir(): Promise<string> { return path.join((await import('../../constants.js')).WALNUT_HOME, 'local', 'pod-messages') }
@@ -33,7 +36,8 @@ const writing = new Map<string, Promise<void>>()
 /** These rows were delivered, and leave the queue. Kept only for a session in a pod. */
 export function keepDelivered(sid: string, rows: readonly QueuedMessage[]): void {
   const now = Date.now()
-  const mine = rows.map((m): SentRow => ({ id: m.id, message: m.message, enqueuedAt: m.enqueuedAt, at: now, ...(m.seq === undefined ? {} : { seq: m.seq }), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) }))
+  // Not the word of an earlier loss: the next one is told in full, and each loss would bring one more of them.
+  const mine = rows.filter((m) => !m.id.startsWith(NOTICE_ID)).map((m): SentRow => ({ id: m.id, message: m.message, enqueuedAt: m.enqueuedAt, at: now, ...(m.seq === undefined ? {} : { seq: m.seq }), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) }))
   if (!mine.length) return
   const job = keepStoreWork((writing.get(sid) ?? Promise.resolve()).then(async () => {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
@@ -195,14 +199,14 @@ async function bringBack(pod: string, o: WentBack, s: SessionRecord): Promise<vo
   const stop = heldByPersonStop(s)
   const missing = (await missingRows(pod, sid, since)).filter((m) => !stop || Date.parse(m.enqueuedAt) > Date.parse(stop.at))
   const atWork = missing.length > 0 || (!stop && o.working.includes(sid))
-  const body = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'pod-back', note: atWork ? 'about this machine, which was lost while you worked: carry on' : 'about this machine: not a request' }, body: [
+  const body = buildWalnutMessage({ kind: 'notification', attrs: { from: 'Walnut', outcome: 'pod-back', note: atWork ? 'about this machine, which went down while you worked: carry on' : 'about this machine: not a request' }, body: [
     o.text,
-    ...(atWork ? ['You were at work when it was lost, and how far that got is not certain. First check what is already done, above all what must not be done twice (a push, a message, a deploy); then carry on.'] : []),
+    ...(atWork ? ['You were at work when it went down, and how far that got is not certain. First check what is already done, above all what must not be done twice (a push, a message, a deploy); then carry on.'] : []),
     ...(missing.length ? ['What was sent to you after that point follows again, word for word, where this conversation has not got it.'] : []),
   ].join(' ') })
   const waits = (await getQueue(sid)).filter((m) => m.status !== 'parked')
   if (atWork || waits.length) {
-    const id = `qm-pod-back-${sid}-${Date.parse(o.at)}`
+    const id = `${NOTICE_ID}${sid}-${Date.parse(o.at)}`
     await enqueueMessage(sid, frameForSource(body, 'pod-back'), { id, onceById: true, sentBy: 'agent', source: 'pod-back' })
     // Restart recovery may have taken the same loss on as the pod linked, or still be judging it: this message is
     // the one that carries it on, and the task is held until its CLI is up.
