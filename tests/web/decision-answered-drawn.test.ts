@@ -156,7 +156,7 @@ async function draw(t: Row, anew = false): Promise<void> {
 /** Every line he can open, opened. */
 async function openAll(): Promise<void> {
   for (let i = 0; i < 6; i++) {
-    const shut = [...host.querySelectorAll('[aria-expanded="false"]')].filter((k) => /Acknowledged|Replied|Request|messages|answered|bench/.test(k.textContent ?? ''))
+    const shut = [...host.querySelectorAll('[aria-expanded="false"]')].filter((k) => /Acknowledged|Earlier|Replied|Request|messages|answered|bench/.test(k.textContent ?? ''))
     if (!shut.length) return
     await act(async () => { shut[0]!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
   }
