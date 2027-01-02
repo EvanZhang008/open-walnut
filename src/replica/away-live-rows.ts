@@ -114,11 +114,29 @@ function reasonOf(row: SessionRecord, status: SessionRecord['process_status'], l
   return row.process_status === 'stopped' && row.status_reason ? row.status_reason : 'daemon_reported_exit'
 }
 
-/** The row with what runs now: the same object where nothing is known of it here. */
+/** Two machines' clocks, and the last lines of a process that failed, are no work done since. */
+const SAME_MOMENT_MS = 60_000
+
+/**
+ * Whether the error the primary recorded is still the session's last word: nothing of it runs here, or its engine's
+ * worker only rests after the turn that failed, and it did nothing since. The primary's words of it stay then; a
+ * stop made here since ends it, as the primary's own stop of an errored session does.
+ */
+function errorStands(row: SessionRecord, status: SessionRecord['process_status'], live: LiveSession): boolean {
+  if (row.process_status !== 'error' || live.stop?.how === 'session') return false
+  if (status !== 'stopped' && !(status === 'idle' && live.lastTurn === 'failed' && row.status_reason === 'api_error')) return false
+  const since = row.last_status_change ?? row.lastActiveAt ?? ''
+  // A turn that began since, or one that ended since in any way but that failure.
+  if (live.moves?.some((m) => m.at > since && (m.state === 'working' || (m.state === 'idle' && m.end !== 'failed')))) return false
+  return !live.lastActiveAt || Date.parse(live.lastActiveAt) - Date.parse(since) <= SAME_MOMENT_MS
+}
+
+/** The row with what runs now: the same object where nothing is known of it here, or nothing changed it. */
 export function withLiveSession(row: SessionRecord, live: LiveSession | undefined, now: () => number = Date.now): SessionRecord {
   if (!saysState(live, row.engine)) return row
   if (judgedByHost(row)) return withStarts(row, live.moves)
   const status = hostSessionStatus(live.state)
+  if (errorStands(row, status, live)) return row
   const out: SessionRecord = { ...row, process_status: status }
   const reason = reasonOf(row, status, live)
   if (reason) out.status_reason = reason

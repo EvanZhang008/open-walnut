@@ -69,6 +69,35 @@ describe('the row of a session on this host', () => {
     expect(withLiveSession(other, undefined)).toBe(other)
   })
 
+  it('an error the primary recorded stays until the session does something again', () => {
+    const T = (m: number) => `2026-12-20T13:${String(m).padStart(2, '0')}:00.000Z`
+    const failed = (over: Partial<SessionRecord> = {}) => row({
+      process_status: 'error', status_reason: 'api_error', errorMessage: 'The provider refused the rake', errorKind: 'terminal', last_status_change: T(10), activity: undefined, pendingPermission: undefined, ...over,
+    } as Partial<SessionRecord>)
+    const ended = { state: 'stopped', lastActiveAt: T(10) }
+    // Its process is gone, as the error says: seen here to end a moment later, or not seen by a process manager restarted since.
+    for (const live of [{ ...ended, moves: [{ at: T(11), state: 'stopped' }, { at: T(9), state: 'working' }] }, ended, { state: 'stopped' }]) {
+      const was = failed()
+      expect(withLiveSession(was, liveSessionOf(live))).toBe(was)
+    }
+    // An engine's worker lives on after a turn that failed: at rest since, the error is its last word.
+    const codex = failed({ engine: 'codex' } as Partial<SessionRecord>)
+    expect(withLiveSession(codex, liveSessionOf({ state: 'idle', worker: true, lastTurn: 'failed', moves: [{ at: T(10), state: 'idle', end: 'failed' }, { at: T(9), state: 'working' }] }))).toBe(codex)
+    // It went on since: by a turn seen here, or by what it wrote long after.
+    for (const live of [
+      { ...ended, moves: [{ at: T(30), state: 'stopped' }, { at: T(20), state: 'working' }] }, { ...ended, moves: [{ at: T(20), state: 'idle', end: 'completed' }] }, { state: 'stopped', lastActiveAt: T(40) },
+      { state: 'working' }, { state: 'idle', lastTurn: 'completed' },
+    ]) {
+      const now = withLiveSession(failed(), liveSessionOf(live))
+      expect(now.process_status, JSON.stringify(live)).not.toBe('error')
+      expect([now.errorMessage, now.errorKind]).toEqual([undefined, undefined])
+    }
+    // A link the primary lost is no failure of the session's: its process runs here.
+    expect(withLiveSession(failed({ status_reason: 'remote_unreachable' } as Partial<SessionRecord>), liveSessionOf({ state: 'idle', lastTurn: 'failed' })).process_status).toBe('idle')
+    // Stopped here since: a stop ends an errored session too, as the primary's own does (session-stop.ts).
+    expect(withLiveSession(failed(), liveSessionOf({ ...ended, stop: stop() }))).toMatchObject({ process_status: 'stopped', status_reason: 'user_terminated', personStop: { by: 'person' } })
+  })
+
   it('no state told is no state: the row stays as the copy has it, whatever its engine', () => {
     for (const r of [row(), row({ engine: 'codex' } as Partial<SessionRecord>)]) expect(withLiveSession(r, liveSessionOf({ sid: SID, worker: true }))).toBe(r)
     // An older process manager looks for every session among Claude Code's processes: what it says of another engine's is not known.
