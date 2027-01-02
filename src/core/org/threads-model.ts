@@ -1658,8 +1658,10 @@ export function updateThread(file: ThreadsFile, id: string, patch: ThreadPatch, 
   if (patch.watch === false && cur.watched) checkHisWatch(cur, by, 'unwatched');
   if (patch.close && !cur.closed) checkHisWatch(cur, by, 'closed');
   if (onlyWatch(patch)) return watchOnly(file, cur, patch, by, at);
-  // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer.
-  if (onlyOutdated(patch)) return outdatedOnly(file, cur, patch, by, at);
+  // An Outdated flag alone (organize/outdated.ts): only the flag is written, so the card neither moves nor reads newer. One that ends a question
+  // a later write left open is a write like any other, as it is on a card in needs: the page greys a card that stops waiting on him by its time.
+  const ends = !!patch.outdated?.trim() && by !== 'human' && outdatedEnds(cur) && keptDecisions(cur).length > 0;
+  if (onlyOutdated(patch) && !ends) return outdatedOnly(file, cur, patch, by, at);
   // A reopen is the one reopen write (thread-closed-by.ts reopened): its close, done mark and state mark go first; its state is settled below.
   const next: OrgThread = patch.reopen ? { ...reopened(cur, at, true), by, ...(by === 'human' ? { reopenedByHim: at } : {}) } : { ...cur, updatedAt: at, by };
   if (patch.answer_off !== undefined) {
