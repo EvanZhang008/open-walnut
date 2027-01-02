@@ -4979,7 +4979,7 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   // One with no process in the registry ended, if it ran here; else what it does is not known here.
   session: (sid) => ofSession(sid, (row) => engines.live(row), () => {
     const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')
-    return sessions.get(sid) ?? (fs.existsSync(jsonlPath) || journaledIds().has(sid) ? { state: 'dead', jsonlPath } : undefined)
+    return sessions.get(sid) ?? (livedHere(sid) ? { state: 'dead', jsonlPath } : undefined)
   }),
   // A worker's moves are noted under its own id.
   turnMoves: { endOf: turnMoves.endOf, of: (sid) => turnMoves.of(ofSession(sid, (row) => row.runtimeId, () => sid)) },
