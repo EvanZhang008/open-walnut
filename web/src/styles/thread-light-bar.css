@@ -78,7 +78,7 @@
 /* No room for Clear all beside the counts, where he is and the views' keys (by time the switch of the two ways too, from 960 px on): it went
    over the eye and that switch. It is the first row of the Organize menu there (OrganizeClear.tsx), as it is beside "1 not sent" in a row a little wider. */
 @container thread-list-bar (min-width: 640.02px) and (max-width: 879.98px) {
-  .thread-light-keys-line > .thread-light-clear { display: none; }
+  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
 }
 @container thread-list-bar (min-width: 960px) and (max-width: 1119.98px) {
   .has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
@@ -91,10 +91,10 @@
 }
 /* Nor for the words of Filter and Organize beside four views: their icons, as in a narrow row. */
 @container thread-list-bar (min-width: 640.02px) and (max-width: 760px) {
-  .thread-light-bar .thread-places-word { display: none; }
-  .thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
-  .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
+  .has-filter.thread-light-bar .thread-places-word { display: none; }
+  :is(.has-filter, .has-watch).thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
+  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
 
 /* A NARROW ROW: the keys of the views first (By thread / By conversation is one key with a menu there),
@@ -132,11 +132,16 @@
   .has-line.thread-light-bar .thread-light-way { flex: none; order: 1; margin-left: auto; }
   .has-line.thread-light-bar .thread-places-word { display: none; }
   .has-line.thread-light-bar .thread-places-key, .has-line.thread-light-bar .thread-places-key > [data-testid='thread-places-key'] { flex: none; }
-  /* Two counts of two digits and "Hide all" fill the line: a little less between them, or it ends past the list, which then scrolls sideways. */
+  /* Two counts of two digits and "Hide all" fill the line: a little less between them, and the room the counts keep for "3 of 65" gives way, or it
+     ends past the list, which then scrolls sideways. */
   .thread-light-bar > .thread-sweep > .thread-light-keys-line { column-gap: 4px; }
+  .thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key:not(.is-lost) { flex: 0 1 auto; min-width: 0; }
+  .thread-light-key > .btn-reserve { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
 }
 @container thread-list-bar (max-width: 350px) {
   .thread-light-bar .thread-places-word { display: none; }
+}
+@container thread-list-bar (max-width: 320px) {
   /* No room for it beside the counts: it is the first row of the Organize menu here (OrganizeClear.tsx). */
   .thread-light-keys-line > .thread-light-clear { display: none; }
 }
