@@ -70,7 +70,7 @@ interface Props {
 }
 
 export function LightAnswer({ t, each, leave, now, b, p, read, lone, asks, gave, until: ends, fold, past, live, follows, onShow, snooze, children }: Props) {
-  const { own, names, stay: mine, done: pressed, status, replied, needs } = useEach(t, each, read);
+  const { own, names, stay: mine, done: pressed, status, replied, gone, needs } = useEach(t, each, read);
   const foot = useContext(ReadTogether), root = useRef<HTMLDivElement>(null);
   useHadOnScreen(root, watchedAs(t, each, needs));
   // The press on a lone answer names the box too, so its Undo is the Request's.
@@ -88,7 +88,7 @@ export function LightAnswer({ t, each, leave, now, b, p, read, lone, asks, gave,
   const filing = useAckStaysOf((m) => !!m.stays.get(t.id)?.pending), waiting = done && filing;
   // Read with others by the foot's press it has a way back of its own beside the foot's: that one brings all of them back, this one it alone, once the server has the press.
   const alone = together && !filing && (done || status === 'acknowledged') && !replied && !each.ended && own ? () => markUnread(leave, [own.id], own.id) : undefined;
-  const back = !done && !replied && !each.ended && each.unread && own ? () => markUnread(leave, each.unread!, own.id) : undefined;
+  const back = !gone && !done && !replied && !each.ended && each.unread && own ? () => markUnread(leave, each.unread!, own.id) : undefined;
   // An older server says no status of an answer: his press alone does.
   const says = seat?.acked || done && (each.status === 'read' || each.status === 'wait' || (!each.status && read)) ? 'acknowledged' : status;
   // Put aside, it says until when in the place of its time, and is grey as one he is through with: it alone, never its Request.
@@ -99,7 +99,7 @@ export function LightAnswer({ t, each, leave, now, b, p, read, lone, asks, gave,
   // that line's word, but for one he did nothing with (put back).
   const handled = past && says === 'acknowledged' && !each.ended?.lost;
   const word = says && (!handled || each.ended?.how === 'putBack') && !each.untouched && !until && (done || !needs || seat?.acked) ? (says === 'acknowledged' && !each.later && (!each.ended || (each.ended.how === 'replied' && !each.ended.lost)) ? ACK_WORD : eachWord(says, each.ended, false, each.later)) : null;
-  const ask = acks.length > 0 && !done ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
+  const ask = acks.length > 0 && !done && !gone ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
   return (
       <div ref={root} className="org-request-response" data-testid="org-request-response" onClick={showsMenu} data-each={says} data-until={until ? '' : undefined} data-needs-him={needs && !done && !seat?.acked ? '' : undefined} data-reply={own?.id} data-said-at={own ? seenFrom(own) : p.at || undefined} data-follows={follows ? '' : undefined} data-asks={asks || gave ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>
         <DecisionAckPlace.Provider value={placeSeat}>{children}</DecisionAckPlace.Provider>
@@ -108,10 +108,10 @@ export function LightAnswer({ t, each, leave, now, b, p, read, lone, asks, gave,
             {!until && <span title={p.at ? fullTime(p.at) : undefined}><LiveWhen t={t} live={live}>{p.at ? <LightTime at={p.at} now={now} /> : ''}</LiveWhen></span>}
             {until && <span className="org-request-says" {...(until ? { title: `Said ${fullTime(p.at)}` } : {})}>{`${eachWord('wait')} until ${pointInTimeBrief(until, { now })}`}</span>}
           </span>
-          {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} onUnread={handled ? undo ?? back ?? (stay.undo && own ? () => markUnread(leave, [own.id], own.id) : null) : null} snooze={each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}
+          {!live && <CardBoxMenu live label="More for this answer" onShow={onShow} onUnread={handled && !gone ? undo ?? back ?? (stay.undo && own ? () => markUnread(leave, [own.id], own.id) : null) : null} snooze={gone ? null : each.reply ? answerSnooze(t, leave, each.reply.id, each.status, each.own?.id) : snooze} copy={p.text?.trim() ? p.text : null} />}
           {own && <CardWriteFailure failure={leave.failure} box={lone?.id ?? own.id} />}
           <span className="org-request-foot-end">
-            {handled && !seat?.undo ? null : seat?.press || seat?.undo ? <DecisionSeat seat={seat} /> : <Seat ask={ask} undo={(together ? alone : undo) ?? back} waiting={waiting && !undo} keep={false} />}
+            {gone || (handled && !seat?.undo) ? null : seat?.press || seat?.undo ? <DecisionSeat seat={seat} /> : <Seat ask={ask} undo={(together ? alone : undo) ?? back} waiting={waiting && !undo} keep={false} />}
             {word && <Did fold={fold}><span className="org-request-did-word">{word}</span>{gave && ends ? <StandsRing until={ends} /> : <StayRing threadId={t.id} names={was.current} row />}</Did>}
           </span>
         </div>

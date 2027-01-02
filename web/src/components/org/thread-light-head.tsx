@@ -12,7 +12,7 @@ import { useMenuButton } from '@/components/settings/sections/useMenuButton';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { copyTextRobust } from '@/utils/clipboard';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { snoozeHeld } from './ack-stay';
+import { headSaysStay } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { useCardIds } from './card-ids';
 import { useSnoozePicker } from './OrgThreadSnooze';
@@ -57,7 +57,7 @@ interface Props {
 export function LightHead({ t, state, line, open, onOpen, controls, tools }: Props) {
   const says = useCardIds()(line ?? '').trim(), [rename, setRename] = useState(0);
   // Put aside, or taken by another's write: no answer's row says that, nor has its Undo.
-  const aside = useAckStaysOf((m) => snoozeHeld(m, t.id) || !!m.stays.get(t.id)?.gone);
+  const aside = useAckStaysOf((m) => headSaysStay(m, t.id));
   return (
     <div className="thread-light-head">
       <div className="thread-light-name">

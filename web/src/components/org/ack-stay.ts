@@ -61,7 +61,7 @@ import { lastEnd, withPress } from './ack-stay-ends';
 import { isDecisionAck } from '../../../../src/core/org/decision-ack';
 
 // The stays that hold a press without a grey of their own, or the card's place alone: ack-stay-place.ts.
-export { answeredByMark, answeredWithMark, answersDecision, approvalNews, approvalRow, choseSince, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, stayUnread, pressFinal, pressTook, readHeld, snoozeHeld, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
+export { answeredByMark, answeredWithMark, answersDecision, approvalNews, approvalRow, choseSince, foldHeld, greyedAgain, greysSome, pressWordsOn, keepHeldFolds, placeAfterUndo, placeOf, placeOnly, placeWithReads, stayUnread, pressFinal, pressTook, readHeld, snoozeHeld, asideOf, headSaysStay, type Aside, snoozeUndoOf, stayAside, stayFolded, staySnoozed, undoAnswered, undoAtOnce, undoRefused } from './ack-stay-place';
 
 /** How long a greyed card stays after the last press on it (ms). */
 export const ACK_STAY_MS = 60_000;

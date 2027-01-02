@@ -66,7 +66,7 @@ export async function resetSeen(page: Page): Promise<void> {
 }
 
 /** The page at `v`, the flags pinned, before its first load: the watcher on, the theme, full motion. */
-export async function preparePage(page: Page, v: View, flags: readonly string[] = PROD, off: readonly string[] = []): Promise<void> {
+export async function preparePage(page: Page, v: View, flags: readonly string[] | Record<string, boolean> = PROD, off: readonly string[] = []): Promise<void> {
   await page.setViewportSize({ width: v.width, height: v.height })
   await isolateUiPrefs(page)
   await page.emulateMedia({ colorScheme: v.theme, reducedMotion: 'no-preference' })

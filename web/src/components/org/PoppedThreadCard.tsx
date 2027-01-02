@@ -31,6 +31,7 @@
  * (tests/web/thread-compact-menu-guard.test.ts).
  */
 import { useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { headSaysStay } from './ack-stay';
 import { pressKeepingFocus } from './ack-stay-focus';
 import { AskCardFrame } from '@/components/actions/AskCard';
 import { ReplyComposer } from '@/components/chat/ReplyComposer';
@@ -86,7 +87,7 @@ import { boxKeysOf } from './thread-box-draft';
 import { ackEachBox, CardAckAll } from './CardAckAll';
 import { NewsKey } from './thread-light-news';
 import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
-import { LIGHT_CARD, useLightCard } from './light-card';
+import { LIGHT_CARD, ToolsInHead, useLightCard } from './light-card';
 import { bringBack } from './request-pieces';
 import { LightDetails } from './thread-light-details';
 import { LightAckAll } from './thread-light-foot';
@@ -425,6 +426,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
     <CardFieldSlotContext.Provider value={slot}>
     <CardHeadLine.Provider value={headLine}>
     <CardEarlierOpen.Provider value={earlier}>
+    <ToolsInHead.Provider value={lightCard}>
     <li ref={cardRef} className={`org-thread is-popped${focused ? ' is-focused' : ''}${keysBelow ? ` ${KEYS_BELOW_CARD}${ids ? ' has-id' : ''}` : ''}${lightCard ? ` ${LIGHT_CARD}` : ''}`} data-testid="org-thread" data-thread-id={t.id} data-focused={focused ? 'true' : undefined} data-state={t.state} data-asks={asksHim(t) ? '' : undefined} data-group={group} data-owner={owner.task_id} data-snoozed={until ? 'true' : undefined} {...ackStayAttrs(stays, t.id)} {...sweepFrameAttrs(sweepOn)}>
       {/* Its slot for a stay label drawn at his press: a plain child of the card, so it leaves with it (stay-label.tsx). */}
       <AtPressRoot scope={CARD_ROWS}>
@@ -471,7 +473,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         </>)}
         // A thread holding a decision letter is answered by the letter (its buttons, its box).
         // Greyed with a decision box, the box says the stay's word (DecisionStayLabel): never a second one here.
-        answer={<>{boxed && decision ? null : <AckStayLabel m={stays} threadId={t.id} />}
+        answer={<>{(boxed && decision) || (lightCard && headSaysStay(stays, t.id)) ? null : <AckStayLabel m={stays} threadId={t.id} />}
           {/* A Compact call from its menu that did not go, on its own line of the answer row, where the node's own card says it:
               always, so a press after an earlier failed reply is never silent. */}
           <CardWriteFailure failure={compactFailed} />
@@ -499,6 +501,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       />
       </AtPressRoot>
     </li>
+    </ToolsInHead.Provider>
     </CardEarlierOpen.Provider>
     </CardHeadLine.Provider>
     </CardFieldSlotContext.Provider>

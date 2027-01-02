@@ -49,7 +49,7 @@
  */
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import type { Task } from '@open-walnut/core';
-import { cardView, hisOpener, snoozedNow, type CardView } from '@open-walnut/thread-view';
+import { cardView, hisOpener, type CardView } from '@open-walnut/thread-view';
 import { choicesAsked } from '../../../../src/core/org/thread-ask-choices';
 import { REPLY_SNOOZE, type OrgThread, type OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
@@ -77,7 +77,7 @@ import { AckStayDrawnContext, useChoiceHeld, useStayClear } from './useAckStay';
 import { useAckStaysList, useAckStaysOf } from './ack-stay-store';
 import { AtPressRoot, BoxAloneContext, DecisionStayLabel, StayLabel, useBoxStay } from './stay-label'; import { RingSeat } from './stay-ring';
 import { ENTRY_ROWS } from './leave-motion-names';
-import { DECISION_BOX, ackedStay, placeOnly, pressTook, type Stay } from './ack-stay';
+import { DECISION_BOX, ackedStay, asideOf, placeOnly, pressTook, type Stay } from './ack-stay';
 import { boxElements, elementOf, withStayPictures } from './thread-box-pictures';
 import { heldAboveOf, holdAbove } from './thread-box-held-above';
 import { boxReplyDraftKey, moveReply, replyStands } from './thread-box-draft';
@@ -259,7 +259,7 @@ function DecisionRow({ b, over: his, words: drawWords, t: live, at, parts: parts
   useLayoutEffect(() => replyStands(draft), [draft]);
   useEffect(() => { if (answered && b.key === DECISION_BOX) moveReply(boxReplyDraftKey(t.id, DECISION_BOX), draft); }, [answered, b.key, t.id, draft]);
   // He answered in its own field, which greys with it: what he types on with is a reply here, in a field that stands ready before his next key.
-  const root = useRef<HTMLLIElement>(null), { standReady } = taken, cardAside = useContext(CardAside), aside = cardAside || !!snooze?.waits;
+  const root = useRef<HTMLLIElement>(null), { standReady } = taken, cardAside = useContext(CardAside), aside = !!cardAside || !!snooze?.waits;
   // What it asks him, a question it keeps open too, whose time the thread itself has no more.
   const asking = asAsked(t);
   // With it he has the node's words it says and those that only said it again, which no other box draws.
@@ -555,9 +555,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   const conv = useConversations(t);
   const readsWith = (b: Box) => (below ? readsWithOf(boxes, b) ?? undefined : undefined);
   const headSays = useContext(CardHeadStatus), choiceSaid = useContext(CardChoiceSaid);
-  // Put aside whole, from his press on, till its time: one rule for both looks of the card. Once news or that time ended the
-  // grey only the thread says it: the press alone left "Snoozed" on each message of a card that needs him again.
-  const aside = snoozedNow(t, now) || (!!stay?.whole && !!stay.snoozed);
+  const aside = asideOf(stay, t, now);
   // A message his press greyed (its box, or the card whole) keeps its own status word: the server's of it now, its greyed key no longer one to read it by.
   // The decision's box only by his own answer to it (`said`): a card greyed whole by another press leaves its decision standing.
   const stayGreys = useMemo(() => (stay && !placeOnly(stay) ? pressTook(stay) : null), [stay]);
@@ -572,7 +570,8 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
     // Acknowledged, nothing chosen: no "Replied", at his press nor once more came beside it (decision-ack.ts).
     const acked = (!!stay && ackedStay(stay)) || past?.word === ACK_WORD;
     const own = onMessage(conv && cardBoxStatus(conv, boxes, b, { earlier, below, ...(greys ? { greyed: greys } : {}), ...(acked ? { acked } : {}) }));
-    const s = aside && own && needsHimBy(own.status) ? { status: 'wait' as const } : own;
+    // On one that is gone the word is hidden where it stood, its room kept (thread-ack-stay.css), so the card stays as tall.
+    const s = aside === 'later' && own && needsHimBy(own.status) ? { status: 'wait' as const } : own;
     const said = s && (s.until || STATUS_LOOK[s.status].word !== headSays) ? s : null;
     if (below && (said || (conv && kept))) return <ConversationWordKept id={t.id} s={said} now={now} brief={lighter} {...(lighter && b.kind === 'decision' ? { after: REPLIED_WORD, choice: true } : {})} />;
     return said ? <ConversationWord {...said} now={now} /> : null;

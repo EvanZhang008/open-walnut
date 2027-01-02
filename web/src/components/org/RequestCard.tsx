@@ -322,7 +322,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const key = lead && !live && (done || !served || unread.length > 0 || all.some((x) => x.each.status === 'wait')) ? lead : null;
   // The decision he answered a moment ago is drawn as he left it, and asks nothing of him now, before his answer is filed and after (`waits` ends there).
   // Nor does anything on a card greyed whole: drawn as it stood at his press, an answer his pick read with it still counts as left.
-  const needs = !useContext(CardAside) && !cardRead && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(choseHere && d.key === DECISION_BOX)) || all.some(asksStill) || (!!key && !served && !done));
+  const aside = useContext(CardAside), needs = !aside && !cardRead && (left.length > 0 || !!inside?.some((d) => d.waits && !d.aside && !(choseHere && d.key === DECISION_BOX)) || all.some(asksStill) || (!!key && !served && !done));
   // "Needs you" is said of what stands in this box with its key and of nothing else: not of the thread, of a box beside it, or of a status served before his press
   // (2026-12-29: two boxes said so with every message in them read and no key).
   // A question of his has no answer: its result is still to come, said once, here, whatever else the Request says. One he put aside says until when in its own row.
@@ -351,7 +351,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const ackRow = (button: boolean) => (key || (cardRead && mark)) && (label || (!done && !waitsForSight)) ? <>
     <CardWriteFailure failure={leave.failure} box={mark!.id} />
     {label}
-    {button && !done && !waitsForSight && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), some ? acks.at(-1)!.id : mark!.id)}>{left.length > 1 ? together : 'Acknowledge'}</button>}
+    {button && !done && !waitsForSight && aside !== 'gone' && <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-thread-entry-ack" onClick={() => void leave.patch(ackAnswersPatch(acks), some ? acks.at(-1)!.id : mark!.id)}>{left.length > 1 ? together : 'Acknowledge'}</button>}
   </> : null, ackKey = ackRow(true);
   // The key beside its field in the last row. None comes in there while words of his stand in the field: it takes the field's width, and what he writes
   // wrapped anew under his caret and took all below it down a line (2026-12-31, 390 px: 20 px). Each answer has its own key all the while.

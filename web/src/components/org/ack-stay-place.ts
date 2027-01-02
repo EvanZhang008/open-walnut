@@ -13,6 +13,7 @@ import { replyOfBox } from '../../../../src/core/org/thread-requests';
 import { ACK_STAY_MS, DECISION_BOX, NO_BOXES, gaveOf, localPress, readBase, stayChose, type AckStays, type FiledPress, type Stay } from './ack-stay';
 import { endOf, inOrderOf, lastEnd, ownPress } from './ack-stay-ends';
 import { asksHim } from './kept-question';
+import { snoozedNow } from '@open-walnut/thread-view';
 import { FOLDED_WORD, SNOOZED_WORD } from './stay-words';
 
 /**
@@ -68,6 +69,18 @@ export const pressTook = (stay: Stay) => (a: { id: string; at: string }): boolea
   return all || (stay.boxes.has(a.id) && (stay.seen?.get(a.id) ?? a.at) === a.at);
 };
 export const snoozeHeld = (m: AckStays, id: string): boolean => { const s = m.stays.get(id); return !!s?.whole && !!s.snoozed; };
+
+/** How a card stands aside from him as a whole, which the card itself says: put aside till a time (`later`), or taken out of this list by another's write (`gone`). */
+export type Aside = 'later' | 'gone';
+/**
+ * The one rule of it, for its answers and its questions, in both looks of the card: nothing in such a card asks him. One put aside keeps
+ * its keys. One that is gone has none: what is unread in it stays unread where it lives now. From his press or that write on; once news or
+ * the time ended the grey, only the thread says it (the press alone left "Snoozed" on each message of a card that needs him again). Pure.
+ */
+export const asideOf = (s: Stay | undefined, t: OrgThread, now: number): Aside | null =>
+  (s?.whole && s.gone ? 'gone' : snoozedNow(t, now) || (s?.whole && s.snoozed) ? 'later' : null);
+/** The head of the lighter card says what happened to it, with its key: no row of an answer does. Pure. */
+export const headSaysStay = (m: AckStays, id: string): boolean => snoozeHeld(m, id) || !!m.stays.get(id)?.gone;
 
 /**
  * The press that greys the card `id` (`ackId` none) or its box `ackId` is one no Undo takes back, by

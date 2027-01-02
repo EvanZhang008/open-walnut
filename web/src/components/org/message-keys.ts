@@ -3,6 +3,7 @@
  * box, the chat's card). No observer and no element here (keys-below.ts has those).
  */
 import { createContext, type ReactNode } from 'react';
+import type { Aside } from './ack-stay';
 
 /**
  * The look of a message's two keys, the same on every card that draws one message (a Threads card's box,
@@ -22,5 +23,5 @@ export const CardHeadStatus = createContext<string | undefined>(undefined);
 /** What he picked on the lighter chat card's question ("Chose ..."), which its last row says where its status stood; undefined: nothing yet, or not that card. */
 export const CardChoiceSaid = createContext<string | undefined>(undefined);
 
-/** The card is put aside whole till a time (thread-view.ts snoozedNow), which it says itself: till then nothing in it asks him, as a decision put aside alone does not. Its keys stay. */
-export const CardAside = createContext(false);
+/** The card as a whole stands aside from him (ack-stay-place.ts asideOf), which it says itself: nothing in it asks him, as a decision put aside alone does not. Null: it does not. */
+export const CardAside = createContext<Aside | null>(null);

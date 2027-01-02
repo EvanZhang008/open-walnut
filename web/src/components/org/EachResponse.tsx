@@ -50,15 +50,17 @@ export function useEach(t: OrgThread, each: Each, read: boolean) {
   const alone = useContext(BoxAloneContext);
   const mine = useAckStaysOf((m) => !!own && (boxGreyed(m, t.id, own.id, own.at) || readBefore(m, t.id, own.id) || (alone && cardGreyed(m, t.id) && !!m.stays.get(t.id)?.boxes.has(own.id))));
   const stay = useBoxStay(t.id, mine ? own!.id : undefined, own?.at, EACH_ROWS);
+  // Taken by another's write, the card was read by no press: what it holds unread says nothing of itself, and has no key.
+  const aside = useContext(CardAside), gone = aside === 'gone';
   // One he had put aside is read by its own key alone: a press on the whole card, or on its decision, leaves its time (request-replied.ts hadBefore).
-  const done = stay.on || (read && each.status !== 'wait');
-  const now = done && each.status === 'read' ? 'acknowledged' : each.status, aside = useContext(CardAside);
-  const status = aside && now && needsHimBy(now) ? 'wait' : now;
+  const done = stay.on || (read && !gone && each.status !== 'wait');
+  const now = done && each.status === 'read' ? 'acknowledged' : each.status;
+  const status = !aside || !now || !needsHimBy(now) ? now : gone ? undefined : 'wait';
   // His answer to a question of the card read it, and the card is drawn as it stood then: the server's word may be over it already and the act
   // that says how is not, so it said "Acknowledged" till he left (2027-01-01).
   const answered = useAckStaysOf((m) => readByAnswer(m, t.id, own?.id, each.reply?.id)) && !each.unread && !each.ended;
   const replied = stay.followed || !!each.replied || (answered && (each.status === 'acknowledged' || (done && each.status === 'read')));
-  return { own, names: pressed.current, stay, done, status, replied, needs: status === 'read' || status === 'decide' };
+  return { own, names: pressed.current, stay, done, status, replied, gone, needs: status === 'read' || status === 'decide' };
 }
 
 /**
@@ -76,7 +78,7 @@ const askOf = (t: OrgThread): { id?: string; at?: string | undefined } =>
 const asked = (t: OrgThread, r: { id?: string; at?: string | undefined }): Drawn => ({ thread: t.id, ids: [r.id ?? `asks ${r.at ?? ''}`], at: r.at, decides: true });
 
 export function EachResponse({ t, each, leave, read, menu, only, apart, when, children }: EachProps) {
-  const { own, names, stay, done, status: said, replied, needs: waits } = useEach(t, each, read);
+  const { own, names, stay, done, status: said, replied, gone, needs: waits } = useEach(t, each, read);
   const root = useRef<HTMLDivElement>(null);
   useHadOnScreen(root, watchedAs(t, each, waits));
   // The question it asks, closed without choosing: in the seat every message has its Acknowledge in (decision-ack-key.tsx).
@@ -84,11 +86,11 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
   // Its own press, his last one: Undo and Clear all stand here. Read by an earlier one, or with others by one key, it says its word in its row.
   const ends = apart && !!stay.end && (stay.end === own?.id || names.some((a) => a.id === stay.end));
   const label = stay.on && stay.last > 0 && (ends || stay.last <= Math.max(1, names.length)) ? stay.label : null;
-  const end = only ?? (stay.on ? label : each.acks.length > 0 && !done ? (
+  const end = only ?? (stay.on ? label : each.acks.length > 0 && !done && !gone ? (
     <button type="button" className={MESSAGE_KEYS.ack} data-testid="org-response-ack" onClick={() => void leave.patch(ackAnswersPatch(each.acks), own!.id)}>Acknowledge</button>
   ) : null);
   // Read, whenever that was: brought back from its menu. In the row his Undo stands in, that does it.
-  const more = menu && each.unread && !end ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
+  const more = menu && each.unread && !end && !gone ? <CardBoxMenu live label="More for this message" onShow={null} onUnread={() => markUnread(leave, each.unread!, own!.id)} /> : null;
   // When it was said, a question's too, which has no Acknowledge to name it: words with no time are taken for ones never shown (had-on-screen.ts newsUnseen).
   const from = each.own ?? each.stands ?? each.reply;
   const says = !!status && !each.untouched && !label && !(only && done);
@@ -100,7 +102,7 @@ export function EachResponse({ t, each, leave, read, menu, only, apart, when, ch
         {/* Read by his press on the whole card too: the ring knows which of its messages that press read. */}
         {says && !needs && <StayRing threadId={t.id} names={names.map((a) => a.id)} row />}
         {own && !only && <CardWriteFailure failure={leave.failure} box={own.id} />}
-        <span className="org-request-foot-end">{seat && <DecisionSeat seat={seat} />}{end ?? more}</span>
+        <span className="org-request-foot-end">{seat && !gone && <DecisionSeat seat={seat} />}{end ?? more}</span>
       </div>
     </div>
   );

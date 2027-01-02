@@ -27,7 +27,7 @@ import { AtPressRoot } from './stay-label';
 import { useCardIds } from './card-ids';
 import { useKeysBelow } from './keys-below';
 import { CardBoxMenu, CardMenuRows } from './thread-card-box-menu';
-import { CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
+import { CardAside, CardHeadStatus, CardReplyKey, StayInRow } from './message-keys';
 import { BoxLast } from './box-last';
 import { CardHeadLine } from './thread-card-text';
 import { LostChoice, LostChoiceContext } from './undelivered-answers';
@@ -78,6 +78,8 @@ export function DecisionBox({ threadId, root, saidAt, askedAgain = null, writesO
   const { controls } = parts, status = askedAgain ? <span className="thread-light-word">{askedAgain}</span> : ack?.acked ? <span className="org-answer-acked" role="status">{ACK_WORD}</span> : given5;
   const past = !!decided?.past, pick = decided?.pick, change = decided?.change, goesOut = decided?.goesOut;
   const has = !!decided;
+  // Its key's place keeps the row it had; the key itself is not there on a card another's write took.
+  const gone = useContext(CardAside) === 'gone';
   const answered = useMemo(() => (has ? { past, ...(pick ? { pick } : {}), ...(change ? { change } : {}), ...(goesOut ? { goesOut } : {}) } : undefined), [has, past, pick, change, goesOut]);
   const below = useKeysBelow(), light = useLightCard(), ownField = useOwnAnswerField();
   // The box has a last row, and with the keys below the choice is said there; with no such row, where it was before.
@@ -103,7 +105,7 @@ export function DecisionBox({ threadId, root, saidAt, askedAgain = null, writesO
   const words = description && <div className="org-thread-decision-words">{description}</div>;
   return (
     // Its own marks after what it keeps (a held ask's card names its item's kind too): it is the decision box whatever it holds.
-    <li ref={root} {...parts.data} className="org-thread-box is-decision" {...(light ? { onClick: showsMenu } : {})} data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-said-at={saidAt} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} data-needs-him={light && !aside && !has && !askedAgain && !ack?.acked && !stay?.attrs?.['data-ack-stay-box'] && !stay?.attrs?.['data-grey'] ? '' : undefined} data-ack-key={ack && !askedAgain && (ack.press || ack.undo) ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
+    <li ref={root} {...parts.data} className="org-thread-box is-decision" {...(light ? { onClick: showsMenu } : {})} data-testid="org-thread-entry" data-kind="decision" data-entry={DECISION_BOX} data-said-at={saidAt} data-decision-box="" data-asked-again={askedAgain ? '' : undefined} data-needs-him={light && !aside && !has && !askedAgain && !ack?.acked && !stay?.attrs?.['data-ack-stay-box'] && !stay?.attrs?.['data-grey'] ? '' : undefined} data-ack-key={ack && !askedAgain && !gone && (ack.press || ack.undo) ? '' : undefined} {...(past ? PAST : {})} {...stay?.attrs}>
       {/* Its slot for the choice's label drawn at the press (stay-label.tsx StayLabel `roots`). */}
       <AtPressRoot scope={DECISION_ROWS}><AnswerPlaceholder.Provider value={ownField}><LightOptionsPlace>
           {/* `status`: its own status word (threads_conversation_status), in the same head row. */}
@@ -119,7 +121,7 @@ export function DecisionBox({ threadId, root, saidAt, askedAgain = null, writesO
         </LightOptionsPlace></AnswerPlaceholder.Provider>
       {/* threads_keys_below: its status and time in its last row, beside its Reply, as every message's. */}
       {below && <BoxLast />}
-      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key && !hasField ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{askedAgain && status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end" data-key-line={keyLine.current ? '' : undefined} data-with-ack={ack?.press && !askedAgain ? '' : undefined}>{!hasField && reply?.key}{ack && !askedAgain && !inRequest?.past && <DecisionSeat seat={ack} />}{light && !rows && !askedAgain && !inRequest?.past && (ack?.acked || has) && <Did fold={inRequest?.fold ?? null}>{ACK_WORD}{threadId && <StayRing threadId={threadId} names={ON_DECISION} row />}</Did>}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
+      {lastRow && <div className="org-thread-entry-meta" data-replies={reply?.key && !hasField ? '' : undefined}>{below && !light && status}{below && when && <span className="org-thread-entry-by">{when}</span>}{light && <>{askedAgain && status}{menu}</>}{cardKey && <span className="org-thread-box-card-key">{cardKey}</span>}<span className="org-thread-box-end" data-key-line={keyLine.current ? '' : undefined} data-with-ack={ack?.press && !askedAgain && !gone ? '' : undefined}>{!hasField && reply?.key}{ack && !askedAgain && !gone && !inRequest?.past && <DecisionSeat seat={ack} />}{light && !rows && !askedAgain && !inRequest?.past && (ack?.acked || has) && <Did fold={inRequest?.fold ?? null}>{ACK_WORD}{threadId && <StayRing threadId={threadId} names={ON_DECISION} row />}</Did>}{inRow && (lost ? <LostChoice lost={lost} /> : stay?.label)}{!light && menu}</span></div>}
       {reply?.field}
       </AtPressRoot>
     </li>

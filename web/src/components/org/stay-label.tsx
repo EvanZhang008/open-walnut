@@ -6,7 +6,7 @@
 import { Fragment, createContext, useContext, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode, type Ref } from 'react';
 import { ICON_CHECK } from '@/components/common/Icons';
 import { ACK_WORD, CHOSE_WORD, CLEAR_ALL_PARTS, FOLDED_WORD, REPLIED_WORD, NO_UNDO_WORDS, UNDONE_WORD, UNDO_WORD, clearAllName } from './stay-words';
-import { DECISION_BOX, boxFollowed, answersDecision, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, endsAt, lastPress, pressFinal, pressNaming, readBefore, readBy, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
+import { DECISION_BOX, boxFollowed, answersDecision, boxGreyed, cardGreyed, cardLabelBox, choseWordOf, foldHeld, endsAt, headSaysStay, lastPress, pressFinal, pressNaming, readBefore, readBy, snoozeHeld, takenBy, undoOf, type AckStays } from './ack-stay';
 import { CARD_ROWS, ENTRY_ROWS } from './leave-motion-parts';
 import { boxAround, DECISION_ROWS } from './leave-motion-names';
 import { AckTakeBackContext, AckUndoContext, StayWritersContext, useStayClear } from './useAckStay';
@@ -26,7 +26,7 @@ import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/st
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
 import { useKeysBelow } from './keys-below';
-import { useLightCard } from './light-card';
+import { ToolsInHead, useLightCard } from './light-card';
 import { useExperimental } from '@/hooks/useExperimental';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
@@ -311,9 +311,11 @@ export function DecisionStayLabel({ threadId, place = 'start' }: { threadId: str
   const m = useAckStaysFor(threadId);
   const last = useLastHere(threadId, DECISION_BOX), clear = useStayClear(!!last && boxGreyed(m, threadId, DECISION_BOX));
   const undo = useContext(AckUndoContext), waits = useAckWaits(threadId);
-  const alone = useContext(BoxAloneContext);
+  const alone = useContext(BoxAloneContext), headed = useContext(ToolsInHead);
   // Drawn with no card around it (ThreadTimeList.tsx) there is no tools row, so what CardStayTools says there is said here.
   if (alone && cardGreyed(m, threadId) && typedOf(m, threadId)) return <TypedStayLabel m={m} threadId={threadId} place={place} />;
+  // Put aside, or taken by another's write, the lighter card's head says so with its one key: not a second time here.
+  if (headed && headSaysStay(m, threadId)) return null;
   if (cardGreyed(m, threadId)) return <AckStayLabel m={m} threadId={threadId} place={place} />;
   // His Undo of the whole card took: its one label says so, as AckStayLabel does (a decision's card draws no other).
   if (undoneLive(m, threadId) && !boxGreyed(m, threadId, DECISION_BOX)) return <UndoneWord />;
