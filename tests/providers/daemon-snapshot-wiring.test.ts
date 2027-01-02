@@ -995,7 +995,7 @@ describe('C1 snapshot push plumbing (daemon source, stubbed deps)', () => {
     const sendEvent = (_ws: FakeWs, ev: string, payload: Record<string, unknown>) => { frames.push({ ev, payload }) }
     // eslint-disable-next-line @typescript-eslint/no-implied-eval
     const factory = new Function(
-      'fs', 'sessions', 'subscriberEvent', 'assembleSnapshot', 'settleCronAges', 'streamBirthMs', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS',
+      'fs', 'sessions', 'subscriberEvent', 'assembleSnapshot', 'settleCronAges', 'streamBirthMs', 'snapshotDiffers', 'SNAPSHOT_COALESCE_MS', 'noteMove',
       `${block}\nreturn { pushSnapshot, emitSnapshot };`,
     ) as (
       f: typeof fs,
@@ -1006,11 +1006,12 @@ describe('C1 snapshot push plumbing (daemon source, stubbed deps)', () => {
       sb: typeof streamBirthMs,
       sd: typeof snapshotDiffers,
       ms: number,
+      note: (sid: string) => void,
     ) => { pushSnapshot: (sid: string, immediate: boolean) => void }
     const coalesceMs = parseInt(coalesce![0].match(/\d+/)![0], 10)
     expect(coalesceMs).toBe(50)
     // The push goes through subscriberEvent (behind a subscriber's catch-up replay); with no replay it sends now.
-    const api = factory(fs, sessions, (ws, _sid, ev, payload) => sendEvent(ws, ev, payload), assembleSnapshot, settleCronAges, streamBirthMs, snapshotDiffers, coalesceMs)
+    const api = factory(fs, sessions, (ws, _sid, ev, payload) => sendEvent(ws, ev, payload), assembleSnapshot, settleCronAges, streamBirthMs, snapshotDiffers, coalesceMs, () => {})
     return { pushSnapshot: api.pushSnapshot, sessions, frames }
   }
 

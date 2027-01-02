@@ -49,6 +49,7 @@ const NOT_MEMBERS: Record<string, string> = {
   'src/core/sessions/handed-holds-back': 'no clock of a session: the host answers its leader\'s ask for the held lines of sessions it does not judge, the leader asks at a take-back and a link',
   'src/core/session-channel/host-judged-lines': 'the host\'s own attach before a line into its CLI: host side only by what it is',
   'src/core/sessions/session-stop': 'the stop coordinator\'s pending stops, read where the stop is carried out: a host carries out its own sessions\' stops (sessions/session-lifecycle.ts terminateSession)',
+  'src/replica/away-stops': 'a stop or an interrupt asked of the host while its leader is away: it picks who carries it out, this server for a row it judges, else the process manager; an act asked once, no clock of its own',
   'src/core/sessions/stop-provenance': 'what a stop tells the host about its asker (does it judge the session): read as the stop is sent, no job of its own',
   'src/core/sessions/held-notices-sweep': 'a read inside the quiet-turn check, not a job of its own',
   'src/core/session-health-monitor': 'the leader\'s monitor (boot policy: no replica runs it); a host runs its idle exit and live limit alone for its own rows (host-resend.ts \'idle-exit\', tests/core/session-channel/host-idle-exit.test.ts) and repairs their dead processes with session-channel/host-stale-repair.ts',
