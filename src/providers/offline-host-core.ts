@@ -597,6 +597,8 @@ export interface OfflineHostDeps {
    * such a call takes the plain "needs the server" path, as before this rule.
    */
   hostActs?: { of: typeof hostActsOf; words: typeof hostActsWords }
+  /** The stops that stand over a home's sessions (session-stop-facts.ts), given as hostActs is. Absent: none is known. */
+  sessionStopsOf?: typeof sessionStopsOf
   /** The cloud companion leads this Walnut here as this machine's own Walnut server (its claim said so, leader-book). Absent: never. */
   ledByOwnServer?: (home: string) => boolean
   /** A person's words with the note of the card they came from (core/org/card-note.ts), given as hostActs is. Absent: the words alone, as before. */
@@ -6501,7 +6503,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     /** A follower's peer message (`follower.peer`): the write into the live CLI and its records. */
     handleFollowerPeer,
     /** The stop that stands over each of the home's sessions (session-stop-facts.ts). */
-    sessionStops: (home: string) => sessionStopsOf(recordsOf(home)),
+    sessionStops: (home: string) => deps.sessionStopsOf?.(recordsOf(home)) ?? new Map(),
     /** What a leader's answer to a relayed call says of requests, and an answer relayed to it (opened-requests-core.ts). */
     noteLeaderAnswer, noteAnswerRelayed,
     /** A same-host send handed to this host's Walnut server while the server answers: written once, by it or by the relay. */
@@ -6538,6 +6540,7 @@ export function createOfflineHost(deps: OfflineHostDeps) {
     watches: deps.watches ?? createTriggerWatches(),
     triggerTarget: deps.triggerTarget ?? pickHostTriggerTarget,
     hostActs: deps.hostActs ?? { of: hostActsOf, words: hostActsWords },
+    sessionStopsOf: deps.sessionStopsOf ?? sessionStopsOf,
     cardNote: deps.cardNote ?? withCardNote,
     testRunLabel: deps.testRunLabel ?? parseTestRunLabel,
     requestIdOf: deps.requestIdOf ?? requestIdOfMessage,

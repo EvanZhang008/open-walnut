@@ -94,6 +94,7 @@ import { createLeaderHad } from './leader-had-core.js'
 import { createOneStart } from './one-start-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
+import { sessionStopsOf } from './session-stop-facts.js'
 import { withCardNote } from '../core/org/card-note.js'
 import { OWN_ANSWERS_CAPABILITY, OWN_TASK_WRITES_CAPABILITY, WAIT_HANDED_LINE, claimEngineDirect, claimIsOwnServer, claimLiveLimit, claimTakesWaits, movesWithTheLead, saidEngineModes } from './wait-hand-core.js'
 import { trimServiceLogs } from './service-log-trim.js'
@@ -3121,6 +3122,7 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
+    sessionStopsOf,
     ledByOwnServer: (home) => leaderBook.backupLead(home)?.ownServer === true,
     cardNote: withCardNote,
     // Which calls are a test run's: the server's own reading of the label.

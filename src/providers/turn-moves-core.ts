@@ -8,6 +8,8 @@
  * change of a turn or a process passes. In memory: after a restart of this process manager a session whose
  * process it only took over has no time for the state it was found in, and says none.
  */
+import { sameStreamEpoch } from './stream-epoch-core.js'
+
 export type MoveState = 'working' | 'idle' | 'stopped'
 /** How the last turn that ended did. */
 export type TurnEnd = 'completed' | 'interrupted' | 'failed'
@@ -42,7 +44,7 @@ export function createTurnMoves(now: () => number = Date.now) {
     const end = state === 'idle' ? turnEndOf(snap.lastResult) : undefined
     const moves = was?.moves ?? []
     // A whole turn between two looks: its result is another one in the same file.
-    const whole = was?.state === 'idle' && state === 'idle' && result !== null && result !== was.result && epoch === was.epoch
+    const whole = was?.state === 'idle' && state === 'idle' && result !== null && result !== was.result && sameStreamEpoch(epoch, was.epoch)
     if (whole) moves.unshift({ at, state: 'working' })
     if (was ? whole || state !== was.state : began) moves.unshift({ at, state, ...(end ? { end } : {}) })
     seen.delete(sid)
