@@ -239,6 +239,17 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_st
     })
   })
 
+  it.each(Object.keys(ON).flatMap((on) => [true, false].map((read) => [on, read] as const)))('%s: he presses a choice, and before the card says a word of it (read by the task: %s) the report asks the next question: that one stands on a card', async (on, read) => {
+    const [w, T] = await asked(on), GATE: Decision = { ask: 'Which hinge suits the gate?', picks: ['Brass', 'Steel'] }
+    await says(w, T, 'Apple'); if (read) await reads(w)
+    await settled(w)
+    expect((await puts(w, { ask: GATE.ask, ask_options: GATE.picks, ask_more: 'Brass does not rust.', ask_id: 'new' })).status).toBe(200)
+    await wait(w, { status: true, cards: [GATE.ask] }, 'the next one')
+    const card = (await cardsOf(w)).find((t) => stateOf(t) === 'needs')!; await says(w, card.id, 'Steel'); await wait(w, NONE, 'answered too')
+    const picks = (await readThreads(w.id)).threads.flatMap((t) => [t.opener, ...t.messages]).flatMap((m) => m?.replies ?? []).filter((r) => r.kind === 'ask').map((r) => [r.ask, r.acted?.pick?.label]).sort()
+    expect(picks).toEqual([[GATE.ask, 'Steel'], [TREE.ask, 'Apple']])
+  })
+
   it.each(Object.keys(ON))('%s: he closes it while a turn runs: it showed him the question, so the question ends with it, before and after the turn', async (on) => {
     const [w, T] = await asked(on)
     await updateSessionRecord(w.sid, { process_status: 'running', provider: 'sdk' } as never); await settled(w)

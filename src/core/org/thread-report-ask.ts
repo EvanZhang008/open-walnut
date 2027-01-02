@@ -721,7 +721,12 @@ export async function keepAskOnThread(task: AskingTask, threads?: readonly OrgTh
     if (await (await import('./ask-beside-ask.js')).backOverChat(task, threads)) return true;
     // What that report says under it first, when the write that puts it on the card failed or was cut off: one he answered meanwhile leaves the report there.
     await (await import('./ask-explained.js')).explainOnCard(task.id, null, { ...(threads ? { threads } : {}) });
-    if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) return true;
+    if (await (await import('./ask-taken.js')).askAgainIfCardLeft(task, threads)) {
+      // Only older ones his word settled left it, and the report asks its own as before: the status says nothing new then, so no later look would put that one on a card.
+      const after = await (await import('../task-manager.js')).getTask(task.id).catch(() => null), asks = reportAskOf(task.status_report);
+      if (after && asks && reportAskOf(after.status_report)?.id === asks.id) await keepAskOnThread(readWith(after, task.user_status));
+      return true;
+    }
   }
   if (await askAgainIfTakenBack(task)) return true;
   const now = taskAskNow(task);
