@@ -236,20 +236,25 @@ for (const [what, change] of Object.entries(CHANGES)) {
   })
 }
 
-test('his field goes with its question: the new question is fitted at a level of its own at once, and stays so as his caret goes elsewhere', async ({ page, request }) => {
-  const room = await openCard(page, ASKED)
+test('the question he is on stays at its level as another takes its place; as he leaves it, the new one is fitted at a level of its own at once, and stays so', async ({ page, request }) => {
+  const room = await openCard(page, ASKED), composer = page.locator(`.session-panel[data-session-id="${lead.sid}"] .chat-input-textarea:not(.session-top *)`)
   await expect(room, 'the old question takes the levels down to lean').toHaveAttribute('data-room', 'lean')
   await room.locator('.top-thread-list textarea').filter({ visible: true }).first().focus()
   await nodeSays(request, lead.task, ASKED, { decision: 'new', ask: 'Which day suits the oven?', reply: 'Both are free.', options: ['Monday', 'Friday'] })
+  // His caret is in it: it stands where it stood and says what became of it (top-stays.ts).
+  await expect(room).toContainText('Replaced by a newer question')
+  await expect(room).not.toContainText('Which day suits the oven?')
+  await expect(room, 'the one he is on keeps its level').toHaveAttribute('data-room', 'lean')
+  // He goes on to the chat, caret and pointer: another question is another card to fit, never at the level the old one was squeezed to.
+  await composer.hover()
+  await composer.focus()
   await expect(room).toContainText('Which day suits the oven?')
-  expect(await page.evaluate(() => document.activeElement === document.body), 'his field went with the old question').toBe(true)
-  // Asked again while his caret is nowhere: another question is another card to fit, never at the level the old one was squeezed to.
   await expect(room, 'the new question shows its rows').toHaveAttribute('data-room', 'snug')
   for (let i = 0; i < 4; i++) await fitsAfter(room, ASK)
   await expect(room).toHaveAttribute('data-room', 'snug')
-  await page.locator(`.session-panel[data-session-id="${lead.sid}"] .chat-input-textarea:not(.session-top *)`).focus()
+  await composer.evaluate((el) => (el as HTMLElement).blur())
   await fitsAfter(room, ASK)
-  await expect(room, 'his caret in the chat changes nothing of it').toHaveAttribute('data-room', 'snug')
+  await expect(room, 'his caret nowhere changes nothing of it').toHaveAttribute('data-room', 'snug')
   await fitsAfter(room, longer(-160, 0))
   await fitsAfter(room, longer(160, 0))
   await expect(room, 'as one more fit makes it').toHaveAttribute('data-room', 'snug')
