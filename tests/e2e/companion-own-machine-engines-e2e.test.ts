@@ -100,6 +100,8 @@ afterAll(async () => {
   sessionRunner.setTestAcpArtifacts(undefined)
   try { await stopServer() } catch { /* down */ }
   macLeaves(); proxy?.close(); await replica?.stop(); isolation?.restore()
+  // An engine's worker outlives the service that started it and ends once its folder is gone.
+  if (base) await fsp.rm(base, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 }, 60_000)
 
 /** The companion's own copy of the sessions names `sid` (it cannot place a session on a host without it). */
