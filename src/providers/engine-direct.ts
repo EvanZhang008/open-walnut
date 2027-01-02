@@ -18,6 +18,7 @@ import { startedAfterStop, startedAgo } from './daemon-session-stop.js'
 import { cliStartMs, hostBootTimeSec } from './daemon-leftover-group.js'
 import type { StopMark } from './host-resume-core.js'
 import type { TurnNow } from './session-act-core.js'
+import type { FollowerLiveSession } from './follower-entry-core.js'
 import type { PendingPermissionSnapshot, WorkerError, WorkerStateSnapshot } from './acp-worker/protocol.js'
 import { permissionOptionFor } from './acp-permission-option.js'
 
@@ -87,7 +88,9 @@ export interface EngineDirectDeps {
   bootId: () => string | undefined
   /** The last stop of each session here and what it found (host-resume-core.ts), by its record id. */
   marks: { noteStop: (sid: string, mark: StopMark) => void; stopOf: (sid: string) => StopMark | null }
-  turnOf: (runtimeId: string) => { active: boolean; control: boolean; ended: number; leftRunning: boolean } | null
+  turnOf: (runtimeId: string) => { active: boolean; control: boolean; ended: number; leftRunning: boolean; asks?: string; lastEnd?: { isError: boolean; aborted: boolean } } | null
+  /** The worker's journal; `known`: it ran on this host, and is not one still being taken over after a restart here. */
+  journalOf: (runtimeId: string) => { path: string; known: boolean }
   /** Which of `ids` the worker's journal shows as taken. */
   taken: (runtimeId: string, ids: string[]) => Promise<{ found: string[]; complete: boolean; size: number; scanned: number }>
   /** One start, delivery or stop of a worker at a time: the gate a server's own start of it takes. */
@@ -233,6 +236,20 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   }
 
   /**
+   * What it does now, as a Claude session's registry entry says it (follower-entry-core.ts sessions). Undefined: not
+   * known, as it never ran here or its worker is still being taken over after a restart of this process manager.
+   */
+  function live(row: EngineRow): FollowerLiveSession | undefined {
+    const turn = turnNow(row), said = deps.turnOf(row.runtimeId), journal = deps.journalOf(row.runtimeId)
+    if (!turn && !journal.known) return undefined
+    return {
+      worker: true, state: turn ? 'running' : 'dead', jsonlPath: journal.path,
+      foldState: { turnActive: turn?.active === true, lastResult: said?.lastEnd ?? null },
+      pendingCtrl: said?.asks ? { reqId: said.asks, request: { subtype: 'can_use_tool' } } : null,
+    }
+  }
+
+  /**
    * What an interrupt goes by (session-act-core.ts): the turn that runs, or one on its way. A worker can take many
    * seconds to start, and until it is up no turn shows: an interrupt that read only the turn found nothing to end.
    */
@@ -331,7 +348,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   }
 
   return {
-    engineOf: deps.engineOf, pidOf: (row: EngineRow) => deps.heldBy(row.runtimeId)?.pid ?? null, status, deliver, turnNow, turnToEnd, interrupt, stop, answer,
+    engineOf: deps.engineOf, pidOf: (row: EngineRow) => deps.heldBy(row.runtimeId)?.pid ?? null, status, live, deliver, turnNow, turnToEnd, interrupt, stop, answer,
     taken: (row: EngineRow, ids: string[]) => deps.taken(row.runtimeId, ids),
   }
 }

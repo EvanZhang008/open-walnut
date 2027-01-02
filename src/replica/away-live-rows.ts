@@ -9,6 +9,7 @@
  * The facts are `follower.sessions`' (follower-entry-core.ts sessions), read at most once a second
  * (ask-launch.ts look).
  */
+import { isAcpEngine } from '../core/agents/engine-registry.js'
 import { judgedByHost } from '../core/sessions/session-row-owner.js'
 import { askerFrom } from '../core/sessions/end-cause.js'
 import { waitsForPerson, type SessionStopFact } from '../providers/session-stop-facts.js'
@@ -16,8 +17,10 @@ import type { MoveState, TurnEnd, TurnMove } from '../providers/turn-moves-core.
 import type { SessionRecord, StatusTransition } from '../core/types.js'
 
 export interface LiveSession {
-  /** working, idle, stopped. */
-  state: string
+  /** working, idle, stopped; absent: the process manager does not know what it does now. */
+  state?: string
+  /** Its engine's own worker said it, not a look among the Claude Code processes here. */
+  worker?: boolean
   lastActiveAt?: string
   lastTurn?: TurnEnd
   /** When it went to work, came to rest and ended, newest first, as the process manager saw it. */
@@ -35,6 +38,15 @@ export function hostSessionStatus(state: unknown): SessionRecord['process_status
   return state === 'working' ? 'running' : state === 'idle' ? 'idle' : 'stopped'
 }
 
+/**
+ * Whether what was told of a session is what it does now. No state is none. Of a session of another engine than
+ * Claude Code, only its worker's word is: an older process manager looks for every session among its Claude Code
+ * processes, and calls one it does not find there stopped.
+ */
+export function saysState(live: LiveSession | undefined, engine: unknown): live is LiveSession & { state: string } {
+  return live?.state !== undefined && (live.worker === true || !isAcpEngine(engine))
+}
+
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v ? v : undefined)
 const MOVE_STATES: readonly unknown[] = ['working', 'idle', 'stopped'] satisfies MoveState[]
 const TURN_ENDS: readonly unknown[] = ['completed', 'interrupted', 'failed'] satisfies TurnEnd[]
@@ -45,8 +57,10 @@ export function liveSessionOf(x: Record<string, unknown>): LiveSession {
   const prompt = x.prompt as { requestId?: unknown; toolName?: unknown } | null | undefined
   const at = str(x.lastActiveAt)
   const requestId = str(prompt?.requestId)
+  const state = str(x.state)
   return {
-    state: str(x.state) ?? 'stopped',
+    ...(state ? { state } : {}),
+    ...(x.worker === true ? { worker: true } : {}),
     ...(at ? { lastActiveAt: at } : {}),
     ...(TURN_ENDS.includes(x.lastTurn) ? { lastTurn: x.lastTurn as TurnEnd } : {}),
     ...(Array.isArray(x.moves) ? { moves: (x.moves as TurnMove[]).filter((m) => str(m?.at) && MOVE_STATES.includes(m.state)) } : {}),
@@ -102,7 +116,7 @@ function reasonOf(row: SessionRecord, status: SessionRecord['process_status'], l
 
 /** The row with what runs now: the same object where nothing is known of it here. */
 export function withLiveSession(row: SessionRecord, live: LiveSession | undefined, now: () => number = Date.now): SessionRecord {
-  if (!live) return row
+  if (!saysState(live, row.engine)) return row
   if (judgedByHost(row)) return withStarts(row, live.moves)
   const status = hostSessionStatus(live.state)
   const out: SessionRecord = { ...row, process_status: status }

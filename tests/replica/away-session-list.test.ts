@@ -12,6 +12,7 @@ import { describe, expect, it } from 'vitest'
 import type { Request, Response } from 'express'
 import { awayReads } from '../../src/replica/away-reads.js'
 import { withHostSessions, withTasksMadeHere } from '../../src/replica/away-read-folds.js'
+import type { LiveSession } from '../../src/replica/away-live-rows.js'
 import type { Overlay } from '../../src/replica/overlay.js'
 
 const HERE = 'aaaaaaaa-1111-4111-8111-000000000001'
@@ -55,6 +56,14 @@ describe('withHostSessions', () => {
     const unknown = withHostSessions(copy, null, { overlay, hostKey: 'devbox' }) as typeof copy
     expect(unknown.sessions.map((s) => s.process_status)).toEqual(['running', 'running', 'running', 'error'])
     expect(withHostSessions({ error: 'x' }, live, { overlay, hostKey: 'devbox' })).toEqual({ error: 'x' })
+  })
+
+  it('a session the host says no state of keeps the copy\'s, and so does another engine\'s an older process manager looked for in the wrong place', () => {
+    const [NO_STATE, OLD, WORKER] = ['aaaaaaaa-1111-4111-8111-000000000005', 'aaaaaaaa-1111-4111-8111-000000000006', 'aaaaaaaa-1111-4111-8111-000000000007'] as const
+    const rows = [{ id: NO_STATE }, { id: OLD, engine: 'codex' }, { id: WORKER, engine: 'codex' }].map((r) => ({ ...r, host: 'devbox', process_status: 'running' }))
+    const now = new Map<string, LiveSession>([[NO_STATE, {}], [OLD, { state: 'stopped' }], [WORKER, { state: 'idle', worker: true }]])
+    const out = withHostSessions({ sessions: rows }, now, { overlay, hostKey: 'devbox' }) as { sessions: typeof rows }
+    expect(out.sessions.map((s) => s.process_status)).toEqual(['running', 'running', 'idle'])
   })
 
   it('the route\'s answer gets it when answered away, after the host was asked', async () => {

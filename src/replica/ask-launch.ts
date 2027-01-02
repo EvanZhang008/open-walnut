@@ -295,8 +295,9 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
         const sid = typeof s.sid === 'string' ? s.sid : ''
         const row = sid ? started.get(sid) : undefined
         const w = sid ? watched.get(sid) : undefined
-        if (!row && !w) continue
-        const state = typeof s.state === 'string' ? s.state : 'stopped'
+        // No state told: not known now, so nothing about it changed.
+        if ((!row && !w) || typeof s.state !== 'string') continue
+        const state = s.state
         const at = typeof s.lastActiveAt === 'string' ? s.lastActiveAt : undefined
         if (row) {
           // The Mac counts one more message each time a turn's result is kept (session-tracker.ts

@@ -172,6 +172,16 @@ describe('the slice beneath the stores (copyless service)', () => {
     } finally { cold.stop() }
   })
 
+  it('a session listed with no state, or another engine\'s its worker said nothing of, is unknown too', async () => {
+    const sessions = ['sid-none', 'sid-old', 'sid-worker'].map((sid) => ({ sid, taskId: 'task-work-0002', ...(sid === 'sid-none' ? {} : { acp: true }) }))
+    const told = [{ sid: 'sid-none' }, { sid: 'sid-old', state: 'stopped' }, { sid: 'sid-worker', state: 'working', worker: true }]
+    const source = createSliceSource({ request: async (cmd) => (cmd === 'follower.slice' ? { ok: true, ...slice({ sessions }) } : { ok: true, sessions: told }), hostKey: HOST, everyMs: 0 })
+    try {
+      await source.refresh(0)
+      expect(source.rows()!.sessions.map((s) => s.process_status)).toEqual([undefined, undefined, 'running'])
+    } finally { source.stop() }
+  })
+
   it('reads the runtime once per refresh window, shared by concurrent readers', async () => {
     const l = link({ current: slice() })
     const source = createSliceSource({ request: l.request, hostKey: HOST, everyMs: 0 })

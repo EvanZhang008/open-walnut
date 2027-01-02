@@ -29,7 +29,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { execFile, spawn, type ChildProcess } from 'node:child_process'
 import readline from 'node:readline'
-import { mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
+import { isOpRefusalRecord, mergeAcpSpawnEnv, type AcpMcpServer } from './acp-worker/protocol.js'
 import { ACP_FRAME_LINE_PREFIX, appendJournalLines, journalOpenState, journalOpenStateSync, type JournalOpenState } from './acp-worker/journal.js'
 import type { ChildProcessUse } from './daemon-child-spawn.js'
 import { psGroupMembers } from './daemon-leftover-group.js'
@@ -42,6 +42,7 @@ import { createEngineSignIn } from './acp-engine-sign-in.js'
 import { firstRpcId, openSurviveChannel, prepareSurviveFiles, readSavedPos, removeSurviveFiles, survivePaths, type SurviveChannel } from './acp-survive.js'
 import { ROLLBACK_NOTE, installStopScript, processStart as psStart, registerRun, registryFile, unregisterRun } from './detached-registry.js'
 import type { EngineStartRefusal } from './engine-direct.js'
+import type { MoveSnapshot } from './turn-moves-core.js'
 import { handedOverHomeAt, homeHandedOverRefusal } from '../lib/leader-home-gate.js'
 import { awakeBetween } from '../lib/sleep-ledger.js'
 
@@ -104,6 +105,11 @@ interface AcpWorkerEntry<W> {
   activeControlCommandId: string | null
   /** Its last turn left commands running (the journal's newest `background-work`). */
   leftRunning?: boolean
+  /** Permission requests it waits on, oldest first. */
+  openPermissions: Set<string>
+  /** How its last turn ended, once one did under this daemon; an error named in a turn that runs counts at its end. */
+  lastEnd?: TurnEndSeen
+  turnHadError?: boolean
   /**
    * The worker ends a turn itself and lives on (its initialize said `_meta.walnut.gracefulCancel`):
    * a stop waits for that before tearing the process group down.
@@ -121,6 +127,9 @@ interface AcpWorkerEntry<W> {
   /** Its start as the rollback stop compares it (detached-registry.ts processStart). */
   registryStart?: string
 }
+
+/** How a turn ended, as a Claude session's fold says it (turn-moves-core.ts turnEndOf). */
+export interface TurnEndSeen { isError: boolean; aborted: boolean }
 
 /** One member of a process group as ps lists it. */
 export interface AcpGroupMember { start: string; command: string }
@@ -158,6 +167,8 @@ export interface AcpDaemonDeps<W> {
   setIntervalFn?: typeof setInterval
   /** A worker's turn ended (the session budget prices it at once). */
   onTurnEnd?: (sid: string) => void
+  /** A worker came up, its turn began or ended, or it is gone (turn-moves-core.ts note); `began`: this daemon started it. */
+  onMove?: (sid: string, now: MoveSnapshot, began: boolean) => void
   /** The engine said its controls changed (its mode, its model); never throws. */
   onSettingsChanged?: (sid: string) => void
   /** Who a pid is now (tests stub it); default asks `ps`. */
@@ -419,10 +430,22 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     entry.lastActivity = Date.now()
   }
 
+  /** What its worker does now, told once it changed. */
+  function moved(entry: AcpWorkerEntry<W>, began = false): void {
+    const { lastEnd } = entry
+    try {
+      deps.onMove?.(entry.sid, {
+        cliState: entry.state === 'dead' ? 'dead' : 'running',
+        turnActive: entry.activeCommandId !== null || entry.activeControlCommandId !== null,
+        lastResult: lastEnd ? { ...lastEnd, endOffset: entry.terminalVersion } : null,
+      }, began)
+    } catch { /* A reader's book never breaks the journal. */ }
+  }
+
   function trackJournalLifecycle(entry: AcpWorkerEntry<W>, line: string): void {
     let record: {
       kind?: string
-      event?: { type?: string; commandId?: string; running?: unknown }
+      event?: { type?: string; commandId?: string; running?: unknown; reason?: string; errorKind?: string; stopReason?: string; providerRequestId?: string }
     }
     if (line.startsWith(FRAME_LINE_TEXT)) { // a frame: never a lifecycle fact (no parse)
       if (line.includes('"config_option_update"') || line.includes('"current_mode_update"')) deps.onSettingsChanged?.(entry.sid)
@@ -432,25 +455,41 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     if (record.kind !== 'meta' || !record.event) return
     if (record.event.type === 'prompt-dispatched' || record.event.type === 'turn-started') {
       entry.activeCommandId = record.event.commandId ?? null
+      entry.turnHadError = false
+      moved(entry)
       writeBusyFile()
       if (entry.survive) void listSurvivor(entry)
     } else if (record.event.type === 'turn-ended' || record.event.type === 'turn-interrupted') {
       entry.terminalVersion++
       entry.activeCommandId = null
+      // As the server reads the same end (acp-session.ts commitTerminal).
+      entry.lastEnd = {
+        isError: entry.turnHadError === true || record.event.reason === 'worker-crash',
+        aborted: record.event.type === 'turn-interrupted' || record.event.stopReason === 'cancelled',
+      }
+      moved(entry)
       writeBusyFile()
       if (entry.survive) void listSurvivor(entry)
       try { deps.onTurnEnd?.(entry.sid) } catch { /* A budget check never breaks the journal. */ }
     } else if (record.event.type === 'control-prompt-accepted') {
       entry.activeControlCommandId = record.event.commandId ?? null
+      moved(entry)
       writeBusyFile()
       if (entry.survive) void listSurvivor(entry)
     } else if (record.event.type === 'control-ended') {
       entry.terminalVersion++
       entry.activeControlCommandId = null
+      moved(entry)
       writeBusyFile()
       if (entry.survive) void listSurvivor(entry)
     } else if (record.event.type === 'background-work') {
       entry.leftRunning = Array.isArray(record.event.running) && record.event.running.length > 0
+    } else if (record.event.type === 'error') {
+      if (!isOpRefusalRecord({ ...record.event, type: 'error' })) entry.turnHadError = true
+    } else if (record.event.type === 'permission-requested' && record.event.providerRequestId) {
+      entry.openPermissions.add(record.event.providerRequestId)
+    } else if (record.event.type === 'permission-answered' || record.event.type === 'permission-auto-cancelled') {
+      entry.openPermissions.delete(record.event.providerRequestId ?? '')
     }
   }
 
@@ -545,6 +584,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       void unregisterRun(registryDir, 'acp', sid)
     }
     workers.delete(sid)
+    moved(entry)
     persistPids()
     writeBusyFile()
     log('info', 'acp: worker reaped', { sid, reason })
@@ -825,6 +865,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       terminalVersion: 0,
       activeCommandId: null,
       activeControlCommandId: null,
+      openPermissions: new Set(),
       cmd: path.basename(workerCmd[workerCmd.length > 1 ? 1 : 0]),
       adapter: adapterCmd.slice(0, 2).join(' '),
       ...(typeof params.deadlineAt === 'number' && params.deadlineAt > 0 ? { deadlineAt: params.deadlineAt } : {}),
@@ -842,6 +883,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       entry.send = (line, done) => channel.write(line, done)
     }
     workers.set(sid, entry)
+    moved(entry, true)
     persistPids()
     // Its start time lets the next daemon tell this worker from a process that got its pid later.
     const pid = proc.pid
@@ -1247,11 +1289,11 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     return !!e && e.state === 'running'
   }
 
-  /** The worker's turn as its journal says it now; null: no live worker. `ended` counts the turns that ended. */
-  function turnOf(sid: string): { active: boolean; control: boolean; ended: number; leftRunning: boolean } | null {
+  /** The worker's turn as its journal says it now; null: no live worker. `ended` counts the turns that ended; `asks`: the permission request it waits on. */
+  function turnOf(sid: string): { active: boolean; control: boolean; ended: number; leftRunning: boolean; asks?: string; lastEnd?: TurnEndSeen } | null {
     const e = workers.get(sid)
     if (!e || e.state !== 'running') return null
-    return { active: e.activeCommandId !== null, control: e.activeControlCommandId !== null, ended: e.terminalVersion, leftRunning: e.leftRunning === true }
+    return { active: e.activeCommandId !== null, control: e.activeControlCommandId !== null, ended: e.terminalVersion, leftRunning: e.leftRunning === true, asks: [...e.openPermissions][0], lastEnd: e.lastEnd }
   }
 
   /**
@@ -1271,6 +1313,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     if (left) leftGroups.delete(sid)
     return null
   }
+
+  /** A surviving worker of the last daemon life not taken over yet: whether it works is not known. */
+  const unsettled = (sid: string): boolean => keptRows.has(sid) || adopting.has(sid)
 
   /** Read only: every worker this daemon holds (demo.quiesce answers with them, so a reset stops each). */
   function listWorkers(): Array<{ sid: string; state: 'running' | 'dead'; pid: number | null; stopping: boolean }> {
@@ -1447,7 +1492,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       nextRpcId: firstRpcId(),
       lastActivity: Date.now(),
       state: 'running', stopping: false, aborting: false, terminalVersion: 0,
-      activeCommandId: open.activeCommandId, activeControlCommandId: open.controlCommandId,
+      activeCommandId: open.activeCommandId, activeControlCommandId: open.controlCommandId, openPermissions: open.openPermissions,
       cmd: row.cmd || 'acp-worker', adapter: row.adapter || '', start: row.start,
       ...(row.deadlineAt ? { deadlineAt: row.deadlineAt } : {}),
       ...(row.orphanGraceMs ? { orphanGraceMs: row.orphanGraceMs, orphanedSince: Date.now() } : {}),
@@ -1466,6 +1511,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     entry.survive = channel
     entry.send = (line, done) => channel.write(line, done)
     workers.set(sid, entry)
+    moved(entry)
     persistPids()
     void listSurvivor(entry)
     // No exit event comes for a process this daemon did not start: its pid is looked at.
@@ -1714,6 +1760,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     /** The OS start time of the worker running as `sid`, once read. */
     startOf: (sid: string): string | null => workers.get(sid)?.start ?? null,
     listWorkers,
+    unsettled,
     startupRepair,
     holdingWorkers,
     endForRollback,

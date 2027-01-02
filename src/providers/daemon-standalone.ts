@@ -1938,6 +1938,7 @@ const acp = createAcpDaemon<ServerWebSocket<WsData>>({
   // Called only after startup, when usageBudget exists.
   onTurnEnd: (sid) => usageBudget.observeRuntime(sid),
   onSettingsChanged: (sid) => { void acpSessions.settingsChanged(sid) },
+  onMove: turnMoves.note,
 })
 
 // Daemon NEVER auto-exits. It's a permanent process manager on the remote host.
@@ -3284,6 +3285,7 @@ const engines = createEngineDirect({
   bootId: () => daemonBootId,
   marks: hostResume,
   turnOf: (runtimeId) => acp.turnOf(runtimeId),
+  journalOf: (runtimeId) => { const file = acp.journalPathFor(runtimeId); return { path: file, known: !acp.unsettled(runtimeId) && fs.existsSync(file) } },
   taken: (runtimeId, ids) => findDeliveryMarkers(acp.journalPathFor(runtimeId), ids, undefined, undefined, journalMarks),
   gate: (runtimeId, run) => sessionStartGate.run(runtimeId, run),
   lastStop: (row) => offlineHost.pendingStopOf(row.home, row.sid),
@@ -4971,8 +4973,13 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   takeoverMs: LEADER_TAKEOVER_MS,
   quietMs: LEADER_QUIET_MS,
   ownsDir: () => ownsDaemonDir(),
-  session: (sid) => sessions.get(sid),
-  turnMoves,
+  // One with no process in the registry ended, if it ran here; else what it does is not known here.
+  session: (sid) => ofSession(sid, (row) => engines.live(row), () => {
+    const jsonlPath = path.join(STREAMS_DIR, sid + '.jsonl')
+    return sessions.get(sid) ?? (fs.existsSync(jsonlPath) || journaledIds().has(sid) ? { state: 'dead', jsonlPath } : undefined)
+  }),
+  // A worker's moves are noted under its own id.
+  turnMoves: { endOf: turnMoves.endOf, of: (sid) => turnMoves.of(ofSession(sid, (row) => row.runtimeId, () => sid)) },
   sidTaken: (sid) => sessions.has(sid) || journaledIds().has(sid),
   ...hostStartSessions,
   answerPermission: (sid, raw, label) => answerPermission(sid, raw, label),

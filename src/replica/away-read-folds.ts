@@ -13,6 +13,7 @@
 import type { Overlay } from './overlay.js'
 import { opsAnsweredHere, opsHeldForLeader } from './away-op-decisions.js'
 import { hostSessionStatus, type HostSessionsNow } from './ask-launch.js'
+import { saysState } from './away-live-rows.js'
 import { projectTask } from '../core/task-projection.js'
 import type { Task } from '../core/types.js'
 
@@ -53,7 +54,7 @@ export function withHostSessions(body: unknown, live: LiveSessions | null, deps:
     if (!r || typeof r !== 'object') return r
     let out = r
     const now = deps.hostKey && r.host === deps.hostKey && typeof r.id === 'string' ? live?.get(r.id) : undefined
-    if (now && r.process_status !== 'error') {
+    if (saysState(now, r.engine) && r.process_status !== 'error') {
       out = { ...out, process_status: hostSessionStatus(now.state) }
       if (now.lastActiveAt && (typeof r.last_active_at !== 'string' || now.lastActiveAt > r.last_active_at)) out.last_active_at = now.lastActiveAt
     }

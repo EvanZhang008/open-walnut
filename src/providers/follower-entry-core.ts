@@ -28,9 +28,11 @@ export type FollowerAnswer =
   | { ok: true; result: Record<string, unknown> }
   | { ok: false; error: string; extra?: Record<string, unknown> }
 
-/** The few facts of a live session the follower reads (the twins' registry entry). */
+/** The few facts of a session that runs or ran here the follower reads (the twins' registry entry, or what its engine's worker says). */
 export interface FollowerLiveSession {
   state: string
+  /** It runs on another engine: its worker said this, not a Claude Code process (engine-direct.ts live). */
+  worker?: true
   pid?: number | null
   jsonlPath: string
   pendingCtrl?: { reqId: string; toolName?: string; request?: unknown } | null
@@ -74,6 +76,7 @@ export interface FollowerEntryDeps<L> {
   quietMs: number
   /** daemon.pid names this process or none (a zombie predecessor journals nothing). */
   ownsDir(): boolean
+  /** A session by whatever runs it, of any engine; undefined: this process manager does not know what it does. */
   session(sid: string): FollowerLiveSession | undefined
   /** A sid this host already uses: a session in the registry or one the spawn journal names. */
   sidTaken(sid: string): boolean
@@ -193,7 +196,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     deps.reportServer(home, said)
   }
 
-  /** This Walnut's sessions here, from its copy, with what the registry knows of each now. */
+  /** This Walnut's sessions here, from its copy, with what is known of each now; one not known here has no `state`. */
   function sessions(home: string): Record<string, unknown> {
     const copy = offline.sessionsOf(home)
     if (!copy) return { host: '', asOf: null, sessions: [] }
@@ -211,7 +214,8 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       const lastTurn = live?.foldState?.turnActive ? undefined : deps.turnMoves.endOf(live?.foldState?.lastResult)
       const moves = deps.turnMoves.of(s.sid)
       const stop = stops.get(s.sid)
-      return { ...s, state: !running ? 'stopped' : live!.foldState?.turnActive ? 'working' : 'idle', ...(lastTurn ? { lastTurn } : {}), ...(moves.length ? { moves } : {}), ...(stop ? { stop } : {}), ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
+      const state = !live ? undefined : !running ? 'stopped' : live.foldState?.turnActive ? 'working' : 'idle'
+      return { ...s, ...(state ? { state } : {}), ...(live?.worker ? { worker: true } : {}), ...(lastTurn ? { lastTurn } : {}), ...(moves.length ? { moves } : {}), ...(stop ? { stop } : {}), ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
     })
     return { host: copy.host, asOf: copy.asOf, sessions: list }
   }

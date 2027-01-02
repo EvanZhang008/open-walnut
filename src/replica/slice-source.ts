@@ -98,8 +98,8 @@ export function boardOfSlice(b: OfflineSliceBoard): BoardFile {
   return { task_id: taskId, ...rest } as unknown as BoardFile
 }
 
-/** `live`: each session's state from the runtime (`follower.sessions`), or null when that list could not be read. */
-export function rowsOfSlice(a: SliceAnswer, live: ReadonlyMap<string, string> | null, hostKey: string): SliceRows {
+/** `live`: each session's state from the runtime (`follower.sessions`; null: not known), or null when that list could not be read. */
+export function rowsOfSlice(a: SliceAnswer, live: ReadonlyMap<string, string | null> | null, hostKey: string): SliceRows {
   const asOf = typeof a.asOf === 'number' ? a.asOf : null
   const asOfIso = new Date(asOf ?? 0).toISOString()
   const tasks = arr<OfflineSliceTask>(a.tasks).filter((t) => t && typeof t.id === 'string').map((t) => taskOfSlice(t, asOfIso))
@@ -136,7 +136,7 @@ export function createSliceSource(opts: SliceSourceOptions): SliceSource {
   const now = opts.now ?? Date.now
   const log = opts.log ?? (() => {})
   let rows: SliceRows | null = null
-  let lastStates: Map<string, string> | null = null
+  let lastStates: Map<string, string | null> | null = null
   let key = ''
   let readAt = 0
   let inFlight: Promise<void> | null = null
@@ -148,10 +148,12 @@ export function createSliceSource(opts: SliceSourceOptions): SliceSource {
     ])
     if (slice.ok === false) throw new Error(String(slice.error ?? 'follower.slice refused'))
     // A list that could not be read keeps the states last read; with none, they are unknown.
-    let states: Map<string, string> | null = lastStates
+    let states: Map<string, string | null> | null = lastStates
     if (live && live.ok !== false) {
-      states = new Map<string, string>()
-      for (const s of arr<{ sid?: unknown; state?: unknown }>(live.sessions)) if (typeof s?.sid === 'string' && typeof s.state === 'string') states.set(s.sid, s.state)
+      states = new Map<string, string | null>()
+      const acp = new Set(arr<OfflineSliceSession>(slice.sessions).filter((s) => s?.acp).map((s) => s.sid))
+      // Listed with no state, or another engine's that its worker did not say (away-live-rows.ts saysState): unknown.
+      for (const s of arr<{ sid?: unknown; state?: unknown; worker?: unknown }>(live.sessions)) if (typeof s?.sid === 'string') states.set(s.sid, typeof s.state === 'string' && (s.worker === true || !acp.has(s.sid)) ? s.state : null)
       lastStates = states
     }
     const next = `${String(slice.asOf)}|${states ? [...states].map(([k, v]) => `${k}=${v}`).join(',') : '?'}`

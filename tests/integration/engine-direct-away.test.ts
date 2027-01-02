@@ -411,4 +411,47 @@ describe.skipIf(!BUN)('a session of another engine while its server is away (a r
     await idle(stuck)
     expect(given(stuck, 'count the lamps')).toBe(1)
   }, 120_000)
+
+  it('this host\'s own server reads what each one does now, and when its turns began and ended, from its worker', async () => {
+    // The process manager starts that server and hands it a token: the one socket it answers as that server's.
+    const out = path.join(base, 'server.jsonl'), entry = path.join(base, 'server.cjs')
+    fs.writeFileSync(entry, `require('fs').appendFileSync(process.env.FAKE_OUT, JSON.stringify({ token: process.env.WALNUT_FOLLOWER_TOKEN }) + '\\n')\nprocess.on('SIGTERM', () => process.exit(0))\nsetInterval(() => {}, 1 << 30)\n`)
+    await macTakes()
+    expect(await macCall({ cmd: 'server.configure', home: HOME, spec: { v: 1, home: HOME, walnutId: WALNUT, command: process.execPath, args: [entry], cwd: base, env: { FAKE_OUT: out }, log: path.join(base, 'server.log'), port: 41_237, settings: { expose: { enabled: false } } } })).toMatchObject({ ok: true })
+    await until(() => lines(out).length > 0, 'the host\'s server')
+    await macLeaves()
+    await macComes() // This socket speaks for no primary: it is that server's.
+    await until(async () => (await macCall({ cmd: 'follower.hello', walnutId: WALNUT, home: HOME, token: lines(out).at(-1).token })).ok === true, 'its link')
+    const told = async (sid: string) => ((await macCall({ cmd: 'follower.sessions' })).sessions as any[]).find((s) => s.sid === sid)
+    for (const e of [steers, plain]) {
+      if (!(await status(e)).alive) { await resume(e, `qm-up-${e.rid}`, 'here again'); await idle(e) }
+      const from = new Date().toISOString(), gate = path.join(base, `gate-live-${e.rid}`)
+      expect(await send(e, `qm-live-${e.rid}`, `status-slow-tool status-gate ${gate}`)).toMatchObject({ ok: true })
+      await until(async () => (await told(e.sid)).state === 'working', 'it to read at work')
+      const atWork = await told(e.sid)
+      expect(atWork.worker).toBe(true)
+      expect(atWork.moves[0]).toMatchObject({ state: 'working' })
+      fs.writeFileSync(gate, '')
+      await until(async () => (await told(e.sid)).state === 'idle', 'it to read at rest')
+      const rest = await told(e.sid)
+      expect(rest).toMatchObject({ worker: true, lastTurn: 'completed', moves: expect.any(Array) })
+      expect(rest.moves.slice(0, 2)).toMatchObject([{ state: 'idle', end: 'completed' }, { state: 'working' }])
+      expect(rest.moves[1].at >= from && rest.moves[0].at >= rest.moves[1].at && rest.lastActiveAt >= from).toBe(true)
+      // What it waits for a person for, and no more once it is answered.
+      await send(e, `qm-ask-${e.rid}`, 'exec-permission-test {"title":"list files","kind":"execute"}')
+      await until(async () => !!(await told(e.sid)).prompt, 'its request')
+      const { requestId } = (await told(e.sid)).prompt
+      expect(await control(e, 'permission', { requestId, allow: true })).toMatchObject({ ok: true })
+      await until(async () => (await told(e.sid)).state === 'idle', 'its turn to end')
+      expect((await told(e.sid)).prompt).toBeUndefined()
+      // A turn its engine failed.
+      await send(e, `qm-fails-${e.rid}`, 'an error please')
+      await until(async () => (await told(e.sid)).lastTurn === 'failed', 'a failed turn')
+      expect((await told(e.sid)).moves.slice(0, 2)).toMatchObject([{ state: 'idle', end: 'failed' }, { state: 'working' }])
+      await stop(e)
+      expect(await told(e.sid)).toMatchObject({ state: 'stopped', worker: true, moves: expect.arrayContaining([expect.objectContaining({ state: 'stopped' })]) })
+    }
+    // A Claude Code session that never ran here: nothing is known of it.
+    expect((await told('aaaaaaaa-1111-4111-8111-111111111111')).state).toBeUndefined()
+  }, 120_000)
 })

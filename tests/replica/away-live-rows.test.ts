@@ -68,4 +68,12 @@ describe('the row of a session on this host', () => {
     expect(judged(h(7, 'idle'), h(4, 'running')).status_history).toHaveLength(2)
     expect(withLiveSession(other, undefined)).toBe(other)
   })
+
+  it('no state told is no state: the row stays as the copy has it, whatever its engine', () => {
+    for (const r of [row(), row({ engine: 'codex' } as Partial<SessionRecord>)]) expect(withLiveSession(r, liveSessionOf({ sid: SID, worker: true }))).toBe(r)
+    // An older process manager looks for every session among Claude Code's processes: what it says of another engine's is not known.
+    const codex = row({ engine: 'codex' } as Partial<SessionRecord>)
+    expect(withLiveSession(codex, liveSessionOf({ state: 'stopped' }))).toBe(codex)
+    expect(withLiveSession(codex, liveSessionOf({ state: 'idle', lastTurn: 'completed', worker: true }))).toMatchObject({ process_status: 'idle', status_reason: 'turn_completed' })
+  })
 })

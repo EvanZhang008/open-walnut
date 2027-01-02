@@ -41,7 +41,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
     },
     offline: {
       journalStats: () => ({ drainable: 2, records: 2 }),
-      sessionsOf: (h: string) => (h === HOME ? { host: 'h', asOf: 'now', sessions: [{ sid: 'sid-a' }, { sid: 'sid-b' }] } : null),
+      sessionsOf: (h: string) => (h === HOME ? { host: 'h', asOf: 'now', sessions: [{ sid: 'sid-a' }, { sid: 'sid-b' }, { sid: 'sid-c' }] } : null),
       ownerOf: (sid: string) => owners.get(sid),
       sessionStops: () => new Map([['sid-b', { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' }]]),
       pendingHandover: (_h: string, sid?: string) => st.handover || (sid !== undefined && sid === st.waits),
@@ -82,7 +82,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
     takeoverMs: 60_000,
     quietMs: QUIET,
     ownsDir: () => st.owner,
-    session: (sid: string) => (sid === 'sid-a' ? { state: 'running', jsonlPath: '/s.jsonl', foldState: { turnActive: true }, pendingCtrl: { reqId: 'r1', toolName: 'Bash', request: { subtype: 'can_use_tool', input: { c: 1 } } } } : undefined),
+    session: (sid: string) => (sid === 'sid-b' ? { state: 'dead', jsonlPath: '/b.jsonl' } : sid === 'sid-a' ? { state: 'running', jsonlPath: '/s.jsonl', foldState: { turnActive: true }, pendingCtrl: { reqId: 'r1', toolName: 'Bash', request: { subtype: 'can_use_tool', input: { c: 1 } } } } : undefined),
     sidTaken: (sid: string) => sid === 'sid-used',
     ran: (sid: string) => sid === 'sid-cut',
     answerPermission: async (...a: unknown[]) => { calls.push(['answerPermission', ...a]); return { ok: true as const, allow: true } },
@@ -147,7 +147,21 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(out.sessions[0]).toMatchObject({ sid: 'sid-a', state: 'working', prompt: { requestId: 'r1', toolName: 'Bash', input: { c: 1 } }, lastActiveAt: '2026-11-01T00:00:00.000Z' })
     expect(out.sessions[0]!.moves).toEqual([{ at: '2026-11-01T00:00:00.000Z', state: 'working' }])
     // The stop that stands over it, and nothing of a turn that was never folded here.
-    expect(out.sessions[1]).toEqual({ sid: 'sid-b', state: 'stopped', stop: { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' } })
+    expect(out.sessions[1]).toEqual({ sid: 'sid-b', state: 'stopped', lastActiveAt: '2026-11-01T00:00:00.000Z', stop: { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' } })
+    // One this process manager does not know: no state at all, never "stopped".
+    expect(out.sessions[2]).toEqual({ sid: 'sid-c' })
+  })
+
+  it('sessions: one of another engine is told as its worker says it, and that it was the worker that said it', () => {
+    const r = rig()
+    const as = (live: unknown) => {
+      r.deps.session = ((sid: string) => (sid === 'sid-c' ? live : undefined)) as typeof r.deps.session
+      return (make(r.deps).sessions(HOME) as { sessions: Array<Record<string, unknown>> }).sessions[2]
+    }
+    const worker = { worker: true, state: 'running', jsonlPath: '/c.acp.jsonl' }
+    expect(as({ ...worker, foldState: { turnActive: true }, pendingCtrl: { reqId: 'perm-1', request: { subtype: 'can_use_tool' } } })).toMatchObject({ state: 'working', worker: true, prompt: { requestId: 'perm-1' } })
+    expect(as({ ...worker, foldState: { turnActive: false, lastResult: { isError: false, aborted: true } } })).toMatchObject({ state: 'idle', lastTurn: 'interrupted', worker: true })
+    expect(as({ ...worker, state: 'dead' })).toMatchObject({ state: 'stopped', worker: true })
   })
 
   it('sessions: how the last turn ended, and nothing where the fold does not know', () => {
