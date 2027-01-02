@@ -364,6 +364,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let card = try XCTUnwrap((try? app.snapshot())?.first(id: "org.thread.\(D.closedByAgent)"))
         let unread = try XCTUnwrap(card.allNodes.first { $0.identifier == "org.thread.box.text" && $0.label.contains("Two are missing") }?.frame, "what he had not read is not in sight")
         XCTAssertFalse(card.allNodes.contains { $0.identifier == "org.thread.box.status" && $0.frame.minY > unread.minY }, "it reads as acknowledged")
+        XCTAssertEqual(card.allNodes.filter { $0.children.isEmpty && $0.label.contains("Dropped") }.count, 1, "who closed it stands twice")
         XCTAssertFalse(card.allNodes.contains { $0.identifier == "org.thread.box.ack" }, "a closed card asks for his Acknowledge")
         shot("104-closed-and-opened")
     }

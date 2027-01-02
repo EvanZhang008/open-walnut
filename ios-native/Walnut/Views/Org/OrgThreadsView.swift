@@ -2542,8 +2542,10 @@ struct OrgThreadCard: View {
             }
             .font(.footnote)
         } else if let c = t.closed {
+            // Who closed it stands once: over its replies, where the lighter card says why.
+            let who = OrgLight.inForce(ServerClientSettings.shared.isOn) && OrgLightCard.closedWhy(t) != nil ? "" : "\(c.how == "acked" ? OrgThreadModel.Group.done.label : "Dropped")\(c.by == "human" ? "" : " by \(name)") "
             HStack {
-                Text("\(c.how == "acked" ? OrgThreadModel.Group.done.label : "Dropped")\(c.by == "human" ? "" : " by \(name)") \(WalnutTask.parseISO(c.at).map { RelativeTime.short(date: $0, relativeTo: now) } ?? "")")
+                Text(who + (WalnutTask.parseISO(c.at).map { RelativeTime.short(date: $0, relativeTo: now) } ?? ""))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                 Spacer()
