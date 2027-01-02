@@ -322,10 +322,11 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         let unread = app.buttons["Mark unread"].firstMatch
         XCTAssertTrue(unread.waitForExistence(timeout: 5), "no Mark unread")
         shot("98-mark-unread")
+        let stood = words.frame.minY
         unread.tap()
         XCTAssertTrue(pollUntil(timeout: 10) { self.count != had }, "the count did not take it back: \(had)")
         rest(1)
-        XCTAssertTrue(words.exists, "it left the page")
+        XCTAssertEqual(words.frame.minY, stood, accuracy: 6, "it did not stay where he read it")
         XCTAssertNotNil(under("org.thread.box.ack"), "it has no Acknowledge")
         shot("99-unread-again")
     }

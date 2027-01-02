@@ -225,6 +225,7 @@ extension OrgThreadsView {
         }
         acts.unread = { row in
             at(row.box.key)
+            lightPage.keeps(row.box.key, on: t.id)
             markUnread(t, OrgLightCard.handled(row, on: t))
         }
         acts.snooze = { row, until in

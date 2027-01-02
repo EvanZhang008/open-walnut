@@ -219,6 +219,14 @@ final class OrgLightPage {
         scroll.contentOffset.y = to
     }
 
+    /// The reply in `box` is his to read again: its Request goes from among the handled ones to those that wait, and it stays where it
+    /// is on his screen. For as long as the server may take to say so.
+    func keeps(_ box: String, on id: String) {
+        let key = OrgLight.id(id, box)
+        guard let y = window?.frame(of: key)?.minY else { return }
+        pin = Pin(card: id, places: [(key, y)], till: Date().addingTimeInterval(8))
+    }
+
     private var wake: Task<Void, Never>?
     /// How long what he handled stands where it is.
     var minute = OrgAckStay.holdSeconds
