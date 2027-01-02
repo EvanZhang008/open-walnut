@@ -1,6 +1,6 @@
 {
   "suite": "playwright: chromium, chromium-host-fixture",
-  "count": 50,
+  "count": 49,
   "failures": [
     "agent-search-open-session.spec.ts :: done with zero rows keeps ONE header line with the button (no rows, no summary)",
     "ask-drawer-order.spec.ts :: a real board: the drawer equals GET /api/v1/asks, and rows hold still while it is open",
