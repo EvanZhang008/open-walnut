@@ -106,7 +106,8 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
   drift.push(Math.round(await top() - typedAt))
   steps.push(['3-typed', await note('3-typed')])
 
-  await card().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
+  // On the lighter card his caret is in the next field already.
+  if (!l.light) await card().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(SHED)
   await page.keyboard.press('Enter')
