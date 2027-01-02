@@ -10,6 +10,7 @@
  *  7. A press on an option reads what is drawn: what waits is unread on the server after it, and on the page drawn anew.
  *  8. At 390 and 320, in every view, no key over the cards meets another or a card's, with "New" and without; a press on the middle of "New" opens what came. In a wide row the same,
  *     with the eye, the switch of the two ways and "Hide all acknowledged" in it.
+ *  9. In Card, "1 new on this" opens what came as "New" does, and both go once he has had it.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -189,6 +190,32 @@ test('a wide row: no key lies on another, with watched threads and without, and 
     }
   }
   expect(wrong).toEqual([])
+})
+
+for (const width of [1568, 1280]) test(`${width}, Card, one thread: "1 new on this" opens what came, and goes once it has been on his screen, by either key`, async ({ page }) => {
+  await open(page, 1510, 'answer')
+  await page.setViewportSize({ width, height: 995 })
+  await goView(page, 'Card, one thread', false)
+  const shown = () => page.locator('.one-card [data-thread-id]').first().getAttribute('data-thread-id'), fresh = at(page, 'one-card-fresh')
+  // A short card, on which an answer is in his sight as it is drawn, and one with two decisions.
+  for (const walk of ['both', width === 1568 ? 'answer' : 'two'] as Walk[]) {
+    for (let i = 0; i < 62 && await shown() !== ID(walk, 1510); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 3) }
+    expect(await shown()).toBe(ID(walk, 1510))
+    for (const by of ['thread-light-new', 'one-card-fresh'] as const) {
+      const words = `The path is swept, seen by ${by} at ${width}.`
+      await says(page, walk, 1510, { reply: words })
+      await expect(at(page, 'thread-light-new')).toBeVisible({ timeout: 30_000 })
+      // An answer of another case over what he sees is said first, in the same place.
+      for (let i = 0; i < 6 && await at(page, 'one-card-above').count(); i++) { await at(page, 'one-card-above').click(); await framesDrawn(page, 30) }
+      await expect(fresh).toContainText('1 new on this')
+      await framesDrawn(page, 10)
+      await at(page, by).click()
+      await expect.poll(async () => await page.locator('.one-card').getByText(words).count() && sees(page.locator('.one-card').getByText(words).first())).toBe(true)
+      await expect(fresh, `${walk}, ${by}: he has had it`).toHaveCount(0)
+      await expect(at(page, 'thread-light-new')).toBeHidden()
+      await shot(page, 1510, `10-${width}-${walk}-${by}`)
+    }
+  }
 })
 
 for (const w of WIDTHS) {

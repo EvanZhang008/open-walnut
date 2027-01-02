@@ -14,6 +14,7 @@ import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { serverNow } from '@/hooks/useHostStatus';
 import { viewOf } from '@/utils/clip-ancestors';
 import { scrollBoxOf } from '@/utils/open-at-newest';
+import { replyBox } from '../../../../src/core/org/thread-requests';
 import type { LiveFor } from './card-stream';
 import { NO_LONGER_ASKED } from './decision-ended';
 import { pinEnd, pinnedOf } from './keys-below';
@@ -68,6 +69,11 @@ export class NewsLater {
     return () => { all.delete(spot); };
   }
   waits(thread: string, spot: Pick<Spot, 'ids'> | null): Waits[] { return [...(this.had.get(thread)?.waits.values() ?? [])].filter((w) => !spot || draws(spot as Spot, w)); }
+  /** The names the page draws those answers by: each its own, and in a numbered Request that of its box there (had-on-screen.ts). */
+  namesOf(thread: string, of: readonly Waits[]): ReadonlySet<string> {
+    const row = this.had.get(thread)?.row, ids = new Set(of.map((w) => w.reply.id)), all = (row ? [row.opener, ...row.messages] : []) as ReadonlyArray<{ req?: number; reqNode?: string; replies?: ReadonlyArray<{ id?: string; name: string }> } | undefined>;
+    return new Set(all.flatMap((m) => (m?.replies ?? []).flatMap((r) => (!r.id || !ids.has(r.id) ? [] : [r.id, ...(m!.req !== undefined ? [replyBox({ req: m!.req, node: m!.reqNode, name: r.name })] : [])]))));
+  }
   over(thread: string): ReadonlySet<string> | undefined { return this.had.get(thread)?.over; }
   /** Shows what waits for the card at `spot`. */
   show(thread: string, spot: Pick<Spot, 'ids'>): boolean {
@@ -158,9 +164,9 @@ export function newsPlaceOf(c: Conversation): ReadonlySet<string> {
   return new Set(boxes.some((b) => !b.messages.length && b.kind !== 'decision') || !ids.length ? [...ids, POST] : ids);
 }
 
-/** The first of the answers `shown` as `card` draws them: by the reply it is, a decision by when it was put to him (several may stand side by side), else the last one the card draws; an answer that names no reply, by its words. */
-export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement | null {
-  const says = new Set(shown.map((w) => w.reply.id)), text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
+/** The first of the answers `shown` as `card` draws them: by the reply it is (`says`, their names there), a decision by when it was put to him (several may stand side by side), else the last one the card draws; an answer that names no reply, by its words. */
+export function firstShown(card: Element, shown: readonly Waits[], says: ReadonlySet<string>): HTMLElement | null {
+  const text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
   const starts = shown.map((w) => w.reply.text.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
   const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')];
   const asks = shown.filter((w) => w.decides), put = new Set(asks.flatMap((w) => [w.reply.at, seenFrom(w.reply)]));
@@ -182,7 +188,7 @@ function bring(card: HTMLElement, el: HTMLElement, focus: boolean, over?: number
 
 /** The key's own: what waits undrawn, and what is drawn and has not been on his screen (long-answer.ts useCame). `at`, on what stands where the key does, tells the place of the card round it. A press goes to the first; each is counted till he has had it. */
 export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at: RefObject<HTMLElement | null>): CardNews {
-  const news = useContext(NewsLaterOf), waits = useWaiting(thread, ids), came = useCame(), was = useRef<{ shown: readonly Waits[]; focus: boolean } | null>(null);
+  const news = useContext(NewsLaterOf), waits = useWaiting(thread, ids), came = useCame(), was = useRef<{ shown: readonly Waits[]; names: ReadonlySet<string>; focus: boolean } | null>(null);
   const cardOf = () => at.current?.closest<HTMLElement>('.thread-light') ?? null;
   const key = ids && [...ids].join(' ');
   useLayoutEffect(() => { const el = cardOf(); return news && el ? news.at(thread, { el, ids }) : undefined; }, [news, thread, key]); // eslint-disable-line react-hooks/exhaustive-deps -- `key` says `ids`
@@ -191,14 +197,14 @@ export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at:
     const had = was.current, card = cardOf();
     if (!had || !card || waits.n) return;
     was.current = null;
-    const el = firstShown(card, had.shown);
+    const el = firstShown(card, had.shown, had.names);
     if (!el) return;
     bring(card, el, had.focus);
     at.current?.dispatchEvent(new CustomEvent<HTMLElement>(NEWS_SHOWN, { bubbles: true, detail: el }));
   });
   const show = () => {
     const shown = news?.waits(thread, { ids }) ?? [], drawn = came.of?.came() ?? [], focus = !!at.current?.contains(document.activeElement) || (document.activeElement as HTMLElement | null)?.dataset.testid === NEWS_BAR_KEY;
-    if (shown.length) { was.current = { shown, focus }; news!.show(thread, { ids }); } else {
+    if (shown.length) { was.current = { shown, names: news!.namesOf(thread, shown), focus }; news!.show(thread, { ids }); } else {
       const el = drawn[0]?.el, card = el?.closest<HTMLElement>('.org-thread, .thread-time-item');
       if (el && card) bring(card, el, focus, pinnedOver(card, el));
     }

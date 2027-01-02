@@ -47,7 +47,7 @@ import type { OnFollowUp } from './thread-follow-up-send';
 import { AckUndoContext } from './useAckStay';
 import type { ServedStatus5 } from './conversation-status';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
-import { NewsLaterOf, useNewsLaterIn } from './useNewsLater';
+import { NEWS_SHOWN, NewsLaterOf, useNewsLaterIn } from './useNewsLater';
 import { useReplacedLaterIn } from './replaced-words-later';
 import { ANSWER_FILED_MS, type OrgThreadsState } from './useOrgThreads';
 import { inputPressedAt } from '@/utils/input-time';
@@ -78,6 +78,7 @@ import '@/styles/one-card-view.css';
 import { foldOver } from './view-place-parts';
 import { pickFiled } from './pick-change';
 import { tellKeeperOf } from '@/hooks/scroll-jump';
+import { jumpTo } from '@/hooks/scroll-jump';
 
 /** A key pressed on the view, or with the focus nowhere. */
 type CardPress = Pick<globalThis.KeyboardEvent, 'key' | 'target' | 'defaultPrevented' | 'repeat' | 'metaKey' | 'ctrlKey' | 'altKey' | 'timeStamp' | 'preventDefault' | 'stopPropagation'> & { nativeEvent?: globalThis.KeyboardEvent };
@@ -447,6 +448,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const x = news1[0]!, body = bodyRef.current, l = landed.current, from = l?.newest ?? '';
     // Another thing of the line: it comes next to this one. Else it is on this card, further down.
     if (way === 'request' && x.id !== at) { if (elsewhere) step(1); show(x.id); return; }
+    // None of it is drawn: the card holds it back behind the key of its head ("New" of the bar), which draws it and goes to it. It is news till he has had it.
+    const head = [...(body?.querySelectorAll<HTMLElement>('[data-said-at]') ?? [])].some((el) => el.dataset.saidAt! > from) ? null : body?.querySelector<HTMLElement>('[data-testid="thread-light-news"]');
+    if (head) { head.click(); return; }
     if (l) passNews(l);
     const last = boxesIn(x.c).at(-1)?.key;
     const to = [...(body?.querySelectorAll<HTMLElement>('[data-needs-him][data-said-at]') ?? [])].find((el) => el.dataset.saidAt! > from) ?? body?.querySelector(`[data-entry="${CSS.escape(last ?? '')}"]`) ?? [...(body?.querySelectorAll('[data-needs-him]') ?? [])].pop();
@@ -657,7 +661,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const body = bodyRef.current;
     if (!newsHere || !body || hadNews()) return undefined;
     const mo = new MutationObserver(() => { if (hadNews()) mo.disconnect(); });
-    mo.observe(body, { subtree: true, attributes: true, attributeFilter: [UNSEEN] });
+    // What the card held back is drawn by the card alone, and in his sight from the start it is never marked as unseen: that it came in is all there is to hear.
+    mo.observe(body, { subtree: true, childList: true, attributes: true, attributeFilter: [UNSEEN] });
     return () => mo.disconnect();
   });
   // The second of two quick presses was made for the card before: no key of the one that just came takes it. By the press, not by when the card came.
@@ -725,6 +730,18 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const [below, setBelow] = useState<'Choices' | 'More' | null>(null);
   // A card longer than the pane keeps a row under it for that, so it lies on nothing and nothing moves as it comes and goes.
   const [longer, setLonger] = useState(false), belowRef = useRef<HTMLDivElement>(null);
+  // By the very answer his press just drew, it may be: that one was brought in sight with no such row yet, which then took its last line.
+  const brought = useRef<{ el: HTMLElement; at: number } | null>(null);
+  useEffect(() => {
+    const view = viewRef.current, is = (e: Event) => { brought.current = { el: (e as CustomEvent<HTMLElement>).detail, at: performance.now() }; };
+    view?.addEventListener(NEWS_SHOWN, is);
+    return () => view?.removeEventListener(NEWS_SHOWN, is);
+  }, []);
+  useLayoutEffect(() => {
+    const was = brought.current, body = bodyRef.current;
+    if (!longer || !body || !was?.el.isConnected || performance.now() - was.at > 1000) return;
+    if (was.el.getBoundingClientRect().bottom > body.getBoundingClientRect().bottom) jumpTo(was.el, { block: 'nearest', behavior: 'auto' });
+  }, [longer]);
   // An answer he has not read begins over what he sees and has not been on his screen (had-on-screen.ts): said in the bar, and there at his press.
   const [above, setAbove] = useState(false);
   // Which way the key Enter presses stands, where it is out of sight: the cap is on the key that leads there.
