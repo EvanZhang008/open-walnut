@@ -388,7 +388,7 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   not_held: 'This host cannot keep this message for your Mac.',
   // Also a host's service that keeps no copy at all (replica/copyless-reads.ts): only its own sessions' rows answer.
   no_copy: 'This host keeps no copy of your data, so only its own sessions\' tasks answer here.',
-  made_while_away: 'This host does not hold this task yet: the cloud companion made or changed it while your Mac is away, and it reaches this host once your Mac takes it in.',
+  made_while_away: 'This host does not hold this task yet: it was made or changed on another machine while your Mac is away, and it reaches this host once your Mac takes it in.',
   // This host's Walnut service had not started yet (daemon-standalone.ts serviceStartingAnswer); clients send it again.
   service_starting: 'This host\'s Walnut server is starting. Nothing was sent; try again in a moment.',
   not_running_here: 'That session is not running on this host.',
@@ -400,6 +400,9 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   // A task kept local (core/replication/host-private.ts, replica/local-calls.ts): a host other people use keeps no copy of it.
   task_kept_local: 'This task is kept local on your Mac, so this host keeps no copy of it; it is answered once your Mac is back.',
 }
+
+/** The refusals whose own sentence says more than the reason can: which machine made the task, where that is known (host-started-tasks-v1.ts). */
+const OWN_WORDS_FIRST: ReadonlySet<string> = new Set(['made_while_away'])
 
 const GENERIC_REASON = 'Your Mac is not answering right now.'
 
@@ -459,7 +462,7 @@ function leaderErrorWords(body: unknown, status?: number): string | null {
   const why = typeof e.why === 'string' ? e.why : ''
   if (e.code === 'needs_leader') {
     const own = typeof e.message === 'string' ? sentence(e.message) : ''
-    const reason = (hasReason(why) ? NEEDS_LEADER_REASONS[why] : undefined) || own || GENERIC_REASON
+    const reason = (OWN_WORDS_FIRST.has(why) && own) || (hasReason(why) ? NEEDS_LEADER_REASONS[why] : undefined) || own || GENERIC_REASON
     return `Needs your Mac. ${reason}`
   }
   if (e.code === 'leader_unsure') {

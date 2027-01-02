@@ -152,6 +152,11 @@ describe('the words', () => {
     expect(e({ code: 'needs_leader', why: 'history_pages_need_mac' })).toBe('Needs your Mac. Older messages load when your Mac is back.')
     expect(e({ code: 'needs_leader', why: 'ask_needs_mac' })).toBe('Needs your Mac. Asking Walnut needs your Mac for now.')
     expect(e({ code: 'needs_leader', why: 'something_new' })).toBe('Needs your Mac. Your Mac is not answering right now.')
+    // A task made elsewhere: the answer knows the machine, or that nobody can tell it now; the page never names one by itself.
+    const made = (message?: string) => e({ code: 'needs_leader', why: 'made_while_away', ...(message ? { message } : {}) })
+    expect(made('This task was made on devbox while your Mac is away.')).toBe('Needs your Mac. This task was made on devbox while your Mac is away.')
+    for (const words of [made('That task is not in this host\'s copy, and nothing was done here.'), made(), leaderReasonText('made_while_away')]) expect(words).not.toContain('companion')
+    expect(made()).toContain('made or changed on another machine')
     expect(e({ code: 'needs_leader' })).toBe('Needs your Mac. Your Mac is not answering right now.')
     expect(e({ code: 'leader_unsure', retryAfter: 5 })).toBe('Your Mac just came back; try again in a few seconds.')
     expect(e({ code: 'leader_unsure', why: 'lost_answer' })).toBe('Your Mac just came back. This host may have kept the change; check it before you try again.')
