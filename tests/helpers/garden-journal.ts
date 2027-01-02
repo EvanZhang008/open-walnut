@@ -4,6 +4,8 @@
  */
 export const HOST = 'devbox'
 const JOB = { kind: 'plugin-job', plugin: 'acme-worker', job: 'worker' }
+/** A write the person made through the companion, as its record says so (offline-merge/companion-op.ts). */
+export const PERSON = { actor: undefined, person: true }
 
 let n = 0
 const next = (width: number): string => (++n).toString(16).padStart(width, '0')
@@ -18,8 +20,8 @@ export const started = (s: string, taskId: string, at: number) => ({
   v: 2, seq: ++n, at, kind: 'session', opId: `op-row-${next(12)}`, rev: 1, actor: JOB, sid: s, taskId, host: HOST, cwd: '/srv/garden',
   mode: 'auto', title: 'Count the beds', startedAt: at, firstMessage: 'Count the beds', run: 'task',
 })
-export const moved = (taskId: string, from: string, to: string, at: number) => ({
-  v: 2, seq: ++n, at, kind: 'task-fields', opId: `op-row-${next(12)}`, rev: 1, actor: JOB, op: 'task_update', taskId, fields: { phase: { base: from, value: to } },
+export const moved = (taskId: string, from: string, to: string, at: number, by: Record<string, unknown> = { actor: JOB }) => ({
+  v: 2, seq: ++n, at, kind: 'task-fields', opId: `op-row-${next(12)}`, rev: 1, ...by, op: 'task_update', taskId, fields: { phase: { base: from, value: to } },
 })
 /** The host's word of a session whose turn ended well and whose process is gone. */
 export const ended = { v: 900, cliState: 'dead', turnActive: false, pendingPermission: null, gatingBgCount: 0, teamActive: false, cronActive: false, lastResult: { isError: false, endOffset: 900 }, pid: null, exitCode: 0, streamEpoch: '1:2:3' } as const

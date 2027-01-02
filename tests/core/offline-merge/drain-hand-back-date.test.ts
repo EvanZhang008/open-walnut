@@ -5,7 +5,7 @@
  * person, made of it through the companion stands, whichever way the end came in. Otherwise a hand-back is dated now.
  */
 import { describe, it, expect, vi, beforeEach, afterAll } from 'vitest'
-import { HOST, ago, atWork, created, ended, host, minted, moved, sid, started } from '../../helpers/garden-journal.js'
+import { HOST, PERSON, ago, atWork, created, ended, host, minted, moved, sid, started } from '../../helpers/garden-journal.js'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-drain-hand-back-date'))
@@ -119,6 +119,25 @@ describe('a turn\'s end heard while the companion\'s journal of the absence is u
       await thirtySecondLook(s)
       expect(await phaseOf(t)).toBe('NEED_ACTION')
     })
+
+  it('a person took the task up again through the companion after it: that is the last word, for the read and every later look', async () => {
+    const s = sid(), t = minted()
+    await runOfflineHandover(host([created(t, ago(90)), started(s, t, ago(80))]).conn as never)
+    expect(await phaseOf(t)).toBe('NEED_ACTION')
+    await companionRead([moved(t, 'IN_PROGRESS', 'WAITING', ago(40)), moved(t, 'WAITING', 'IN_PROGRESS', ago(30), PERSON)])
+    expect(await phaseOf(t)).toBe('IN_PROGRESS')
+    await thirtySecondLook(s)
+    expect(await phaseOf(t)).toBe('IN_PROGRESS')
+  })
+
+  it('the same where its session had taken it up before they did, and nothing of the phase changed', async () => {
+    const s = sid(), t = minted()
+    await runOfflineHandover(host([created(t, ago(90)), started(s, t, ago(80))]).conn as never)
+    await companionRead([moved(t, 'IN_PROGRESS', 'WAITING', ago(50)), moved(t, 'WAITING', 'IN_PROGRESS', ago(40)), moved(t, 'IN_PROGRESS', 'IN_PROGRESS', ago(30), PERSON)])
+    expect(await phaseOf(t)).toBe('IN_PROGRESS')
+    await thirtySecondLook(s)
+    expect(await phaseOf(t)).toBe('IN_PROGRESS')
+  })
 
   it('a turn a person asked for since the return: what the session did before that does not undo its end', async () => {
     const { s, t } = await ranBefore()

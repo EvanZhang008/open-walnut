@@ -11367,7 +11367,7 @@ function judgeRawRow(
   if (!prepared) return null;
   // Per-field change times (task-field-times.ts), from the row as stored.
   // Only a write that may reopen a complete task, or a person's, is somebody asking for its phase (phaseAskedAt).
-  const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes, !opts?.reopenTerminal && !opts?.byPerson);
+  const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes, !opts?.reopenTerminal && !opts?.byPerson, opts?.byPerson === true && !opts.actorSid);
   if (stamped) prepared.field_at = stamped;
   // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
   const written = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);

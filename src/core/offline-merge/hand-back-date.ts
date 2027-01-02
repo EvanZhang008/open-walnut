@@ -12,7 +12,8 @@
  *
  * What is drained then may be a phase its session took up again before that end. Once the journal is read to its end
  * such a task is handed back again, dated now (handBackAgainOnceRead). In memory: after a restart the 30 s look does
- * it, by when the phase was made (task-field-times.ts phaseMadeAt).
+ * it, by when the phase was made (task-field-times.ts phaseMadeAt). A phase a person picked is their last word, and
+ * neither takes it back.
  */
 import { homeWritesStopped } from '../../lib/leader-clocks.js';
 import { log } from '../../logging/index.js';
