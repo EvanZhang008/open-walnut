@@ -39,7 +39,7 @@ import { UNDONE } from './ack-grace';
 import { wasTakenBack } from '@/api/kept-writes';
 import { minuteNow, subscribeMinute } from '@/utils/minute-clock';
 import { inServedOrder, sameRows, takeRows, withRecord } from './thread-row-merge';
-import { keepPast, listedOf, noNamed, wantNamed, type NamedThreads } from './named-threads';
+import { keepPast, listedOf, lookState, noNamed, wantNamed, type NamedThreads } from './named-threads';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
 import { marksOnly } from '../../../../src/lib/threads-change';
@@ -351,16 +351,17 @@ function lookForNamed(taskId: string, node: NodeThreads): void {
   for (const id of node.named.want.keys()) if (!node.read?.some((t) => t.id === id)) lookFor(taskId, node, id);
 }
 
-/** Read one card by its id, where the node's list does not hold it (named-threads.ts). Only a closed one is kept so: an open one is the list's, whose next read brings it. */
+/** Read one card by its id, where the node's list does not hold it (named-threads.ts). Only a closed one is kept so: an open one is the list's, whose next read brings it. An id no card has is asked for once. */
 function lookFor(taskId: string, node: NodeThreads, id: string): void {
   const { named } = node, asked = performance.now();
-  if (!node.read || named.out.has(id) || (!named.past.has(id) && node.read.some((t) => t.id === id))) return;
-  named.out.add(id);
+  if (!node.read || named.out.has(id) || (!named.past.has(id) && (named.looked.has(id) || node.read.some((t) => t.id === id)))) return;
+  named.out.add(id); named.failed.delete(id);
   void fetchOrgThread(taskId, id).then((t) => {
     named.out.delete(id);
     if (nodes.get(taskId) !== node || !named.want.has(id) || !node.read) return;
     const had = node.read.find((x) => x.id === id), first = !named.looked.has(id);
-    named.looked.add(id);
+    // No answer says nothing of the card: the list's next read asks again.
+    if (t === undefined) named.failed.add(id); else named.looked.add(id);
     // The list has it meanwhile, or his write on it is newer than this answer.
     if (t?.closed && (!had || (named.past.has(id) && !node.pending.has(id) && node.settledAt < asked))) {
       named.past.add(id);
@@ -517,10 +518,13 @@ export function useThreadsNamed(taskId: string | undefined, ids: readonly string
   }, [taskId, key]);
   const all = useSyncExternalStore(subscribe, () => (key ? nodes.get(taskId!)?.all ?? null : null));
   // Told apart from the rows: an id no card has ends the looking and changes none of them.
-  const looking = useSyncExternalStore(subscribe, () => {
-    const n = key ? nodes.get(taskId!) : undefined;
-    return !!n?.all && key.split(' ').some((id) => !n.named.looked.has(id) && !n.all!.some((t) => t.id === id));
-  });
+  const states = useSyncExternalStore(subscribe, () => { const n = key ? nodes.get(taskId!) : undefined; return n ? key.split(' ').map((id) => lookState(n.named, id)).join() : ''; });
+  // One nobody asked for yet is looked for from the first draw on, unless the list has it.
+  const looking = useMemo(() => {
+    if (!key || !all) return false;
+    const at = states.split(',');
+    return key.split(' ').some((id, i) => at[i] === 'out' || (!at[i] && !all.some((t) => t.id === id)));
+  }, [all, key, states]);
   const last = useRef<readonly OrgThread[]>(NO_THREADS);
   const rows = useMemo(() => {
     const named = new Set(key.split(' ')), past = taskId ? nodes.get(taskId)?.named.past : undefined;

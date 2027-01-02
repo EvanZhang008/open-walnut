@@ -10,11 +10,11 @@ import { createElement, act } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 
-const api = vi.hoisted(() => ({ list: [] as unknown[], one: new Map<string, unknown>(), asked: [] as string[], holdOne: null as Promise<void> | null, holdPatch: null as Promise<void> | null, patched: null as unknown }))
+const api = vi.hoisted(() => ({ list: [] as unknown[], one: new Map<string, unknown>(), asked: [] as string[], fails: false, holdOne: null as Promise<void> | null, holdPatch: null as Promise<void> | null, patched: null as unknown }))
 const copy = <T,>(x: T): T => JSON.parse(JSON.stringify(x)) as T
 vi.mock('@/api/org-threads', () => ({
   fetchOrgThreads: async () => copy(api.list),
-  fetchOrgThread: async (_node: string, id: string) => { api.asked.push(id); await api.holdOne; return api.one.has(id) ? copy(api.one.get(id)) : null },
+  fetchOrgThread: async (_node: string, id: string) => { api.asked.push(id); await api.holdOne; if (api.fails) return undefined; return api.one.has(id) ? copy(api.one.get(id)) : null },
   patchOrgThread: async () => { await api.holdPatch; return { thread: copy(api.patched) } },
   forgetHeldThreads: () => undefined,
 }))
@@ -37,6 +37,8 @@ function Hits({ ids }: { ids: string[] }) { rows = useThreadsNamed(NODE, ids); r
 let root: ReturnType<typeof createRoot>
 const settle = () => act(async () => { for (let i = 0; i < 20; i++) await Promise.resolve() })
 const draw = async (...els: Parameters<typeof createElement>[]) => { await act(async () => { root.render(createElement('div', null, ...els.map((e, i) => createElement(e[0], { key: i, ...e[1] as object })))) }); await settle() }
+/** The node's list read once more, as after a reconnect. */
+const readAgain = async () => { await act(async () => { bus.on.get('_ws:reconnected')!(undefined) }); await settle() }
 const ids = (s: State | null) => s?.threads?.map((t) => t.id) ?? null
 
 beforeAll(() => {
@@ -45,7 +47,7 @@ beforeAll(() => {
 })
 beforeEach(() => {
   resetOrgThreadsForTest()
-  Object.assign(api, { list: [card(OPEN)], one: new Map([[OLD, old()]]), asked: [], holdOne: null, holdPatch: null, patched: null })
+  Object.assign(api, { list: [card(OPEN)], one: new Map([[OLD, old()]]), asked: [], fails: false, holdOne: null, holdPatch: null, patched: null })
   one = null; rows = null; drew = 0
   root = createRoot(document.createElement('div'))
 })
@@ -66,18 +68,33 @@ it('who names it draws it; the list beside it and its draws are as they were', a
   expect(drew - count).toBe(1)
   expect(api.asked).toEqual([OLD])
   // The list read again: the card stays, read no second time.
-  await act(async () => { bus.on.get('_ws:reconnected')!(undefined) }); await settle()
+  await readAgain()
   expect(ids(one)).toEqual([OPEN, OLD])
   expect(list.threads).toBe(was)
   expect(api.asked).toEqual([OLD])
 })
 
-it('a card the list holds is never read by its id, and an id no card has ends as not there', async () => {
+it('a card the list holds is never read by its id, and an id no card has ends as not there, asked for once', async () => {
   await draw([Card as never, { id: OPEN }])
   expect([ids(one), api.asked]).toEqual([[OPEN], []])
   await draw([Card as never, { id: NONE }])
   expect(ids(one)).toEqual([OPEN])
-  expect(api.asked).toContain(NONE)
+  await readAgain(); await readAgain()
+  expect(api.asked).toEqual([NONE])
+  expect(ids(one)).toEqual([OPEN])
+})
+
+it('a read by id that failed says nothing of the card: the next read of the list asks once more', async () => {
+  api.fails = true
+  await draw([Card as never, { id: OLD }])
+  expect([ids(one), api.asked.length]).toEqual([[OPEN], 1])
+  await readAgain()
+  expect([ids(one), api.asked.length]).toEqual([[OPEN], 2])
+  api.fails = false
+  await readAgain()
+  expect([ids(one), api.asked.length]).toEqual([[OPEN, OLD], 3])
+  await readAgain()
+  expect(api.asked.length).toBe(3)
 })
 
 it('reopened it is in the list in the same frame, and the next read keeps it there as one card', async () => {
