@@ -35,7 +35,7 @@ export interface AskedHost {
 }
 
 const conditions = healthConditions('old-programs')
-interface Seen { instance: string | null; nextAt: number; at?: number; answer?: OldProgramsAnswer; failed?: string; raised?: string; looking?: Promise<void> }
+interface Seen { instance: string | null; nextAt: number; at?: number; answer?: OldProgramsAnswer; failed?: string; logged?: string; looking?: Promise<void> }
 const hosts = new Map<string, Seen>()
 
 export function oldProgramsKey(hostKey: string): string { return `old-programs:${hostKey}` }
@@ -81,17 +81,15 @@ function take(hostKey: string, seen: Seen, answer: OldProgramsAnswer, now: numbe
   if (young.length) seen.nextAt = now + Math.max(60_000, Math.min(...young.map((f) => SETTLED_MS - f.togetherMs)))
   const old = settled(answer)
   if (old.length) {
-    // The same find again is the same item, not one more of it.
+    // Logged once per find. The item is counted again at every look that still sees it: Health puts an agent on what
+    // keeps happening and was seen within the hour (health-investigate.ts), and a laptop can sleep through the one hour
+    // after a single raise. It is one item all the same, and a write that failed is made up for at the next look.
     const tag = JSON.stringify(old.map((f) => [f.kind, f.duty, f.pid, f.dir]).sort())
-    if (seen.raised === tag) return
-    seen.raised = tag
-    log.session.warn('a machine still runs what an earlier setup left on it', { host: hostKey, found: old })
-    const key = oldProgramsKey(hostKey)
-    void conditions.raise(key, async () => oldProgramsItem(hostKey, await hostLabel(hostKey), old))
-      // Not written: the next look raises it again.
-      .then(() => { if (conditions.toldOf(key) !== 'raised' && seen.raised === tag) delete seen.raised })
+    if (seen.logged !== tag) log.session.warn('a machine still runs what an earlier setup left on it', { host: hostKey, found: old })
+    seen.logged = tag
+    void conditions.raise(oldProgramsKey(hostKey), async () => oldProgramsItem(hostKey, await hostLabel(hostKey), old))
   } else if (!young.length) {
-    delete seen.raised
+    delete seen.logged
     void conditions.recover(oldProgramsKey(hostKey))
   }
 }

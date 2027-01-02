@@ -1668,8 +1668,9 @@ move or a start covers only what that code knew of, so each connected machine al
 on it (`host.oldPrograms`, capability `old-programs-v1`, `src/providers/old-programs-core.ts`), when it
 connects and every 30 minutes, the primary included. Two things are a find: a second process manager of the same
 Walnut, and another Walnut's server that still does something for this one (each leaving duty, or the
-host network). A find that stayed 10 minutes is one Walnut Health item for the machine, recovered when it is gone,
-and host_get's `daemon.oldPrograms` (`src/core/hosts/old-programs-health.ts`). A machine still on two programs has
+host network). A find that stayed 10 minutes is one Walnut Health item for the machine, counted again at each look so that Health
+puts an agent on it, recovered when it is gone, and host_get's `daemon.oldPrograms`
+(`src/core/hosts/old-programs-health.ts`). A machine still on two programs has
 one process manager and is no find; another Walnut's server is named there and never reported for running. A
 machine that is away, runs an older build or failed its look reads as not looked at, never as clean. It only
 looks: nothing is stopped. A new leaving duty, a new dir a process manager runs from and a new way one is started

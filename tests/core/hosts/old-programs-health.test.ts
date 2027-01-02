@@ -20,6 +20,7 @@ vi.mock('../../../src/providers/daemon-connection.js', () => ({
 
 import { reportHostDownGauges, stopHostDownWatch } from '../../../src/core/hosts/host-down-gauge.js'
 import { _resetOldProgramsForTesting, LOOK_EVERY_MS, oldProgramsHealthSettled, oldProgramsView, SETTLED_MS, sweepOldPrograms, type AskedHost } from '../../../src/core/hosts/old-programs-health.js'
+import { keepHappeningByCategory } from '../../../src/core/notifications/health-investigate.js'
 import { audienceOf } from '../../../src/core/notifications/audience.js'
 
 const T0 = 1_900_000_000_000
@@ -45,12 +46,12 @@ describe('a machine that still runs an old program', () => {
     expect(raised.map((r) => r.host).sort()).toEqual(['__local__', 'devbox'])
   })
 
-  it('is one item in Walnut Health, not one per look, and recovers once the program is gone', async () => {
+  it('is one item in Walnut Health, counted again at each look, and recovers once the program is gone', async () => {
     await sweep(T0)
     await sweep(T0 + 60_000)
     await sweep(T0 + LOOK_EVERY_MS)
     expect(asks).toBe(2)
-    expect(raised).toHaveLength(1)
+    expect(raised.map((r) => r.dedupKey)).toEqual(['old-programs:devbox', 'old-programs:devbox'])
     expect(raised[0]).toMatchObject({ host: 'devbox', severity: 'warning', title: 'Dev box still runs an old Walnut server program' })
     expect(raised[0]!.body).toContain('process 4242')
     expect(audienceOf(raised[0] as never)).not.toBe('person')
@@ -60,6 +61,15 @@ describe('a machine that still runs an old program', () => {
     await sweep(T0 + 2 * LOOK_EVERY_MS)
     expect(recovered).toEqual([['old-programs:devbox']])
     expect(oldProgramsView('devbox', conn())).toMatchObject({ found: [] })
+  })
+
+  it('gets an agent to look into it while it stays, with nobody opening the page, a laptop asleep in between too', async () => {
+    const looks = [T0, T0 + LOOK_EVERY_MS, T0 + 10 * 3_600_000]
+    for (const at of looks) await sweep(at)
+    // As the store keeps one item: the first time, the last time and how often (store.ts).
+    const record = { ...raised[0], id: 'n1', read: false, timestamp: T0, occurrences: raised.length, lastTimestamp: looks[raised.length - 1] }
+    const asleep = () => 0
+    expect(keepHappeningByCategory([record as never], looks[2]! + 60_000, asleep)).toMatchObject([{ category: 'Sessions', rows: [{ dedupKey: 'old-programs:devbox', times: 3 }] }])
   })
 
   it('another Walnut\'s server that still acts for this one is said as that, and never as one to stop', async () => {
