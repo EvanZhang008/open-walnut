@@ -58,10 +58,13 @@ export interface JournalRecord {
   v1Seq?: number
   /** A coalesce that cancelled the record (a note created, then deleted). */
   dropped?: true
-  /** A private or keyed create, or what follows one: another kind in the file (isKeyed). Not handed out. */
-  keyed?: true
+  /** A private or keyed create, a start the companion gave this host, or what follows one: another kind in the file (lineKindOf). Not handed out. */
+  lineKind?: LineKind
   [key: string]: unknown
 }
+
+/** What the kind of a record an older version must not take begins with in the file (lineKindOf). */
+export type LineKind = 'keyed' | 'given'
 
 export type JournalRefusal = { ok: false; code: string; message: string; why?: string; retryAfterMs?: number; detail?: unknown }
 
@@ -1025,7 +1028,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
           line = {
             v: 2, seq, opId: String(c.target.opId), rev: (c.target.rev ?? 1) + 1, at,
             ...(actor ? { actor } : {}), ...c.body, kind: String(c.body.kind), supersedes: c.target.seq,
-            ...(isKeyed(j, c.body, actor) ? { keyed: true as const } : {}),
+            ...lineKindOf(j, c.body, actor),
             ...(saves.length ? { saveOpIds: saves } : {}),
             // A fold into a migrated v1 record stays one: its ack is remembered (importedAcked).
             ...(c.target.v1Seq !== undefined ? { v1Seq: c.target.v1Seq } : {}),
@@ -1040,7 +1043,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
           line = {
             v: 2, seq, opId: opts.opId ?? mintOpId(), rev: opts.rev ?? 1, at,
             ...(actor ? { actor } : {}), ...own, kind: String(own.kind),
-            ...(isKeyed(j, own, actor) ? { keyed: true as const } : {}),
+            ...lineKindOf(j, own, actor),
             ...(opts.online ? { online: true as const } : {}),
             ...(opts.v1Seq !== undefined ? { v1Seq: opts.v1Seq } : {}),
           }
@@ -1080,38 +1083,47 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     if (!Array.isArray(kinds)) {
       const out: JournalRecord[] = []
       for (const r of ordered) {
-        if (r.keyed === true || V1_KINDS.indexOf(r.kind) === -1) break
+        if (r.lineKind || V1_KINDS.indexOf(r.kind) === -1) break
         out.push(r)
       }
       return out
     }
-    const keyed = kinds.indexOf('task-create-keyed') !== -1
-    return ordered.filter((r) => (r.keyed !== true || keyed) && (V1_KINDS.indexOf(r.kind) !== -1 || kinds.indexOf(r.kind) !== -1))
+    return ordered.filter((r) => (!r.lineKind || kinds.indexOf(WORD_OF[r.lineKind]) !== -1) && (V1_KINDS.indexOf(r.kind) !== -1 || kinds.indexOf(r.kind) !== -1))
   }
 
-  // ── a private or keyed create, and what follows it, are kinds an older version does not know ──
+  // ── a private or keyed create, a given start, and what follows one, are kinds an older version does not know ──
 
-  /** What the kind of such a record begins with in the file. */
-  const KEYED_KIND = 'keyed:'
+  /** What a server says beside its kinds to be given such a record. */
+  const WORD_OF: Record<LineKind, string> = { keyed: 'task-create-keyed', given: 'start-given' }
+  const LINE_KINDS = Object.keys(WORD_OF) as LineKind[]
 
   /**
-   * Whether a record being saved is a create that is `private` or made by a key, or follows one that waits
-   * here: any value in it is the id of that task, of a session started for it or of a request of either (a
-   * plain task moved under it, a `depends_on`, an order anchor), or it changes again what a waiting record
-   * of the same task changes, so the later one is never applied first.
+   * Whether a record being saved is one an older version must not take, or follows one that waits here:
+   *   keyed   a create that is `private` or made by a key
+   *   given   the session of a task the primary made, which the companion gave this host (start-given-core.ts)
+   * A follower: any value in it is the id of that task, of a session started for it or of a request of either
+   * (a plain task moved under it, a `depends_on`, an order anchor), or it changes again what a waiting record
+   * of the same task changes, so the later one is never applied first. One that is both is `given`: a server
+   * that takes those takes a keyed create too.
    *
-   * Such a record is a kind of its own in the file (`keyed:task-create`, `keyed:session`), and only a server
-   * that says `task-create-keyed` beside its kinds is given one. Why the file says it, not the drain alone:
+   * Such a record is a kind of its own in the file (`keyed:task-create`, `given:session`), and only a server
+   * that says the word of it (WORD_OF) beside its kinds is given one. Why the file says it, not the drain alone:
    * a person may put an older version back, on the server and on this host, while the record waits. The
    * older ones know `task-create` and not its marks: they would make a plain task of a private one, sent on
-   * to an outside service, and refuse its session, which is then ended. A kind an older process manager does
+   * to an outside service, and refuse its session, which is then ended; and they would end a given session,
+   * which is of no task made here. A kind an older process manager does
    * not know stays in its file, unasked and unacked, until a version that knows it reads the file again.
    */
-  function isKeyed(j: HomeJournal, body: Record<string, unknown>, actor: JournalActor | undefined): boolean {
-    if (body.kind === 'task-create' && (body.private === true || body.createdByKey !== undefined)) return true
+  function lineKindOf(j: HomeJournal, body: Record<string, unknown>, actor: JournalActor | undefined): { lineKind?: LineKind } {
+    if ((body.kind === 'session' && body.given === true) || follows(j, 'given', body, actor)) return { lineKind: 'given' }
+    if ((body.kind === 'task-create' && (body.private === true || body.createdByKey !== undefined)) || follows(j, 'keyed', body, actor)) return { lineKind: 'keyed' }
+    return {}
+  }
+
+  function follows(j: HomeJournal, kind: LineKind, body: Record<string, unknown>, actor: JournalActor | undefined): boolean {
     const held = new Set<unknown>()
     for (const r of j.pending.values()) {
-      if (r.keyed !== true) continue
+      if (r.lineKind !== kind) continue
       if (r.kind === 'task-create') held.add(r.taskId)
       else if (r.kind === 'session') held.add(r.sid)
       else if (r.kind === 'row') held.add((r.row as { id?: unknown } | undefined)?.id)
@@ -1124,18 +1136,19 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
     }
     if (names(body) || names(actor)) return true
     const sets = (r: Record<string, unknown>) => Object.keys((r.fields ?? {}) as object)
-    return [...j.pending.values()].some((r) => r.keyed === true && r.kind === body.kind && r.taskId === body.taskId
+    return [...j.pending.values()].some((r) => r.lineKind === kind && r.kind === body.kind && r.taskId === body.taskId
       && (r.kind === 'task-move' || (r.kind === 'task-fields' && sets(r).some((f) => sets(body).indexOf(f) !== -1))))
   }
 
-  /** A record as its line in the file says it, and back (isKeyed): everything in memory reads its plain kind. */
+  /** A record as its line in the file says it, and back (lineKindOf): everything in memory reads its plain kind. */
   function toLine(line: Record<string, unknown>): Record<string, unknown> {
-    if (line.keyed !== true) return line
-    const { keyed: _said, ...rest } = line
-    return { ...rest, kind: `${KEYED_KIND}${String(line.kind)}` }
+    if (!line.lineKind) return line
+    const { lineKind, ...rest } = line
+    return { ...rest, kind: `${String(lineKind)}:${String(line.kind)}` }
   }
   function fromLine<T extends JournalRecord>(rec: T): T {
-    return rec.kind.indexOf(KEYED_KIND) === 0 ? { ...rec, kind: rec.kind.slice(KEYED_KIND.length), keyed: true as const } : rec
+    const lineKind = LINE_KINDS.find((k) => rec.kind.indexOf(`${k}:`) === 0)
+    return lineKind ? { ...rec, kind: rec.kind.slice(lineKind.length + 1), lineKind } : rec
   }
 
   /**
@@ -1175,7 +1188,7 @@ export function createOfflineJournal(deps: OfflineJournalDeps) {
       deps.log('warn', 'journal: drain refused, the journal could not be frozen', { home, error: no.message, why: no.why })
       return { records: [], more: false, now: deps.now(), error: no.message, why: no.why }
     }
-    return { records: out.batch.map((r) => JSON.parse(JSON.stringify({ ...r, keyed: undefined })) as JournalRecord), more: out.left > 0 || out.all.length > out.batch.length, now: deps.now() }
+    return { records: out.batch.map((r) => JSON.parse(JSON.stringify({ ...r, lineKind: undefined })) as JournalRecord), more: out.left > 0 || out.all.length > out.batch.length, now: deps.now() }
   }
 
   /** A daemon whose dir daemon.pid no longer names refuses every write (a newer daemon runs there). */

@@ -1467,6 +1467,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // whether anything runs there, so its controller can put it to sleep while the leader is away. Optional:
   // a pod whose server lacks it stays awake then, so the leader asks for its update (core/pods/host.ts).
   'pod-quiet-v1',
+  // 'start-given-v1' (start-given-core.ts): `follower.start` with `primaryTask`, the first start of a task the
+  // leader made, asked of the companion before anything starts here, and its `session` record kept as a kind
+  // only a leader that drains `start-given` is handed. Optional: without it this host's own server answers
+  // such a start as before (it needs the leader).
+  'start-given-v1',
 ] as const
 
 export type DaemonCapability = typeof REQUIRED_DAEMON_CAPABILITIES[number]

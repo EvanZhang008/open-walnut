@@ -311,9 +311,10 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
    * journals the ask's task after they pass; `unmade: true`: the task's create is still to come and takes a place too). `by.person`: a person asked for it on a device this host
    * cannot name (leader-start-core.ts), which passes a full machine as a device's start does.
    * `by.primaryTask`: the task is one the Mac made itself, which its record then says; from the same
-   * caller alone, never a field of the command.
+   * caller alone, never a field of the command. `by.given`: the companion gave that start to this host
+   * (start-given-core.ts), and its record says that too.
    */
-  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean; primaryTask?: boolean } = {}): Promise<FollowerAnswer> {
+  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean; primaryTask?: boolean; given?: boolean } = {}): Promise<FollowerAnswer> {
     if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.start', 'start the ask through it')
     if (!deps.ownsDir()) return notOwner('follower.start')
     // `ran`: a process of that id is or was here, so this start may be the one that made it (leader-start-core.ts).
@@ -356,7 +357,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       return ok({ sid, checked: true })
     }
     const hostKey = typeof cmd.host === 'string' ? cmd.host : ''
-    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey, { primaryTask: by.primaryTask, check, person: pressed(cmd, by) }) : hostStart.plan(home, cmd, hostKey, pressed(cmd, by))
+    const planned = taskRun ? hostStart.planTask(home, cmd as unknown as TaskStartFields, hostKey, { primaryTask: by.primaryTask, given: by.given, check, person: pressed(cmd, by) }) : hostStart.plan(home, cmd, hostKey, pressed(cmd, by))
     if (!planned.ok) return startAnswer(startRefusal(planned))
     // A task's start is checked by its plan whole: its folder, its mode, the template.
     if (check) return ok({ sid, checked: true })

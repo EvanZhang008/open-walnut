@@ -360,10 +360,12 @@ export type OfflineRecordV2 =
    * A new ask started on this host while the Mac was away (WP12, host-start-core.ts): the Mac adopts it on drain.
    * `routine`: a claude-code routine's run this host started (clock-host-start-v1), not an ask (no agent).
    * `run: 'task'`: a plain session of a task made on this host while the Mac was away (host-start-core.ts
-   * planTask), not an ask; written only for a Mac whose drains list `task-start`.
+   * planTask), not an ask; written only for a Mac whose drains list `task-start`. `primaryTask`: of a task the
+   * Mac made itself; `given`: the companion gave its start to this host (start-given-core.ts), handed only to a
+   * Mac whose drains list `start-given` (offline-journal-core.ts lineKindOf).
    */
   | { kind: 'session'; sid: string; taskId: string; host: string; cwd: string; agentId?: string; model?: string; effort?: string; mode: string; title: string; startedAt: number; firstMessage?: string
-    routine?: { id: string; slotMs: number }; run?: 'task' }
+    routine?: { id: string; slotMs: number }; run?: 'task'; primaryTask?: true; given?: true }
   /**
    * A session's letter to the user (human_inbox_send) while the Mac was away: the op's
    * arguments but the body, which is the blob `bodyBlob`; the Mac sends it with this id.
@@ -1626,13 +1628,14 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * Those runs as the companion that leads this machine hears of them (leader-start-core.ts sessions): each of a
    * task the primary's copy here holds, or one this journal made, with that task's records (`made`, as they are
    * kept: a reader folds them, offline-merge/task-row-fold.ts). A run of any other task is left out: the primary
-   * keeps such a task to itself, and says so to this machine by its absence.
+   * keeps such a task to itself, and says so to this machine by its absence. One the companion itself gave to this
+   * machine it knows already, whatever this copy holds.
    */
   function runsForLeader(home: string): Array<{ run: Extract<OfflineRecordV2, { kind: 'session' }>; made?: Array<Record<string, unknown>> }> {
     const runs = startedRuns(home)
     if (runs.length === 0) return []
     const copied = new Set((slices.get(home)?.tasks ?? []).map((t) => t.id))
-    const wanted = new Set(runs.map((r) => r.taskId).filter((id) => !copied.has(id)))
+    const wanted = new Set(runs.filter((r) => r.given !== true).map((r) => r.taskId).filter((id) => !copied.has(id)))
     const madeOf = new Map<string, Array<Record<string, unknown>>>()
     for (const rec of wanted.size ? recordsOf(home) : []) {
       const r = rec as unknown as Record<string, unknown> & { kind: string; args?: { id?: unknown } }
@@ -1641,7 +1644,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
       if (r.kind === 'task-create') madeOf.set(id, [r])
       else if (r.kind === 'task-fields' || r.kind === 'task-move' || r.kind === 'op') madeOf.get(id)?.push(r)
     }
-    return runs.flatMap((run) => (copied.has(run.taskId) ? [{ run }] : madeOf.has(run.taskId) ? [{ run, made: madeOf.get(run.taskId)! }] : []))
+    return runs.flatMap((run) => (copied.has(run.taskId) || run.given === true ? [{ run }] : madeOf.has(run.taskId) ? [{ run, made: madeOf.get(run.taskId)! }] : []))
   }
 
   /**
@@ -1952,7 +1955,7 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
     }
     if (!holdsOwnCloses(home) || !recordsOf(home).some(mayGo)) return []
     // A held message is not frozen by it: frozen, it would read as one the server was handed (heldSends).
-    const out = journal.drain(home, { kinds: ['task-fields', 'task-create-keyed'], batch: DRAIN_BATCH, leave: isHeldMessage }).records as unknown as OfflineJournalRecord[]
+    const out = journal.drain(home, { kinds: ['task-fields', 'task-create-keyed', 'start-given'], batch: DRAIN_BATCH, leave: isHeldMessage }).records as unknown as OfflineJournalRecord[]
     // A task's writes go in their order: none past one that stays here.
     const stays = new Set<string>()
     return out.filter((r) => {

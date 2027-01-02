@@ -30,7 +30,8 @@
  * is told of its own call alone.
  *
  * A start under way here has no record yet, so the primary's drain hears that more is to come (`leftOnItsWay`), and is
- * told to drain again once the last one is over (`ended`): it starts no task of its own before that.
+ * told to drain again once the last one is over (`ended`): it starts no task of its own before that. A start the
+ * companion gave this machine's own server (start-given-core.ts) is held in the same place (`hold`).
  *
  * One function, every helper inside it, types only imported.
  */
@@ -65,6 +66,23 @@ export function createLeaderStart(deps: LeaderStartDeps) {
   /** The homes whose drain was told of one. */
   const toldDrain = new Set<string>()
 
+  /** Another session of the task than `sid`: of a start under way here, else one that is or was here. */
+  function otherOf(home: string, taskId: string, sid: string): string | undefined {
+    const other = underWay.get(`${home}\n${taskId}`) ?? deps.offline.sessionsOfTask(home, taskId).find((s) => s !== sid)
+    return other === sid ? undefined : other
+  }
+
+  /** Holds the task's start here as under way until the answer is called. Asked again meanwhile, it is that same start: the first hold ends it. */
+  function hold(home: string, taskId: string, sid: string): () => void {
+    const key = `${home}\n${taskId}`
+    const first = !underWay.has(key)
+    if (first) underWay.set(key, sid)
+    return () => {
+      if (first) underWay.delete(key)
+      if (toldDrain.has(home) && !ofHome(home).length) { toldDrain.delete(home); deps.ended?.(home) }
+    }
+  }
+
   /** The home the companion leads here, at the epoch it names, over a bridge that speaks for it; else why not. */
   function ledHome(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): { home: string } | FollowerAnswer {
     const lead = deps.leaderBook.fence(cmd.walnutId, cmd.epoch)
@@ -97,8 +115,8 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     if (!sid || !taskId) return before('leader.start needs sid and taskId', { errorKind: 'bad_request' })
     const key = `${home}\n${taskId}`
     const there = deps.offline.sessionsOfTask(home, taskId)
-    const other = underWay.get(key) ?? there.find((s) => s !== sid)
-    if (other !== undefined && other !== sid) return no('this task has a session on this machine already', { errorKind: 'session_exists', existing: other })
+    const other = otherOf(home, taskId, sid)
+    if (other !== undefined) return no('this task has a session on this machine already', { errorKind: 'session_exists', existing: other })
     const primaryTask = cmd.primaryTask === true
     // This very start, asked again, is not refused here: the starter answers it from its record.
     if (!there.includes(sid) && !underWay.has(key) && !(deps.leaderBook.drainsFor(home) ?? []).includes(primaryTask ? 'task-start-primary' : 'task-start-companion')) {
@@ -115,9 +133,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       const r = await deps.entry.start(home, { ...fields, check: true }, by)
       return r.ok ? r : before(r.error.replace(/^follower\.start: /, ''), r.extra ?? {})
     }
-    // The first ask of this start clears the mark; asked again meanwhile, it is that same start.
-    const first = !underWay.has(key)
-    if (first) underWay.set(key, sid)
+    const release = hold(home, taskId, sid)
     try {
       const r = await deps.entry.start(home, fields, by)
       if (r.ok) return r
@@ -128,8 +144,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       deps.log('info', 'leader.start: the session of a task did not start here', { home, sid, taskId, code: extra.errorKind, began, error })
       return began ? no(error, extra) : before(error, extra)
     } finally {
-      if (first) underWay.delete(key)
-      if (toldDrain.has(home) && !ofHome(home).length) { toldDrain.delete(home); deps.ended?.(home) }
+      release()
     }
   }
 
@@ -188,5 +203,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     return true
   }
 
-  return { start, sessions, leftOnItsWay }
+  return { start, sessions, leftOnItsWay, otherOf, hold }
 }
+
+export type LeaderStart = ReturnType<typeof createLeaderStart>

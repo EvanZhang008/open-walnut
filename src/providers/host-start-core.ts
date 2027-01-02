@@ -153,8 +153,8 @@ export interface RoutineStartFields {
  * task): the same fill as a routine run's, from the same plain-session template, with the
  * task's id and title put into the Mac's context.
  */
-/** `primaryTask`: the task is one the Mac made itself (leader-start-core.ts), and the record says so. `check`: planned to see whether it would start, nothing written. `person`: see HostStartCore.plan. */
-export interface TaskStartHow { primaryTask?: boolean; check?: boolean; person?: boolean }
+/** `primaryTask`: the task is one the Mac made itself (leader-start-core.ts), and the record says so. `given`: the companion gave its start to this host (start-given-core.ts), said too. `check`: planned to see whether it would start, nothing written. `person`: see HostStartCore.plan. */
+export interface TaskStartHow { primaryTask?: boolean; given?: boolean; check?: boolean; person?: boolean }
 
 export interface TaskStartFields {
   sid: string
@@ -195,7 +195,7 @@ export interface HostStartPlan {
     /** A routine's run (clock-host-start-v1): not an ask, so the Mac adopts it as the routine's session. */
     routine?: { id: string; slotMs: number }
     /** A plain session of a task made here while the Mac was away: not an ask, not a routine's run. */
-    run?: 'task'; primaryTask?: true; insteadOf?: string }
+    run?: 'task'; primaryTask?: true; given?: true; insteadOf?: string }
 }
 
 export type HostStartRefusal = { ok: false; code: string; message: string; detail?: Record<string, unknown>; retryAfterMs?: number }
@@ -706,7 +706,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
    */
   function planTask(home: string, raw: TaskStartFields, hostKey: string, o: TaskStartHow = {}): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     return planPlain(home, raw, hostKey, 'task start', {
-      run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}),
+      run: 'task', ...(o.primaryTask ? { primaryTask: true as const } : {}), ...(o.given ? { given: true as const } : {}),
       ...(typeof raw?.insteadOf === 'string' && /^[a-z0-9-]{1,40}$/.test(raw.insteadOf) ? { insteadOf: raw.insteadOf } : {}),
     }, o.check, o.person)
   }
@@ -714,7 +714,7 @@ export function createHostStart(deps: HostStartDeps): HostStart {
   /** The plain-session fill both share; `marks` is what the record says it is (null: refused as bad). */
   function planPlain(
     home: string, raw: RoutineStartFields | TaskStartFields, hostKey: string, what: string,
-    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true; insteadOf?: string } | null, check?: boolean, person?: boolean,
+    marks: { routine: { id: string; slotMs: number } } | { run: 'task'; primaryTask?: true; given?: true; insteadOf?: string } | null, check?: boolean, person?: boolean,
   ): { ok: true; plan: HostStartPlan } | HostStartRefusal {
     try {
       const t = templateOf(home, 'routine')

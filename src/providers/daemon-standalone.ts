@@ -66,6 +66,7 @@ import { createJournalMigration, createOfflineJournal } from './offline-journal-
 import { createHostJournal } from './host-journal-core.js'
 import { LEADER_DELIVER_START_CAPABILITY, LEADER_HOST_SESSIONS_CAPABILITY, LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY, createLeaderBook } from './leader-core.js'
 import { createLeaderStart } from './leader-start-core.js'
+import { createStartGiven, type GiveAnswer } from './start-given-core.js'
 import { createHeldSends } from './held-sends-core.js'
 import { LEAST_ASK_MS, OWN_SERVER_WAIT_MS, askAgainSoon, createUnledCalls, isWaitCall } from './unled-calls-core.js'
 import { createWalnutScope } from './walnut-scope-core.js'
@@ -4992,7 +4993,8 @@ const clockHostStart = createClockHostStart({
 async function cmdFollowerStart(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const home = followerHomeOf(ws)
   if (!home) return sendError(ws, id, 'follower.start: send follower.hello first')
-  sendFollowerAnswer(ws, id, await followerEntry.start(home, cmd))
+  // A task of the leader's own starts here only when the companion gives it to this machine.
+  sendFollowerAnswer(ws, id, await (cmd.primaryTask === true ? startGiven : followerEntry).start(home, cmd))
 }
 
 /** The companion's starts on its own machine while it leads ('leader-start-v1'), and the list of what was started on a machine it leads. */
@@ -5005,6 +5007,19 @@ const leaderStart = createLeaderStart({
     const s = sessions.get(sid)
     return { sid, taskId, cwd: s?.cwd || cwd, mode: s?.mode, startedAt: at, state: s?.state !== 'running' ? 'stopped' as const : s.foldState?.turnActive ? 'working' as const : 'idle' as const }
   }),
+  log: (level, msg, data) => logMsg(level, msg, data),
+})
+
+/** How long this host waits for the companion's word on one start: its own read of the task and one write. */
+const START_GIVE_WAIT_MS = 15_000
+/** A task the leader made, started here while it is away, once the companion gave it to this machine. */
+const startGiven = createStartGiven({
+  leaderBook, offline: offlineHost, entry: followerEntry, starts: leaderStart,
+  ask: (home, taskId) => {
+    let answered: (a: GiveAnswer) => void = () => {}
+    const answer = new Promise<GiveAnswer>((resolve) => { answered = resolve })
+    return leaderBook.backupLead(home) && forwardToBackup(home, 'start.give', '', { taskId }, (r) => answered(r as GiveAnswer), START_GIVE_WAIT_MS) ? answer : null
+  },
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 
