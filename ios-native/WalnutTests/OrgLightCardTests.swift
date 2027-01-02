@@ -242,6 +242,14 @@ final class OrgLightCardTests: XCTestCase {
         let bare = try closed("")
         XCTAssertEqual(OrgLightCard.of(input(bare, first: true)).requests.flatMap(\.rows).map(\.state), [.ended(.init(word: "Acknowledged")), .ended(.init(word: "Acknowledged"))])
         XCTAssertNil(OrgLightCard.closedWhy(bare))
+        // Brought back after it was deleted: what he never read says so, on its row and on the line it stands behind.
+        var back = bare
+        back.status5?.putBack = .init(["rp-2"])
+        let drawn = OrgLightCard.of(input(back, first: true))
+        XCTAssertEqual(drawn.requests.flatMap(\.rows).map(\.state), [.ended(.init(word: "Acknowledged")), .over("Put back")])
+        XCTAssertFalse(drawn.waits)
+        XCTAssertEqual(drawn.requests.map { OrgStatusWords.fold($0.rows.map(\.box), light: true) }, ["Acknowledged", "Put back"])
+        XCTAssertEqual(OrgStatusWords.fold(drawn.requests.flatMap(\.rows).map(\.box), light: true), "Acknowledged, Put back")
     }
 
     func testAPickMarksItsRowAndLeavesTheOtherQuestion() throws {

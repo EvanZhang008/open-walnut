@@ -44,7 +44,7 @@ struct OrgLightRequestView: View {
                 }
             }
             if request.folds {
-                OrgLightHandled(open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
+                OrgLightHandled(words: OrgStatusWords.fold(request.rows.filter(\.folded).map(\.box), light: true), open: open) { list?.hold(card: row); his.set([request.foldKey], open: !open) }
             }
             ForEach(request.shown(open: open)) { r in
                 OrgWindowed(window: window, key: "\(windowKey)\n\(r.box.key)", thread: thread.id, shows: r, held: r.own || his.isOpen([OrgLightCard.usedKey(r.box.key, own: true)]), identifier: "org.thread.box.\(r.box.kind.rawValue)", card: windowKey) {
@@ -67,11 +67,12 @@ struct OrgLightRequestView: View {
 
 /// "Acknowledged" with a chevron before it: what was handled stands behind it.
 struct OrgLightHandled: View {
+    var words = OrgStatusWords.acknowledged
     let open: Bool
     var id = "org.thread.handled"
     let action: () -> Void
     var body: some View {
-        Button(action: action) { OrgLightFold(words: OrgStatusWords.acknowledged, open: open, leads: true) }
+        Button(action: action) { OrgLightFold(words: words, open: open, leads: true) }
             .buttonStyle(.plain)
             .accessibilityValue(open ? "Shown" : "Hidden")
             .accessibilityIdentifier(id)

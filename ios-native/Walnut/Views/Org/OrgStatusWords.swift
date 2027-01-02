@@ -25,6 +25,8 @@ enum OrgStatusWords {
     static let askedAnew = "Asked again in new words"
     static let askedAgain = "Asked again"
     static let replaced = "Replaced by a newer question"
+    /// What he never read on a deleted card that was brought back (`Status5.putBack`).
+    static let putBack = "Put back"
 
     /// "Snoozed until today, 3:00 PM"; "Snoozed" alone with no time, or once it has passed. Pure.
     static func snoozedUntil(_ until: String?, now: Date) -> String {
@@ -51,9 +53,10 @@ enum OrgStatusWords {
     }
 
     /// Over a fold of messages he is through with: what each says of itself, a question asked no more never as acknowledged. Pure.
-    static func fold(_ boxes: [OrgThreadBoxes.Box]) -> String {
+    /// `light`: on the lighter card, where one word holds them all but what was only put back.
+    static func fold(_ boxes: [OrgThreadBoxes.Box], light: Bool = false) -> String {
         var words: [String] = []
-        for word in boxes.filter({ $0.kind != .waiting }).map({ $0.asksNoMore ?? acknowledged }) where !words.contains(word) { words.append(word) }
+        for word in boxes.filter({ $0.kind != .waiting }).map({ light && $0.asksNoMore != putBack ? acknowledged : $0.asksNoMore ?? acknowledged }) where !words.contains(word) { words.append(word) }
         return words.isEmpty ? acknowledged : words.joined(separator: ", ")
     }
 }

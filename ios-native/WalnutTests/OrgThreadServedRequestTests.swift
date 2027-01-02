@@ -370,6 +370,17 @@ final class OrgThreadServedRequestTests: XCTestCase {
         XCTAssertNil(try read(""))
     }
 
+    func testWhatWasPutBackIsReadLeniently() throws {
+        func read(_ field: String) throws -> OrgThreadMarked? {
+            let t = try JSONDecoder().decode(OrgThread.self, from: Data(#"{"id":"th-1","title":"T","state":"working","createdAt":"2026-12-28T09:00:00.000Z","updatedAt":"2026-12-28T10:00:00.000Z","messages":[],"status5":{"thread":"done"\#(field)}}"#.utf8))
+            XCTAssertEqual(try JSONDecoder().decode(OrgThread.self, from: JSONEncoder().encode(t)), t, field)
+            return t.status5?.putBack
+        }
+        XCTAssertEqual(try read(#","putBack":{"rp-1":true,"tm-2":false}"#), .init(["rp-1"]))
+        for bad in ["7", "[]", #"{"rp-1":"yes"}"#] { XCTAssertEqual(try read(#","putBack":\#(bad)"#), .init([]), bad) }
+        XCTAssertNil(try read(""))
+    }
+
     /// The web's words for it (decision-ended.ts endedWord).
     func testItSaysWhyItAsksNoMore() throws {
         func says(_ change: (inout OrgThread) -> Void) throws -> String? {

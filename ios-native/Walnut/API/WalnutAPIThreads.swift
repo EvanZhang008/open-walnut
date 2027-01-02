@@ -258,6 +258,19 @@ struct OrgThreadEnded: Codable, Equatable {
     }
 }
 
+/// `Status5.putBack`, read as leniently: the keys that are true.
+struct OrgThreadMarked: Codable, Equatable {
+    var ids: Set<String>
+    init(_ ids: Set<String>) { self.ids = ids }
+    init(from decoder: Decoder) throws {
+        ids = Set((try? decoder.singleValueContainer().decode([String: Bool].self))?.filter(\.value).keys.map { $0 } ?? [])
+    }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.singleValueContainer()
+        try c.encode(Dictionary(uniqueKeysWithValues: ids.map { ($0, true) }))
+    }
+}
+
 /// A thread's `requests` or `requests_untitled`, read leniently: an entry of another shape is dropped, never the thread.
 struct OrgThreadRequests: Codable, Equatable {
     var list: [OrgThreadRequest]
@@ -437,7 +450,9 @@ struct OrgThread: Codable, Equatable, Identifiable {
     /// acknowledged. Only on a card that has some; an older server sends none.
     /// `ended`: how a question that waits no more ended, by the same keys as `messages` (additive): `replied` by him, or `history`,
     /// taken back or replaced with no answer of his. `messages` says acknowledged for both, for a phone from before.
-    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil; var ended: OrgThreadEnded? = nil }
+    /// `putBack`: messages he never read on a card that was deleted and brought back closed, by the same keys (additive): `messages`
+    /// says acknowledged for them too, and he pressed nothing.
+    struct Status5: Codable, Equatable { var thread: String? = nil; var boxes: [String: String]? = nil; var messages: [String: String]? = nil; var unrecorded: [String: String]? = nil; var ended: OrgThreadEnded? = nil; var putBack: OrgThreadMarked? = nil }
     var status5: Status5? = nil
     /// Where its work sits in the org (`OrgThreadPlaces`; the server's list read alone says it). Absent: it names no one place, or an older server.
     var `where`: OrgThreadWhere? = nil

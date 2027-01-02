@@ -27,7 +27,7 @@ extension OrgThreadCard {
                     .accessibilityIdentifier("org.thread.closedWhy")
             }
             if !c.past.isEmpty {
-                OrgLightHandled(open: past, id: "org.thread.boxes.earlier") {
+                OrgLightHandled(words: OrgStatusWords.fold(c.past.flatMap(\.rows).map(\.box), light: true), open: past, id: "org.thread.boxes.earlier") {
                     guard !past || !c.past.contains(where: { $0.inUse(his, holds: { OrgLight.hasWords(acts.draft($0)) }) }) else { return }
                     list?.hold(card: row)
                     his.set([OrgLightCard.pastKey], open: !past)
