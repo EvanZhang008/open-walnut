@@ -43,11 +43,13 @@ export function sameFieldValue(a: unknown, b: unknown): boolean {
 }
 
 /**
- * `sameFieldValue` for field `f`: a watch is the same watch whatever its clock last noted
- * (`polled_at`, written by the Mac's watch pass, sessions/task-watch.ts), so that bookkeeping never
- * reads as the Mac changing the watch, neither in its field time nor in the drain's merge.
+ * `sameFieldValue` for field `f`. Tags are a set: another order is no change of them (a create that adds
+ * a mark of its own stores them in another order than the host that made it). A watch is the same watch
+ * whatever its clock last noted (`polled_at`, written by the Mac's watch pass, sessions/task-watch.ts).
+ * So neither reads as the Mac changing the field, in its field time or in the drain's merge.
  */
 export function sameTaskFieldValue(f: string, a: unknown, b: unknown): boolean {
+  if (f === 'tags' && Array.isArray(a) && Array.isArray(b)) return sameFieldValue([...a].sort(), [...b].sort());
   if (f !== 'watch') return sameFieldValue(a, b);
   const bare = (v: unknown): unknown => {
     if (!v || typeof v !== 'object' || Array.isArray(v) || !('polled_at' in v)) return v;

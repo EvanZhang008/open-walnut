@@ -15,6 +15,7 @@
  *                              merge. A write that is not a person's (`keepEntries`) sets the
  *                              sections when it carries no kept entries header, and never
  *                              takes out an entry line the Mac holds.
+ *   tags                       a set: what each side added and took out both stands
  *   else, scalar               newer by time wins (shifted at vs field_at(Mac))
  *
  * `(project, group_id)` is ONE compound field; a resolved pair the Mac would refuse
@@ -203,6 +204,14 @@ function resolveNote(
   return { take: says(r) ? replica : text };
 }
 
+const listOf = (v: unknown): string[] => (Array.isArray(v) ? v.map(String) : []);
+
+/** Tags are a set: what each side added and took out since the base both stands, so two sides never conflict. */
+function mergeTags(base: readonly string[], mac: readonly string[], replica: readonly string[]): string[] {
+  const gone = new Set(base.filter((t) => !replica.includes(t)));
+  return [...new Set([...mac.filter((t) => !gone.has(t)), ...replica.filter((t) => !base.includes(t))])];
+}
+
 /** One field (or the compound pair) by the section 7 table. */
 function resolveOne(
   field: string, mac: unknown, w: FieldWrite, macAt: number, at: number, out: Resolution, texts?: TextMerges,
@@ -224,6 +233,7 @@ function resolveOne(
   // The Mac's value is the one the writer saw: it did not change it, so the write is the
   // only change, stamped at its own time (never the Mac's, or drain order would matter).
   if (sameTaskFieldValue(field, mac, w.base)) return { take: w.value, at };
+  if (field === 'tags') return { take: mergeTags(listOf(w.base), listOf(mac), listOf(w.value)) };
   if (TEXT_TASK_FIELDS.has(field)) {
     const made = texts?.[field];
     const fresh = made && made.base === str(w.base) && made.mac === str(mac) && made.replica === str(w.value);

@@ -44,6 +44,21 @@ describe('section 7 rule table (pure)', () => {
     expect(back.fieldTimes.title).toBe(T0 + 10)
   })
 
+  it('tags: another order of the same tags is no change, so the write away is the only one and is taken', () => {
+    const base = ['bed:north', 'walnut:plugin-run', 'row:4']
+    const r = resolveTaskFields({ mac: mac({ tags: ['bed:north', 'row:4', 'walnut:plugin-run'] }, { tags: T0 + 50 }), fields: { tags: { base, value: [...base, 'wet', 'shade'] } }, at: T0 + 10 })
+    expect(r.patch).toEqual({ tags: [...base, 'wet', 'shade'] })
+    expect(r.conflicts).toEqual([])
+  })
+
+  it('tags both changed: what each side added and took out stands, whichever is newer, and nothing is listed', () => {
+    for (const at of [T0 + 10, T0 + 99]) {
+      const r = resolveTaskFields({ mac: mac({ tags: ['bed:north', 'dry', 'mulched'] }, { tags: T0 + 50 }), fields: { tags: { base: ['bed:north', 'row:4', 'dry'], value: ['bed:north', 'row:4', 'wet'] } }, at })
+      expect(r.patch).toEqual({ tags: ['bed:north', 'mulched', 'wet'] })
+      expect(r.conflicts).toEqual([])
+    }
+  })
+
   it('scalar both changed: the newer by time wins, both listed (replica newer)', () => {
     const r = resolveTaskFields({ mac: mac({ priority: 'immediate' }, { priority: T0 + 5 }), fields: { priority: { base: 'none', value: 'backlog' } }, at: T0 + 10 })
     expect(r.patch).toEqual({ priority: 'backlog' })
