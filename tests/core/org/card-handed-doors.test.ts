@@ -87,7 +87,7 @@ describe('every door that hands him a card', () => {
     const hits = all.flatMap(({ f, s }) => s.split('\n').filter((l) => /\breply:\s*[^,}]*\bask\b/.test(l) && !/^\s*(?:\/\/|\*)/.test(l)).map((l) => `${f}: ${l.trim().slice(0, 80)}`))
     // The one reader: a thread holding its task's ask leads with that question (held-ask-view.ts heldOn), with the ask's detail under it.
     expect(hits).toHaveLength(1)
-    expect(hits[0]).toMatch(/^core\/org\/held-ask-view\.ts: const held = \{ \.\.\.t, state: 'needs' as const, askId: decision/)
+    expect(hits[0]).toMatch(/^core\/org\/held-ask-view\.ts: return \{ \.\.\.t, state: 'needs' as const, askId: decision/)
     const held = all.find((a) => a.f === 'core/org/held-ask-view.ts')!.s
     expect(held).toMatch(/reply: \[ask\.ask, more, reply\]\.filter\(Boolean\)/)
     // A decision line writes a summary only when it brings one.
