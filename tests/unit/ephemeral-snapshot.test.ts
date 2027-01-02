@@ -267,7 +267,7 @@ describe('ephemeralChildEnv', () => {
   it('says which task started the server, so that task can stop what it leaves behind', () => {
     const of = (env: NodeJS.ProcessEnv) => ephemeralChildEnv(env, '/tmp/d', '/tmp/r').WALNUT_STARTED_BY_TASK
     expect(of({ WALNUT_TASK_DIR: '/home/u/.local/state/open-walnut/tasks/T-1' })).toBe('T-1')
-    expect(of({ PATH: '/usr/bin' })).toBeUndefined()
+    expect(of({ LANG: 'C' })).toBeUndefined()
   })
 
   it('points the child at its snapshot and runtime dir and drops every link back to the parent Walnut', () => {
