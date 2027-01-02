@@ -233,16 +233,20 @@ test.describe('a line typed right before the note is left is in the file, whatev
   })
 })
 
-test('the page crashes in the middle of the typing: the first of it is there, and no other line changed', async ({ page, request, context, browserName }) => {
-  test.skip(browserName !== 'chromium', 'only Chromium has a way to end a page without a word')
+test('the page crashes in the middle of the typing: the first of it is there, and no other line changed', async ({ page, request, context, browser, browserName }) => {
+  test.skip(browserName !== 'chromium', 'only Chromium names the processes of its pages')
   await openApp(page)
   const source = rich('Crash')
   const p = await make(request, 'Crash', source)
   await openAt(page, p)
   await page.keyboard.type(` ${long}`, { delay: 60 })
-  const crashed = page.waitForEvent('crash')
-  const cdp = await context.newCDPSession(page)
-  void cdp.send('Page.crash').catch(() => { /* it never answers */ })
+  const crashed = page.waitForEvent('crash', { timeout: 30_000 })
+  // This test's own browser ends its pages by signal. The protocol's `Page.crash` goes through the crash
+  // handler first, and on CI's runners the page was not gone three minutes later (2027-01-01).
+  const { processInfo } = await (await browser.newBrowserCDPSession()).send('SystemInfo.getProcessInfo')
+  const pages = processInfo.filter((p) => p.type === 'renderer' && p.id > 1)
+  expect(pages.length).toBeGreaterThan(0)
+  for (const p of pages) process.kill(p.id, 'SIGKILL')
   await crashed
   const next = await context.newPage()
   await openApp(next)

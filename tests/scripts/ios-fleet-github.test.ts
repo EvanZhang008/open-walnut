@@ -61,7 +61,8 @@ function fakeGh(sc: Gh = {}): string {
   fs.writeFileSync(path.join(dir, 'gh.json'), JSON.stringify(sc))
   const gh = path.join(dir, 'bin', 'gh')
   fs.mkdirSync(path.dirname(gh), { recursive: true })
-  fs.writeFileSync(gh, `#!/usr/bin/env node
+  // Put in place whole: a call of the one before may still be starting, and its file is then busy.
+  fs.writeFileSync(`${gh}.new`, `#!/usr/bin/env node
 const fs = require('fs'), path = require('path')
 const dir = ${JSON.stringify(dir)}
 const sc = JSON.parse(fs.readFileSync(path.join(dir, 'gh.json'), 'utf8'))
@@ -119,6 +120,7 @@ if (a[0] === 'run' && a[1] === 'download') {
 if (a[0] === 'run' && a[1] === 'cancel') process.exit(0)
 process.stderr.write('fake gh: unknown call ' + a.join(' ')); process.exit(2)
 `, { mode: 0o755 })
+  fs.renameSync(`${gh}.new`, gh)
   return gh
 }
 

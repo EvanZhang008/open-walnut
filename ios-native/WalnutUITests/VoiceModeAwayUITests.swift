@@ -265,7 +265,9 @@ final class VoiceModeAwayUITests: VoiceModeUITestBase {
     /// The same with the phone locked, on the card.
     @MainActor
     func testEarphonesOutIsSaidOnTheLockScreenAndOneTapReadsOn() throws {
-        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "8", "-walnut.debug.silentRoomEarphonesOut", "1"])
+        // He talks soon: with no open microphone iOS lets Walnut run about half a minute behind the lock, and a
+        // slow machine has spent 13 s of it on the lock and the light alone.
+        try openTheSession(handsFree: true, talkOver: true, ["-walnut.debug.silentRoomSaysLeft", "2", "-walnut.debug.silentRoomEarphonesOut", "1"])
         listen()
         lock()
         let key = springboard.buttons["Read aloud"]

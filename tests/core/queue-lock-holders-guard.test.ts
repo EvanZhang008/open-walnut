@@ -39,7 +39,7 @@ import { WALNUT_HOME, SESSION_QUEUE_FILE } from '../../src/constants.js'
 import {
   editMessage, enqueueMessage, getQueue, markNextProcessing, markProcessing, QueueNotStoredError, requeueUnanswered, resetCache, withUndeliveredMessageGuard,
 } from '../../src/core/session-message-queue.js'
-import { mutateStore, pendingReplayCount } from '../../src/core/session-queue-store.js'
+import { _resetReplaysForTesting, mutateStore, pendingReplayCount } from '../../src/core/session-queue-store.js'
 
 const ROOT = path.resolve(import.meta.dirname, '../..')
 const onDisk = () => (JSON.parse(fs.readFileSync(SESSION_QUEUE_FILE, 'utf-8')) as { queues: Record<string, { id: string; message: string }[]> }).queues
@@ -48,6 +48,7 @@ beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
   await fsp.mkdir(WALNUT_HOME, { recursive: true })
   resetCache()
+  _resetReplaysForTesting()
   writes.fail = 0
   writes.failAfter = 0
   writes.count = 0

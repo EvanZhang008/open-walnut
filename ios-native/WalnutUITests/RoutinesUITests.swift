@@ -599,6 +599,8 @@ final class RoutinesUITests: XCTestCase {
         XCTAssertTrue(waitToMatch(element(app, "routines.editor.taskHit.t-router-swap"), "exists == false"), "the search never narrowed the list")
         let hit = element(app, "routines.editor.taskHit.t-router-fw")
         XCTAssertTrue(hit.exists, "the search lost its match")
+        // The first letters already narrow the list: the whole word goes to the server a moment later.
+        _ = pollUntil(timeout: 15) { store.taskQueries.contains { $0["q"] == "firmware" } }
         let sent = try XCTUnwrap(store.taskQueries.last { $0["q"] == "firmware" }, "the search never reached the server")
         XCTAssertEqual(sent["completion"], "todo,in_progress")
         XCTAssertEqual(sent["sort"], "updated_desc")

@@ -666,8 +666,15 @@ export async function readQueueFileFresh(opts?: { readErrors?: 'throw' }): Promi
 }
 
 /**
- * Reset the in-memory cache. Useful for testing.
+ * Reset the in-memory cache: the next read is from disk. A change waiting to reach the disk stays.
  */
 export function resetCache(): void {
   store = null;
+}
+
+/** Tests only: no change waits to reach the disk and no flush is on its way (an earlier test's wrote a later one's held change). */
+export function _resetReplaysForTesting(): void {
+  replays = [];
+  if (replayFlush) clearTimeout(replayFlush);
+  replayFlush = null;
 }
