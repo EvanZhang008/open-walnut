@@ -375,7 +375,6 @@ describe('every reader of the held ask\'s detail is listed (review C5)', () => {
       [`${ORG_DIR}/thread-decision-words.ts`]: 'heldDecisionOf: the one description rule (the reply, else the detail)',
       [`${ORG_DIR}/news-later.ts`]: 'heldIn: the question of the task\'s report as news held back while he reads, drawn by none from here',
       [`${ORG_DIR}/thread-card-boxes-model.ts`]: 'storedOfHeld: a thread Walnut opened for the ask has its words as its opener, drawn once',
-      [`${ORG_DIR}/news-later.ts`]: 'heldIn: no draw: the ask as a thing that came, held back while he is on the card',
     }
     const MORE = /\b(?:heldAsk|held|h)\??\.more\b/
     const seen = webFiles().filter((f) => MORE.test(read(f)) && MORE.test(codeAlone(read(f))))
