@@ -118,8 +118,8 @@ button.org-request-did:hover > .org-request-did-word { color: var(--fg); }
 .org-request-seat[aria-hidden] { visibility: hidden; }
 .thread-light.thread-light .org-request-seat.thread-ack-stay-key.thread-ack-stay-key > .btn-reserve > .org-request-seat-word { color: var(--fg-secondary) !important; }
 .thread-light .org-request-seat.thread-ack-stay-key > .btn-reserve::before, .thread-light .org-request-seat.thread-ack-stay-key > .btn-reserve::after { content: none; }
-/* The minute he has to take it back: a thin ring that runs out, after the word. */
-.thread-light .org-request-did > .thread-ack-stay-time { flex: none; margin: 0; max-width: none; padding: 0; vertical-align: 0; }
+/* The minute he has to take it back: a thin ring that runs out, after the word. Over the key's wider tap area in a narrow window (buttons.css), so a pointer on it reads how long is left there too. */
+.thread-light .org-request-did > .thread-ack-stay-time { position: relative; z-index: 1; flex: none; margin: 0; max-width: none; padding: 0; vertical-align: 0; }
 .thread-light .org-request-did .thread-ack-stay-ring { width: 14px; height: 14px; flex: none; }
 .thread-light .org-request-did .thread-ack-stay-ring circle { r: 5.7px; stroke-width: 2.5; }
 .thread-light .org-request-did .thread-ack-stay-ring-track { stroke: var(--border-strong); }
