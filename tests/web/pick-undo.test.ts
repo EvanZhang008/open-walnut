@@ -3,7 +3,7 @@
  * taken back, never on today's card, and a refusal is said. What he sent with the pick is in the question's own field again, its
  * pictures too, before what that field holds. Invented garden data; the page's own parts, over linkedom.
  */
-import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
 import { act, createElement } from '../../web/node_modules/react/index.js'
 import { createRoot } from '../../web/node_modules/react-dom/client.js'
@@ -11,17 +11,13 @@ import { createRoot } from '../../web/node_modules/react-dom/client.js'
 let light = true
 vi.mock('../../web/src/components/org/light-card', async (orig) => ({ ...await orig<object>(), useLightCard: () => light }))
 
-let mod: typeof import('../../web/src/components/org/pick-undo')
-let keys: typeof import('../../web/src/components/org/decision-ack-key')
 const store = new Map<string, string>()
-beforeAll(async () => {
-  const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
-  const localStorage = { get length() { return store.size }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } }
-  Object.assign(globalThis, { window, document, localStorage, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
-  Object.assign(window, { localStorage })
-  mod = await import('../../web/src/components/org/pick-undo')
-  keys = await import('../../web/src/components/org/decision-ack-key')
-})
+const { window, document } = parseHTML('<html><body><div id="root"></div></body></html>')
+const localStorage = { get length() { return store.size }, key: (i: number) => [...store.keys()][i] ?? null, getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => { store.set(k, v) }, removeItem: (k: string) => { store.delete(k) } }
+Object.assign(globalThis, { window, document, localStorage, HTMLElement: window.HTMLElement, IS_REACT_ACT_ENVIRONMENT: true })
+Object.assign(window, { localStorage })
+const mod = await import('../../web/src/components/org/pick-undo')
+const keys = await import('../../web/src/components/org/decision-ack-key')
 beforeEach(() => { store.clear(); light = true })
 let root: ReturnType<typeof createRoot> | null = null
 afterEach(async () => { await act(async () => { root?.unmount() }); root = null })

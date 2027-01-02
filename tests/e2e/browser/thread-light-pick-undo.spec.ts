@@ -16,11 +16,14 @@ import { card as chatCard, his } from './light-chat-page'
 import { pickCards } from './chat-cards-mode-helpers'
 import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
+import { holdPanelCountLock } from './panel-count-lock'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { removeTask, send, startNode } from './thread-reply-card-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+
+holdPanelCountLock('test')
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`

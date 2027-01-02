@@ -110,6 +110,7 @@ async function openTop(page: Page, size: Size, who: Who): Promise<{ panel: Locat
   if (size === 'desk') { await presetPanelMode(page, '1'); await loadHome(page) } else {
     await page.setContent(`<a href="http://localhost:${TEST_PORT}/">Open Walnut</a>`)
     await page.getByRole('link', { name: 'Open Walnut', exact: true }).click()
+    await page.waitForLoadState('load')
     await expect(page.locator('.todo-panel')).toBeVisible({ timeout: 90_000 })
     await page.getByRole('button', { name: new RegExp(`^${who.name}`) }).first().click()
     panel = page.locator(`.session-panel.is-phone-layer[data-session-id="${who.sid}"]`)
