@@ -31,6 +31,8 @@ import { syncCopyKinds } from '../../../src/core/replication/kinds/copy-kind.js'
 import { SESSIONS_KIND } from '../../../src/core/replication/kinds/sessions.js'
 import { TASKS_KIND, _resetTaskReplicaForTesting, syncTaskReplica } from '../../../src/core/replication/task-replica.js'
 import { createSessionRecord } from '../../../src/core/session-tracker.js'
+import { applyStartGiven } from '../../../src/core/offline-merge/given-starts.js'
+import { noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
 import { noteStarting } from '../../../src/core/sessions/starting-now.js'
 import { closeDb } from '../../../src/core/task-db.js'
 import { addTask, deleteTask, linkSession, taskStoreForReplica, updateTaskRaw } from '../../../src/core/task-manager.js'
@@ -98,6 +100,16 @@ describe('the tasks the companion\'s copy is behind on', () => {
     await createSessionRecord(sid(), other, 'Dock', '/srv/dock', { host: 'devbox', initialProcessStatus: 'running' })
     await round('tasks')
     expect(await tasksBehind()).toEqual([other])
+  })
+
+  it('a start the companion gave to a machine this server has not read yet counts until it was read', async () => {
+    const id = await task()
+    await round()
+    applyStartGiven({ hostKey: 'companion', remap: new Map(), result: { replayed: 0, skipped: 0 } } as never, { seq: 1, at: 1, kind: 'start-given', taskId: id, host: 'devbox' })
+    expect(await tasksBehind()).toEqual([id])
+    await new Promise((r) => setTimeout(r, 5))
+    noteDrainEnded(['devbox'], false)
+    expect(await tasksBehind()).toEqual([])
   })
 
   it('so do a start that has written nothing yet, and a task deleted here', async () => {

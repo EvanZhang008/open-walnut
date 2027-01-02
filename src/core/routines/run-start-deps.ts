@@ -9,7 +9,6 @@ import { randomUUID } from 'node:crypto';
 import { bus, EventNames } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import type { RoutineLaunch, RoutineStart, SessionRecord, StartQueueEntry, Task } from '../types.js';
-import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { isServerStopping } from '../server-stopping.js';
 import { cliHostOf } from '../sessions/session-row-owner.js';
 import { folderRecord } from '../sessions/folder-record.js';
@@ -154,7 +153,7 @@ export function defaultRunStartDeps(): RunStartDeps {
         const step = target ? await companion.companionStartWait(target, 0) : 'go';
         if (step === 'wait') {
           const unreadYet = new companion.CompanionUnreadError(opts.existingTaskId!);
-          const kept = opts.queuedAt ? null : await wait({ host: CLOUD_BOX_HOST_ALIAS, reason: companion.COMPANION_WAIT_REASON, wait_for_companion: true });
+          const kept = opts.queuedAt ? null : await wait({ ...unreadYet.on, wait_for_companion: true });
           if (!kept) throw unreadYet;
           return kept;
         }

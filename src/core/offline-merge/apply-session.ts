@@ -69,6 +69,7 @@ import { thisMachine } from '../own-machine.js';
 import { log } from '../../logging/index.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
 import { resolveTaskId, withOp } from './apply-fields.js';
+import { givenStartTaken, givenToHost } from './given-starts.js';
 import { createDecided, madeBy, runTaskId, whoseRunTask } from './made-while-away.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
@@ -130,8 +131,11 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   }
   const run = taskRunSession(record) !== null;
   const ownTask = isOwnTaskRun(record, ctx.hostKey);
+  const given = ownTask && record.given === true;
   const minted = String(record.taskId ?? '');
   const taskId = run ? runTaskId(ctx.hostKey, minted, ctx.remap) : resolveTaskId(ctx.hostKey, minted, ctx.remap);
+  // Given by the companion, whose word of it may come after this record: waited for, and never ended (isOwnTaskRun).
+  if (given && !givenToHost(taskId, ctx.hostKey)) throw new WaitsApart(`no word of the cloud companion that it gave the start of task ${taskId} to ${ctx.hostKey} has reached ${thisMachine()}`, { notYet: true });
   const task = await taskOrNull(taskId);
   if (!task || task.id !== taskId) {
     if (run && !ownTask && taskId && !createDecided(record.opId)) throw new WaitsApart(`the task of session ${sid} (${taskId}) has not reached ${thisMachine()}`, { notYet: true });
@@ -147,10 +151,12 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   // A run the host started from the routine template: a routine's, or a plugin job's new task's.
   if (record.routine !== undefined) return await adoptRun(ctx, record, sid, task, routineOf(record));
   if (run) {
-    return await adoptRun(ctx, record, sid, task, null).catch((err: unknown) => {
+    await adoptRun(ctx, record, sid, task, null).catch((err: unknown) => {
       if (!ownTask || !(err instanceof Error) || err.name !== 'TaskSessionTakenError') throw err;
       return adoptBeside(ctx, record, sid, task);
     });
+    if (given) givenStartTaken(taskId, ctx.hostKey);
+    return;
   }
   const agentId = agentOf(record);
   const cwd = typeof record.cwd === 'string' && record.cwd.startsWith('/') ? record.cwd : undefined;
@@ -217,9 +223,13 @@ async function stampAsk(task: import('../types.js').Task, record: V2Record): Pro
   await updateTaskRaw(task.id, { walnut_agent: true, ...(agentId !== 'general' ? { agent_id: agentId } : {}) }, { source: 'offline-handover' });
 }
 
-type RunRecord = { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown; primaryTask?: unknown };
-/** A run of one of this Mac's own tasks, started by the companion's machine because this Mac said it takes that (`task-start-primary`). */
-const isOwnTaskRun = (record: RunRecord, hostKey: string): boolean => record.primaryTask === true && hostKey === CLOUD_BOX_HOST_ALIAS && taskRunSession(record) !== null;
+type RunRecord = { kind?: unknown; run?: unknown; routine?: unknown; sid?: unknown; primaryTask?: unknown; given?: unknown };
+/**
+ * A run of one of this Mac's own tasks, started while it was away because this Mac said it takes that: by the
+ * companion's machine (`task-start-primary`), or by a machine that says the companion gave it the start (`given`).
+ * It is never ended here, whatever becomes of its record.
+ */
+const isOwnTaskRun = (record: RunRecord, hostKey: string): boolean => record.primaryTask === true && (hostKey === CLOUD_BOX_HOST_ALIAS || record.given === true) && taskRunSession(record) !== null;
 
 /** The session of a `run: 'task'` record a host started alone (its id), or null for any other record. */
 export function taskRunSession(record: RunRecord): string | null {
@@ -341,25 +351,26 @@ async function noteStandInEngine(taskId: string, record: V2Record, ctx: V2Contex
 }
 
 /**
- * This Mac started its own task too, so the task has its session. The companion's machine did work in
+ * This Mac started its own task too, so the task has its session. The companion's machine, or the one it gave the start to, did work in
  * the other one, and a task holds one session: that session stays, on a task of its own beside this one
  * (under the same parent, as private as this one: kept-with.ts), and the letter asks the person which to
  * keep. Neither is ended.
  */
 async function adoptBeside(ctx: V2Context, record: V2Record, sid: string, task: import('../types.js').Task): Promise<void> {
   const [{ addTaskIdempotently }, { bus, EventNames }, { bornOf }] = await Promise.all([import('../task-create-idempotency.js'), import('../event-bus.js'), import('./kept-with.js')]);
+  const where = ctx.hostKey === CLOUD_BOX_HOST_ALIAS ? 'the cloud companion\'s machine' : ctx.hostKey;
   const { task: beside, reused } = await addTaskIdempotently({
     title: `${task.title} (second session)`, project: task.project, ...await bornOf(task),
-    description: `This session was started on the cloud companion's machine while ${thisMachine()} was away, for the task "${task.title}" (${task.id}), which was started on ${thisMachine()} too.`,
+    description: `This session was started on ${where} while ${thisMachine()} was away, for the task "${task.title}" (${task.id}), which was started on ${thisMachine()} too.`,
     // The session alone says which create this is: the first task's words may change before a retry.
   }, `second-session:${sid}`, { sid });
   if (!reused) {
     bus.emit(EventNames.TASK_CREATED, { task: beside }, ['web-ui'], { source: 'offline-handover' });
     // Before the adoption: once the session's record is here, a drain cut after it says no more of this one.
-    ctx.conflicts.addDurable([{ kind: 'second-session', seq: record.seq, ...(record.opId ? { opId: record.opId } : {}), recordKind: 'session', taskId: task.id, replica: beside.id }]);
+    ctx.conflicts.addDurable([{ kind: 'second-session', seq: record.seq, ...(record.opId ? { opId: record.opId } : {}), recordKind: 'session', taskId: task.id, replica: beside.id, ...(record.given === true ? { field: ctx.hostKey } : {}) }]);
   }
   await adoptRun(ctx, record, sid, beside, null);
-  log.session.warn('offline handover: a task was started here and on the companion\'s machine; both sessions are kept', { taskId: task.id, secondTaskId: beside.id, sessionId: sid });
+  log.session.warn('offline handover: a task was started here and on another machine; both sessions are kept', { host: ctx.hostKey, taskId: task.id, secondTaskId: beside.id, sessionId: sid });
 }
 
 /**

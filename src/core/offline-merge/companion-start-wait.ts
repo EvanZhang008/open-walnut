@@ -15,13 +15,21 @@
  *
  * Nothing waits with the switch off, with no companion or none that may lead, or for a task made since
  * this Mac was last away: the companion's copy never had it.
+ *
+ * With the experiment `hosts_start_while_away` the companion may also have given the start to another machine
+ * (given-starts.ts). Its own journal says so, so that is waited for too, within the same bound. A machine it is
+ * known to have given the start to is waited for without one, whatever the switches say now: only a person's
+ * Start now goes past it, which asks nothing here.
  */
 
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { SHORT_BREAK_MS } from '../leader/protocol.js';
 import type { Task } from '../types.js';
+import { journalNamesOf } from './ledger.js';
 import { log } from '../../logging/index.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
+import { openGrant, readGivenMachines } from './given-starts.js';
+import { companionConfigured, readCompanionSoon } from './companion-read.js';
 import { START_WAIT_MS, companionHostsNone, journalLeft, journalReadAt, journalWholeAt, keepsNoJournal, letterUnread, readJournalSoon, drainCutShort, recordLeftOf } from './journals-read.js';
 
 /** How long a start with its caller on the line waits for the journal. */
@@ -31,11 +39,22 @@ const LOOK_MS = 200;
 /** Why such a start waits, as the task says it. */
 export const COMPANION_WAIT_REASON = 'the cloud companion\'s machine may have started it while your Mac was away, and has not said so yet';
 
+/** What a start that has to wait waits for, as its entry in the start queue keeps it: the machine, and the words. */
+export interface StartWaitsOn { host: string; reason: string }
+const waitsOn = new Map<string, string>();
+export function startWaitsOn(taskId: string): StartWaitsOn {
+  const host = waitsOn.get(taskId);
+  return host ? { host, reason: `the cloud companion gave its start to ${host} while your Mac was away, and ${host} has not said yet whether it runs there` } : { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON };
+}
+
 /** A queued start that still waits for that machine (start-queue.ts holds it). */
 export class CompanionUnreadError extends Error {
+  readonly on: StartWaitsOn;
   constructor(taskId: string) {
-    super(`Task ${taskId} did not start yet: ${COMPANION_WAIT_REASON}. Try again in a minute.`);
+    const on = startWaitsOn(taskId);
+    super(`Task ${taskId} did not start yet: ${on.reason}. Try again in a minute.`);
     this.name = 'CompanionUnreadError';
+    this.on = on;
   }
 }
 
@@ -60,6 +79,8 @@ const waitFrom = (now: number): Waited => ({ since: now, from: now });
  * read to its end. A start that has nothing to wait for (its task was made since) says nothing about it.
  */
 let unreadSince: Waited | null = null;
+/** The same for the companion's own journal, which names the machines it gave a start to. */
+let companionSince: Waited | null = null;
 /** The letter of this absence went out: its later starts write none. */
 let told = false;
 /** Tasks whose start was told to wait for that journal, at their last turn. */
@@ -95,13 +116,14 @@ function sinceLastAway(wait: Waited, now: number, { link, sleptBetween, sleepInt
   delete wait.backAt;
   if (!anew) return;
   wait.since = now;
-  if (wait === unreadSince) told = false;
+  if (wait === unreadSince || wait === companionSince) told = false;
 }
 
 /** The time a start of the task has waited for is over. */
-async function waitedOut(taskId: string, now: number): Promise<boolean> {
+async function waitedOut(taskId: string, now: number, what: Unread): Promise<boolean> {
   let wait: Waited;
-  if (recordLeftOf(CLOUD_BOX_HOST_ALIAS, taskId)) {
+  if (what === 'companion') wait = companionSince ??= waitFrom(now);
+  else if (recordLeftOf(CLOUD_BOX_HOST_ALIAS, taskId)) {
     wait = recordSince.get(taskId) ?? waitFrom(now);
     recordSince.set(taskId, wait);
   } else wait = unreadSince ??= waitFrom(now);
@@ -117,16 +139,28 @@ async function waitedOut(taskId: string, now: number): Promise<boolean> {
 
 /** A drain of `host` ended: what waited for it is looked at again, and one that came to the journal's end is the end of the absence. */
 export function companionJournalRead(host: string): void {
+  if (host === COMPANION_HANDOVER_HOST) {
+    const waited = companionSince !== null;
+    if (!drainCutShort(host)) { companionSince = null; if (!unreadSince) told = false; }
+    readGivenMachines(companionJournalRead);
+    if (waited) pokeSoon();
+    return;
+  }
+  // A machine a start was given to: what waits for it has its turn again, the companion's machine or not.
+  const given = [...waitsOn].filter(([, h]) => journalNamesOf(host).includes(h));
+  for (const [id] of given) waitsNow.delete(id);
+  if (given.length) pokeSoon();
   if (host !== CLOUD_BOX_HOST_ALIAS) return;
   const waited = unreadSince !== null || recordSince.size > 0;
   waitsNow.clear();
   if (!drainCutShort(host)) { unreadSince = null; told = false; }
   for (const id of recordSince.keys()) if (!recordLeftOf(host, id)) recordSince.delete(id);
-  if (waited) void import('../sessions/start-queue.js').then(({ pokeStarts }) => pokeStarts());
+  if (waited) pokeSoon();
 }
+const pokeSoon = (): void => { void import('../sessions/start-queue.js').then(({ pokeStarts }) => pokeStarts()); };
 
 /** That machine may hold a start of the task this Mac has not read since it was last away. */
-export const mayHoldUnread = (task: Task): Promise<boolean> => unread(task, Date.now());
+export const mayHoldUnread = async (task: Task): Promise<boolean> => await unread(task, Date.now(), OWN_MACHINE) !== null;
 
 /**
  * The companion's own journal may hold a word of a start that this Mac has not read since it was last away: that it is
@@ -142,23 +176,32 @@ export async function companionUnread(now = Date.now()): Promise<boolean> {
   return (!!cut && cut.to - Math.max(cut.from, read) >= SHORT_BREAK_MS) || sleptBetween(read, now) >= SHORT_BREAK_MS;
 }
 
-async function unread(task: Task, now: number): Promise<boolean> {
-  if (keepsNoJournal(CLOUD_BOX_HOST_ALIAS)) return false;
+/** What is not read yet: the journal of the companion's machine, or the companion's own. */
+type Unread = 'machine' | 'companion';
+/** Who may have started it: the companion's own machine, and, with the switch that lets the companion give a start to another one, whoever its journal names. */
+interface MayHave { machine: boolean; companion: boolean }
+const OWN_MACHINE: MayHave = { machine: true, companion: false };
+
+async function unread(task: Task, now: number, may: MayHave): Promise<Unread | null> {
   // A record of this very task is still there, whenever the task was made.
-  if (recordLeftOf(CLOUD_BOX_HOST_ALIAS, task.id)) return true;
+  const machine = may.machine && !keepsNoJournal(CLOUD_BOX_HOST_ALIAS);
+  if (machine && recordLeftOf(CLOUD_BOX_HOST_ALIAS, task.id)) return 'machine';
+  if (!machine && !may.companion) return null;
   const { link, sleptBetween } = await sinceWhen();
   const madeAt = Date.parse(task.created_at);
   // Made since this Mac was last away (before this boot, a lost link, a sleep): the companion led with no
   // copy of it, whatever of that machine's journal is still to be read.
   const down = link?.disconnectedSince ?? null;
   const backAt = Math.max(bootAt, down ?? (link?.connected ? link.connectPhaseSince : 0));
-  if (madeAt >= backAt && sleptBetween(madeAt, now) < SHORT_BREAK_MS) return false;
-  if (await journalLeft(CLOUD_BOX_HOST_ALIAS, task.id)) return true;
+  if (madeAt >= backAt && sleptBetween(madeAt, now) < SHORT_BREAK_MS) return null;
+  if (may.companion && await companionUnread(now)) return 'companion';
+  if (!machine) return null;
+  if (await journalLeft(CLOUD_BOX_HOST_ALIAS, task.id)) return 'machine';
   const read = journalReadAt(CLOUD_BOX_HOST_ALIAS);
-  if (!read) return true;
-  if (down !== null) return now - down >= SHORT_BREAK_MS;
-  if (link?.connected && link.connectPhaseSince > read) return true;
-  return sleptBetween(read, now) >= SHORT_BREAK_MS;
+  if (!read) return 'machine';
+  if (down !== null) return now - down >= SHORT_BREAK_MS ? 'machine' : null;
+  if (link?.connected && link.connectPhaseSince > read) return 'machine';
+  return sleptBetween(read, now) >= SHORT_BREAK_MS ? 'machine' : null;
 }
 
 /**
@@ -172,16 +215,34 @@ export async function companionStartWait(task: Task, waitMs: number): Promise<'g
 }
 
 async function waitStep(task: Task, waitMs: number): Promise<'go' | 'go-unread' | 'wait'> {
-  if (waitedAlready.has(task.id) || task.session_id || task.exec_session_id || task.plan_session_id || task.session_ids?.length) return 'go';
-  const [{ leaderExperimentOn }, { isFollower }, { STARTS_SESSIONS_EXPERIMENT }] = await Promise.all([import('../replica-takeover.js'), import('../server-role.js'), import('../leader/own-started.js')]);
-  if (isFollower() || !(await leaderExperimentOn(STARTS_SESSIONS_EXPERIMENT)) || await companionHostsNone()) return 'go';
-  if (!(await (await import('../leader/primary-leader.js')).backupLeaderAllowed())) return 'go';
+  const ownSession = !!(task.session_id || task.exec_session_id || task.plan_session_id || task.session_ids?.length);
+  if (ownSession) { waitsOn.delete(task.id); return 'go'; }
   const until = Date.now() + waitMs;
+  // Known to be given to a machine: no switch and no time limit lets a start go before that one was read.
+  for (let asked = false; ; asked = true) {
+    const host = await openGrant(task.id);
+    if (!host) { waitsOn.delete(task.id); break; }
+    waitsOn.set(task.id, host);
+    if (!asked) readJournalSoon(host, task.id, () => companionJournalRead(host));
+    if (Date.now() >= until) return 'wait';
+    await new Promise((r) => setTimeout(r, LOOK_MS));
+  }
+  if (waitedAlready.has(task.id)) return 'go';
+  const [{ leaderExperimentOn }, { isFollower }, { STARTS_SESSIONS_EXPERIMENT }, { GIVES_STARTS_EXPERIMENT }] = await Promise.all([import('../replica-takeover.js'), import('../server-role.js'), import('../leader/own-started.js'), import('../leader/start-given.js')]);
+  if (isFollower() || !(await leaderExperimentOn(STARTS_SESSIONS_EXPERIMENT))) return 'go';
+  // The same switch the companion and the machines read (leader/start-given.ts givesStarts).
+  const may: MayHave = { machine: !(await companionHostsNone()), companion: await leaderExperimentOn(GIVES_STARTS_EXPERIMENT) && await companionConfigured() };
+  if (!may.machine && !may.companion) return 'go';
+  if (!(await (await import('../leader/primary-leader.js')).backupLeaderAllowed())) return 'go';
   for (let asked = false; ; asked = true) {
     const now = Date.now();
-    if (!(await unread(task, now))) return 'go';
-    if (await waitedOut(task.id, now)) return 'go-unread';
-    if (!asked) readJournalSoon(CLOUD_BOX_HOST_ALIAS, task.id, () => companionJournalRead(CLOUD_BOX_HOST_ALIAS));
+    const what = await unread(task, now, may);
+    // The companion's journal may have named a machine just now.
+    if (may.companion && await openGrant(task.id)) return await waitStep(task, Math.max(0, until - now));
+    if (!what) return 'go';
+    if (await waitedOut(task.id, now, what)) return 'go-unread';
+    if (!asked && may.companion) readCompanionSoon();
+    if (!asked && may.machine) readJournalSoon(CLOUD_BOX_HOST_ALIAS, task.id, () => companionJournalRead(CLOUD_BOX_HOST_ALIAS));
     if (now >= until) return 'wait';
     await new Promise((r) => setTimeout(r, LOOK_MS));
   }
@@ -198,4 +259,4 @@ export function tellRanUnread(taskId: string): void {
 }
 
 /** Tests only: `since`: as if that machine was waited for since then. */
-export function _setCompanionUnreadSinceForTesting(since: number | null): void { unreadSince = since === null ? null : { since, from: since }; told = false; recordSince.clear(); waitsNow.clear(); }
+export function _setCompanionUnreadSinceForTesting(since: number | null): void { unreadSince = since === null ? null : { since, from: since }; companionSince = null; told = false; recordSince.clear(); waitsNow.clear(); waitsOn.clear(); }

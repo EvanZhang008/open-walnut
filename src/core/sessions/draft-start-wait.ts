@@ -5,8 +5,7 @@
  * message already (its cards, its hints, its images), so the entry carries it beside the plain words.
  */
 
-import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
-import { COMPANION_WAIT_REASON } from '../offline-merge/companion-start-wait.js';
+import { startWaitsOn } from '../offline-merge/companion-start-wait.js';
 import type { SessionEffort, SessionEngine, Task } from '../types.js';
 import { resolveEngine } from '../agents/engine-registry.js';
 
@@ -37,7 +36,7 @@ export async function keepDraftStart(task: Task, draft: DraftStart): Promise<Tas
     callerSid: draft.callerSid, callerUnproven: draft.callerUnproven, expectReply: false, source: draft.source,
     // It runs in the folder it names; a task with a workspace keeps that one.
     ...(task.workspace ? {} : { noWorkspace: true }),
-  }, task.id, { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON, wait: 'companion' });
+  }, task.id, { ...startWaitsOn(task.id), wait: 'companion' });
   const kept = await getTask(task.id);
   if (kept.start_queue?.params.message !== draft.words) {
     throw new QuickStartError(`Task ${task.id} already waits to start with other words. Its page has Start now and Cancel.`, 409);

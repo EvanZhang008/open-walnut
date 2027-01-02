@@ -61,8 +61,10 @@ export { RefusedWrite, replayFailure };
 /**
  * Kinds only the companion's journal writes (its own drain names them): told to hosts after every
  * kind a host writes, so an older host that keeps the first LEGACY_HOST_DRAINS_CAP drops only these.
+ * `start-given` is a word to a host too: it hands the session of a start it was given only to a Mac that
+ * says it (offline-journal-core.ts lineKindOf), and every host that knows the word keeps the whole list.
  */
-export const COMPANION_ONLY_V2_KINDS = ['start-dropped', 'approval-answer'] as const;
+export const COMPANION_ONLY_V2_KINDS = ['start-dropped', 'approval-answer', 'start-given'] as const;
 
 /** How many drained kinds a host server before 2026-12-17 keeps of a configure (leader-core.ts drainsOf). */
 export const LEGACY_HOST_DRAINS_CAP = 32;
@@ -75,7 +77,7 @@ export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-co
 /** The one of them a host's drain names too, beside the kinds (drainedV2Kinds). */
 const KEYED_CREATES: (typeof NEWER_HOST_KINDS)[number] = 'task-create-keyed';
 
-export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state', 'approval-answer'] as const;
+export const APPLIED_V2_KINDS = ['task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn', 'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct', 'agent-memory', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'approval-state', 'approval-answer', 'start-given'] as const;
 
 /**
  * Kinds this Mac applies only while an experiment is on in its settings (core/experimental.ts), by
@@ -188,7 +190,7 @@ export async function drainedV2Kinds(journal?: string): Promise<string[]> {
   // own that the companion's machine started (leader/primary-task.ts asks before it starts one), and makes a
   // start the companion still owes when it reads its journal (leader/start-kept.ts journalOwedStart).
   // A host hands a private or keyed create only to a Mac whose drain says it files it as such
-  // (offline-journal-core.ts isKeyed). A word too, not a kind.
+  // (offline-journal-core.ts lineKindOf). A word too, not a kind.
   if (journal !== COMPANION_HANDOVER_HOST) return journal === undefined ? kinds : [...kinds, KEYED_CREATES];
   return [...kinds.filter((k) => k !== 'task-create' || companionCreatesSayNotLocal), COMPANION_FIELDS_KIND, START_PRIMARY_KIND, START_OWED_WORD];
 }
@@ -688,6 +690,8 @@ export async function applyV2(ctx: V2Context, record: V2Record): Promise<void> {
     case 'start-asked': return (await import('./asked-starts.js')).applyStartAsked(ctx, record as never);
     // A start the companion kept, called off: its task was closed there before this Mac took the start.
     case 'start-dropped': return (await import('./asked-starts.js')).applyStartDropped(ctx, record as never);
+    // A start of this Mac's own task the companion gave to one machine: that machine is read before the task starts here.
+    case 'start-given': return (await import('./given-starts.js')).applyStartGiven(ctx, record);
     // A person's send the companion delivered to its session without this Mac: filed in its Threads.
     case 'session-send-direct': return (await import('./apply-session-send-direct.js')).applySessionSendDirect(ctx, record);
     // What a person did to a session through the companion while it led its host: done once here too.

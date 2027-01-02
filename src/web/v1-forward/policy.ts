@@ -169,6 +169,7 @@ export const HELD_FOR_MAC: Readonly<Record<string, { family: HeldFamily } | { no
   // forwarded start or close of it meanwhile wins (a task already started or closed is not started again).
   'start-asked': { none: 'the Mac runs it after the drain and skips a task already started or closed by then' },
   // A kept start called off: it only drops the Mac's kept start of the task, which a forwarded call never makes.
+  'start-given': { none: 'it only names the machine whose journal is read before the task starts on this server; it writes nothing of the task' },
   'start-dropped': { none: 'it only drops the start the Mac kept for the task; a forwarded start or close meanwhile is not undone by it' },
   // A send already in its session, filed in the Threads by its message id: a thread write meanwhile is not undone by it.
   'session-send-direct': { none: 'the Mac files it by its message id; a thread call meanwhile is not undone by the late record' },

@@ -51,5 +51,7 @@ export async function tasksBehind(): Promise<TasksBehind> {
   const out = new Set([...changed.rows.map((t) => t.id), ...changed.gone])
   for (const s of sessions.rows) for (const id of [s.taskId, s.legacyTaskId]) if (id) out.add(id)
   for (const ref of startingNow()) for (const t of matchIdRef(tasks, ref)) out.add(t.id)
+  // A start given to a machine this Mac has not read yet: the companion gives none of it again (offline-merge/given-starts.ts).
+  for (const id of await (await import('../offline-merge/given-starts.js')).tasksGivenAway()) out.add(id)
   return out.size > MAX_NAMED ? 'many' : [...out]
 }

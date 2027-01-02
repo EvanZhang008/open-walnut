@@ -5,6 +5,8 @@
  *     lost link, a sleep; with a record of the task still there, it waits on;
  *   - it never waits with the switch off, with no companion or one that may not lead, for a task that has a
  *     session, for one made since, or for a machine that keeps no journal;
+ *   - with the switch that lets the companion give a start to another machine, the companion's own journal is read
+ *     first too; a machine it is known to have given one to is waited for however long, whatever the switches say;
  *   - the wait ends after START_WAIT_MS, and then it is said once for that absence that the machine was not read.
  */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,13 +15,13 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('companion-start-wait'))
 
 const h = vi.hoisted(() => ({
-  on: true, follower: false, allowed: true, running: false, slept: 0,
+  on: true, gives: false, follower: false, allowed: true, running: false, slept: 0,
   link: { connected: true, connectPhaseSince: 0, disconnectedSince: null as number | null } as { connected: boolean; connectPhaseSince: number; disconnectedSince: number | null; lastLongBreak?: { from: number; to: number } } | null,
   dialled: 0, cap: true, poked: 0, letters: [] as string[],
 }))
 vi.mock('../../../src/core/offline-merge/journals-read.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/offline-merge/journals-read.js')>()),
   letterUnread: async (_kind: string, _op: string | undefined, taskId: string) => { h.letters.push(taskId) } }))
-vi.mock('../../../src/core/replica-takeover.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/replica-takeover.js')>()), leaderExperimentOn: async () => h.on }))
+vi.mock('../../../src/core/replica-takeover.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/replica-takeover.js')>()), leaderExperimentOn: async (id: string) => h.on && (id !== 'hosts_start_while_away' || h.gives) }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/server-role.js')>()), isFollower: () => h.follower }))
 vi.mock('../../../src/core/leader/primary-leader.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/leader/primary-leader.js')>()), backupLeaderAllowed: async () => h.allowed }))
 vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({ ...(await orig<typeof import('../../../src/providers/daemon-connection.js')>()), peekDaemonConnection: () => h.link }))
@@ -29,8 +31,10 @@ vi.mock('../../../src/core/offline-handover.js', async (orig) => ({ ...(await or
 vi.mock('../../../src/core/hosts/link.js', () => ({ link: async () => { h.dialled++; return { hasCapability: () => h.cap, drainJournalSoon: () => {} } } }))
 vi.mock('../../../src/core/sessions/start-queue.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/sessions/start-queue.js')>()), pokeStarts: () => { h.poked++ } }))
 
-import { _setCompanionUnreadSinceForTesting, companionJournalRead, companionStartWait, companionUnread, keptStartSid, startingKept, tellRanUnread } from '../../../src/core/offline-merge/companion-start-wait.js'
+import { CompanionUnreadError, _setCompanionUnreadSinceForTesting, companionJournalRead, companionStartWait, companionUnread, keptStartSid, startWaitsOn, startingKept, tellRanUnread } from '../../../src/core/offline-merge/companion-start-wait.js'
 import { START_WAIT_MS, _resetJournalsReadForTesting, noteDrainEnded } from '../../../src/core/offline-merge/journals-read.js'
+import { applyStartGiven, _resetGivenStartsForTesting } from '../../../src/core/offline-merge/given-starts.js'
+import { dropGivenStart } from '../../../src/core/offline-merge/ledger.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
 import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
 import type { Task } from '../../../src/core/types.js'
@@ -42,10 +46,12 @@ const read = (left?: string[]) => noteDrainEnded([BOX], !!left, left)
 let companion = true
 
 beforeEach(() => {
-  Object.assign(h, { on: true, follower: false, allowed: true, running: false, slept: 0, dialled: 0, cap: true, poked: 0, letters: [], link: { connected: true, connectPhaseSince: 0, disconnectedSince: null } })
+  Object.assign(h, { on: true, gives: false, follower: false, allowed: true, running: false, slept: 0, dialled: 0, cap: true, poked: 0, letters: [], link: { connected: true, connectPhaseSince: 0, disconnectedSince: null } })
   companion = true
   _resetJournalsReadForTesting()
   _setCompanionUnreadSinceForTesting(null)
+  for (const id of ['mtaskgate-0001', 'mtaskgate-0002']) dropGivenStart(id)
+  _resetGivenStartsForTesting()
   _setCompanionForTesting({ configured: async () => companion, read: async () => undefined })
   setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'ready', checkedAt: null })
 })
@@ -295,5 +301,69 @@ describe('a start of a task the companion\'s machine may have started', () => {
     h.poked = 0
     companionJournalRead(BOX)
     await vi.waitFor(() => expect(h.poked).toBeGreaterThan(0))
+  })
+})
+
+describe('a start the companion may have given to another machine', () => {
+  const given = (host = 'devbox', taskId = 'mtaskgate-0001') => applyStartGiven({ hostKey: 'companion', remap: new Map(), result: { replayed: 0, skipped: 0 } } as never, { seq: 1, at: 1, kind: 'start-given', taskId, host })
+  const later = () => new Promise((r) => setTimeout(r, 5))
+
+  it('known: waits for that machine alone, past the half hour and with the switches off, and goes once it was read', async () => {
+    read()
+    given()
+    const t0 = Date.now()
+    const at = vi.spyOn(Date, 'now')
+    try {
+      for (const min of [0, 29, 31, 90]) { at.mockReturnValue(t0 + min * 60_000); expect(await wait(), `after ${min} min`).toBe('wait') }
+      h.on = false
+      expect(await wait(), 'the switch off').toBe('wait')
+    } finally { at.mockRestore() }
+    expect(h.letters).toEqual([])
+    expect(startWaitsOn('mtaskgate-0001')).toEqual({ host: 'devbox', reason: expect.stringContaining('gave its start to devbox') })
+    expect(new CompanionUnreadError('mtaskgate-0001').on.host).toBe('devbox')
+    // Another task waits for nothing.
+    expect(await wait(task({ id: 'mtaskgate-0002' }))).toBe('go')
+    h.on = true
+    expect(await wait()).toBe('wait')
+    await later()
+    noteDrainEnded(['devbox'], false)
+    h.poked = 0
+    companionJournalRead('devbox')
+    await vi.waitFor(() => expect(h.poked).toBeGreaterThan(0))
+    expect(await wait()).toBe('go')
+  })
+
+  it('a record of the task left there keeps it waiting; its session ends the wait; a machine with no journal is not waited for', async () => {
+    read()
+    given()
+    await later()
+    noteDrainEnded(['devbox'], true, ['mtaskgate-0001'])
+    expect(await wait()).toBe('wait')
+    expect(await wait(task({ session_id: 'a-session' }))).toBe('go')
+    h.cap = false
+    expect(await wait()).toBe('wait')
+    await vi.waitFor(async () => expect(await wait()).toBe('go'))
+  })
+
+  it('not known: the companion\'s own journal is read first, with that switch alone, and the wait for it is bounded', async () => {
+    read()
+    expect(await wait(), 'the switch off: as before').toBe('go')
+    h.gives = true
+    let asked = 0
+    _setCompanionForTesting({ configured: async () => true, read: async () => { asked++ } })
+    expect(await wait()).toBe('wait')
+    expect(asked).toBe(1)
+    expect(await wait(task({ created_at: new Date(Date.now() + 1_000).toISOString() })), 'made since this Mac was away').toBe('go')
+    noteDrainEnded(['companion'], false)
+    h.poked = 0
+    companionJournalRead('companion')
+    await vi.waitFor(() => expect(h.poked).toBeGreaterThan(0))
+    expect(await wait()).toBe('go')
+    // Never answered: past the half hour it goes, and that is said.
+    _resetJournalsReadForTesting()
+    read()
+    expect(await wait()).toBe('wait')
+    const at = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + START_WAIT_MS + 1_000)
+    try { expect(await wait()).toBe('go-unread') } finally { at.mockRestore() }
   })
 })

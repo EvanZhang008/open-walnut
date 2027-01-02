@@ -852,7 +852,7 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
     // The cloud companion's machine may have started it while this Mac was away: its journal first
     // (offline-merge/companion-start-wait.ts). A deferred start asks when it really starts.
     if (!params.deferStart) {
-      const { COMPANION_WAIT_REASON, INLINE_WAIT_MS, CompanionUnreadError, companionStartWait, tellRanUnread } = await import('../offline-merge/companion-start-wait.js');
+      const { INLINE_WAIT_MS, CompanionUnreadError, companionStartWait, startWaitsOn, tellRanUnread } = await import('../offline-merge/companion-start-wait.js');
       const step = await companionStartWait(updatedTask, INLINE_WAIT_MS);
       if (step === 'wait') {
         if (!params.keepsWaiting) throw new QuickStartError(new CompanionUnreadError(updatedTask.id).message, 503);
@@ -861,7 +861,7 @@ async function startQuickly(params: QuickStartParams): Promise<Task> {
           words: `${params.imagePrefix ?? messagePrefix ?? ''}${namingMessage}`, built: sessionMessage, host, cwd, model, mode, effort: pickedEffort, engine,
           cwdChosen: params.cwdChosen, callerSid: params.callerSid, callerUnproven: params.callerUnproven, source,
         });
-        queuedStarts.set(kept, COMPANION_WAIT_REASON);
+        queuedStarts.set(kept, startWaitsOn(updatedTask.id).reason);
         return kept;
       }
       if (step === 'go-unread') tellRanUnread(updatedTask.id);

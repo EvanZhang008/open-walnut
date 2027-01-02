@@ -200,6 +200,7 @@ function openLedger(file: string): DatabaseType {
       host_key TEXT NOT NULL, home TEXT NOT NULL, minted TEXT NOT NULL, task_id TEXT NOT NULL, at INTEGER NOT NULL,
       PRIMARY KEY (host_key, home, minted)
     ) WITHOUT ROWID;
+    CREATE TABLE IF NOT EXISTS given_start (task_id TEXT PRIMARY KEY, host TEXT NOT NULL, at INTEGER NOT NULL) WITHOUT ROWID;
     CREATE TABLE IF NOT EXISTS prune_sweep (one INTEGER PRIMARY KEY CHECK (one = 1), after TEXT);`);
     for (const f of [`${file}-wal`, `${file}-shm`]) { try { fs.chmodSync(f, 0o600); } catch { /* not there yet */ } }
     return handle;
@@ -468,6 +469,22 @@ function lookupRemapUnder(hostKey: string, home: string, minted: string): string
   } catch {
     return memoryRemap.get(k);
   }
+}
+
+// -- Starts of this server's own tasks the companion gave to a machine (given-starts.ts) --
+
+/** Throws when it could not be written: the record it came in is then not acked. Without a ledger file the caller's memory is all there is. */
+export function saveGivenStart(taskId: string, host: string, at: number): void {
+  open()?.prepare('INSERT OR REPLACE INTO given_start (task_id, host, at) VALUES (?, ?, ?)').run(taskId, host, at);
+}
+
+export function dropGivenStart(taskId: string): void {
+  open()?.prepare('DELETE FROM given_start WHERE task_id = ?').run(taskId);
+}
+
+/** A few rows at most: one per task given while this server was away, until that machine was read. */
+export function readGivenStarts(): Array<{ taskId: string; host: string; at: number }> {
+  return (open()?.prepare('SELECT task_id AS taskId, host, at FROM given_start').all() ?? []) as Array<{ taskId: string; host: string; at: number }>;
 }
 
 // -- In-flight reservations (hostKey, home, opId) --

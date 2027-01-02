@@ -512,7 +512,16 @@ async function drainNow(opts: { notBefore?: number }): Promise<DrainResult> {
       if (entry.wait_for_pod && (err as Error | null)?.name === 'PodNotReadyError') { out.held.push(t.id); return; }
       // The cloud companion's machine may have started it (offline-merge/companion-start-wait.ts): its turn is not over,
       // whatever it waited for before.
-      if ((err as Error | null)?.name === 'CompanionUnreadError') { out.held.push(t.id); return; }
+      if ((err as Error | null)?.name === 'CompanionUnreadError') {
+        // The companion's journal named a machine since it was queued, or that one is read: the task says what it waits for now.
+        const on = (err as import('../offline-merge/companion-start-wait.js').CompanionUnreadError).on;
+        if (entry.wait_for_companion && (entry.host !== on.host || entry.reason !== on.reason)) {
+          await updateTaskRaw(t.id, (cur) => cur.start_queue?.at === entry.at ? { start_queue: { ...cur.start_queue, ...on } } : null,
+            { emitEvent: true, push: false, source: START_QUEUE_SOURCE }).catch(() => null);
+        }
+        out.held.push(t.id);
+        return;
+      }
       if (entry.wait_for_companion && err instanceof HostsFullError) { out.held.push(t.id); return; }
       if (entry.wait_for_pod && err instanceof HostsFullError) { out.held.push(t.id); return; }
       const hostWait = entry.wait_for_host ? await import('./capable-host-wait.js') : null;

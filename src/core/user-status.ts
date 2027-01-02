@@ -31,6 +31,7 @@
 import type { WorkWords } from './sessions/task-record-types.js';
 import { infraStopCause } from './session-error-kind.js';
 import { thisMachine } from './own-machine.js';
+import { CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js';
 import type { BriefTask } from './brief-team.js';
 import { endpointGaveUpWords, endpointWaitingWords } from './sessions/endpoint-unreachable.js';
 import type { SessionEndpointWait, SessionUsageLimit } from './types.js';
@@ -1154,7 +1155,7 @@ export function queuedWaitingOn(q: { host?: string; reason?: string; mac_why?: s
   // A start whose own pod is being opened (core/pods/start.ts): the pod's words, never its name.
   if (q.wait_for_pod) return `Opening a pod${q.reason ? `: ${q.reason.replace(/[.\s]+$/, '')}` : ''}. Walnut starts it there once the pod is ready`
   // The companion's machine may have started it already (offline-merge/companion-start-wait.ts).
-  if (q.wait_for_companion) return `Not started yet: ${(q.reason ?? 'another machine may have started it').replace(/[.\s]+$/, '')}. Walnut starts it as soon as that is known, in 30 minutes at the latest`;
+  if (q.wait_for_companion) return `Not started yet: ${(q.reason ?? 'another machine may have started it').replace(/[.\s]+$/, '')}. Walnut starts it as soon as that is known${q.host && q.host !== CLOUD_BOX_HOST_ALIAS ? '' : ', in 30 minutes at the latest'}`;
   // A start that asked for what a machine has (`@ios`) waits for one that has it to come back;
   // a wait for a Mac says why it needs one (Task.start_queue `mac_why`).
   if (q.host?.startsWith('@')) return `Waiting for ${machineWanted(q.host)}${q.mac_why ? ` because ${q.mac_why}` : ''}${q.reason ? ` (${q.reason})` : ''}: Walnut starts it automatically when one is back`;

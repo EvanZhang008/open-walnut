@@ -31,7 +31,6 @@ import { folderHostNow } from './folder-host.js';
 import { nodeRecord } from './folder-record.js';
 import { namedModeFields } from './imported-mode.js';
 import { keptStartFields, usedUpStart, withKeptStart } from './kept-start.js';
-import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
 import { keptStartSid } from '../offline-merge/companion-start-wait.js';
 
 export interface SessionStartParams {
@@ -666,14 +665,14 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
   if (params.fixesHost !== undefined) await relief.recordFixesHost(task, params.fixesHost);
   // The cloud companion's machine may have started it while this Mac was away: its journal first (offline-merge/companion-start-wait.ts).
   if (!area && !params.ownMove && !(params.byPerson && params.queuedAt)) {
-    const { COMPANION_WAIT_REASON, CompanionUnreadError, INLINE_WAIT_MS, companionStartWait } = await import('../offline-merge/companion-start-wait.js');
+    const { CompanionUnreadError, INLINE_WAIT_MS, companionStartWait } = await import('../offline-merge/companion-start-wait.js');
     const step = await companionStartWait(task, params.queuedAt ? 0 : INLINE_WAIT_MS);
     if (step === 'wait') {
       const unread = new CompanionUnreadError(task.id);
       if (params.queuedAt) throw unread;
       if (params.startAttemptId) throw new QuickStartError(unread.message, 503);
       const { queueStart } = await import('./start-queue.js');
-      return queueStart(asked, task.id, { host: CLOUD_BOX_HOST_ALIAS, reason: COMPANION_WAIT_REASON, wait: 'companion' });
+      return queueStart(asked, task.id, { ...unread.on, wait: 'companion' });
     }
     picked.companionUnread = step === 'go-unread';
   }
