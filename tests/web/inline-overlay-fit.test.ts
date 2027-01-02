@@ -73,7 +73,6 @@ const NOT_A_POPUP: Record<string, string> = {
   'md-code-status': "a code block's status line, inside the block",
   'shortcut-hint': 'the key badge under a button while a modifier is held (no pointer, gone on key up)',
   'thread-sweep-news': 'the lines a failed press or an Undo leaves under the sweep\'s row: as wide as that row (left 0, right 0), one cut line each',
-  'thread-light-new': "the bar's key to what is new, in a narrow row at the end of the line that says where he is: inside that line (right 0), one short word",
   'thread-light-where': "the bar's own line in a narrow row, where he is in the list: right under the bar and as wide as it (left 0, right 0), one cut line; its menu is ContextMenu's own layer",
   'thread-sweep-note': "what Enter could not do, a status line under the lighter list's bar: from its left edge and never wider than it (left 0, max-width 100%), nothing in it to press",
   'org-thread-field-target': "the note under a card's field, where the card above a chat has the room: one cut line in the empty left of the card's own tools row, never wider than it",

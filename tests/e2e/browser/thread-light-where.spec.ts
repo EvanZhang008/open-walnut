@@ -175,11 +175,11 @@ for (const width of [390, 1510] as const) test(`${width}: what comes while he re
   const still = [part(page, 2, 3), part(page, 2, 4), page.locator('[data-testid="org-rail"] [data-thread-list-bar]')]
   expect(await moved(page, still, async () => { await nodeSays(page.request, look!.lead, ID, { state: 'answered', reply: said, latest: 'The netting is up' }); await expect(news).toBeVisible() })).toEqual([0, 0, 0])
   await expect(page.getByText(said)).toHaveCount(0)
-  const name = (await he.boundingBox())!, key = (await news.boundingBox())!, bar = (await where(page).boundingBox())!
+  const name = (await he.boundingBox())!, key = (await news.boundingBox())!, bar = (await page.locator('[data-testid="org-rail"] .thread-light-keys-line').boundingBox())!
   expect([name.x, name.y, name.height], 'the name stands where it stood').toEqual([start.x, start.y, start.height])
-  // A row with no room for both gives "New" the seat of the name, which waits; elsewhere it is beside it.
-  if (await he.isVisible()) expect(key.x >= name.x + name.width - 0.5 || key.x + key.width <= name.x + 0.5, 'beside it').toBe(true)
-  expect(key.y >= bar.y - 0.5 && key.y + key.height <= bar.y + bar.height + 0.5, 'in its line').toBe(true)
+  // A row with no room for both gives "New" the seat of the name, which waits; elsewhere it is beside it, and in a narrow one over the line that says it.
+  if (await he.isVisible()) expect(key.x >= name.x + name.width - 0.5 || key.x + key.width <= name.x + 0.5 || key.y + key.height <= name.y + 0.5, 'beside it').toBe(true)
+  expect(key.y >= bar.y - 0.5 && key.y + key.height <= bar.y + bar.height + 0.5, 'in the line of the counts, which stays').toBe(true)
   await news.click({ trial: true })
   await page.screenshot({ path: `${OUT}/${width}-news.png` })
   await news.click()

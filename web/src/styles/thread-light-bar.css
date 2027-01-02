@@ -11,9 +11,6 @@
 .thread-light-key[data-up] > .thread-sweep-go { transform: rotate(180deg); }
 .thread-light-key[data-seat], .thread-light-clear[data-seat] { visibility: hidden; }
 .thread-light-keys-line { position: relative; }
-/* A narrow row (the one with the line that says where he is) has its "New" under it: the list starts below that, from the start, so "New"
-   lies over no key of a card or of the row over one card, and nothing moves as it comes. It scrolls away with the cards. */
-.thread-light-bar[data-bar-line] { margin-bottom: 22px; }
 /* "New", with the red dot of what is not read: its seat is kept, so nothing beside it moves as it comes. */
 .thread-light-new { display: inline-flex; flex: none; }
 .thread-light-new > .thread-light-key { flex: none; --btn-under: var(--bg); }
@@ -112,18 +109,18 @@
   .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
   /* Its words end where the cards do. */
   .thread-light-bar .thread-light-clear { margin-right: -10px; }
+  .thread-light-keys-line > .thread-light-clear { margin-left: auto; padding-left: 4px; }
   .thread-light-key > .btn-reserve > .thread-light-key-words { text-align: center; }
   /* A line of its own right under the bar, on the page's ground, the last 2 px of the bar's own padding its first (thread-list-bar-model.ts LIGHT_LINE); cards fade out under it. */
   .thread-light-where { isolation: isolate; position: absolute; left: 0; right: 0; top: calc(100% + 2px); height: 30px; background: var(--bg); }
   .thread-light-where::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
+  /* A finger's room is this line's, never a card's key under it. */
+  .thread-light-where-key { overflow: clip; overflow-clip-margin: 1px; }
   .thread-light-where-name, .thread-light-where-request { font-size: var(--font-size-sm); }
-  /* "New" has no room in the row: it lies under the bar at its end, on the line that says where he is, which ends before it. */
-  .thread-light-keys-line > .thread-light-new.thread-light-new { position: absolute; z-index: 1; right: 0; top: calc(100% + 2px); width: auto; margin: 0; }
-  /* Nothing new, it stands there for its words alone (aria-live): Card's "One thread" is under it, and took no press. */
-  .thread-light-new:not([data-on]) { pointer-events: none; }
+  /* "New" has its seat in this line, the only one that stays: under it, it lay over the keys of the cards that scroll by. Its arrow gives way, as those of the counts. */
+  .thread-light-keys-line:not([data-lost]) > .thread-light-new, .thread-light-keys-line > .thread-light-new { width: auto; margin: 0; }
+  .thread-light-new > .thread-light-key > .thread-sweep-go { display: none; }
   .thread-light-new[data-on] ~ .thread-light-where[data-on] { visibility: visible; }
-  .thread-light-new[data-on] { border-radius: var(--radius-full); box-shadow: var(--shadow-sm); }
-  .thread-light-where { padding-right: 76px; }
   .thread-light-where-request { font-weight: 500; }
 }
 @container thread-list-bar (max-width: 400px) {
@@ -132,11 +129,13 @@
   .has-line.thread-light-bar .thread-light-way { flex: none; order: 1; margin-left: auto; }
   .has-line.thread-light-bar .thread-places-word { display: none; }
   .has-line.thread-light-bar .thread-places-key, .has-line.thread-light-bar .thread-places-key > [data-testid='thread-places-key'] { flex: none; }
-  /* Two counts of two digits and "Hide all" fill the line: a little less between them, and the room the counts keep for "3 of 65" gives way, or it
-     ends past the list, which then scrolls sideways. */
+  /* Two counts of two digits, "New" and "Hide all" fill the line: a little less between them, what "Hide all" hides is heard alone, and the room the
+     counts keep for "3 of 65" gives way, or it ends past the list, which then scrolls sideways. */
+  .thread-light-clear > small { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .thread-light-bar > .thread-sweep > .thread-light-keys-line { column-gap: 4px; }
   .thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key:not(.is-lost) { flex: 0 1 auto; min-width: 0; }
   .thread-light-key > .btn-reserve { min-width: 0; grid-template-columns: minmax(0, 1fr); overflow: hidden; }
+  .thread-light-key > .btn-reserve > .thread-light-key-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 }
 @container thread-list-bar (max-width: 350px) {
   .thread-light-bar .thread-places-word { display: none; }

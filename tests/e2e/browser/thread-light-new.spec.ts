@@ -112,7 +112,9 @@ const met = (page: Page) => page.evaluate(() => {
   let list: HTMLElement | null = root
   while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
   const end = list!.getBoundingClientRect().left + list!.clientWidth - list!.scrollLeft, wide = list!.scrollWidth > list!.clientWidth ? [...list!.querySelectorAll('*')].filter((b) => b.getBoundingClientRect().right > end + 0.5).slice(0, 8).map((b) => `${name(b).slice(0, 40)} (${b.className}) ends ${Math.round(b.getBoundingClientRect().right - end)} px past the list`) : []
-  return [...pairs, ...wide, ...keys.filter((b) => !b.contains(at(b))).map((b) => `${name(b)} is under ${at(b)?.className}`)]
+  // A card's key in sight that something of the bar lies over: the press goes there.
+  const under = cards.filter((b) => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2, is = box(b); return y > is.top && y < is.bottom && !!at(b)?.closest('.thread-list-bar') }).map((b) => `${name(b)} is under ${at(b)?.className}`)
+  return [...pairs, ...wide, ...under, ...keys.filter((b) => !b.contains(at(b))).map((b) => `${name(b)} is under ${at(b)?.className}`)]
 })
 /** All of `el` is on the screen, under nothing. */
 const sees = (el: Locator) => el.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => { const hit = document.elementFromPoint(r.left + 8, y); return !!hit && (x === hit || x.contains(hit)) }) })
@@ -145,11 +147,24 @@ for (const width of [390, 320]) for (const view of Object.keys(VIEWS) as View[])
   await shot(page, 390, `${name}-new`)
   expect.soft(await met(page), 'with something new').toEqual([])
   if (view === 'Tree') return
+  if (!view.startsWith('Card')) {
+    // At every place of the list, a card's last row passing by: 30 px at a time, as long as it is there.
+    const list = (await bar.boundingBox())!, wrong: string[] = []
+    let steps = 0
+    await page.mouse.move(list.x + list.width / 2, 480)
+    for (; steps < 20 && await news.isVisible(); steps++) { await page.mouse.wheel(0, 30); await framesDrawn(page, 8); wrong.push(...(await met(page)).map((x) => `${(steps + 1) * 30} px down: ${x}`)) }
+    await shot(page, 390, `${name}-scrolled`)
+    expect(steps, 'scrolled by with it there').toBeGreaterThan(5)
+    expect.soft(wrong, 'as the cards scroll by').toEqual([])
+    // What he scrolled to he has had once it stood there a moment: nothing is left to press for.
+    await framesDrawn(page, 90)
+    if (!await news.isVisible()) return
+  }
   const k = (await news.boundingBox())!, came = page.locator('.org-threads').getByText(words).first()
   await page.mouse.click(k.x + k.width / 2, k.y + k.height / 2)
   await expect(came).toBeVisible()
   // What came to the same card in the view before this one and was never in his sight comes first: one press each.
-  for (let i = 0; i < 6 && !(await sees(came)); i++) { await framesDrawn(page, 20); if (await sees(came)) break; await news.click() }
+  for (let i = 0; i < 6 && !(await sees(came)); i++) { await framesDrawn(page, 20); if (await sees(came) || !await news.isVisible()) break; await news.click() }
   expect(await sees(came), 'all its words').toBe(true)
   expect(await page.locator('.org-threads').evaluate((el) => { let at: HTMLElement | null = el as HTMLElement; while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement; return at!.scrollLeft }), 'never sideways').toBe(0)
   await framesDrawn(page, 20)
