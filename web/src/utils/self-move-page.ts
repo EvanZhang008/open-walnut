@@ -171,6 +171,9 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
   // Wider is no loss: a question asked from his phone meanwhile brings the column that was not there.
   const wide = was.fullWidth && widthOfFull(doc), by = wide && wide.window === was.fullWidth!.window ? wide.px - was.fullWidth!.px : 0;
   if (Math.abs(by) > SAME_PX) found.push(() => ({ ...(by < 0 ? lost : unknown)('full screen width'), px: by }));
+  // Its review column is kept open for cards still to come (useReviewSidebar.ts), and goes when none does.
+  const sheet = all(doc, FULL)[0];
+  if (wide && sheet?.querySelector('[data-review-sidebar="open"]') && !sheet.querySelector('.thread-review-card')) found.push(() => unknown('review column'));
   const panels = panelsIn(doc), chats = chatsIn(doc), lists = listsIn(doc);
   const stood = Object.keys(was.panels).filter((id) => !over.includes(id)), stand = [...panels.keys()].filter((id) => !over.includes(id));
   if (stood.join(' ') !== stand.join(' ')) found.push(() => lost(stood.every((id) => panels.has(id)) ? 'session panels' : 'session panel'));

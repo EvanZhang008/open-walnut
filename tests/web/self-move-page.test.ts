@@ -422,6 +422,15 @@ describe('what counts as having come back', () => {
     expect(movedFrom(was, at(1100, 1280), '/'), 'another window size').toBeNull()
   })
 
+  it('while the review column of a full-screen chat has its room and no card yet, whether it is back cannot be said', () => {
+    const at = (sheet: number, column: string) => { const doc = pageOf(`<div class="open-walnut-fullscreen" data-wide="${sheet}"><div ${column}</div></div>`); doc.documentElement.setAttribute('data-wide', '2865'); return doc }
+    const OPEN = 'data-review-sidebar="open">', CARD = '<div class="thread-review-card"></div>'
+    const was = lookAt(at(2675, OPEN + CARD), '/')
+    expect(movedFrom(was, at(2675, OPEN), '/')).toEqual({ part: 'review column', lost: false })
+    expect(movedFrom(was, at(2675, OPEN + CARD), '/')).toBeNull()
+    expect(movedFrom(was, at(2355, '>'), '/'), 'no card came, and the room went').toEqual({ part: 'full screen width', lost: true, px: -320 })
+  })
+
   it('a full screen that is not there is lost: another window leaving its own changes nothing here', () => {
     const was: PageLook = { ...before(), full: 'home|s1' }
     expect(movedFrom(was, home(), '/')).toEqual({ part: 'full screen', lost: true })
