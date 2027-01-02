@@ -23338,7 +23338,11 @@ button.focus-tiers-label-editable:hover { background: var(--bg-hover); }
 /* Its rail and grid take the notice stack's room themselves (.cal-rail, .cal-grid-scroll): the
    page area keeps its plain padding, so the calendar does not shrink while a notice shows, and the
    room is not taken twice. */
-.app-content-area:has(> .cal-page, > .app-routed-page > .cal-page) { padding-bottom: 24px; }
+.app-content-area:has(> .cal-page, > .app-routed-page > .cal-page) {
+  padding-bottom: 24px;
+  /* Its rail and grid scroll, not the area: no gutter kept for a scrollbar it never shows. */
+  scrollbar-gutter: auto;
+}
 
 /* --- toolbar -------------------------------------------------------------- */
 /* The header rule (components/common/HeaderFit.tsx): when the date and the right-hand controls
@@ -27113,11 +27117,13 @@ html body .stale-build-pill .stale-build-pill-later.wn-notice-close::after { con
    bottom one and its list starts at the window's edge, instead of floating in a 24px frame with a
    divider that stops short (refines .memory-split-view above). The phone keeps its own padding
    and height (phone-layout.css). */
+/* At every width its list and its file scroll, not the area: no gutter kept for a scrollbar it
+   never shows (on a phone that gutter stood right of the search field alone, 22 px against 16). */
+.app-content-area:has(> .memory-split-view, > .app-routed-page > .memory-split-view) { scrollbar-gutter: auto; }
 @media (min-width: 769px) and (min-height: 501px), (min-width: 769px) and (pointer: fine) {
   .app-content-area:has(> .memory-split-view, > .app-routed-page > .memory-split-view) {
     padding: 0;
     overflow: hidden;
-    scrollbar-gutter: auto;
   }
   .app-content-area > .memory-split-view,
   .app-content-area > .app-routed-page > .memory-split-view {

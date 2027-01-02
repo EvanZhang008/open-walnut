@@ -929,6 +929,12 @@ around it.
   measures every page the drawer and Settings' list open. Source: the audit at 390 px on
   2026-11-27, when the field sat 7 to 52 px under the bar, 11 to 28 px from the sides, and Org and
   Notes put two 28 px keys on a row above it.
+- A page that fills the page area and scrolls in its own parts (Home, Org, Tasks, Settings, Apps,
+  Memory, Calendar) gives the area's scrollbar gutter back: `scrollbar-gutter: auto` in its rule for
+  `.app-content-area`, outside any `@media`. The area never shows a scrollbar there, so the kept
+  6 px stood on the page's right side alone (Calendar 24 px from the left and 30 from the right;
+  Memory's search field on a phone 16 and 22). A page that scrolls in the area keeps the gutter.
+  Guard: `tests/web/page-area-gutter-guard.test.ts`.
 - Two bars of Home are no pane heads (the task panel's toolbar is an overlay over its list; a
   session panel's header has two rows) but stand on the same row: each pads its top by
   `--shell-head-pad`, so the toolbar's keys and the header's first row (its tools; a draft's title
