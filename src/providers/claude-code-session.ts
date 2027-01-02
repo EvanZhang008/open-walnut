@@ -4170,7 +4170,7 @@ export class ClaudeCodeSession {
     // A queue delivery's rows are its own record (_resumeLineHold); a fork or a spilled
     // prompt is not a line a plain resend could repeat.
     this._spawnFirstLine = message && !onSpawnSettled && !forkSession && !spillFile && !opts?.markers?.length
-      ? { text: message, ...(firstLineId ? { uuid: firstLineId } : {}) }
+      ? { text: message, ...(firstLineId ? { uuid: firstLineId } : {}), ...(resumeSessionId ? {} : { fresh: true as const }) }
       : null
     this._startLine = message && !onSpawnSettled ? { text: message, ...(spillFile ? { spill: spillFile.localPath } : {}) } : null
     this._spawnedAtMs = Date.now()
@@ -6950,8 +6950,8 @@ export class ClaudeCodeSession {
     if (this._resumeLineHoldSid) noteResumeLine(this._resumeLineHoldSid, rows!.map((r) => r.id))
   }
 
-  /** The first line a fresh start carried inside its `start` (no queue row holds it), and its uuid. */
-  private _spawnFirstLine: { text: string; uuid?: string } | null = null
+  /** The first line a start carried inside its `start` (no queue row holds it), and its uuid. `fresh`: the session began with it. */
+  private _spawnFirstLine: { text: string; uuid?: string; fresh?: true } | null = null
   /** The same words for a stop, of a fork and a spilled prompt too (a person's Retry may repeat those):
    *  until this process says init, nothing else holds them (keepUnreadStartLine). */
   private _startLine: { text: string; spill?: string } | null = null
@@ -7145,9 +7145,16 @@ export class ClaudeCodeSession {
     const line = this._spawnFirstLine
     if (line) {
       this._spawnFirstLine = null
-      this._spawnLineRow = sessionPort().messages.loadMessageQueue().then(({ enqueueMessage, START_RECOVERY_HELD_REASON }) =>
-        enqueueMessage(sid, line.text, { heldReason: START_RECOVERY_HELD_REASON, ...(line.uuid ? { userUuid: line.uuid, lineUuid: line.uuid } : {}) }),
-      ).then(async (row) => {
+      const spawnedAt = this._spawnedAtMs
+      this._spawnLineRow = sessionPort().messages.loadMessageQueue().then(async ({ enqueueMessage, START_RECOVERY_HELD_REASON }) => {
+        // In line where it was given: a message sent while the start had no answer yet is queued already, and comes after it.
+        // A session's record is there before its start goes out, and takes messages from then on.
+        // That time not read (the store is busy): the spawn's, and the words are held all the same.
+        const record = line.fresh ? await sessionPort().records.loadTracker().then((m) => m.getSessionByClaudeId(sid)).catch(() => null) : null
+        const born = Date.parse(record?.startedAt ?? '')
+        const queuedAt = Math.min(spawnedAt, Number.isFinite(born) ? born : spawnedAt)
+        return enqueueMessage(sid, line.text, { heldReason: START_RECOVERY_HELD_REASON, queuedAt, ...(line.uuid ? { userUuid: line.uuid, lineUuid: line.uuid } : {}) })
+      }).then(async (row) => {
         // The row is what a panel shows of it from now on.
         ;(await import('../core/sessions/launch-prompts.js')).forgetLaunchPrompt(sid)
         await this.settleIfUnowned(sid, offer); return row.id

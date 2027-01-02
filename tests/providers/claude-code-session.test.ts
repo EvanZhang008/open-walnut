@@ -39,7 +39,7 @@ import { SendOutcomeUnknownError } from '../../src/providers/delivery-failure.js
 import { LINK_FAILURE_KINDS, markLinkFailure } from '../../src/providers/link-failure.js';
 import type { BusEvent } from '../../src/core/event-bus.js';
 import { WALNUT_HOME, SESSION_STREAMS_DIR } from '../../src/constants.js';
-import { enqueueMessage, getQueue, markProcessing, resetCache as resetQueueCache, START_RECOVERY_HELD_REASON } from '../../src/core/session-message-queue.js';
+import { enqueueMessage, getQueue, markProcessing, resetCache as resetQueueCache, settleStartRecoveryHeld, START_RECOVERY_HELD_REASON } from '../../src/core/session-message-queue.js';
 import { turnUserUuid } from '../../src/providers/batch-uuid.js';
 import fs from 'node:fs';
 import { createMockDaemon, type MockDaemon } from '../helpers/mock-daemon.js';
@@ -4787,6 +4787,31 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
         expect(held).toHaveLength(1);
         expect(held[0]).toMatchObject({ message: 'Fix the flaky test.', userUuid: uuid, lineUuid: uuid });
       });
+    }, 10_000);
+
+    it('a message sent while the start had no answer yet stays behind the first words, held and once they are released', async () => {
+      const session = booting('start-second', 'Water the row.');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      (session as any)._spawnedAtMs = Date.now() - 5_000;
+      await enqueueMessage('start-second', 'Then weed the bed.');
+      exit(session, -1);
+      const words = async () => (await getQueue('start-second')).map((m) => m.message);
+      await eventually(async () => { expect(await heldRows('start-second')).toHaveLength(1); });
+      expect(await words()).toEqual(['Water the row.', 'Then weed the bed.']);
+      await settleStartRecoveryHeld('start-second', 'deliver');
+      expect((await markProcessing('start-second')).map((m) => m.message)[0]).toBe('Water the row.');
+    }, 10_000);
+
+    it('a message sent before the start went out, its session made already, stays behind the first words too', async () => {
+      const session = booting('start-queued-early', 'Water the row.');
+      const { createSessionRecord } = await import('../../src/core/session-tracker.js');
+      await createSessionRecord('start-queued-early', 'task-1', 'Garden', undefined, { initialStatusReason: 'awaiting_spawn' });
+      await enqueueMessage('start-queued-early', 'Then weed the bed.');
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      Object.assign(session as any, { _spawnedAtMs: Date.now() + 1, _spawnFirstLine: { text: 'Water the row.', fresh: true } });
+      exit(session, -1);
+      await eventually(async () => { expect(await heldRows('start-queued-early')).toHaveLength(1); });
+      expect((await getQueue('start-queued-early')).map((m) => m.message)).toEqual(['Water the row.', 'Then weed the bed.']);
     }, 10_000);
 
     it('a recovery that declines leaves the old error path, and is not asked again for that process', async () => {

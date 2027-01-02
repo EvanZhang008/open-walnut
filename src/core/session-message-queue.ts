@@ -163,6 +163,8 @@ export async function enqueueMessage(
     lineAt?: number; closesPrompt?: boolean; sentBy?: 'person' | 'agent'; recentText?: string; heldReason?: string;
     /** The stand-in a row had where it was queued first (QueuedMessage.standIn), for a row that crosses between a leader and a host: such a row comes with no source. */
     standIn?: string;
+    /** When its words were given (epoch ms), for a row stored later than that: it goes before what was queued since. */
+    queuedAt?: number;
     /** What a hold's release sends it as (QueuedMessage.sentAs). */
     sentAs?: QueuedMessage['sentAs'];
     /** A person's send: its dictations (QueuedMessage.dictation). */
@@ -210,7 +212,7 @@ export async function enqueueMessage(
     message,
     status: opts?.heldReason ? 'parked' : 'pending',
     ...(opts?.heldReason ? { parkedAt: new Date().toISOString(), parkedReason: opts.heldReason, ...(opts.waitsFor ? { waitsFor: opts.waitsFor } : {}), ...(opts.coldSend ? { coldSend: opts.coldSend } : {}) } : {}),
-    enqueuedAt: new Date().toISOString(),
+    enqueuedAt: new Date(Math.min(opts?.queuedAt || Infinity, Date.now())).toISOString(),
     seq: nextEnqueueSeq(),
     // Additive: absent ⇒ the key never lands on the row, so an old-shaped row and
     // a new-shaped one are byte-identical on disk.
@@ -274,7 +276,9 @@ export async function enqueueMessage(
       reworded = edited.text;
       msg.message = rewordedRow(message, edited.text, { typed: msg.sentBy === 'person', ...as });
     }
-    s.queues[sessionId].push(msg);
+    const after = opts?.queuedAt ? s.queues[sessionId].findIndex((m) => compareEnqueueOrder(msg, m) < 0) : -1;
+    if (after < 0) s.queues[sessionId].push(msg);
+    else s.queues[sessionId].splice(after, 0, msg);
     return { queueDepth: s.queues[sessionId].length, existing: null };
   };
   const spool = await import('./session-queue-spool.js');
