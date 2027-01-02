@@ -801,7 +801,10 @@ export function snoozedNow(t: ViewThread, now: number = Date.now()): boolean {
  * (thread-report-ask.ts), or one a write left open (undecided.ts). 2026-12-26: Walnut's own 4 h wait was put on the card
  * opened for a task's question, and the question went off his page a minute after it was asked, for he had snoozed nothing.
  */
-export const questionLeft = (t: ViewThread): boolean => (t as { state?: string }).state === 'needs' || !!t.heldAsk || !!t.reportAsk || [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<Parameters<typeof waitsByMark>[0]> } | undefined)?.replies ?? []).some(waitsByMark));
+export const questionLeft = (t: ViewThread): boolean => asksOwn(t) || !!t.heldAsk || !!t.reportAsk;
+/** It asks him a question of its own: it is in needs, or a later write of its agent left one open, whatever state that write gave it (undecided.ts asksDecision, as read here). */
+const asksOwn = (t: Pick<ViewThread, 'messages'> & { state?: string; opener?: unknown }): boolean =>
+  t.state === 'needs' || [t.opener, ...t.messages].some((h) => ((h as { replies?: Array<Parameters<typeof waitsByMark>[0]> } | undefined)?.replies ?? []).some(waitsByMark));
 /** Holds something he has not read that keeps the card in his sight whatever its state, over a node's own wait too. */
 export const staysToRead = (t: ViewThread, now: number = Date.now()): boolean => hasUnreadReply(t, {}, now) || choiceLeftUnread(t) || newsLeft(t);
 
@@ -1244,14 +1247,14 @@ export function replyOnItsWay(t: ViewThread): boolean {
 /**
  * A thread of a task below is listed above it for one of two reasons, never mixed up, so
  * a card he replies to on the top of a node's chat leaves it at once:
- *   his      it waits on him there (needs): counted, in Needs you, on the top of the chat;
+ *   his      it waits on him there (asksOwn): counted, in Needs you, on the top of the chat;
  *   on its way  his reply on it has not reached the task yet: the task's move, drawn in Working with
  *            his words (so the reply he sent does not vanish), never counted, never on the top.
  * Counts and the top read only `his`, through thread-groups.ts threadsForHim.
  */
 export function aboveForHim<M extends ViewMessage>(t: ViewThread<M> & { state: string }, shared: ReadonlySet<string> = NONE, now: number = Date.now()): boolean {
   // Its owner's own ask (thread-report-ask.ts) reaches the leaders through that task's status: never a second card above.
-  return !t.closed && !t.heldAsk && t.state === 'needs' && shownToHim(t, shared, now);
+  return !t.closed && !t.heldAsk && asksOwn(t) && shownToHim(t, shared, now);
 }
 
 /**
@@ -1308,7 +1311,7 @@ interface AboveReason { may: (t: AboveThread) => boolean; on: (t: AboveThread, s
  */
 export const ABOVE_REASONS: Readonly<Record<'his' | 'carried' | 'on_its_way' | 'reply_unread', AboveReason>> = {
   /** It waits on him there (aboveForHim). */
-  his: { may: (t: AboveThread) => t.state === 'needs', on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => aboveForHim(t, shared, now) },
+  his: { may: (t: AboveThread) => asksOwn(t), on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => aboveForHim(t, shared, now) },
   /** A result for the listing node's own thread (carriedAbove). */
   carried: { may: (t: AboveThread) => !!t.carries && t.state === 'answered', on: (t: AboveThread, shared: ReadonlySet<string>, now: number): AboveOn => carriedAbove(t, shared, now) },
   /** His reply on it is on its way (replyOnItsWay). */
