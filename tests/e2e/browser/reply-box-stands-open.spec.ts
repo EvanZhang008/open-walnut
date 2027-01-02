@@ -11,7 +11,8 @@
  *  6. Each field is seen as one: its fill stands off what is under it and its edge shows, in both themes.
  *  7. Under a decision that waits, which has its own field and its Acknowledge: a quiet Reply key, whose field takes the key's row.
  *  8. A Request with two decisions in it, one not the card's current one: each keeps its own field, and the Request has its own box in its
- *     last row, in both looks. What he sends there is his message in that Request, after a reload too.
+ *     last row. What he sends there is his message in that Request, after a reload too. On the lighter card the field of a decision is its
+ *     last option and the Request has none beside them; what he sends from it answers that decision alone.
  *  9. Left empty at the end of a list, each field gives way and the list stays where it is, in both looks; a press of a person's length on
  *     another Request's key, which takes the focus from it as it goes down, lands on that key. The engine decides it: run it in WebKit too.
  *
@@ -445,11 +446,10 @@ for (const s of [SIZES[0], SIZES[2]]) test(`under a decision that waits the fiel
   await still(card, 'decision-in', s)
 })
 
-for (const s of [SIZES[0], SIZES[2]]) for (const light of [false, true]) test(`a Request with two decisions has its own box in its last row, and his words go to it (${s.w}${light ? ', lighter card' : ''})`, async ({ page }) => {
-  const id = polesThread(s, light).id, look = light ? 'light' : 'today'
-  const card = await openCard(page, s, id, light, poles)
+for (const s of [SIZES[0], SIZES[2]]) test(`a Request with two decisions has its own box in its last row, and his words go to it (${s.w})`, async ({ page }) => {
+  const id = polesThread(s).id, card = await openCard(page, s, id, false, poles)
   // The Request with both decisions: one of no title has no number.
-  const req = () => card.locator('[data-request]').filter({ has: page.getByTestId('org-thread-kept-answer') }), own = () => req().locator(':is(.org-thread-entry-meta, [data-testid="org-request-own-row"]) .reply-open-plain[role="textbox"]')
+  const req = () => card.locator('[data-request]').filter({ has: page.getByTestId('org-thread-kept-answer') }), own = () => req().locator('.org-thread-entry-meta .reply-open-plain[role="textbox"]')
   await expect(req().getByTestId('org-thread-kept-answer'), 'the older decision keeps its own field').toHaveCount(1)
   await expect(req().locator('[data-decision-box]'), 'the newer one too').toHaveCount(1)
   await expect(own(), 'one box of the Request, in its last row').toHaveCount(1)
@@ -464,22 +464,23 @@ for (const s of [SIZES[0], SIZES[2]]) for (const light of [false, true]) test(`a
   // Each part has to stand in sight a moment (had-on-screen.ts SIGHT): the first not had yet is brought in, then looked at again.
   const notHad = req().locator('[data-not-on-screen]')
   await expect.poll(async () => { if (await notHad.count()) await notHad.first().scrollIntoViewIfNeeded(); return notHad.count() }, { timeout: 20_000, intervals: [400], message: 'all of it was on his screen' }).toBe(0)
-  await own().scrollIntoViewIfNeeded()
-  await still(req(), `poles-${look}`, s)
-  const reads = req().getByText('Nine poles stand'), was = await top(reads)
-  await own().click()
-  const field = req().locator(':is(.org-thread-entry-meta, [data-testid="org-request-own-row"]) textarea')
+  await still(req(), 'poles-today', s)
+  await own().evaluate((x) => x.scrollIntoView({ block: 'center' }))
+  const reads = req().getByText('Nine poles stand'), was = await top(reads), r = (await own().boundingBox())!
+  // By the mouse where the field stands, as above: a click of the test's own tool scrolls the list first.
+  await page.mouse.click(r.x + r.width / 3, r.y + r.height / 2)
+  const field = req().locator('.org-thread-entry-meta textarea')
   await expect(field).toBeFocused()
   expect((await top(reads)) - was, 'what he reads stands still').toBe(0)
-  const words = `RB_POLES Willow, and the long can ${s.w} ${look}`
+  const words = `RB_POLES Willow, and the long can ${s.w}`
   await page.keyboard.type(words)
-  await still(req(), `poles-${look}-in`, s)
+  await still(req(), 'poles-today-in', s)
   await page.keyboard.press('Enter')
   await expect(req().locator('.org-request-said').filter({ hasText: words })).toHaveCount(1)
   await expect(field).toHaveValue('')
   type Row = { id: string; state?: string; messages: Array<{ text: string; re?: string; replies?: Array<{ kind: string; acted?: unknown }> }> }
   const row = async () => ((await (await page.request.get(`/api/v1/tasks/${poles.task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)
-  await expect.poll(async () => (await row())?.messages.find((m) => m.text.includes(words))?.re, { timeout: 30_000, message: 'filed in that Request, by its message' }).toBe(`tm-0000002e${s.tag}0${light ? 6 : 5}1`)
+  await expect.poll(async () => (await row())?.messages.find((m) => m.text.includes(words))?.re, { timeout: 30_000, message: 'filed in that Request, by its message' }).toBe(`tm-0000002e${s.tag}051`)
   // The server's rule (request-replied.ts handledBy): a sentence in the Request answers each decision of it he had before him.
   await expect.poll(async () => (await row())?.messages[0]?.replies?.filter((r) => r.kind === 'ask' && !r.acted).map((r) => (r as { id?: string }).id), { timeout: 30_000, message: 'no decision of it waits' }).toEqual([])
   await loadHome(page)
@@ -488,6 +489,36 @@ for (const s of [SIZES[0], SIZES[2]]) for (const light of [false, true]) test(`a
   // Back with the agent now, the card leaves a list of what needs him; where it is drawn, his words stand once, in that Request.
   const drawn = page.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`)
   if (await drawn.count()) await expect(drawn.locator('[data-request]').first().getByText(words)).toHaveCount(1)
+})
+
+// On the lighter card the field of a decision that waits is its last option, and no second field stands under it: what he writes there is of that question alone.
+for (const s of [SIZES[0], SIZES[2]]) test(`on the lighter card each of two decisions has its field as its last option, the Request none beside them, and his words answer that one alone (${s.w})`, async ({ page }) => {
+  const id = polesThread(s, true).id, card = await openCard(page, s, id, true, poles)
+  const req = card.locator('[data-request]').filter({ has: page.getByTestId('org-thread-kept-answer') }), older = req.getByTestId('org-thread-kept-answer'), newer = req.locator('[data-decision-box]')
+  const fields = req.locator('textarea').filter({ visible: true }), field = newer.locator('textarea')
+  await expect(older.locator('textarea'), 'the older decision has its own field').toHaveCount(1)
+  await expect(field, 'the newer one too').toHaveCount(1)
+  await expect(fields, 'and there is no other').toHaveCount(2)
+  await expect(req.getByTestId('org-request-own-row')).toHaveCount(0)
+  for (const d of [older, newer]) expect(await d.evaluate((x) => x.querySelector('textarea')!.getBoundingClientRect().top - Math.max(...[...x.querySelectorAll('[data-testid="org-answer-option"]')].map((o) => o.getBoundingClientRect().bottom))), 'under its options').toBeGreaterThanOrEqual(0)
+  await field.evaluate((x) => x.scrollIntoView({ block: 'center' }))
+  const reads = req.getByText('Nine poles stand'), was = await top(reads), r = (await field.boundingBox())!
+  await page.mouse.click(r.x + r.width / 3, r.y + r.height / 2)
+  await expect(field).toBeFocused()
+  expect((await top(reads)) - was, 'what he reads stands still').toBe(0)
+  const words = `RB_POLES The long can, at noon ${s.w}`
+  await page.keyboard.type(words)
+  await still(req, 'poles-light-in', s)
+  await page.keyboard.press('Enter')
+  type Row = { id: string; messages: Array<{ text: string; replies?: Array<{ id: string; kind: string; acted?: unknown }> }> }
+  const row = async () => ((await (await page.request.get(`/api/v1/tasks/${poles.task}/threads?rows=whole&limit=100`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)
+  const waits = async () => (await row())?.messages[0]?.replies?.filter((x) => x.kind === 'ask' && !x.acted).map((x) => x.id)
+  await expect.poll(waits, { timeout: 30_000, message: 'the older one waits on' }).toEqual([`rp-0000002e${s.tag}062`])
+  await expect(card.getByText(words)).toHaveCount(1)
+  await loadHome(page)
+  await expect(card.getByTestId('org-answer-option').filter({ hasText: 'Willow' }), 'his to answer, after a reload too').toBeEnabled()
+  expect((await row())?.messages.filter((m) => m.text.includes(words)).length, 'his words, once').toBe(1)
+  expect(await waits()).toEqual([`rp-0000002e${s.tag}062`])
 })
 
 for (const s of [SIZES[0], SIZES[2]]) test(`a decision whose own field holds his words stays open when he sends a sentence beside it (${s.w})`, async ({ page }) => {
