@@ -2,9 +2,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { createMockConstants } from '../../helpers/mock-constants.js'
 import { storeWork } from '../../../src/lib/kept-work.js'
 import { endKeptWork } from '../../helpers/end-kept-work.js'
-import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('sessions-back'))
 const w = vi.hoisted(() => ({ record: {} as Record<string, unknown>, taken: [] as string[], asked: 0, looked: 0, away: false, held: 0, restarts: 0, failRestore: 0, handedBack: 0, onRestart: undefined as undefined | (() => void) }))
