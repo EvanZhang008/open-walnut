@@ -164,14 +164,12 @@ export function newsPlaceOf(c: Conversation): ReadonlySet<string> {
   return new Set(boxes.some((b) => !b.messages.length && b.kind !== 'decision') || !ids.length ? [...ids, POST] : ids);
 }
 
-/** The first of the answers `shown` as `card` draws them: by the reply it is (`says`, their names there), a decision by when it was put to him (several may stand side by side), else the last one the card draws; an answer that names no reply, by its words. */
+/** The first of the answers `shown` as `card` draws them: by the reply it is (`says`, their names there), a decision, and an older answer with no id, by when it was put to him (several may stand side by side), else the last decision the card draws. */
 export function firstShown(card: Element, shown: readonly Waits[], says: ReadonlySet<string>): HTMLElement | null {
-  const text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
-  const starts = shown.map((w) => w.reply.text.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
-  const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')];
-  const asks = shown.filter((w) => w.decides), put = new Set(asks.flatMap((w) => [w.reply.at, seenFrom(w.reply)]));
+  const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')], asks = shown.filter((w) => w.decides);
+  const putBy = (of: readonly Waits[]) => new Set(of.flatMap((w) => [w.reply.at, seenFrom(w.reply)])), put = putBy(asks), plain = putBy(shown.filter((w) => !w.decides && !w.reply.id));
   const decisions = asks.length ? [...card.querySelectorAll<HTMLElement>('.org-thread-box[data-kind="decision"]')] : [];
-  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? decisions.at(-1) ?? null;
+  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? all.find((x) => plain.has(x.dataset.saidAt ?? '')) ?? decisions.at(-1) ?? null;
 }
 
 /** `card` scrolls in a box of its own (the Card view), which the list's bar does not lie over. */
