@@ -14,6 +14,7 @@ import { markedAnswer, withAnswer, withSays } from '../../../../src/core/org/thr
 import { isOfMessage, summaryAsIn, summaryKept } from '../../../../src/core/org/which-message';
 import { gaveTo, withGaveOver } from './kept-question';
 import { withRepicks } from './pick-change';
+import { cardHeads } from './request-runs';
 import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
 
 type Answer = OrgThread['messages'][number]['answer'];
@@ -32,8 +33,8 @@ const ASKS = ['state', 'ask', 'needsAt', 'options', 'askId', 'letter', 'choice']
 const OPEN = ['options', 'letter', 'choice'] as const satisfies ReadonlyArray<(typeof ASKS)[number]>;
 type Fields = Partial<Record<(typeof SAID)[number] | (typeof ASKS)[number], unknown>>;
 
-/** One answer that waits. `on`: the message of his it is under (POST: none). */
-export interface Waits { on: string; reply: ThreadReply; /** It asks him to decide. */ decides: boolean; /** It is his to read or decide; what another place read for him, or what only tells, waits without a dot. */ his: boolean }
+/** One answer that waits. `on`: the message of his it is under (POST: none). `beside`: the others of that Request, so the place that draws one of them is its place (besideOf). */
+export interface Waits { on: string; beside: readonly string[]; reply: ThreadReply; /** It asks him to decide. */ decides: boolean; /** It is his to read or decide; what another place read for him, or what only tells, waits without a dot. */ his: boolean }
 /** In `over`: every decision drawn is. */
 export const ANY = '*';
 /** What he has of one thread. */
@@ -90,6 +91,15 @@ export const waitingOf = (t: OrgThread, now: number): Set<string> => new Set(ite
 const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { const asks = askingOf(t, now); return new Map(asks.size ? holdersOf(t).flatMap(([, h]) => (h.replies ?? []).filter((r) => asks.has(questionOf(r))).map((r) => [keyOf(r), r] as const)) : []); };
 /** The message under which the question stands that words `h` of his answered; none: they answered none. */
 const askedIn = (t: OrgThread, h: Holder): string | undefined => { const id = (h as { took?: { askId?: string } }).took?.askId; return id ? holdersOf(t).find(([, x]) => x !== h && x.replies?.some((r) => r.askId === id))?.[0] : undefined; };
+/**
+ * The other messages of the Request `on` is in, by the grouping the card is drawn by. Where the page draws one Request (By conversation) its place has the
+ * messages drawn there, and words he has just sent stand in the field they were written in and are none of them (thread-time-model.ts
+ * withoutStanding): asked for by those words alone, the answer to them was taken for one he does not see, and pushed down what he read.
+ */
+const besideOf = (t: OrgThread, on: string): readonly string[] => {
+  const heads = cardHeads(t), h = heads.get(on);
+  return h ? [...heads].flatMap(([id, x]) => (id !== on && x.id === h.id ? [id] : [])) : [];
+};
 /** Nothing waits: he knows `t` as it is. */
 const letAll = (had: Known, t: OrgThread): void => { const { as, answers, said, withIt, asked, over } = knownOf(t); Object.assign(had, { as, answers, said, withIt, asked, over }); };
 
@@ -102,8 +112,8 @@ const heldIn = (t: OrgThread): ThreadReply | undefined => {
   return h && { name: `held ${h.id}`, at, filedAt: at, kind: 'ask', from: 'ask', text: h.more ?? '', ask: t.ask ?? h.ask, askId: t.askId ?? h.id, ...(t.options ? { options: t.options.map((o) => o.label) } : {}) } as ThreadReply;
 };
 
-/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, as an answer stored at `filedAt` came), else it waits. `held`: a question of its task it holds with no message is one that came too. Changes `had`. */
-export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string) => boolean, now: number = Date.now(), held = false): void {
+/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, or one `beside` it, as an answer stored at `filedAt` came), else it waits. `held`: a question of its task it holds with no message is one that came too. Changes `had`. */
+export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string, beside: readonly string[]) => boolean, now: number = Date.now(), held = false): void {
   if (t === had.row) return;
   // His own answer to a question the card has not drawn yet is in the field it was written in: a reply to it is under that question.
   const under = (on: string, h: Holder): string => (had.answers.has(on) && !had.withIt.has(on) ? on : askedIn(t, h) ?? on);
@@ -122,16 +132,17 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
   // What he has before him already, asked again as it stood, is nothing new to decide.
   const drew = asking && askingOf(drawnOf(had, now), now, had.row);
   for (const [k, { on, r }] of here) {
+    const beside = had.seen.has(k) && !had.waits.has(k) && !had.waits.has(`${REWORDED}${k}`) && !reworded(k, r) ? [] : besideOf(t, on);
     const more = `${REWORDED}${k}`, decides = !!asking && (asking.has(questionOf(r)) || (r === put && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) && !drew!.has(questionOf(r));
-    if (had.waits.has(more)) had.waits.set(more, { ...had.waits.get(more)!, on, reply: r });
-    else if (reworded(k, r)) { if (!t.closed && sees(on, t.updatedAt)) { had.waits.set(more, { on, reply: r, his: true, decides }); came = true; } else before.delete(k); }
+    if (had.waits.has(more)) had.waits.set(more, { ...had.waits.get(more)!, on, beside, reply: r });
+    else if (reworded(k, r)) { if (!t.closed && sees(on, t.updatedAt, beside)) { had.waits.set(more, { on, beside, reply: r, his: true, decides }); came = true; } else before.delete(k); }
     const was = had.waits.get(k);
-    if (was) { had.waits.set(k, { ...was, on, reply: r }); continue; }
+    if (was) { had.waits.set(k, { ...was, on, beside, reply: r }); continue; }
     if (had.seen.has(k)) continue;
     // A question the thread first keeps with his own answer to it (a task's own, its status report's) is none that comes: he had it, and the thread's words as it asked were that question's.
     if (r.kind === 'ask' && hisOwnAct(r.acted?.how)) { had.seen.add(k); if (r.askId && r.askId === had.as.askId) answered = true; continue; }
     // A closed card is over: it goes from where it stood, and has all of its words there.
-    if (!t.closed && sees(on, r.filedAt ?? r.at)) { had.waits.set(k, { on, reply: r, his: true, decides }); came = true; } else had.seen.add(k);
+    if (!t.closed && sees(on, r.filedAt ?? r.at, beside)) { had.waits.set(k, { on, beside, reply: r, his: true, decides }); came = true; } else had.seen.add(k);
   }
   if (!had.waits.size) letAll(had, t); else {
     const his = waitingOf(t, now);

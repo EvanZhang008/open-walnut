@@ -208,6 +208,17 @@ describe('his own part is never held', () => {
     showWaits(had)
     expect(texts(drawn(had))).toEqual(['The hinge is on.', 'It holds in the wind.'])
   })
+  it('the reply to words that stand in the field he wrote them in, which the place of their Request draws no message of: it waits at that Request, and at no other', () => {
+    const one = his(1, [reply(1, 'The hinge is on.')]), two = his(2, [reply(2, 'The latch is on.')])
+    const more = (replies: Row[]) => his(3, replies, { text: 'And does it turn?', asks: undefined, via: 'follow-up', sameAs: 'tm-0000000000b1' })
+    const sent = thread([one, two, more([])]), answered = thread([one, two, more([reply(3, 'It turns without a sound.')])])
+    for (const [place, waits] of [['tm-0000000000b1', true], ['tm-0000000000b2', false]] as const) {
+      const had = knownOf(sent)
+      readOn(had, answered, (on, _at, beside) => [on, ...beside].includes(place), NOW)
+      expect(texts(drawn(had)).includes('It turns without a sound.'), place).toBe(!waits)
+      expect([...had.waits.values()].map((w) => [w.on, w.beside])).toEqual(waits ? [['tm-0000000000b3', ['tm-0000000000b1']]] : [])
+    }
+  })
   it('his words, and what became of a message drawn', () => {
     const had = knownOf(FIRST)
     readOn(had, SECOND, IN_SIGHT, NOW)

@@ -25,7 +25,7 @@ import { boxesIn, type Conversation } from './thread-time-model';
 
 /** Where one drawn card stands. `ids`: the messages of his it draws; none: it is the whole card. */
 interface Spot { el: Element; ids: ReadonlySet<string> | null }
-const draws = (s: Spot, w: Pick<Waits, 'on'>): boolean => !s.ids || s.ids.has(w.on);
+const draws = (s: Pick<Spot, 'ids'>, w: Pick<Waits, 'on' | 'beside'>): boolean => !s.ids || s.ids.has(w.on) || w.beside.some((id) => s.ids!.has(id));
 /** The page is in his view, and some of `el` is. */
 function inSight(el: Element): boolean {
   if (document.visibilityState !== 'visible' || !el.isConnected || !el.getClientRects().length) return false;
@@ -58,17 +58,17 @@ export class NewsLater {
   read(t: OrgThread): OrgThread {
     const had = this.had.get(t.id);
     if (!had) { this.had.set(t.id, knownOf(t)); return t; }
-    readOn(had, t, (on, filedAt) => !(Date.parse(filedAt) <= this.since) && !this.writing.has(t.id) && this.sees(t.id, on));
+    readOn(had, t, (on, filedAt, beside) => !(Date.parse(filedAt) <= this.since) && !this.writing.has(t.id) && this.sees(t.id, { on, beside }));
     return drawnOf(had);
   }
-  /** He has the card of `thread` in sight, where it draws message `on`; left out: any of it. */
-  sees(thread: string, on?: string): boolean { return [...(this.spots.get(thread) ?? [])].some((s) => (on === undefined || draws(s, { on })) && inSight(s.el)); }
+  /** He has the card of `thread` in sight, where it draws what is at `at`; left out: any of it. */
+  sees(thread: string, at?: Pick<Waits, 'on' | 'beside'>): boolean { return [...(this.spots.get(thread) ?? [])].some((s) => (!at || draws(s, at)) && inSight(s.el)); }
   at(thread: string, spot: Spot): () => void {
     const all = this.spots.get(thread) ?? new Set<Spot>();
     this.spots.set(thread, all.add(spot));
     return () => { all.delete(spot); };
   }
-  waits(thread: string, spot: Pick<Spot, 'ids'> | null): Waits[] { return [...(this.had.get(thread)?.waits.values() ?? [])].filter((w) => !spot || draws(spot as Spot, w)); }
+  waits(thread: string, spot: Pick<Spot, 'ids'> | null): Waits[] { return [...(this.had.get(thread)?.waits.values() ?? [])].filter((w) => !spot || draws(spot, w)); }
   /** The names the page draws those answers by: each its own, and in a numbered Request that of its box there (had-on-screen.ts). */
   namesOf(thread: string, of: readonly Waits[]): ReadonlySet<string> {
     const row = this.had.get(thread)?.row, ids = new Set(of.map((w) => w.reply.id)), all = (row ? [row.opener, ...row.messages] : []) as ReadonlyArray<{ req?: number; reqNode?: string; replies?: ReadonlyArray<{ id?: string; name: string }> } | undefined>;
@@ -77,7 +77,7 @@ export class NewsLater {
   over(thread: string): ReadonlySet<string> | undefined { return this.had.get(thread)?.over; }
   /** Shows what waits for the card at `spot`. */
   show(thread: string, spot: Pick<Spot, 'ids'>): boolean {
-    const had = this.had.get(thread), any = !!had && showWaits(had, (w) => draws(spot as Spot, w));
+    const had = this.had.get(thread), any = !!had && showWaits(had, (w) => draws(spot, w));
     if (any) { this.again(); this.tell(); }
     return any;
   }
