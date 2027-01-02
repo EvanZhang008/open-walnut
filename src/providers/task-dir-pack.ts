@@ -101,7 +101,9 @@ async function candidates(dir: string, since: number, idleBefore: number, asides
     const d = todo.pop()!
     let entries: fs.Dirent[]
     try { entries = await fsp.readdir(d, { withFileTypes: true }) } catch { continue }
-    const has = (name: string) => entries.some((e) => e.name === name)
+    // Asked up to three times a file: a directory of test output holds thousands, and this runs on the server's event loop.
+    const names = new Set(entries.map((e) => e.name))
+    const has = (name: string) => names.has(name)
     // A repository's files are git's to judge (task-dir-park.ts), a bare one's are packed by git.
     if (has('.git') || (has('HEAD') && has('objects') && has('refs'))) continue
     const files: string[] = []

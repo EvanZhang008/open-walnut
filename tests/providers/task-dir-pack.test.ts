@@ -6,8 +6,9 @@
  * `ditto` exists on macOS only, so here a stand-in writes the "packed" copy: the same bytes with a
  * hole, which takes fewer blocks as a packed file does. The real one is exercised on a Mac.
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
+import fsp from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import { ensureTaskDir, packTaskFiles, type PackFilesResult } from '../../src/providers/task-dir-core.js'
@@ -55,6 +56,19 @@ beforeEach(async () => {
 afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
 
 describe('packTaskFiles', { timeout: 60_000 }, () => {
+  it('looks a directory of thousands of files through a few times a file, not once a file for each other one', async () => {
+    const FILES = 3_000
+    let reads = 0
+    const entries = Array.from({ length: FILES }, (_, i) => Object.defineProperty(
+      { isFile: () => true, isDirectory: () => false }, 'name', { get: () => { reads++; return `step-${i}.log` } }))
+    const dir = path.join(root, 't')
+    const real = fsp.readdir
+    const spy = vi.spyOn(fsp, 'readdir').mockImplementation(((d: string, o: never) => (d === dir ? Promise.resolve(entries) : real(d, o))) as never)
+    try { expect((await run()).packed).toEqual([]) } finally { spy.mockRestore() }
+    expect(reads).toBeGreaterThanOrEqual(FILES)
+    expect(reads).toBeLessThan(FILES * 20)
+  })
+
   it('packs idle files of any kind: content, name, size, mode and time stay, and the directory reads no newer', async () => {
     const files = ['run.log', 'out/trace.json', 'noext', 'db.sqlite'].map((n) => file(n))
     fs.chmodSync(files[0], 0o640)
