@@ -4890,11 +4890,11 @@ describe('handleRemoteProcessExit — daemon-reported exit is not always an erro
     // 2027-01-01: a tunnel's error named none of the words a failure was judged by, and the first words of a
     // start answered as the link went were in no queue and no session. The link's own tag decides, for every kind.
     it.each(LINK_FAILURE_KINDS)('a start that failed on its link (%s) is owed, whatever the words of its error: as sent when it went out', (kind) => {
-      const failed = (sent: boolean) => markLinkFailure(new Error(kind === 'no-link' || !sent ? 'the tunnel said a word nobody listed' : 'daemon command lost: start: no answer'), kind);
+      const failed = () => markLinkFailure(new Error('connection closed'), kind);
       for (const sent of [false, true]) {
         const session = booting(`start-${kind}-${sent}`);
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        expect((session as any).offerFailedStart(failed(sent), true, sent)).toBe(true);
+        expect((session as any).offerFailedStart(failed(), true, sent)).toBe(true);
       }
       expect(offers).toEqual([`start-${kind}-false`, `start-${kind}-true`]);
       // One that never left is given again at once; one that may be there is asked for first.

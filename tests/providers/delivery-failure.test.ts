@@ -14,6 +14,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { BudgetCheckingError, BudgetPausedError, CopyRefusedError, classifyDeliveryFailure, heldByAnotherProcess, holderKindOf, holderPidOf, isPermanentDeliveryFailure, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SessionHeldElsewhereError } from '../../src/providers/delivery-failure.js';
 import { isHeldElsewhereReason } from '../../src/core/sessions/undelivered-requests.js';
+import { LINK_FAILURE_KINDS, markLinkFailure, type LinkFailureKind } from '../../src/providers/link-failure.js';
 import { codedRefusalOf } from '../../src/lib/coded-refusal.js';
 import { CwdMissingError } from '../../src/providers/cwd-check.js';
 import { SessionStopSupersededError } from '../../src/core/sessions/session-stop.js';
@@ -128,6 +129,11 @@ describe('isDaemonCommandOutcomeUnknown', () => {
     expect(isDaemonCommandOutcomeUnknown(lost)).toBe(true);
     expect(sendMayHaveLanded(lost)).toBe(true);
     expect(classifyDeliveryFailure(lost).kind).toBe('transient');
+  });
+
+  it("goes by the link's own tag, whatever the words", () => {
+    const failed = (kind: LinkFailureKind) => markLinkFailure(new Error('connection closed'), kind);
+    expect(LINK_FAILURE_KINDS.map((k) => [k, isDaemonCommandOutcomeUnknown(failed(k))])).toEqual([['no-link', false], ['lost', true], ['no-answer', true]]);
   });
 
   it('matches the failure-cache shape a RETRY surfaces after an earlier timeout', () => {

@@ -19,6 +19,7 @@
 import { storedHistoryText } from '../core/history-remote/stored-history-words.js';
 import { CwdMissingError } from './cwd-check.js';
 import { AcpSessionNotNativeError } from './acp-native-guard.js';
+import { linkFailureKind } from './link-failure.js';
 import { isSessionStopSuperseded } from '../core/sessions/session-stop.js';
 import { InheritedSessionRefusedError, isInheritedSessionText } from './ephemeral-session-gate.js';
 import { HostRevokedError } from '../core/session-channel/revoked-hosts.js';
@@ -175,6 +176,9 @@ export function isHostLinkFailure(err: unknown): boolean {
 
 export function isDaemonCommandOutcomeUnknown(err: unknown): boolean {
   if (err instanceof SendOutcomeUnknownError) return true;
+  // The link's own tag says it went out, whatever the words (2027-01-02: a plain "connection closed" read as never sent, and was sent again unasked).
+  const link = linkFailureKind(err);
+  if (link === 'lost' || link === 'no-answer') return true;
   if (!(err instanceof Error)) return false;
   return CONN_OUTCOME_UNKNOWN.test(err.message);
 }
