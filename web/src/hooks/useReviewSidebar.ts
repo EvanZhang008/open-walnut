@@ -20,7 +20,7 @@ import { usePageView } from '@/utils/view-memory';
 import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
 import { frameLater } from '@/utils/frame-later';
-import { isPageHidden, onPageVisible } from '@/utils/page-visibility';
+import { afterInView } from '@/utils/page-visibility';
 import { useLeanCallback } from './useLeanCallback';
 import { REVIEW_OPEN_ATTR, useSheetMark } from './useSheetMark';
 import { hadReviewColumn, noteReviewColumn } from '@/utils/thread-map-seen';
@@ -123,7 +123,8 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   const chatId = chat?.id, loaded = !chat || chat.loaded;
   // The chat whose column has come, or is known not to.
   const [came, setCame] = useState<string | null>(null);
-  const toCome = chatId !== undefined && came !== chatId && hadReviewColumn(chatId);
+  const notToCome = useRef<string | null>(null);
+  const toCome = chatId !== undefined && came !== chatId && notToCome.current !== chatId && hadReviewColumn(chatId);
   const conversationMode = a.conversationMode || (toCome && !loaded && chat!.linear);
   const hasQuestions = a.hasQuestions || (toCome && !loaded);
   const [fullscreen, setFullscreen] = useState(false);
@@ -327,19 +328,11 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
   useEffect(() => {
     if (!toCome || (!loaded && anchors.size === 0)) return;
     if (anchors.size > 0) { setCame(chatId!); return; }
-    // Not one to show here: as it is drawn first, its sheet and its width are not read yet.
-    const ms = available ? REVIEW_BACK_MS : REVIEW_EMPTY_HOLD_MS;
-    // Only the time in view counts: a page that is hidden draws no older rows, and it is loaded hidden when it moves
-    // itself to a newer build, so the wait was over, and the column with it, before he was back.
-    let t: ReturnType<typeof setTimeout> | undefined, off: (() => void) | undefined;
-    const wait = () => {
-      off?.();
-      clearTimeout(t);
-      t = setTimeout(() => { if (isPageHidden()) off = onPageVisible(wait); else setCame(chatId!); }, ms);
-    };
-    if (isPageHidden()) off = onPageVisible(wait); else wait();
-    return () => { off?.(); clearTimeout(t); };
-  }, [toCome, loaded, available, anchors.size, chatId]);
+    // Only the time in view counts: a page that moves itself to a newer build is loaded hidden, and a hidden page draws
+    // no older rows. Not one to show here: as it is drawn first, its sheet and its width are not read yet; in its own
+    // column the chat has no gutter either way, so nothing is drawn for it.
+    return afterInView(available ? REVIEW_BACK_MS : REVIEW_EMPTY_HOLD_MS, () => { if (fullscreen) setCame(chatId!); else notToCome.current = chatId!; });
+  }, [toCome, loaded, available, fullscreen, anchors.size, chatId]);
   // Folded, the bar is there only while a card would be: its count is never 0.
   const gutter = reviewGutterOf({ available, collapsed, cards: anchors.size > 0 || ((held || toCome) && !collapsed) ? Math.max(1, anchors.size) : 0 });
   // Only full screen says so: the same chat in a column has none, and its next load may be in full screen again.

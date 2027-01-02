@@ -113,6 +113,16 @@ describe('the review column of a chat loaded anew', () => {
     } finally { shows(false) }
   })
 
+  it('a chat in its own column is not drawn once more for the review column it had in full screen', async () => {
+    noteReviewColumn('c', true)
+    const c = await chat(false)
+    await c.draw({ loaded: true, questions: true })
+    const drew = c.drew.length
+    await c.passes(6_000)
+    expect(c.drew.length - drew).toBe(0)
+    expect(hadReviewColumn('c'), 'it says nothing of full screen').toBe(true)
+  })
+
   it('a chat that had none is given none, in Tree Mode none is kept, and one in its column says nothing of it', async () => {
     const c = await chat()
     await c.draw({ loaded: false, questions: false })
