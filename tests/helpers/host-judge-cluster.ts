@@ -56,6 +56,7 @@
  *         GET /link?host=    is the Mac's daemon link to the host up (the host-server manager's link)
  *         GET /cursor?host=  the channel cursor in the Mac's sessions store
  *         GET /daemon-link?host=  is the Mac's pooled daemon connection to the host up (what a command would ride)
+ *         GET /journal-read?host=  when the Mac last read that journal to its end (`companion`: the companion's own; 0: never)
  *         GET /hold-task-copy?on=1|0   the host is sent no task until `on=0`, which sends what it missed (a
  *                            copy that follows a new task by seconds, held for as long as a test needs)
  *         GET /session-cmds?sid=  the session-process commands this process aimed at a daemon for it
@@ -117,6 +118,7 @@ import { startLeaderAgain, stopClusterMac, type LeaderAgain } from './leader-aga
 
 export type { LeaderAgain } from './leader-again.js'
 import { seedPrimaryPairing, startCloudBoxReplica, type CloudBoxReplica } from './cloud-box-replica.js'
+import { startCompanionBridgeDoor, type CompanionBridgeDoor } from './companion-bridge-door.js'
 import { startStandbyLeader, type StandbyLeader } from './standby-leader.js'
 import { channelClassOf } from '../../src/core/session-channel/event-classes.js'
 
@@ -297,6 +299,7 @@ await serveProbe({
   },
   '/session-cmds': (q) => ({ aimed: scg.sessionCommandsAimedAt(q.get('sid')), refusals: scg.sessionCommandRefusals() }),
   '/daemon-link': async (q) => ({ connected: (await import(${url('src/providers/daemon-connection.ts')})).getConnectedDaemonConnection(q.get('host')) !== null }),
+  '/journal-read': async (q) => ({ at: (await import(${url('src/core/offline-merge/journals-read.ts')})).journalWholeAt(q.get('host')) }),
   '/scans': async (q) => {
     const sid = q.get('sid')
     const host = q.get('host')
@@ -562,6 +565,8 @@ export interface HostJudgeCluster {
   c: ReplicaCluster
   /** `companion` only: the companion and the phone's calls to it. */
   companion: CloudBoxReplica | null
+  /** The door of `bridgeDoor` (null without it). */
+  bridgeDoor: CompanionBridgeDoor | null
   /** As the paired phone; `as.token` calls with another credential (a machine's), `as.headers` adds headers. */
   phone(method: string, p: string, body?: unknown, as?: { token?: string; headers?: Record<string, string> }): Promise<{ status: number; json: any }>
   phoneStream(sid: string): Promise<PhoneStream>
@@ -591,12 +596,12 @@ export interface HostJudgeCluster {
  * `backupLeader: false` in the Mac's config keeps the companion from taking the hosts' daemons'
  * lead while the Mac sleeps, so only the listener path is in play.
  */
-async function pairCompanion(base: string, macData: string, env: Record<string, string> = {}): Promise<CloudBoxReplica> {
+async function pairCompanion(base: string, macData: string, env: Record<string, string> = {}, behind?: (box: CloudBoxReplica) => Promise<number>): Promise<CloudBoxReplica> {
   const box = await startCloudBoxReplica(path.join(base, 'cb'), undefined, {
     machineOwner: 'mac-primary',
     env: { WALNUT_LEADER_TAKEOVER_MS: String(WINDOWS.takeoverMs), WALNUT_LEADER_TICK_MS: '500', ...env },
   })
-  await seedPrimaryPairing(macData, `127.0.0.1:${box.port}`, box.tokens)
+  await seedPrimaryPairing(macData, `127.0.0.1:${await behind?.(box) ?? box.port}`, box.tokens)
   fs.writeFileSync(path.join(macData, 'sync', 'bridge-tokens.json'), JSON.stringify({ 'bridge-local': box.tokens.primaryMachine, 'bridge-devbox': box.tokens.otherMachine }), { mode: 0o600 })
   return box
 }
@@ -622,6 +627,8 @@ export interface HostJudgeClusterOptions {
   linkProxy?: boolean
   /** A real cloud companion paired with the Mac (see the header). */
   companion?: boolean
+  /** The Mac and the host reach the companion through a door that shuts for the Mac's bridge alone (companion-bridge-door.ts; `bridgeDoor` of the cluster). */
+  bridgeDoor?: boolean
   /** The Mac lets the companion lead its hosts while it is away, and take the phone's calls to it (the product's default; off here unless a test asks). */
   backupLeader?: boolean
   /** More of the companion's env (its own voice engine: WALNUT_STT_LLAMA_HOME). */
@@ -660,6 +667,8 @@ const experimentLines = (flags: Readonly<Record<string, boolean>>): string[] => 
 
 export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Promise<HostJudgeCluster> {
   let companion: CloudBoxReplica | null = null
+  let bridgeDoor: CompanionBridgeDoor | null = null
+  const behind = o.bridgeDoor ? async (box: CloudBoxReplica) => (bridgeDoor = await startCompanionBridgeDoor(box.port, box.tokens)).port : undefined
   const c = await startReplicaCluster({
     twin: 'standalone',
     ...(o.linkProxy ? { linkProxy: true } : {}),
@@ -677,7 +686,7 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
     ...(o.macHostExtra ? { macHostExtra: o.macHostExtra } : {}),
     macEnv: { ...(o.companion ? { WALNUT_LEADER_HEARTBEAT_MS: '1000' } : {}), ...(o.macEnv ?? {}) },
     seedMac: async ({ base, macData }: { base: string; macData: string }) => {
-      if (o.companion) companion = await pairCompanion(base, macData, o.companionEnv)
+      if (o.companion) companion = await pairCompanion(base, macData, o.companionEnv, behind)
       await o.seedMac?.({ base, macData })
     },
   }).catch(async (err) => { await (companion as CloudBoxReplica | null)?.stop().catch(() => {}); throw err })
@@ -730,6 +739,7 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
   return {
     c,
     companion: box,
+    bridgeDoor,
     phone,
     phoneStream,
     mac: async (p) => ok(await getJson(macPort(), p), p),
@@ -775,7 +785,7 @@ export async function startHostJudgeCluster(o: HostJudgeClusterOptions = {}): Pr
         for (const s of standbys.splice(0)) await s.stop().catch(() => {})
         for (const l of again.splice(0)) await l.stop().catch(() => {})
         await c.stop()
-      } finally { await box?.stop() }
+      } finally { bridgeDoor?.stop(); await box?.stop() }
     },
   }
 }

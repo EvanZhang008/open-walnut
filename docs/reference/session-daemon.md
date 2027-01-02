@@ -657,7 +657,8 @@ starts only on a machine the companion gave it to, and it gives a task to one ma
   The process manager (capability `start-given-v1`, `src/providers/start-given-core.ts`) runs every check of the start, then
   asks the companion over its bridge: `start.give` with the task's id, nothing else, at most 15 s.
 - The companion (`src/core/leader/start-given.ts`) says yes when it leads that machine, the Mac is silent for the takeover
-  window, its copy of the task is as new as the Mac's last word, the task is placed on that machine, and no session or
+  window, its copy of the task is as new as the Mac's last word, the Mac made or changed nothing of it after the last beat
+  heard (the copies have a door of their own: one made with the bridge alone cut comes by it), the task is placed on that machine, and no session or
   start of it is known anywhere. It writes `start-given {taskId, host}` in its journal before it says yes. Once the Mac
   read that journal, it gives nothing until the Mac was away for a whole takeover window since. Its own machine and every other
   one then refuse the task (`given_to_host`).
@@ -670,11 +671,14 @@ starts only on a machine the companion gave it to, and it gives a task to one ma
   Mac that drains `start-given`: an older Mac would end the session (`offline-journal-core.ts` `lineKindOf`).
 - The Mac keeps each grant (`offline-merge/given-starts.ts`, a table of the ledger) until it read that machine's journal. Until then
   its own start of the task waits, without a limit: only a person's Start now goes past it. A machine switched off in the settings is
-  not waited for, and its grant stays for when it is on again. Before any grant is known the Mac waits for the companion's journal
-  too, for 30 minutes at most, each time it may have been away: by its link to the companion's machine, or, where the companion runs
-  no sessions, by when its own process manager last heard the companion (`src/core/leader/companion-heard.ts`). A `given` session with
-  no grant waits for one, is never ended, and holds the Mac's own start of the task meanwhile; if the Mac started the task as
-  well, both sessions stay and a letter names that machine.
+  not waited for; its grant stays and is waited for from the moment it is on again. Before any grant is known the Mac waits for the
+  companion's journal too, for 30 minutes at most, each time the companion may have given a start since it was last read to its end.
+  One function judges that for every start (`companion-start-wait.ts` `mayHaveGivenSince`): this Mac slept, or either of two links
+  was silent for a short break, the one to the companion's machine or the companion's own bridge, by when this Mac's process manager
+  last heard it (`src/core/leader/companion-heard.ts`). With the switch off only the first link counts. A clock set back has every
+  journal read again. A `given` session with no grant waits for one, is never ended, and holds the Mac's own start of the task
+  meanwhile; where the companion was replaced before its journal was read, the new one's journal read to its end ends that wait, and a
+  letter names the session. If the Mac started the task as well, both sessions stay and a letter names that machine.
 
 **A task is not deleted from under its session, wherever the delete is asked** (`deleteTask`; on the companion the
 sessions are the ones it knows of, `src/core/leader/delete-check.ts`): refused 409 in the same words, with the Mac there or
