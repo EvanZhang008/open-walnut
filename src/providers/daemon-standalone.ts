@@ -500,8 +500,6 @@ const LEGACY_STREAMS_DIR = daemonEnv.WALNUT_LEGACY_STREAMS_DIR || LEGACY_STREAMS
 const FALLBACK_DAEMON_DIR = path.join(daemonEnv.HOME || HOME_DIR, '.cache', 'open-walnut')
 const IS_PROD_DAEMON_DIR = path.resolve(DAEMON_DIR) === path.resolve(PROD_DAEMON_DIR)
   || path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)
-// An isolated server's sessions and runs say which task started it: every one of them starts from this env.
-noteStartedByTask(daemonEnv, IS_PROD_DAEMON_DIR)
 // The kill guard's files, which every session and host_exec run loads: the host's own beside the
 // silencer, where they outlive a restart. An isolated server (a test's, a trial of a build, a served set)
 // keeps its own in its dir: it often runs under the account's HOME, and the host's sessions load theirs.
@@ -914,6 +912,8 @@ const bootPath = askedPath ?? hostRuntime.computeDaemonPath()
 // WALNUT_PS_PROGRAM (the leader-switch rehearsal on a Mac, src/utils/ps-program.ts): its folder first, so this runtime's bare
 // `ps` runs the rehearsal root's ps (the ps broker's client) and not the setuid /bin/ps its sandbox refuses.
 daemonEnv.PATH = psFolderFirst(withInstallHomeBin(bootPath.path, daemonEnv), daemonEnv)
+// An isolated server's sessions and runs say which task started it: every one of them starts from this env.
+noteStartedByTask(daemonEnv, IS_PROD_DAEMON_DIR)
 // Started with the last start's PATH: the login shell's answer of now, for everything started from here on.
 void options.bootPathLater?.then((answer) => {
   if (answer && answer.path !== bootPath.path) daemonEnv.PATH = psFolderFirst(withInstallHomeBin(answer.path, daemonEnv), daemonEnv)

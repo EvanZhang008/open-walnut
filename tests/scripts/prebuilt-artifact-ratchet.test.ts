@@ -28,6 +28,7 @@ const ALLOWED: Record<string, string> = {
   'tests/live/provider-matrix/specs/pi.ts': 'live layer: the shipped artifacts against the real engine',
   'tests/e2e/session-budget-acp.test.ts': 'runs the built daemon binary with its bundle; skips without the budget manifest',
   'tests/providers/acp-host-artifacts.test.ts': 'asserts the compiled file does not embed the dist path: text, nothing runs',
+  'tests/providers/kill-guard-core.test.ts': 'rows of a made-up process table: the paths are text, nothing runs',
   'tests/providers/budget-acp-cleanup-ledger.test.ts': 'ps line fixtures: the paths are text, nothing runs',
   'tests/e2e/browser/test-server.ts': 'builds its own sidecars into its temp dir (checked below)',
 }
