@@ -33,7 +33,7 @@ export const SWITCH_ABORT_BAIL_MS = 30_000
  * session: its task_create filed beside the deployer's task (moving that task
  * into a new folder), its task_list narrowed to the deployer's folder.
  */
-export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env, trial = hasPlaceOfItsOwn(env)): void {
+export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env, trial = !!env.WALNUT_DAEMON_DIR): void {
   // Its task directory too (the local daemon, the in-app terminal and every script a child runs
   // would write into another task's), its terminal's id (its daemon and helpers would be listed as
   // that terminal's servers, port-scan-core.ts), and its engine's markers (a Claude Code
@@ -45,11 +45,6 @@ export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.
   // And the check of an agent's kills, which asks whose a process is by that identity (kill-guard-core.ts).
   dropGuardVars(env)
   if (env === process.env) dropKillGuard()
-}
-
-/** Whether a server started with `env` keeps its runtime or its home apart from the person's own. */
-function hasPlaceOfItsOwn(env: NodeJS.ProcessEnv): boolean {
-  return !!env.WALNUT_DAEMON_DIR || (!!env.HOME && env.HOME !== os.userInfo().homedir)
 }
 
 /**
