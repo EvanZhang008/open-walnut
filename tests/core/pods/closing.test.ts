@@ -491,6 +491,11 @@ describe('a pod is kept, with its reason, for', () => {
     failOn = 'REF=$2'
     await kept(/found nowhere else/)
   })
+  it('what its own commits changed, when that cannot be read', async () => {
+    put(copy(), { 'c.txt': 'c\n' }); put(source, { 'd.txt': 'd\n' }, 'theirs', T2); land()
+    failOn = 'R=$1; shift\nprintf'
+    await kept(/1 commit found nowhere else .*its changes could not be read/)
+  })
   it('a look that fails', async () => {
     failOn = 'walk()'
     await kept(/could not be checked/)
