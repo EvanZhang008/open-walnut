@@ -114,7 +114,7 @@ async function namesIn(files: string[], home: string, extra: string): Promise<st
  * Bring everything to keep over and check it. `sessions`: ids whose conversation must be among it;
  * `words`: the tasks' own notes, for the files they name.
  */
-export async function savePod(pod: string, taskId: string, home: string, o: { sessions: string[]; words: string }, io: SaveIo): Promise<SaveResult> {
+async function saveOnce(pod: string, taskId: string, home: string, o: { sessions: string[]; words: string }, io: SaveIo): Promise<SaveResult> {
   if (!POD_NAME_RE.test(pod)) return { ok: false, why: 'its name is not a pod\'s' }
   const list = async (all: boolean, names: string[]): Promise<{ files: SavedEntry[] } | { why: string }> => {
     const files = new Map<string, SavedEntry>()
@@ -181,6 +181,16 @@ export async function savePod(pod: string, taskId: string, home: string, o: { se
   // On the disk before it answers: what it names is all that is left once the pod's own disk is deleted.
   await writeJsonFile(file, manifest, { mode: 0o600, durable: true })
   return { ok: true, sessions: o.sessions.length, files: files.length, bytes: files.reduce((n, f) => n + f.bytes, 0) }
+}
+
+/**
+ * A pod just woken clears its own old records (the output of commands run two days ago): a file listed a moment
+ * before is gone when it is read, and the lists do not agree. So it is done once more from the start, which takes
+ * seconds, as what came stays; what fails again is no such thing.
+ */
+export async function savePod(...a: Parameters<typeof saveOnce>): Promise<SaveResult> {
+  const first = await saveOnce(...a)
+  return first.ok ? first : saveOnce(...a)
 }
 
 // ── Reading it back ──

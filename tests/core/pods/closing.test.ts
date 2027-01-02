@@ -250,6 +250,17 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     await expect(listSessionGitRefs(SID, copy(), POD)).rejects.toThrow(/pod was deleted[^]*cannot be compared/)
   })
 
+  const gone = () => fs.rmSync(path.join(taskDir(), 'notes.md'), { force: true })
+  it.each<[string, () => void]>([
+    ['as it is read', () => { let n = 0; world.run = async (h, script, args) => { if (!script.includes('ALL=$1') || n++) return run(h, script, args); gone(); return `bad\t${taskDir()}/notes.md could not be read\ndone\n` } }],
+    ['before it is copied', () => { const relay = world.relay!; world.relay = async (h, from, to) => { if (from.endsWith('notes.md')) { gone(); throw new Error('ENOENT') } return relay(h, from, to) } }],
+    ['after it was copied', () => { let n = 0; world.run = async (h, script, args) => { if (script.includes('ALL=$1') && ++n === 3) gone(); return run(h, script, args) } }],
+  ])('a file its own pod clears away meanwhile does not hold it: %s', async (_n, arrange) => {
+    arrange(); setClosingDepsForTest(world)
+    expect(await closePodIfSafe('demo-1')).toBe('closed')
+    expect((await readManifest(POD))!.files.map((f) => f.path)).toContain('out/report.html')
+  })
+
   it('a conversation archived on it is kept as it is, with the files only it names, and read back', async () => {
     // As its host packs it (transcript-archive.ts): each file gzipped, one manifest beside them.
     const project = '/tmp/pod-closing-test/home/.claude/projects/-demo'
