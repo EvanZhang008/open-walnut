@@ -33,6 +33,7 @@ import { BAR_KEPT_SHARE, BAR_KEPT_SHARE_NARROW, BAR_LINE, BAR_NARROW_PX, BAR_ROW
 import { useBarStuck } from './thread-sweep-stuck';
 import { useKeysBelow } from './keys-below';
 import { useLightCard } from './light-card';
+import { useBarFit } from './useBarFit';
 import { frameLater } from '@/utils/frame-later';
 import { ThreadSweepBar, sweepDrawn } from './ThreadSweepBar';
 import type { ThreadSweep } from './useThreadSweep';
@@ -143,6 +144,8 @@ export function ThreadListBar({ sweep, children, three, line, lineKey, watch, wa
     ro?.observe(el);
     return () => { ro?.disconnect(); later.cancel(); list.style.removeProperty('--list-bar'); };
   }, [below, tucks, under]);
+  const has = `${three ? ' has-three' : ''}${line ? ' has-line' : ''}${filter ? ' has-filter' : ''}${light ? ' thread-light-bar' : ''}${watch ? ` has-watch${watching ? ' is-watching' : ''}` : ''}`;
+  useBarFit(rowRef, light && swept, has);
   // Cards scrolled under it: only a row kept at the top has any.
   useBarStuck(keptAtTop ? rowRef : NO_ROW);
   // What he tabs to is never left under it (keepTabFocusBelowBar): in every layout the list is drawn in.
@@ -153,7 +156,7 @@ export function ThreadListBar({ sweep, children, three, line, lineKey, watch, wa
   }, [keptAtTop]);
   if (row === 'none') return null;
   return (
-    <div ref={rowRef} className={`${BAR_ROW}${three ? ' has-three' : ''}${line ? ' has-line' : ''}${filter ? ' has-filter' : ''}${light ? ' thread-light-bar' : ''}${watch ? ` has-watch${watching ? ' is-watching' : ''}` : ''}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
+    <div ref={rowRef} className={`${BAR_ROW}${has}`} data-testid="thread-list-bar" {...(keptAtTop ? { [LIST_BAR]: '' } : { 'data-scrolls-away': '' })}
       {...(keptAtTop && tucks ? { [BAR_TUCKS]: tucks, ...(under ? { [BAR_LINE]: under } : {}), ...(stands.level === 2 ? { 'data-tucks-line': '' } : {}), style: { '--bar-tucks': `${tucks}px`, '--bar-pad': `${stands.pad}px`, '--bar-gap': `${stands.gap}px`, '--bar-head': `${stands.head}px`, '--bar-keys': `${stands.keys}px` } as CSSProperties } : {})}>
       {swept && sweep && <ThreadSweepBar sweep={sweep} />}
       {watch}

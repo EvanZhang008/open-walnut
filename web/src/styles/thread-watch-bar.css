@@ -14,10 +14,7 @@
 }
 /* By time a wide row has the switch of the two ways in this line too (thread-time.css): in a column of its own before the keys, never
    the count's, which is as wide as the count here. */
-.thread-list-bar.has-watch.has-line { grid-template-columns: minmax(0, auto) minmax(28px, 1fr) minmax(0, auto) minmax(0, auto); }
-/* None watched, over lighter cards: the room that is left is for where he is (ThreadLightWhere.tsx), beside the counts. */
-.thread-list-bar.thread-light-bar.has-watch:not(.is-watching) { grid-template-columns: minmax(0, 1fr) 0 minmax(0, auto); }
-.thread-list-bar.thread-light-bar.has-watch.has-line:not(.is-watching) { grid-template-columns: minmax(0, 1fr) 0 minmax(0, auto) minmax(0, auto); }
+.thread-list-bar.has-watch:where(.has-line) { grid-template-columns: minmax(0, auto) minmax(28px, 1fr) minmax(0, auto) minmax(0, auto); }
 @container thread-list-bar (min-width: 960px) {
   .thread-list-bar.has-watch > .thread-list-bar-line { grid-column: 3; }
   .thread-list-bar.has-watch.has-line > .thread-list-bar-keys { grid-column: 4; margin-left: 0; }
@@ -31,30 +28,14 @@
   .thread-list-bar.thread-light-bar.has-watch > .thread-watch-bar { position: absolute; z-index: 1; right: 4px; bottom: 4px; width: 28px; height: 44px; justify-content: flex-end; }
   .thread-list-bar.thread-light-bar.has-watch > .thread-sweep ~ .thread-list-bar-keys { grid-column: 1 / -1; grid-row: auto; justify-self: stretch; }
 }
-/* Where he is (ThreadLightWhere.tsx) has a seat of one width beside the counts: as wide as its words it took the watched names' room as he scrolled.
-   It is what the row has over the keys at their widest and one eye, at least as wide as "New", which stands in it: more, and the line ran over the eye. */
+/* Where he is (ThreadLightWhere.tsx) has a seat of one width beside the counts: as wide as its words it took the watched names' room as he scrolled. */
 @container thread-list-bar (min-width: 640.02px) {
-  .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { contain: inline-size; min-width: clamp(80px, 100cqi - 800px, 240px); }
-  /* With the column of places beside the list, Filter is that column's small key. */
-  .has-places .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { min-width: clamp(80px, 100cqi - 765px, 240px); }
-}
-@container thread-list-bar (min-width: 960px) {
-  :is(.org-threads, .has-places) .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { min-width: clamp(80px, 100cqi - 850px, 240px); }
-  .org-threads .has-line.thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { min-width: clamp(80px, 100cqi - 990px, 240px); }
-}
-/* With the Filter key of the places too (thread-places.css), a row this wide has no room for the counts' arrows beside the eye: they go, as in a
-   narrower row, never under it. */
-@container thread-list-bar (min-width: 640.02px) and (max-width: 760px) {
-  .thread-list-bar.thread-light-bar.is-watching.has-filter > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
+  .thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-where { contain: inline-size; flex: 0 1 auto; width: 240px; }
 }
 /* The two counts, "Hide all acknowledged" and the eye need 400 px and more ("12 to decide"): in less, that one is the first row of the
    Organize menu, as it is beside "1 not sent" (OrganizeClear.tsx asks whether it is drawn here). */
 @container thread-list-bar (max-width: 440px) {
   .thread-list-bar.thread-light-bar.is-watching > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
-}
-/* The switch of the two ways has its own column here (above): the counts keep no room for it. */
-@container thread-list-bar (min-width: 960px) {
-  .has-watch.has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line { padding-right: 0; }
 }
 .thread-watch-bar { position: relative; display: flex; align-items: center; gap: 2px; min-width: 0; min-height: 28px; align-self: stretch; }
 /* (In a short pane it stays with the count, on whose line it is: thread-list-bar.css.) */

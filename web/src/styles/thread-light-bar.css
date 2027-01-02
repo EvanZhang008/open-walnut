@@ -48,51 +48,41 @@
   background: linear-gradient(var(--bg), transparent); pointer-events: none;
 }
 
-/* The switch of a wide row stands at the end of the count's own column (thread-time.css): Clear all stops before it. */
+/* ONE ROW AT EVERY WIDTH over 640 px: the counts' line, the watched threads, the switch of the two ways and the list's keys, each in a column of its
+   own. The last two keep their width and the counts' line has what is left, so nothing stands over anything else; what gives way in that
+   line while it has no room for all is said by the row's data-gives, in one order (useBarFit.ts). */
+.thread-list-bar.thread-light-bar { grid-template-columns: minmax(0, 1fr) 0 max-content max-content; column-gap: 0; }
+.thread-list-bar.thread-light-bar.is-watching { grid-template-columns: minmax(0, auto) minmax(36px, 1fr) max-content max-content; }
+.thread-list-bar.thread-light-bar > .thread-list-bar-keys { grid-column: 4; }
 .thread-light-way { display: none; }
+@container thread-list-bar (min-width: 640.02px) {
+  .thread-list-bar.thread-light-bar > .thread-sweep ~ .thread-list-bar-keys { grid-column: 4; margin-left: 8px; }
+  .thread-list-bar.thread-light-bar.is-watching > .thread-watch-bar { margin-left: 8px; }
+  /* As wide as "New" at least, which stands in it. */
+  .thread-light-bar .thread-light-where { min-width: 80px; }
+}
 @container thread-list-bar (min-width: 960px) {
-  .has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line { padding-right: 200px; }
+  .thread-list-bar.thread-light-bar > .thread-list-bar-line { grid-column: 3; margin-left: 8px; }
 }
 
-/* In a row with less room (a full window is one) the two lines of Clear all stand under each other, so where he is keeps room for its
-   words; the Request he reads has most of it, and the thread's name gives way. */
-@container thread-list-bar (max-width: 1299.98px) {
-  .thread-light-bar .thread-light-clear { flex-direction: column; align-items: flex-end; gap: 0; margin-block: -4px; }
-  .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
-  .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
-  .thread-light-where-request { flex: 0 0 auto; max-width: max(77%, min(12em, 100% - 2em - 20px)); }
-  /* By time the switch of the two ways is in this line too: the counts give their arrows for it. */
-  .thread-list-bar.has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
-  /* Nor is there room for a seat of its own for "New": it stands in the seat of where he is, which waits while there is something new. */
-  .thread-light-keys-line:not([data-lost]) > .thread-light-new { width: 0; margin-inline-end: -8px; }
-  .thread-light-where { margin-inline-start: 0; }
-  .thread-light-new[data-on] ~ .thread-light-where { visibility: hidden; }
+/* stack: the two lines of Clear all stand under each other, so where he is keeps room for its words; the Request he reads has most of
+   it, and the thread's name gives way. "New" has no seat of its own: it stands in the seat of where he is, which waits while there is something new. */
+.thread-light-bar:where([data-gives~='stack']) .thread-light-clear { flex-direction: column; align-items: flex-end; gap: 0; margin-block: -4px; }
+:where([data-gives~='stack']) .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
+:where([data-gives~='stack']) .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
+:where([data-gives~='stack']) .thread-light-where-request { flex: 0 0 auto; max-width: max(77%, min(12em, 100% - 2em - 20px)); }
+:where([data-gives~='stack']) .thread-light-keys-line:not([data-lost]) > .thread-light-new { width: 0; margin-inline-end: -8px; }
+:where([data-gives~='stack']) .thread-light-where { margin-inline-start: 0; }
+:where([data-gives~='stack']) .thread-light-new[data-on] ~ .thread-light-where { visibility: hidden; }
+.thread-light-bar[data-gives~='arrows'] > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
+/* (A narrow row has those keys on a line of their own.) */
+@container thread-list-bar (min-width: 640.02px) {
+  .thread-light-bar[data-gives~='words'] .thread-places-word { display: none; }
+  .thread-light-bar[data-gives~='words'] .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
+  .thread-light-bar[data-gives~='words'] > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+  .thread-light-bar[data-gives~='words'] > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
 }
-@container thread-list-bar (max-width: 959.98px) {
-  /* The counts give their arrows, as in a narrow row: with them "Clear all" went under the keys of the views, and the Request he reads was "Choo...". */
-  .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
-}
-/* No room for Clear all beside the counts, where he is and the views' keys (by time the switch of the two ways too, from 960 px on): it went
-   over the eye and that switch. It is the first row of the Organize menu there (OrganizeClear.tsx), as it is beside "1 not sent" in a row a little wider. */
-@container thread-list-bar (min-width: 640.02px) and (max-width: 879.98px) {
-  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
-}
-@container thread-list-bar (min-width: 960px) and (max-width: 1119.98px) {
-  .has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
-}
-@container thread-list-bar (max-width: 959.98px) {
-  .thread-light-keys-line[data-lost] > .thread-light-clear { display: none; }
-}
-@container thread-list-bar (max-width: 1299.98px) {
-  .has-line.thread-light-bar > .thread-sweep > .thread-light-keys-line[data-lost] > .thread-light-clear { display: none; }
-}
-/* Nor for the words of Filter and Organize beside four views: their icons, as in a narrow row. */
-@container thread-list-bar (min-width: 640.02px) and (max-width: 760px) {
-  .has-filter.thread-light-bar .thread-places-word { display: none; }
-  :is(.has-filter, .has-watch).thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
-  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
-  :is(.has-filter, .has-watch).thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
-}
+.thread-light-bar[data-gives~='clear'] > .thread-sweep > .thread-light-keys-line > .thread-light-clear { display: none; }
 
 /* A NARROW ROW: the keys of the views first (By thread / By conversation is one key with a menu there),
    Organize as its icon at the end; the counts last, the only line that stays as the cards scroll
@@ -119,9 +109,11 @@
   .thread-light-where-name, .thread-light-where-request { font-size: var(--font-size-sm); }
   /* "New" has its seat in this line, the only one that stays: under it, it lay over the keys of the cards that scroll by. Its arrow gives way, as those of the counts. */
   .thread-light-keys-line:not([data-lost]) > .thread-light-new, .thread-light-keys-line > .thread-light-new { width: auto; margin: 0; }
-  .thread-light-new > .thread-light-key > .thread-sweep-go { display: none; }
+  .thread-light-key > .thread-sweep-go { display: none; }
   .thread-light-new[data-on] ~ .thread-light-where[data-on] { visibility: visible; }
   .thread-light-where-request { font-weight: 500; }
+  /* "1 not sent" has its place. */
+  .thread-light-keys-line[data-lost] > .thread-light-clear { display: none; }
 }
 @container thread-list-bar (max-width: 400px) {
   /* By time the switch of the two ways is a key among these, read whole: Filter is its icon then, and beside four views that key goes under them. */

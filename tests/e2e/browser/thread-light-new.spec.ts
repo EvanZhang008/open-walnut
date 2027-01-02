@@ -94,7 +94,7 @@ const all = async (page: Page, card: Locator) => [card, card.getByTestId('org-th
 const met = (page: Page) => page.evaluate(() => {
   const root = [...document.querySelectorAll<HTMLElement>('.org-threads')].find((x) => x.getBoundingClientRect().width > 0)!, bar = root.querySelector('.thread-list-bar')!
   const line = root.querySelector('.thread-light-where[data-on]'), ground = Math.max(bar.getBoundingClientRect().bottom, line ? line.getBoundingClientRect().bottom : 0), counts = bar.querySelector('.thread-light-keys-line')!
-  const name = (b: Element) => b.getAttribute('data-testid') || b.textContent?.trim() || b.className
+  const name = (b: Element) => b.getAttribute('data-testid') || b.textContent?.trim() || String(b.getAttribute('class'))
   /** What of `b` is in sight: less what its scrollers cut, and what lies under the bar. */
   const box = (b: Element) => {
     const r = b.getBoundingClientRect(), is = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
@@ -111,7 +111,7 @@ const met = (page: Page) => page.evaluate(() => {
   // Wider than the list, it makes the list scroll sideways, and its keys go out at the left.
   let list: HTMLElement | null = root
   while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
-  const end = list!.getBoundingClientRect().left + list!.clientWidth - list!.scrollLeft, wide = list!.scrollWidth > list!.clientWidth ? [...list!.querySelectorAll('*')].filter((b) => b.getBoundingClientRect().right > end + 0.5).slice(0, 8).map((b) => `${name(b).slice(0, 40)} (${b.className}) ends ${Math.round(b.getBoundingClientRect().right - end)} px past the list`) : []
+  const end = list!.getBoundingClientRect().left + list!.clientWidth - list!.scrollLeft, wide = list!.scrollWidth > list!.clientWidth ? [...list!.querySelectorAll('*')].filter((b) => b.getBoundingClientRect().right > end + 0.5).slice(0, 8).map((b) => `${name(b).slice(0, 40)} (${b.getAttribute('class')}) ends ${Math.round(b.getBoundingClientRect().right - end)} px past the list`) : []
   // A card's key in sight that something of the bar lies over: the press goes there.
   const under = cards.filter((b) => { const r = b.getBoundingClientRect(), y = r.top + r.height / 2, is = box(b); return y > is.top && y < is.bottom && !!at(b)?.closest('.thread-list-bar') }).map((b) => `${name(b)} is under ${at(b)?.className}`)
   return [...pairs, ...wide, ...under, ...keys.filter((b) => !b.contains(at(b))).map((b) => `${name(b)} is under ${at(b)?.className}`)]
@@ -204,6 +204,58 @@ test('a wide row: no key lies on another, with watched threads and without, and 
       }
     }
   }
+  expect(wrong).toEqual([])
+})
+
+test('at every width of the list no key of the bar lies on another: 320 to 1400 px, every view, the column of places open and folded', async ({ page }) => {
+  test.setTimeout(900_000)
+  await open(page, 1510, 'answer', ['threads_card_view'])
+  await page.setViewportSize({ width: 2400, height: 995 })
+  const list = page.locator('.org-threads'), bar = at(page, 'thread-list-bar'), wrong: string[] = [], gave = new Map<string, number>()
+  const wide = (px: number) => list.evaluate((el, px) => { let box = el as HTMLElement; while (!/auto|scroll/.test(getComputedStyle(box).overflowY)) box = box.parentElement!; box.style.cssText = px ? `width:${px}px;max-width:none;box-sizing:border-box` : '' }, px)
+  const widthOf = () => bar.evaluate((el) => (el as HTMLElement).offsetWidth)
+  await page.locator('.org-threads').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()
+  for (const watched of [false, true]) {
+    if (watched) for (const walk of ['time', 'press', 'decide', 'away'] as Walk[]) expect((await page.request.patch(`/api/v1/tasks/${look!.lead}/threads/${ID(walk, 1510)}`, { data: { watch: true } })).ok()).toBe(true)
+    for (const column of [true, false]) {
+      await wide(0)
+      await framesDrawn(page, 10)
+      if (column && !await at(page, 'thread-places-away').count()) { await at(page, 'thread-places-key').click(); await page.getByTestId('thread-places-column-on').click() }
+      if (!column) await at(page, 'thread-places-away').click()
+      for (const view of (watched ? ['List', 'Time, by conversation'] : Object.keys(VIEWS)) as View[]) {
+        await wide(0)
+        await framesDrawn(page, 10)
+        await goView(page, view, false)
+        await wide(1500)
+        await framesDrawn(page, 10)
+        const beside = 1500 - await widthOf()
+        let named = 0
+        // Scrolled, so the card's name stands in the bar too.
+        const top = (await bar.boundingBox())!
+        const on = () => at(page, 'thread-light-where').evaluateAll((all) => all.some((x) => x.hasAttribute('data-on')))
+        await page.mouse.move(top.x + 150, 700)
+        for (let px = 1400; px >= 320; px -= 20) {
+          await wide(px + beside)
+          await framesDrawn(page, 5)
+          if (view !== 'Tree' && !await on()) { await page.mouse.wheel(0, 300); await framesDrawn(page, 12) }
+          const is = await widthOf(), when = `${view}, ${column ? 'column' : 'no column'}, ${watched ? 'watched' : 'none watched'}, ${is} px`
+          // "Hide all acknowledged" and "New" as they stand once there is something for them, wherever this row has them.
+          for (const fresh of [false, true]) {
+            await at(page, 'thread-light-clear').evaluateAll((all) => all.forEach((x) => { (x as HTMLButtonElement).disabled = false; x.removeAttribute('data-seat'); x.removeAttribute('aria-hidden') }))
+            await bar.evaluate((el, fresh) => { const seat = el.querySelector('.thread-light-new'), key = seat?.querySelector('button'); if (!seat || !key) return; seat.toggleAttribute('data-on', fresh); key.toggleAttribute('data-seat', !fresh); key.disabled = !fresh; if (fresh) key.removeAttribute('aria-hidden'); else key.setAttribute('aria-hidden', 'true') }, fresh)
+            wrong.push(...(await met(page)).map((x) => `${when}${fresh ? ', New' : ''}: ${x}`))
+          }
+          if (await on()) named += 1
+          const gives = `${view}, ${column}, ${watched}: ${await bar.getAttribute('data-gives') || 'nothing'}`
+          if (!gave.has(gives)) gave.set(gives, is)
+          if ([1400, 1180, 1000, 860, 700, 500].includes(px)) await shot(page, 1510, `11-${when.replace(/\W+/g, '-').toLowerCase()}`)
+        }
+        // (The Tree draws no card, and a card of the Card view scrolls in its own box: no name leaves the top there.)
+        if (view !== 'Tree' && !view.startsWith('Card') && named < 20) wrong.push(`${view}: the name stood in the bar at ${named} widths only`)
+      }
+    }
+  }
+  fs.writeFileSync(`${OUT}/11-gives.txt`, [...gave].map(([k, v]) => `${k} from ${v} px down`).join('\n'))
   expect(wrong).toEqual([])
 })
 
