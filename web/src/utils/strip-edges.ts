@@ -36,6 +36,10 @@ export function scrollToShow(strip: { scrollLeft: number; clientWidth: number; s
   return to === null || Math.abs(to - strip.scrollLeft) < 1 ? null : to;
 }
 
+const standsByPick = new WeakMap<Element, () => boolean>();
+/** This strip stands where its pick put it, and will again after a load: no scroll of the person's own (self-move-page.ts). */
+export const placedByPick = (strip: Element): boolean => standsByPick.get(strip)?.() === true;
+
 /** `pickedSelector` may match inside an item (a tab in a box with its close button): the strip's own child holding it is measured. */
 export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSelector: string, enabled = true): void {
   useLayoutEffect(() => {
@@ -44,7 +48,10 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
     // A scroll the person made: then data that widens an item no longer moves the strip, until a
     // new pick. A scroll event shortly after the hook's own write is the hook's.
     let ownUntil = 0;
+    /** Where that write left it: a page out of sight hears of a scroll only once it is shown, long after. */
+    let put: number | null = null;
     let theirs = false;
+    standsByPick.set(strip, () => !theirs);
     const read = () => markStripMore(strip);
     const show = (item: HTMLElement | null) => {
       if (!item || strip.scrollWidth <= strip.clientWidth) return;
@@ -54,6 +61,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
       if (to === null) return;
       ownUntil = performance.now() + 400;
       strip.scrollLeft = to;
+      put = strip.scrollLeft;
     };
     const showPicked = () => show(strip.querySelector<HTMLElement>(pickedSelector));
     // The item the keyboard walks to is brought in whole too, clear of the fades (a browser's
@@ -67,7 +75,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
       if (!picked?.contains(e.target) && !e.target.contains(picked)) theirs = true;
     };
     const onScroll = () => {
-      if (performance.now() > ownUntil) theirs = true;
+      if (performance.now() > ownUntil && (put === null || Math.abs(strip.scrollLeft - put) > 1)) theirs = true;
       read();
     };
     showPicked();
@@ -100,6 +108,7 @@ export function useStripEdges(stripRef: RefObject<HTMLElement | null>, pickedSel
       strip.removeEventListener('focusin', onFocus);
       ro?.disconnect();
       mo?.disconnect();
+      standsByPick.delete(strip);
       strip.removeAttribute('data-strip-more');
     };
   }, [stripRef, pickedSelector, enabled]);

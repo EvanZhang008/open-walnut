@@ -21,6 +21,7 @@ import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thre
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
 import { ROW_LISTS, emptyComposer, rowBox, rowOff, rowPlace, type RowList, type RowPlace } from './self-move-back';
+import { placedByPick } from './strip-edges';
 import { hasUnsentWords, isTypingBox, listUnsavedWork } from './unsaved-work';
 import { shownViews } from './view-memory';
 import { cameAsItWas, leaveWindowOwn } from './window-own';
@@ -179,11 +180,11 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
   return not;
 }
 
-/** A box he scrolled whose place a reload would not bring back. Sideways none comes back: a board's lanes, the strip of panels beside the Org page. */
+/** A box he scrolled whose place a reload would not bring back. Sideways none comes back: a board's lanes, the strip of panels beside the Org page. A strip of tabs or choices is put at its pick again. */
 function strayScroll(doc: Document): boolean {
   const comeBack = ROW_LISTS.map((name) => rowBox(name, doc));
   for (const el of Array.from(doc.querySelectorAll<HTMLElement>('body *'))) {
-    const sideways = Math.abs(el.scrollLeft) > 1;
+    const sideways = Math.abs(el.scrollLeft) > 1 && !placedByPick(el);
     if ((el.scrollTop <= 1 && !sideways) || !onScreen(el) || el.closest(INSIDE)) continue;
     if (sideways) return true;
     if (el.matches(CHAT) || comeBack.includes(el)) continue;
