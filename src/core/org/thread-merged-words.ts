@@ -105,7 +105,7 @@ const stands = (id: unknown, at: unknown, text: string): boolean => { const k = 
       if (stands(m.id, m.at, m.text)) continue;
       if (here.some((x) => standsIn(m.text, x))) report.same_words.push({ gone: s.id, kind: 'his', at: m.at }); else report.his_nowhere.push({ gone: s.id, message: m.id ?? `at ${m.at}` });
     }
-    report.not_in_it.push(...lacks(seen.get(s.id)!, (name) => on.messages.has(name), (key) => on.words.has(key)).map((message) => ({ gone: s.id, message })));
+    report.not_in_it.push(...lacks(seen.get(s.id)!, (name) => on.messages.has(name), (key) => on.words.has(key)).flatMap(({ message, kind }) => (kind === 'mark' ? [] : [{ gone: s.id, message }])));
     const put: LostPut[] = [];
     for (const { kind, under, reply } of saidOn(t)) {
       const text = reply.text as string, at = String(reply.at);

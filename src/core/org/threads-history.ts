@@ -47,10 +47,10 @@ function stretchesOf(commits: ReadonlyMap<string, readonly string[]>): Map<strin
   }
   return out;
 }
-/** Every commit of its stretch that came before `sha`. */
-function beforeIt(sha: string, stretch: number, all: ReadonlyMap<string, { stretch: number; of: readonly string[] }>): Set<string> {
+/** Every commit that came before `sha`, or of that one stretch alone. */
+function beforeIt(sha: string, all: ReadonlyMap<string, { stretch: number; of: readonly string[] }>, stretch?: number): Set<string> {
   const out = new Set<string>(), todo = [sha];
-  for (let c = todo.pop(); c !== undefined; c = todo.pop()) for (const p of all.get(c)?.of ?? []) if (!out.has(p) && all.get(p)?.stretch === stretch) { out.add(p); todo.push(p); }
+  for (let c = todo.pop(); c !== undefined; c = todo.pop()) for (const p of all.get(c)?.of ?? []) if (!out.has(p) && all.has(p) && (stretch === undefined || all.get(p)!.stretch === stretch)) { out.add(p); todo.push(p); }
   return out;
 }
 
@@ -64,6 +64,8 @@ export interface ThreadsHistory {
   versionsOf(node: string): Promise<ReadonlyArray<{ sha: string; at: number }>>;
   /** The versions of the node's file (once `nodes` read the log) that stand beside another one: two machines wrote it at the same time, and a merge made one of both, or one's were put after the other's with the times they had. The latest by time may be the older text then. */
   beside(node: string): ReadonlySet<string>;
+  /** Whether the commit `a` came before `b` (or is it), once `nodes` read the log. */
+  cameBefore(a: string, b: string): boolean;
   /** Whether that version was asked for and could not be read: what it gave is none, which says nothing of what it holds. */
   unreadable(node: string, sha: string): boolean;
   /** The node's threads by id, as in its version `sha`. */
@@ -80,6 +82,8 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
   let held: { key: string; threads: ById } | null = null;
   const failed = new Set<string>();
   let parents: ReadonlyMap<string, { stretch: number; of: readonly string[] }> = new Map();
+  /** What came before the commit asked for last. */
+  let line: { of: string; before: ReadonlySet<string> } | null = null;
   const sizes = new Map<number, number>(), order = new Map<string, number>();
   const read = async (key: string, text: () => Promise<string | null>): Promise<ById> => {
     if (held?.key === key) return held.threads;
@@ -114,7 +118,7 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
       }
       for (const [node, its] of by) logs.set(node, its.sort((a, b) => b.at - a.at));
       parents = stretchesOf(commits);
-      sizes.clear(); order.clear();
+      sizes.clear(); order.clear(); line = null;
       return [...by.keys()].sort();
     },
     beside(node) {
@@ -130,10 +134,14 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
         if (its.length < 2) continue;
         // Told apart by what came before each; a tangle too long for that is taken whole.
         if (its.length * (sizes.get(stretch) ?? 0) > TANGLE_MAX) { for (const sha of its) out.add(sha); continue; }
-        const was = new Map(its.map((sha) => [sha, beforeIt(sha, stretch, parents)] as const));
+        const was = new Map(its.map((sha) => [sha, beforeIt(sha, parents, stretch)] as const));
         for (const a of its) if (its.some((b) => a !== b && !was.get(a)!.has(b) && !was.get(b)!.has(a))) out.add(a);
       }
       return out;
+    },
+    cameBefore(a, b) {
+      if (line?.of !== b) line = { of: b, before: beforeIt(b, parents) };
+      return a === b || line.before.has(a);
     },
     async versionsOf(node) {
       const had = logs.get(node);

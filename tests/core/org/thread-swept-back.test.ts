@@ -199,7 +199,8 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     await put('bed-b', a); commit(22)
     git(20.9, 'merge', '-q', '-s', 'ours', '-m', 'both', 'side')
     const dry = await sweptBack({ dryRun: true })
-    expect([dry.unsure.first, dry.messages_missing.first]).toEqual([ids(two), [{ thread: id(two), message: q.id }, { thread: id(two), message: `${q.id} answer` }]])
+    expect([dry.unsure.first, dry.messages_missing.first]).toEqual([ids(two), [{ thread: id(two), message: q.id, kind: 'his', beside: true, words_here: false }, { thread: id(two), message: `${q.id} answer`, kind: 'answer', beside: true, words_here: false }]])
+    expect(dry.missing_by_kind).toEqual({ his: { all: 1, lost: 1 }, answer: { all: 1, lost: 1 } })
     expect((await sweptBack({ dryRunAt: dry.at })).cards.first).toEqual(dry.cards.first)
     expect((await stored('bed-b')).map((t) => t.id)).toEqual([...a.map((t) => t.id), id(both)])
   })
@@ -227,7 +228,7 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect(await two(4, () => put('bed-b', [...a, { ...less, messages: [...less.messages, { at: ago(38), text: 'And the gate?', via: 'chat' }] }]))).toEqual([true, ['at']])
     const picked = (acted?: Any) => ({ ...less, messages: [...card(n, 30, {}, { kind: 'ask', text: 'Bark or straw?', options: ['Bark', 'Straw'], acted }).messages as Any[], yes(0x60, 40)] })
     const bark = { at: ago(37), how: 'choice', pick: { label: 'Bark' } }, straw = { at: ago(36), how: 'choice', pick: { label: 'Straw' } }, two2 = (k: number, full: Any, side: Any) => { less.messages = side.messages as Any[]; return two(k, () => put('bed-b', [...a, full])) }
-    expect(await two2(6, picked(bark), picked())).toEqual([true, [`${rp(n)} acted`, `${rp(n)} choice`]])
+    expect(await two2(6, picked(bark), picked())).toEqual([true, [`${rp(n)} choice`]])
     // The other machine marked the question done later, or has another choice of his.
     expect(await two2(7, picked(bark), picked({ at: ago(36), how: 'done' }))).toEqual([true, [`${rp(n)} choice`]])
     expect(await two2(8, picked(bark), picked(straw))).toEqual([true, [`${rp(n)} choice`]])
@@ -241,7 +242,28 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     await put('bed-b', [...a, { ...less, messages: [...less.messages, yes(0x61, 39)] }]); commit(21.7)
     await put('bed-b', a); commit(21)
     const r = await sweptBack({ dryRun: true })
-    expect([r.unsure.first, r.messages_missing.first]).toEqual([ids(n), [{ thread: id(n), message: tm(0x61) }]])
+    expect([r.unsure.first, r.messages_missing.first]).toEqual([ids(n), [{ thread: id(n), message: tm(0x61), kind: 'his', beside: true, words_here: true }]])
+  })
+
+  it('a read mark the other side has comes along and holds no card back; one taken off on the way, and what the store took off itself, is told from a loss', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], side = 0x3e, undone = 0x3f, folded = 0x41, main = git(22, 'branch', '--show-current').trim(), left = 0x42
+    const ack = { acted: { at: ago(36), how: 'ack' } }, none = { acted: undefined }, twice = (c: Any) => ({ ...c, messages: (c.messages as Any[]).map((m) => ({ ...m, replies: [...m.replies as Any[], { ...(m.replies as Any[])[0]!, id: rp(0x70), name: 'A2', n: 3, at: ago(47), filedAt: ago(47) }] })) })
+    await put('bed-b', [...a, card(side, 30, {}, none), card(undone, 30, {}, ack), twice(card(folded, 30)), card(left)]); commit(22.6)
+    const then = [card(side, 30, {}, none), card(undone, 30, {}, none), card(folded, 30)]
+    await put('bed-b', [...a, ...then]); commit(22.5)
+    git(22, 'switch', '-qc', 'side')
+    await put('bed-b', [...a, ...then.map((t) => ({ ...t, updatedAt: ago(29) }))]); commit(21)
+    git(22, 'switch', '-q', main)
+    await put('bed-b', [...a, card(side, 30, {}, ack), ...then.slice(1)]); commit(22.05)
+    await put('bed-b', a); commit(22)
+    git(20.9, 'merge', '-q', '-s', 'ours', '-m', 'both', 'side')
+    const dry = await sweptBack({ dryRun: true })
+    // Folded into the same words said at another time: not on another side, so no loss, and still named.
+    expect([dry.unsure.first, dry.messages_missing.first, dry.missing_by_kind]).toEqual([ids(folded), [{ thread: id(folded), message: rp(0x70), kind: 'reply', beside: false, words_here: true }], { reply: { all: 1, lost: 0 } }])
+    expect(dry.open_gone).toEqual([{ thread: id(left), node: 'bed-b', last_seen: expect.any(String), gone: expect.any(String), messages: 3, nowhere: 3 }])
+    await sweptBack({ dryRunAt: dry.at })
+    const acted = async (n: number) => (((await stored('bed-b')).find((t) => t.id === id(n))!.messages as Any[])[0]!.replies as Any[])[0]!.acted
+    expect([await acted(side), await acted(undone)]).toEqual([ack.acted, undefined])
   })
 
   it('a card in an older form is taken in as any file is: with no times of its own, and one folded under another card', async () => {

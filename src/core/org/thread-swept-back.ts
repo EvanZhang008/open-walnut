@@ -28,11 +28,11 @@ import { yieldLoopTurn } from '../task-store-load.js';
 import { writeCopy } from './thread-copies-file.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks } from './thread-numbers.js';
 import { throughSteps } from './thread-old-reads.js';
-import { added, countThread, headsOf, isRaw, NO_COUNTS, same, storedReplies, type Raw } from './thread-one-shape.js';
+import { added, countThread, headsOf, isRaw, NO_COUNTS, repliesIn, same, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ShapeCounts } from './thread-one-shape.js';
 import { alone, BEFORE_DIR, dryRunFirst, follows, notStopping, ShapeRefused } from './thread-one-shape-run.js';
 import { opened } from './thread-step-check.js';
-import { findSwept, messageIds, nothingStands, readSwept, saidKey, standsToo, type Standing, type Swept, type SweptFound } from './thread-swept-find.js';
+import { findSwept, messageIds, missingByKind, nothingStands, readSwept, saidKey, standsToo, type Standing, type Swept, type SweptFound } from './thread-swept-find.js';
 import { threadsOf } from './threads-history.js';
 import { normalizeThreads, type OrgThread } from './threads-model.js';
 import { rewriteThreads, storedThreads, threadsVersion, threadTaskIds } from './threads-store.js';
@@ -62,7 +62,7 @@ export interface SweptReport {
   /** On the cards put back. `elsewhere`: messages left out, for they stand on another card; `number_taken`: a T number another card has now; `parent_gone`: the card it hung under is nowhere. */
   on_them: { messages: number; characters: number; elsewhere: number; /** A message that stands elsewhere too, kept for an answer that does not. */ kept_for_its_answer: string[]; number_taken: string[]; /** A Request number of theirs is on another card of the task too; both keep it. */ number_on_two: string[]; parent_gone: string[]; waiting_for_an_answer: number };
   /** What was found gone and is not such a card, by why. */
-  others: Record<keyof SweptFound['others'], Listed<string>>; messages_missing: Listed<SweptFound['messages_missing'][number]>;
+  others: Record<keyof SweptFound['others'], Listed<string>>; messages_missing: Listed<SweptFound['messages_missing'][number]>; /** Of those, by kind: all, and those likely lost (only on another side, no such words on the card). */ missing_by_kind: ReturnType<typeof missingByKind>; open_gone: SweptFound['open_gone'];
   /** All cards of the install, in numbers: `threads` grows by `cards.back`, the rest stands. */
   before: ShapeCounts; after: ShapeCounts; in_sight: { before: number; after: number };
   /** Found, and the version after the one taken cannot be read, so a newer one may hold more: written only when asked for by its id. */ unsure: Listed<string>;
@@ -116,6 +116,12 @@ function withoutStanding(t: Raw, on: Standing): { card: Raw; out: number; kept: 
 }
 
 interface Made { card: Raw; swept: Swept; elsewhere: number; kept: boolean; sharesNumber: boolean; numberTaken: boolean; counts: ShapeCounts; open: ShapeCounts }
+/** `t` with the later read marks another side of its history has: a choice of his stays as it is. */
+function withMarks(t: Raw, marks: Swept['marks']): Raw {
+  if (!marks) return t;
+  const by = new Map(marks.map((m) => [m.reply, m.act]));
+  return withHeads(t, (h) => (repliesIn(h).some((r) => by.has(String(r.id))) ? { ...h, replies: (h.replies as unknown[]).map((r) => { const act = isRaw(r) ? by.get(String(r.id)) : undefined; return act && !(isRaw((r as Raw).acted) && ((r as Raw).acted as Raw).how === 'choice') ? { ...(r as Raw), acted: act } : r; }) } : h));
+}
 /** Every time and name a card is stored by is there, in the database too: one without would stop the write of its whole task. */
 const storable = (t: OrgThread): boolean => [t.id, t.state, t.createdAt, t.updatedAt, ...t.messages.flatMap((m) => [m.id, m.at])].every((x) => typeof x === 'string' && !!x);
 /** The cards of one node as they are to stand, or why one is not written. Each is taken in as any threads file is, old forms made today's (threads-model.ts normalizeThreads). `on`: what stands now and what comes back with them. */
@@ -128,7 +134,7 @@ async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<stri
     const text = texts.get(swept.id);
     await yieldLoopTurn();
     if (!text) { left.push({ swept, why: 'unreadable' }); continue; }
-    const had = messageIds(text).length, { card: rest, out: elsewhere, kept } = withoutStanding(text, on);
+    const had = messageIds(text).length, { card: rest, out: elsewhere, kept } = withoutStanding(withMarks(text, swept.marks), on);
     if (had && !messageIds(rest).length && !(isRaw(rest.opener) && storedReplies(rest).length)) { left.push({ swept, why: 'nothing_left' }); continue; }
     const shared = (t2: Raw): unknown[] => headsOf(t2).map((h) => h as Raw).filter((h) => !h.reqNode || h.reqNode === node).map((h) => h.req).filter((n) => n !== undefined), t = readBy(read, rest);
     // What no reader would get is not written as if it stood: one that lost a message or its first post on the way in, or has no time at all.
@@ -166,7 +172,7 @@ async function run(o: SweptAsk): Promise<SweptReport> {
   const out: SweptReport = {
     step: 'swept_back', dry_run: !!o.dryRun, at, ms: 0, backup: BACKUP, cards: { back: 0, nodes: 0, most_on_one: 0, nodes_new: 0, within_week: listed(found?.within_week ?? []), first: [] },
     left: { would_show: withUnread([]), nothing_left: listed([]), unreadable: listed([]) }, unread: withUnread([]), on_them: { messages: 0, characters: 0, elsewhere: 0, kept_for_its_answer: [], number_taken: [], number_on_two: [], parent_gone: [], waiting_for_an_answer: 0 },
-    others: Object.fromEntries(Object.entries(found?.others ?? {}).map(([k, ids]) => [k, listed(ids)])) as SweptReport['others'], messages_missing: listed(found?.messages_missing ?? []), unsure: listed(unsure),
+    others: Object.fromEntries(Object.entries(found?.others ?? {}).map(([k, ids]) => [k, listed(ids)])) as SweptReport['others'], messages_missing: listed(found?.messages_missing ?? []), missing_by_kind: missingByKind(found?.messages_missing ?? []), open_gone: found?.open_gone ?? [], unsure: listed(unsure),
     before: is.counts, after: is.counts, in_sight: { before: is.inSight, after: is.inSight }, git: found?.git ?? { here: true, logs: 0, versions: 0, failed: 0, looks: 0 }, nodes_looked_at: found?.nodes ?? 0, not_reached: found?.not_reached ?? [], failed: [],
   };
   const wrote: Written = { version: 1, at, dry: plan?.at ?? at, nodes: {} }, left: Array<{ swept: Swept; why: Left; open?: ShapeCounts }> = [], done: Made[] = [];
