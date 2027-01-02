@@ -252,7 +252,7 @@ async function handlePrompt(id, params) {
   // Answers, then its main thread never comes back: alive, deaf to every request and to SIGTERM.
   if (text.includes('then-goes-deaf')) {
     process.on('SIGTERM', () => {});
-    setTimeout(() => { for (;;) { /* a loop that never yields */ } }, 50);
+    setTimeout(() => { fs.writeFileSync(process.env.MOCK_ACP_DEAF_FILE, ''); for (;;) { /* a loop that never yields */ } }, 50);
   }
   if (text.includes('pi-retries-forever')) {
     let attempt = 0;

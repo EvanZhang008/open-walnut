@@ -157,10 +157,11 @@ describe('an adapter turn past its bound', () => {
 
 describe('a message for an adapter that no longer answers', () => {
   it('is never given to it: the adapter is ended, and the refusal sends the message to a fresh worker', async () => {
-    const w = await session({ WALNUT_ADAPTER_PULSE_MS: '500' })
+    const deaf = path.join(tmpDir, 'deaf')
+    const w = await session({ WALNUT_ADAPTER_PULSE_MS: '500', MOCK_ACP_DEAF_FILE: deaf })
     await op(w, 'prompt', { commandId: 'c1', walnutMessageId: 'm1', text: 'then-goes-deaf' })
     await waitFor(() => turnEnd('c1'), Boolean, 'the first turn')
-    await new Promise((r) => setTimeout(r, 200))
+    await waitFor(() => fs.existsSync(deaf), Boolean, 'the adapter to go deaf')
     const sent = await op(w, 'prompt', { commandId: 'c2', walnutMessageId: 'm2', text: 'hello' })
     expect(sent.error?.kind, JSON.stringify(sent)).toBe('no_worker')
     expect(gone).toBeGreaterThan(0)
