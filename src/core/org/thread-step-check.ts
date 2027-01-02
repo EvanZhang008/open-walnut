@@ -14,7 +14,7 @@ import { withNewsOpening } from './news-opens-card.js';
 import { isOpenerCopy } from './thread-message-fields.js';
 import { withCloseHandled } from './thread-close-handled.js';
 import { withQuietRead } from './thread-done-marks.js';
-import { FIRST_MARKS, withRequests } from './thread-requests-write.js';
+import { FIRST_MARKS, withRequests, type NumberMarks } from './thread-requests-write.js';
 import { requestsStand, type RequestStand } from './requests-stand.js';
 import { norm } from './thread-text-stands.js';
 import { messageStatus, status5Of, statusItemsOf, unansweredOf, type Status5, type Status5Thread } from './thread-status5.js';
@@ -58,8 +58,8 @@ export function fewerWithAsk(was: Sees, is: Sees, id: string): 0 | 1 | null {
 }
 
 /** `wrote`, a write of the node on `before` at `at`, as the store's write step leaves it (threads-store.ts). */
-export function asStored(before: ThreadsFile, wrote: ThreadsFile, at: string): ThreadsFile {
-  const filed = withRequests(before, wrote, { node: before.taskId, marks: FIRST_MARKS, at }).file;
+export function asStored(before: ThreadsFile, wrote: ThreadsFile, at: string, marks: NumberMarks = FIRST_MARKS): ThreadsFile {
+  const filed = withRequests(before, wrote, { node: before.taskId, marks, at }).file;
   return withNewsEndingSnooze(before, withQuietRead(before, withCloseHandled(before, withNewsOpening(before, filed, at), at), at), at);
 }
 /** `t` after an ordinary write on another card of its node. */

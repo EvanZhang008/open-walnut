@@ -225,7 +225,9 @@ describe('the marks', () => {
     expect(fs.readFileSync('src/core/org/thread-placed-list.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)).toEqual(['readAt: _r']);
     // thread-old-reads.ts: the one change of older cards, by the guess of before, for his messages from before this version ran alone.
     expect(fs.readFileSync('src/core/org/thread-old-reads.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)?.map((w) => w.trim())).toEqual(['readAt: ReadonlyMap<string', 'readAt: at', 'readAt: on', 'readAt: new Map(is.messages.flatMap((m): Array<[string']);
-    const reviewed = new Set(['thread-old-reads.ts', 'threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts', 'thread-requests-replies.ts', 'thread-placed-list.ts']);
+    // thread-put-back.ts: an answer on a card a repair put back is over at that time, by the same writer (withReads); when he had read it before is kept in the card's record.
+    expect(fs.readFileSync('src/core/org/thread-put-back.ts', 'utf8').match(/\breadAt:\s[^,}]+/g)).toEqual(['readAt: ReadonlyMap<string']);
+    const reviewed = new Set(['thread-put-back.ts', 'thread-old-reads.ts', 'threads-model.ts', 'thread-answer-ack.ts', 'thread-ack-undo.ts', 'thread-one-of-two.ts', 'thread-chat-answers.ts', 'thread-requests-replies.ts', 'thread-placed-list.ts']);
     for (const other of fs.readdirSync('src/core/org').filter((f) => f.endsWith('.ts') && !reviewed.has(f))) {
       const text = fs.readFileSync(`src/core/org/${other}`, 'utf8');
       expect(/\breadAt:\s/.test(text), `${other} writes a thread read mark`).toBe(false);

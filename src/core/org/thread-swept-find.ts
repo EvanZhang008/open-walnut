@@ -19,7 +19,7 @@ import { threadsHistory, type HistoryCounts, type ThreadsHistory } from './threa
 const LOOK_EVERY_MS = 12 * 3600_000;
 
 /** Where a card stood last: the version of its node's file, when that was written, and when the next one without it was. */
-export interface Swept { id: string; node: string; sha: string; at: number; gone: number; closed: string; /** It may have said more than this version does: the one after it could not be read, or another one has a message of his or an answer that is nowhere now. */ unsure?: true; /** Read marks another side of the history has on its replies: they come along. */ marks?: Array<{ reply: string; act: Raw }> }
+export interface Swept { id: string; node: string; sha: string; at: number; gone: number; closed: string; /** It may have said more than this version does: the one after it could not be read, or another one has a message of his or an answer that is nowhere now. */ unsure?: true; /** Read marks another side of the history has on its replies: they come along. */ marks?: Array<{ reply: string; acted: Raw }> }
 /** Why one that is gone is not put back. */
 export const NOT_BACK = ['merge_record', 'sign_of_a_move', 'merged_into_another', 'open_when_last_seen', 'closed_this_week'] as const;
 export interface SweptFound {
@@ -49,7 +49,7 @@ export function standsToo(on: Standing, t: Raw): void {
 }
 
 /** One thing a card holds. `mark`: what he did with the message `text` names, no words. `one`: it is said once, so the same name with other words on two sides is two things. */
-interface Word { name: string; kind: Kind; at: string; text: unknown; mark?: true; one?: true; act?: Raw }
+interface Word { name: string; kind: Kind; at: string; text: unknown; mark?: true; one?: true; acted?: Raw }
 const KINDS = ['his', 'reply', 'answer', 'choice', 'first_post', 'last_word', 'mark'] as const;
 type Kind = (typeof KINDS)[number];
 /** What a card lacks. `beside`: no version before the one taken had it, so it is on another side; else it was taken off on the way to it. `words_here`: the card says the same at another time. */
@@ -71,7 +71,7 @@ function wordsOf(t: Raw): Word[] {
     const when = at(m.at);
     if (isRaw(m.acted)) {
       const name = typeof m.id === 'string' ? m.id : when, { at: by, how, pick, ended } = m.acted;
-      out.push({ name: `${name} acted`, kind: 'mark', act: m.acted, at: at(by), text: `${name} ${String(how)}`, mark: true });
+      out.push({ name: `${name} acted`, kind: 'mark', acted: m.acted, at: at(by), text: `${name} ${String(how)}`, mark: true });
       // Its own name: the other machine may have marked the same question done later, and know nothing of his choice.
       if (how === 'choice' || ended) out.push({ name: `${name} choice`, kind: 'choice', at: at(by), text: `${name} choice ${JSON.stringify(pick ?? null)}`, mark: true, one: true });
     }
@@ -83,7 +83,7 @@ function wordsOf(t: Raw): Word[] {
 /** What the card keeps for itself, often the copy of a message on it with another time. */
 const CARDS_OWN = /^(?:first_post|last_word)$/;
 /** `first`: the oldest version read that has it. */
-interface Held { at: string; key: string | undefined; kind: Kind; first: string; act?: Raw }
+interface Held { at: string; key: string | undefined; kind: Kind; first: string; acted?: Raw }
 type Said = Map<string, Held>;
 /** One look at a card: the version, when it was written and when the next one was, and what of it is asked. */
 export interface Sight { node: string; sha: string; at: number; gone: number; as: 'card' | 'merge_record' | 'sign_of_a_move'; closed?: string; was: string[]; messages: string[]; unsure?: true; /** What it left behind stood in that node after it. */ left?: true; /** Of a record of a merge: the card it went into. */ into?: string }
@@ -154,7 +154,7 @@ function keepLater(said: Said, name: string, at: string, make: () => Held): void
 function heard(said: Said, t: Raw, sha: string): void {
   for (const x of wordsOf(t)) {
     const had = said.get(x.name);
-    if (had?.at === x.at) had.first = sha; else keepLater(said, x.name, x.at, () => ({ at: x.at, key: timedKey(x) ?? ` ${saidKey(x.text)}`, kind: x.kind, first: sha, ...(x.act ? { act: x.act } : {}) }));
+    if (had?.at === x.at) had.first = sha; else keepLater(said, x.name, x.at, () => ({ at: x.at, key: timedKey(x) ?? ` ${saidKey(x.text)}`, kind: x.kind, first: sha, ...(x.acted ? { acted: x.acted } : {}) }));
   }
 }
 const heardBeside = (sides: Seen['sides'], t: Raw): void => { for (const x of wordsOf(t)) { const key = x.one ? timedKey(x) : undefined; if (key) sides.set(`${x.name} ${key}`, { name: x.name, key, kind: x.kind }); } };
@@ -166,13 +166,13 @@ function saidOn(t: Raw, sha: string): Seen['now'] {
   return { names, keys, texts: new Set([...keys].map(wordsIn)) };
 }
 /** What a card held in any version read that the one taken of it lacks and that stands nowhere else, by a message's id (`there`) or the same words of the same time (`said`). */
-export function lacks(s: Seen, there: (name: string) => boolean, said: (key: string) => boolean): Array<Omit<Missing, 'thread' | 'beside'> & { first?: string; act?: Raw }> {
+export function lacks(s: Seen, there: (name: string) => boolean, said: (key: string) => boolean): Array<Omit<Missing, 'thread' | 'beside'> & { first?: string; acted?: Raw }> {
   const { now } = s, standsAs = (key: string): boolean => now.keys.has(key) || said(key);
   const lost = [...s.said].filter(([name, x]) => {
     const its = now.names.get(name);
     if ((its && its.at >= x.at) || (CARDS_OWN.test(name) && x.key && now.texts.has(wordsIn(x.key)))) return false;
     return !(there(name) || (x.key && standsAs(x.key)));
-  }).map(([message, { kind, key, first, act }]): ReturnType<typeof lacks>[number] => ({ message, kind, words_here: !!key && now.texts.has(wordsIn(key)), first, ...(act ? { act } : {}) }));
+  }).map(([message, { kind, key, first, acted }]): ReturnType<typeof lacks>[number] => ({ message, kind, words_here: !!key && now.texts.has(wordsIn(key)), first, ...(acted ? { acted } : {}) }));
   for (const { name, key, kind } of s.sides.values()) if (now.names.has(name) && !standsAs(key) && !lost.some((x) => x.message === name)) lost.push({ message: name, kind, words_here: false });
   return lost;
 }
@@ -206,11 +206,11 @@ export async function findSwept(o: LookInput & { on: Standing }): Promise<SweptF
     for (const c of out.cards) {
       if (missing.has(c.id)) continue;
       const lost = lacks(all.get(c.id)!, (name) => o.on.messages.has(name) || names.has(name), (key) => o.on.words.has(key) || keys.has(key));
-      const taken = seen.get(c.id)!.sha, its = lost.map(({ first, act, ...x }) => ({ ...x, act, beside: !first || !cameBefore(first, taken) }));
+      const taken = seen.get(c.id)!.sha, its = lost.map(({ first, acted, ...x }) => ({ ...x, acted, beside: !first || !cameBefore(first, taken) }));
       // That he read a reply is no word: a mark the other side has comes along; one taken off on the way to this version (his Undo) stays off.
-      const marks = its.flatMap((x) => (x.kind === 'mark' && x.beside && x.act && !x.message.startsWith('at ') ? [{ reply: x.message.slice(0, -' acted'.length), act: x.act }] : []));
+      const marks = its.flatMap((x) => (x.kind === 'mark' && x.beside && x.acted && !x.message.startsWith('at ') ? [{ reply: x.message.slice(0, -' acted'.length), acted: x.acted }] : []));
       if (marks.length) c.marks = marks;
-      const words = its.flatMap(({ act: _act, ...x }) => (x.kind === 'mark' ? [] : [{ thread: c.id, ...x }]));
+      const words = its.flatMap(({ acted: _act, ...x }) => (x.kind === 'mark' ? [] : [{ thread: c.id, ...x }]));
       if (!words.length) continue;
       missing.set(c.id, words);
       if (!c.unsure) { c.unsure = true; more = true; }

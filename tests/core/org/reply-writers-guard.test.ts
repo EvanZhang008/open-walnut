@@ -36,6 +36,8 @@ const LISTED: Record<string, string> = {
   'src/core/org/thread-reworded-list.ts: made.reply =': 'the step `reword`, asked for by hand from a list: a few named words of the summary put otherwise where its message is given the same; its time, writer and whole stay, the digests move with it',
   'src/core/org/threads-model.ts: ...patch': 'the store\'s own patch before it is written (a returned decision, the kept earlier result): it reaches setReply',
   'src/core/org/thread-one-body.ts: next.reply =': 'the write that opens a thread, with no summary given: the first post\'s words as the summary too, one message, its writer and session the post\'s own (oneBody); no earlier words stand there',
+  'src/core/org/thread-merged-back.ts: ...p': 'a message a merge dropped (LostPut.reply), marked as over, not a card\'s summary',
+  'src/core/org/thread-merged-words.ts: ...x': 'the same: one message of a card that went, as a reader takes it',
   'src/core/org/thread-reply-view.ts: ...t': 'drawnSummary: the copy a client\'s read is sent (the summary without its carried note), never stored',
   'src/core/org/kept-served.ts: ...card': 'a decision a card keeps, as the card that asks it (asQuestion): read only, never stored',
   'src/core/org/held-ask-view.ts: ...t': 'a view of a task\'s ask as its thread, read only, never stored',

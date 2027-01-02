@@ -307,6 +307,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'src/core/org/pressed-question.ts#idOverPlace': { how: 'own', why: 'the question of the place a send names on this card, against the one it names by its id' },
   'src/core/org/pressed-question.ts#questionsOf': { how: 'own', why: 'the questions of the one card he pressed on, to find the one his page named' },
   'src/core/org/same-question.ts#namesAnother': { how: 'own', why: 'whether his message names another question of the same card than this one' },
+  'src/core/org/thread-put-back.ts#ended': { how: 'own', why: 'whether a message of the card a repair puts back asks a question already, before its reopen files it' },
   'src/core/org/thread-pressed.ts#pressOf': { how: 'own', why: 'the question his filed message names on the same card, for the words that tell its press' },
   'src/core/org/thread-requests-write.ts#answerOf': { how: 'own', why: 'the question the card asked, so words of his that name another are no answer to it' },
   'src/core/org/thread-requests-write.ts#askNamedBy': { how: 'own', why: 'an open ask of the same card, which his message may say it does not answer' },

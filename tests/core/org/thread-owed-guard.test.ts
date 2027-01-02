@@ -95,6 +95,7 @@ const NOT_A_COUNT: Record<string, string> = {
   'src/core/org/thread-reply-standing.ts': 'ReplyStanding.unanswered: his last message has its reply',
   'src/core/org/thread-one-shape.ts': 'the count of messages the card\'s own status reads as waiting for an answer (thread-status5.ts statusItemsOf, `owed`), the same before and after the one change of older threads',
   'src/core/org/thread-one-shape-steps.ts': 'that same count, less those a list by name ended the wait of (thread-answered-list.ts)',
+  'src/core/org/thread-swept-back.ts': 'the same count of a card put back, and which cards they are: their messages by the status rule (unansweredOf)',
 }
 const COUNTERS = [...new Set([...['src/ops', 'src/core/org', 'src/web/routes'].flatMap(srcFiles).filter((f) => f !== RULE && COUNT_WORDS.test(code(read(f)))), ...Object.keys(NOT_A_COUNT)])].sort()
 
@@ -118,6 +119,7 @@ describe('a count of his questions with no answer is the rule\'s', () => {
     'src/core/org/thread-reminded.ts': 'waitsOnNode: the threads\' reminder names no message the status calls answered (2026-12-26: it did, and the node answered it a second time)',
     'src/core/org/request-records.ts': 'recordsNow: which of his messages an older card says wait, as its Requests are first kept',
     'src/core/org/thread-step-check.ts': 'standsOf: the check of every step, that the same questions of his are owed an answer after it',
+    'src/core/org/thread-swept-back.ts': 'waitsOn: which cards that come back hold a message of his nobody answered, and when he wrote it: a list in the report',
     'src/core/org/thread-summary-said.ts': 'seesOwed: the check of a step, that the same questions of his are owed an answer after it',
     'src/core/org/threads-model.ts': 'mergeThreads: two cards made one never read done while a question of his on either waits',
     'src/core/org/message-reactions.ts': 'withReactions: an emoji that settled none of his messages still waiting is told, never taken as their answer',

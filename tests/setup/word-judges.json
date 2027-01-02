@@ -303,6 +303,7 @@
     "src/core/org/thread-closed-by.ts#closedUpdate same",
     "src/core/org/thread-last-id.ts#lastNamed same",
     "src/core/org/thread-merged-back.ts#build same",
+    "src/core/org/thread-merged-words.ts#saidOn same",
     "src/core/org/thread-message-fields.ts#reworded same",
     "src/core/org/thread-notes-cut.ts#notesCut same",
     "src/core/org/thread-one-body.ts#oneMessage same",

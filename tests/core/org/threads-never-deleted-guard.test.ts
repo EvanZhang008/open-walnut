@@ -128,7 +128,7 @@ const TAKES: Record<string, [number, string]> = {
 const READS: Record<string, number> = {
   'ack-of-answered.ts': 1, 'ask-named-again.ts': 1, 'ask-taken.ts': 1, 'ask-threads.ts': 1, 'reflection/day-words.ts': 1, 'reply-card-decision.ts': 1, 'reply-part-answers.ts': 1,
   'request-records.ts': 1, 'thread-capture-said.ts': 2, 'thread-decision-pairs.ts': 1, 'thread-decision-waits.ts': 1, 'thread-kept-fields.ts': 1, 'thread-merged-record.ts': 2, 'thread-one-shape-back.ts': 1,
-  'thread-one-shape-run.ts': 5, 'thread-one-shape-steps.ts': 2, 'thread-parents.ts': 1, 'thread-placed-list.ts': 1, 'thread-reply-follow.ts': 1, 'thread-reply.ts': 2, 'thread-report-ask.ts': 1, 'thread-unmerge.ts': 2,
+  'thread-one-shape-run.ts': 5, 'thread-one-shape-steps.ts': 2, 'thread-parents.ts': 1, 'thread-placed-list.ts': 1, 'thread-reply-follow.ts': 1, 'thread-reply.ts': 2, 'thread-report-ask.ts': 1, 'thread-swept-find.ts': 1, 'thread-unmerge.ts': 2,
   'turn-arrivals.ts': 1, 'turn-words.ts': 1,
 }
 const PUT = /\b(?:threads|messages|replies): [^;]*?\.filter\(/

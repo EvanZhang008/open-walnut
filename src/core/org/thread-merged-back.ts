@@ -14,11 +14,14 @@
  * word there would read as one. Words that stood in the summary alone, his to read there, are his to read in the reply that
  * says them now, once (`summary`). A thread where anything else he has to read or answer would change gets nothing, and is named.
  *
+ * One marked `over` by its finder (thread-merged-words.ts: too old to ask for his eyes now) is over by the put-back instead (thread-put-back.ts).
+ *
  * And his act on a reply that a merge brought along with only the old read mark, where a source shows he did it.
  */
 import { actSettlesDecision, hisOwnAct, nextPlace, standingAsk, type ReplyAct, type ThreadReply } from './thread-requests.js';
 import { REPLY_ID_RE } from './thread-message-fields.js';
 import { countThread, isRaw, refOf, repliesIn, storedReplies, withHeads, type Raw, type ShapeCounts } from './thread-one-shape.js';
+import { overAt, withPutBack } from './thread-put-back.js';
 import { norm } from './thread-text-stands.js';
 import type { ReadBy } from './thread-one-shape-once.js';
 import { statusItemsOf, type Status5Thread } from './thread-status5.js';
@@ -27,7 +30,7 @@ import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
 
 /** A reply under the first post of `gone` before that thread was merged, as a source has it. `first`: the id of that first post. */
-export interface LostPut { gone: string; first?: string; /** The message of his it stood under, where that one is here too. */ under?: string; merged_at: string; source: string; version_at: string; reply: Raw }
+export interface LostPut { gone: string; first?: string; /** The message of his it stood under, where that one is here too. */ under?: string; merged_at: string; /** What he never acted on is over by the repair: marked at its time, and the card says so (thread-put-back.ts). */ over?: true; source: string; version_at: string; reply: Raw }
 /** His act on a reply that is still there (`reply`: its id or name, under his message `message`). */
 export interface LostAct { message: string; reply: string; acted: Raw }
 /** What one kept thread gets back. */
@@ -73,7 +76,7 @@ export function putBack(kept: Raw, lost: Lost, read: ReadBy, now: number, there:
     if (t && unread.size && summaryAlone(kept, read) && !summaryAlone(b.made, read) && [...unread].some((id) => isOfMessage(summaryKept(read(b.made)!), { id }))) b.summary = true;
     return [...(was.decisions === is.decisions ? [] : ['decisions']), ...(was.unanswered === is.unanswered ? [] : ['unanswered']), ...(is.unread === was.unread + unread.size - b.acts.length - (b.summary ? 1 : 0) ? [] : ['unread'])];
   };
-  const [plain, news] = [false, true].map((asNews) => build(kept, lost, there, waits, asNews)) as [PutBack, PutBack];
+  const [plain, news] = [false, true].map((asNews) => build(kept, lost, there, waits, asNews, new Date(now).toISOString())) as [PutBack, PutBack];
   // A closed thread waits for nothing.
   const out = [plain, news].find((b) => !changes(b).length) ?? (t?.closed ? news : undefined);
   if (!out) return { made: kept, put: [], acts: [], left: [...lost.put.map((p) => ({ reply: refOf(p.reply), gone: p.gone })), ...lost.acts.map((a) => ({ reply: a.reply }))].map((x) => ({ ...x, why: 'would_change_more' as const, would: changes(news) })) };
@@ -94,12 +97,12 @@ const summaryAlone = ({ closed: _closed, ...t }: Raw, read: ReadBy): boolean => 
 /** Which of two of the same words and time says them for both: the one he acted on, then one that is his to read; one that a writer or the store marked is no proof he read them, and stands for no unread one. */
 const standing = (r: Raw): number => (hisOwnAct(actOf(r)) ? 2 : markOf(r).mark === 'unread' ? 1 : 0);
 
-function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: ReadonlySet<unknown>, asNews: boolean): PutBack {
+function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: ReadonlySet<unknown>, asNews: boolean, at: string): PutBack {
   const out: PutBack = { made: kept, put: [], acts: [], left: [] };
   const under = new Map<Raw, Raw[]>(), names = new Map<string, string>(), ids = new Set<unknown>();
-  let next = typeof kept.nextN === 'number' ? kept.nextN : undefined;
+  let next = typeof kept.nextN === 'number' ? kept.nextN : undefined, ended = false;
   // Of two of the same words and time one comes back (standing).
-  const all = [...lost.put].sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)) || standing(b.reply) - standing(a.reply));
+  const all = lost.put.map((p) => (p.over ? { ...p, reply: overAt(p.reply, at) } : p)).sort((a, b) => String(a.reply.at).localeCompare(String(b.reply.at)) || standing(b.reply) - standing(a.reply));
   const sayingOf = (r: Raw): string => JSON.stringify([r.at, norm(String(r.text))]), said = new Map<string, number>();
   const say = (r: Raw): void => { said.set(sayingOf(r), Math.max(said.get(sayingOf(r)) ?? 0, standing(r))); };
   storedReplies(kept).forEach(say);
@@ -125,6 +128,7 @@ function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: Readon
       ...(next !== undefined ? { n: next++ } : {}), ...(typeof n === 'number' ? { was: { thread: p.gone, n, ...(isRaw(was) ? { was } : {}) } } : {}),
     });
     names.set(`${p.gone} ${String(name)}`, `${round}${place}`); ids.add(id);
+    if (p.over) ended = true;
     out.put.push({ reply: id, gone: p.gone, mark, by, as_news: news });
   }
   const made = withHeads(kept, (h) => {
@@ -139,6 +143,7 @@ function build(kept: Raw, lost: Lost, there: ReadonlySet<unknown>, waits: Readon
     return { ...h, replies: [...replies, ...(under.get(h) ?? [])] };
   });
   if (out.put.length || out.acts.length) out.made = out.put.length && next !== undefined ? { ...made, nextN: next } : made;
+  if (ended) out.made = withPutBack(out.made, at);
   return out;
 }
 

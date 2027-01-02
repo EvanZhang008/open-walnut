@@ -516,9 +516,9 @@ export const endedByClose = (t: Pick<OrgThread, 'closed' | 'messages'>, asked: s
 
 /**
  * The user took back the close of `was`, which rested on the user's word: opened it again by itself, or undid that close. A new line on the card, or an agent,
- * opens it too and takes nothing back: the question it was closed on stays over. Pure.
+ * opens it too and takes nothing back: the question it was closed on stays over. So does one of a card a repair put back with that very close on it (OrgThread.putBack). Pure.
  */
-export const closeTakenBack = (was: OrgThread, now: OrgThread): boolean => !!was.closed && closedOnHisWord(was) && !now.closed
+export const closeTakenBack = (was: OrgThread, now: OrgThread): boolean => !!was.closed && closedOnHisWord(was) && !now.closed && was.putBack?.closed !== was.closed.at
   && ((now.reopenedByHim ?? '') > was.closed.at || (was.ackUndo?.length ?? 0) > (now.ackUndo?.length ?? 0));
 
 /** His close of `t` stands for the question `ask`: he closed it after it was asked. Asked anew since, with what changed, it opens again. Pure. */

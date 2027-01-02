@@ -109,6 +109,7 @@ const NOT_OWED: Record<string, string> = {
   'src/ops/org-threads.ts > threadMessageAnswer': 'no message\'s answer: `caller.answer` in thread_get, the op under it, is the room the caller has for what it reads back',
   'src/core/org/thread-requests-replies.ts > placedUnder': 'the step `placed`, by hand: finds the copy of a moved reply\'s words, and a slot that is free for it. Holding words keep their slot: the reply moved there is what answers the message, and it is owed no more',
   'src/core/org/thread-old-reads.ts > withReads': 'puts the marks guessed chose, which asks heldForHisAct, on a message that still has its answer',
+  'src/core/org/thread-put-back.ts > ended': 'which messages of a card put back keep an answer with no read mark, a held one too: all on it is over',
   'src/core/org/thread-one-shape-counts.ts > factsOf': 'the lines a card holds before and after a repair step, holding words too, so that none is lost: only compared',
   'src/core/org/thread-swept-find.ts > standsToo': 'which words stand on the install now, holding words too, so that none comes back twice: only compared',
   'src/core/org/thread-swept-back.ts > withoutStanding': 'whether the words kept on a message of a deleted card stand elsewhere, holding words too, so that none is left out: only compared',

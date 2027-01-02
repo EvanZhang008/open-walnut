@@ -118,6 +118,7 @@
     "src/core/org/thread-keep-one.ts#sameWords says",
     "src/core/org/thread-keep-one.ts#sameWords standsIn",
     "src/core/org/thread-merged-lost.ts#standsNow standsIn",
+    "src/core/org/thread-merged-words.ts#mergedWords standsIn",
     "src/core/org/thread-message-numbers.ts#carryFirstPosts oneMessage",
     "src/core/org/thread-old-reads.ts#keptForHim saysHead",
     "src/core/org/thread-old-reads.ts#keptForHim saysKept",

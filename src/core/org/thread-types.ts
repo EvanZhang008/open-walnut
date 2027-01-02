@@ -356,6 +356,13 @@ export interface OrgThread extends ReplyCardThreadFields, RequestThreadFields, C
   holds?: true;
   /** Closed, when the last thread under it left (parentsKept): its week runs from then, so an Undo of that finds it. */
   heldUntil?: string;
+  /**
+   * When a repair brought this card, or messages on it, back to him (thread-put-back.ts): a mark made at one of these times is that repair's, not his press.
+   * `boxes`: what it ended that is no reply yet, by the key of its box: `opener` (its mark, entriesRead, has no time of its own), or the message of
+   * his an older answer is kept on. `summary`: the time of each summary it ended; another one since is not its. `closed`: the close a whole card came back with, whose questions are over for good; none where only messages on it were put back.
+   * `read`: when he had read one of these before, by the same key, where the put-back's mark took the place of that time. An older version keeps the field and does not read it. Added 2027-01-02.
+   */
+  putBack?: { at: string[]; boxes?: string[]; summary?: string[]; closed?: string; read?: Record<string, string> };
   /** He took it out of a parent or moved it elsewhere, or anyone did so with a parent Walnut placed (thread-layers.ts withBranch): what it was taken from (`apart`). A release that still places threads by itself (until 2026-12-28) never puts it back there. */
   branchRefused?: ThreadBranchRefused;
   /** A status line's words went above the result he has not read, kept here (experiment threads_line_words_current, thread-words-over.ts). Holds only while `at` is `replyAt`; an older version keeps it unread. */

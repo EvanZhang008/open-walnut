@@ -597,6 +597,11 @@ function normalizeThread(t: unknown): OrgThread | null {
     const kept = r && typeof r === 'object' ? Object.fromEntries((['opener', 'description'] as const).filter((k) => isStr(r[k])).map((k) => [k, r[k] as string])) : {};
     if (Object.keys(kept).length) next.entriesRead = kept; else delete next.entriesRead;
   }
+  if (next.putBack !== undefined) {
+    const b = next.putBack as { at?: unknown; boxes?: unknown; summary?: unknown; closed?: unknown; read?: unknown } | null, at = Array.isArray(b?.at) ? b.at.filter(isStr) : [], boxes = Array.isArray(b?.boxes) ? b.boxes.filter(isStr) : [];
+    const summary = Array.isArray(b?.summary) ? b.summary.filter(isStr) : [], read = Object.entries(b?.read && typeof b.read === 'object' ? b.read : {}).filter((e): e is [string, string] => isStr(e[1]));
+    if (at.length) next.putBack = { at, ...(boxes.length ? { boxes } : {}), ...(summary.length ? { summary } : {}), ...(isStr(b?.closed) ? { closed: b.closed } : {}), ...(read.length ? { read: Object.fromEntries(read) } : {}) }; else delete next.putBack;
+  }
   delete (next as { askAfterAnswer?: unknown }).askAfterAnswer; // A build of 2026-12-22 set a decision aside here; his reply ends it now (thread-return.ts).
   if (next.needsAt !== undefined && !(isStr(next.needsAt) && Number.isFinite(Date.parse(next.needsAt)))) delete next.needsAt;
   if (!validMove(next.movedTo)) delete next.movedTo;
@@ -2069,6 +2074,8 @@ export function mergeThreads(file: ThreadsFile, fromId: string, intoId: string, 
     // Its id, and the ids merged into it before, name the target from now on (threadIdNow), and its title finds
     // it (OrgThread.wasBy); a chat message filed onto the card, with no title of its own, is no merge of two cards and is found by its words.
     was: wasIds,
+    // Messages a repair brought back say so on the card they go to as well; the first post and the summary that go along are messages there.
+    ...(from.putBack ? { putBack: bothPutBack(into.putBack, from.putBack) } : {}),
     wasBy: Object.fromEntries(Object.entries({ ...from.wasBy, ...into.wasBy, [fromId]: { by, at, ...(named ? { title: from.title } : {}) } }).filter(([id]) => wasIds.includes(id))),
     ...(watched ? { watched } : {}),
     ...(needsBuzzedAt ? { needsBuzzedAt } : {}),
@@ -2395,7 +2402,8 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
   const left = new Set(from.messages.map((m) => m.mergedFrom));
   const origins = new Set(cur.messages.filter((m) => going.has(m.id) && m.mergedFrom && !left.has(m.mergedFrom)).map((m) => m.mergedFrom!));
   const ids = wasSplit(from, origins);
-  const thread: OrgThread = { ...first, ...ids.out, ...(rest.length ? { messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : {}) };
+  // What a repair brought back says so on the card it goes to (OrgThread.putBack).
+  const thread: OrgThread = { ...first, ...ids.out, ...(cur.putBack ? { putBack: putBackOf(cur.putBack, (id) => going.has(id)) } : {}), ...(rest.length ? { messages: [first.messages[0]!, ...rest].sort((a, b) => a.at.localeCompare(b.at)) } : {}) };
   const settled = opts.keepOpen ? ids.kept : ackReaction(ids.kept, by, at);
   // What an Undo puts back (thread-undoable.ts): the thread the words came from, by its title as he knew it.
   const marks = Object.fromEntries(Object.entries(mergeMarks(cur.messages.filter((m) => going.has(m.id)))).filter(([, m]) => Object.keys(m).length));
@@ -2411,6 +2419,17 @@ export function splitThreadMessage(file: ThreadsFile, threadId: string, messageI
     // A message a merge brought in, taken back out alone: the merge is undone (ThreadMessage.mergedFrom).
     undo: !!mergedFrom && going.size === 1,
   };
+}
+
+/** What a repair brought back (OrgThread.putBack), for the card some of its messages go to: `goes`, those. */
+function putBackOf({ at, boxes, read }: NonNullable<OrgThread['putBack']>, goes: (id: string) => boolean): NonNullable<OrgThread['putBack']> {
+  const its = boxes?.filter(goes) ?? [], was = Object.entries(read ?? {}).filter(([id]) => goes(id));
+  return { at, ...(its.length ? { boxes: its } : {}), ...(was.length ? { read: Object.fromEntries(was) } : {}) };
+}
+/** That of `from` on the card it is merged into: its first post and summary are messages there, or are not there. */
+function bothPutBack(into: OrgThread['putBack'], from: NonNullable<OrgThread['putBack']>): NonNullable<OrgThread['putBack']> {
+  const its = putBackOf(from, (id) => id.startsWith('tm-')), boxes = [...new Set([...(into?.boxes ?? []), ...(its.boxes ?? [])])], read = { ...its.read, ...into?.read }, summary = [...new Set([...(into?.summary ?? []), ...(from.summary ?? [])])];
+  return { at: [...new Set([...(into?.at ?? []), ...from.at])], ...(boxes.length ? { boxes } : {}), ...(summary.length ? { summary } : {}), ...(into?.closed ? { closed: into.closed } : {}), ...(Object.keys(read).length ? { read } : {}) };
 }
 
 /** The ids of `out` taken off `t` (`kept`), and the fields that put them on the thread their messages went to. Pure. */

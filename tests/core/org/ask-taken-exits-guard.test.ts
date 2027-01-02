@@ -135,6 +135,8 @@ const WRITERS: Record<string, string[]> = {
   'src/core/org/one-decision-answered.ts': ['his message after the ask'],
   // It counts the group a copy with nothing left for him would be in, and stores no thread: no exit.
   'src/core/org/reply-card-decision.ts': ['state:answered'],
+  // A card closed long ago that a repair puts back, its question over: nothing of a task's work waits on it.
+  'src/core/org/thread-put-back.ts': ['state:answered'],
   'src/core/org/thread-ack-undo.ts': ['state:answered'],
   'src/core/org/thread-back-to-him.ts': ['state:working'],
   'src/core/org/thread-ack.ts': ['state:answered', 'state:pending', 'state:working', 'closed.reacted'],

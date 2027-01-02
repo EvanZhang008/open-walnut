@@ -34,7 +34,7 @@ import { answerStands } from './request-groups.js';
 import { standsAlone } from './undecided.js';
 import { unrecordedOf } from './thread-unrecorded.js';
 import { descriptionOf } from './thread-reply-view.js';
-import { cardHost, hisOpener, keptReading, setHisByActs, snoozedNow, summaryUnread } from './thread-view.js';
+import { cardHost, hisOpener, keptReading, setHisByActs, snoozedNow, summaryAt, summaryUnread } from './thread-view.js';
 import { reachedAt } from './thread-reply-standing.js';
 import { asksAnswer, handOffOf, hasOwnAnswer, holdReplaced, personsReply } from './thread-answer-facts.js';
 import { pickedIn } from './thread-picked.js';
@@ -90,6 +90,8 @@ export interface Status5 {
   thread: ThreadStatus5; messages: Record<string, MessageStatus5>; boxes: Record<string, BoxStatus5>;
   /** How each question that waits no more ended, by the same keys (its message, the first post's box): never told as Acknowledged, for he pressed no such thing. Absent when none did. */
   ended?: Record<string, AskEnd>;
+  /** What a repair brought back and ended (thread-put-back.ts), by the same keys: handled, but by no press of his, so never told as Acknowledged. A question there is told by `ended`. Absent when none was. */
+  putBack?: Record<string, true>;
   /**
    * His messages here that nobody answered yet (THE rule: coveredIn), absent when there are none. That is what the request's
    * and the thread's WIP says; a message has no such status (2026-12-25), so while the node is at work its box has no entry
@@ -560,6 +562,26 @@ function withAll(t: Status5Thread, s: ThreadStatus5, messages: readonly MessageS
   return !isPointer(t) && !t.closed && snoozedNow(t, now) ? 'wait' : s;
 }
 
+/** Status5.putBack: each message, and each box with nothing else of the node's in it, whose mark is the repair's. */
+function putBackIn(t: Status5Thread, items: readonly Served5[], says: Readonly<Record<string, string>>, ended: Readonly<Record<string, AskEnd>>): { putBack?: Record<string, true> } {
+  const back = (t as { putBack?: { at: readonly string[]; boxes?: readonly string[]; summary?: readonly string[] } }).putBack;
+  if (!back) return {};
+  // A first post and a summary filed since have a mark of their own time.
+  const by = (r: ThreadReply): boolean => !!r.acted && (back.at.includes(r.acted.at) || (r.acted.how === 'legacy' && (r.from === 'opener' ? !!back.boxes?.includes(OPENER_KEY) : r.from === 'summary' && !!back.summary?.includes(r.at))));
+  const out: Record<string, true> = {}, others = new Set<string>(), its = new Set<string>();
+  for (const { key, post, item, reply, boxes = [] } of items) {
+    if (item.author === 'him') continue;
+    const mine = !!reply && by(reply.r);
+    if (mine) for (const k of [key, post]) if (k) out[k] = true;
+    for (const b of boxes) (mine ? its : others).add(b);
+  }
+  for (const b of its) if (!others.has(b)) out[b] = true;
+  const summary = summaryAt(t as never);
+  for (const k of [...(back.boxes ?? []), ...(summary && back.summary?.includes(summary) ? [SUMMARY_KEY] : [])]) if (!others.has(k)) out[k] = true;
+  const told = Object.keys(out).filter((k) => says[k] === 'acknowledged' && !ended[k]);
+  return told.length ? { putBack: Object.fromEntries(told.map((k) => [k, true as const])) } : {};
+}
+
 /**
  * The thread's status and each message's at `now` (ms): the most urgent of its messages, the node's
  * own word (nodeStands), and `children` (what is right below it: statusTree). In this order: a closed
@@ -595,7 +617,7 @@ export function status5Of(t: Status5Thread, now: number, children: readonly Thre
   // work going on, not a message he is through with.
   for (const m of t.messages) if (waits.has(m.id) && messages[m.id] === 'acknowledged') delete messages[m.id];
   const unrecorded = pointer ? undefined : unrecordedWords(t, items.some((x) => x.boxes?.includes(SUMMARY_KEY)), now);
-  return { thread: s, messages, boxes, ...(unrecorded ? { unrecorded } : {}), ...(Object.keys(over).length ? { ended: over } : {}), ...(unanswered.length ? { unanswered } : {}) };
+  return { thread: s, messages, boxes, ...(unrecorded ? { unrecorded } : {}), ...(Object.keys(over).length ? { ended: over } : {}), ...putBackIn(t, items, { ...messages, ...boxes, ...unrecorded }, over), ...(unanswered.length ? { unanswered } : {}) };
 }
 
 /** The thread's status alone, the one status5Of gives it, without the boxes: every list and count asks it of every thread. Pure. */

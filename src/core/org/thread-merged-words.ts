@@ -17,6 +17,7 @@ import { hisOwnAct, REPLY_SOURCES, type ReplyAct } from './thread-requests.js';
 import type { LostPut } from './thread-merged-back.js';
 import type { LostOf } from './thread-merged-lost.js';
 import { isRaw, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
+import { hisOwnWait } from './thread-put-back.js';
 import { lacks, lastSeen, nothingStands, readSwept, standsToo, timedKey, type LookInput, type Swept, type SweptFound } from './thread-swept-find.js';
 import { norm, standsIn } from './thread-text-stands.js';
 import { threadsOf } from './threads-history.js';
@@ -30,6 +31,7 @@ export interface MergedWordsReport {
   cards: number; words: Record<Kind, number>; /** Each of them: the card it goes to and the one it came from. */ lost: Array<{ node: string; thread: string; gone: string; kind: Kind; at: string }>;
   /** What another version of a card that went held and the one read does not, and that stands nowhere: named, not put. */ not_in_it: Array<{ gone: string; message: string }>;
   /** Words not put, for the card says the same at another time: a short word may have been said twice, so each is named. `his`: a message of the user. */ same_words: Array<{ gone: string; kind: Kind | 'his'; at: string }>;
+  /** Not put, for he had marked it unread again or put it aside himself: it can neither ask him now nor be over by no act of his. */ his_marks: Array<{ gone: string; kind: Kind; at: string }>;
   his_nowhere: Array<{ gone: string; message: string }>; git: SweptFound['git']; not_reached: string[]; unreadable: string[];
 }
 const isStr = (x: unknown): x is string => typeof x === 'string' && !!x.trim();
@@ -91,7 +93,7 @@ export async function mergedWords(o: LookInput & { all: readonly string[]; store
   const texts = await readSwept(stood, o.history), lost: LostOf = {};
   const report: MergedWordsReport = {
     dry_run: true, at: new Date(t0).toISOString(), ms: 0, step: 'merged_words_back', merges: { all: into.size, no_source: [...into.keys()].filter((id) => !texts.has(id) && !seen.get(id)?.card?.unsure), unsure: [...into.keys()].filter((id) => !!seen.get(id)?.card?.unsure), into_gone: [...seen].flatMap(([id, { last }]) => (!into.has(id) && last.into !== undefined && !on.cards.has(last.into) && !on.was.has(last.into) ? [{ gone: id, into: last.into }] : [])).sort((a, b) => (a.gone < b.gone ? -1 : 1)), with_loss: 0 },
-    cards: 0, words: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>, lost: [], not_in_it: [], same_words: [], his_nowhere: [], git, not_reached, unreadable,
+    cards: 0, words: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>, lost: [], not_in_it: [], same_words: [], his_marks: [], his_nowhere: [], git, not_reached, unreadable,
   };
   const held = new Map<Raw, string[]>(), given = new Set<string>();
   for (const s of stood) {
@@ -111,9 +113,10 @@ const stands = (id: unknown, at: unknown, text: string): boolean => { const k = 
       const text = reply.text as string, at = String(reply.at);
       if (stands(reply.id, at, text)) continue;
       if (here.some((x) => standsIn(text, x))) { report.same_words.push({ gone: s.id, kind, at }); continue; }
+      if (hisOwnWait(reply)) { report.his_marks.push({ gone: s.id, kind, at }); continue; }
       const his = isRaw(reply.acted) && hisOwnAct(reply.acted.how as ReplyAct);
-      // As read, by no press of his. A question is over by the mark older ones have, so it says it is asked no longer (thread-status5.ts askEnd).
-      put.push({ gone: s.id, ...first, ...(under ? { under } : {}), merged_at, source: 'git', version_at: new Date(s.at).toISOString(), reply: his ? reply : { ...reply, acted: { at: merged_at, how: reply.kind === 'ask' ? 'legacy' : 'done' } } });
+      // What he never acted on comes back over, by no press of his (thread-put-back.ts). `acted` here is only so that the dry run counts it as read.
+      put.push({ gone: s.id, ...first, ...(under ? { under } : {}), merged_at, source: 'git', version_at: new Date(s.at).toISOString(), ...(his ? {} : { over: true as const }), reply });
       report.words[kind]++;
       report.lost.push({ node: to.node, thread: String(to.card.id), gone: s.id, kind, at });
       // Two cards that said the same give it once.
