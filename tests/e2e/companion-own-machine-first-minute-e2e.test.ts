@@ -6,7 +6,8 @@
  *   - before the companion leads (its takeover window is far longer than the calls): a session's reads are
  *     answered from the companion's copy and say how old it is, a write is kept, and what only a leader does is
  *     told to ask again in a moment. Until 2026-12-31 every one of them waited for the lead, or 82 s;
- *   - what the person asks of the Mac alone says so: its settings, a start of a task that runs elsewhere;
+ *   - what the person asks of the Mac alone says so: its settings. Their start of a task that runs elsewhere is kept with
+ *     its words, and says so (the Mac makes it: tests/e2e/companion-start-words-handover-e2e.test.ts);
  *   - a task a session starts there reads as running to the one that started it, with its session, its
  *     conversation and its line on the phone;
  *   - after a restart the companion leads that machine again at the epoch it held, with no takeover window, and
@@ -54,6 +55,7 @@ async function waitFor<T>(fn: () => Promise<T> | T, ms: number, what: string): P
   throw new Error(`timed out: ${what} ${String(last ?? '')}\n${replica?.diagnostics() ?? ''}`)
 }
 const lead = async (): Promise<{ epoch: number } | undefined> => ((await phone('GET', '/api/leader')).body.leading as Array<{ host: string; epoch: number }> | undefined)?.find((l) => l.host === CLOUD_BOX_HOST_ALIAS)
+const startsOwed = () => JSON.parse(fs.readFileSync(path.join(replica.box.data, 'cache', 'journal', 'starts-owed.json'), 'utf8')).starts as unknown[]
 const listedTask = async (id: string) => ((await phone('GET', '/api/v1/tasks')).body.tasks as any[]).find((t) => t.id === id)
 const listedSession = async (taskId: string) => ((await phone('GET', '/api/v1/sessions')).body.sessions as any[]).find((s) => s.task_id === taskId)
 
@@ -127,13 +129,17 @@ describe('the companion\'s own machine, the Mac gone', () => {
     expect(set, JSON.stringify(set)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'config_writes_need_mac' } } })
     expect((await phone('GET', '/api/config')).body.config.experimental).toEqual(before)
     const start = await phone('POST', `/api/v1/tasks/${far}/start`, { message: 'snapshot-clean-turn:mended' })
-    expect(start, JSON.stringify(start)).toMatchObject({ status: 503, body: { error: { code: 'start_not_known', message: expect.stringContaining('Nothing was started or kept: press Start again in a moment.') } } })
+    expect(start, JSON.stringify(start)).toMatchObject({ status: 503, body: { error: { code: 'start_not_known', message: expect.stringMatching(/Nothing was started yet\. Your start is kept, and Walnut makes it by itself as soon as it can\./) } } })
+    expect(startsOwed()).toMatchObject([{ taskId: far, body: { message: 'snapshot-clean-turn:mended' } }])
     expect(await phone('PATCH', `/api/v1/tasks/${far}`, { phase: 'NEED_ACTION' })).toMatchObject({ status: 200 })
     expect((await listedTask(far)).user_status).toMatchObject({ state: 'needs' })
   }, 60_000)
 
   it('a task a session starts there runs to everyone who asks', async () => {
     await waitFor(lead, 180_000, 'the companion to lead its machine')
+    // The start that was kept above is for devbox, which the Mac alone reaches: still kept with its words, and not made here.
+    expect(startsOwed()).toMatchObject([{ taskId: far, body: { message: 'snapshot-clean-turn:mended' } }])
+    expect(await listedSession(far)).toBeUndefined()
     const made = await as(me, 'task_create', { title: 'Tie the knots', project: 'Dock', description: 'Tie them', message: 'snapshot-clean-turn:tied' })
     knots = String(made.result?.id)
     expect(made.result?.execution, JSON.stringify(made)).toMatchObject({ state: 'running' })
