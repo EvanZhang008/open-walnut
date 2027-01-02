@@ -194,7 +194,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
   const model = read('src/core/org/threads-model.ts')
   const reply = read('src/core/org/thread-reply.ts')
 
-  it('the only ways a reply\'s delivery is set dropped: an agent\'s on a closed thread, and his own take-back', () => {
+  it('the only ways a reply\'s delivery is set dropped: an agent\'s on a closed thread, his own take-back, and a deleted card put back', () => {
     const dropped: string[] = []
     const walk = (dir: string): void => {
       for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
@@ -206,7 +206,11 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
       }
     }
     walk(path.join(ROOT, 'src/core/org'))
-    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn', 'src/core/org/thread-reply.ts takeBackReply', 'src/core/org/thread-take-back.ts messagesTakenBack', 'src/core/org/thread-take-back.ts pickTakenBack'])
+    expect(dropped.sort()).toEqual(['src/core/org/thread-put-back.ts nothingOnItsWay', 'src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn', 'src/core/org/thread-reply.ts takeBackReply', 'src/core/org/thread-take-back.ts messagesTakenBack', 'src/core/org/thread-take-back.ts pickTakenBack'])
+    // A card an older release deleted, put back closed (thread-put-back.ts): words that had never left are not sent weeks later. They stand on it whole, it says so,
+    // and the step's answer names it. Only the step that puts whole cards back comes here.
+    const backs = fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && /(?<!function )\bputBackOver\(/.test(fs.readFileSync(path.join(ROOT, 'src', f), 'utf-8'))).map((f) => f.split(path.sep).join('/')).sort()
+    expect(backs).toEqual(['core/org/thread-swept-back.ts'])
     // deliverPending drops only an agent's reply whose thread closed; his goes.
     expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
     // takeBackReply runs only on his own take-back of words he wrote to a held thing, in its box or on the card of its task that asks it

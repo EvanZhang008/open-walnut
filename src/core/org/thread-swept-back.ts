@@ -332,6 +332,7 @@ export async function sweptWrites(): Promise<Array<{ at: string; nodes: number; 
   return out;
 }
 
+const without = (all: ShapeCounts, out: ShapeCounts): ShapeCounts => Object.fromEntries(COUNTED.map((k) => [k, all[k] - out[k]])) as unknown as ShapeCounts;
 /** The cards the write that answered this `at` put back, taken out again. */
 export const takeSweptBack = (written: string, o: { dryRun?: boolean; by?: string } = {}): Promise<SweptTaken> => alone(async () => {
   const file = named(written, 'written'), wrote = await readJsonFile<Written | null>(file, null, { readErrors: 'throw' });
@@ -353,7 +354,7 @@ export const takeSweptBack = (written: string, o: { dryRun?: boolean; by?: strin
     await yieldLoopTurn();
   }
   if (!o.dryRun) await writeJsonFile(file, { ...wrote, undone: at }, { durable: true });
-  const after = o.dryRun ? Object.fromEntries(COUNTED.map((k) => [k, before[k] - out[k]])) as unknown as ShapeCounts : (await look((await threadTaskIds()).sort())).counts;
+  const after = o.dryRun ? without(before, out) : (await look((await threadTaskIds()).sort())).counts;
   log.task.info('org threads: cards put back were taken out again', { by: o.by, dryRun: !!o.dryRun, written, back, stay: stay.length, gone });
   return { step: 'swept_back', dry_run: !!o.dryRun, at, written, taken_back: back, stay: listed(stay), gone_since: gone, before, after };
 });

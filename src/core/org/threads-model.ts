@@ -202,10 +202,10 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  * is not kept for what is unread there: he marked that so himself, and it is not new. Something said on it since (`heldUntil`) is. Pure.
  */
 export function closedKept(t: OrgThread): boolean {
-  if (holdsHisWords(t) || t.holds) return true;
-  const back = t.putBack, asPutBack = !!back?.closed && back.closed === t.closed?.at && !(t.heldUntil && t.heldUntil > back.at[back.at.length - 1]!);
-  return !asPutBack && ((!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.closed?.unread?.length);
+  return holdsHisWords(t) || !!t.holds || (!closedAsPutBack(t) && ((!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.closed?.unread?.length));
 }
+/** Closed still by the close it was put back with, nothing said on it since. */
+const closedAsPutBack = ({ putBack: back, closed, heldUntil }: OrgThread): boolean => !!back?.closed && back.closed === closed?.at && !(heldUntil && heldUntil > back.at[back.at.length - 1]!);
 
 /**
  * When a closed thread's week (CLOSED_KEEP_MS) runs from, or null: open, kept (closedKept) or no

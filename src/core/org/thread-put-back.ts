@@ -60,7 +60,7 @@ function nothingOnItsWay(t: OrgThread, at: string): { made: OrgThread; way: OnIt
     if (m.answer || delivery.seen || m.replies?.length) return { ...said, delivery: { ...delivery, state: 'delivered' as const, at, told: true } };
     const queued = !!delivery.queued || !!delivery.earlierRows?.length;
     way[!personsReply(m) ? 'agents' : queued ? 'queued' : 'unsent']++;
-    return { ...said, delivery: { ...delivery, state: queued ? 'sent' as const : 'dropped' as const, at } };
+    return { ...said, delivery: { ...delivery, ...(queued ? { state: 'sent' as const } : { state: 'dropped' as const }), at } };
   });
   return { made: messages.some((m, i) => m !== t.messages[i]) ? { ...t, messages } : t, way };
 }
