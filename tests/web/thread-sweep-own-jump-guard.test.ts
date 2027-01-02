@@ -44,7 +44,10 @@ describe('the sweep jumps in its own list only', () => {
     const calls = callsNamed(list, ['useThreadSweep'], 'OrgThreads.tsx')
     expect(calls).toHaveLength(1)
     expect(calls[0]).toMatch(/\breveal: \(t, stop\) => showCard\(t, undefined, stop\)/)
-    expect(list).toMatch(/useFocusedThread\(owner\?\.id, all, rootRef, showCard\)/)
+    // What every view is asked for goes through that same reveal, in the list's own root. What else the call is given (the card an id names now) is its own matter.
+    const asked = callsNamed(list, ['useFocusedThread'], 'OrgThreads.tsx')
+    expect(asked).toHaveLength(1)
+    expect(asked[0]).toMatch(/^useFocusedThread\(owner\?\.id, all, rootRef, showCard[,)]/)
   })
 })
 

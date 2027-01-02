@@ -114,13 +114,25 @@ async function asksNothing(card: Locator): Promise<void> {
   await expect(card.getByRole('button', { name: /^(Acknowledge( all.*)?|Snooze|Send|Answer)$/ }).filter({ visible: true })).toHaveCount(0)
 }
 
-/** Closed, all its messages there, nothing that asks him, and its Reopen. */
-async function readsClosed(card: Locator): Promise<void> {
+/**
+ * It says that it is over, holds all its messages once opened, asks him for nothing and has its Reopen. In both looks its foot says who closed
+ * it. Today's look has "Done" in its head too; the lighter card (`light`) has no such word, and its messages are behind its line "Acknowledged".
+ */
+async function readsClosed(card: Locator, light = false): Promise<void> {
   await expect(card).toBeVisible({ timeout: 30_000 })
-  await expect(card.getByText('Done', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+  await expect(card.getByText('You acknowledged it').filter({ visible: true }).first()).toBeVisible()
   await expect(card.getByTestId('org-thread-reopen')).toBeVisible()
-  const all = card.getByRole('button', { name: 'Expand all', exact: true }).filter({ visible: true })
-  if (await all.count()) await all.first().click()
+  if (light) {
+    await asksNothing(card)
+    const line = card.getByTestId('org-thread-handled')
+    await expect(line).toHaveText('Acknowledged')
+    await line.click()
+    await expect(line).toHaveAttribute('aria-expanded', 'true')
+  } else {
+    await expect(card.getByText('Done', { exact: true }).filter({ visible: true }).first()).toBeVisible()
+    const all = card.getByRole('button', { name: 'Expand all', exact: true }).filter({ visible: true })
+    if (await all.count()) await all.first().click()
+  }
   for (const words of Object.values(SAYS)) await expect(card.getByText(words).filter({ visible: true }).first()).toBeVisible()
   await asksNothing(card)
 }
@@ -157,7 +169,7 @@ for (const { name, width, light } of WALKS) {
         await page.locator(`[data-thread-hit="${c.id}"]`).click()
       }
       const pane = panelOf(page, garden.sid).getByTestId('session-threads-pane'), card = cardIn(pane, c.id)
-      await readsClosed(card)
+      await readsClosed(card, light)
       await shot(page, `${name}-1-search`)
       // The list the server answers holds not one card more for it.
       expect((await listIds(page, garden.id)).map((t) => t.id)).toEqual(before)
@@ -189,14 +201,24 @@ for (const { name, width, light } of WALKS) {
 
       // The card drawn in the chat: its thread's own title, and no state or key that asks him.
       const drawn = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${own.id}"]`)
-      await expect(drawn).toContainText(own.title, { timeout: 30_000 })
+      await expect(drawn).toContainText('Acknowledged', { timeout: 30_000 })
+      await asksNothing(drawn)
+      if (light) {
+        // One row, as every lighter card in a chat he is through with (thread-light-chat.spec.ts); a press opens it.
+        await shot(page, `${name}-2-chat-row`)
+        const row = drawn.getByTestId('chat-thread-card-fold-key')
+        await expect(row).toHaveText('Acknowledged')
+        await row.click()
+      }
+      await expect(drawn.getByTestId('chat-thread-card-title')).toHaveText(own.title)
+      await expect(drawn).toContainText(SAYS.last)
       await asksNothing(drawn)
       await shot(page, `${name}-2-chat-card`)
 
       // The link: the card opens over what he reads.
       await hist.locator('a.thread-link', { hasText: other.id }).first().click()
       const there = cardIn(page.locator('body'), other.id).first()
-      await readsClosed(there)
+      await readsClosed(there, light)
       await shot(page, `${name}-2-link`)
       await reopens(page, there, shed.id, other.id)
       await expect(there.getByTestId('org-thread-reopen')).toHaveCount(0)
@@ -205,7 +227,7 @@ for (const { name, width, light } of WALKS) {
       // Its title opens the thread in this task's own Threads.
       await drawn.getByTestId('chat-thread-card-title').click()
       const pane = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`).getByTestId('session-threads-pane')
-      await readsClosed(cardIn(pane, own.id))
+      await readsClosed(cardIn(pane, own.id), light)
       await shot(page, `${name}-2-pane`)
       expect(errors).toEqual([])
     })
