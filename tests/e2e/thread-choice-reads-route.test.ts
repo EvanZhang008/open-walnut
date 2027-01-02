@@ -10,7 +10,7 @@
  * in the route's answer is answered (no longer needs) and still has those three boxes unread, and so
  * does the stored thread. An older client's list of what its card drew at his press (`card_seen` here,
  * `threadSeen` on a session's send) is ignored: one act of his touches one message
- * (core/org/choice-reads-seen.ts). With the switch off the same click reads them all, as before.
+ * (core/org/choice-reads-seen.ts). With the switch off the same click reads none of them either.
  *
  * What's real: server, task store, threads store, the route, the switches. Mocked: constants. No
  * CLI runs (the runner takes no row; his reply waits pending for the owner's session). Invented garden data.
@@ -168,12 +168,12 @@ describe('his option click through the route', () => {
     expect(unread(await stored())).toEqual(['opener', c.messages[0]!.id, 'description'])
   })
 
-  it('switch off: the same click reads every box before it, as before', async () => {
+  it('switch off: the same click reads no other box either, for one act of his touches one message', async () => {
     expect((await flags(false)).status).toBe(200)
     const c = card('b')
     const r = await api<{ thread: OrgThread; message: { chose?: boolean } }>('POST', `/api/v1/tasks/${lead}/threads`, { text: 'Bamboo canes', thread: c.id, ask_id: c.askId })
     expect(r.status).toBe(200)
     expect(r.json.message.chose).toBeUndefined()
-    expect(unread(r.json.thread)).toEqual([])
+    expect(unread(r.json.thread)).toEqual(['opener', c.messages[0]!.id, 'description'])
   })
 })
