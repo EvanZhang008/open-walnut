@@ -13,7 +13,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-threads-old-found'))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
-import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
 import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
 import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting } from '../../../src/core/org/threads-sync.js'
 import { namingScope, namingThreads, threadsNamed } from '../../../src/core/org/threads-named.js'
@@ -72,7 +72,7 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect(it1.threads[1]!.messages[0]!.text).toBe('Which mulch for a2?')
     expect(it2).toBe(it1)
     _setRacyMsForTest(null)
-    expect(await named(() => store.readThreads(NODE), [WAS]).then((f) => f.threads.map((t) => t.id))).toEqual([OPEN, OLD, WAS])
+    expect(await named(() => store.readThreads(NODE), [WAS]).then((f) => f.threads.map((t) => t.id).sort())).toEqual([OPEN, OLD, WAS])
     expect(await seen()).toEqual([OPEN])
   })
 
@@ -152,6 +152,30 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     await named(() => store.writeThreadsFor(NODE, (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === OPEN ? { ...t, branchOf: { id: OLD, by: 'human', at: ago(0), via: 'moved' as const } } : t)) }, out: null })))
     expect(await seen()).toEqual(expect.arrayContaining([OPEN, OLD]))
   })
+})
+
+it('the cards named that no card here is, all of them at once, are looked for in an index: no body is read for them', async () => {
+  closeThreadsDb()
+  _forgetThreadsSyncForTesting()
+  await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+  const node = 'vp-find-index', file = path.join(WALNUT_HOME, 'org', 'threads', `${node}.json`)
+  await fsp.mkdir(path.dirname(file), { recursive: true })
+  await fsp.writeFile(file, JSON.stringify({ version: 1, taskId: node, threads: [card(OPEN), card(OLD, 20, { was: [WAS] }), card(OTHER, 30)] }))
+  _resetThreadsBackendForTesting(true)
+  expect(await useThreadsDb()).toBe(true)
+  await store.readThreads(node)
+  // One row that holds a word where the list is breaks no look beside it.
+  threadsDb().prepare("UPDATE threads SET body = json_set(body, '$.was', 'a word') WHERE id = ?").run(OTHER)
+  const db = threadsDb(), asked: string[] = [], real = Object.getPrototypeOf(db).prepare as typeof db.prepare
+  const spy = vi.spyOn(db, 'prepare').mockImplementation(function (sql: string) { asked.push(sql); return real.call(db, sql) } as never)
+  const ids = Array.from({ length: 12 }, (_, i) => `th-00000000f${i.toString(16).padStart(3, '0')}`)
+  let got: string[] = []
+  try { got = (await namingThreads([...ids, WAS], () => store.readThreads(node))).threads.map((t) => t.id) } finally { spy.mockRestore() }
+  expect(got).toEqual([OPEN, OLD])
+  const looks = asked.filter((sql) => /body/.test(sql.split(/\bWHERE\b/)[1] ?? ''))
+  expect(looks).toHaveLength(1)
+  const plan = real.call(db, `EXPLAIN QUERY PLAN ${looks[0]}`).all(node, Date.now()) as Array<{ detail: string }>
+  expect(plan.map((p) => p.detail).join()).toContain('USING COVERING INDEX threads_was')
 })
 
 it('a name holds only while its call runs', async () => {

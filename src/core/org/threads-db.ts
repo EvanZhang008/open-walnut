@@ -35,6 +35,9 @@ export const THREADS_DB_VERSION = 2
 
 export const threadsDbPath = (): string => path.join(WALNUT_HOME, 'org', 'threads.sqlite')
 
+/** The ids merged into a card (OrgThread.was), as JSON; null for a body that is no JSON or holds no list there, so one bad row never stops the file from opening nor a look in it. */
+const WAS = `CASE WHEN json_valid(body) THEN CASE json_type(body, '$.was') WHEN 'array' THEN json_extract(body, '$.was') END END`
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS threads (
   node TEXT NOT NULL,
@@ -50,6 +53,7 @@ CREATE TABLE IF NOT EXISTS threads (
 ) STRICT, WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS threads_node_open ON threads(node, closed, closed_at);
 CREATE INDEX IF NOT EXISTS threads_id ON threads(id);
+CREATE INDEX IF NOT EXISTS threads_was ON threads(node, closed, closed_at, ${WAS}) WHERE ${WAS} IS NOT NULL;
 CREATE TABLE IF NOT EXISTS thread_messages (
   node TEXT NOT NULL,
   thread_id TEXT NOT NULL,
@@ -364,9 +368,10 @@ export function pastWeekIds(node: string): string[] {
   return threadsDb().prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? ORDER BY pos').pluck().all(node, keepFrom(false)) as string[]
 }
 
-/** Of those, the ids whose thread is `id` or holds it as one merged into it: its body names it (OrgThread.was). */
-export function pastWeekNaming(node: string, id: string): string[] {
-  return threadsDb().prepare('SELECT id FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? AND (id = ? OR instr(body, ?) > 0)').pluck().all(node, keepFrom(false), id, `"${id}"`) as string[]
+/** Of those, the ids of the threads one of `ids` was merged into, by one look in the index of merged ids: no body is read for it. */
+export function pastWeekHolding(node: string, ids: ReadonlySet<string>): string[] {
+  const rows = threadsDb().prepare(`SELECT id, ${WAS} AS was FROM threads WHERE node = ? AND closed = 1 AND closed_at < ? AND ${WAS} IS NOT NULL`).all(node, keepFrom(false)) as Array<{ id: string; was: string }>
+  return rows.filter((r) => { return (JSON.parse(r.was) as unknown[]).some((id) => ids.has(id as string)) }).map((r) => r.id)
 }
 
 /** Whether the node stores a closed thread past its week, which a read leaves out. */

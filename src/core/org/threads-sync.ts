@@ -27,7 +27,7 @@ import { log } from '../../logging/index.js'
 import { isSqliteBusy } from '../../lib/sqlite.js'
 import { withFileLock } from '../../utils/file-lock.js'
 import { writeTextFile } from '../../utils/fs.js'
-import { dbNodes, dirtyNodes, isOwnWrite, holdsPastWeek, loadNode, markDirty, markParents, nodeRow, noteOwnWrite, pastWeekIds, pastWeekNaming, readEveryNodeOffThread, readNodeForCheck, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, storedThread, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
+import { dbNodes, dirtyNodes, isOwnWrite, holdsPastWeek, loadNode, markDirty, markParents, nodeRow, noteOwnWrite, pastWeekIds, pastWeekHolding, readEveryNodeOffThread, readNodeForCheck, readStored, replaceNode, setJsonMark, snapshotOf, storedNode, storedThread, threadsDb, threadsDbCloses, threadsDbGeneration, positionsOf, unchangedText, writeNode, writeThread, type NodeRows, type NodeSnapshot } from './threads-db.js'
 import { BOOT_DECODE_SLICE_MS, yieldLoopTurn, yieldPastTimersAndIo } from '../task-store-load.js'
 import { disarmThreadsBootRead, threadsBootHoldGivenUp, threadsBootReadArmed, threadsBootReadGate } from './threads-boot-arm.js'
 import { mergeThreadsConflict, withMessagesOf } from './threads-merge.js'
@@ -1120,9 +1120,12 @@ function noteFileTakenIn(): void { noteThreadsWrite() }
 
 /** The node's closed threads past their week that `named` names (threads-week.ts namesIt), and the ids of all of them. A name a card of `seen` has is looked for no further. */
 export const dbPastWeek = (node: string, named: ReadonlySet<string>, seen: readonly OrgThread[] = []): OrgThread[] => {
-  const left = [...named].filter((id) => !seen.some((t) => namesIt(t, new Set([id]))))
-  // A record of a merge names the card it went into no surer than that card names it: both are looked for.
-  return [...new Set(left.flatMap((id) => { const t = storedThread(node, id); return t && !t.mergedInto ? [id] : pastWeekNaming(node, id) }))].flatMap((id) => { const t = storedThread(node, id); return t && namesIt(t, named) ? [t] : [] })
+  const held = new Set(seen.flatMap((t) => [t.id, ...(Array.isArray(t.was) ? t.was : [])])), left = [...named].filter((id) => !held.has(id))
+  if (!left.length) return []
+  const own = left.flatMap((id) => { const t = storedThread(node, id); return t ? [t] : [] })
+  // A record of a merge does not stand for the card it went into: that one is named too, as for an id no row has.
+  const more = new Set(left.filter((id) => !own.some((t) => t.id === id && !t.mergedInto))), into = more.size ? pastWeekHolding(node, more).filter((id) => !own.some((t) => t.id === id)) : []
+  return [...own, ...into.flatMap((id) => { const t = storedThread(node, id); return t ? [t] : [] })].filter((t) => namesIt(t, named))
 }
 export const dbPastWeekIds = pastWeekIds
 
