@@ -29,7 +29,7 @@ import { ControllerAwayError, podsClient, type PodsClient } from './client.js'
 import { patience, patienceSignal } from './patience.js'
 import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
 import { forgetPolled } from './status.js'
-import { COMMITS_MAX, PATCHES_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
+import { CHANGES_SCRIPT, COMMITS_MAX, REMOTE_SCRIPT, REPOS_MAX, SCAN_SCRIPT, SOURCE_SCRIPT, TWIN_DAYS } from './closing-scripts.js'
 import { savePod, type SaveResult, type ScriptRunner } from './saved.js'
 import type { PodView } from '../../pods/protocol.js'
 import type { PodBackendConfig, TaskPod } from './types.js'
@@ -53,7 +53,9 @@ const AWAY_TOLD_MS = 6 * 60 * 60_000
 const RELAY_MS = 60 * 60_000
 const DROP_MS = 2 * 60_000
 const DAY_MS = 24 * 60 * 60_000
+/** Files asked about in one go, and how many times: what stands in more of them is not looked for. */
 const PATHS_MAX = 400
+const PATHS_ASKS = 10
 const SUBSCRIBER = 'pod-closing'
 const DELETED = 'Its pod and disk were deleted after its task was done. Its conversations and files are kept in Walnut.'
 
@@ -70,18 +72,21 @@ export interface RepoScan {
   commits: Array<{ sha: string; parents: string[] }>
   more: boolean
   parts: Map<string, Part[]>
+  /** The files each changed; with `parts`, read only of the commits nobody holds (findElsewhere). */
+  files: Map<string, string[]>
   /** When each was written, to the second, and its title: a land keeps both. */
   written: Map<string, string>
-  files: Map<string, string[]>
   ended: boolean
 }
 export interface PodScan { home: string; repos: RepoScan[]; bad: string[]; done: boolean }
 
 const idOf = (s?: string) => (s && /^[0-9a-f]{40,64}$/.test(s) ? s : '')
 const addTo = <T>(m: Map<string, T[]>, k: string, v: T) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]) }
-/** `part` and `written`, which a pod and a source say alike. */
-function takeChange(into: Pick<RepoScan, 'parts' | 'written'>, kind: string, sha: string, rest: string[]): boolean {
+type Changes = Pick<RepoScan, 'parts' | 'files' | 'written'>
+/** What a pod and a source say alike of a commit. */
+function takeChange(into: Changes, kind: string, sha: string, rest: string[]): boolean {
   if (kind === 'part') addTo(into.parts, sha, { exact: idOf(rest[0]), own: idOf(rest[1]) })
+  else if (kind === 'file') addTo(into.files, sha, rest.join('\t'))
   else if (kind === 'written') into.written.set(sha, rest.join('\t'))
   else return false
   return true
@@ -109,46 +114,35 @@ export function parseScan(out: string): PodScan {
     else if (kind === 'tip') cur.tips.push(a)
     else if (kind === 'commit') cur.commits.push({ sha: a, parents: b.split(' ').filter(Boolean) })
     else if (kind === 'more') cur.more = true
-    else if (kind === 'file') addTo(cur.files, a, b)
     else if (takeChange(cur, kind, a, rest)) continue
     else if (kind !== 'remote') cur.problems.push('gave an answer that could not be read')
   }
   return scan
 }
 
-/** What is elsewhere: commits as themselves, and what landed: every file's exact change, and each commit by when it was written and its title. */
-export interface Elsewhere { held: Set<string>; exact: Set<string>; landed: Map<string, Array<{ sha: string; own: Set<string> }>>; notes?: string[] }
+/** What is elsewhere: commits as themselves, and what landed: every file's exact change, and each commit by when it was written and its title, with its own lines file by file. */
+export interface Elsewhere { held: Set<string>; exact: Set<string>; landed: Map<string, Map<string, Set<string>>>; notes?: string[] }
 
 /**
  * Its change landed under another hash, file by file: each file's change is there exactly, or, when the commit
  * itself is (written in the same second, with the same title), with the same lines added and removed in the same
  * order, and only what stands around them different. One line more, less or other is another change.
  */
-function landedAgain(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<string, string[]>): boolean {
+function landedAgain(repo: RepoScan, sha: string, e: Elsewhere): boolean {
   const parts = repo.parts.get(sha)
   if (!parts?.length || parts.length < (repo.files.get(sha)?.length ?? Infinity)) return false
   const same = (p: Part) => e.exact.has(p.exact)
   if (parts.every(same)) return true
-  return !!landedAs(repo, sha, e)?.some((l) => parts.every((p) => same(p) || l.own.has(p.own))) && !alike(repo, sha, e, parents)
+  return [...landedAs(repo, sha, e)?.values() ?? []].some((own) => parts.every((p) => same(p) || own.has(p.own))) && !alike(repo, sha)
 }
 const landedAs = (repo: RepoScan, sha: string, e: Elsewhere) => { const w = repo.written.get(sha); return w ? e.landed.get(w) : undefined }
 
-/**
- * Another commit with the same lines, second and title: below it, a second change in another place; on another
- * branch, maybe the one of the two that landed. One that is elsewhere as itself and not below it is the land, pulled here.
- */
-function alike(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<string, string[]>): boolean {
-  const key = (s: string) => `${repo.written.get(s)}\n${(repo.parts.get(s) ?? []).map((p) => p.own).join()}`
-  const others = [...repo.written.keys()].filter((s) => s !== sha && key(s) === key(sha))
-  if (!others.length) return false
-  const below = new Set<string>(), todo = [...(parents.get(sha) ?? [])]
-  while (todo.length) {
-    const at = todo.pop()!
-    if (below.has(at)) continue
-    below.add(at)
-    todo.push(...(parents.get(at) ?? []))
-  }
-  return others.some((s) => below.has(s) || !e.held.has(s))
+/** The others here written in the same second with the same title. */
+const writtenWith = (repo: RepoScan, sha: string) => { const w = repo.written.get(sha); return [...repo.written].filter(([s, x]) => s !== sha && x === w).map(([s]) => s) }
+/** One of them with the same lines too, or whose lines were not read: a change in two places, or over two texts, of which one may have landed. */
+function alike(repo: RepoScan, sha: string): boolean {
+  const own = (s: string) => repo.parts.get(s)?.map((p) => p.own).join()
+  return writtenWith(repo, sha).some((s) => (own(s) ?? own(sha)) === own(sha))
 }
 
 /**
@@ -157,7 +151,7 @@ function alike(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<string, s
  * before the walk did.
  */
 export function onlyHere(repo: RepoScan, e: Elsewhere): { shas: string[]; unknown: boolean } {
-  const parents = new Map(repo.commits.map((c) => [c.sha, c.parents]))
+  const byId = new Map(repo.commits.map((c) => [c.sha, c]))
   const seen = new Set<string>()
   const todo = [...repo.tips]
   const shas: string[] = []
@@ -166,10 +160,10 @@ export function onlyHere(repo: RepoScan, e: Elsewhere): { shas: string[]; unknow
     const sha = todo.pop()!
     if (seen.has(sha) || e.held.has(sha)) continue
     seen.add(sha)
-    const up = parents.get(sha)
-    if (!up) { unknown = true; continue }
-    if (!landedAgain(repo, sha, e, parents)) shas.push(sha)
-    todo.push(...up)
+    const c = byId.get(sha)
+    if (!c) { unknown = true; continue }
+    if (!landedAgain(repo, sha, e)) shas.push(sha)
+    todo.push(...c.parents)
   }
   return { shas, unknown }
 }
@@ -184,9 +178,8 @@ export function closeVerdict(scan: PodScan, elsewhere: Elsewhere, saved: SaveRes
     for (const p of r.problems) reasons.push(`${name} ${p}`)
     const { shas, unknown } = onlyHere(r, elsewhere)
     if (shas.length) {
-      const as = (sha: string) => landedAs(r, sha, elsewhere)?.[0]?.sha
-      const parents = new Map(r.commits.map((c) => [c.sha, c.parents]))
-      const list = shas.slice(0, 3).map((s) => { const l = as(s); return s.slice(0, 10) + (!l ? '' : alike(r, s, elsewhere, parents) ? ` is like another one here, and ${l.slice(0, 10)} may be either` : ` landed as ${l.slice(0, 10)} with other lines`) }).join(', ')
+      const as = (sha: string) => landedAs(r, sha, elsewhere)?.keys().next().value
+      const list = shas.slice(0, 3).map((s) => { const l = as(s); return s.slice(0, 10) + (!l ? '' : alike(r, s) ? ` is like another one here, and ${l.slice(0, 10)} may be either` : ` landed as ${l.slice(0, 10)} with other lines`) }).join(', ')
       reasons.push(`${name} has ${shas.length} ${shas.length === 1 ? 'commit' : 'commits'} found nowhere else (${list}${shas.every(as) ? '' : '; commits joined into one or split as they landed are not recognized'})`)
     } else if (unknown) reasons.push(`not every commit of ${name} could be compared`)
   }
@@ -327,28 +320,45 @@ async function findElsewhere(pod: string, scan: PodScan, config: Config): Promis
   const e: Elsewhere = { held: new Set(), exact: new Set(), landed: new Map(), notes: [] }
   const all = [...new Set(scan.repos.flatMap((r) => [...r.tips, ...r.commits.map((c) => c.sha)]))]
   if (!all.length) return e
-  for (const repo of config.pods?.repos ?? []) {
-    const src = repo?.source
+  const answer = async (host: string, script: string, args: string[], ms: number) => {
+    const lines = (await deps.run(host, script, args, ms)).split('\n').filter(Boolean)
+    if (lines.at(-1) !== 'done') throw new Error(lines.find((l) => l.startsWith('bad\t'))?.slice(4) ?? 'its answer did not finish')
+    return lines.map((l) => l.split('\t'))
+  }
+  type Source = { host: string; path: string; ref: string }
+  const ask = async (src: Source, paths: string[]) => {
+    const there: Changes = { parts: new Map(), files: new Map(), written: new Map() }
+    for (const [kind, sha, ...rest] of await answer(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, ...paths.map((p) => `:(literal)${p}`)], 5 * 60_000)) {
+      if (kind === 'held') e.held.add(sha)
+      else takeChange(there, kind, sha, rest)
+    }
+    for (const p of [...there.parts.values()].flat()) if (p.exact) e.exact.add(p.exact)
+    for (const [sha, w] of there.written) {
+      const landed = e.landed.get(w) ?? new Map<string, Set<string>>()
+      // Asked about more files than fit in one go, the same commit answers again with the rest of them.
+      landed.set(sha, new Set([...landed.get(sha) ?? [], ...(there.parts.get(sha) ?? []).map((p) => p.own).filter(Boolean)]))
+      e.landed.set(w, landed)
+    }
+  }
+  const sources: Source[] = []
+  for (const { source: src } of config.pods?.repos ?? []) {
     if (!src?.host || !src.path || !src.ref) continue
+    try { await ask(src as Source, []); sources.push(src as Source) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
+  }
+  // What no source holds may have landed there under another hash: looked for by what it changed, in those files.
+  const paths = new Set<string>()
+  for (const r of sources.length ? scan.repos : []) {
+    const { shas } = onlyHere(r, e)
+    if (!shas.length) continue
     try {
-      const ask = async (paths: string[]) => {
-        const there: Pick<RepoScan, 'parts' | 'written'> = { parts: new Map(), written: new Map() }
-        const lines = (await deps.run(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, ...paths.map((p) => `:(literal)${p}`)], 5 * 60_000)).split('\n').filter(Boolean)
-        if (lines.at(-1) !== 'done') throw new Error(lines.find((l) => l.startsWith('bad\t'))?.slice(4) ?? 'its answer did not finish')
-        for (const l of lines) {
-          const [kind, v, ...rest] = l.split('\t')
-          if (kind === 'held') e.held.add(v)
-          else takeChange(there, kind, v, rest)
-        }
-        for (const p of [...there.parts.values()].flat()) if (p.exact) e.exact.add(p.exact)
-        for (const [sha, w] of there.written) addTo(e.landed, w, { sha, own: new Set((there.parts.get(sha) ?? []).map((p) => p.own).filter(Boolean)) })
-      }
-      await ask([])
-      // What it does not hold may have landed there under another hash: looked for in the files it changed.
-      const left = scan.repos.flatMap((r) => onlyHere(r, e).shas.map((s) => r.files.get(s) ?? []))
-      const paths = [...new Set(left.flat())]
-      if (paths.length && paths.length <= PATHS_MAX && !paths.some((p) => p.startsWith('"'))) await ask(paths)
-    } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
+      for (const [kind, sha, ...rest] of await answer(pod, CHANGES_SCRIPT, [r.path, ...new Set([...shas, ...shas.flatMap((s) => writtenWith(r, s))])], 9 * 60_000)) takeChange(r, kind, sha, rest)
+    } catch (err) { e.notes!.push(`its changes could not be read (${errText(err)})`); r.parts.clear() }
+    // A name git puts in quotes is asked about by none: its commit stays.
+    for (const s of shas) for (const p of r.files.get(s) ?? []) if (!p.startsWith('"')) paths.add(p)
+  }
+  const list = [...paths].slice(0, PATHS_MAX * PATHS_ASKS)
+  for (const src of sources) {
+    try { for (let i = 0; i < list.length; i += PATHS_MAX) await ask(src, list.slice(i, i + PATHS_MAX)) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
   }
   for (const r of scan.repos) {
     const { shas, unknown } = onlyHere(r, e)
@@ -504,7 +514,7 @@ async function closeNow(taskId: string): Promise<CloseOutcome> {
     for (let looks = SETTLE_LOOKS; why && slept && looks > 0; looks--) { await deps.pause(SETTLE_LOOK_MS); why = await deps.busy(name) }
     if (why) return await keep(why, undefined, true)
     const look = async (): Promise<{ ok: boolean; reasons: string[]; saved: SaveResult | null }> => {
-      const scan = parseScan(await deps.run(name, SCAN_SCRIPT, [String(COMMITS_MAX), String(PATCHES_MAX), String(REPOS_MAX)], 9 * 60_000))
+      const scan = parseScan(await deps.run(name, SCAN_SCRIPT, [String(COMMITS_MAX), String(REPOS_MAX)], 9 * 60_000))
       const elsewhere = await findElsewhere(name, scan, config)
       const sessions = await deps.sessionsOn(name)
       const tasks = await Promise.all([...new Set([taskId, ...sessions.flatMap((s) => (s.taskId ? [s.taskId] : []))])].map((id) => deps.task(id)))

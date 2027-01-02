@@ -7,8 +7,6 @@
 
 /** Commits read per repository, newest first; a history longer than this must be proven by its newest ones. */
 export const COMMITS_MAX = 300
-/** Of those, how many have their changes read. */
-export const PATCHES_MAX = 60
 export const REPOS_MAX = 60
 /** How far back a commit landed under another hash is looked for. */
 export const TWIN_DAYS = 60
@@ -21,20 +19,20 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY S
 unset -f git 2>/dev/null || :
 W=$(mktemp -d) || exit 3
 trap 'rm -rf "$W"' EXIT
-changes() {
-  # $1 the repository, then what git log lists, and after -- in which files alone. Of each commit, for each file it changed, "part <commit> <exact> <own>":
-  # the id of that file's change with the three lines around it, and the id of the lines it added and removed
-  # alone, which a land beside an edit made meanwhile keeps (-: none). Then "written <commit> <time> <title>".
+written() {
+  # $1 the repository, then what git log lists: "written <commit> <time> <title>" of each.
   r_=$1; shift
-  # The history is gone through once: that is most of the time it takes.
-  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@" > "$W/written" || return 1
-  [ -s "$W/written" ] || return 0
-  while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
-  [ $# -gt 0 ] || set -- --
-  cut -f2 "$W/written" > "$W/listed"
+  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@"
+}
+changes() {
+  # $1 the repository, then the files, or none for all. Of each commit in $W/listed, for each file it changed, "part <commit> <exact> <own>":
+  # the id of that file's change with the three lines around it, and the id of the lines it added and removed
+  # alone, which a land beside an edit made meanwhile keeps (-: none).
+  r_=$1; shift
+  [ -s "$W/listed" ] || return 0
   for u_ in 3 0; do
     git -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U$u_ \\
-      --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv --no-walk=unsorted --stdin "$@" < "$W/listed" > "$W/patch" || return 1
+      --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv --no-walk=unsorted --stdin -- "$@" < "$W/listed" > "$W/patch" || return 1
     # Each file's change as a commit of its own to patch-id, under a number as long as a commit's name. No line of a file's text starts a line here.
     : > "$W/of"
     awk -v of="$W/of" '/^commit [0-9a-f]+$/ { c = $2; next } /^diff --git / { k = sprintf("%0" length(c) "d", ++n); print "commit " k; print k, c > of } { print }' "$W/patch" > "$W/each" || return 1
@@ -43,19 +41,17 @@ changes() {
   done
   cut -f1 "$W/u3" > "$W/c3"; cut -f1 "$W/u0" | cmp -s "$W/c3" - || return 1
   cut -f2 "$W/u0" | paste "$W/u3" - | sed 's/^/part	/'
-  cat "$W/written"
 }
 `
 
 /**
  * Every git repository under the home: what only its working copy holds, and its newest commits.
  *   home <path> | repo <path> | remote <url> | dirty <n> | stash <n> | op <name> | hidden <n>
- *   tip <sha> | commit <sha> [parents] | more | part <sha> <exact> <own> | written <sha> <time> <title>
- *   file <sha> <path> | bare <path>
+ *   tip <sha> | commit <sha> [parents] | more | written <sha> <time> <title> | bare <path>
  *   bad <why> | end | done
  */
 export const SCAN_SCRIPT = `${GIT_HEAD}
-N=$1; P=$2; MAXR=$3
+N=$1; MAXR=$2
 H=$(cd "$HOME" && pwd -P) || exit 3
 printf 'home\\t%s\\n' "$H"
 walk() {
@@ -107,6 +103,8 @@ one() {
     awk 'NR == FNR { t[$1]; next } $1 in t' "$W/tn" "$W/tt" > "$W/tc"
     [ "$(wc -l < "$W/tc")" -le 1000 ] || { echo 'bad	more than 1000 tags'; return; }
     sed 's/ .*//;s/^/tip	/' "$W/tc"; sed 's/ /	/;s/^/commit	/' "$W/tc"
+    sed 's/ .*//' "$W/tc" > "$W/listed"
+    [ ! -s "$W/listed" ] || written "$r" --no-walk=unsorted --stdin < "$W/listed" || { echo 'bad	its tags could not be read'; return; }
   fi
   [ -s "$W/tips2" ] || return
   [ "$(wc -l < "$W/tips2")" -le 100 ] || { echo 'bad	more than 100 branches'; return; }
@@ -114,10 +112,8 @@ one() {
   git -C "$r" rev-list --parents --topo-order --max-count=$((N + 1)) --stdin < "$W/tips2" > "$W/revs" || { echo 'bad	its commits could not be listed'; return; }
   head -n "$N" "$W/revs" | sed 's/ /	/;s/^/commit	/'
   [ "$(wc -l < "$W/revs")" -le "$N" ] || echo more
-  set -- $(cat "$W/tips2")
-  changes "$r" --topo-order --max-count="$P" "$@" || { echo 'bad	its changes could not be read'; return; }
-  git -C "$r" -c core.quotePath=false -c log.showSignature=false log --no-merges --topo-order --max-count="$P" --no-renames --format='commit %H' --name-only "$@" > "$W/names" || { echo 'bad	its changes could not be read'; return; }
-  awk '/^commit [0-9a-f]+$/ { s = $2; next } NF { print "file\\t" s "\\t" $0 }' "$W/names"
+  head -n "$N" "$W/revs" | sed 's/ .*//' > "$W/listed"
+  written "$r" --no-walk=unsorted --stdin < "$W/listed" || { echo 'bad	its commits could not be read'; return; }
 }
 while IFS= read -r g; do
   case "$g" in *'	'*) printf 'bad\\ta folder name with a tab\\n'; continue ;; esac
@@ -125,6 +121,19 @@ while IFS= read -r g; do
   one "\${g%/.git}"
   echo end
 done < "$W/git"
+echo done
+`
+
+/**
+ * What these commits of a repository changed. Args: <repository> <shas...>
+ *   part <sha> <exact> <own> | file <sha> <path> | bad <why> | done
+ */
+export const CHANGES_SCRIPT = `${GIT_HEAD}
+R=$1; shift
+printf '%s\\n' "$@" > "$W/listed"
+changes "$R" || { echo 'bad	its changes could not be read'; exit 0; }
+git -C "$R" -c core.quotePath=false -c log.showSignature=false log --no-merges --no-renames --ignore-submodules=none --format='commit %H' --name-only --no-walk=unsorted --stdin < "$W/listed" > "$W/names" || { echo 'bad	its changes could not be read'; exit 0; }
+awk '/^commit [0-9a-f]+$/ { s = $2; next } NF { print "file\\t" s "\\t" $0 }' "$W/names"
 echo done
 `
 
@@ -141,7 +150,11 @@ git -C "$R" rev-parse --verify -q "$REF^{commit}" > /dev/null || { echo 'bad	the
 git -C "$R" rev-list "$REF" > "$W/all" || { echo 'bad	its commits could not be listed'; exit 0; }
 grep -Fx -f "$W/want" "$W/all" | sed 's/^/held	/' || :
 if [ $# -gt 0 ]; then
-  changes "$R" --since="$DAYS days ago" "$REF" -- "$@" || { echo 'bad	its changes could not be read'; exit 0; }
+  # The history is gone through once: that is most of the time it takes.
+  written "$R" --since="$DAYS days ago" "$REF" -- "$@" > "$W/written" || { echo 'bad	its changes could not be read'; exit 0; }
+  cut -f2 "$W/written" > "$W/listed"
+  changes "$R" "$@" || { echo 'bad	its changes could not be read'; exit 0; }
+  cat "$W/written"
 fi
 echo done
 `
