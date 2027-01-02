@@ -142,13 +142,21 @@ describe('a stop made while this server was away, taken when it is back', () => 
     expect(await row()).toMatchObject({ process_status: 'stopped', status_changed_by: 'daemon', stopRequest: { id: STOP, state: 'confirmed' } })
   })
 
-  it('the same, where the host\'s own record of it was taken before its journal was read to the end: that stop is settled too', async () => {
+  it.each([
+    ['ended well', { process_status: 'stopped', status_reason: 'snapshot_projection', pid: undefined }],
+    ['crashed', { process_status: 'error', status_reason: 'daemon_reported_exit', errorMessage: 'It ran out of memory', pid: undefined }],
+    ['still running, as the host said last', { process_status: 'running', status_reason: 'snapshot_projection', pid: NEW_PID }],
+  ] as const)('the same, where the host\'s own record was taken before its journal was read to the end (it %s): that stop is settled too, and the rest is the record\'s to say', async (_name, said) => {
     const { markSnapshotCovered, unmarkSnapshotCovered } = await import('../../src/core/session-snapshot-gate.js')
-    await updateSessionRecord(S, { process_status: 'stopped', status_reason: 'snapshot_projection', status_changed_by: 'snapshot', pid: undefined })
+    await updateSessionRecord(S, { ...said, status_changed_by: 'snapshot' })
     markSnapshotCovered(S, 400)
     try {
-      await makeHost({ fence: STOP, pid: null }).drain(stop(1), resume(2))
-      expect(await row()).toMatchObject({ process_status: 'stopped', status_changed_by: 'snapshot', stopRequest: { id: STOP, state: 'confirmed' } })
+      const host = makeHost({ fence: STOP, pid: null })
+      await host.drain(stop(1), resume(2))
+      const { pid: _pid, ...stands } = said
+      expect(await row()).toMatchObject({ ...stands, status_changed_by: 'snapshot', stopRequest: { id: STOP, state: 'confirmed' } })
+      // What became of the process is asked of the host right after.
+      expect(host.looked).toEqual([S])
     } finally { unmarkSnapshotCovered(S) }
   })
 

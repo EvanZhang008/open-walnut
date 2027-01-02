@@ -759,16 +759,17 @@ export const sessionStops = new SessionStopCoordinator({
   get: async (sid) => (await import('../session-tracker.js')).getSessionByClaudeId(sid),
   save: async (sid, updates) => (await import('../session-tracker.js')).updateSessionRecord(sid, updates),
   confirm: async (sid, request, since) => {
-    const { updateSessionRecordConditionally } = await import('../session-tracker.js')
+    const [{ updateSessionRecordConditionally }, { isSnapshotCovered }] = await Promise.all([import('../session-tracker.js'), import('../session-snapshot-gate.js')])
+    // Its host's own record says how the session ended, or will: a write of the end over it is dropped whole
+    // (session-tracker.ts applyUpdateToSession), with the stop in it, which then read as pending for good.
+    const saidByHost = (row: SessionRecord): boolean => isSnapshotCovered(sid) || (row.status_changed_by === 'snapshot' && (row.process_status === 'stopped' || row.process_status === 'error'))
     // Before the record: the session's own object still names the process the stop ended, and writes it back.
     if (since?.pid !== undefined) (await import('../../providers/claude-code-session.js')).sessionRunner.findSessionByClaudeId(sid)?.runsAs(since.pid)
     return updateSessionRecordConditionally(sid, (row) => ({
       stopRequest: request,
       // The session went on after this stop: whoever made it away spoke to it since, or it was started again over it.
       ...(since && row.stopRequest?.doneAt && Date.parse(row.personStop?.at ?? '') <= Date.parse(request.requestedAt) ? { personStop: undefined } : {}),
-      // Its host's own record already says stopped: the end is not said again. The tracker drops a write that says one over
-      // that record, whole (the gate of applyUpdateToSession), and the stop read as pending for good.
-      ...(since?.ended && row.process_status === 'stopped' && row.status_reason === 'snapshot_projection' ? {} : since?.ended ? {
+      ...(since?.ended && saidByHost(row) ? {} : since?.ended ? {
         process_status: 'stopped' as const, pid: undefined, errorMessage: undefined, activity: undefined,
         status_reason: 'daemon_reported_exit' as const, status_changed_by: 'daemon' as const, endCause: undefined,
       } : since ? (since.pid !== undefined ? { pid: since.pid } : {}) : request.state === 'confirmed' ? {
