@@ -40,6 +40,10 @@ breaking changes).
 
 ### Fixed
 
+- Words typed in a note just before you leave it, reload or close the page are kept, and are there when you open the
+  note again. A locked note's edit that did not reach the server is sent again until it is saved
+- Saving a note writes the part you edited. Before, a save could also rewrite lines elsewhere in the note, and in a few
+  notes drop words. In a few notes a comment, a tag or a line end near the edit may still come out written differently
 - Stopping a session on Codex, OpenCode or any engine but Claude Code also ends what the engine left in its own
   process group, such as an MCP server that ignores the end of its input. A program the engine gave a process group of
   its own (OpenCode does so for what its shell tool starts) keeps running, as before
