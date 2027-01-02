@@ -125,7 +125,7 @@ export function etimeMs(text: string): number | null {
   return m ? (((Number(m[1] ?? 0) * 24 + Number(m[2] ?? 0)) * 60 + Number(m[3])) * 60 + Number(m[4])) * 1000 : null
 }
 
-const real = (dir: string): string => { try { return fs.realpathSync(dir) } catch { return path.resolve(dir) } }
+const real = (dir: string): Promise<string> => fsp.realpath(dir).catch(() => path.resolve(dir))
 
 async function readJson(file: string): Promise<Record<string, unknown> | null> {
   try {
@@ -190,7 +190,7 @@ export function createOldPrograms(deps: OldProgramsDeps) {
   async function managers(places: ManagerPlace[]): Promise<{ all: Manager[]; elsewhere: number }> {
     const holder = deps.holder ?? ((dir: string) => readDaemonInstanceHolder({ runtimeDir: dir, uid: deps.uid }))
     const held = await Promise.all(places.map(async (place) => ({
-      place, by: await holder(place.dir),
+      place, realDir: await real(place.dir), by: await holder(place.dir),
       pidFile: Number((await fsp.readFile(path.join(place.dir, 'daemon.pid'), 'utf8').catch(() => '')).trim() || 0),
     })))
     const lines = await (deps.processes ?? processes)(new Set(held.flatMap((h) => (h.by ? [h.by.pid] : []))))
@@ -207,14 +207,16 @@ export function createOldPrograms(deps: OldProgramsDeps) {
       m.places.push(place)
       byPid.set(by.pid, m)
     }
+    const started = await Promise.all(lines.map(async (l) => {
+      const p = managerProgram(l.args)
+      return { l, p, from: p?.from ? await real(p.from) : null }
+    }))
     let elsewhere = 0
     // A program whose lock does not answer (it hangs, or is from before the lock) is placed by where it was started from.
-    for (const l of lines) {
-      if (byPid.has(l.pid) || l.pid === deps.self.pid) continue
-      const p = managerProgram(l.args)
-      if (!p) continue
+    for (const { l, p, from } of started) {
+      if (!p || byPid.has(l.pid) || l.pid === deps.self.pid) continue
       const place = held.find((h) => h.pidFile === l.pid)?.place
-        ?? places.find((x) => p.from !== '' && real(p.from) === real(x.dir))
+        ?? held.find((h) => h.realDir === from)?.place
         ?? (p.service ? places.find((x) => x.kind !== 'tunnel' && p.from.startsWith(`${x.installRoot}/`)) : undefined)
       if (!place) { elsewhere++; continue }
       byPid.set(l.pid, { pid: l.pid, program: true, service: p.service, startedAt: l.startedAt, places: [place] })
@@ -274,7 +276,8 @@ export function createOldPrograms(deps: OldProgramsDeps) {
    */
   async function look(asker: { keys: readonly string[]; alsoOurs?: readonly string[]; walnutId?: string | null }): Promise<OldProgramsAnswer> {
     const places = managerPlaces({ home: deps.home, uid: deps.uid, platform: deps.platform, shared: await deps.shared(), env: deps.env })
-    const here = places.find((p) => real(p.dir) === real(deps.self.dir))
+    const own = await real(deps.self.dir)
+    const here = (await Promise.all(places.map(async (p) => ((await real(p.dir)) === own ? p : null)))).find((p) => p !== null)
     if (!here) return { checked: false, why: 'this Walnut server runs in a dir of its own (a test or a sandbox), so the machine is not its to look at' }
     if (asker.keys.length === 0) return { checked: false, why: 'no Walnut is named on this link' }
     const { all, elsewhere } = await managers(places)
