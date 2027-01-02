@@ -114,6 +114,8 @@ final class ArtifactsUITests: ThreadStagesUITestCase {
 
         // A file opens from the machine that has it: a press asks where it is.
         XCTAssertTrue(toCard(D.bike), "the first card is not on the page")
+        // The last card of the page: brought to the top its tag lies under the pinned heading, which takes the press.
+        scrollIntoSight(app, tag(D.bike)) { 244...600 }
         tag(D.bike).tap()
         let file = named("artifact.row", "Sample file A")
         XCTAssertTrue(file.waitForExistence(timeout: 10), "the file is not in the list")
