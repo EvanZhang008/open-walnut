@@ -816,7 +816,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'replica_takeover',
-    category: 'hosts',
+    category: 'away',
     name: 'Letter replies reach a session while the Mac is away',
     description: 'When your Mac has not answered for 5 minutes (asleep, offline or shut down) and the cloud companion has taken over for it (Settings, Phones & Cloud, Cloud companion: "Cloud companion takes over"), your replies to letters and the options you pick on them go straight to the session that sent the letter, if that session runs on another host such as a dev box. Without it they wait on the companion and reach the session when the Mac is back. Either way, the Mac records them on their letters when it returns and sends nothing twice. Replies with pictures, and sessions that run on the Mac itself, always wait for the Mac.',
     summary: 'While the cloud companion stands in for your Mac, your replies to letters reach sessions on other hosts at once.',
@@ -1168,7 +1168,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'companion_owns_asks',
-    category: 'hosts',
+    category: 'away',
     name: 'The cloud companion asks you while your Mac is away',
     summary: 'While your Mac is away, an approval a session asks for reaches your phone through the cloud companion.',
     description: 'While your Mac is away and the cloud companion leads a host, an approval a session on that host asks for (walnut approve, a Git push) is kept by the companion: your phone lists it, and your answer lets the command go on without waiting for your Mac. The companion then judges those asks in your Mac\'s place; it does so only when it also has the lead-approvals capability and your Mac can take the asks back. While it is on, your Mac also gives the companion a copy of your phones\' notification rows, so a companion that holds an APNs key of its own can ring your phone for such an ask. It gives it a copy of every approval your Mac itself asks you for, with its full words, while that approval waits: you can then read and answer those on your phone while your Mac is away, and the companion keeps your answer until your Mac is back, which alone acts on it. Off: such an ask waits until your Mac is back, an approval your Mac asked for can only be answered there, and the companion\'s copies are emptied. Turning it off stops new asks only: one the companion already keeps stays in your lists, and you can still answer it, until it ends. "Every experiment on" does not turn this on: it changes which machine judges an approval, so it keeps its own switch.',
@@ -1177,7 +1177,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'companion_own_machine',
-    category: 'hosts',
+    category: 'away',
     name: 'The cloud companion answers its own sessions while your Mac is away',
     summary: 'While your Mac is away, a session on the cloud companion\'s machine gets the same answers as one on your other machines.',
     description: 'Your other machines each run a Walnut server that answers the sessions there from its copy while your Mac is away. On the cloud companion\'s machine the companion is that server. With this on, a session there can list all your tasks, read conversations, projects, your inbox and its own directory, and pin a task, without waiting for your Mac. What the companion keeps no copy of still says it needs your Mac, and a task you keep only on your Mac is never told there. That machine also keeps to the session limit you set for it while your Mac is away: what an agent starts past it waits for your Mac, and a message you send yourself always goes in. And a message from a session on another machine starts a stopped session again, on any of your machines. Starting a new session there has its own switch, and a session that asks to stop one still waits for your Mac. Off: such a session gets fewer answers and a stopped one waits for your Mac, as before. It keeps its own switch: "every experiment on" does not turn it on.',
@@ -1187,7 +1187,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'companion_starts_sessions',
-    category: 'hosts',
+    category: 'away',
     name: 'The cloud companion starts new work on its own machine while your Mac is away',
     summary: 'While your Mac is away, a task for the cloud companion\'s machine starts there at once, not when your Mac is back.',
     description: 'A task made while your Mac is away, whose project (or the start itself) names the cloud companion\'s machine, starts there right away when a session on that machine starts it, or when you press Start on the task in Walnut\'s web page, on your phone or any other device. A new session you open for that machine in the phone app or on the web page starts there too, with its task. So does the first start of a task your Mac had before it went away, when the companion has its newest version and the task has no session yet; back, your Mac waits for word from that machine before it starts such a task itself, and if both did start it, both sessions stay and you pick. What only your Mac does (a workspace of its own, pictures, voice, another engine than Claude Code) still waits for it, and the answer says so. You see its session on your phone, can write to it and stop it, and your Mac takes it over with all it did when it is back. It keeps to the session limit you set for that machine: past it, a start an agent asks for waits for your Mac, and the answer says why. It needs "The cloud companion answers its own sessions while your Mac is away" to be on too, and an up-to-date Walnut on your Mac. Off: every start waits for your Mac, as before; a session already running goes on. It keeps its own switch: "every experiment on" does not turn it on.',
@@ -1197,7 +1197,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'hosts_start_while_away',
-    category: 'hosts',
+    category: 'away',
     name: 'Your other machines start your Mac\'s tasks while it is away',
     summary: 'While your Mac is away, a task placed on another machine gets its first start there at once, not when your Mac is back.',
     description: 'A task your Mac made, with no session yet, placed on one of your other machines: a plugin\'s job or a session on that machine can start it there while your Mac is away. That machine asks the cloud companion first. The companion gives a task to one machine only, when it has the task\'s newest version, nothing started it anywhere and your Mac is not heard, and writes that down before it says yes. Back, your Mac waits for that machine before it starts such a task itself (Start now does not wait), and takes the session over with all it did; if both did start it, both sessions stay and you pick. Never started this way: a task you keep local or private, one with a workspace or a pod of its own, a lead, one that has a session or a start already, one placed on another machine. It needs "The cloud companion starts new work on its own machine while your Mac is away" to be on too, a cloud companion that can be reached, and an up-to-date Walnut on each of them. Off: such a start waits for your Mac, as before; a session already running goes on. It keeps its own switch: "every experiment on" does not turn it on.',
@@ -1207,7 +1207,7 @@ export const EXPERIMENTAL_FEATURES = [
   },
   {
     id: 'engine_direct',
-    category: 'hosts',
+    category: 'away',
     name: 'Reach every engine\'s sessions while your Mac is away',
     summary: 'While your Mac is away, your messages and stops reach Codex and every other engine on another machine at once.',
     description: 'A message you send to a Claude Code session on another machine goes there directly while your Mac is away. With this on, a session of any other engine (Codex, Gemini and the rest) is reached the same way: your message, an interrupt, a stop, your answer to a permission request and a message from another session, each once. A stopped session starts again with the settings it last ran with, never with more permission. A message for an engine that takes no words into a running turn waits for the turn to end, and changing the mode or model of such a session still waits for your Mac. It takes effect without a restart; a machine the cloud companion leads already hears of a change within seconds. Off: such a session is reached only through your Mac, as before. It keeps its own switch: "every experiment on" does not turn it on.',
@@ -1411,6 +1411,7 @@ export const EXPERIMENT_CATEGORIES = [
   { id: 'mail', title: 'Mail and calendars' },
   { id: 'code', title: 'Code tasks' },
   { id: 'hosts', title: 'Hosts, machines and restarts' },
+  { id: 'away', title: 'While your Mac is away' },
   { id: 'power', title: 'Battery and sleep' },
   { id: 'voice', title: 'Voice' },
   { id: 'agents', title: 'Agents and tools' },
