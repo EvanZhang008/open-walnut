@@ -21,6 +21,11 @@ extension OrgThreadCard {
                 // A key never takes a tap from the line over it, nor the grey line one from the three dots.
                 .walnutTouchRoom(WalnutTouchRoom(top: 1))
             }
+            if let closed = t.closed, let why = OrgLightCard.closedWhy(t) {
+                OrgThreadChangeText(prefix: closed.how == "acked" ? "Closed by " : "Dropped by ", by: closed.by, after: ": \(why)", nodeTaskId: nodeTaskId)
+                    .font(.footnote).foregroundStyle(OrgLightLook.quiet).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("org.thread.closedWhy")
+            }
             if !c.past.isEmpty {
                 OrgLightHandled(open: past, id: "org.thread.boxes.earlier") {
                     guard !past || !c.past.contains(where: { $0.inUse(his, holds: { OrgLight.hasWords(acts.draft($0)) }) }) else { return }

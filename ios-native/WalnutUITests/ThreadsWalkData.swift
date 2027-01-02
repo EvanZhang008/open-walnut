@@ -63,6 +63,8 @@ final class WalkData: @unchecked Sendable {
         var options: [[String: Any]] = []
         var doneAt: String?
         var closed: String?
+        /// Its agent closed it and said why, with its last reply not read.
+        var closedWhy: String?
         var presses: [(at: String, boxes: [String])] = []
         /// What the agent calls his questions: which of `asked` are one, by place (server requests-served.ts).
         var requests: [(asked: [Int], title: String, about: String?)] = []
@@ -98,7 +100,8 @@ final class WalkData: @unchecked Sendable {
     /// `snoozed`: one card is all there is, its reply put aside for three hours.
     /// `held`: the kitchen counter's question is a decision letter's, and the boat's name a choice on a Board.
     /// `keeps`: the only cards there are. `acks`: the server closes a question he acknowledges, and says so.
-    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false, acks: Bool = false, keeps: [String]? = nil) {
+    /// `threes`: two cards, one whose answer asks three things and one its agent closed.
+    init(light: Bool = false, only: Bool = true, snoozed: Bool = false, held: Bool = false, acks: Bool = false, keeps: [String]? = nil, threes: Bool = false) {
         self.held = held
         self.acks = acks
         self.light = light
@@ -107,6 +110,7 @@ final class WalkData: @unchecked Sendable {
         cards = invented()
         if light { cards = lighter(cards) }
         if let keeps { cards = cards.filter { keeps.contains($0.id) } }
+        if threes { cards = several() }
         guard snoozed else { return }
         cards = cards.filter { $0.id == Self.bike }
         cards[0].asked[0].replies[0].snoozed = Self.iso(-180)
@@ -292,6 +296,27 @@ final class WalkData: @unchecked Sendable {
         return [long, counter, table, chinese, boat, names] + others + [bike]
     }
 
+    static let three = "th-7e0000e1", closedByAgent = "th-7e0000e2", closedReason = "The shelf came with its own screws."
+    private func several() -> [Card] {
+        func asks(_ name: String, _ words: String, _ options: [String]) -> Said {
+            var one = say(name, 4, words, kind: "ask")
+            one.options = options
+            return one
+        }
+        var first = ask(1, 6, "What is still open on the shelf?", asks("A1", "Which colour?", ["Red", "Blue"]))
+        first.replies += [asks("A2", "How many boards?", ["Two", "Three", "Four"]), asks("A3", "Which colour?", ["Grey", "White"])]
+        var open = Card(id: Self.three, title: "The shelf in the hall", latest: "Three things to settle", state: "needs", asked: [first])
+        open.options = [["id": "o1", "label": "Red"], ["id": "o2", "label": "Blue"]]
+        var done = Card(id: Self.closedByAgent, title: "Screws for the shelf", latest: "Not needed any more", state: "closed", asked: [
+            ask(1, 60, "Which screws does the shelf need?", say("A1", 55, "Four short ones.", read: true)),
+            ask(2, 50, "Do we have them?", say("A1", 45, "Two are missing.")),
+        ])
+        done.closed = Self.iso(40)
+        done.asked[1].replies[0].acted = (at: Self.iso(40), how: "done")
+        done.closedWhy = Self.closedReason
+        return [open, done]
+    }
+
     private func lighter(_ cards: [Card]) -> [Card] {
         var out = cards
         out[0].asked.insert(ask(12, 20, "Where does the rain barrel go?", say("A1", 18, "Under the left gutter, on four flat stones.", read: true)), at: 10)
@@ -368,6 +393,9 @@ final class WalkData: @unchecked Sendable {
         if let eye = eyes[c.id] { t["watched"] = eye }
         if let at = c.doneAt { t["doneAt"] = at }
         if let at = c.closed { t["closed"] = ["how": "acked", "at": at, "by": "human"] }
+        if let at = c.closed, let why = c.closedWhy {
+            t["closed"] = ["how": "dropped", "at": at, "by": "task:\(Self.taskID)", "why": why, "unread": c.asked.last?.replies.map(\.id) ?? []] as [String: Any]
+        }
         return t
     }
 

@@ -219,7 +219,8 @@ enum OrgThreadItems {
             if x.id == put, decides, let ask = t.ask { b.question = ask }
             b.over = x.decision ? nil : over(x.reply, in: t)
             b.picked = picks.intersection(lines.map(\.id))
-            b.status = closed ? "acknowledged" : x.status
+            // What an agent's close took from him unread he never acknowledged: it says nothing of itself, and asks nothing.
+            b.status = closed ? t.closed?.unread?.contains(x.id) == true ? "wip" : "acknowledged" : x.status
             if b.status == "acknowledged" { b.did = did(x.reply, in: t); b.ticked = x.reply?.acted?.pick?.each?.map(\.label) ?? [] }
             if b.status == "wait" { b.snoozedUntil = (x.reply?.snoozed ?? (x.reply?.from == "opener" ? t.opener?.snoozed : nil))?.until }
             b.named = .init(re: x.head ?? "description", reply: x.reply?.name, id: x.id, copies: x.copies.map(ack))

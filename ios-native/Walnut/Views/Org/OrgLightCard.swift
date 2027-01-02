@@ -301,6 +301,13 @@ struct OrgLightCard: Equatable {
                             served: x.thread.status5?.boxes, finished: x.thread.status5?.thread == "done")
     }
 
+    /// Why an agent closed `t`, where it said so in more than the title's own words.
+    static func closedWhy(_ t: OrgThread) -> String? {
+        guard let c = t.closed, c.by != "human", c.settled == nil, let why = c.why?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !why.isEmpty, why.caseInsensitiveCompare(t.title) != .orderedSame else { return nil }
+        return why
+    }
+
     /// The reply `b` draws, as it is stored.
     static func reply(_ b: OrgThreadBoxes.Box, _ t: OrgThread) -> OrgThreadReply? {
         guard let named = b.named, let name = named.reply else { return nil }

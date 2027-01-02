@@ -293,7 +293,9 @@ struct OrgThreadReplies: Codable, Equatable {
 }
 
 struct OrgThread: Codable, Equatable, Identifiable {
-    struct Closed: Codable, Equatable { let how: String; let at: String; let by: String }
+    /// `why`: an agent's one line on a close of its own. `settled`: a rule of Walnut's closed it. `unread`: the messages that
+    /// close took from him unread, by id.
+    struct Closed: Codable, Equatable { let how: String; let at: String; let by: String; var why: String? = nil; var settled: String? = nil; var unread: [String]? = nil }
     struct Known: Codable, Equatable { let through: String; var at: String? = nil; var by: String? = nil }
     struct Opener: Codable, Equatable {
         let text: String

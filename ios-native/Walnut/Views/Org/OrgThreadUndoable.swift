@@ -80,9 +80,11 @@ enum OrgThreadUndoable {
 
 /// The writer's name, read from the task list by this small view alone, so a change of the list never
 /// draws a card again for it.
-private struct OrgThreadChangeText: View {
+struct OrgThreadChangeText: View {
     var prefix = ""
     let by: String
+    /// What follows the name.
+    var after = ""
     /// What follows the name, which then opens the line.
     var did: String? = nil
     let nodeTaskId: String?
@@ -92,7 +94,7 @@ private struct OrgThreadChangeText: View {
         let who = OrgThreadUndoable.who(by, nodeTaskId: nodeTaskId) { id in
             tasks.taskRows.row(id).map { AskProjectName.displayTitle($0.title, project: $0.project, orgRole: $0.orgRole) }
         }
-        Text(did.map { "\(who == "you" ? "You" : who) \($0)" } ?? prefix + who)
+        Text(did.map { "\(who == "you" ? "You" : who) \($0)" } ?? prefix + who + after)
     }
 }
 

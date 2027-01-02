@@ -208,6 +208,42 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.replies(of: t).map(\.asks), [.decide(choices: 2), .decide(choices: 2)])
     }
 
+    /// One answer that asks three things is three questions, each told by its id: two of them ask in the same words.
+    func testEachQuestionOfOneAnswerHasItsOwnChoices() throws {
+        func ask(_ n: String, _ words: String, _ options: String) -> String {
+            reply(n, "A\(n)", "09:05", "About part \(n).", kind: "ask", more: #","askId":"ask-\#(n)","ask":"\#(words)","options":[\#(options)]"#)
+        }
+        let t = try thread("needs", "decide", ["rp-1": "decide", "rp-2": "decide", "rp-3": "decide"],
+                           more: #","askId":"ask-3","ask":"Which colour?","options":[{"id":"o1","label":"Grey"},{"id":"o2","label":"White"}]"#, [
+            his("1", "09:00", "What is open on the shelf?", req: 1, ask("1", "Which colour?", #""Red","Blue""#), ask("2", "How many boards?", #""Two","Three","Four""#), ask("3", "Which colour?", #""Grey","White""#)),
+        ])
+        let c = OrgLightCard.of(input(t, first: true))
+        XCTAssertEqual(c.rows.map(\.state), [.decides, .decides, .decides])
+        XCTAssertEqual(c.rows.map { $0.decision?.options.map(\.label) }, [["Red", "Blue"], ["Two", "Three", "Four"], ["Grey", "White"]])
+        XCTAssertEqual(c.rows.map { $0.decision?.asked.id }, ["ask-1", "ask-2", "ask-3"])
+        XCTAssertEqual(c.rows.map { $0.asks(on: t) }, ["Which colour?", "How many boards?", "Which colour?"])
+        // His pick on the first ends that one alone.
+        let red = OrgThread.Option(id: "Red", label: "Red")
+        XCTAssertEqual(OrgLightCard.of(input(t, sent: [try sent("Red", on: t, c.rows[0].box.key, option: red)])).rows.map(\.state),
+                       [.ended(.init(word: "Chose Red", chosen: "Red")), .decides, .decides])
+    }
+
+    /// A card an agent closed: what it took from him unread says nothing of itself and asks nothing, and the reason stands.
+    func testWhatAnAgentsCloseTookUnreadIsNotCalledAcknowledged() throws {
+        func closed(_ more: String) throws -> OrgThread {
+            try thread("closed", "done", [:], more: #","closed":{"how":"dropped","at":"2026-12-23T09:40:00.000Z","by":"task:t-1"\#(more)}"#, [
+                his("1", "09:00", "How often in a list?", req: 1, reply("1", "A1", "09:05", "Twice a list.", more: #","acted":{"at":"2026-12-23T09:20:00.000Z","how":"ack"}"#)),
+                his("2", "09:10", "And the first one?", req: 2, reply("2", "A1", "09:15", "The second one.", more: #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"done"}"#)),
+            ])
+        }
+        let t = try closed(#","why":"The list was replaced.","unread":["rp-2"]"#)
+        XCTAssertEqual(OrgLightCard.of(input(t, first: true)).rows.map(\.state), [.ended(.init(word: "Acknowledged")), .plain])
+        XCTAssertEqual(OrgLightCard.closedWhy(t), "The list was replaced.")
+        let bare = try closed("")
+        XCTAssertEqual(OrgLightCard.of(input(bare, first: true)).rows.map(\.state), [.ended(.init(word: "Acknowledged")), .ended(.init(word: "Acknowledged"))])
+        XCTAssertNil(OrgLightCard.closedWhy(bare))
+    }
+
     func testAPickMarksItsRowAndLeavesTheOtherQuestion() throws {
         let t = try questions()
         let own = OrgLightCard.of(input(t) { $0.stay.chose = "Chose Sample one"; $0.stay.boxes = [OrgAckStay.decisionBox] })

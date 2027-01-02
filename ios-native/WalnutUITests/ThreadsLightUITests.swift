@@ -331,6 +331,43 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("99-unread-again")
     }
 
+    /// An answer that asks three things has three questions, each with its own choices, and a pick ends one of them. A card its agent
+    /// closed says by whom and why, and what was unread then is not called acknowledged.
+    func testThreeQuestionsOfOneAnswerAndACardItsAgentClosed() throws {
+        let data = WalkData(light: true, acks: true, threes: true)
+        try launch(data, push: D.three)
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(4)
+        shot("101-three-questions")
+        func choices() -> [String] {
+            (try? app.snapshot())?.allNodes.filter { $0.identifier.hasPrefix("org.thread.option.") && !$0.identifier.contains(".own") && $0.isEnabled }.map(\.label) ?? []
+        }
+        let all = choices()
+        for one in ["Red", "Blue", "Two", "Three", "Four", "Grey", "White"] { XCTAssertEqual(all.filter { $0.hasPrefix(one) }.count, 1, "\(one) in \(all)") }
+        XCTAssertEqual(all.count, 7, "\(all)")
+        let three = element(D.three).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND label BEGINSWITH 'Three'")).firstMatch
+        reach(three)
+        three.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { let now = choices(); return now.contains { $0.hasPrefix("Red") } && now.contains { $0.hasPrefix("White") } && !now.contains { $0.hasPrefix("Three") } },
+                      "the pick ended another question than its own: \(choices())")
+        shot("102-one-of-three-chosen")
+        UITestLaunch.terminate()
+
+        try launch(WalkData(light: true, acks: true, threes: true), push: D.closedByAgent)
+        let why = el(D.closedByAgent, "org.thread.closedWhy")
+        XCTAssertTrue(why.isThere(within: 45), "the closed card does not say why")
+        XCTAssertEqual(why.label, "Dropped by AI: \(D.closedReason)")
+        rest(4)
+        shot("103-closed-by-its-agent")
+        let past = el(D.closedByAgent, "org.thread.boxes.earlier")
+        if past.exists { past.tap(); rest(1) }
+        let card = try XCTUnwrap((try? app.snapshot())?.first(id: "org.thread.\(D.closedByAgent)"))
+        let unread = try XCTUnwrap(card.allNodes.first { $0.identifier == "org.thread.box.text" && $0.label.contains("Two are missing") }?.frame, "what he had not read is not in sight")
+        XCTAssertFalse(card.allNodes.contains { $0.identifier == "org.thread.box.status" && $0.frame.minY > unread.minY }, "it reads as acknowledged")
+        XCTAssertFalse(card.allNodes.contains { $0.identifier == "org.thread.box.ack" }, "a closed card asks for his Acknowledge")
+        shot("104-closed-and-opened")
+    }
+
     /// The eye beside a card's title puts the thread in the bar's list; news lights the bar's eye; a row opens the whole card and the dot goes.
     func testTheEyeWatchesAndTheBarTakesHimToWhatIsNew() throws {
         let data = WalkData(light: true)
