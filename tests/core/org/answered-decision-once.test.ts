@@ -140,9 +140,9 @@ describe.each([['the JSON files', false], ['the Threads database', true]] as con
     const was = await read(), asked = replies(was).find((r) => r.id === was.last)
     expect([was.state, asked.kind, asked.text, asked.acted]).toEqual(['working', 'ask', older ? end : line, undefined])
     await says(NEXT[next] ?? { state: 'answered', reply: 'It is all painted.' }); later()
-    // Unread, or still in the question that waits for him.
+    // Unread, or still in the question that waits for him: an older message that holds the start of the card's words takes the rest of them.
     const t = await read(), s = status5Of(t, Date.now()).messages as Record<string, string>
-    expect(replies(t).filter((r) => r.text.includes(only)).map((r) => s[r.id])).toEqual([older ? 'read' : expect.stringMatching(/^(?:read|decide)$/)])
+    expect(replies(t).filter((r) => r.text.includes(only)).map((r) => s[r.id])).toEqual([older && more === 'above' ? 'read' : expect.stringMatching(/^(?:read|decide)$/)])
   })
 
   it('an answer he acknowledged, taken back after the next write: it is his to read again, and no word of it is lost', async () => {
