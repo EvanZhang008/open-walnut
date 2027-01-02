@@ -5,7 +5,7 @@
  *   - two hosts at one moment, and the companion's own machine after one: one yes;
  *   - the same host again: yes, with no second record; a restart keeps it;
  *   - no record, no yes; the record holds the task's id and the host's name alone;
- *   - once the primary read the journal, none until the companion led the host anew;
+ *   - once the primary read the journal, none until it was away for the whole takeover window since;
  *   - everything the primary must decide, and every task kept private, is refused with words.
  */
 import fs from 'node:fs'
@@ -100,17 +100,28 @@ describe('the companion gives a start to one machine', () => {
     expect(records()).toEqual([])
   })
 
-  it('once the primary read this journal, none until the companion led that host anew', async () => {
-    const id = await bed()
-    await drainCompanionJournal(KINDS)
-    expect(await giveStart('devbox', id)).toMatchObject({ given: false, why: 'start_not_given', message: expect.stringContaining('read what was done') })
-    h.since = Date.now() + 1
-    expect(await giveStart('devbox', id)).toEqual({ given: true })
-    // It reads in the middle of the last question: nothing is given after that read.
-    const other = await bed()
-    h.meanwhile = () => { h.meanwhile = () => {}; h.since = Date.now() - 1; void drainCompanionJournal(KINDS) }
-    expect(await giveStart('devbox', other)).toMatchObject({ given: false })
-    expect(records().some((r) => r.taskId === other)).toBe(false)
+  it('once the primary read this journal, none until it was away for the whole takeover window since, whatever lead the companion kept', async () => {
+    const id = await bed(), t0 = Date.now(), at = vi.spyOn(Date, 'now')
+    try {
+      at.mockReturnValue(t0)
+      // It reached the companion alone, by its journal's door: the lead of devbox is the old one all along.
+      await drainCompanionJournal(KINDS)
+      for (const sec of [0, 30, 59]) {
+        at.mockReturnValue(t0 + sec * 1_000)
+        expect(await giveStart('devbox', id), `${sec} s after`).toMatchObject({ given: false, why: 'start_not_given', message: expect.stringContaining('read what was done') })
+      }
+      // A lead taken anew says nothing of it: the primary read a moment ago.
+      h.since = t0 + 59_000
+      expect(await giveStart('devbox', id)).toMatchObject({ given: false })
+      h.since = t0 - 60_000
+      at.mockReturnValue(t0 + 60_000)
+      expect(await giveStart('devbox', id)).toEqual({ given: true })
+      // It reads in the middle of the last question: nothing is given after that read.
+      const other = await bed()
+      h.meanwhile = () => { h.meanwhile = () => {}; void drainCompanionJournal(KINDS) }
+      expect(await giveStart('devbox', other)).toMatchObject({ given: false })
+      expect(records().some((r) => r.taskId === other)).toBe(false)
+    } finally { at.mockRestore() }
   })
 
   it('a start of it elsewhere, known or on its way, a moment ago too: no', async () => {

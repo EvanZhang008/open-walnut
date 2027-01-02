@@ -659,7 +659,7 @@ starts only on a machine the companion gave it to, and it gives a task to one ma
 - The companion (`src/core/leader/start-given.ts`) says yes when it leads that machine, the Mac is silent for the takeover
   window, its copy of the task is as new as the Mac's last word, the task is placed on that machine, and no session or
   start of it is known anywhere. It writes `start-given {taskId, host}` in its journal before it says yes. Once the Mac
-  read that journal, it gives nothing to a machine until it took that machine's lead anew. Its own machine and every other
+  read that journal, it gives nothing until the Mac was away for a whole takeover window since. Its own machine and every other
   one then refuse the task (`given_to_host`).
 - After the yes, in one step with its first write, the process manager checks that the lead's epoch is the same and the
   Mac still silent. The start is its own: the caller's name, mode, words and `_call_id` never leave it.

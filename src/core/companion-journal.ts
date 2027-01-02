@@ -709,7 +709,7 @@ export function startCompanionJournalDue(): { stop: () => void } {
 // --- the door's side (web/routes/bridge-journal.ts) ---
 
 let readAt = 0
-/** When the Mac last asked for this journal (0: not since this process started, and then it leads no host it led before). */
+/** When the Mac last asked for this journal (0: not since this process started; the Mac's silence counts from that start too). */
 export const primaryReadAt = (): number => readAt
 
 /**

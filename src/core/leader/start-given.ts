@@ -14,8 +14,9 @@
  *     in the same step as the last look. The primary reads there which machine to wait for, and takes the
  *     session over by it (offline-merge/given-starts.ts). Not written, not given.
  *
- * Once the primary read this journal, nothing is given to a host until this companion led it anew: a grant is
- * in what the primary read, or it was never made.
+ * Once the primary read this journal, nothing is given for a whole takeover window: a grant is in what the primary
+ * read, or came after an absence long enough that it reads again before it starts a task (companion-start-wait.ts).
+ * The lead of a host says nothing of that: a primary that reached this companion and not the host left it as it was.
  *
  * The same machine asked again hears yes again (its answer was lost), with no second record. Another machine, this
  * companion's own included (start-here.ts), hears no until the primary took the record.
@@ -89,7 +90,7 @@ async function judge(host: string, taskId: string): Promise<Given> {
   const s = leader?.status(), led = s?.leading.find((l) => l.host === host), now = Date.now()
   if (!s || !led || !leader!.leadFor(host)) return no('start_not_given', `The cloud companion does not lead that machine now. ${AGAIN}`)
   if (now - s.primaryLastSeenAt < s.takeoverMs || (s.restartingUntil !== null && s.restartingUntil > now)) return no('start_not_given', `Your Mac was heard a moment ago; start the task through it. ${AGAIN}`)
-  if (led.since <= primaryReadAt()) return no('start_not_given', `Your Mac read what was done here while it was away, so its own tasks start through it until it is away again. ${AGAIN}`)
+  if (now - primaryReadAt() < s.takeoverMs) return no('start_not_given', `Your Mac read what was done here while it was away, so its own tasks start through it until it is away again. ${AGAIN}`)
   if (session || at.state === 'session' || hostStarted().seen(taskId)) return hasSession()
   const given = givenTo(taskId)
   if (given !== undefined) return given === host ? { given: true } : elsewhere(given)
