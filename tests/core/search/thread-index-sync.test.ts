@@ -3,6 +3,8 @@
  * src/core/search/thread-index.ts):
  *   - one node's sync yields inside the node: a node with many requests (a first build, a gate wipe,
  *     the switch turned on) is not one synchronous run of upserts
+ *   - a node's old closed cards are read a few at a time, with a yield between two reads
+ *   - and a write on one of them is found, whenever a sync ran beside it
  *   - so two syncs of one node (a sweep, a queued sync after a write) take turns: the one that runs
  *     second reads the threads then, and the new request a write added stays in the index
  *   - the thread vector backfill takes its pause between batches from its caller (the shared walk's
@@ -22,6 +24,8 @@ vi.mock('../../../src/constants.js', () => createMockConstants('walnut-thread-in
 
 /** A read of a node's threads by the sync that waits here once read (a sync paused after its read). */
 const readGate = vi.hoisted(() => ({ hold: null as Promise<void> | null }))
+/** Each read of closed cards past their week: how many it asked for, and the turn of the loop it ran in. */
+const oldReads = vi.hoisted(() => ({ turn: 0, log: [] as Array<{ cards: number; turn: number }> }))
 vi.mock('../../../src/core/org/threads-store.js', async (importOriginal) => {
   const real = await importOriginal<typeof import('../../../src/core/org/threads-store.js')>()
   return {
@@ -33,12 +37,30 @@ vi.mock('../../../src/core/org/threads-store.js', async (importOriginal) => {
       if (hold) await hold
       return file
     },
+    threadsPastWeek: async (taskId: string) => {
+      const past = await real.threadsPastWeek(taskId)
+      return { ...past, read: (ids: readonly string[]) => { oldReads.log.push({ cards: ids.length, turn: oldReads.turn }); return past.read(ids) } }
+    },
   }
+})
+
+/** A change of a file made and not stored yet: the write waits here while `hold` is set, and `made` says it got there. */
+const writeGate = vi.hoisted(() => ({ hold: null as Promise<void> | null, made: () => {} }))
+vi.mock('../../../src/utils/fs.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/utils/fs.js')>()
+  const updateJsonFile = ((file: string, fallback: unknown, mutate: (cur: unknown) => unknown, opts?: object) => real.updateJsonFile(file, fallback, async (cur) => {
+    const next = await mutate(cur)
+    if (writeGate.hold) { writeGate.made(); await writeGate.hold }
+    return next
+  }, opts)) as typeof real.updateJsonFile
+  return { ...real, updateJsonFile }
 })
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { ensureProjectLead } from '../../../src/core/org/org-store.js'
-import { fileThreadMessage, threadTaskIds } from '../../../src/core/org/threads-store.js'
+import { fileThreadMessage, patchThread, threadTaskIds } from '../../../src/core/org/threads-store.js'
+import { namingThreads } from '../../../src/core/org/threads-named.js'
+import { _resetThreadsBackendForTesting } from '../../../src/core/org/threads-backend.js'
 import { createSearchIndex, type BackfillVectorsResult, type SearchIndex } from '../../../src/lib/hybrid-search/index.js'
 import { backfillThreadVectors, sweepThreadDocs, syncThreadNodes, THREAD_SYNC_YIELD_EVERY } from '../../../src/core/search/thread-index.js'
 
@@ -74,6 +96,64 @@ describe('a node sync', () => {
     expect(counts.written).toBe(THREADS)
     const mid = seen.filter((n) => n > 0 && n < THREADS)
     expect(mid.length).toBeGreaterThanOrEqual(2)
+  }, 60_000)
+
+  it('reads closed cards past their week a few at a time and lets the loop go between two reads, once each', async () => {
+    const node = 'vp-sync-old', OLD = 70, ago = (days: number) => new Date(Date.now() - days * 24 * 3600_000).toISOString()
+    await fs.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: Array.from({ length: OLD }, (_, i) => ({
+      id: `th-01d${String(i).padStart(7, '0')}`, title: `Bed ${i}`, titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(20), by: 'human', closed: { how: 'acked', at: ago(20), by: 'human' },
+      messages: [{ id: `tm-01d${i}`, at: ago(40), text: `Which mulch for bed ${i}?`, via: 'chat', answer: { text: 'Straw.', at: ago(39) }, readAt: ago(38) }],
+    })) }))
+    const own = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'sync-old-test.sqlite'), kinds: { thread: { weight: 0.9 } } })
+    let done = false
+    const tick = () => { oldReads.turn++; if (!done) setImmediate(tick) }
+    setImmediate(tick)
+    oldReads.log = []
+    const counts = await syncThreadNodes(own, [node], (doc) => { own.upsert(doc) }, true)
+    expect(counts.written).toBe(OLD)
+    const reads = oldReads.log
+    expect(reads.reduce((n, r) => n + r.cards, 0)).toBe(OLD)
+    expect(Math.max(...reads.map((r) => r.cards))).toBeLessThanOrEqual(20)
+    expect(new Set(reads.map((r) => r.turn)).size).toBe(reads.length)
+    // Their documents stand: the next pass reads none of them again.
+    oldReads.log = []
+    expect(await syncThreadNodes(own, [node], (doc) => { own.upsert(doc) }, true)).toEqual({ written: 0, removed: 0 })
+    expect(oldReads.log).toEqual([])
+    own.close()
+    // An index made anew holds none of them: all are read again, though this process read them before.
+    const anew = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'sync-old-anew.sqlite'), kinds: { thread: { weight: 0.9 } } })
+    expect((await syncThreadNodes(anew, [node], (doc) => { anew.upsert(doc) }, true)).written).toBe(OLD)
+    done = true
+    anew.close()
+  }, 60_000)
+
+  it('a new title on a closed card past its week is found, also when a sync ran while the write was not stored yet (the threads files)', async () => {
+    const node = 'vp-sync-title', id = 'th-01dffff00001', ago = (days: number) => new Date(Date.now() - days * 24 * 3600_000).toISOString()
+    _resetThreadsBackendForTesting(false)
+    await fs.mkdir(path.join(WALNUT_HOME, 'org', 'threads'), { recursive: true })
+    await fs.writeFile(path.join(WALNUT_HOME, 'org', 'threads', `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads: [{
+      id, title: 'Bed by the gate', titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(20), by: 'human', closed: { how: 'acked', at: ago(20), by: 'human' },
+      messages: [{ id: 'tm-01dffff1', at: ago(40), text: 'Which mulch?', via: 'chat', answer: { text: 'Straw.', at: ago(39) }, readAt: ago(38) }],
+    }] }))
+    const own = createSearchIndex({ dbPath: path.join(WALNUT_HOME, 'sync-title-test.sqlite'), kinds: { thread: { weight: 0.9 } } })
+    const pass = () => syncThreadNodes(own, [node], (doc) => { own.upsert(doc) }, true)
+    const titles = () => (own.db.prepare('SELECT title FROM doc').all() as Array<{ title: string }>).map((r) => r.title)
+    try {
+      await pass()
+      expect(titles()).toEqual([expect.stringContaining('Bed by the gate')])
+      let go = () => {}
+      const made = new Promise<void>((resolve) => { writeGate.made = resolve })
+      writeGate.hold = new Promise<void>((resolve) => { go = resolve })
+      const write = namingThreads([id], () => patchThread(node, id, { title: 'Bed by the wall' }, 'human'))
+      await made
+      await pass()
+      writeGate.hold = null
+      go()
+      await write
+      await pass()
+      expect(titles()).toEqual([expect.stringContaining('Bed by the wall')])
+    } finally { writeGate.hold = null; own.close(); _resetThreadsBackendForTesting(undefined) }
   }, 60_000)
 })
 

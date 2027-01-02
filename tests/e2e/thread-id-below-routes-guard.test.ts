@@ -502,6 +502,7 @@ const NOT_A_CARD_WRITE: Record<string, string> = {
   'thread-holder-v1.ts': 'finds where an id lives on any node (read only), for no node\'s list',
   'thread-refs-v1.ts': 'says where the ids a chat\'s reply names live (read only): it writes no thread',
   'thread-parents-v1.ts': 'names a parent over the node\'s own threads, written on its own file only',
+  'threads-named-by-request.ts': 'only notes which ids a request names, so that a card past its week is read for it: it picks no card and writes none',
   'session-send-v1.ts': 'a Follow up\'s thread: filed by thread-capture.ts, with the owner its announce named (follow-ups PUT)',
   'session-chat.ts': 'a Follow up\'s thread: filed by thread-capture.ts, with the owner its announce named (follow-ups PUT)',
   'sessions.ts': 'its `:threadId` is a session\'s side thread (a chat of its own), not a Threads thread',

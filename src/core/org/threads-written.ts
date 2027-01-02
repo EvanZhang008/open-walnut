@@ -21,3 +21,19 @@ export function noteThreadsWritten(taskId: string): void {
     try { listener(taskId); } catch { /* a listener never fails the write */ }
   }
 }
+
+/**
+ * The cards writes changed, by node, until the search index took them (takeUnseenWritten). It looks for closed cards past their week among
+ * them (threads-week.ts): it reads no such card again by itself, for what one says changes no more but by a write that names it, or a repair.
+ */
+const unseen = new Map<string, Set<string>>();
+export function noteUnseenWritten(taskId: string, ids: Iterable<string>): void {
+  const its = unseen.get(taskId) ?? new Set<string>();
+  for (const id of ids) its.add(id);
+  if (its.size) unseen.set(taskId, its);
+}
+export function takeUnseenWritten(taskId: string): ReadonlySet<string> {
+  const its = unseen.get(taskId) ?? new Set<string>();
+  unseen.delete(taskId);
+  return its;
+}

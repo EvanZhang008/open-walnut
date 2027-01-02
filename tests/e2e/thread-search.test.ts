@@ -127,6 +127,10 @@ describe('thread search on a real server', () => {
     await switchTo(false)
     await switchTo(true)
     await vi.waitFor(async () => expect(await found()).toMatchObject(hit), { timeout: 15_000, interval: 100 })
+    // Given another title there it is found by that one, still out of every list.
+    expect((await api(`/tasks/${lead}/threads/${blueberry}`, { title: 'Whortleberry corner' })).status).toBe(200)
+    await vi.waitFor(async () => expect((await threadRows('whortleberry corner'))[0]).toMatchObject({ title: 'Whortleberry corner', thread: hit }), { timeout: 15_000, interval: 100 })
+    expect(await listed()).not.toContain(blueberry)
     expect((await api(`/threads/${blueberry}/holder`)).body).toMatchObject({ thread_id: blueberry, task_id: lead, closed: true })
     const one = await api(`/tasks/${lead}/threads/${blueberry}`)
     expect([one.status, one.body.thread.id, !!one.body.thread.closed, one.body.thread.messages.length > 0]).toEqual([200, blueberry, true, true])

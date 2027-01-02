@@ -57,7 +57,7 @@ import { heldReply, pressActsOn, withRequests, type NamedReply, type RequestActs
 import type { Edit } from './thread-requests-edit.js';
 import { itemsRefusal, type ItemStamps } from './thread-message-fields.js';
 import { actedOn, replyBox, type ThreadReply } from './thread-requests.js';
-import { noteThreadsWritten } from './threads-written.js';
+import { noteThreadsWritten, noteUnseenWritten } from './threads-written.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { withQuietRead } from './thread-done-marks.js';
 import { withCloseHandled } from './thread-close-handled.js';
@@ -260,7 +260,7 @@ export async function threadsPastWeek(taskId: string): Promise<{ ids: readonly s
   if (isFollower()) return { ids: [], read: async () => [] };
   if (await useThreadsDb()) return { ids: dbPastWeekIds(taskId), read: async (ids) => dbPastWeek(taskId, new Set(ids)) };
   const stored = await wholeFile(taskId), seen = new Set(sharedShown(stored).threads.map((t) => t.id)), past = stored.threads.filter((t) => !seen.has(t.id));
-  return { ids: past.map((t) => t.id), read: async (ids) => past.filter((t) => ids.includes(t.id)) };
+  return { ids: past.map((t) => t.id), read: async (ids) => { const its = new Set(ids); return past.filter((t) => its.has(t.id)); } };
 }
 
 /**
@@ -352,9 +352,11 @@ export async function storedThreads(taskId: string): Promise<StoredThreads> {
  * back (thread-one-shape-run.ts): no number, no act, no join and no push is made of it, for nothing was said. Under the
  * same lock as every write below, on what is stored at that moment; `next` answering null writes nothing.
  */
-export async function rewriteThreads(taskId: string, next: (stored: unknown) => Rewritten | null): Promise<void> {
+export async function rewriteThreads(taskId: string, change: (stored: unknown) => Rewritten | null): Promise<void> {
   leaderOnly();
   onOnly();
+  let ids: ReadonlySet<string> = new Set();
+  const next = (stored: unknown): Rewritten | null => { const made = change(stored); ids = made?.ids ?? new Set(); return made; };
   await filingsSettled(taskId);
   await oldReadsFirst(taskId);
   forgetPointerThreads(taskId);
@@ -366,6 +368,7 @@ export async function rewriteThreads(taskId: string, next: (stored: unknown) => 
     if (!same) { noteThreadsWrite(); forgetKeptJson(file); }
   }
   forgetPointerThreads(taskId);
+  noteUnseenWritten(taskId, ids);
   noteThreadsWritten(taskId);
 }
 
@@ -513,6 +516,7 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     onCard = standIn || opts.move ? null : heldOnCards(read.threads, made.threads);
     return made;
   };
+  const changedIds = new Set<string>();
   // What an agent writes files nothing under a line of his it surely has not seen: one that still waits in a session's queue.
   // A status report's question is no turn's write, and says its session itself (`reader`).
   const waitingOn = await (await import('./reply-queued.js')).waitingForWrite(writerNow() ?? opts.reader, turnQueuedNow());
@@ -522,7 +526,9 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
     const had = namedCopy(raw), read = opts.move ? had : oneQuestions(had), waiting = waitingOn(read.threads);
     const made = waiting.size ? withLinesWaiting(waiting, () => stepOne(read)) : stepOne(read), named = namedFile(raw, read, made);
     if (named !== made) out = freshOut(out, named);
-    return untouchedAsStored(raw, read, named);
+    const kept = untouchedAsStored(raw, read, named), before = new Set(raw.threads);
+    for (const t of kept.threads) if (!before.has(t)) changedIds.add(t.id);
+    return kept;
   };
   const stepOne = (read: ThreadsFile): ThreadsFile => {
     // A record of his press out of reach is dropped from what is stored, whichever thread the write changed (thread-ack-undo.ts).
@@ -600,6 +606,8 @@ async function mutateThreads<R>(taskId: string, mutate: (cur: ThreadsFile) => { 
   // And once they changed: a read while the write ran kept the copy from before it, and a kept view
   // checked against that copy would hold over the write for as long as it is kept.
   forgetPointerThreads(taskId);
+  // Once stored, not while the write ran: an index pass in between would take the note and read the card as it was.
+  noteUnseenWritten(taskId, changedIds);
   if (!marks || marks.moved) noteThreadsWritten(taskId);
   // A snooze set, moved or taken off: the pass that wakes its session at its time plans by it.
   if (written) noteSnoozes(taskId, written);

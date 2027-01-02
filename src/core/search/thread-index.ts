@@ -21,7 +21,8 @@ import { MISSING_VEC_SCAN_LIMIT, type BackfillVectorsResult, type Doc, type Miss
 import { prefetchThreadReads, readThreads, threadTaskIds, threadsPastWeek } from '../org/threads-store.js';
 import { withReadScope } from '../read-scope.js';
 import { taskStoreSnapshot } from '../task-manager.js';
-import { onThreadsWritten } from '../org/threads-written.js';
+import { noteUnseenWritten, onThreadsWritten, takeUnseenWritten } from '../org/threads-written.js';
+import type { OrgThread } from '../org/threads-model.js';
 import { EventNames, type EventBus } from '../event-bus.js';
 import { log } from '../../logging/index.js';
 import { createIncrementalQueue } from './incremental-queue.js';
@@ -42,7 +43,7 @@ function nodeRefs(index: SearchIndex, node: string): string[] {
 }
 
 const threadOfRef = (ref: string): string => ref.split('/')[1] ?? '';
-/** Of each node, the closed cards past their week that were read for the index already: one with no document (a merge's record) is not read again at each sync. */
+/** Of each node, the closed cards past their week that say nothing to index (a merge's record): none of them is read again at each sync. */
 const wordless = new Map<string, ReadonlySet<string>>();
 
 /** The nodes the index holds thread documents of. */
@@ -96,6 +97,8 @@ export interface ThreadSyncCounts { written: number; removed: number }
  * a transaction 14.1, 50 a transaction 2.6.
  */
 export const THREAD_SYNC_YIELD_EVERY = 50;
+/** Cards read and worded between two turns of the loop. */
+const CARDS_AT_ONCE = 20;
 
 /** How many nodes a sweep reads and writes together, so that nodes of a few threads each share transactions. */
 const SWEEP_NODES_TOGETHER = 25;
@@ -144,28 +147,37 @@ export async function syncThreadNodes(
 ): Promise<ThreadSyncCounts> {
   const counts: ThreadSyncCounts = { written: 0, removed: 0 };
   const titles = on ? await nodeTitles(nodes) : new Map<string, string>();
-  const syncGroup = async (group: readonly string[]) => {
+  // Cards written on since the last pass, per node: a pass that fails leaves them to the next.
+  const took: Array<[node: string, ids: ReadonlySet<string>]> = [];
+  const syncGroup = async (group: readonly string[]): Promise<void> => {
+    took.length = 0;
+    try { await syncIn(group); } catch (err) { for (const [node, ids] of took) noteUnseenWritten(node, ids); throw err; }
+  };
+  const syncIn = async (group: readonly string[]) => {
     // What the group's nodes need: a document to write, or the ref of one to remove.
     const changes: Array<Doc | string> = [];
-    const read: Array<[node: string, file: unknown]> = [];
+    const read: Array<[node: string, file: unknown]> = [], looked: Array<[node: string, past: ReadonlySet<string>]> = [];
     for (const node of group) {
       const keep = new Set<string>(), refs = nodeRefs(index, node);
       let past: ReadonlySet<string> = new Set();
       if (on) {
         const file = await readThreads(node);
         if (opts.skipUnchanged && lastSynced.get(node) === file) continue;
-        // A closed card past its week, which no list shows (org/threads-week.ts), is found here: what it says changes no more, so its
-        // documents stay as they are, and only one that has none yet is read.
-        const closed = await threadsPastWeek(node), held = new Set(refs.map(threadOfRef)), bare = wordless.get(node) ?? new Set<string>();
-        past = new Set(closed.ids);
-        const older = await closed.read(closed.ids.filter((id) => !held.has(id) && !bare.has(id)));
-        wordless.set(node, new Set([...bare, ...older.map((t) => t.id)].filter((id) => past.has(id))));
-        for (const t of [...file.threads, ...older]) {
-          for (const doc of threadToDocs(t, { taskId: node, title: titles.get(node) })) {
-            changes.push(doc);
-            keep.add(doc.ref);
-          }
+        // A closed card past its week, which no list shows (org/threads-week.ts), is found here: what it says changes no more but by a write on
+        // it (org/threads-written.ts), so its documents stay as they are, and only one that has none yet or was written on is read.
+        const wrote = takeUnseenWritten(node);
+        took.push([node, wrote]);
+        const closed = await threadsPastWeek(node), all = new Set(closed.ids), held = new Set(refs.map(threadOfRef)), bare = new Set(wordless.get(node));
+        past = new Set(closed.ids.filter((id) => !wrote.has(id)));
+        const docsOf = (t: OrgThread): number => { const docs = threadToDocs(t, { taskId: node, title: titles.get(node) }); for (const doc of docs) { changes.push(doc); keep.add(doc.ref); } return docs.length; };
+        // A task may hold many hundred of them: read and worded a few at a time, and the loop is let go in between.
+        const older = closed.ids.filter((id) => wrote.has(id) || (!held.has(id) && !bare.has(id)));
+        for (let at = 0; at < older.length; at += CARDS_AT_ONCE) {
+          for (const t of await closed.read(older.slice(at, at + CARDS_AT_ONCE))) { if (docsOf(t)) bare.delete(t.id); else bare.add(t.id); }
+          await yieldToLoop();
         }
+        for (const [i, t] of file.threads.entries()) { docsOf(t); if (i % CARDS_AT_ONCE === CARDS_AT_ONCE - 1) await yieldToLoop(); }
+        looked.push([node, new Set([...bare].filter((id) => all.has(id)))]);
         read.push([node, file]);
       } else {
         lastSynced.delete(node);
@@ -194,6 +206,7 @@ export async function syncThreadNodes(
       if (batch.length === THREAD_SYNC_YIELD_EVERY) await yieldToLoop();
     }
     for (const [node, file] of read) lastSynced.set(node, file);
+    for (const [node, ids] of looked) wordless.set(node, ids);
   };
   // One read a group (core/read-scope.ts): its nodes' files stat'd once, all at once, once it is their turn.
   if (opts.together) await withReadScope(() => onNodesTurn(nodes, async () => { if (on) await prefetchThreadReads(nodes); await syncGroup(nodes); }));
