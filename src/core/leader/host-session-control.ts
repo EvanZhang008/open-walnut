@@ -22,12 +22,12 @@
  * (companion-own-server.ts engineDirectOn): the caller relays to the Mac as before.
  */
 
-import { createHash, randomUUID } from 'node:crypto'
 import type { ProjectedSession, SessionProjection } from '../session-projection.js'
 import { noteTurnStopped } from './stopped-turns.js'
 import { WAITING_CAPABILITY } from './waiting-there.js'
+import { actIdOf, controlAnswer as answer, controlRefusal, interruptAnswer, stopAnswer, stopRefusal, type HostControlAnswer } from './host-control-answers.js'
 
-export interface HostControlAnswer { status: number; body: Record<string, unknown> }
+export type { HostControlAnswer }
 
 export interface LeadHost {
   row: ProjectedSession
@@ -58,34 +58,6 @@ const ACTS_CAPABILITY = 'leader-control-v2'
 /** An answer takes the chat's limit (core/answer-pictures.ts). */
 const MAX_ANSWER_PICTURES = 5
 
-function answer(status: number, code: string, message: string): HostControlAnswer {
-  return { status, body: { error: { code, message } } }
-}
-
-/**
- * The id the host knows a press by. A client that names its action (`x-walnut-op-id`) gives the same one
- * when it asks again after a lost answer, so the host makes it once; without one, each call is a press.
- */
-function actIdOf(opId: unknown, ...of: string[]): string {
-  if (typeof opId !== 'string' || !opId) return randomUUID()
-  const h = createHash('sha256').update([opId, ...of].join('\n')).digest('hex')
-  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`
-}
-
-/** How a host's refusal reads to the phone: the Mac's own codes where it has one. */
-const REFUSAL_STATUS: Record<string, [number, string]> = {
-  bad_request: [400, 'bad_request'],
-  not_found: [404, 'not_found'],
-  not_live: [404, 'not_found'],
-  cron_owner: [409, 'cron_owner'],
-  refused: [409, 'conflict'],
-  // The host asked and has no answer yet: nobody is told it is done.
-  not_confirmed: [503, 'stop_pending'],
-  primary_too_old: [503, 'bridge_offline'],
-  // Only the Mac can: said with why.
-  needs_server: [503, 'needs_leader'],
-}
-
 /**
  * One command to the host the companion leads. Ok: the host's reply. Otherwise
  * the answer for the phone, in the Mac's error shape.
@@ -114,8 +86,7 @@ export async function callLeadHost(
     return { ok: false, answer: answer(400, 'session_control_needs_upgrade', `The Walnut server on ${target.host} predates this; it updates on its next connect to your Mac.`) }
   }
   if (message.includes('not a session of this Walnut')) return { ok: false, answer: answer(404, 'not_found', message) }
-  const [status, code] = REFUSAL_STATUS[kind] ?? [400, 'bad_request']
-  return { ok: false, answer: answer(status, code, message) }
+  return { ok: false, answer: controlRefusal(kind, message) }
 }
 
 /** The bridge alias of a projected session's host ('' is the Mac itself). */
@@ -216,21 +187,9 @@ export function createHostSessionControl(deps: HostControlDeps) {
   async function stop(t: LeadHost, force: boolean, request: { id: string; requestedAt: string; by: string }): Promise<HostControlAnswer> {
     const started = Date.now()
     const r = await control(t, 'stop', { stopRequestId: request.id, requestedAt: request.requestedAt, by: request.by, ...(force ? { force: true } : {}) })
-    if (!r.ok) {
-      // The host's own stop errors ("stop: …"): it has not confirmed the process ended.
-      const message = String((r.answer.body.error as { message?: unknown } | undefined)?.message ?? '')
-      return message.startsWith('stop:') ? answer(503, 'stop_pending', message) : r.answer
-    }
-    if (r.reply.stopped === false) {
-      return answer(409, 'conflict', `${t.host} did not stop this session (${String(r.reply.reason ?? 'refused')})`)
-    }
-    return {
-      status: 200,
-      body: {
-        status: 'terminated', sessionId: t.row.id, tookMs: Date.now() - started,
-        stopRequest: { id: request.id, requestedAt: request.requestedAt, state: 'confirmed' }, viaCompanion: true,
-      },
-    }
+    if (!r.ok) return stopRefusal(r.answer)
+    const a = stopAnswer({ sid: t.row.id, hostName: t.host, request, tookMs: Date.now() - started }, r.reply)
+    return a.status === 200 ? { ...a, body: { ...a.body, viaCompanion: true } } : a
   }
 
   /** The host's process manager takes an interrupt and a queue change. */
@@ -258,19 +217,17 @@ export function createHostSessionControl(deps: HostControlDeps) {
   async function interruptOnce(t: LeadHost, person: boolean, opId: unknown): Promise<HostControlAnswer> {
     const r = await control(t, 'interrupt', { actId: actIdOf(opId, 'interrupt', t.row.id), requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
     if (!r.ok) return r.answer
-    const name = t.row.host_label || t.host
-    if (r.reply.wasRunning !== true && r.reply.leftRunning === true && person) {
-      return answer(409, 'conflict', `The turn is over. What it left running on ${name} goes on; stop the session to end that too.`)
-    }
+    const a = interruptAnswer({ sid: t.row.id, hostName: t.row.host_label || t.host, person }, r.reply)
+    if (a.status !== 200) return a
     // The turn is over by his Stop: the copies the phone reads say so from now on. One that makes room for
     // a message is followed by that message, so nothing is stopped.
     if (person && r.reply.wasRunning === true && await (await import('./companion-own-server.js')).ownMachineSwitchOn()) noteTurnStopped(t.row.id, t.host, t.lead.epoch)
-    const cancelled = Array.isArray(r.reply.cancelled) ? r.reply.cancelled.filter((id): id is string => typeof id === 'string') : []
+    const cancelled = (a.body.cancelled ?? []) as string[]
     if (cancelled.length > 0) {
       const { noteCancelledUnread } = await import('../send-queue-change.js')
       await noteCancelledUnread(t.row.id, cancelled)
     }
-    return { status: 200, body: { status: 'interrupted', sessionId: t.row.id, wasRunning: r.reply.wasRunning === true, viaCompanion: true, ...(cancelled.length > 0 ? { cancelled } : {}) } }
+    return { ...a, body: { ...a.body, viaCompanion: true } }
   }
 
   /** A message the Mac still queues for the session: gone, or in new words, before the Mac can send it. */

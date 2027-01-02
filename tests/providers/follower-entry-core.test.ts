@@ -84,6 +84,11 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
     sidTaken: (sid: string) => sid === 'sid-used',
     ran: (sid: string) => sid === 'sid-cut',
     answerPermission: async (...a: unknown[]) => { calls.push(['answerPermission', ...a]); return { ok: true as const, allow: true } },
+    sessionControl: {
+      stop: async (...a: unknown[]) => { calls.push(['stopSession', ...a]); return ok({ stopped: true }) },
+      interrupt: async (...a: unknown[]) => { calls.push(['interruptSession', ...a.slice(0, 2), (a[4] as () => unknown)()]); return ok({ interrupted: true }) },
+      spoke: (...a: unknown[]) => { calls.push(['spoke', ...a]) },
+    },
     spawn: async (...a: unknown[]) => { calls.push(['spawn', ...a]) },
     stop: (sid: string) => { calls.push(['stop', sid]) },
     randomHex: () => 'abcd',
@@ -160,6 +165,23 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(r.calls).toContainEqual(['deliverHuman', HOME, 'sid-a', 'how deep?', 'qm-3', { threadId: 'th-0a1b2c3d4e5f', person: true, threadRe: 'tm-0a1b2c3d4e5f', threadReAt: '2026-12-07T09:01:00.000Z' }])
     expect(await away.permission(HOME, { sid: 'sid-a', requestId: 'r1', allow: true })).toEqual({ ok: true, result: { status: 'resolved', requestId: 'r1', allow: true } })
     expect(r.calls.find((c) => c[0] === 'answerPermission')?.[3]).toBe('follower.permission')
+  })
+
+  it('a stop and an interrupt: of this Walnut\'s session here, while the leader is away; a person\'s words end the wait of theirs', async () => {
+    for (const action of ['stop', 'interrupt']) {
+      expect(await make(rig({ live: true }).deps).control(HOME, { sid: 'sid-a', action })).toMatchObject({ ok: false, extra: { errorKind: 'leader_answers' } })
+      expect(await make(rig().deps).control(HOME, { sid: 'sid-x', action })).toMatchObject({ ok: false, extra: { errorKind: 'not_found' } })
+    }
+    const r = rig()
+    const e = make(r.deps)
+    const cmd = { sid: 'sid-a', action: 'stop', stopRequestId: 's-1' }
+    expect(await e.control(HOME, cmd)).toEqual({ ok: true, result: { stopped: true } })
+    expect(await e.control(HOME, { sid: 'sid-a', action: 'interrupt' })).toEqual({ ok: true, result: { interrupted: true } })
+    expect(r.calls).toEqual([['stopSession', HOME, 'sid-a', cmd, 'follower.control'], ['interruptSession', HOME, 'sid-a', null]])
+    expect(await e.control(HOME, { sid: 'sid-a', action: 'mode' })).toMatchObject({ ok: false, extra: { errorKind: 'bad_request' } })
+    await e.send(HOME, { sid: 'sid-a', text: 'an agent\'s words' })
+    await e.send(HOME, { sid: 'sid-a', text: 'their words', person: true })
+    expect(r.calls.filter((c) => c[0] === 'spoke')).toEqual([['spoke', HOME, 'sid-a']])
   })
 
   it('op: the leader first, then the directory owner, then the journal; a refusal keeps its kind, detail and retry', async () => {

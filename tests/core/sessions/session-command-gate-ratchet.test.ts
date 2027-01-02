@@ -84,7 +84,7 @@ const NOT_SESSION: Record<string, string> = {
   // refuses the companion's direct paths for a host-judged session); never sent by this leader to a host.
   'companion-and-follower': `session.control session.launch session.message session.permission control-result
     launch-result message-result gateway-result leader.control leader.deliver leader.sessions leader.settings leader.start follower.gateway
-    follower.hello follower.op follower.peer follower.pending follower.permission follower.report follower.send
+    follower.control follower.hello follower.op follower.peer follower.pending follower.permission follower.report follower.send
     follower.sessions follower.slice follower.start follower.status follower.trigger.deliver follower.triggers follower.trigger.test`,
 }
 

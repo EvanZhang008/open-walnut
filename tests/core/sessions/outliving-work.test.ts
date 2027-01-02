@@ -198,6 +198,7 @@ const RAW_READERS: Record<string, string> = {
   'src/providers/acp-session.ts': 'the ACP runner: a turn whose own command runs on (direct Codex) says so on its session:result',
   'src/providers/daemon-fold.ts': 'the daemon fold that makes the signals',
   'src/providers/daemon-standalone.ts': 'the daemon: folds and adopts',
+  'src/providers/session-control-core.ts': 'a stop asked with the primary away: refuses to end a /loop owner (cron_owner), as the lifecycle does',
   'src/providers/remote-session-manager.ts': 'nothingToCut asks the daemon whether a restart onto a newer Claude Code would cut a team or a task that an armed cron hides in its keep-alive verdict',
   'src/providers/daemon-idle-scan.ts': 'the daemon\'s keep-alive verdict (deriveSessionProtection) and the idle scan read the fold\'s signals',
   'src/providers/daemon-pod-quiet.ts': 'whether a pod is idle, for its controller: any of the signals keeps it awake, a /loop included (a sleep ends the CLI it fires in)',

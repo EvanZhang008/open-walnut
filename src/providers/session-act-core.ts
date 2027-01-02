@@ -122,9 +122,9 @@ export function createSessionActs(deps: SessionActDeps) {
     return turn.lineWaits || (!!b && b.lastResultAt === turn.lastResultAt && deps.now() - b.at < BOOT_MS)
   }
 
-  async function interruptNow(home: string, sid: string, actId: string, requestedAt: string, cmd: Record<string, unknown>): Promise<SessionActAnswer> {
+  async function interruptNow(home: string, sid: string, actId: string, requestedAt: string, cmd: Record<string, unknown>, lostNow: () => ReturnType<SessionActDeps['lost']>): Promise<SessionActAnswer> {
     // It may have waited behind another act of the session: the lead is asked for again where it acts.
-    const lost = deps.lost(cmd)
+    const lost = lostNow()
     if (lost) return no(lost.errorKind, lost.error)
     const person = cmd.person === true
     // Noted before it runs, as a stop is: a person's word that the session waits for his next one.
@@ -155,11 +155,12 @@ export function createSessionActs(deps: SessionActDeps) {
     return { ok: true, fields: { interrupted: true, wasRunning: true, ...(cancelled.length > 0 ? { cancelled } : {}) } }
   }
 
-  function interrupt(home: string, sid: string, cmd: Record<string, unknown>): Promise<SessionActAnswer> {
+  /** `lost`: what the asker may have lost meanwhile; absent: the companion's lead, by the command's epoch. */
+  function interrupt(home: string, sid: string, cmd: Record<string, unknown>, lost: () => ReturnType<SessionActDeps['lost']> = () => deps.lost(cmd)): Promise<SessionActAnswer> {
     const actId = typeof cmd.actId === 'string' && UUID_RE.test(cmd.actId) ? cmd.actId : ''
     const requestedAt = timeOf(cmd.requestedAt)
     if (!actId || !requestedAt) return Promise.resolve(no('bad_request', 'an interrupt needs actId and requestedAt'))
-    return once(sid, actId, () => interruptNow(home, sid, actId, requestedAt, cmd))
+    return once(sid, actId, () => interruptNow(home, sid, actId, requestedAt, cmd, lost))
   }
 
   function timeOf(v: unknown): string {

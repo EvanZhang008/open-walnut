@@ -110,8 +110,9 @@ export async function ownMachineSwitchOn(): Promise<boolean> {
 
 /**
  * The ops that stop a session of this machine. The companion leads it, so it stops one for an agent there as it
- * does for the person on the phone (web/routes/session-stop-v1.ts leadHostOf); no other host stops one by itself,
- * so the table of its `host` rows has none of them. Which session it is, its route is asked (stopsHere).
+ * does for the person on the phone (web/routes/session-stop-v1.ts leadHostOf), by no copy it must hold first. A
+ * host's own server stops its own sessions by its table (replica/away-stops.ts). Which session it is, its route
+ * is asked (stopsHere).
  */
 const OWN_STOP_OPS: readonly string[] = ['task_stop']
 export const isOwnStopOp = (name: string): boolean => OWN_STOP_OPS.includes(name)

@@ -63,6 +63,7 @@ export const FOLLOWER_CALLS: Record<string, { answer: boolean; call: (seat: Foll
   'follower.pending': { answer: false, call: (seat, home, cmd) => seat.pending(home, cmd) },
   'follower.send': { answer: true, call: (seat, home, cmd) => seat.send(home, cmd) },
   'follower.permission': { answer: true, call: (seat, home, cmd) => seat.permission(home, cmd) },
+  'follower.control': { answer: true, call: (seat, home, cmd) => seat.control(home, cmd) },
   'follower.peer': { answer: true, call: (seat, home, cmd) => seat.peer(home, cmd) },
   'follower.op': { answer: true, call: (seat, home, cmd) => seat.op(home, cmd) },
   'follower.trigger.test': { answer: true, call: (seat, home, cmd) => seat.triggerTest(home, cmd) },

@@ -16,6 +16,7 @@
  * (pendingHandover), so the journal stays the one writer until the drain ends.
  */
 import type { OneStart } from './one-start-core.js'
+import type { SessionControl } from './session-control-core.js'
 import type { LeaderBook } from './leader-core.js'
 import type { OfflineHost } from './offline-host-core.js'
 import type { HostStart, HostStartAnswer, HostStartPlan, TaskStartFields } from './host-start-core.js'
@@ -78,6 +79,8 @@ export interface FollowerEntryDeps<L> {
   /** A CLI for that session runs here, or did (clock-host-start-core.ts `ran`, the same function). */
   ran(sid: string): boolean
   answerPermission(sid: string, raw: Record<string, unknown>, label: string): Promise<{ ok: true; allow: boolean } | { ok: false; error: string; errorKind: string }>
+  /** A stop or an interrupt of a session here (session-control-core.ts). */
+  sessionControl: SessionControl
   /** Start the CLI from the plan through the session start gate (clock-host-start-core.ts `spawn`, the same function). */
   spawn(home: string, taskId: string, plan: HostStartPlan, messageId: string): Promise<unknown>
   /** Ends a session's process group with SIGTERM (clock-host-start-core.ts `stop`, the same function). */
@@ -229,6 +232,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     const r = await offline.deliverHuman(home, t.sid, cmd.text, cmd.messageId, { threadId: cmd.threadId, person: cmd.person, threadRe: cmd.threadRe, threadReAt: cmd.threadReAt, threadReplies: cmd.threadReplies, threadReply: cmd.threadReply, threadDrewTo: cmd.threadDrewTo, threadAsk: cmd.threadAsk, threadPick: cmd.threadPick, handOff: cmd.handOff, handOffFrom: cmd.handOffFrom, ...(cmd.ownOpId === true ? { opId: cmd.opId } : {}) })
     if (r.ok) {
       const said = r.result as { messageId?: unknown; resumed?: unknown; duplicate?: unknown }
+      if (cmd.person === true && said.duplicate !== true) deps.sessionControl.spoke(home, t.sid)
       return ok({ delivered: true, messageId: said.messageId, ...(said.resumed === true ? { resumed: true } : {}), ...(said.duplicate === true ? { duplicate: true } : {}) })
     }
     return no('follower.send: ' + r.error.message, { errorKind: r.error.code })
@@ -241,6 +245,16 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     const r = await deps.answerPermission(t.sid, cmd, 'follower.permission')
     if (!r.ok) return no('follower.permission: ' + r.error, { errorKind: r.errorKind })
     return ok({ status: 'resolved', requestId: cmd.requestId as string, allow: r.allow })
+  }
+
+  /** A stop or an interrupt of a session here (session-control-core.ts), which the leader records when it is back. */
+  async function control(home: string, cmd: Record<string, unknown>): Promise<FollowerAnswer> {
+    const t = writeTarget(home, cmd, 'follower.control')
+    if ('ok' in t) return t
+    if (cmd.action === 'stop') return deps.sessionControl.stop(home, t.sid, cmd, 'follower.control')
+    if (cmd.action !== 'interrupt') return no('follower.control: unknown action', { errorKind: 'bad_request' })
+    const back = leaderAnswers('follower.control')
+    return deps.sessionControl.interrupt(home, t.sid, cmd, 'follower.control', () => (mayWrite(home, t.sid) || back.ok ? null : { errorKind: String(back.extra?.errorKind), error: back.error }))
   }
 
   /** The follower's pick for a trigger fire it was offered (follower-trigger-delivery-core.ts), from the link it was offered on. */
@@ -454,7 +468,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   }
 
   return {
-    view, report, sessions, slice, send, permission, triggerDeliver, peer, op, triggers, triggerTest, pending, start, recoverPendingAsks,
+    view, report, sessions, slice, send, permission, control, triggerDeliver, peer, op, triggers, triggerTest, pending, start, recoverPendingAsks,
     primaryAnswers, quietWithFollower, mayWrite, followerQuietMs,
   }
 }

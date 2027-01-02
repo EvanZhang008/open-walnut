@@ -72,5 +72,6 @@ export async function changedBy(req: Request): Promise<string> {
 /** Who asks for a session to stop through a route, as its record keeps it (sessions/end-cause.ts): the one reading of every stop route. */
 export async function stopAskerOf(req: Request): Promise<string> {
   const sid = callerSidHeader(req)
-  return sid ? (await import('../../core/sessions/host-lost.js')).stopperOf(sid) : changedBy(req)
+  // A program or a plugin's job has no session of its own: an agent, never a session called `external`.
+  return sid && sid !== OUTSIDE_CALLER_SID ? (await import('../../core/sessions/host-lost.js')).stopperOf(sid) : changedBy(req)
 }

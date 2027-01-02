@@ -355,10 +355,10 @@ describe('the class: no new way of ending a session reads as a person\'s', () =>
   it('every stop that goes to another machine, or is kept for one, carries who asked for it', () => {
     const all = files.map(({ file }) => ({ file, text: readFileSync(path.join(root, file), 'utf8') }))
       .filter(({ text }) => /requestedAt|terminate/.test(text)).map(({ file, text }) => ({ file, ...stopCarriers(file, text) }))
-    // The doors known today: the companion's route and its relay, its ask of a host, that host's journal (two engines), its record here.
+    // The doors known today: the companion's route and its relay, its ask of a host, a host's own route, that host's journal, its record here.
     expect(all.filter((f) => f.at > 0).map((f) => f.file)).toEqual(expect.arrayContaining([
       'src/core/leader/host-session-control.ts', 'src/core/offline-handover.ts', 'src/core/session-channel/companion-host-ops.ts',
-      'src/providers/daemon-standalone.ts', 'src/providers/offline-host-core.ts', 'src/web/routes/session-stop-v1.ts',
+      'src/providers/offline-host-core.ts', 'src/providers/session-control-core.ts', 'src/replica/away-stops.ts', 'src/web/routes/session-stop-v1.ts',
     ]))
     expect(all.flatMap((f) => f.silent), 'say who asked for the stop (sessions/end-cause.ts): `by`, as it was told here').toEqual([])
   })

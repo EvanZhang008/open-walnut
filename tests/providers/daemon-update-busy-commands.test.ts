@@ -85,7 +85,7 @@ const WAITS_FOR: Record<string, string> = {
   ]),
   ...group("another Walnut's link: a leader or follower handing over, delivering or asking", [
     'leader.claim', 'leader.control', 'leader.deliver', 'leader.settings', 'leader.spawnTemplate', 'leader.start', 'leader.stopping', 'leader.witness',
-    'follower.gateway', 'follower.hello', 'follower.op', 'follower.peer', 'follower.permission', 'follower.report', 'follower.send',
+    'follower.control', 'follower.gateway', 'follower.hello', 'follower.op', 'follower.peer', 'follower.permission', 'follower.report', 'follower.send',
     'follower.start', 'follower.trigger.deliver', 'follower.trigger.test', 'follower.triggers', 'bridge.peer',
   ]),
   ...group('answered at once, never open when a pause looks (a handshake, a result handed back)', [

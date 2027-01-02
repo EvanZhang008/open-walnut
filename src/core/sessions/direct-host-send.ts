@@ -126,6 +126,19 @@ async function overtakenByStop(input: DirectSendInput): Promise<DirectSendOutcom
   return { ok: false, kind: 'refused', status: 409, code: 'session_stopped', message: why };
 }
 
+/**
+ * The settled stop a host names when it refuses a message under another fence, where the message reached this
+ * companion after that stop took effect there: a stop the host's own server made (replica/away-stops.ts) is
+ * told to the primary alone, so a message written after it goes out under it. Else null: the message is older,
+ * or the host names none (one still being applied, or an older process manager).
+ */
+function stoppedBefore(reply: Record<string, unknown>, acceptedAt: number): string | null {
+  if (reply.reason !== 'session_stopped' || typeof reply.stoppedAt !== 'string' || !reply.stoppedAt) return null;
+  if (typeof reply.stoppedAtMs !== 'number' || typeof reply.hostNowMs !== 'number') return null;
+  // On this machine's clock; the answer's trip only makes the stop look later, so the rule only gets stricter.
+  return reply.stoppedAtMs + (Date.now() - reply.hostNowMs) < acceptedAt ? reply.stoppedAt : null;
+}
+
 export async function deliverDirectToHost(input: DirectSendInput): Promise<DirectSendOutcome> {
   // A session its host judges is never written into its CLI behind that host
   // (session-channel/host-judged-direct.ts): nothing is sent, the caller keeps the message.
@@ -169,6 +182,15 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
   const engine = await engineDirectOn(host) ? { engineDirect: true } : {};
   const stopped = await overtakenByStop(input);
   if (stopped) return stopped;
+  const acceptedAt = input.acceptedAt ?? Date.now();
+  /** Asked under the stop it was sent after; once more under the host's own, where that came first. */
+  const underStop = async (ask: (fence: string | null) => Promise<Record<string, unknown>>): Promise<Record<string, unknown>> => {
+    const reply = await ask(stopFence);
+    const own = stoppedBefore(reply, acceptedAt);
+    if (!own || own === stopFence) return reply;
+    log.web.info('direct send: written after a stop its host made, sent under that stop', { sessionId, host, messageId, stopRequestId: own });
+    return ask(own);
+  };
   // `delivering` = a request that can start the turn is out (send / bridgeResume).
   let delivering = false;
   /** The intent goes to disk first; a delivery that provably never started takes it back. */
@@ -225,13 +247,13 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
       // send-markers-v1: the marker is written inside the delivery (see the header).
       const ordered = status.sendMarkers === true;
       await startDelivering(ordered);
-      const sent = await bridgeRequest(host, 'send', {
-        sid: sessionId, message: text, stopFence,
+      const sent = await underStop((fence) => bridgeRequest(host, 'send', {
+        sid: sessionId, message: text, stopFence: fence,
         // `dedupe`: the running CLI may have it from the Mac already; nothing is written then.
         uuid: lineUuid,
         ...person, ...engine,
         ...(ordered ? { markers: [{ message: text, messageId }], dedupe: true } : {}),
-      });
+      }));
       if (sent.ok !== true) {
         const reason = String(sent.reason ?? sent.error ?? 'unknown');
         if (reason === 'session_stopped') {
@@ -266,10 +288,10 @@ async function deliverOnce(input: DirectSendInput, text: string): Promise<Direct
     // A session of another engine starts there in the mode the Mac's list says, or waits for the Mac.
     const mode = engine.engineDirect ? (await engineModesOn(host))[sessionId] : undefined;
     await startDelivering();
-    const resumed = await bridgeRequest(host, 'bridgeResume', {
-      sid: sessionId, message: text, uuid: lineUuid, messageId, cwd: input.cwd, model: input.model, stopFence, ...person, ...engine,
+    const resumed = await underStop((fence) => bridgeRequest(host, 'bridgeResume', {
+      sid: sessionId, message: text, uuid: lineUuid, messageId, cwd: input.cwd, model: input.model, stopFence: fence, ...person, ...engine,
       ...(mode !== undefined ? { engineModes: { [sessionId]: mode } } : {}),
-    }, 30_000);
+    }, 30_000));
     if (resumed.reason === 'session_stopped') {
       return notStarted({ ok: false, kind: 'refused', status: 409, code: 'session_stopped', message: 'Message predates the latest stop; send a new message to continue' });
     }

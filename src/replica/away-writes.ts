@@ -21,7 +21,8 @@
  *   boards   PUT /v1/tasks/:id/board, POST /v1/tasks/:id/board/edits,
  *            POST /v1/tasks/:id/board/threads/:thread, PUT /v1/tasks/:id/board/projects/:project
  *   sessions POST /v1/sessions/:id/messages and POST /sessions/:id/permission for a
- *            session that runs on this host (follower.send, follower.permission)
+ *            session that runs on this host (follower.send, follower.permission), and its stop and
+ *            interrupt (away-stops.ts)
  *   devices  DELETE /devices/:name: a device removing itself (applied to the device
  *            copy at once, journaled as device-revoke)
  *
@@ -32,6 +33,7 @@ import type { Request, Response, NextFunction, RequestHandler } from 'express'
 import type { ReplicaWrite } from './dispatch.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
 import { noActorAnswer } from './write-actor.js'
+import type { AwayStops } from './away-stops.js'
 import type { TierBody } from './away-reads.js'
 import { applyVoiceReply } from '../core/sessions/voice-reply.js'
 import { followUpThreadOf } from '../core/org/thread-follow-up-intent.js'
@@ -55,6 +57,8 @@ export interface AwayWritesDeps {
   tiers(): Promise<TierBody>
   /** Whether a session runs on this host (its writes go to the daemon); false: a Mac session. */
   sessionHere(sid: string): Promise<boolean>
+  /** A stop or an interrupt of a session that runs on this host (away-stops.ts). */
+  stops: AwayStops
   /** A device revoked here: off the device copy at once (the Mac's later lists keep it off until they drop it). */
   revokeLocally(deviceId: string): void
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
@@ -266,6 +270,10 @@ export function awayWrites(deps: AwayWritesDeps): RequestHandler {
     { method: 'POST', pattern: '/v1/sessions/:id/messages', handle: send },
     { method: 'POST', pattern: '/sessions/:id/permission', handle: permission },
     { method: 'POST', pattern: '/v1/sessions/:id/permission', handle: permission },
+    ...['', '/v1'].flatMap((v): Row[] => [
+      { method: 'POST', pattern: `${v}/sessions/:id/terminate`, handle: (req, w, _actor, p) => deps.stops.terminate(req, w, p.id!, body(req).force === true) },
+      { method: 'POST', pattern: `${v}/sessions/:id/interrupt`, handle: (req, w, _actor, p) => deps.stops.interrupt(req, w, p.id!) },
+    ]),
     // A device's own sign-out.
     { method: 'DELETE', pattern: '/devices/:name', handle: revoke },
   ]
@@ -321,5 +329,7 @@ export const AWAY_WRITE_PATTERNS: ReadonlyArray<{ method: string; pattern: strin
   { method: 'POST', pattern: '/api/v1/tasks/:id/board/threads/:thread' }, { method: 'PUT', pattern: '/api/v1/tasks/:id/board/projects/:project' },
   { method: 'POST', pattern: '/api/v1/sessions/:id/messages' }, { method: 'POST', pattern: '/api/sessions/:id/permission' },
   { method: 'POST', pattern: '/api/v1/sessions/:id/permission' },
+  { method: 'POST', pattern: '/api/sessions/:id/terminate' }, { method: 'POST', pattern: '/api/v1/sessions/:id/terminate' },
+  { method: 'POST', pattern: '/api/sessions/:id/interrupt' }, { method: 'POST', pattern: '/api/v1/sessions/:id/interrupt' },
   { method: 'DELETE', pattern: '/api/devices/:name' },
 ]

@@ -719,5 +719,14 @@ export function createDaemonSessionStop<W extends object>(deps: DaemonSessionSto
     return answer
   }
 
-  return { cmdStop, stopOwnerRefusal, holdsLiveProcess, stopSessionProcess, stopInHandedOverHome, leaderGoneWithGroup }
+  /** `stop` asked by this process manager for somebody it answers itself (session-control-core.ts): the answer a socket would hear. */
+  function askStop(cmd: Record<string, unknown>): Promise<{ ok: true; result: Record<string, unknown> } | { ok: false; error: string; extra?: Record<string, unknown> }> {
+    return new Promise((resolve, reject) => {
+      const own = {} as W
+      ownAnswers.set(own, { ok: (result) => resolve({ ok: true, result }), error: (error, extra) => resolve({ ok: false, error, ...(extra ? { extra } : {}) }) })
+      cmdStop(own, 0, cmd).catch(reject)
+    })
+  }
+
+  return { cmdStop, askStop, stopOwnerRefusal, holdsLiveProcess, stopSessionProcess, stopInHandedOverHome, leaderGoneWithGroup }
 }

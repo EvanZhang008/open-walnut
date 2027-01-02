@@ -32,6 +32,7 @@ const MARKERS: Record<string, { re: RegExp; files: Record<string, { count: numbe
       'src/ops/task-lifecycle.ts': { count: 1, way: 'the same, for task_stop; a lost stop has its own outcome naming task_move' },
       'src/core/sessions/team-stop.ts': { count: 1, way: 'the same, for one member of a team stop' },
       'src/web/routes/session-lifecycle-v1.ts': { count: 1, way: 'a doc line of the stop route (stop_pending)' },
+      'src/replica/away-stops.ts': { count: 1, way: 'a host\'s own server about a session that runs on that very host: never one it cannot reach' },
     },
   },
   'host unavailable stop': {

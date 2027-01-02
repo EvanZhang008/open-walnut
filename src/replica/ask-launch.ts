@@ -128,6 +128,8 @@ export interface AskLaunch {
    * keeps the last known state.
    */
   fresh(maxAgeMs?: number): Promise<void>
+  /** One more look, begun now: what an act on a session here left (away-stops.ts). */
+  again(): Promise<void>
   /**
    * Every session of this host as its daemon read it at a look no older than `maxAgeMs` (the
    * same `follower.sessions` read as `fresh`, shared with it and the poll): its state and last
@@ -344,6 +346,12 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
     await look()
   }
 
+  /** After an act on a session here: a look that began before it still says what it did then. */
+  async function again(): Promise<void> {
+    if (looking) await looking
+    await look()
+  }
+
   async function hostSessions(maxAgeMs = POLL_MS): Promise<HostSessionsNow | null> {
     if (looking) await looking
     else if (now() - lookedAt >= maxAgeMs) await look()
@@ -480,7 +488,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
   }
 
   return {
-    handler, rows, watch, noteStarted, fresh, hostSessions,
+    handler, rows, watch, noteStarted, fresh, again, hostSessions,
     stop() { if (timer) clearInterval(timer); timer = null; watched.clear() },
   }
 }

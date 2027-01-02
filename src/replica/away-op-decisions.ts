@@ -192,7 +192,7 @@ export const AWAY_OP_DECISIONS: Readonly<Record<string, AwayOpDecision>> = {
   task_move: macWrite('Moving a task to another project or folder', C_TASK_SHAPE),
   task_start: host('a task made on this host while away starts here from the leader\'s template; a task made on the leader, a resume or another host needs the leader', STARTS, P_START),
   task_start_check: host('the start-mode ceiling with this replica\'s own reading of the caller (awayStartCaller), and whether a task made here now would start here (start-core.ts noStartHere); writes nothing and says nothing of whether one given task can', 'src/replica/start-ceiling.ts'),
-  task_stop: macWrite('Stopping a task\'s session or start queue', C_SESSIONS),
+  task_stop: host('a session that runs on this host is ended by this host\'s own process manager, noted for the leader under the stop\'s own id; one that runs elsewhere, and a queued start, need the leader', 'src/replica/away-stops.ts', partRefused('a stop of a session on another machine, or of a start still queued at the leader')),
   task_restart: macWrite('Restarting a session', C_SESSIONS),
   task_switch_engine: macWrite('Switching a task\'s engine', C_SESSIONS),
   task_session_set: macWrite('Changing a running session\'s model or effort', C_SESSIONS),

@@ -622,6 +622,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/live-settings-core.ts',
   // An interrupt or a queued message's change while the companion leads: same rule.
   'src/providers/session-act-core.ts',
+  // A stop or an interrupt the companion or this host's own server asks for, one way (session-control-core.ts).
+  'src/providers/session-control-core.ts',
   // The offline search on a host: same rule.
   'src/providers/offline-search-core.ts',
   'src/providers/offline-board-core.ts',

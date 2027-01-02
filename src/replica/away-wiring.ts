@@ -38,6 +38,7 @@ import { writeActorOf } from './write-actor.js'
 import type { SessionRecord } from '../core/types.js'
 import type { AwayStart } from '../core/offline-merge/task-row-fold.js'
 import type { CallerTaskRow } from '../core/sessions/caller-placement.js'
+import { awayStops } from './away-stops.js'
 import type { AskLaunch } from './ask-launch.js'
 import { copyHoldsTask, copyMayLackTasks, copyRowSource, type RowSource } from './row-source.js'
 
@@ -69,7 +70,7 @@ export interface AwayWiring {
   /** Whether a session runs on this host. */
   sessionHere(sid: string): Promise<boolean>
   /** The one reader of this host's live sessions (ask-launch.ts look): task and session reads, the session list. */
-  setSessionLooks(looks: Pick<AskLaunch, 'fresh' | 'hostSessions'> | null): void
+  setSessionLooks(looks: Pick<AskLaunch, 'fresh' | 'again' | 'hostSessions'> | null): void
   stop(): void
 }
 
@@ -103,7 +104,9 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
 
   // The sessions this host started alone, as the overlay folds them into their tasks' rows.
   const { awaySessionsOfTask, isAwaySession } = await import('../core/session-tracker.js')
-  let looks: Pick<AskLaunch, 'fresh' | 'hostSessions'> | null = null
+  /** What a look at the sessions here brings, waited for a second at most. */
+  const soon = (look?: Promise<void>) => Promise.race([look?.catch(() => {}), new Promise<void>((r) => { const t = setTimeout(r, 1_000); t.unref?.() })])
+  let looks: Pick<AskLaunch, 'fresh' | 'again' | 'hostSessions'> | null = null
   const overlay: Overlay = createOverlay({
     awayStarts: (taskId) => awaySessionsOfTask(taskId).map(awayStartOf),
     fetchPending: async () => {
@@ -191,7 +194,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
     },
     // What task_get reads right after: the session this host started for it, with its live state.
     forReaders: async (row) => {
-      await Promise.race([looks?.fresh().catch(() => {}), new Promise<void>((r) => { const t = setTimeout(r, 1_000); t.unref?.() })])
+      await soon(looks?.fresh())
       const folded = (overlay.taskForReaders(row.id, row) ?? row) as TaskRow
       const { enrichTasksWithSessionStatus } = await import('../web/routes/tasks.js')
       const [enriched] = await enrichTasksWithSessionStatus([folded] as never) as unknown as TaskRow[]
@@ -218,6 +221,15 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
       // The Focus bar a person sees: the copy's, with the pins, tiers and moves still on their way.
       return overlayTiers((await getTierSplit()) as unknown as Record<string, unknown>, overlay)
     },
+    stops: awayStops({
+      capabilities: () => link.capabilities(), sessionHere, hostName: opts.hostKey ?? 'This host',
+      judgedHere: async (sid) => {
+        const [{ getSessionByClaudeId }, { rowOwnedHere }] = await Promise.all([import('../core/session-tracker.js'), import('../core/sessions/session-row-owner.js')])
+        return rowOwnedHere(await getSessionByClaudeId(sid).catch(() => null), opts.hostKey ?? '')
+      },
+      lookAgain: () => soon(looks?.again()),
+      log: (level, msg, data) => log.web[level](msg, data),
+    }),
     revokeLocally: (deviceId) => { opts.devices.revoke(deviceId) },
     log: (level, msg, data) => log.web[level](msg, data),
   })

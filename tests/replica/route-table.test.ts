@@ -151,8 +151,12 @@ describe('the console\'s own writes away (WP7)', () => {
     for (const [m, p] of [['DELETE', '/api/tasks/t1'], ['POST', '/api/tasks/groups'], ['POST', '/api/tasks/t1/merge'], ['PUT', '/api/tasks/t1/depends-on']]) {
       expect(classify(m, p), `${m} ${p}`).toMatchObject({ cls: 'leader', away: 'needs-leader', why: 'task_writes_need_mac' })
     }
-    for (const [m, p] of [['POST', '/api/sessions/s1/interrupt'], ['PATCH', '/api/sessions/s1']]) {
+    for (const [m, p] of [['POST', '/api/sessions/s1/model'], ['PATCH', '/api/sessions/s1']]) {
       expect(classify(m, p)).toMatchObject({ away: 'needs-leader', why: 'session_writes_need_mac' })
+    }
+    // A stop or an interrupt of a session that runs on this host is this host's own act (away-stops.ts).
+    for (const act of ['terminate', 'interrupt']) for (const v of ['/api', '/api/v1']) {
+      expect(classify('POST', `${v}/sessions/s1/${act}`), act).toMatchObject({ cls: 'leader', away: 'host-write' })
     }
     // WP12: a new ask runs on this host (replica/ask-launch.ts); its other launches name why they need the Mac.
     expect(classify('POST', '/api/sessions/quick-start')).toMatchObject({ cls: 'leader', away: 'queue:ask', why: 'ask_needs_mac' })

@@ -75,6 +75,7 @@ import { createGatewayIdentity, type GatewaySocketFacts } from './gateway-identi
 import { createHeldCatalogs } from './held-catalogs-core.js'
 import { createLiveSettings } from './live-settings-core.js'
 import { createSessionActs, SEND_AGAIN } from './session-act-core.js'
+import { createSessionControl } from './session-control-core.js'
 import { findDeliveryMarkers, journalMarks } from './marker-find-core.js'
 import { createOfflineSearch } from './offline-search-core.js'
 import { createBoardOffline } from './offline-board-core.js'
@@ -1053,9 +1054,9 @@ const FOLLOWER_ALLOWED_COMMANDS = new Set([
   'hello', 'ping', 'follower.hello', 'follower.status', 'follower.report', 'server.status',
   'list', 'status', 'attach', 'read-history', 'markers.find',
   // While no server answers its Walnut ('follower-alone-v1'): that Walnut's
-  // sessions here, a message to a running one, the answer to its prompt.
+  // sessions here, a message to a running one, the answer to its prompt, its stop and interrupt.
   // Each checks the leader and the session's owner itself.
-  'follower.sessions', 'follower.send', 'follower.permission',
+  'follower.sessions', 'follower.send', 'follower.permission', 'follower.control',
   // The slice of its Walnut, for a service that keeps no copy ('copyless-service-v1'): read only, own Walnut only.
   'follower.slice',
   // Journal v2 ('journal-v2', 'replica-ops-v1'): the replica's writes while the Mac is
@@ -2327,6 +2328,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     case 'follower.slice': return cmdFollowerSlice(ws, id as number)
     case 'follower.send': return daemonCommands.run(() => cmdFollowerSend(ws, id as number, cmd))
     case 'follower.permission': return daemonCommands.run(() => cmdFollowerPermission(ws, id as number, cmd))
+    case 'follower.control': return daemonCommands.run(() => cmdFollowerControl(ws, id as number, cmd))
     case 'follower.op': return daemonCommands.run(() => cmdFollowerOp(ws, id as number, cmd))
     case 'follower.peer': return daemonCommands.run(() => cmdFollowerPeer(ws, id as number, cmd))
     case 'follower.pending': return cmdFollowerPending(ws, id as number, cmd)
@@ -3354,6 +3356,21 @@ const sessionActs = createSessionActs({
   journal: (home, record) => offlineHost.noteSessionAct(home, record),
   lost: (cmd) => { const f = leaderBook.fence(cmd.walnutId, cmd.epoch); return f.ok ? null : { errorKind: f.code, error: f.message } },
   pending: (home) => offlineHost.sessionActs(home),
+  log: (level, msg, data) => logMsg(level, msg, data),
+})
+
+// A stop or an interrupt the companion or this host's own server asks for (session-control-core.ts).
+const sessionControl = createSessionControl({
+  engineOf: (sid) => engines.engineOf(sid),
+  stopEngine: (row, stopRequestId) => engines.stop(row, stopRequestId),
+  holdsLiveProcess: (processId) => holdsLiveProcess(processId),
+  cronActive: (sid) => { const session = sessions.get(sid); return !!session && assembleSessionSnapshot(session).cronActive },
+  ownerRefusal: (sid, stop) => stopOwnerRefusal(sid, stop),
+  pendingStopOf: (home, sid) => offlineHost.pendingStopOf(home, sid),
+  noteStop: (home, sid, stop) => offlineHost.noteStop(home, sid, stop),
+  stop: (cmd) => sessionStop.askStop(cmd),
+  interrupt: (home, sid, cmd, lost) => sessionActs.interrupt(home, sid, cmd, lost),
+  spoke: (home, sid) => sessionActs.spoke(home, sid),
   log: (level, msg, data) => logMsg(level, msg, data),
 })
 
@@ -4656,29 +4673,6 @@ async function cmdLeaderSettings(ws: ServerWebSocket<WsData>, id: number, cmd: R
  *   queue {actId, requestedAt, messageId, change, text?, by?}  removes or rewords a message the Mac still queues, as `by`
  * And 'leader-waiting-v1', a read: waiting {}          the messages this machine knows to wait in the session
  */
-const STOP_NEEDS = 'leader.control: a stop needs stopRequestId and requestedAt'
-function stopAskOf(cmd: Record<string, unknown>): { stopRequestId: string; requestedAt: string; by: string | undefined } {
-  return {
-    stopRequestId: typeof cmd.stopRequestId === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(cmd.stopRequestId) ? cmd.stopRequestId : '',
-    requestedAt: typeof cmd.requestedAt === 'string' && cmd.requestedAt.length <= 40 && Number.isFinite(Date.parse(cmd.requestedAt)) ? cmd.requestedAt : '',
-    // Who asked, as the companion says it; an older one says nothing, and the server records that it is not known.
-    by: typeof cmd.by === 'string' && cmd.by.length <= 300 ? cmd.by : undefined,
-  }
-}
-
-/** A stop or a mode change of an engine session: leader.control's checks are made. */
-async function controlEngine(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, row: EngineRow): Promise<void> {
-  // What a mode means to an engine, and what it is allowed, is the server's to say (acp-permission-posture.ts).
-  if (cmd.action === 'mode') return sendError(ws, id, 'leader.control: ' + ENGINE_MODE_WAITS, { errorKind: 'needs_server' }, 'info')
-  const { stopRequestId, requestedAt, by } = stopAskOf(cmd)
-  if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
-  offlineHost.noteStop(row.home, row.sid, { id: stopRequestId, requestedAt, by, idle: !holdsLiveProcess(row.runtimeId) })
-  logMsg('info', 'leader.control: stopping an engine session for the companion', { sid: row.sid, epoch: cmd.epoch, stopRequestId, by })
-  const r = await engines.stop(row, stopRequestId)
-  if (r.ok) return sendOk(ws, id, r.fields)
-  sendError(ws, id, r.error, { errorKind: r.errorKind })
-}
-
 async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.control: the cloud bridge only')
   const f = leaderBook.fence(cmd.walnutId, cmd.epoch)
@@ -4686,9 +4680,8 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   if (!bridgeSpeaksFor(ws, f.home)) return sendError(ws, id, 'leader.control: another Walnut\'s companion', { errorKind: 'refused' })
   const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
   if (!sid || offlineHost.ownerOf(sid) !== f.home) return sendError(ws, id, 'leader.control: not a session of this Walnut on this host')
-  const session = sessions.get(sid)
-  const engine = engines.engineOf(sid)
-  if (engine && (cmd.action === 'mode' || cmd.action === 'stop')) return controlEngine(ws, id, cmd, engine)
+  // What a mode means to another engine, and what it is allowed, is the server's to say (acp-permission-posture.ts).
+  if (cmd.action === 'mode' && engines.engineOf(sid)) return sendError(ws, id, 'leader.control: ' + ENGINE_MODE_WAITS, { errorKind: 'needs_server' }, 'info')
   if (cmd.action === 'permission') {
     const r = await answerPermission(sid, cmd, 'leader.control')
     if (!r.ok) return sendError(ws, id, 'leader.control: ' + r.error, { errorKind: r.errorKind })
@@ -4705,27 +4698,15 @@ async function cmdLeaderControl(ws: ServerWebSocket<WsData>, id: number, cmd: Re
   }
   if (cmd.action === 'stop') {
     // The stop's id and time come from the companion: the server records the same stop when it is back.
-    const { stopRequestId, requestedAt, by } = stopAskOf(cmd)
-    if (!stopRequestId || !requestedAt) return sendError(ws, id, STOP_NEEDS, { errorKind: 'bad_request' })
-    // As the Mac's terminate: a session that keeps scheduled jobs stops only when the user confirms.
-    if (session && cmd.force !== true && assembleSessionSnapshot(session).cronActive) {
-      return sendError(ws, id, 'leader.control: this session owns scheduled jobs; confirm the stop', { errorKind: 'cron_owner' })
-    }
-    // Asked for, by whoever `by` names, and not a reaper's (stop-provenance.ts: what 'human' says here, as the
-    // Mac's own stops do); the session is this Walnut's (ownerOf above).
-    const stop = { sid, reason: 'user', home: f.home, initiator: 'human', stopRequestId }
-    const refusal = stopOwnerRefusal(sid, stop)
-    if (refusal) return sendOk(ws, id, { stopped: false, ...refusal })
-    offlineHost.noteStop(f.home, sid, { id: stopRequestId, requestedAt, by, idle: !holdsLiveProcess(sid) })
-    logMsg('info', 'leader.control: stopping a session for the companion', { sid, epoch: cmd.epoch, stopRequestId, by })
-    return cmdStop(ws, id, stop)
+    return sendFollowerAnswer(ws, id, await sessionControl.stop(f.home, sid, cmd, 'leader.control'))
   }
   if (cmd.action === 'waiting') {
     if (engine) return sendError(ws, id, 'leader.control: the messages of a session of this engine are not read here', { errorKind: 'not_supported' })
     return sendOk(ws, id, { lines: holdsLiveProcess(sid) ? await core.linesWaiting(sid) : [], reworded: sessionActs.reworded(f.home, sid) })
   }
-  if (cmd.action === 'interrupt' || cmd.action === 'queue') {
-    const r = cmd.action === 'interrupt' ? await sessionActs.interrupt(f.home, sid, cmd) : await sessionActs.queue(f.home, sid, cmd)
+  if (cmd.action === 'interrupt') return sendFollowerAnswer(ws, id, await sessionControl.interrupt(f.home, sid, cmd, 'leader.control'))
+  if (cmd.action === 'queue') {
+    const r = await sessionActs.queue(f.home, sid, cmd)
     return r.ok ? sendOk(ws, id, r.fields) : sendError(ws, id, 'leader.control: ' + r.error, { errorKind: r.errorKind })
   }
   return sendError(ws, id, 'leader.control: unknown action', { errorKind: 'bad_request' })
@@ -4830,6 +4811,13 @@ async function cmdFollowerPermission(ws: ServerWebSocket<WsData>, id: number, cm
   const home = followerHomeOf(ws)
   if (!home) return sendError(ws, id, 'follower.permission: send follower.hello first')
   sendFollowerAnswer(ws, id, await followerEntry.permission(home, cmd))
+}
+
+/** A stop or an interrupt of a session here while the Mac is away ('follower-control-v1'). */
+async function cmdFollowerControl(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
+  const home = followerHomeOf(ws)
+  if (!home) return sendError(ws, id, 'follower.control: send follower.hello first')
+  sendFollowerAnswer(ws, id, await followerEntry.control(home, cmd))
 }
 
 /** A message between two of this Walnut's sessions here that the follower decided ('follower-peer-v1'). */
@@ -4985,6 +4973,7 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   sidTaken: (sid) => sessions.has(sid) || journaledIds().has(sid),
   ...hostStartSessions,
   answerPermission: (sid, raw, label) => answerPermission(sid, raw, label),
+  sessionControl,
   randomHex: (n) => crypto.randomBytes(n).toString('hex'),
   ...(DIE_AFTER_ASK_SPAWN ? { afterAskSpawn: () => { dieHard() } } : {}),
   log: (level, msg, data) => logMsg(level, msg, data),
@@ -9334,6 +9323,7 @@ const followerSeat: FollowerSeat = (() => {
     pending: admitted(entry.pending),
     send: inLane(entry.send),
     permission: inLane(entry.permission),
+    control: inLane(entry.control),
     peer: inLane(entry.peer),
     op: inLane(entry.op),
     start: inLane(followerStart),

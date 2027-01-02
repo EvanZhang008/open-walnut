@@ -145,17 +145,8 @@ describe('leader protocol: the daemon', () => {
     // A mode follows the daemon's auto-answer policy and is kept for the primary.
     expect(body.indexOf('applyModePolicy(')).toBeGreaterThan(body.indexOf('liveSettings.setMode('))
     expect(body).toMatch(/offlineHost\.noteSettings\(f\.home, sid, \{ mode: r\.mode \}\)/)
-    // A stop: scheduled jobs need force, ownership is checked, then journaled, then run.
-    const stop = body.slice(body.indexOf("cmd.action === 'stop'"))
-    const cron = stop.indexOf('cronActive')
-    const refusal = stop.indexOf('stopOwnerRefusal(sid, stop)')
-    const journal = stop.indexOf('offlineHost.noteStop(f.home, sid')
-    const run = stop.indexOf('cmdStop(ws, id, stop)')
-    expect(cron).toBeGreaterThan(-1)
-    expect(refusal).toBeGreaterThan(cron)
-    expect(journal).toBeGreaterThan(refusal)
-    expect(run).toBeGreaterThan(journal)
-    expect(stop).toMatch(/reason: 'user', home: f\.home, initiator: 'human', stopRequestId/)
+    // A stop goes the one way a stop of this host's own server goes (tests/providers/session-control-core.test.ts holds its order).
+    expect(body).toContain("sessionControl.stop(f.home, sid, cmd, 'leader.control')")
     // cmdSetMode and leader.control share one policy.
     expect(fnBody(src, 'cmdSetMode')).toMatch(/applyModePolicy\(session, sid, mode/)
   })
@@ -163,7 +154,7 @@ describe('leader protocol: the daemon', () => {
   it('the follower lists, writes and answers prompts for its own Walnut only, and only while no server answers it', () => {
     const start = src.indexOf('FOLLOWER_ALLOWED_COMMANDS = new Set([')
     const list = src.slice(start, src.indexOf('])', start)).replace(/\/\/[^\n]*/g, '')
-    for (const c of ['follower.sessions', 'follower.send', 'follower.permission']) expect(list).toContain(`'${c}'`)
+    for (const c of ['follower.sessions', 'follower.send', 'follower.permission', 'follower.control']) expect(list).toContain(`'${c}'`)
     expect(src).toMatch(/case 'follower\.sessions': return cmdFollowerSessions\(/)
     expect(src).toMatch(/case 'follower\.send': return daemonCommands\.run\(/)
     expect(src).toMatch(/case 'follower\.permission': return daemonCommands\.run\(/)

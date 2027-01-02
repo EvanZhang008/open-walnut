@@ -42,6 +42,7 @@ const FOLLOWER_COMMANDS: Record<string, { writes: boolean; why: string }> = {
   'follower.slice': { writes: false, why: 'a read of the slice the leader pushed for this Walnut' },
   'follower.send': { writes: true, why: 'a plain note into a running session' },
   'follower.permission': { writes: true, why: 'the answer to a prompt: the turn goes on' },
+  'follower.control': { writes: false, why: 'ends a turn or the process of a session the leader judges (a session this host judges stops through its own runner, replica/away-stops.ts)' },
   'follower.op': { writes: false, why: 'a journaled write of the Walnut\'s data, never a CLI line' },
   'follower.pending': { writes: false, why: 'a read of the journal' },
   'follower.triggers': { writes: false, why: 'a read of the triggers' },

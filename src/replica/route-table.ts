@@ -62,7 +62,7 @@ export interface RouteRow {
   /**
    * On the cloud companion this route does another thing than on a host: a new session would be the
    * companion's own, a paired device is the companion's own record, taken away at once where a host
-   * keeps the change for the primary. A session on the companion's machine needs the primary for it
+   * keeps the change for the primary, a stop is its own route's to judge. A session on the companion's machine needs the primary for it
    * (companion-own-reads.ts ownMachineWriteTaken).
    */
   companionOwn?: true
@@ -250,6 +250,12 @@ export const ROUTE_TABLE: readonly RouteRow[] = [
   { method: 'PUT', pattern: '/api/v1/tasks/:id/board/projects/:project', away: 'host-write' },
   { method: 'POST', pattern: '/api/sessions/:id/permission', away: 'host-write' },
   { method: 'POST', pattern: '/api/v1/sessions/:id/permission', away: 'host-write' },
+  // A stop or an interrupt of a session that runs here (away-stops.ts). The companion asks its own route
+  // which session it is (companion-own-reads.ts STOP), so for its machine these are its own.
+  { method: 'POST', pattern: '/api/sessions/:id/terminate', away: 'host-write', companionOwn: true },
+  { method: 'POST', pattern: '/api/v1/sessions/:id/terminate', away: 'host-write', companionOwn: true },
+  { method: 'POST', pattern: '/api/sessions/:id/interrupt', away: 'host-write', companionOwn: true },
+  { method: 'POST', pattern: '/api/v1/sessions/:id/interrupt', away: 'host-write', companionOwn: true },
   { method: 'DELETE', pattern: '/api/devices/:name', away: 'host-write', companionOwn: true },
   // This host's own `walnut` calls while the Mac is away (host-local-calls, away-starts.ts): a
   // task's start and a message to a task. A phone or a browser hears needs_leader, as before.

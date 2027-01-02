@@ -1429,6 +1429,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // still pending here is one task, asked again or not.
   // Optional: without it the follower refuses both, as before.
   'follower-create-keyed-v1',
+  // 'follower-control-v1' (session-control-core.ts, replica/away-stops.ts): `follower.control {action:
+  // 'stop' | 'interrupt'}` ends a session here, or its running turn, while no leader answers, by the
+  // same stop `leader.control` makes for the companion, noted for the leader under its own id.
+  // Optional: without it a stop here waits for the leader, as before.
+  'follower-control-v1',
   // 'copyless-service-v1' (follower-entry-core.ts slice, replica/slice-source.ts): `follower.slice`
   // answers the slice the leader pushed for the follower's Walnut (its sessions here, their tasks,
   // Boards and requests) as it came, never folded with the journal, so a Walnut service that keeps
