@@ -1136,8 +1136,10 @@ export async function handBackTaskOnSessionEnd(
     // hands nothing back, it is still at work (2026-11-18 review: a 45-minute CI run read Needs you).
     if (reaped && task.phase === 'IN_PROGRESS' && await ownWorkWakes(taskId, await sessionWorkEndedAt(sessionId))) return false
     const parks = reaped && await standingRoutineWaits(taskId)
+    const { handBackDate } = await import('./offline-merge/adopted-state.js')
     const res = await applySessionPhase(taskId, 'reconciler', source, {
       sessionId,
+      at: handBackDate(sessionId, task),
       newPhase: parks ? 'WAITING' : handback,
       turnEnd: opts?.turnEnd === true,
       shouldApply: (current) => {
