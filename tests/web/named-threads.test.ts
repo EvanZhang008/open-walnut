@@ -25,6 +25,7 @@ vi.mock('@/hooks/useExperimental', () => ({ useExperimental: () => false, experi
 vi.mock('@/utils/log', () => ({ log: { info: () => {}, warn: () => {}, error: () => {}, debug: () => {} } }))
 
 const { useOrgThreads, useThreadsNamed, orgThreadsNow, resetOrgThreadsForTest } = await import('../../web/src/components/org/useOrgThreads')
+const { askThreadFocus, endThreadFocus, useThreadAsked } = await import('../../web/src/components/org/thread-focus')
 
 const NODE = 'garden-1', OPEN = 'th-00000000aa01', OLD = 'th-00000000aa02', NONE = 'th-00000000aa03'
 const card = (id: string, more: object = {}) => ({ id, title: `Bed ${id.slice(-1)}`, state: 'answered', messages: [], createdAt: '2026-01-02T00:00:00.000Z', updatedAt: '2026-01-03T00:00:00.000Z', ...more }) as unknown as OrgThread
@@ -122,6 +123,26 @@ it('a list asked for it draws its cards meanwhile and has it until another is as
   expect(ids(list)).toEqual([OPEN, OLD])
   await draw([List as never, { asked: OPEN }])
   expect(ids(list)).toEqual([OPEN])
+})
+
+it('what a view was asked for: nothing with no node yet, then the last ask on its node, kept past the ask, never another node\'s', async () => {
+  let asked: string | null | undefined
+  const View = ({ node }: { node?: string }) => { asked = useThreadAsked(node); return null }
+  await draw([View as never, {}])
+  expect(asked).toBeNull()
+  await draw([View as never, { node: NODE }])
+  expect(asked).toBeNull()
+  await act(async () => { askThreadFocus(NODE, OLD) })
+  expect(asked).toBe(OLD)
+  endThreadFocus(NODE)
+  await draw([View as never, { node: NODE }])
+  expect(asked).toBe(OLD)
+  await act(async () => { askThreadFocus(NODE, OPEN) })
+  expect(asked).toBe(OPEN)
+  await draw([View as never, { node: 'garden-2' }])
+  expect(asked).toBeNull()
+  await draw([View as never, {}])
+  expect(asked).toBeNull()
 })
 
 it('hits name several at once, and the list keeps the very rows it had', async () => {

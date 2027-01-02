@@ -103,7 +103,8 @@ export function useThreadAsked(node: string | undefined): string | null {
   useThreadFocusTick();
   const last = useRef<{ node: string; id: string } | null>(null), id = threadFocusAsk(node);
   if (node && id) last.current = { node, id };
-  return last.current?.node === node ? last.current!.id : null;
+  const was = last.current;
+  return was && was.node === node ? was.id : null;
 }
 
 /** He went to another view by his own press since: the ask places nothing any more. */
