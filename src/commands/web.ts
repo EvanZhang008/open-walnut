@@ -33,18 +33,23 @@ export const SWITCH_ABORT_BAIL_MS = 30_000
  * session: its task_create filed beside the deployer's task (moving that task
  * into a new folder), its task_list narrowed to the deployer's folder.
  */
-export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env): void {
+export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env, trial = hasPlaceOfItsOwn(env)): void {
   // Its task directory too (the local daemon, the in-app terminal and every script a child runs
   // would write into another task's), its terminal's id (its daemon and helpers would be listed as
   // that terminal's servers, port-scan-core.ts), and its engine's markers (a Claude Code
   // CLAUDE_CODE_CHILD_SESSION on every process it starts): session-env.ts names them all.
   // A server with a place of its own (a test's, a trial's) first keeps which task started it, so that task
   // can stop what it leaves behind; the person's own server, whichever session deployed it, is nobody's.
-  noteStartedByTask(env, !env.WALNUT_DAEMON_DIR && (!env.HOME || env.HOME === os.userInfo().homedir))
+  noteStartedByTask(env, !trial)
   for (const k of SESSION_IDENTITY_KEYS) delete env[k]
   // And the check of an agent's kills, which asks whose a process is by that identity (kill-guard-core.ts).
   dropGuardVars(env)
   if (env === process.env) dropKillGuard()
+}
+
+/** Whether a server started with `env` keeps its runtime or its home apart from the person's own. */
+function hasPlaceOfItsOwn(env: NodeJS.ProcessEnv): boolean {
+  return !!env.WALNUT_DAEMON_DIR || (!!env.HOME && env.HOME !== os.userInfo().homedir)
 }
 
 /**
@@ -76,7 +81,8 @@ export async function runWeb(options: {
   const bootEnv = bootEnvOf(process.env)
   // Before anything that may take a while: the app may die during an update check.
   const orphanParent = takeExitOnOrphanRequest()
-  forgetInheritedSessionIdentity()
+  // An ephemeral server's launcher still has the person's folders; the child it starts gets its own.
+  forgetInheritedSessionIdentity(process.env, options.ephemeral || options._ephemeralChild || options._trialStart || undefined)
   // Started from a clean environment (a cron, a script): what it starts still knows its account.
   fillAccountEnv()
   // A looping parent started this server: a restart into an update is exit 75 to it

@@ -7,6 +7,7 @@
  * moved that task into a new folder). The web command drops the identity first.
  */
 import { describe, it, expect } from 'vitest'
+import { ephemeralChildEnv } from '../../src/commands/ephemeral-snapshot.js'
 import { forgetInheritedSessionIdentity } from '../../src/commands/web.js'
 
 describe('forgetInheritedSessionIdentity', () => {
@@ -29,6 +30,10 @@ describe('forgetInheritedSessionIdentity', () => {
     forgetInheritedSessionIdentity(trial)
     expect(own).toEqual({})
     expect(trial).toEqual({ WALNUT_DAEMON_DIR: '/tmp/x-run', WALNUT_STARTED_BY_TASK: 'T-1' })
+    // An ephemeral server's launcher drops the identity first, then makes its child's environment.
+    const launcher: NodeJS.ProcessEnv = { ...task }
+    forgetInheritedSessionIdentity(launcher, true)
+    expect(ephemeralChildEnv(launcher, '/tmp/d', '/tmp/r')).toMatchObject({ WALNUT_DAEMON_DIR: '/tmp/r', WALNUT_STARTED_BY_TASK: 'T-1' })
   })
 
   it('is a no-op on a clean environment', () => {
