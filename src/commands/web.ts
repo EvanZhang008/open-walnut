@@ -12,7 +12,7 @@ import path from 'node:path'
 import os from 'node:os'
 import { dropGuardVars, dropKillGuard } from '../providers/kill-guard-core.js'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
-import { SESSION_IDENTITY_KEYS } from '../providers/session-env.js'
+import { SESSION_IDENTITY_KEYS, noteStartedByTask } from '../providers/session-env.js'
 import { fillAccountEnv } from '../lib/account-env.js'
 import { takeServerEngineEnv } from '../lib/server-engine-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
@@ -38,6 +38,9 @@ export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.
   // would write into another task's), its terminal's id (its daemon and helpers would be listed as
   // that terminal's servers, port-scan-core.ts), and its engine's markers (a Claude Code
   // CLAUDE_CODE_CHILD_SESSION on every process it starts): session-env.ts names them all.
+  // A server with a place of its own (a test's, a trial's) first keeps which task started it, so that task
+  // can stop what it leaves behind; the person's own server, whichever session deployed it, is nobody's.
+  noteStartedByTask(env, !env.WALNUT_DAEMON_DIR && (!env.HOME || env.HOME === os.userInfo().homedir))
   for (const k of SESSION_IDENTITY_KEYS) delete env[k]
   // And the check of an agent's kills, which asks whose a process is by that identity (kill-guard-core.ts).
   dropGuardVars(env)

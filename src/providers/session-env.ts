@@ -26,7 +26,7 @@
  * purpose (LAUNCH_SHIM_COMMANDS).
  */
 import { withoutPwSilence } from './pw-silence-core.js'
-import { KILL_GUARD_KEYS, KILL_OWN_CHECK_ENV, KILL_REASON_ENV, KILL_SHIM_COMMANDS, WITHOUT_KILL_GUARD_SH, withoutGuardVars } from './kill-guard-core.js'
+import { KILL_GUARD_KEYS, KILL_OWN_CHECK_ENV, KILL_REASON_ENV, KILL_SHIM_COMMANDS, STARTED_BY_TASK_ENV, WITHOUT_KILL_GUARD_SH, withoutGuardVars } from './kill-guard-core.js'
 
 /**
  * Each engine's own per-session markers, read from the engines themselves: Claude Code 2.1.322's
@@ -85,6 +85,18 @@ export const APP_DROP_KEYS: readonly string[] = [...SESSION_IDENTITY_KEYS.filter
 const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 type Env = Record<string, string | undefined>
+
+/**
+ * Keeps in `env` (STARTED_BY_TASK_ENV) the task this server was started from, before its session's identity
+ * is dropped: all a trial server starts says it, so the task can stop what it left behind (kill-guard-core.ts).
+ * The first one stays: a trial server's own sessions carry made-up tasks. The host's own server belongs to
+ * nobody (`own`), whichever task's deploy started it.
+ */
+export function noteStartedByTask(env: Env, own = false): void {
+  const id = env[STARTED_BY_TASK_ENV] || (env.WALNUT_TASK_DIR ?? '').match(/\/open-walnut\/tasks\/([A-Za-z0-9_-]+)\/?$/)?.[1] || env.WALNUT_TASK_ID
+  if (own || !id) delete env[STARTED_BY_TASK_ENV]
+  else env[STARTED_BY_TASK_ENV] = id
+}
 
 /** `env` without the session's identity (SESSION_IDENTITY_KEYS); for a server, a daemon or a session's CLI. */
 export function withoutSessionIdentity(env: Env): Record<string, string> {

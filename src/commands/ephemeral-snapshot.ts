@@ -17,6 +17,7 @@ import yaml from 'js-yaml'
 import { CRON_JOBS_FILE, cronStepsPath, readCronDefinitionsSync, writeWholeSync } from '../core/cron/definition-steps-file.js'
 import { SNAPSHOT_SKIP_TOP_LEVEL, copySnapshotTree, type SnapshotCopyOptions, type SnapshotReport } from './ephemeral-snapshot-copy.js'
 import { snapshotStoreDatabases } from './ephemeral-snapshot-stores.js'
+import { noteStartedByTask } from '../providers/session-env.js'
 import { removeTreeSync } from '../utils/remove-tree.js'
 
 export { SNAPSHOT_SKIP_TOP_LEVEL } from './ephemeral-snapshot-copy.js'
@@ -361,6 +362,8 @@ export function ephemeralChildEnv(
     // so a test never writes into the real ones (src/lib/task-dir.ts).
     WALNUT_TASK_DIR_ROOT: path.join(runtimeDir, 'task-dirs'),
   }
+  // Which task started it stays, so that task can stop what it leaves behind (kill-guard-core.ts).
+  noteStartedByTask(env)
   for (const key of [
     'WALNUT_TASK_DIR',
     'WALNUT_STREAMS_DIR',

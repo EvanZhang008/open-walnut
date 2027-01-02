@@ -16,9 +16,10 @@ import os from 'node:os'
 import path from 'node:path'
 import {
   APP_DROP_KEYS, LAUNCH_SHIM_COMMANDS, OPTIONAL_LAUNCH_SHIM_COMMANDS, SESSION_ADDED_ENV, SESSION_IDENTITY_KEYS, SESSION_PATH_DIRS,
-  appLaunchEnv, blankSessionIdentity, commandOnPath, launchShimScript, sessionAddedEnv, sessionPathDirsOf, withoutSessionIdentity, writeLaunchShims,
+  appLaunchEnv, blankSessionIdentity, commandOnPath, launchShimScript, noteStartedByTask, sessionAddedEnv, sessionPathDirsOf, withoutSessionIdentity, writeLaunchShims,
 } from '../../src/providers/session-env.js'
 import { buildSessionPreamble } from '../../src/providers/session-shell.js'
+import { STARTED_BY_TASK_ENV } from '../../src/providers/kill-guard-core.js'
 import { withoutPwSilence } from '../../src/providers/pw-silence-core.js'
 import { guardedPath } from '../setup/exec-guard.js'
 
@@ -210,6 +211,17 @@ describe('session identity', () => {
     expect(out.HTTPS_PROXY).toBe('p')
     expect(out.WALNUT_LAUNCHD_LABEL).toBe('com.open-walnut.dev-prod')
     expect(blankSessionIdentity({ CLAUDECODE: '1', KEEP: '1' })).toEqual({ CLAUDECODE: '' })
+  })
+
+  it('a trial server keeps which task started it for all it starts, the host\'s own keeps none', () => {
+    const of = (env: Record<string, string>, own?: boolean) => { noteStartedByTask(env, own); return env[STARTED_BY_TASK_ENV] }
+    expect(of({ WALNUT_TASK_DIR: '/h/.local/state/open-walnut/tasks/T-1' })).toBe('T-1')
+    expect(of({ WALNUT_TASK_ID: 'T-1' })).toBe('T-1')
+    // Its own sessions carry made-up tasks: the first one stays.
+    expect(of({ WALNUT_TASK_DIR: '/tmp/r/open-walnut/tasks/made-up', [STARTED_BY_TASK_ENV]: 'T-1' })).toBe('T-1')
+    expect(of({ WALNUT_TASK_DIR: '/h/.local/state/open-walnut/tasks/T-1', [STARTED_BY_TASK_ENV]: 'T-0' }, true)).toBeUndefined()
+    expect(of({ PATH: '/bin' })).toBeUndefined()
+    expect(withoutSessionIdentity({ [STARTED_BY_TASK_ENV]: 'T-1', WALNUT_TASK_DIR: '/x' })).toEqual({ [STARTED_BY_TASK_ENV]: 'T-1' })
   })
 
   it('SESSION_ADDED_ENV names what the daemon added or changed, never PATH, SHELL or the silencer', () => {

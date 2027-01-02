@@ -195,7 +195,7 @@ import { matcherEnv } from './host-exec-matcher.js'
 import { createArchiveWorker, runArchiveWorker } from './transcript-archive-worker.js'
 import { ownWalnutFirst, pathWithShim } from './own-walnut-first.js'
 import { KILL_GUARD_DIRNAME, dropGuardVars, dropKillGuard, killGuardEnv, killGuardKeeper, killGuardNodeEnv, removeKillGuard } from './kill-guard-core.js'
-import { LAUNCH_SHIM_DIRNAME, commandOnPath, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
+import { LAUNCH_SHIM_DIRNAME, commandOnPath, noteStartedByTask, withoutSessionIdentity, writeLaunchShims } from './session-env.js'
 import { createHostMcp } from './host-mcp-core.js'
 import { createHostHttp } from './host-http-core.js'
 import { createBudgetPersistence } from './usage-budget-persistence.js'
@@ -500,6 +500,8 @@ const LEGACY_STREAMS_DIR = daemonEnv.WALNUT_LEGACY_STREAMS_DIR || LEGACY_STREAMS
 const FALLBACK_DAEMON_DIR = path.join(daemonEnv.HOME || HOME_DIR, '.cache', 'open-walnut')
 const IS_PROD_DAEMON_DIR = path.resolve(DAEMON_DIR) === path.resolve(PROD_DAEMON_DIR)
   || path.resolve(DAEMON_DIR) === path.resolve(FALLBACK_DAEMON_DIR)
+// An isolated server's sessions and runs say which task started it: every one of them starts from this env.
+noteStartedByTask(daemonEnv, IS_PROD_DAEMON_DIR)
 // The kill guard's files, which every session and host_exec run loads: the host's own beside the
 // silencer, where they outlive a restart. An isolated server (a test's, a trial of a build, a served set)
 // keeps its own in its dir: it often runs under the account's HOME, and the host's sessions load theirs.

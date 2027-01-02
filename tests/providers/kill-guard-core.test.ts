@@ -12,7 +12,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { spawn, spawnSync } from 'node:child_process'
 import {
-  KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STOP_TREE,
+  KILL_FOREIGN_MAX, KILL_GUARD_SCRIPT, KILL_MAX, KILL_REFUSED, KILL_REFUSED_EXIT, KILL_SHIM_COMMANDS, STARTED_BY_TASK_ENV, STOP_TREE,
   dropGuardVars, dropKillGuard, killGuardEnv, killGuardNodeEnv, removeKillGuard, withoutGuardVars, WITHOUT_KILL_GUARD_SH, killGuardFiles, killGuardKeeper, killGuardNodePreload, killGuardPython, killGuardScript, killGuardShellFile, writeKillGuard,
 } from '../../src/providers/kill-guard-core.js'
 import { killBypassRefusal } from '../../src/core/hosts/host-exec-kill.js'
@@ -30,7 +30,7 @@ const has = (cmd: string) => spawnSync('sh', ['-c', `command -v ${cmd}`]).status
  * task's (30); my shell 21 runs the command, my test 22 has a child 23 and a grandchild 24; my
  * earlier server 40 was handed to init and only its env names this task; a proxy 50 is nobody's.
  */
-const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 'mine' | 'other' | 'gone']> = [
+const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 'mine' | 'other' | 'made-up' | 'gone']> = [
   [P(10), 1, P(10), '/opt/open-walnut/daemon --service'],
   [P(20), P(10), P(20), 'claude -p --output-format stream-json', 'mine'],
   [P(21), P(20), P(21), '/bin/bash -c x', 'mine'],
@@ -118,18 +118,57 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(236), P(210), P(236), '/h/.local/share/open-walnut/daemon/versions/a/daemon --service'],
   // The host's own server by its bare name, below an orphaned script of mine.
   [P(237), P(70), P(237), 'walnut web --port 3456'],
+  // What trial Walnut servers of mine left behind when they ended (PLACES): a worker with the engine it runs
+  // and the engine's own shell, twice as the two kinds of test leave them; an engine started by hand on trial data.
+  [P(240), 1, P(240), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/open-walnut-eph-1/a', 'made-up'],
+  [P(241), P(240), P(241), 'opencode acp', 'made-up'],
+  [P(242), P(241), P(241), '/bin/bash -c w', 'made-up'],
+  [P(243), 1, P(243), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/acp-srv-e2e-daemon-1/a', 'made-up'],
+  [P(244), P(243), P(244), 'bun /h/open-walnut/tasks/task-mine/open-walnut/tests/providers/mock-acp-agent.mjs', 'made-up'],
+  [P(245), 1, P(245), '/h/open-walnut/tasks/task-mine/engines/node_modules/.bin/opencode acp --print-logs'],
+  [P(246), 1, P(246), 'bun /h/.open-walnut-worktrees/open-walnut/fix-task-mine/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
+  // An installed engine such a server ran: its server says which task started it, mine or another.
+  [P(247), 1, P(247), 'codex app-server', 'made-up'],
+  [P(248), 1, P(248), 'codex app-server', 'made-up'],
+  [P(249), 1, P(249), 'codex app-server', 'made-up'],
+  // The same where it may not count: on the host's own server's folder, on data nobody can read, below another
+  // task's real session, another task's own code, and a folder whose name only begins like mine.
+  [P(250), 1, P(250), 'codex app-server', 'other'],
+  [P(251), 1, P(251), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /h/s/a'],
+  [P(252), P(30), P(252), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
+  [P(253), 1, P(253), 'bun /h/open-walnut/tasks/task-other/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
+  [P(254), 1, P(254), 'bun /h/.open-walnut-worktrees/open-walnut/fix-task-mine-2/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
+  [P(255), 1, P(255), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'other'],
+  // Engines my environment names: one a trial server runs, and sessions of this task on the host's own server.
+  [P(256), 1, P(256), 'claude -p --input-format stream-json', 'mine'],
+  [P(257), P(10), P(257), 'claude -p --input-format stream-json', 'mine'],
+  [P(258), P(10), P(258), 'bun /h/.local/share/open-walnut/daemon/versions/a/acp-worker.js --journal /h/s/b', 'mine'],
+  [P(259), P(258), P(259), 'opencode acp', 'mine'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
 const TRIAL = '/tmp/rcl-a/home'
-/** HOME, OPEN_WALNUT_HOME and WALNUT_DAEMON_DIR of those whose environment can be read. */
-const PLACES: Record<number, [home: string, data?: string, run?: string]> = {
+const MINE_HOME = '/h/open-walnut/tasks/task-mine/tmp/lv-1/home'
+/** What the two kinds of test leave: a server with a home in my folder, and one with both data folders in /tmp. */
+const EPH = [MINE_HOME, undefined, '/tmp/open-walnut-eph-1', '/tmp/open-walnut-eph-1/task-dirs/t-9'] as const
+const E2E = ['/tmp/open-walnut-test-home-1', '/tmp/open-walnut-test-runtime-1', '/tmp/acp-srv-e2e-daemon-1', '/tmp/open-walnut-test-runtime-1/task-dirs/t-9'] as const
+const PLACE_KEYS = ['HOME', 'OPEN_WALNUT_HOME', 'WALNUT_DAEMON_DIR', 'WALNUT_TASK_DIR', STARTED_BY_TASK_ENV]
+/** PLACE_KEYS of those whose environment can be read. */
+const PLACES: Record<number, readonly [home: string, data?: string, run?: string, taskDir?: string, startedBy?: string]> = {
   210: [TRIAL, undefined, '/tmp/rcl-a/run'], 211: [TRIAL], 212: [TRIAL], 213: [TRIAL],
   214: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'], 215: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'], 217: ['/h', '/tmp/rcl-b/data', '/tmp/rcl-b/run'],
   216: ['/h', undefined, '/tmp/open-walnut'], 220: ['/h', undefined, '/tmp/open-walnut'], // the host's own server
   221: ['/h'], 222: [TRIAL, undefined, '/tmp/open-walnut'], // 223: cannot be read
   224: [TRIAL], 225: [TRIAL], 226: [TRIAL], 227: ['/h', undefined, '/tmp/rcl-b/run'],
   230: [TRIAL], 231: [TRIAL], 232: ['/h/open-walnut/tasks/task-other/box/home'], 234: ['/h'], 237: ['/h'], // 236: cannot be read
+  240: EPH, 241: EPH, 242: EPH, 243: E2E, 244: E2E, 245: ['/tmp/oc-1'], 246: E2E,
+  // A real home: only the process manager's folder is thrown away, and its made-up task has a folder among the real ones.
+  247: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9', 'task-mine'],
+  248: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9', 'task-other'],
+  249: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9'],
+  250: ['/h', undefined, '/tmp/open-walnut', '/h/open-walnut/tasks/task-other', 'task-mine'], // 251: cannot be read
+  252: E2E, 253: E2E, 254: E2E, 255: ['/tmp/x', undefined, '/tmp/x-run', '/h/open-walnut/tasks/task-other'],
+  256: ['/h', undefined, '/tmp/x-run'], 257: ['/h', undefined, '/tmp/open-walnut'], 258: ['/h', undefined, '/h/.cache/open-walnut'], // 259: cannot be read
 }
 
 /** The repo's scripts an agent runs that stop a process they did not start, each after its own check. */
@@ -145,7 +184,7 @@ beforeAll(() => {
   bin = path.join(root, 'bin')
   fs.mkdirSync(bin)
   const table = path.join(root, 'table'), env = path.join(root, 'env'), args = path.join(root, 'args'), owner = path.join(root, 'owner'), places = path.join(root, 'places')
-  fs.writeFileSync(places, Object.entries(PLACES).flatMap(([n, v]) => ['HOME', 'OPEN_WALNUT_HOME', 'WALNUT_DAEMON_DIR'].flatMap((k, i) => v[i] ? [`${P(Number(n))} ${k}=${v[i]}`] : [])).join('\n') + '\n')
+  fs.writeFileSync(places, Object.entries(PLACES).flatMap(([n, v]) => PLACE_KEYS.flatMap((k, i) => v[i] ? [`${P(Number(n))} ${k}=${v[i]}`] : [])).join('\n') + '\n')
   fs.writeFileSync(owner, ROWS.filter((r) => r[4] && r[4] !== 'gone').map((r) => `${r[0]} task-${r[4]}`).join('\n') + '\n')
   fs.writeFileSync(table, `    1     0     1 init\n${ROWS.map(([p, pp, pg, a]) => `${p} ${pp} ${pg} ${a.split(' ')[0]}`).join('\n')}\n`)
   fs.writeFileSync(env, ROWS.filter((r) => r[4] === 'mine').map((r) => r[0]).join('\n') + '\n')
@@ -314,7 +353,7 @@ describe('what a kill may reach', () => {
     fs.writeFileSync(file, os === 'linux' ? text.replace('else wk_near=1; fi', 'else wk_near=; fi') : text.replace('then wk_near=; else', 'then wk_near=1; else'))
     const run = (mode: string[], n: number, env: Record<string, string> = {}) => spawnSync('/bin/sh', [file, ...mode, String(P(n))], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine', ...env }), encoding: 'utf8' })
     const check = (n: number, env?: Record<string, string>) => run(['check', String(P(21)), '-TERM', '--'], n, env)
-    for (const n of [210, 211, 212, 213, 214]) expect(check(n).status, `P(${n}) ${check(n).stderr}`).toBe(0)
+    for (const n of [210, 211, 212, 213, 214, 217]) expect(check(n).status, `P(${n}) ${check(n).stderr}`).toBe(0)
     const tree = run([STOP_TREE], 212)
     expect(tree.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), tree.stderr).toEqual([String(P(212)), String(P(213))])
     // The host's own server, wherever it stands, and whatever its caller says.
@@ -327,8 +366,25 @@ describe('what a kill may reach', () => {
     // person's data or on data nobody can read. On macOS an orphan that runs a script of my folder is mine
     // with what it started (the test above), so there I may stop those.
     for (const n of [234, 235, 221, 222, 223, 227]) expect(check(n).status, `P(${n})`).toBe(os === 'linux' ? KILL_REFUSED_EXIT : 0)
-    expect(check(217).stderr).toContain('an engine\'s session')
     expect(run([STOP_TREE], 214)).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
+  })
+  it.each(['linux', 'macOS'])('%s: an engine or a worker a trial server of this task left behind may be stopped, a real session never', (os) => {
+    const file = path.join(root, `engines-${os}.sh`)
+    const text = fs.readFileSync(guard, 'utf8')
+    fs.writeFileSync(file, os === 'linux' ? text.replace('else wk_near=1; fi', 'else wk_near=; fi') : text.replace('then wk_near=; else', 'then wk_near=1; else'))
+    const run = (mode: string[], n: number, env: Record<string, string> = {}) => spawnSync('/bin/sh', [file, ...mode, String(P(n))], { env: taskEnv({ WALNUT_TASK_DIR: '/h/open-walnut/tasks/task-mine', ...env }), encoding: 'utf8' })
+    const check = (n: number, env?: Record<string, string>) => run(['check', String(P(21)), '-TERM', '--'], n, env)
+    for (const n of [240, 241, 243, 244, 245, 246, 247, 256]) expect(check(n).status, `P(${n}) ${check(n).stderr}`).toBe(0)
+    // With all below it: the shell under the engine too.
+    for (const [top, all] of [[240, [240, 241, 242]], [243, [243, 244]], [245, [245]]] as const) {
+      const r = run([STOP_TREE], top)
+      expect(r.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), r.stderr).toEqual(all.map((n) => String(P(n))))
+    }
+    // The person's sessions, this task's own included; what another task started; what nobody can read. No reason opens them.
+    for (const n of [20, 30, 93, 94, 248, 249, 250, 251, 252, 253, 254, 255, 257, 258, 259]) {
+      for (const env of [{}, { WALNUT_KILL_REASON: 'task-other task-made-up: I started this one myself' }]) expect(check(n, env).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
+      expect(run([STOP_TREE], n), `tree of P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
+    }
   })
   it('reads on what data a process runs from its environment', async () => {
     // Real processes, read and never signalled: each ends when its stdin closes.
@@ -351,6 +407,17 @@ describe('what a kill may reach', () => {
       ['real', { HOME: '/tmp/rcl-a/home', OPEN_WALNUT_HOME: '/home/me/.open-walnut' }],
       ['real', { HOME: '/tmp/../home/me' }],
       ['real', { HOME: '/tmp' }],
+      // A trial server's own made-up task says nothing; the folder of a real one does, wherever the home is.
+      ['trial', { HOME: '/tmp/h-1', WALNUT_TASK_DIR: '/tmp/r-1/task-dirs/T-2' }],
+      ['trial', { HOME: '/home/me/.local/state/open-walnut/tasks/T-1/lv/home', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-1/lv/home/.local/state/open-walnut/tasks/T-2' }],
+      ['other', { HOME: '/tmp/h-1', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2' }],
+      // Only the process manager's folder thrown away: a session of a trial server with the person's home.
+      ['managed', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1' }],
+      // Which task started the trial server, on all it starts; on real data it says nothing.
+      ['ours', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['other', { HOME: '/tmp/h-1', [STARTED_BY_TASK_ENV]: 'T-2' }],
+      ['real', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/open-walnut', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['other', { HOME: '/home/me', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', [STARTED_BY_TASK_ENV]: 'T-1' }],
       ['other', { HOME: '/tmp/rcl-a/home', WALNUT_TASK_ID: 'T-2' }],
       ['other', { HOME: '/home/me/.local/state/open-walnut/tasks/T-2/box/home' }],
       ['other', { HOME: '/tmp/rcl-a/home', WALNUT_DAEMON_DIR: '/home/me/.local/state/open-walnut/tasks/T-12/run' }],

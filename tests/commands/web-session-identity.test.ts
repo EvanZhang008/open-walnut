@@ -22,6 +22,15 @@ describe('forgetInheritedSessionIdentity', () => {
     expect(env).toEqual({ OPEN_WALNUT_HOME: '/data/walnut', PATH: '/usr/bin' })
   })
 
+  it('a server with a place of its own keeps which task started it; the person\'s own does not', () => {
+    const task = { WALNUT_TASK_DIR: '/h/.local/state/open-walnut/tasks/T-1' }
+    const own: NodeJS.ProcessEnv = { ...task }, trial: NodeJS.ProcessEnv = { ...task, WALNUT_DAEMON_DIR: '/tmp/x-run' }
+    forgetInheritedSessionIdentity(own)
+    forgetInheritedSessionIdentity(trial)
+    expect(own).toEqual({})
+    expect(trial).toEqual({ WALNUT_DAEMON_DIR: '/tmp/x-run', WALNUT_STARTED_BY_TASK: 'T-1' })
+  })
+
   it('is a no-op on a clean environment', () => {
     const env: NodeJS.ProcessEnv = { PATH: '/usr/bin' }
     forgetInheritedSessionIdentity(env)
