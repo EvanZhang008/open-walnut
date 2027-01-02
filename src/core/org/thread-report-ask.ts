@@ -66,6 +66,7 @@ import { log } from '../../logging/index.js';
 import { oneCardNow } from './one-card.js';
 import { rethrowFrozenWrite } from './frozen-read.js';
 import { askHeldThroughBox, askedSince } from './held-through-box.js';
+import { judged } from './asked-answer.js';
 import { answersPlace } from './thread-repick.js';
 import { askMarkId } from './ask-thread-mark.js';
 import { answersDecision } from './thread-picked.js';
@@ -413,7 +414,7 @@ export function placeAsk(file: ThreadsFile, ask: TaskAsk | null, at: string, nam
   return {
     ...file,
     threads: file.threads.map((t) => {
-      if (t.id === target) return said ? sayOnPlace(t, choosing!, ask.reported ?? at, at) : held?.id === target && !anew ? t : { ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) };
+      if (t.id === target) return said ? sayOnPlace(t, choosing!, ask.reported ?? at, at) : held?.id === target && !anew ? t : withWordsBeside({ ...t, reportAsk: placeAfter(t.reportAsk, askPlaceOf(ask, at)) }, ask.reported);
       // A thread that holds it and cannot be moved from (no other one takes it) keeps it.
       if (!target && t.reportAsk?.id === ask.id && !other(t) && !answersFirst(t, words!)) return t;
       return withoutPlace(t);
@@ -578,6 +579,17 @@ export function askPlaceOf(ask: TaskAsk, at: string): ThreadReportAsk {
   const words = askPlaceWords(ask);
   const options = ask.asked?.yesNo ? choiceShapes([], 'yes_no').map((o) => o.label) : taskAskWords(ask).options;
   return { id: ask.id, ...(ask.also ? { also: ask.also } : {}), at, ...(words ? { ask: words } : {}), ...(ask.asked?.heard ? { heard: true as const } : {}), ...(options?.length ? { options: [...options], ...(ask.several ? { several: true as const } : {}) } : {}), ...(ask.explained !== undefined ? { explained: ask.explained } : {}) };
+}
+
+/**
+ * `t` as the question its report asked at `since` comes onto it. What he wrote in the chat after that may have been filed here a moment before the
+ * question was, with nothing on the card it could stand beside: it is judged now as it would have been then (asked-answer.ts judged). With no such
+ * word it read as his answer, and the card did not ask him. Pure.
+ */
+function withWordsBeside(t: OrgThread, since: string | undefined): OrgThread {
+  if (!since) return t;
+  const messages = t.messages.map((m) => (m.at > since ? judged(t, m) : m));
+  return messages.some((m, i) => m !== t.messages[i]) ? { ...t, messages } : t;
 }
 
 /** At most this many questions a place remembers of those before it. */
