@@ -23,6 +23,7 @@ import { WALNUT_HOME } from '../../constants.js'
 import { startSessionId } from '../../replica/start-core.js'
 import { noteStartUnanswered } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
+import { envTimerMs } from '../../providers/daemon-core.js'
 import { payHere } from './start-here.js'
 import { journalOwedStart, keptForPrimary, startWay } from './start-kept.js'
 import { LATE_START_MS, LATE_WHY, UNKNOWN_WHY, isLate } from './start-late.js'
@@ -32,8 +33,8 @@ import { isInHand, noteHanded, owedStarts, takeInHand, type OwedStart } from './
 const ROUND_MS = 1_000
 /** The longest between two tries of one start here; each waits twice as long as the one before. */
 const MAX_TRY_GAP_MS = 2 * 60_000
-/** How often one is looked at that this companion can do nothing for now: the primary answers, or it is past its time. */
-const IDLE_LOOK_MS = 30_000
+/** How often one is looked at that this companion can do nothing for now: the primary answers, or it is past its time. The env override is for tests. */
+const IDLE_LOOK_MS = envTimerMs(process.env.WALNUT_LEADER_OWED_LOOK_MS, 30_000, 500)
 /** The primary's own time for one past LATE_START_MS is some minutes (asked-starts.ts): with no word from it after this much more, the task is told here. */
 const PRIMARY_WORD_MS = 30 * 60_000
 /** Its task said so long ago: the primary that never came to hear of it is waited for no longer. */
