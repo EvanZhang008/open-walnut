@@ -143,6 +143,7 @@ const ALLOWED: Record<string, [number, string]> = {
   'src/providers/local-daemon-service.ts': [1, WHY.LIVE],
   'src/providers/micro-claude-warm.ts': [2, WHY.CWD],
   'src/providers/net-control.ts': [1, WHY.LIVE],
+  'src/providers/old-programs-core.ts': [1, WHY.READS],
   'src/providers/outbound-attachments.ts': [1, WHY.REMOTE],
   'src/providers/pty-stream-core.ts': [1, WHY.ENV],
   'src/providers/pw-noactivate-core.ts': [1, "the base dir of a small playwright wrapper, made again when missing"],
