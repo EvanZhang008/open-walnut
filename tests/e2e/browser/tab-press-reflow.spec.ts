@@ -64,9 +64,13 @@ test('a press on a tab opens it though the bar reflows before the release', asyn
 async function slipOffChevron(page: Page, chevron: Locator) {
   const before = await chevron.getAttribute('aria-expanded')
   const after = before === 'true' ? 'false' : 'true'
+  // Onto it once it stands still (hover waits for that), and its place is read then: rows that load above
+  // it move it, and a press at its earlier place is another row's.
+  const size = (await chevron.boundingBox())!
+  await chevron.hover({ position: { x: size.width - 2, y: size.height / 2 } })
   const box = (await chevron.boundingBox())!
   const y = box.y + box.height / 2
-  await page.mouse.move(box.x + box.width - 2, y)
+  expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.collapse-chevron'), [box.x + box.width - 2, y]), 'the press is on the chevron').toBe(true)
   await page.mouse.down()
   await page.mouse.move(box.x + box.width + 3, y)
   expect(await page.evaluate(([px, py]) => !!document.elementFromPoint(px, py)?.closest('.collapse-chevron'), [box.x + box.width + 3, y]), 'the release is off the chevron').toBe(false)

@@ -2294,6 +2294,25 @@ const STALE_QUESTION = {
     }],
   },
 } as const
+/** The question the recovery row holds, for its seed and for the repair after boot. */
+const RECOVERY_PERMISSION = {
+  requestId: 'req-question-recovery',
+  toolName: 'AskUserQuestion',
+  input: {
+    questions: [{
+      header: 'Target',
+      question: 'Which deployment?',
+      options: [
+        { label: 'Staging', description: 'Deploy to staging' },
+        { label: 'Production', description: 'Deploy to production' },
+      ],
+      multiSelect: false,
+    }],
+  },
+  reason: 'Need a deployment target',
+  receivedAt: new Date().toISOString(),
+}
+
 /** The durable pendingPermission of that record, shared by the seed row and the
  *  post-boot reseed below. */
 const STALE_QUESTION_PERMISSION = {
@@ -4818,23 +4837,7 @@ await fs.writeFile(
         messageCount: 1,
         cwd: process.cwd(),
         title: 'Pending question recovery',
-        pendingPermission: {
-          requestId: 'req-question-recovery',
-          toolName: 'AskUserQuestion',
-          input: {
-            questions: [{
-              header: 'Target',
-              question: 'Which deployment?',
-              options: [
-                { label: 'Staging', description: 'Deploy to staging' },
-                { label: 'Production', description: 'Deploy to production' },
-              ],
-              multiSelect: false,
-            }],
-          },
-          reason: 'Need a deployment target',
-          receivedAt: new Date().toISOString(),
-        },
+        pendingPermission: { ...RECOVERY_PERMISSION },
       },
       {
         claudeSessionId: STALE_QUESTION.sessionId,
@@ -5925,17 +5928,18 @@ if (process.env.PW_INBOX_ITEMS_FIXTURE !== '0') {
 // "@" picker sources beyond the built-in Notes (mention-sources-fixture.ts).
 ;(await import('./mention-sources-fixture')).installMentionSourcesFixture()
 
-// The stale-question row needs a live pid. The health monitor's orphan dead-pool
+// A row that holds a question needs a live pid. The health monitor's orphan dead-pool
 // stops any local running record with pid==null once last_status_change is >2
-// min old, and this record is deliberately 10 min stale. The fixture server's own
-// pid is the one process guaranteed alive for the run, and `provider: 'sdk'`
-// exempts the row from every stop path. It is set AFTER boot because an
+// min old, and drops its question: the stale row is deliberately 10 min old, and the
+// recovery row is that old for every spec that runs 2 minutes after boot. The fixture
+// server's own pid is the one process guaranteed alive for the run, and `provider: 'sdk'`
+// exempts the rows from every stop path. It is set AFTER boot because an
 // ephemeral server clears every pid its data inherited before any subsystem
 // reads one (the scrub stays unconditional: an opt-out is how the 2026-09-26
 // incident would come back).
 //
 // Two details keep this identical to a pre-boot seed. The write preserves the
-// row's 10-minute-old lastActiveAt (a plain update would stamp it "now"). And the
+// row's lastActiveAt (a plain update would stamp it "now"). And the
 // first health tick runs ~30s after the monitor starts, normally well after
 // startServer returns; on a starved machine it can win, drain the pid-less row
 // to stopped and drop its pendingPermission, so the reseed then puts the row back
@@ -5943,23 +5947,27 @@ if (process.env.PW_INBOX_ITEMS_FIXTURE !== '0') {
 {
   const { updateSessionRecordConditionally } = await import('../../../src/core/session-tracker.js')
   const keepActivity = { preserveLastActiveAt: true }
-  const seeded = await updateSessionRecordConditionally(
-    STALE_QUESTION.sessionId,
-    { pid: process.pid },
-    (current) => current.process_status === 'running',
-    keepActivity,
-  )
-  if (!seeded) {
-    console.warn('[test-server] the first health tick drained the stale-question row before its pid was set; reseeding it')
+  for (const row of [
+    { id: STALE_QUESTION.sessionId, askedAt: STALE_QUESTION.askedAt, permission: STALE_QUESTION_PERMISSION },
+    { id: 'pw-question-recovery-session', askedAt: RECOVERY_PERMISSION.receivedAt, permission: RECOVERY_PERMISSION },
+  ]) {
+    const seeded = await updateSessionRecordConditionally(
+      row.id,
+      { pid: process.pid },
+      (current) => current.process_status === 'running',
+      keepActivity,
+    )
+    if (seeded) continue
+    console.warn(`[test-server] the first health tick drained ${row.id} before its pid was set; reseeding it`)
     await updateSessionRecordConditionally(
-      STALE_QUESTION.sessionId,
+      row.id,
       {
         pid: process.pid,
         process_status: 'running',
         status_reason: 'fixture_reseed',
         status_changed_by: 'pw-fixture',
-        last_status_change: STALE_QUESTION.askedAt,
-        pendingPermission: { ...STALE_QUESTION_PERMISSION },
+        last_status_change: row.askedAt,
+        pendingPermission: { ...row.permission },
       },
       () => true,
       keepActivity,

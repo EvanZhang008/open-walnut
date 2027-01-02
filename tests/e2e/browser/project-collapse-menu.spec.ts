@@ -1726,8 +1726,16 @@ test.describe('cross-tier project drop', () => {
     expect(rows.length, 'the destination needs rows to aim between').toBeGreaterThan(2)
     const aimAt = rows[1]
     const projectPatches = watchProjectPatches(page, mover.id)
-    const src = await scrollOnScreen(page, pinnedAreaCard(page, mover.id), 'the travelling card')
-    const dst = await scrollOnScreen(page, tierCard(page, aimAt), 'the aim row')
+    // The pointer goes onto the traveller once its row stands still (hover waits for that), and both
+    // places are read then: bringing the second row on screen can scroll the first, and rows that
+    // load above it move it, so a box read earlier would press another row and drag nothing.
+    await scrollOnScreen(page, pinnedAreaCard(page, mover.id), 'the travelling card')
+    await scrollOnScreen(page, tierCard(page, aimAt), 'the aim row')
+    const width = (await pinnedAreaCard(page, mover.id).boundingBox())!.width
+    await pinnedAreaCard(page, mover.id).hover({ position: { x: width / 2, y: 4 } })
+    const src = (await pinnedAreaCard(page, mover.id).boundingBox())!
+    const dst = (await tierCard(page, aimAt).boundingBox())!
+    expect(dst.y, 'the aim row is on screen').toBeGreaterThan(0)
     // Press and release 4px below a row's TOP edge, which is the band that means
     // "insert between rows"; the middle band would light the join frame and build a
     // folder instead. A one-row shift keeps the pointer in a band of the same kind,

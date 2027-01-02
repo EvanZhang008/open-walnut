@@ -647,7 +647,7 @@ test('first Main waits for confirmed sign-in, shows queued progress and accepts 
     fixture.setHealth(installedUnknown);
     events.push('system:health', installedUnknown);
     await expect(setup).toContainText('If you have not signed in');
-    await expect(setup.locator('code')).toHaveText('claude auth login');
+    await expect(setup.locator('code.setup-command')).toHaveText('claude auth login');
     await expect(setup.getByRole('button', { name: 'Check again', exact: true })).toBeEnabled();
     await expect(setup.getByRole('button', { name: 'Check again', exact: true })).toBeEnabled();
     expect(fixture.ensures).toEqual([]);
