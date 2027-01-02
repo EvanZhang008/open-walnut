@@ -327,8 +327,8 @@ enum OrgThreadItems {
     /// What `r` says of itself where the server says it waits no more with no answer of his (`Status5.ended`), in the web's words
     /// (decision-ended.ts endedOf, endedWord): the same question put again elsewhere, another put after it here, or taken back. Nil: not so. Pure.
     static func asksNoMore(_ r: OrgThreadReply, in t: OrgThread) -> String? {
-        // Brought back with its card, and never read: that is all it says, a question or not.
-        if let back = t.status5?.putBack, let id = idOf(r, first: t.opener?.id), back.ids.contains(id) { return OrgStatusWords.putBack }
+        // Brought back with its card, and never read. A question says how it ended, as any other (web decision-ended.ts PutBack).
+        if r.kind != "ask", let back = t.status5?.putBack, let id = idOf(r, first: t.opener?.id), back.ids.contains(id) { return OrgStatusWords.putBack }
         guard let ended = t.status5?.ended, let id = idOf(r, first: t.opener?.id), ended.how[id] == "history" else { return nil }
         let all = ([t.opener?.replies] + t.messages.map(\.replies)).map { $0?.list ?? [] }
         let home = all.firstIndex { $0.contains { idOf($0, first: t.opener?.id) == id } }

@@ -250,6 +250,8 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertFalse(drawn.waits)
         XCTAssertEqual(drawn.requests.map { OrgStatusWords.fold($0.rows.map(\.box), light: true) }, ["Acknowledged", "Put back"])
         XCTAssertEqual(OrgStatusWords.fold(drawn.requests.flatMap(\.rows).map(\.box), light: true), "Acknowledged, Put back")
+        let question = try JSONDecoder().decode(OrgThreadReply.self, from: Data(reply("2", "A1", "09:15", "The second one?", kind: "ask").utf8))
+        XCTAssertNil(OrgThreadItems.asksNoMore(question, in: back), "a question says how it ended")
     }
 
     func testAPickMarksItsRowAndLeavesTheOtherQuestion() throws {
