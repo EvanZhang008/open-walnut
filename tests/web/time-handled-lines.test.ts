@@ -154,6 +154,13 @@ it('three handled Requests of a thread are one line, which opens to a line each,
   expect([all('thread-time-line').length, host.textContent!.includes('The wires are tied.')]).toEqual([0, false])
 })
 
+it('one of them put back with no act of his: their line says "Earlier"', async () => {
+  const t = orchard([4]), of = (putBack: Row) => ({ ...t, status5: { ...t.status5, putBack } })
+  await draw([of({ [t.messages[1].replies[0].id]: true })])
+  await click(all('thread-time-rest-done')[0]!)
+  expect(lines()).toEqual(['Earlier'])
+})
+
 it('those he handles while he looks stay whole where they are, and are one line there once he left and is back', async () => {
   await draw([orchard([2, 3, 4])])
   await draw([orchard([4])], false)

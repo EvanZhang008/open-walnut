@@ -4,6 +4,7 @@
  */
 import { hisOpener } from '@open-walnut/thread-view';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
+import { lineWord } from './decision-ended';
 import { eachOf, eachWord, type Each } from './request-each';
 import type { AnsweredHere } from './KeptAnswer';
 import type { Did } from './request-folds';
@@ -74,6 +75,9 @@ export function bringBack(leave: CardLeave, t: OrgThread, { open, earlier }: { o
 export const didOf = (x: Each): Did => ({ ...(x.untouched || x.unkept || x.passed ? { none: true as const } : {}), word: eachWord(x.status ?? 'acknowledged', x.ended, x.replied, x.later), ...(x.ended?.pick || x.ended?.lost ? { chose: true } : {}), ...(x.ended?.lost ? { lost: x.ended.lost } : {}) });
 /** What he did with each Response of box `b`, for the line it folds to. */
 export const didIn = (t: OrgThread, b: Box): Did[] => piecesOf(t, b).filter((x) => !!x.p.text?.trim()).map((x) => didOf(x.each));
+
+/** What the one line over `boxes` of `t` says (decision-ended.ts lineWord). */
+export const lineWordIn = (t: OrgThread, boxes: readonly Box[]): string => lineWord(boxes.flatMap((b) => piecesOf(t, b).map((x) => x.each)));
 
 /** The Responses of each box, worked out once for a thread as it is: a card's draw asks them for its key, its count, its grey and its words. */
 const PIECES = new WeakMap<OrgThread, WeakMap<Box, readonly Piece[]>>();

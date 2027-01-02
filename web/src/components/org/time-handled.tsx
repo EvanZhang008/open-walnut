@@ -1,14 +1,14 @@
 /**
  * Handled conversations in By conversation of the lighter cards (threads_light_card), folded as the List folds them, so that handled
  * Requests take no room from open ones: one quiet line where each stands, and neighbours of one thread one line together,
- * "Acknowledged", which a press opens to a line each. Never one that waits for the user, nor one with a draft begun; one
+ * "Acknowledged" (decision-ended.ts lineWord), which a press opens to a line each. Never one that waits for the user, nor one with a draft begun; one
  * handled while the list is in view stays as it is until the user comes back to it (ThreadTimeList.tsx keptOf).
  */
 import type { ReactNode } from 'react';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { draftHolds } from '@/utils/drafts';
-import { DONE_WORD } from './request-folds';
+import { lineWordIn } from './request-pieces';
 import { cardDraftKey, wroteAnswer } from './thread-box-draft';
 import { unsentIn } from './unsent-in';
 import { boxesIn, type Conversation } from './thread-time-model';
@@ -54,7 +54,7 @@ export function HandledLine({ h, open, onTurn, now, thread, children }: { h: Han
     <li className="thread-time-item is-read is-line is-handled" data-testid="thread-time-handled" data-holds={h.list.length} data-thread-id={t.id} data-within={open ? undefined : h.list.map((c) => c.id).join('\n')} {...thread}>
       <DisclosureButton expanded={open} block className="thread-time-line light-time-line" data-testid="thread-time-handled-key" onClick={onTurn}
         trailing={<span className="thread-time-when" title={fullTime(at)}>{timeAgo(at, { now })}</span>}>
-        <span className="thread-time-line-name">{DONE_WORD}</span>
+        <span className="thread-time-line-name">{lineWordIn(t, h.list.flatMap(boxesIn))}</span>
         <span className="thread-time-line-words">{t.title}</span>
       </DisclosureButton>
     </li>

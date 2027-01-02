@@ -1,7 +1,7 @@
 /**
  * THE rule of what stands open in a Request (web/src/components/org/request-stands.ts): a message he has not read, a decision that waits
  * for him, and words of his the server lists as unanswered with no answer of their own under them, wherever in the Request they are; over a message he has not read or a decision that waits, the words of his it is stored under or that came last before it.
- * Everything else is in one line, "Acknowledged", where the first of it stands by time. A Request with nothing open is one line itself.
+ * Everything else is in one line, "Acknowledged" ("Earlier" where he did nothing with one in it), where the first of it stands by time. A Request with nothing open is one line itself.
  * What he put off until a time is never behind that line: it is drawn while its Request is, and else the Request's line says until when.
  * While a question of his waits for its answer, the Request says WIP, whatever else it says.
  *
@@ -129,6 +129,9 @@ function thread(all: readonly Said[], handled: (x: Said) => boolean = () => fals
 
 /** Words that are no answer to his: they only tell how it goes, or answer none of his. */
 const NO_ANSWER = (k: Kind) => k === 'told' || k === 'handed' || k === 'none'
+const ASKS = (k: Kind) => ['asks', 'free', 'kept', 'picked', 'worded', 'voided', 'askLater'].includes(k)
+/** He did nothing with the one at `i`: a question taken back, with no newer one under the same words of his in its place. Its line never says "Acknowledged". */
+const untouched = (all: readonly Said[], i: number, first: boolean): boolean => { const next = first ? -1 : all.findIndex((x, j) => j > i && HIS(x.kind)); return all[i]!.kind === 'voided' && !all.slice(i + 1, next < 0 ? all.length : next).some((x) => ASKS(x.kind)) }
 /** What the rule says is drawn, in order; `line`: nothing is open (a conversation he has in front of him keeps its name over that line). */
 function drawnBy(all: readonly Said[], handled: (x: Said) => boolean = () => false, first = false): string[] | 'line' {
   const unread = (x: Said | undefined) => !!x && UNREAD(x.kind) && !handled(x), asks = (x: Said) => DECIDE(x.kind) && !handled(x)
@@ -143,7 +146,8 @@ function drawnBy(all: readonly Said[], handled: (x: Said) => boolean = () => fal
   const stands = all.map((x, i) => open[i] || OFF(x.kind)), line = stands.indexOf(false)
   // On the lighter card the line stands over all of its Request; on today's, where the first thing in it was said.
   const top = !!flags.threads_light_card && line >= 0
-  return [...(top ? ['Acknowledged'] : []), ...all.flatMap((x, i) => [...(!top && i === line ? ['Acknowledged'] : []), ...(stands[i] ? [`${x.kind} ${x.n}`] : [])])]
+  const word = all.some((x, i) => !stands[i] && untouched(all, i, first)) ? 'Earlier' : 'Acknowledged'
+  return [...(top ? [word] : []), ...all.flatMap((x, i) => [...(!top && i === line ? [word] : []), ...(stands[i] ? [`${x.kind} ${x.n}`] : [])])]
 }
 
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
@@ -157,7 +161,7 @@ function drawn(all: readonly Said[]): string[] | 'line' {
   return parts.map((el) => { if (el.matches('[data-testid="org-request-read"]')) return text(el); const x = all.find((y) => text(el).includes(`w${y.n}x`)); return x ? `${x.kind} ${x.n}` : `? ${text(el)}` })
 }
 /** A conversation he has in front of him with nothing open: its name, the line, what he put off, and whose result it waits for. */
-const besideName = (got: unknown) => !!host.querySelector('[data-testid="thread-time-item"]') && Array.isArray(got) && got.filter((x) => x === 'Acknowledged').length === 1 && got.every((x) => /^(Acknowledged|(later|askLater) \d+|\? Waiting for the result from Seeds)$/.test(x))
+const besideName = (got: unknown) => !!host.querySelector('[data-testid="thread-time-item"]') && Array.isArray(got) && got.filter((x) => x === 'Acknowledged' || x === 'Earlier').length === 1 && got.every((x) => /^(Acknowledged|Earlier|(later|askLater) \d+|\? Waiting for the result from Seeds)$/.test(x))
 const same = (want: unknown, got: unknown) => JSON.stringify(want) === JSON.stringify(got) || (want === 'line' && request() !== null && besideName(got))
 /** What holds whatever is drawn: one line at most, a key on all that asks him, nobody waited for twice, WIP over a question of his that waits, and until when over what he put off. */
 function wrong(all: readonly Said[], row: Row): string[] {

@@ -8,7 +8,7 @@ import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-thre
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { answersOf, boxGreyed, cardGreyed, undoOf, type AckStays } from './ack-stay';
-import { doneOpen, DONE_WORD, useStandsDone } from './request-folds';
+import { doneOpen, useStandsDone } from './request-folds';
 import { useKeptByPress } from './kept-by-press';
 import { useCardKey } from './CardAckAll';
 import { FootFieldContext, type FootField } from './card-field-slot';
@@ -31,12 +31,12 @@ export function LightFoot({ reply, ack, field }: LightFootParts & { field: FootF
   return <FootFieldContext.Provider value={field}><div className="light-foot" data-testid="org-thread-light-foot">{reply}<span className="light-foot-end">{ack}</span></div></FootFieldContext.Provider>;
 }
 
-/** The one line of all he is through with on the card: an arrow and "Acknowledged", no number, as every such line (request-folds.tsx DONE_WORD). `says`: that and what he chose. `from`: the merged threads they came from, for a jump to one (thread-merged-show.ts). */
-export function HandledKey({ holds, says, open, onTurn, from, within }: { /** How many stand behind it. */ holds: number; says: string; open: boolean; onTurn: () => void; from: string | undefined; /** Those Requests by name (request-folds.tsx RunLine). */ within?: readonly string[] | undefined }) {
+/** The one line of all he is through with on the card: an arrow and its word, no number, as every such line (`word`: request-pieces.ts lineWordIn). `says`: that and what he chose. `from`: the merged threads they came from, for a jump to one (thread-merged-show.ts). */
+export function HandledKey({ word, holds, says, open, onTurn, from, within }: { word: string; /** How many stand behind it. */ holds: number; says: string; open: boolean; onTurn: () => void; from: string | undefined; /** Those Requests by name (request-folds.tsx RunLine). */ within?: readonly string[] | undefined }) {
   useStandsDone(open);
   return (
-    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-within={open ? undefined : within?.join('\n')} data-holds={holds} data-merged-from={open ? undefined : from} title={says === DONE_WORD ? undefined : says} {...STAY_LIVE} {...doneOpen(open)} onClick={onTurn}>
-      {DONE_WORD}
+    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-within={open ? undefined : within?.join('\n')} data-holds={holds} data-merged-from={open ? undefined : from} title={says === word ? undefined : says} {...STAY_LIVE} {...doneOpen(open)} onClick={onTurn}>
+      {word}
     </DisclosureButton>
   );
 }

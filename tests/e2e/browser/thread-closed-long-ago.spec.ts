@@ -3,6 +3,7 @@
  * from a search result (Home's, the phone's, the Threads view's own), from its card in an old chat and from a link of its
  * id. It reads as closed with all its messages, and asks for nothing. The list beside it holds not one card more.
  * The id of a card merged into another opens that other card, there once.
+ * One put back with what he never read or answered says "Earlier" on its line, in the list and in a chat, never "Acknowledged".
  * Reopened, it is an ordinary open card of the list. At 1568 and at 390, in today's look and with the lighter cards.
  *
  * Real: server, tasks, sessions, threads, and every read and write of a card. Stubbed: the thread lane of the search
@@ -34,7 +35,7 @@ const WIDTHS = [1568, 390] as const, LOOKS = [['today', false], ['light', true]]
 const WALKS = LOOKS.flatMap(([look, light]) => WIDTHS.map((width) => ({ name: `${look}-${width}`, width, light })))
 /** Each walk reopens a card, so each has its own. */
 const cards = (what: string) => Object.fromEntries(WALKS.map((w) => [w.name, { id: `th-${hex()}`, title: `${what} ${w.name} ${STAMP}` }])) as Record<string, { id: string; title: string }>
-const SEARCHED = cards('Pear espalier'), CHATTED = cards('Compost bay'), LINKED = cards('Rain barrel')
+const SEARCHED = cards('Pear espalier'), CHATTED = cards('Compost bay'), LINKED = cards('Rain barrel'), BACK = cards('Bean frame')
 const FOUND = { id: `th-${hex()}`, title: `Quince hedge ${STAMP}` }
 const OPEN = `th-${hex()}`, RECENT = `th-${hex()}`
 /** Cards merged 20 days ago: one into a card closed two days ago, one into a card itself closed 20 days ago. Beside them an open card and a third old one. One set for each width. */
@@ -49,6 +50,16 @@ const old = (c: { id: string; title: string }, sid?: string) => ({
   closed: { how: 'acked', at: ago(20), by: 'human' },
   messages: [['Where does it go?', SAYS.first, 25], ['How many wires?', SAYS.second, 23], ['When do I prune it?', SAYS.last, 21]].map(([text, answer, day], i) => ({
     id: `tm-${c.id.slice(3, 14)}${i}`, at: ago(day as number), text, via: 'chat', ...(sid ? { sid } : {}), readAt: ago(day as number, 1), answer: { at: day === 21 ? LAST_AT : ago(day as number, 5), text: answer, ...(sid ? { sid } : {}) },
+  })),
+})
+const BACK_SAYS = { read: 'The frame stands on the south side.', never: 'Twine holds better than wire here.', ask: 'Do we paint the frame this year?' }, BACK_AT = ago(0, -30)
+/** Closed 20 days ago and put back half an hour ago: an answer he acknowledged, one he never read, and a question he never answered (core/org/thread-put-back.ts). */
+const back = (c: { id: string; title: string }) => ({
+  ...old(c, MOCK_SESSION_ID), reply: BACK_SAYS.ask, putBack: { at: [BACK_AT] },
+  messages: ([['Where does the frame go?', BACK_SAYS.read, 25], ['What do we tie it with?', BACK_SAYS.never, 23], ['Is the frame done?', BACK_SAYS.ask, 21]] as const).map(([text, says, day], i) => ({
+    id: `tm-${c.id.slice(3, 14)}${i}`, at: ago(day), text, asks: text, via: 'chat', by: 'human', sid: MOCK_SESSION_ID, readsNothing: true, req: i + 1, round: 'A',
+    replies: [{ name: `A${i + 1}`, id: `rp-${c.id.slice(3, 14)}${i}`, at: i === 2 ? LAST_AT : ago(day, 5), filedAt: i === 2 ? LAST_AT : ago(day, 5), kind: i === 2 ? 'ask' : 'answer', text: says, from: i === 2 ? 'ask' : 'answer', placed: true, write: `back-a${i + 1}`,
+      ...(i === 2 ? { ask: says, askId: `ak-${c.id.slice(3)}`, options: ['Yes', 'Next year'] } : {}), acted: i === 0 ? { how: 'ack', at: ago(24), by: 'human' } : { how: 'legacy', at: BACK_AT } }],
   })),
 })
 const around = () => [
@@ -89,7 +100,7 @@ test.beforeAll(async ({ request }) => {
     writeLeadThreads(walnutHome, beds[width]!.id, foldedRows(FOLDED[width]!))
   }
   writeLeadThreads(walnutHome, garden.id, [...around(), ...Object.values(SEARCHED).map((c) => old(c)), old(FOUND)])
-  writeLeadThreads(walnutHome, lead.id, Object.values(CHATTED).map((c) => old(c, MOCK_SESSION_ID)))
+  writeLeadThreads(walnutHome, lead.id, [...Object.values(CHATTED).map((c) => old(c, MOCK_SESSION_ID)), ...Object.values(BACK).map(back)])
   writeLeadThreads(walnutHome, shed.id, Object.values(LINKED).map((c) => old(c)))
 })
 test.afterAll(async ({ request }) => {
@@ -230,6 +241,48 @@ for (const { name, width, light } of WALKS) {
       await readsClosed(cardIn(pane, own.id), light)
       await shot(page, `${name}-2-pane`)
       expect(errors).toEqual([])
+    })
+
+    test('put back with what he never pressed: its lines say "Earlier", and under them each says how it ended', async ({ page }) => {
+      const own = BACK[name]!, line = `<walnut-card thread="${own.id}" state="answered" latest="Twine"/>`
+      await mockSession(page, [
+        { role: 'user', text: 'BACK_ASK What do we tie it with?', timestamp: ago(23), msgId: 'back-u1' },
+        { role: 'assistant', text: BACK_SAYS.never, hidden: `${cardOpenLine(own.id)}\n${line}`, rawText: [cardOpenLine(own.id), BACK_SAYS.never, line].join('\n'), timestamp: ago(23, 5), msgId: 'back-a2' },
+      ], 'idle', undefined, { taskId: lead.id, project: lead.title })
+      await pinPageFlags(page, flagsOf(light))
+      const hist = await open(page)
+      await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
+      await page.setViewportSize({ width, height: phone ? 844 : 900 })
+      await waitForWs(page)
+      const drawn = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${own.id}"]`)
+      // It stands whole till he had it on his screen (chat-card-handled.ts `unseen`), and says how it ended.
+      await expect(drawn).toContainText('Put back', { timeout: 60_000 })
+      await expect(drawn).not.toContainText('Acknowledged')
+      if (light) {
+        await drawn.getByTestId('chat-thread-card-says').click()
+        await expect(drawn).toHaveText('Earlier')
+      }
+      await shot(page, `${name}-4-back-chat`)
+      if (light) await drawn.getByTestId('chat-thread-card-fold-key').click()
+      await expect(drawn).toContainText('Put back')
+
+      await drawn.getByTestId('chat-thread-card-title').click()
+      const card = cardIn(page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`).getByTestId('session-threads-pane'), own.id)
+      const lines = card.locator('[data-testid="org-thread-handled"], [data-testid="org-request-read"], [data-testid="org-thread-box-line"]').filter({ visible: true })
+      await expect(lines.first()).toBeVisible({ timeout: 30_000 })
+      await expect(lines.first()).toContainText('Earlier')
+      await expect(card).not.toContainText('Acknowledged')
+      await shot(page, `${name}-4-back-folded`)
+      // Every line of it open.
+      await expect(async () => {
+        const shut = lines.and(card.locator('[aria-expanded="false"]'))
+        if (await shut.count()) { await shut.first().click(); throw new Error('a line was shut') }
+      }).toPass({ timeout: 20_000 })
+      const row = (words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
+      await expect(row(BACK_SAYS.never)).toContainText('Put back')
+      await expect(row(BACK_SAYS.ask)).toContainText('No longer asked')
+      await asksNothing(card)
+      await shot(page, `${name}-4-back-open`)
     })
   })
 }

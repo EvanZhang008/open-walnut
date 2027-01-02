@@ -65,7 +65,7 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { failureOfPatch } = await import('../../web/src/components/org/thread-write-failure')
 const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
-const { endedOf } = await import('../../web/src/components/org/decision-ended')
+const { endedOf, lineWord } = await import('../../web/src/components/org/decision-ended')
 const { boxStatusOf, conversationsOf } = await import('../../web/src/components/org/conversation-status')
 const { cardReplyOf } = await import('../../web/src/components/sessions/chat-card-stored-reply')
 const { drawsOther } = await import('../../web/src/components/org/drawn-open')
@@ -386,6 +386,29 @@ describe('an answer Walnut put back', () => {
     const b = { key: mended.id, kind: 'answer', messages: [mended], text: HOSE, at: at(190) }
     expect(boxStatusOf(conversationsOf(t)!, b as never)).toEqual({ status: 'acknowledged', ended: { how: 'putBack' } })
     expect(cardReplyOf(t, { at: at(190), streaming: false, id: 'row-hose' })!.end).toEqual({ how: 'read', word: 'Put back' })
+  })
+  it('the line over several says "Acknowledged" only where he pressed, picked or answered each of them', () => {
+    const his = [{}, { ended: { how: 'replied', pick: 'Oak' } }, { ended: { how: 'replied' } }, { ended: { how: 'replied', acked: true } }] as const
+    expect([lineWord([]), lineWord(his)]).toEqual(['Acknowledged', 'Acknowledged'])
+    for (const ended of [{ how: 'putBack' }, { how: 'history' }] as const) expect(lineWord([...his, { ended }]), ended.how).toBe('Earlier')
+    // Another question took its place, and that one says what he did.
+    for (const more of ['newer', 'again', 'same'] as const) expect(lineWord([{ ended: { how: 'history', [more]: true } }]), more).toBe('Acknowledged')
+  })
+  it.each([['today\'s look', false], ['the lighter card', true]] as const)('on %s its line says "Earlier", a question put back unanswered says so under it, and a card all his says "Acknowledged"', async (_look, light) => {
+    flags.threads_light_card = light
+    const lines = () => ['org-thread-handled', 'org-thread-box-line', 'org-request-read'].flatMap((line) => Array.from(host.querySelectorAll<HTMLElement>(`[data-testid="${line}"]`)))
+    const wordOf = () => lines().map(words).join(' ').match(/Acknowledged|Earlier/g)
+    const q = reply(190, 'Which hose do we buy?', { kind: 'ask', ask: 'Which hose do we buy?', askId: 'ask-hose', ...old })
+    const row = (n: number, replies: Row[], putBack?: Row): Row => ({ ...CARD, id: `th-0b1c2d3e5e${light ? 1 : 0}${n}`, state: 'answered', closed: { how: 'acked', at: at(15), by: 'human' }, messages: [{ ...mended, replies }], served: putBack ? { putBack } : undefined })
+    await draw(row(1, [tap]))
+    expect(new Set(wordOf()), words(host)).toEqual(new Set(['Acknowledged']))
+    await draw(row(2, [hose, tap], { [hose.id]: true }))
+    expect(new Set(wordOf()), words(host)).toEqual(new Set(['Earlier']))
+    await draw(row(3, [q]))
+    expect(new Set(wordOf()), words(host)).toEqual(new Set(['Earlier']))
+    for (let i = 0; i < 3; i++) for (const el of lines()) if (el.getAttribute('aria-expanded') !== 'true') await act(async () => { el.click() })
+    expect(words(host)).toContain('No longer asked')
+    expect(words(host)).not.toContain('Acknowledged')
   })
   it.each([['today\'s look', false], ['the lighter card', true]] as const)('drawn on %s: no red dot, no key, no Undo, and its own word once its line is open', async (_look, light) => {
     flags.threads_light_card = light

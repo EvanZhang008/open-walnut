@@ -109,7 +109,7 @@ import { KeptRequestRow } from './request-row-kept';
 import { standingIn } from './decision-answer';
 import { besideOwn, ownWords } from './request-more-answers';
 import { atWorkOn, boxComes } from './waits-on';
-import { boxHoldsUnread, didIn, putOff } from './request-pieces';
+import { boxHoldsUnread, didIn, lineWordIn, putOff } from './request-pieces';
 import { asksNamed, boxStands, boxWants, linedWhole, sentStands, standsHere, useLinedEnd } from './request-stands';
 import { acksOf, requestBoxes } from './request-one-answer';
 import { withOlderOf } from './request-older-words';
@@ -692,7 +692,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
       if (fold !== undefined && !said.has(fold)) {
         said.add(fold);
         const those = runs.filter((x) => lineOf(x) === fold), numbers = those.flatMap((x) => headOfBox(heads, x[0]!.b)?.n || []);
-        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} holds={those.length} names={requestsName(numbers)} lost={lostIn(those.flat().flatMap((x) => didIn(t, x.b)))} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
+        out.push(<RunLine key={`fold/${fold}`} id={lineKey(fold)} word={lineWordIn(t, those.flat().map((x) => x.b))} holds={those.length} names={requestsName(numbers)} lost={lostIn(those.flat().flatMap((x) => didIn(t, x.b)))} from={fromThreads(those.flat().map((x) => x.b))} within={known(those)} />);
       }
       if (fold !== undefined && !lines.value.isOpen(lineKey(fold))) continue;
       out.push(isRequest(run) ? request(run, fold !== undefined, run === runs[runs.length - 1]) : row(run[0]!.b, run[0]!.earlier));
@@ -779,13 +779,13 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   // too: with room only for the other boxes, a reply under it, and then his own sentence, moved it by the row (2026-12-29).
   // Drawn alone, it is no Request, nor is a box beside it that holds only his answer to it.
   const all = inPlace && !atFoot && inLine.some((x) => (x.b.kind === 'decision' ? joins : (joins || !pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b))) ? lines.key || <></> : null;
-  const main = rows(inLine), through = handled.flat();
+  const main = rows(inLine), through = handled.flat(), throughWord = lineWordIn(t, through.map((x) => x.b));
   // Open, that line has the key that turns every line, for each Request in it is one.
   const turnsAll = handledOpen && handled.length > 1;
   lines.value.keyShown = !atFoot || turnsAll;
   // What he is through with is one line at the card's top, and opens there to one line for each Request of it, the only one whole (thread-light-foot.tsx).
   const handledRow = foot && !compact && handled.length > 0 ? <div className="light-handled-row">
-    {<HandledKey holds={handled.length} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={handledOpen} onTurn={() => { turns.turns.set(HANDLED, !handledOpen); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />}
+    {<HandledKey word={throughWord} holds={handled.length} says={requestsSay(through.flatMap((x) => didIn(t, x.b)), throughWord)} open={handledOpen} onTurn={() => { turns.turns.set(HANDLED, !handledOpen); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />}
     {turnsAll && lines.key}
   </div> : null, footRow = foot && !compact ? <LightFoot {...foot} field={main.length > 1 ? 'new' : main.length || (handledOpen && handled.length === 1) ? 'none' : 'plain'} /> : null, handledList = handledRow && handledOpen && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run, true) : row(run[0]!.b, run[0]!.earlier)))}</ol>;
   return (<CardAside.Provider value={aside}><LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><UnpickContext.Provider value={(reply ? reply.unpick : unpickHere) ?? null}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>

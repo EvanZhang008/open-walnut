@@ -23,6 +23,7 @@ import type { PartFoot } from './chat-thread-card-model';
 import { READ_WORD } from './chat-thread-card-model';
 import { NOTHING_WORD } from './chat-card-stored-reply';
 import type { SentReply } from './chat-card-reply-model';
+import { EARLIER_WORD } from '@/components/org/decision-ended';
 import { ACK_WORD, CHOSE_WORD, REPLIED_WORD, choseWord } from '@/components/org/stay-words';
 import { STATUS_LOOK } from '@/components/org/conversation-status';
 import { leftOnPress, type Press } from '@/components/org/thread-pressed';
@@ -105,7 +106,7 @@ export { NOTHING_WORD };
  * The label of a card with no box to read drawn before the seen-mark store began (the upgrade that
  * brought it): counted seen, since no mark of it could have been kept, so an upgrade never turns every old card white.
  */
-export const EARLIER_WORD = 'Earlier';
+export { EARLIER_WORD };
 
 /** The label of a card seen so: undefined is the stay's default ("Acknowledged"). */
 const SEEN_WORDS: Record<Seen, string | undefined> = { acknowledged: undefined, chose: CHOSE_WORD, replied: REPLIED_WORD, read: READ_WORD, nothing: NOTHING_WORD, earlier: EARLIER_WORD };

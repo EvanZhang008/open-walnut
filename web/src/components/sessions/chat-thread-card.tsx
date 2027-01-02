@@ -72,6 +72,7 @@ import { threadBadge } from '@/components/org/thread-badge';
 import { questionsDrawn } from '@/components/org/kept-question';
 import { useAtWork } from '@/components/org/at-work-hooks';
 import { ThreadState, wordInRoom } from '@/components/org/ThreadState';
+import { EARLIER_WORD, noActOfHis } from '@/components/org/decision-ended';
 import { ACK_WORD, choseWord, stateWordOf } from '@/components/org/stay-words';
 import type { BoxSays } from './thread-refs-context';
 import { TaskChips } from '@/components/org/ThreadTaskChips';
@@ -559,6 +560,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   const doneKey = chosen ? askKey : key;
   // A question that ended with no act of his: its row says how, never that he acknowledged it, and it is no card he was done with before.
   const endedSo = grey && !grey.labelled && !kept ? standing?.word : undefined, unseen = !!endedSo && endedSo !== NOTHING_WORD && !mark && !press;
+  // Folded, its row says what every line of such messages does; how it ended is then said at its foot, once it is open.
+  const rowSays = endedSo && noActOfHis(standing?.said ?? {}) ? EARLIER_WORD : endedSo;
   const handled = useHandledFold(cardRef, doneKey, through, reply.open || reply.waits || reply.wrote && !!reply.goingAt, unseen);
   const foldNow = () => { if (fieldHolds(cardRef.current)) return; setOpened(false); handled.fold(); };
   const chatWords = useContext(ChatOwnWordsContext);
@@ -591,7 +594,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
   return (
     <section ref={cardRef} className={`chat-thread-card${lighter ? ` ${LIGHT_CARD}` : ''}`} style={askedAnew.tall === undefined ? undefined : { minHeight: askedAnew.tall }} data-testid="chat-thread-card" data-thread-id={piece.thread} data-now-id={at.id} data-closed={piece.closed ? 'true' : 'false'} data-foot={away ?? standing?.foot ?? ''}
       data-sends-into="" {...(light && !folded ? { 'data-light': 'true' } : {})} {...(folded && !lighter ? { 'data-folded': opened ? 'open' : 'shut' } : {})} {...(drawLighter && handled.folded ? { 'data-handled': opened ? 'open' : 'shut' } : {})} {...(greyed || folded ? STAY_GREYED : {})}>
-      {drawLighter && handled.folded && <HandledRow open={opened} onToggle={toggle} word={endedSo} />}
+      {drawLighter && handled.folded && <HandledRow open={opened} onToggle={toggle} word={rowSays} />}
       {reply.away}
       {/* A row that says more than the words this card answers stays. */}
       {drawLighter && handled.folded && !opened && askedRow && !askedOnCard && saysOnly(chatWords, askedRow, askedM.text) && <RowsAway rows={[{ row: askedRow }]} card={cardRef} onOpen={unfold} />}
@@ -609,6 +612,7 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
           decision={decision ? <>{decision}{inRow}{saidSince && wordsOf(saidSince, 'chat-thread-card-words-since', `${scope}:since`)}{failure}</> : null}
           foot={{
             ...(keptLost ? { needs: false, says: <LostChoice lost={keptLost} /> as ReactNode } : lighterSaysOf({ greyed: greyed || folded, said, line: line?.kind === 'line' ? line.words ?? badge?.label : null, asks: !!boxAck || !!markKey, now })),
+            ...(handled.folded && rowSays !== endedSo ? { says: endedSo } : {}),
             ...(decides && !greyed && chose === undefined ? { needs: true } : {}),
             done: (greyed || folded) && !keptLost && !handled.folded ? { at: doneHereAt(doneKey), fold: foldNow, word: endedSo } : null,
             standing: wordsHere, failure, alone: line === GOING_LINE, mark: !boxAck,

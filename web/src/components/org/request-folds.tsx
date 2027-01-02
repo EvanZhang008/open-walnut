@@ -13,9 +13,9 @@ import { holdInBox, keepAt, placeInList, scrollerOf, type Place } from '@/hooks/
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { insideAwayHome } from '@/utils/home-away';
 import type { Each } from './request-each';
+import { lineWord } from './decision-ended';
 import { didOf, namesAsk } from './request-pieces';
 import type { Thing } from './request-stands';
-import { STATUS5_WORDS } from '../../../../src/core/org/thread-status5';
 import { DONE_OPEN, onClearAll, standsOpen } from './ack-stay-release';
 import { drawAnew, drawsOther, heldNow, type Held } from './drawn-open';
 import { MIC_AT_WORK } from './stay-writing';
@@ -157,14 +157,8 @@ export const lostIn = (did: readonly Did[]): string => [...new Set(did.flatMap((
 /** Each choice he made among `did`, said in full: folded or not, what he chose stays readable ("Acknowledged \u00b7 2" alone would hide "Replied (Chose Oak)"). */
 export const choicesIn = (did: readonly Did[]): string[] => did.filter((x) => x.chose).map((x) => x.word);
 
-/**
- * What a line of what he is done with says, whatever it holds: no count, no kind. An arrow and the one word are enough
- * to open it; counts and kinds of handled items add noise and ask for nothing.
- */
-export const DONE_WORD = STATUS5_WORDS.acknowledged;
-
-/** What the one line of handled Requests says at its end: the choices he made in them, then that he is through. Pure. */
-export const requestsSay = (did: readonly Did[]): string => [...choicesIn(did), STATUS5_WORDS.acknowledged].join(', ');
+/** What the one line of handled Requests says at its end: the choices he made in them, then the line's own word (`word`: decision-ended.ts lineWord). Pure. */
+export const requestsSay = (did: readonly Did[], word: string): string => [...choicesIn(did), word].join(', ');
 
 /** The key of a Request's own line. */
 export const requestLine = (thread: string, id: string): string => `thread-request\n${thread}\n${id}`;
@@ -176,13 +170,13 @@ export function requestsName(numbers: readonly number[]): string {
 }
 
 /** The line of handled Requests side by side. They stand after it in the card's own list while it is open, so none is ever made anew as it joins or leaves (drawn-open.ts foldsOf). */
-export function RunLine({ id, holds, names, lost, from, within }: { /** lostIn. */ lost: string; id: string; /** The Requests in it, by what each is known by in the card: a list drawn again finds one he read here (view-place-parts.ts). */ within?: readonly string[] | undefined; /** How many stand behind it. */ holds: number; /** Which they are, for one who hears the page: the line shows no more than that he is through. */ names: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
+export function RunLine({ id, word, holds, names, lost, from, within }: { /** request-pieces.ts lineWordIn. */ word: string; /** lostIn. */ lost: string; id: string; /** The Requests in it, by what each is known by in the card: a list drawn again finds one he read here (view-place-parts.ts). */ within?: readonly string[] | undefined; /** How many stand behind it. */ holds: number; /** Which they are, for one who hears the page: the line shows no more than that he is through. */ names: string; /** The merged threads their messages came from: a jump to one lands on this line (thread-merged-show.ts). */ from?: string | undefined }) {
   const [open, setOpen] = useLine(id, true), stays = useKeyStays();
   useStandsDone(open);
   return (
     <li className="org-request-fold" data-testid="org-request-fold" data-merged-from={open ? undefined : from} data-holds={holds} data-within={open ? undefined : within?.join('\n')} data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-label={!open && names ? [`${DONE_WORD}: ${names}`, lost].filter(Boolean).join(', ') : undefined} {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); setOpen(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>
-        {DONE_WORD}
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" aria-label={!open && names ? [`${word}: ${names}`, lost].filter(Boolean).join(', ') : undefined} {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); setOpen(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>
+        {word}
       </DisclosureButton>
     </li>
   );
@@ -217,7 +211,7 @@ export function AckLine({ open, onTurn, holds, of }: { open: boolean; onTurn: (o
   useStandsDone(open);
   return (
     <div className="org-request-fold" data-testid="org-request-fold" data-holds={holds.length} data-within={open ? undefined : [repliesWithin(of.map((x) => x.each.own?.id)), ...asks].filter(Boolean).join('\n') || undefined} data-open={open ? '' : undefined} {...doneOpen(open)}>
-      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); onTurn(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>{DONE_WORD}</DisclosureButton>
+      <DisclosureButton expanded={open} block className="org-request-fold-key" data-testid="org-request-read" {...STAY_LIVE} onClick={(e) => { stays(e.currentTarget); onTurn(!open); }} trailing={open ? COLLAPSE : lost && <span className="org-request-state">{lost}</span>}>{lineWord(of.map((x) => x.each))}</DisclosureButton>
     </div>
   );
 }

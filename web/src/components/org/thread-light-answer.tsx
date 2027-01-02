@@ -19,6 +19,7 @@ import { useHadOnScreen } from './had-on-screen';
 import { DecisionAckPlace, DecisionSeat, useAckSeat } from './decision-ack-key';
 import { Seat } from './message-seat';
 import { eachWord, type Each } from './request-each';
+import { noActOfHis } from './decision-ended';
 import { ACK_WORD } from './stay-words';
 import { showsMenu } from './light-menu-on';
 import { StandsRing, StayRing } from './stay-ring';
@@ -96,9 +97,9 @@ export function LightAnswer({ t, each, leave, now, b, p, read, lone, asks, gave,
   // One he put aside asks nothing of him, and has its key all the same, as on today's card: he may be through with it now.
   const acks = each.status === 'wait' && !each.acks.length && own ? [own] : each.acks;
   // What he did with it, at the end of its row. One that waits for him says so by its dot alone, and one in the line of what is handled is under
-  // that line's word, but for one he did nothing with (put back).
+  // that line's word, but for one he did nothing with (decision-ended.ts noActOfHis).
   const handled = past && says === 'acknowledged' && !each.ended?.lost;
-  const word = says && (!handled || each.ended?.how === 'putBack') && !each.untouched && !until && (done || !needs || seat?.acked) ? (says === 'acknowledged' && !each.later && (!each.ended || (each.ended.how === 'replied' && !each.ended.lost)) ? ACK_WORD : eachWord(says, each.ended, false, each.later)) : null;
+  const word = says && (!handled || noActOfHis(each)) && !each.untouched && !until && (done || !needs || seat?.acked) ? (says === 'acknowledged' && !each.later && (!each.ended || (each.ended.how === 'replied' && !each.ended.lost)) ? ACK_WORD : eachWord(says, each.ended, false, each.later)) : null;
   const ask = acks.length > 0 && !done && !gone ? () => void leave.patch(ackAnswersPatch(lone?.acks ?? acks), lone?.id ?? own!.id) : undefined;
   return (
       <div ref={root} className="org-request-response" data-testid="org-request-response" onClick={showsMenu} data-each={says} data-until={until ? '' : undefined} data-needs-him={needs && !done && !seat?.acked ? '' : undefined} data-reply={own?.id} data-said-at={own ? seenFrom(own) : p.at || undefined} data-follows={follows ? '' : undefined} data-asks={asks || gave ? '' : undefined} {...(says === 'acknowledged' || says === 'wait' ? { 'data-read': '' } : {})} {...(done ? mine.attrs : {})}>

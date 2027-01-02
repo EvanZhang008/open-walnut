@@ -34,7 +34,7 @@ import { useKeptKeys } from './request-piece-keys';
 import { OwnRowContext, StandReadyContext, useReplyAtEnd, type OwnRow } from './card-field-slot';
 import { FieldRightOver, fieldIn } from './open-reply';
 import { askedIn, eachWord, type Each } from './request-each';
-import { AckLine, COLLAPSE, DONE_WORD, doneOpen, innerLine, lostIn, requestLine, useAckLine, useHeld, useLine, useStandsDone, usePinnedTitle, useTitledItem } from './request-folds';
+import { AckLine, COLLAPSE, doneOpen, innerLine, lostIn, requestLine, useAckLine, useHeld, useLine, useStandsDone, usePinnedTitle, useTitledItem } from './request-folds';
 import { withoutPick } from './ConversationStatus';
 import { onlyDrawnIn, type RequestHead } from './request-runs';
 import { boxComes, comesOn } from './waits-on';
@@ -45,6 +45,7 @@ import { unsentFor, unsentIn } from './unsent-in';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, saidInPlace, type SentInPlace } from './sent-in-place';
 import { answersIn, besidePick, isAtQuestion, saidWith } from './decision-answer';
+import { lineWord } from './decision-ended';
 import { answerOf, asksOf, didOf, isIn, isThrough, leftOf, askName, namesAsk, namesOf, pieceNames, piecesOf, servedIn, type Piece } from './request-pieces';
 import { answeredIn, askIdOf, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, standsUntil, foldStood, useStandsEnd, takenBackHere, waitsInLine, writtenOver, type Thing } from './request-stands';
 import { Pictures } from '@/components/common/PictureStrip';
@@ -148,7 +149,7 @@ const OWN_ROW = '.light-own-reply', UNDER_DECISION = `.org-request-decision :is(
 /** Folds or opens a Request by its name, `title`. */
 type Turn = (open: boolean, title: HTMLElement) => void;
 /** A Request's name as the line that folds it and opens it again, its status at the end. What is no Request is called by `words`. */
-const FoldName = ({ open, opened, turn, h, words = DONE_WORD, says }: { open: boolean; /** He opened it from its line: its key says how it closes. One he handled as it stood whole takes no new word over his words. */ opened?: boolean | undefined; turn: Turn; h: RequestHead; words?: string; says: ReactNode }) => (
+const FoldName = ({ open, opened, turn, h, words, says }: { open: boolean; /** He opened it from its line: its key says how it closes. One he handled as it stood whole takes no new word over his words. */ opened?: boolean | undefined; turn: Turn; h: RequestHead; words: string; says: ReactNode }) => (
   <DisclosureButton expanded={open} block className="org-request-line-key" data-testid={open ? 'org-thread-box-less' : 'org-thread-box-line'} {...STAY_LIVE} onClick={(e) => turn(!open, e.currentTarget.parentElement!)} trailing={(says || open) && <><span className="org-request-state">{says}</span>{opened && COLLAPSE}</>}>{h.n ? <Name h={h} /> : words}{h.n > 0 && !h.title && !open && ` ${words}`}</DisclosureButton>
 );
 
@@ -196,11 +197,11 @@ export function RequestRow({ rests, done, comes, ...card }: RequestRowProps) {
   const says = !comes ? status : aside ? <>{STATUS5_WORDS.wip}{' \u00b7 '}{status}</> : STATUS5_WORDS.wip;
   const waiting = asked[0], first = waiting ? opening(hisWords(waiting, t)) : nameOf(h, t, run[0]!.b);
   // One he is through with says that and no more, whatever he did in it; in no Request, it is the line every handled message is in.
-  const all = parts.flat().filter((x) => !!x.p.text?.trim()), handled = !comes && !aside && all.length > 0 && all.every(isThrough), end = !handled ? says : lostIn(all.map((x) => didOf(x.each))) || (h.n ? DONE_WORD : null);
+  const all = parts.flat().filter((x) => !!x.p.text?.trim()), handled = !comes && !aside && all.length > 0 && all.every(isThrough), word = lineWord(all.map((x) => x.each)), end = !handled ? says : lostIn(all.map((x) => didOf(x.each))) || (h.n ? word : null);
   return (
     <li className={`org-thread-box is-request is-line${h.n ? '' : ' is-plain'}`} data-testid="org-thread-entry" data-kind={last.kind} data-request={h.id} data-n={h.n || undefined} data-entry={last.key} data-ack-id={last.ackId} data-merged-from={fromThreads(run.map((x) => x.b))} data-folded="">
       <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined}>
-        <FoldName open={false} turn={turn} h={h} words={handled && !h.n ? DONE_WORD : first} says={!light ? end : (end || handled) && <>{end}<span className="light-line-time">{end ? ' \u00b7 ' : ''}<LightTime at={last.at} now={now} /></span></>} />
+        <FoldName open={false} turn={turn} h={h} words={handled && !h.n ? word : first} says={!light ? end : (end || handled) && <>{end}<span className="light-line-time">{end ? ' \u00b7 ' : ''}<LightTime at={last.at} now={now} /></span></>} />
       </div>
     </li>
   );
@@ -455,9 +456,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
       <AtPressRoot scope={ENTRY_ROWS}>
         {(h.n > 0 || fold) && <div ref={titleRef} className="org-request-title" data-titled={h.title ? '' : undefined} data-open={fold ? '' : undefined} style={tall.current ? { minHeight: tall.current } : undefined}>
           {/* What he chose stands marked in the decision below: said here too it took the name's line, and changed as he picked again. */}
-          {light ? <LightTitle wip={unread.length || inside?.some((d) => d.waits && !d.aside) ? null : wip} name={h.title ?? <Name h={h} />} fold={fold && <FoldName open opened={opened} turn={fold} h={h} says={wip} />} />
+          {light ? <LightTitle wip={unread.length || inside?.some((d) => d.waits && !d.aside) ? null : wip} name={h.title ?? <Name h={h} />} fold={fold && <FoldName open opened={opened} turn={fold} h={h} words={lineWord(all.map((x) => x.each))} says={wip} />} />
             : fold
-            ? <FoldName open opened={opened} turn={fold} h={h} says={withoutPick(says)} />
+            ? <FoldName open opened={opened} turn={fold} h={h} words={lineWord(all.map((x) => x.each))} says={withoutPick(says)} />
             : <><h4 className="org-request-head"><Name h={h} /></h4><span className="org-request-state" data-needs={needs ? '' : undefined} data-testid="org-request-state">{needs ? eachWord('read') : says}</span>{needs && wip && <span className="org-request-state" data-testid="org-request-wip">{wip}</span>}</>}
         </div>}
         {!light && h.about && <div className="org-thread-tldr org-request-about" data-testid="org-request-about">{h.about}</div>}

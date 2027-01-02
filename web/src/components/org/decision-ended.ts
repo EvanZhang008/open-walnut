@@ -96,5 +96,18 @@ export const PUT_BACK_WORD = 'Put back';
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
 export const endedWord = ({ how, pick, acked, newer, again, same, lost }: Ended): string => (lost ? lost : how === 'putBack' ? PUT_BACK_WORD : how === 'history' ? (same ? 'Asked again' : again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : acked ? ACK_WORD : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
 
+/** What a line of messages says where at least one of them was ended by no act of his. */
+export const EARLIER_WORD = 'Earlier';
+/**
+ * He did nothing with a message that ended so: Walnut put it back, or it was a question that is no longer asked and nothing took its place.
+ * THE one place a mark of such an end is added, by what is stored alone. Pure.
+ */
+export const noActOfHis = ({ ended: e }: { ended?: Ended | undefined }): boolean => e?.how === 'putBack' || (e?.how === 'history' && !e.newer && !e.again && !e.same);
+/**
+ * What a line of messages he is through with says, in either look and in a chat: "Acknowledged" only where he pressed, picked or answered each of
+ * them (`of`), else "Earlier". No count and no kind: an arrow and one word are enough to open it. Pure.
+ */
+export const lineWord = (of: ReadonlyArray<{ ended?: Ended | undefined }>): string => (of.some(noActOfHis) ? EARLIER_WORD : ACK_WORD);
+
 /** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
 export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);
