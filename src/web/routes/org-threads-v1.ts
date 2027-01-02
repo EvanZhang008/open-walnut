@@ -1296,7 +1296,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
     else if (snoozeOnly) thread = await itemsDoor!.writeItemStamps(there.node, snoozes!)
     else if (!thread) {
       const newId = patch.decision === 'new' ? await (await import('../../core/org/thread-report-ask.js')).apartAhead(there.node, id, patch, await turnSince(there.node, by, source?.sid)) : undefined
-      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, ...(newId ? { newId } : {}), hisWords, snoozeSaidAt, ...placed, ...items })
+      const write = () => patchThread(there.node, id, patch, by, source, { author: true, told, placesOut: places, noteOut, newId, hisWords, snoozeSaidAt, ...placed, ...items })
       thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
       if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
       thread = await askedOnce(there.node, thread, patch, by, source?.sid, sameOut)
@@ -1316,7 +1316,7 @@ orgThreadsV1Router.patch('/tasks/:id/threads/:thread', leaderOnly, route(async (
   else if (Object.keys(patch).length) {
     // reply_turn_threads: the calling session's turn is linked to what it wrote (core/org/turn-wrote.ts).
     const newId = patch.decision === 'new' ? await (await import('../../core/org/thread-report-ask.js')).apartAhead(task.id, id, patch, await turnSince(task.id, by, source?.sid)) : undefined
-    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, ...(newId ? { newId } : {}), snoozeSaidAt, ...placed, ...items })
+    const write = () => patchThread(task.id, id, patch, by, source, { author: true, told, placesOut: places, noteOut, newId, snoozeSaidAt, ...placed, ...items })
     thread = await writtenByTurn(opTurn(source, 'thread_update', req.headers['x-walnut-op-id']), write)
     if (snoozes) itemsDoor!.heldOrRefused(thread, snoozes)
     thread = await askedOnce(task.id, thread, patch, by, source?.sid, sameOut)

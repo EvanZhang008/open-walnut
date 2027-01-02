@@ -1115,13 +1115,16 @@ function ownWaitsOn(e: Edit, ev: ReplyEvent, before?: OrgThread | null): boolean
  */
 function staysBeside(e: Edit, ev: Filing, before?: OrgThread | null): (r: ThreadReply) => boolean {
   const one = (a: ThreadReply, b: ThreadReply) => (a.id && b.id ? a.id === b.id : a.name === b.name && a.at === b.at);
-  // Said to be another than any of them, no word of it is compared: each waits on.
-  if (ev.another) { const open = before ? questionsOn(before, e.t).filter((w) => !ofItem(w, before, e.t)) : []; return (r) => r.kind === 'ask' && open.some((w) => one(w, r)); }
+  const open = before ? questionsOn(before, e.t).filter((w) => !ofItem(w, before, e.t)) : [];
+  // The card's own by its id: questionsOn names it only while each message of a card is read by itself (reads-nothing.ts eachMessageRead).
+  const staysOn = (waits: readonly ThreadReply[], own: string | undefined) => (r: ThreadReply): boolean => r.kind === 'ask' && (waits.some((w) => one(w, r)) || (!!own && r.askId === own && !ofItem(r, before!, e.t)));
+  // Said to be another than any of them, no word of it is compared: each waits on, the card's own too.
+  if (ev.another) return staysOn(open, before && asksDecision(before) ? ownIdOn(before) : undefined);
   const beside = besideAsked(e, ev, before);
   const own = ownWaitsOn(e, ev, before) ? ownIdOn(before) : undefined;
   const byId = namesOne(e, ev, before);
-  const waits = before ? questionsOn(before, e.t).filter((w) => !ofItem(w, before, e.t) && !(!!w.askId && w.askId === ev.askId) && !(!(byId && w.askId) && asksIt(w, ev))) : [];
-  const stays = (r: ThreadReply): boolean => r.kind === 'ask' && (waits.some((w) => one(w, r)) || (!!own && r.askId === own && !ofItem(r, before!, e.t)));
+  const waits = open.filter((w) => !(!!w.askId && w.askId === ev.askId) && !(!(byId && w.askId) && asksIt(w, ev)));
+  const stays = staysOn(waits, own);
   return waits.length || own ? (r) => beside(r) || stays(r) : beside;
 }
 /** The id of the question `t` asks as its own: an older record may name it only on the message that asks it, the one that waits there. */

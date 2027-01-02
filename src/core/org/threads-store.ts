@@ -789,7 +789,7 @@ async function branchOutFiled(taskId: string, threadId: string, messageId: strin
 export interface ThreadDoor {
   author?: boolean; told?: (skipped: AckSkipped) => void; placesOut?: string[]; noteOut?: (note: string) => void; /** What `supersedes` named and did not end, for a door that gives no `placesOut`. */ idleOut?: (said: string) => void;
   /** WriteOpts.newId. */
-  newId?: string;
+  newId?: string | undefined;
   /** The end of the turn a closing line is of: that turn's answers are said with the close (threads-model.ts closeAskOf). */
   turnAt?: UpdateOpts['turnAt'];
   /** The write of his Unsnooze itself: what follows it is its caller's (unsnoozed). */

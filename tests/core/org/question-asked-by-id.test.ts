@@ -206,6 +206,19 @@ describe.each([['JSON files', false], ['the Threads database', true]] as const)(
       expect(othersAskNote(before, after, { state: 'needs', ask: ASK, decision: 'new' })).toContain(before.askId)
     })
 
+    // With threads_request_response off, undecided.ts questionsOn does not name the card's own question: it waits on all the same.
+    it.each<[string, string, () => Promise<unknown>]>([
+      ['in other words, by a thread_update', BARN, () => op({ ...inItsWords(others), ask: BARN })], ['in the very same words, by a thread_update', ASK, () => op(inItsWords(sameChoices))],
+      ['in other words, by a card line', BARN, () => ends(lineInItsWords(others).replace(ASK, BARN), 34, 30)], ['in the very same words, by a card line', ASK, () => ends(lineInItsWords(sameChoices), 34, 30)],
+    ])('one said to be new ends none with the messages of a card not read one by one: %s', async (_n, ask, write) => {
+      await updateConfig({ experimental: { ...LIVE_THREADS_FLAGS, threads_request_response: false } } as never); await refreshPromptInputs()
+      const before = await read(id)
+      await write()
+      const asks = [(await read(id)).opener, ...(await read(id)).messages].flatMap((m) => (m as { replies?: ThreadReply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask')
+      expect(asks.map((r) => [r.ask, r.acted?.how ?? 'waits'])).toEqual([[ASK, 'waits'], [ask, 'waits']])
+      expect(asks[0]!.askId).toBe(before.askId)
+    })
+
     const LONG = `${'The far bed is wide and dry. '.repeat(900)}End.`
     it.each<[string, () => Promise<unknown>]>([
       ['a thread_update', () => op(inItsWords(sameChoices))], ['a card line', () => ends(lineInItsWords(sameChoices), 34, 30)], ['a card line under a very long text', () => ends(lineInItsWords(sameChoices, LONG), 34, 30)],
