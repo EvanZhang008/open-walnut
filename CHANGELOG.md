@@ -43,6 +43,10 @@ breaking changes).
 - A machine on the host network comes back after a restart. One that joined before Walnut moved its
   runtime files out of `/tmp` went on looking for its Walnut server there, so it stayed
   "reachable, but its Walnut server did not take the connection" until its network was set up again.
+- Words typed in a note just before you leave it, reload or close the page are kept, and are there when you open the
+  note again. A locked note's edit that did not reach the server is sent again until it is saved
+- Saving a note writes the part you edited. Before, a save could also rewrite lines elsewhere in the note, and in a few
+  notes drop words. In a few notes a comment, a tag or a line end near the edit may still come out written differently
 - `logs --json` prints JSON lines
 - A command that fails says why in one line, as `lists` does when Microsoft To-Do is not set up
 - A session you stop stays stopped until you write to it again, with Claude Code and Codex, from the
