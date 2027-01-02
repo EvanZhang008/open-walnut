@@ -237,6 +237,17 @@ for (const { width, how, view } of HALVES) test(`half a sentence after a pick st
   await page.keyboard.type(START, { delay: 30 })
   const his = () => fields.evaluateAll((all, words) => all.filter((f) => (f as HTMLTextAreaElement).value.includes(words)).map((f) => ({ value: (f as HTMLTextAreaElement).value, focused: f === document.activeElement, caret: (f as HTMLTextAreaElement).selectionStart, top: Math.round(f.getBoundingClientRect().top) })), START.trim())
   await expect.poll(his).toHaveLength(1)
+  // The mark the row's width is read from: with his words, and without them.
+  const marked = root.locator('[data-next-words]')
+  if (top) { await expect(marked).toHaveCount(1); await page.keyboard.press('ControlOrMeta+a'); await page.keyboard.press('Backspace'); await expect(marked).toHaveCount(0); await page.keyboard.type(START[0]!); await expect(marked).toHaveCount(1); await page.keyboard.type(START.slice(1), { delay: 30 }) }
+  // Folded and shown again, the field is a new one with the words he kept: marked as it is drawn.
+  if (top && how === 'card') {
+    await expect.poll(() => page.evaluate((w) => Object.values(localStorage).some((v) => v.includes(w)), START.trim())).toBe(true)
+    await panel.getByTestId('top-thread-hide').click(); await expect(marked).toHaveCount(0)
+    await panel.getByTestId('top-thread-show').click(); await shot('shown'); await expect.poll(async () => (await his()).length).toBe(1)
+    await expect(marked).toHaveCount(1)
+    await fields.filter({ visible: true }).and(root.locator('.light-own-reply textarea')).first().click(); await page.keyboard.press('End')
+  }
   const before = (await his())[0]!, rowHeight = () => page.locator('.wn-input:has(textarea:focus)').first().evaluate((f) => f.getBoundingClientRect().height)
   if (top && width === 390) expect.soft(await page.locator('.light-own-reply:has(textarea:focus)').evaluate((r) => r.parentElement!.getBoundingClientRect().right - r.querySelector('.wn-input')!.getBoundingClientRect().right), 'no room is kept beside his words').toBeLessThanOrEqual(8)
   await shot('before')

@@ -45,6 +45,8 @@ export const AskedNoMore = createContext(false);
 /** What he answered a decision with, around its choices (thread-decided.ts): the one he picked, none for words of his own. `past`: the thread is past it. */
 export interface DecidedWith { pick?: string; past: boolean; /** Another option as his pick, while the agent has written nothing since (core/org/thread-repick.ts). */ change?: (label: string) => Promise<boolean>; /** That one may leave this machine too, on this thread. */ goesOut?: string }
 export const DecidedPick = createContext<DecidedWith | undefined>(undefined);
+/** Told as the composer inside `at` comes to hold words of his not sent, and as it holds none any more (chat/ReplyComposer.tsx). */
+export const WordsInRow = createContext<((at: Element | null, written: boolean) => void) | undefined>(undefined);
 /** The same decision's words of his own, typed in its field. */
 export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 

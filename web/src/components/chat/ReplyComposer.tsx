@@ -11,7 +11,7 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useAnswerField } from '@/components/org/answer-fields';
-import { DecidedPick } from '@/components/org/card-field-slot';
+import { DecidedPick, WordsInRow } from '@/components/org/card-field-slot';
 import type { ImageAttachment } from '@/api/chat';
 import { ChatInput } from './ChatInput';
 import { useSlashCommands } from '@/hooks/useSlashCommands';
@@ -65,6 +65,8 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
   const decided = useContext(DecidedPick), draftKey = decided?.past ? `${ownKey}:past` : ownKey;
   // It keeps the height it had at his send for as long as the answered question stands.
   const holdHeight = holds || !!decided;
+  const inRow = useContext(WordsInRow);
+  useEffect(() => () => inRow?.(null, false), [inRow]);
   // The session's commands are read once the box is used, never for every card on a page.
   const [used, setUsed] = useState(false);
   const commands = useSlashCommands(undefined, undefined, sessionId ?? undefined, !!sessionId && used);
@@ -157,7 +159,7 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
         sendTestId={sendTestId}
         sendTitle={sendTitle}
         // Marked while it holds words, for what is drawn on its outline and for the key drawn in it (styles/one-card-view.css), with no draw of the card for a letter he types.
-        onValueChange={(text: string) => { box.current?.toggleAttribute('data-written', !!text.trim()); onValueChange?.(text); }}
+        onValueChange={(text: string) => { const written = !!text.trim(); box.current?.toggleAttribute('data-written', written); inRow?.(box.current, written); onValueChange?.(text); }}
       />
     </div>
   );

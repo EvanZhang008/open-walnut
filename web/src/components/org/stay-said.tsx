@@ -20,10 +20,11 @@
  */
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { markBox } from '@/hooks/useSheetMark';
 import { StayInRow } from './message-keys';
 import { useChoiceHeld } from './useAckStay';
 import type { OrgThread } from '@/api/org-threads';
-import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext, OwnRowContext } from './card-field-slot';
+import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext, OwnRowContext, WordsInRow } from './card-field-slot';
 import { draftHolds, draftNow } from '@/utils/drafts';
 import { moveBegunDraft } from './thread-box-draft';
 import { asAsked } from './kept-question';
@@ -103,6 +104,20 @@ function linesIn(el: HTMLElement | null): CSSProperties | null {
   return pad >= -0.5 ? { paddingTop: Math.max(0, pad), paddingBottom: Math.max(0, pad) } : { height: top + Math.max(1, Math.floor((room - top) / line)) * line, paddingBottom: 0 };
 }
 
+/** On the decision's box while the field for his next sentence, in its last row, holds words not sent (top-thread-light.css). */
+const NEXT_WORDS = 'data-next-words';
+/** The Request's field in the row of a question he answered: none of that question's own, and its words are marked on the box around it. */
+function NextWords({ children }: { children: ReactNode }) {
+  const off = useRef<(() => void) | null>(null);
+  const tell = useLeanCallback((at: Element | null, written: boolean) => {
+    if (written === !!off.current) return;
+    const around = written && at?.closest('.org-thread-box');
+    off.current?.();
+    off.current = around ? markBox(around, NEXT_WORDS) : null;
+  }, []);
+  return <WordsInRow.Provider value={tell}><DecidedPick.Provider value={undefined}>{children}</DecidedPick.Provider></WordsInRow.Provider>;
+}
+
 /** The decision's field, or, while the card is held by his choice, what he sent drawn in its box as he left it.
  * Only a decision's own field, in its box: a card's field at its end is never held.
  * Inside the decision's box, a box that says it in its last row (StayInRow) leaves this one's place empty: said once. */
@@ -165,7 +180,7 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{!kept && undoneLive(m, threadId) && <UndoneWord />}</div>;
   // The Request's field is none of the question's own: what that one is by now never gives it another key, which emptied it under his words.
-  const itsRow = takes && <div ref={unsent ? undefined : box} className="light-own-reply" data-testid="org-decision-own-reply"><DecidedPick.Provider value={undefined}>{ownRow!.key}</DecidedPick.Provider></div>;
+  const itsRow = takes && <div ref={unsent ? undefined : box} className="light-own-reply" data-testid="org-decision-own-reply"><NextWords>{ownRow!.key}</NextWords></div>;
   if (itsRow && !unsent) return itsRow;
   const stands = (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>

@@ -56,9 +56,9 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision > .org-thread-box-choices .light-own-reply { padding-inline-end: 168px; }
 /* On a narrow card Undo and "Acknowledged" leave his next sentence no width, one word to a line: while it stands there unsent, the row is its own. */
 @container thread-cards (max-width: 640px) {
-  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision > .org-thread-box-choices .light-own-reply.light-own-reply.light-own-reply:has(textarea:not(:placeholder-shown)),
-  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision > .org-thread-box-choices .light-own-reply.light-own-reply.light-own-reply:has(textarea:not(:placeholder-shown)) .org-answer-words { padding-inline-end: 0; }
-  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision:has(> .org-thread-box-choices .light-own-reply textarea:not(:placeholder-shown)) > .org-thread-entry-meta > .org-thread-box-end { display: none; }
+  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision[data-next-words] > .org-thread-box-choices .light-own-reply.light-own-reply,
+  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision[data-next-words] > .org-thread-box-choices .light-own-reply.light-own-reply .org-answer-words { padding-inline-end: 0; }
+  .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision[data-next-words] > .org-thread-entry-meta > .org-thread-box-end { display: none; }
 }
 /* What he types on with after his answer, a reply in the field that stands ready under it, has its place in the low room too: hidden, his next sentence went nowhere. */
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision.is-decision > .org-thread-box-reply { display: block; }
