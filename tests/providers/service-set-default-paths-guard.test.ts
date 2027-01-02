@@ -71,6 +71,8 @@ const PLACES: Array<['binary' | 'daemon', string, Verdict]> = [
   ['daemon', "'.open-walnut', 'tmp', 'host-vitals')", 'SET_ID: the state dir'],
   ['daemon', "'.open-walnut', 'tmp', 'host-exec')", 'service mode: the state dir'],
   ['daemon', 'walnutHomes:', 'read only: which dirs are a Walnut\'s data home'],
+  ['daemon', "env.WALNUT_TUNNEL_DAEMON_DIR || path.join(", 'read only in the process manager (old-programs-core.ts): where a companion\'s old program is looked for'],
+  ['daemon', "tmp: m.service ? state : path.join(deps.home, '.open-walnut', 'tmp')", 'read only (old-programs-core.ts): what another Walnut\'s program keeps for this one'],
   ['daemon', "path.join(HOME_DIR, '.open-walnut'), path.join(HOME_DIR, '.open-walnut-host')", 'read only: where no follower reads through'],
   ['daemon', "'/tmp/open-walnut', '/tmp/open-walnut-streams',", 'read only: the places a file manager never deletes'],
   ['daemon', "path.join(HOME_DIR, '.open-walnut', 'tmp'),", 'read only: the places a file manager never deletes'],
