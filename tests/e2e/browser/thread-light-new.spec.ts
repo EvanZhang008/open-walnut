@@ -277,7 +277,9 @@ for (const width of [1568, 1280]) test(`${width}, Card, one thread: "1 new on th
       await expect(fresh).toContainText('1 new on this')
       await framesDrawn(page, 10)
       await at(page, by).click()
-      await expect.poll(async () => await page.locator('.one-card').getByText(words).count() && sees(page.locator('.one-card').getByText(words).first())).toBe(true)
+      // The answer itself: the head of the card says its words too.
+      const came = page.locator('.one-card .org-request-response').getByText(words)
+      await expect.poll(async () => await came.count() > 0 && sees(came.first())).toBe(true)
       await expect(fresh, `${walk}, ${by}: he has had it`).toHaveCount(0)
       await expect(at(page, 'thread-light-new')).toBeHidden()
       await shot(page, 1510, `10-${width}-${walk}-${by}`)

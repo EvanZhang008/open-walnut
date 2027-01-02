@@ -11,6 +11,7 @@
  * What the line holds is as wide as at its most in the visit (ThreadLightBar.tsx), so a count, "New" or a name that changes moves nothing.
  */
 import { useLayoutEffect, type RefObject } from 'react';
+import { frameLater } from '@/utils/frame-later';
 
 export const BAR_GIVES = ['stack', 'arrows', 'words', 'clear'] as const;
 /** The seat of the card's name, px: as wide as a name that can be read. (At its least it is as wide as "New": thread-light-bar.css.) */
@@ -46,13 +47,13 @@ export function useBarFit(ref: RefObject<HTMLElement | null>, on: boolean, row: 
       if (!bar.offsetWidth) return;
       say(barGives(bar.offsetWidth < STACKED_PX ? 1 : 0, (n) => { say(n); return lineFits(line, n < 2 ? GOOD : 0); }));
     };
-    const sizes = new ResizeObserver(read);
+    const later = frameLater(read), sizes = new ResizeObserver(() => later());
     const watch = () => { sizes.disconnect(); for (const el of [bar, ...bar.querySelectorAll(':scope > .thread-list-bar-keys, :scope > .thread-list-bar-line'), ...line.children]) sizes.observe(el); };
     read();
     watch();
     // A key comes or goes ("1 not sent").
     const keys = new MutationObserver(() => { read(); watch(); });
     keys.observe(line, { childList: true });
-    return () => { sizes.disconnect(); keys.disconnect(); bar.removeAttribute('data-gives'); };
+    return () => { later.cancel(); sizes.disconnect(); keys.disconnect(); bar.removeAttribute('data-gives'); };
   }, [ref, on, row]);
 }

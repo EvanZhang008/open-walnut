@@ -178,7 +178,7 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The seat of a key of the lighter list's bar with nothing left to say, its room kept (ThreadLightBar.tsx).
   'web/src/styles/thread-light-bar.css :: .thread-light-key[data-seat], .thread-light-clear[data-seat]': CONTROL,
   'web/src/styles/thread-requests.css :: .org-request-all[data-seat]': CONTROL,
-  'web/src/styles/thread-light-bar.css :: .thread-light-new[data-on] ~ .thread-light-where': 'the line that says where he is, a name of the bar and no words of a card, while New stands in its seat',
+  "web/src/styles/thread-light-bar.css :: :where([data-gives~='stack']) .thread-light-new[data-on] ~ .thread-light-where": 'the line that says where he is, a name of the bar and no words of a card, while New stands in its seat',
   'web/src/styles/thread-light-bar.css :: .thread-light-where': 'the seat of the line that says where he is, empty while hidden',
   'web/src/styles/thread-light-card.css :: .org-request-seat[aria-hidden]': 'the empty room of an Acknowledge, no words in it',
   // The status in the head of a card greyed whole, the same.
