@@ -9,6 +9,8 @@ const PID = 4100
 const j = (o: unknown) => JSON.stringify(o) + '\n'
 const marker = (id: string, words: string) => j({ type: 'user', subtype: 'walnut-injected', walnutMessageId: id, timestamp: `at ${id}`, message: { role: 'user', content: words } })
 const frame = (uuid: string, state: string) => j({ type: 'command_lifecycle', command_uuid: uuid, state })
+/** What Claude Code prints as it takes a line for a turn of its own: every turn's first word, never printed at boot. */
+const init = j({ type: 'system', subtype: 'init', model: 'mock-model', tools: [] })
 const result = j({ type: 'result', subtype: 'success', result: 'Six rows' })
 const written = (uuid: string, ids: string[], pid = PID) => j({ uuid, ids, pid, at: 1 })
 const waits = (stream: string | string[], records: string, pid = PID) => {
@@ -25,9 +27,23 @@ describe('the messages that wait in a session, by its machine', () => {
     for (const state of ['started', 'completed', 'cancelled']) expect(waits(stream + frame('u-1', state), records).map((l) => l.id)).toEqual(['qm-2'])
   })
 
-  it('one the CLI said it queued waits past the turn before it; one no frame names was read by the turn after it', () => {
+  it('one sent to a session between turns is taken at once, with no frame for it: once its turn opens it waits no more', () => {
+    const records = written('u-1', ['qm-1'])
+    const taken = init + result + marker('qm-1', 'a') + init
+    expect(waits(taken, records)).toEqual([])
+    // All through its turn, and for what is typed while it runs: that one waits.
+    const working = taken + j({ type: 'assistant', message: { content: [{ type: 'text', text: 'Looking' }] } })
+    expect(waits(working, records)).toEqual([])
+    expect(waits(working + marker('qm-2', 'b') + frame('u-2', 'queued'), records + written('u-2', ['qm-2'])).map((l) => l.id)).toEqual(['qm-2'])
+    // Words that quote such a line are none.
+    expect(waits(marker('qm-1', 'a') + j({ type: 'assistant', message: { content: init } }), records)).toHaveLength(1)
+  })
+
+  it('one the CLI said it queued waits past the turn before it, and past the opening of another; one no frame names was read by the turn after it', () => {
     const records = written('u-1', ['qm-1'])
     expect(waits(marker('qm-1', 'a') + frame('u-1', 'queued') + result, records)).toHaveLength(1)
+    expect(waits(marker('qm-1', 'a') + frame('u-1', 'queued') + result + init, records)).toHaveLength(1)
+    // Written, and the CLI has printed nothing since: it has not read it.
     expect(waits(result + marker('qm-1', 'a'), records)).toHaveLength(1)
     expect(waits(marker('qm-1', 'a') + result, records)).toEqual([])
   })
