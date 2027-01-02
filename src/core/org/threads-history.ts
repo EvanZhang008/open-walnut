@@ -13,6 +13,11 @@ const run = promisify(execFile);
 const GIT_MS = 60_000, LOG_MAX = 8 * 1024 * 1024, NAMES_MAX = 128 * 1024 * 1024, SHOW_MAX = 128 * 1024 * 1024, TANGLE_MAX = 500_000;
 /** A version may be committed a moment after the write it holds. */
 export const COMMIT_LATE_MS = 2 * 60_000;
+/**
+ * The versions that can tell what a card held when it was merged at `upTo`, the newest first: those committed a little late, where it may still stand, and the
+ * last one before. That one decides: where the card does not stand there, no older one is read, for its words may have been changed or taken out since.
+ */
+export const versionsOfMerge = <V extends { at: number }>(all: readonly V[], upTo: number): V[] => { const last = all.findIndex((v) => v.at <= upTo); return (last < 0 ? [...all] : all.slice(0, last + 1)).filter((v) => v.at <= upTo + COMMIT_LATE_MS); };
 
 /** The threads of a node's file as stored. */
 export const threadsOf = (stored: unknown): Raw[] => { const t = (stored as { threads?: unknown } | null)?.threads; return Array.isArray(t) ? t.filter(isRaw) : []; };

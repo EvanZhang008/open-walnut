@@ -49,6 +49,15 @@ it('from the git history: the version just before the merge, what he read by the
   expect(JSON.stringify(out)).not.toMatch(/tied|wire|gate|storm|ready/i)
 })
 
+it('the last version before the merge decides: where the thread is not in it, no older one is read', async () => {
+  const id = 'th-0000000000a9'
+  await put('bed-a', [opened(id, [reply(2, ONE)]), kept([])]); git(1, 'init', '-q'); git(1, 'add', '-A'); git(1, 'commit', '-qm', 'x')
+  await put('bed-a', [kept([])]); git(40, 'add', '-A'); git(40, 'commit', '-qm', 'x')
+  await put('bed-a', [kept([id]), record(id)]); git(70, 'add', '-A'); git(70, 'commit', '-qm', 'x')
+  const out = await look()
+  expect([out.merges.read, out.merges.no_source.why, out.lost.count]).toEqual([{ record: 0, copy: 0, git: 0 }, { 'the last version before the merge lacks it': 1 }, 0])
+})
+
 it('from its record, whole, and from the node\'s copies; one no place holds is named, one he opened lost nothing', async () => {
   const [rec, cop, none, his] = ['1', '2', '3', '4'].map((k) => `th-0000000000a${k}`) as [string, string, string, string]
   const whole = opened(rec, [reply(2, ONE)]), copied = opened(cop, [reply(6, 'The hedge is cut.')])

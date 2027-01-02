@@ -19,15 +19,13 @@ import { isRaw, refOf, repliesIn, withHeads, type Raw } from './thread-one-shape
 import { hisActIn, type Lost } from './thread-merged-back.js';
 import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import { standsIn } from './thread-text-stands.js';
-import { COMMIT_LATE_MS, threadsHistory, threadsOf, type HistoryCounts } from './threads-history.js';
+import { threadsHistory, threadsOf, versionsOfMerge, type HistoryCounts } from './threads-history.js';
 
-/** How many versions before a merge are looked into for the thread that went. */
-const VERSIONS = 4;
 const LISTED = 300;
 
 export type LostSource = 'record' | 'copy' | 'git';
 /** Why no place holds a thread that went. `never kept`: a version of the ten minutes before the merge lacks it, so it was opened after that one. */
-const NO_SOURCE = ['no time of the merge', 'no version before the merge', 'never kept', 'the last versions before the merge lack it'] as const;
+const NO_SOURCE = ['no time of the merge', 'no version before the merge', 'never kept', 'the last version before the merge lacks it'] as const;
 const CLOSE_MS = 10 * 60_000;
 /** Where the words of a reply stand now, of all places on the kept thread. */
 export const STANDS = ['a message', 'only the summary, an older answer or a first post', 'nowhere'] as const;
@@ -129,16 +127,17 @@ export async function mergedLost(o: LostInput): Promise<{ report: LostReport; lo
     if (!Number.isFinite(upTo)) return NO_SOURCE[0];
     let best: Version | null = null, nearest = -Infinity;
     for (const node of places) {
-      for (const c of [...o.copies(node)].filter((x) => ms(x.at) <= upTo).sort((a, b) => ms(b.at) - ms(a.at))) {
-        const t = (await history.threadsIn(c.file)).get(m.id);
-        if (t && isLive(t)) { if (!best || ms(c.at) > ms(best.at)) best = { source: 'copy', at: c.at, thread: t }; break; }
-      }
-      for (const v of (await history.versionsOf(node)).filter((x) => x.at <= upTo + COMMIT_LATE_MS).slice(0, VERSIONS)) {
-        if (best && v.at <= ms(best.at)) break;
-        if (v.at <= upTo) nearest = Math.max(nearest, v.at);
+      // The last of them before the merge decides, a copy or a version (threads-history.ts versionsOfMerge).
+      const c = [...o.copies(node)].filter((x) => ms(x.at) <= upTo).sort((a, b) => ms(b.at) - ms(a.at))[0];
+      let here: Version | null = null, ruled = false;
+      for (const v of versionsOfMerge(await history.versionsOf(node), upTo)) {
+        if (c && v.at <= ms(c.at)) break;
+        if (v.at <= upTo) { nearest = Math.max(nearest, v.at); ruled = true; }
         const t = (await history.threadsAt(node, v.sha)).get(m.id);
-        if (t && isLive(t)) { best = { source: 'git', at: new Date(v.at).toISOString(), thread: t }; break; }
+        if (t && isLive(t)) { here = { source: 'git', at: new Date(v.at).toISOString(), thread: t }; break; }
       }
+      if (c && !here && !ruled) { const t = (await history.threadsIn(c.file)).get(m.id); if (t && isLive(t)) here = { source: 'copy', at: c.at, thread: t }; }
+      if (here && (!best || ms(here.at) > ms(best.at))) best = here;
     }
     return best ?? NO_SOURCE[nearest === -Infinity ? 1 : upTo - nearest <= CLOSE_MS ? 2 : 3];
   };

@@ -105,6 +105,27 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect((await card()).messages.flatMap((x) => x.replies ?? []).map((x) => x.text)).toEqual(expect.arrayContaining(['By the shed.', 'It is under the bench.']))
   })
 
+  it('the last version before a merge decides: where the card cannot be read, had moved or is not there, no older text of it is put', async () => {
+    const was = ((await store.storedThreads(NODE)).stored as { threads: Any[] }).threads, [unread, moved, absent] = [0xb5, 0xb6, 0xb7].map((n) => `th-0000000000${n.toString(16)}`) as [string, string, string]
+    const pail = (id: string): Any => ({ id, title: 'A pail', titled: true, state: 'answered', createdAt: ago(25.3), updatedAt: ago(25.2), by: 'human', messages: [{ id: `tm-${id.slice(3)}`, at: ago(25.3), text: 'Where is the pail?', via: 'chat', replies: [{ ...reply(9, 25.25, `An old word of ${id}.`), id: `rp-${id.slice(3)}` }] }] })
+    await put([...was, pail(unread), pail(moved), pail(absent)]); commit(25.2)
+    await put([...was, pail(unread), { ...pail(moved), messages: [], closed: { how: 'dropped', at: ago(25.15), by: 'human' }, movedTo: { task: 'bed-z', title: 'Another bed', at: ago(25.15), by: 'human' } }]); commit(25.1)
+    await fsp.writeFile(path.join(dir, `${NODE}.json`), '{ cut'); commit(25.05)
+    const went = (at: number) => ({ by: 'human', at: ago(at) })
+    await put(was.map((t) => (t.id === INTO ? { ...t, was: [GONE, unread, moved, absent], wasBy: { ...(t.wasBy as Any), [unread]: went(25.02), [moved]: went(25.08), [absent]: went(25.09) }, messages: [...t.messages as Any[], ...[unread, moved, absent].map((x) => ({ id: `tm-${x.slice(3)}`, at: ago(25.3), text: 'Where is the pail?', via: 'chat', mergedFrom: x, mergedAt: ago(25) }))] } : t))); commit(24.9)
+    _forgetThreadsSyncForTesting()
+    const m = (await runOneShape({ dryRun: true, step: 'merged_words_back' })).merged_words!
+    expect([m.merges.no_source, m.merges.why]).toEqual([[unread, moved, absent], { 'the last version before the merge cannot be read': 1, 'it had moved to another task': 1, 'the last version before the merge lacks it': 1 }])
+    expect(m.lost.filter((x) => x.gone !== GONE)).toEqual([])
+  })
+
+  it('a message put from an older text of a card that went is counted, and no other', async () => {
+    const was = ((await store.storedThreads(NODE)).stored as { threads: Any[] }).threads, from = (n: number, days: number, text: string) => ({ ...reply(n, days, text, { acted: { at: ago(20), how: 'done' } }), id: `rp-0000000000d${n}`, was: { thread: GONE, n } })
+    await put(was.map((t) => (t.id === INTO ? { ...t, messages: (t.messages as Any[]).map((m) => (m.id === HIS ? { ...m, replies: [...m.replies as Any[], from(5, 38.5, 'A word it had taken out.'), from(6, 38, 'The three quarter one leaks there.'), from(7, 29.5, 'Written after that version.')] } : m)) } : t))); commit(24.9)
+    _forgetThreadsSyncForTesting()
+    expect((await runOneShape({ dryRun: true, step: 'merged_words_back' })).merged_words!.not_its_last).toEqual({ of: 3, messages: [{ thread: INTO, gone: GONE, reply: 'rp-0000000000d5', at: ago(38.5) }] })
+  })
+
   it('each comes back in its place by its own time, read, asking nothing, and is taken back whole', async () => {
     const before = await stored(), dry = await runOneShape({ dryRun: true, step: 'merged_words_back' }), w = await runOneShape({ dryRunAt: dry.at, step: 'merged_words_back' })
     expect([w.nodes.written, w.refused_nodes, w.unlike_nodes]).toEqual([1, [], []])

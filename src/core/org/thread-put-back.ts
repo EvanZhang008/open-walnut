@@ -13,7 +13,7 @@ import type { ThreadReply } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Served5, type Status5Thread } from './thread-status5.js';
 import { asStored } from './thread-step-check.js';
-import { hasThreadNews, hasUnseenAnswer, summaryAt } from './thread-view.js';
+import { hasThreadNews, hasUnseenAnswer, seenFrom, summaryAt } from './thread-view.js';
 import { questionsOn } from './undecided.js';
 import { deliveryOpen, knownAsReceipts, personsReply, updateThread, type OrgThread, type ThreadsFile } from './threads-model.js';
 
@@ -112,7 +112,7 @@ function ended(made: OrgThread, s: Shows, at: string, seen: Map<string, keyof Pu
   // The marks of before the replies: an answer and a summary can be unread by them alone.
   if (!s.rest.length && !s.asked.length && !asks) {
     // One he had read before the answer came is as unread there as one never read.
-    for (const m of made.messages) if (m.answer && !(m.readAt && m.readAt >= m.answer.at) && !m.replies?.some(hisOwnWait)) readAt.set(m.id, at);
+    for (const m of made.messages) if (m.answer && !(m.readAt && m.readAt >= seenFrom(m.answer)) && !m.replies?.some(hisOwnWait)) readAt.set(m.id, at);
     for (const k of ['opener', 'description'] as const) posts.add(k);
   }
   const fresh = [...posts].filter((k) => (k === 'opener' ? !!made.opener && made.entriesRead?.opener !== made.opener.at : made.entriesRead?.description !== (summaryAt(made) ?? made.updatedAt)));
