@@ -17,6 +17,8 @@ import { createMockConstants } from '../helpers/mock-constants.js'
 vi.mock('../../src/constants.js', () => createMockConstants('walnut-companion-start-words-once'))
 import { WALNUT_HOME } from '../../src/constants.js'
 import { getTask } from '../../src/core/task-manager.js'
+import { COMPANION_HANDOVER_HOST } from '../../src/core/companion-journal-drain.js'
+import { journalWholeAt } from '../../src/core/offline-merge/journals-read.js'
 import { startSessionId } from '../../src/replica/start-core.js'
 import { COMPANION_DOOR, MACHINE_DOOR, macAndCompanion, sleep, type MacAndCompanion } from '../helpers/mac-and-companion.js'
 
@@ -84,8 +86,11 @@ describe('the words of a start are in its session once', () => {
     await w.away()
     const id = await two(`Row to be ${older}`, older, newer)
     const op = String(w.owed(id).opId)
+    const back = Date.now()
     w.macReturns()
     await w.waitFor(() => w.owed(id)?.handed?.ops.length === 2 && macHolds(id), 120_000, 'the Mac to have taken both')
+    // And to have read that journal to its end since it is back: shut before that, it waits for the rest of it and gives nothing.
+    await w.waitFor(() => journalWholeAt(COMPANION_HANDOVER_HOST) > back, 120_000, 'the Mac to have read the companion\'s journal to its end')
     w.links.shut = COMPANION_DOOR
     await w.waitFor(() => w.ranWith(newer).length > 0, 180_000, 'the Mac to have given both')
     const sid = w.ranWith(newer)[0]![0]
