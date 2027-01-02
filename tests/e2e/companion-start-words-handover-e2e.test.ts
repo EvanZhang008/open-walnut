@@ -115,8 +115,9 @@ describe('the words of a start, the companion and the Mac both coming and going'
     await w.waitFor(() => getTask(id).catch(() => null), 120_000, 'the task to come')
     await w.waitFor(() => w.owed(id)?.handed, 60_000, 'the Mac to have taken the start')
     const list = async (entries: unknown[], asOf: number) => (await fetch(`http://127.0.0.1:${w.replica.port}/bridge/replica`, { method: 'POST', headers: { authorization: `Bearer ${w.replica.tokens.primaryMachine}`, 'content-type': 'application/json' }, body: JSON.stringify({ op: 'sync', kind: 'tasks', entries, asOf }) })).json() as Promise<Record<string, any>>
-    const before = JSON.parse(fs.readFileSync(path.join(w.replica.box.data, 'cache', 'task-replica.json'), 'utf8')) as { order: string[]; hashes: Record<string, string>; asOf: number }
-    const entries = before.order.filter((k) => k !== id).map((k) => ({ k, h: before.hashes[k] ?? 'a'.repeat(12) }))
+    const before = JSON.parse(fs.readFileSync(path.join(w.replica.box.data, 'cache', 'task-replica.json'), 'utf8')) as { hashes: Record<string, string>; asOf: number }
+    // The rows it holds: its `order` is as the last whole list had it, and a second row missing from this one is removed too.
+    const entries = Object.entries(before.hashes).filter(([k]) => k !== id).map(([k, h]) => ({ k, h }))
     let said: unknown
     await w.waitFor(async () => { const r = await list(entries, before.asOf).catch((e: unknown) => ({ error: String(e) }) as Record<string, unknown>); said = r; return r.removed === 1 }, 60_000, 'the row to go').catch((e: unknown) => { throw new Error(`${JSON.stringify(said)} ${String(e)}`) })
     await sleep(3_000)
