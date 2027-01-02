@@ -54,7 +54,7 @@ import { bootGuard } from './boot-guard';
 import { log } from '@/utils/log';
 import { beaconFlush } from '@/utils/browser-logger';
 import { listUnsavedWork, type UnsavedScope } from '@/utils/unsaved-work';
-import { checkSelfMove, createSelfMove, hearSwitch, type CheckDeps, type SelfMove, type SelfMoveDeps, type ServedNow } from './self-move';
+import { checkSelfMove, createSelfMove, hearSwitch, movesItselfHere, type CheckDeps, type SelfMove, type SelfMoveDeps, type ServedNow } from './self-move';
 import { selfMovePage } from './self-move-page';
 
 const RELOAD_LOG_KEY = 'open-walnut-stale-asset-reloads';
@@ -439,6 +439,7 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
       return () => document.removeEventListener('visibilitychange', cb);
     },
     focused: () => document.hasFocus(),
+    engine: () => movesItselfHere(),
     onActivity: (cb) => {
       const types = ['pointerdown', 'pointermove', 'keydown', 'wheel', 'touchstart', 'touchmove', 'focus', 'blur'] as const;
       // `focus` and `blur` of the window alone: a box that takes the cursor by itself is no input of his.

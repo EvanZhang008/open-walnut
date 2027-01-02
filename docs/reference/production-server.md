@@ -88,6 +88,9 @@ since 2026-12-30). A companion or a host server passes on its leader's answer; w
 current value back with the `curl` above, since an older `on` may have come with it. Two reloads are not under this switch, since both repair a page that no longer works:
 the Mac app on WebKit loads the console again when it finds its server again (`desktop/main.swift` `loadWebUI`), and a
 hidden page whose own files are gone from the server loads again (`initStaleAssetRecovery` in `stale-assets.ts`).
+A WebKit window (Safari, the Mac app, every iPhone and iPad browser) does not move itself yet, whatever the switch says
+(`movesItselfHere` in `self-move.ts`): on a heavy page the Org list came back a row's growth off there and a full-screen chat
+narrow for a moment, and Chromium did neither. Its `selfMoveOff` is `true`.
 `selfMoveOff` is what a window heard last, so it can be behind the switch until that window asks again; it is `true` also after
 a failed check. While it is off a window keeps the notice and the reader's own reload.
 

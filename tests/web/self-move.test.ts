@@ -7,8 +7,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import {
-  AWAY_MS, CHECK_MS, IDLE_MS, NEVER_LEFT_MS, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SETTLE_MS, SPREAD_MS, WOKE_MS,
-  checkSelfMove, createSelfMove, hearSwitch, onSelfMoveOff, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
+  AWAY_MS, CHECK_MS, IDLE_MS, NEVER_LEFT_MS, NOT_ON_ENGINE, RETRY_MS, SELF_MOVE_LAST_KEY, SELF_MOVE_NOTE_KEY, SELF_MOVE_DEFAULT, SELF_MOVE_OFF_KEY, SETTLE_MS, SPREAD_MS, WOKE_MS,
+  checkSelfMove, createSelfMove, hearSwitch, movesItselfHere, onSelfMoveOff, selfMoveOff, switchSays, turnedOffHere, type CheckDeps, type SelfMove, type SelfMoveDeps,
 } from '../../web/src/utils/self-move'
 
 /** What the page's side writes down of this window (window-own.ts). */
@@ -29,7 +29,7 @@ function page(before?: Page): Page {
     t: before?.at.t ?? 1_700_000_000_000, hidden: before?.at.hidden ?? false, served: 'NEW' as string | null | Error, holds: null as string | null,
     look: 'card 7' as string, budget: 'reload' as 'reload' | 'give-up' | 'uncounted', reloads: 0,
     asked: 0, whileAsked: () => {}, running: 'NEW', gone: false, switched: 'on' as unknown,
-    focused: true, keepsNothing: false, came: true, chance: 0, stopped: 0,
+    focused: true, engine: true, keepsNothing: false, came: true, chance: 0, stopped: 0,
   }
   const session = before?.session ?? storage(), local = before?.local ?? storage()
   const lines: Array<{ level: string; line: string; data?: Record<string, unknown> }> = []
@@ -42,6 +42,7 @@ function page(before?: Page): Page {
     onVisibility: (cb: () => void) => { visibility.add(cb); return () => { visibility.delete(cb) } },
     onInput: (cb: () => void) => { inputs.add(cb); return () => { inputs.delete(cb) } },
     focused: () => at.focused,
+    engine: () => at.engine,
     onActivity: (cb: (hand: boolean) => void) => { activity.add(cb); return () => { activity.delete(cb) } },
     now: () => at.t,
     setTimeout: (fn: () => void, ms: number) => { timers.set(next, { fn, due: at.t + ms }); return next++ },
@@ -78,7 +79,7 @@ function page(before?: Page): Page {
 interface Page {
   at: {
     t: number; hidden: boolean; served: string | null | Error; holds: string | null; look: string
-    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: unknown; focused: boolean; keepsNothing: boolean; came: boolean; chance: number; stopped: number
+    budget: 'reload' | 'give-up' | 'uncounted'; reloads: number; asked: number; whileAsked: () => void; running: string; gone: boolean; switched: unknown; focused: boolean; engine: boolean; keepsNothing: boolean; came: boolean; chance: number; stopped: number
   }
   session: ReturnType<typeof storage>; local: ReturnType<typeof storage>
   lines: Array<{ level: string; line: string; data?: Record<string, unknown> }>
@@ -342,6 +343,35 @@ describe('a hidden page moves itself to the build served', () => {
     expect(p.at.reloads).toBe(1)
   })
 
+  // Under the switch: on an engine where a page was not seen to come back as it was, 'on' moves nothing.
+  it('an engine the move was not walked on: no window moves with the switch on, the server is not asked, and it is said once each time it is hidden', async () => {
+    const p = leaving((x) => { x.at.engine = false })
+    await p.pass(AWAY_MS + 3 * 60 * 60_000)
+    expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual([NOT_ON_ENGINE])
+    expect(p.timers.size, 'no timer left that asks again').toBe(0)
+    p.show(false)
+    p.show(true)
+    await p.pass(AWAY_MS + IDLE_MS)
+    expect(p.at.reloads).toBe(0)
+    expect(p.at.asked).toBe(0)
+    expect(p.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
+    expect(p.lines.filter((l) => l.line.includes('does not move to it yet')).map((l) => l.data?.why)).toEqual([NOT_ON_ENGINE, NOT_ON_ENGINE])
+    expect(p.timers.size).toBe(0)
+  })
+
+  it('which engines those are: WebKit under any name, on a Mac, an iPhone or an iPad, and no Chromium or Firefox', () => {
+    const mac = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)'
+    const moves: Array<[string, string, boolean]> = [
+      ['Safari on a Mac', `${mac} Version/17.4 Safari/605.1.15`, false],
+      ['the Mac app, a web view with no browser name', mac, false],
+      ['Chrome on an iPhone', 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) CriOS/123.0.0.0 Mobile/15E148 Safari/604.1', false],
+      ['Chrome on a Mac', 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36', true],
+      ['Edge', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36 Edg/123.0.0.0', true],
+      ['Firefox', 'Mozilla/5.0 (X11; Linux x86_64; rv:124.0) Gecko/20100101 Firefox/124.0', true],
+    ]
+    for (const [name, ua, want] of moves) expect(movesItselfHere(ua), name).toBe(want)
+  })
+
   it('turned off after a window was opened and before it moves, it stops every window there is', async () => {
     const open = [leaving(), leaving(), leaving()]
     for (const p of open) { await p.pass(AWAY_MS - 1); p.at.switched = 'off'; await p.pass(DAY) }
@@ -360,12 +390,13 @@ describe('a hidden page moves itself to the build served', () => {
   })
 
   it('the report says what the server said last, and reads both marks of a failed check', () => {
-    const p = page(), off = () => selfMoveOff(p.deps.local, p.deps.session, 'NEW')
+    const p = page(), off = (engine = true) => selfMoveOff(p.deps.local, p.deps.session, 'NEW', engine)
     let told = 0
     const stop = onSelfMoveOff(() => { told++ })
     expect(off(), 'not asked yet').toBe('switched off')
     hearSwitch('on')
     expect(off()).toBeNull()
+    expect(off(false), 'on, and an engine it does not move on').toBe(NOT_ON_ENGINE)
     hearSwitch('on')
     expect(told, 'told at a change alone').toBe(1)
     hearSwitch('off')

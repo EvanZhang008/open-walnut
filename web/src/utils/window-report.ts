@@ -9,7 +9,7 @@
  */
 import { getBehindSince, subscribeBehind } from './stale-assets';
 import { runningBundleId } from './running-bundle';
-import { onSelfMoveOff, selfMoveOff } from './self-move';
+import { movesItselfHere, onSelfMoveOff, selfMoveOff } from './self-move';
 
 export interface WindowState { hidden: boolean; behindMs: number | null; selfMoveOff: boolean }
 
@@ -32,7 +32,7 @@ function browserDeps(): WindowReportDeps {
   return {
     hidden: () => document.visibilityState === 'hidden',
     behindSince: getBehindSince,
-    selfMoveOff: () => selfMoveOff(() => window.localStorage, () => window.sessionStorage, runningBundleId()) !== null,
+    selfMoveOff: () => selfMoveOff(() => window.localStorage, () => window.sessionStorage, runningBundleId(), movesItselfHere()) !== null,
     now: Date.now,
     connected: () => client?.state === 'connected',
     send: async (state) => (await socket).sendRpc('window-state', state),

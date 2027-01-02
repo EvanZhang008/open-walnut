@@ -29,11 +29,17 @@
  * with a chat's row away from where it was read for the first seconds. Off, the notice and the reader's own
  * reload are all there is. How to turn it: docs/reference/production-server.md.
  *
+ * Under the switch, a limit by engine (`engine`): a WebKit window does not move itself yet, whatever the switch says.
+ * A walk of a heavy page on the final code came back as it was in Chromium, and not in WebKit: the Org list stood a
+ * row's growth off once its avatars arrived, and a full-screen chat came back narrow for a reader who returned right
+ * at the move. Lifted once both come back as they were there.
+ *
  * To turn it on again by hand after a failed check: remove `walnut.selfMove.off` from localStorage and sessionStorage.
  *
  * Any doubt means no move: storage that cannot keep what the last move was, the note or the off
  * mark, a server that does not answer, a timer that ran out while the machine slept.
  */
+import { isWebKitRendering } from './webkit-engine';
 
 /**
  * Hidden this long without a break before the page may move. Our own number: most trips to another tab or
@@ -85,6 +91,10 @@ export const SELF_MOVE_NOTE_KEY = 'walnut.selfMove.note';
 
 /** He is here, or has not been away for long enough: no reason worth a line in the log. */
 const HERE = 'in view';
+/** Why a window on an engine the move was not seen to come back on stays: said in the log and in the report. */
+export const NOT_ON_ENGINE = 'not on this engine yet';
+/** Whether this browser's engine is one a page was seen to come back on as it was after it moved itself: not WebKit yet, under any browser's name. */
+export const movesItselfHere = (ua?: string): boolean => !isWebKitRendering(ua);
 
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
@@ -112,6 +122,8 @@ export interface SelfMoveDeps {
   onVisibility: (cb: () => void) => () => void;
   /** This window has the keyboard. */
   focused: () => boolean;
+  /** This browser's engine is one on which a page that moved itself was seen to come back as it was. */
+  engine: () => boolean;
   /** Each key, pointer, wheel and touch in the page (`hand`), and each time the window gets or loses the keyboard. Heard only while a newer build is served. */
   onActivity: (cb: (hand: boolean) => void) => () => void;
   now: () => number;
@@ -144,8 +156,9 @@ export function hearSwitch(word: unknown): void {
   tellOff();
 }
 
-/** For the report (window-report.ts): why this window does not move itself, by the last answer it had and by both marks of a failed check; null: it does. */
-export function selfMoveOff(local: () => Store, session: () => Store, running: string | null): string | null {
+/** For the report (window-report.ts): why this window does not move itself, by its engine, the last answer it had and both marks of a failed check; null: it does. */
+export function selfMoveOff(local: () => Store, session: () => Store, running: string | null, engine: boolean): string | null {
+  if (!engine) return NOT_ON_ENGINE;
   return switchSays(heard) ? offHere({ local, session }, running) : 'switched off';
 }
 
@@ -259,6 +272,8 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
   /** Everything but the server's word; with it (`to`, the build it serves), whether that one was tried. */
   const whyNot = (to?: string): string | null => {
     if (stopped || running === null) return 'no newer build';
+    // Before the server is asked: its word changes nothing here.
+    if (!d.engine()) return NOT_ON_ENGINE;
     if (d.hidden() !== (hiddenSince !== null) || wait() > 0) return HERE;
     if (hiddenSince === null && !d.focused()) { quietSince = d.now(); return HERE; }
     if (offHere(d, running) !== null) return 'turned off';
@@ -273,7 +288,7 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
     if (why !== said) { said = why; d.say('info', 'a newer build is served; this page nobody uses does not move to it yet', { why, running, hidden: d.hidden() }); }
     // Off: nothing to look for until it is hidden, shown or loaded again. The build served tried
     // already: only another one changes that, and `behind` tells of it, so the server is not asked each minute.
-    if (!['turned off', 'switched off', 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
+    if (!['turned off', 'switched off', NOT_ON_ENGINE, 'no newer build', 'the last move to it changed nothing'].includes(why)) arm(RETRY_MS);
   };
 
   const attempt = async () => {
