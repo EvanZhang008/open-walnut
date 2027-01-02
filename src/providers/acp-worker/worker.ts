@@ -985,6 +985,8 @@ export class AcpWorker {
 
   /** `endGroup`: also end what the engine started and left. A strict stop judges that group itself (acpStopStrict). */
   private async opShutdown(params?: { endGroup?: unknown }): Promise<unknown> {
+    // The first ask decides: a strict stop's stands when the process manager then goes and closes stdin.
+    const endGroup = params?.endGroup === true && !this.shuttingDown
     this.shuttingDown = true
     this.turnWatch?.end()
     if (this.turnActive) {
@@ -1012,7 +1014,7 @@ export class AcpWorker {
         adapter.once('exit', () => { clearTimeout(t); resolve() })
       })
     }
-    if (params?.endGroup === true) await endOwnGroup()
+    if (endGroup) await endOwnGroup()
     this.journal.close()
     return { shutdown: true }
   }

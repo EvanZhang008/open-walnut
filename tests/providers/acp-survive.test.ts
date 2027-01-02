@@ -134,7 +134,11 @@ describe('a stopped session leaves no process', () => {
     groups.leader(pid)
     const left = JSON.parse(fs.readFileSync(leaves, 'utf8')) as number[]
     expect(left.map((p) => pidAlive(p))).toEqual([true, true])
-    await acp.acpStop('sid-stop')
+    // A start asked while it ends waits for that end and gets a worker of its own.
+    const [, again] = await Promise.all([acp.acpStop('sid-stop'), acp.acpStart(null, params(d, 'sid-stop', survive))])
+    expect(again).toMatchObject({ ok: true, result: { alive: false } })
+    expect(acp.workers.get('sid-stop')!.pid).not.toBe(pid)
+    groups.leader(acp.workers.get('sid-stop')!.pid!)
     await until(() => !groupAlive(pid), 3_000)
     expect(left.map((p) => pidAlive(p))).toEqual([false, false])
   }, 30_000)

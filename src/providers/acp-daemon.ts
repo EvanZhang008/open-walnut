@@ -685,6 +685,9 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
       return { ok: false, error, errorKind, refusal }
     }
     if (!(await adopted(sid))) return adoptingRefusal(sid)
+    // A worker a plain stop is ending is no session to join: its end is waited for (the engine's 5 s, what it left 2.5 s).
+    const leaving = workers.get(sid)
+    if (leaving?.stopping && !leaving.strictStop && !deps.strictStop?.()) await waitFor(() => workers.get(sid) !== leaving, 10_000)
     await ending.get(sid)
     const existing = workers.get(sid)
     if (existing && existing.state === 'running') {
