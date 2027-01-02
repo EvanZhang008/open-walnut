@@ -175,6 +175,24 @@ export function bareSessionStoreWork(source: string): string[] {
   return out
 }
 
+/**
+ * Work put in a line of its own (`const job = (lines.get(key) ?? ...).then(...)`, `lines.set(key, job)`)
+ * that touches the session store, kept nowhere a test's end sees: the table it is put in only orders
+ * it (2027-01-01: pods/sessions-back.ts read sessions.sqlite as a teardown removed it). Each as `line N: what`.
+ */
+export function linedStoreWork(source: string): string[] {
+  const src = stripComments(source)
+  const out: string[] = []
+  for (const m of src.matchAll(/\bconst ([\w$]+)(?:: [^=\n]+)? = ([^\n]*?)\.then\(/g)) {
+    const name = m[1]!.replace(/\$/g, '\\$')
+    const work = balanced(src, m.index! + m[0].length - 1)
+    if (!new RegExp(`\\.set\\([^;\\n]*, ${name}\\)`).test(src.slice(m.index!, m.index! + m[0].length + work.length + 1_000))) continue
+    if (/session-tracker\.js|SessionRecord|getSessionBy/.test(work) && !KEEPS_IT.test(m[2]!)) out.push(`line ${lineOf(src, m.index!)}: ${m[1]}`)
+  }
+  return out
+}
+const KEEPS_IT = /\bkeep(?:StoreWork|Running)\(/
+
 /** A load of a store's module: through the session port, or by its path. */
 const STORE_MODULE_LOAD = String.raw`(?:sessionPort\(\)\.(?:records|tasks|messages)\.load\w+\(\)|\bimport\(\s*['"][^'"]*\/(?:session-tracker|task-manager|session-message-queue|task-complete-stop|session-stop)\.js['"]\s*\))`
 /** `const { a, b: c } = await <load>`, and `<load>.then(({ a, b: c }) =>`: the names it hands out are in group 1 or 2. */

@@ -6,6 +6,7 @@
  * queued again under their own line id (the CLI runs an id once), and a session that was at work goes on.
  */
 import path from 'node:path'
+import { keepStoreWork } from '../../lib/kept-work.js'
 import { log } from '../../logging/index.js'
 import type { QueuedMessage } from '../session-queue-store.js'
 import type { SessionRecord } from '../types.js'
@@ -34,7 +35,7 @@ export function keepDelivered(sid: string, rows: readonly QueuedMessage[]): void
   const now = Date.now()
   const mine = rows.map((m): SentRow => ({ id: m.id, message: m.message, enqueuedAt: m.enqueuedAt, at: now, ...(m.seq === undefined ? {} : { seq: m.seq }), ...(m.lineUuid ? { lineUuid: m.lineUuid } : {}), ...(m.sentBy ? { sentBy: m.sentBy } : {}), ...(m.sentAs ? { sentAs: m.sentAs } : {}) }))
   if (!mine.length) return
-  const job = (writing.get(sid) ?? Promise.resolve()).then(async () => {
+  const job = keepStoreWork((writing.get(sid) ?? Promise.resolve()).then(async () => {
     const { getSessionByClaudeId } = await import('../session-tracker.js')
     if (!/^pod-/.test((await getSessionByClaudeId(sid))?.host ?? '')) return
     const ids = new Set(mine.map((m) => m.id))
@@ -42,7 +43,7 @@ export function keepDelivered(sid: string, rows: readonly QueuedMessage[]): void
     const { writeJsonFile } = await import('../../utils/fs.js')
     await writeJsonFile(await fileOf(sid), { rows: [...kept, ...mine].slice(-KEEP_ROWS) })
     await dropOld(now)
-  }).catch((err: unknown) => log.session.warn('pods: what was sent to a session was not kept', { sessionId: sid, error: String(err) }))
+  }).catch((err: unknown) => log.session.warn('pods: what was sent to a session was not kept', { sessionId: sid, error: String(err) })))
   writing.set(sid, job)
   void job.finally(() => { if (writing.get(sid) === job) writing.delete(sid) })
 }

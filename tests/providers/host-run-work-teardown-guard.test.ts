@@ -41,7 +41,7 @@ import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
 import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
 import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
-import { bareRecordWrites, bareSessionStoreWork, removesInTeardown, unheldTrackerLaterCalls, unwaitedRemovals } from '../helpers/kept-work-scan.js'
+import { bareRecordWrites, bareSessionStoreWork, linedStoreWork, removesInTeardown, unheldTrackerLaterCalls, unwaitedRemovals } from '../helpers/kept-work-scan.js'
 
 const open = (ms: number) => new Promise<'open'>((r) => setTimeout(() => r('open'), ms))
 
@@ -395,6 +395,13 @@ describe('a host-run session\'s work ends before the store goes', () => {
     }
   })
 
+  it('the scan finds store work put in a line of its own and kept nowhere, and passes the kept one', () => {
+    const chain = (keep: string, end: string) => `const job = ${keep}(line.get(id) ?? Promise.resolve()).then(async () => {\n  const { getSessionByClaudeId } = await import('../session-tracker.js')\n  await getSessionByClaudeId(id)\n})${end}\nline.set(id, job)\n`
+    expect(linedStoreWork(chain('', ''))).toEqual(['line 1: job'])
+    expect(linedStoreWork(chain('keepStoreWork(', ')'))).toEqual([])
+    expect(linedStoreWork("const job = (line.get(id) ?? Promise.resolve()).then(() => write(id))\nline.set(id, job)\n")).toEqual([])
+  })
+
   it('the scans find each shape of record work nobody holds, and of a teardown that removes before it waits', () => {
     // 2026-12-16, review of the first cut: each of these passed it.
     expect(bareRecordWrites("void updateSessionRecord(sid, { acpControlCut: true }).catch(() => {})")).toHaveLength(1)
@@ -497,6 +504,7 @@ describe('a host-run session\'s work ends before the store goes', () => {
   it('no session record work runs where nobody holds it, and every file that drives a session waits for it before a removal', () => {
     const bare = [...srcFiles(process.cwd())].flatMap(([rel, src]) => [
       ...bareRecordWrites(src),
+      ...linedStoreWork(src),
       ...(rel.startsWith('src/providers/') ? bareSessionStoreWork(src) : []),
     ].map((w) => `${rel} ${w}`))
     expect(bare, 'await or return it, or keepStoreWork (src/lib/kept-work.ts) it; in claude-code-session.ts, trackerLater').toEqual([])
