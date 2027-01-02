@@ -37,6 +37,9 @@ import { deleteMessage, enqueueMessage, getQueue, resetCache, unparkMessage } fr
 import { awaitLine, noteLineState, resetLineConsumption } from '../../src/providers/line-consumption.js'
 import { noteEndHeard, resetLinesTakenForTesting, takenByTurn, takenSinceEnd } from '../../src/providers/lines-taken-since.js'
 import { parkMeansNeverRan, parkByStop } from '../../src/core/sessions/undelivered-requests.js'
+// Parking a line loads these two on demand. Loaded here, their first load is not counted in a wait for the parked row.
+import '../../src/core/hints/hint-send.js'
+import '../../src/core/org/reply-card-again.js'
 import { bus, EventNames } from '../../src/core/event-bus.js'
 import { runnerQuiet, trackSession, endStallTimers } from '../helpers/runner-quiet.js'
 import { endKeptWork } from '../helpers/end-kept-work.js'
