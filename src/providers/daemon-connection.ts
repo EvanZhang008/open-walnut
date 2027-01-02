@@ -13917,9 +13917,15 @@ export async function oneDaemon(a: string, b: string): Promise<boolean> {
 
 /** The pooled connection for an alias, under its own key or a `direct:` one; a connected one first. */
 function pooledFor(host: string): DaemonConnection | null {
-  const all = [connectionPool.get(host), ...[...connectionPool].filter(([key, c]) => key.startsWith('direct:') && c.host === host).map(([, c]) => c)]
-    .filter((c): c is DaemonConnection => !!c)
-  return all.find((c) => c.connected) ?? all[0] ?? null
+  // No copy of the pool: checks that compare every host ask this of each (revoked-hosts.ts sameMachineReader).
+  let first = connectionPool.get(host) ?? null
+  if (first?.connected) return first
+  for (const [key, c] of connectionPool) {
+    if (c.host !== host || !key.startsWith('direct:')) continue
+    if (c.connected) return c
+    first ??= c
+  }
+  return first
 }
 
 /**

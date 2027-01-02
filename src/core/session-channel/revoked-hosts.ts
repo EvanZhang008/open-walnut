@@ -62,17 +62,36 @@ export function hostAliasesNow(hostKey: string): { machine: string | null; alias
  * daemon, or one machine id by a hello of either's names?
  */
 export function sameMachine(a: string, b: string): boolean {
-  if (a === b) return true
-  if (!a || !b) return false
-  const ba = revokedAs(a)
-  if (ba && ba === revokedAs(b)) return true
-  const of = (k: string) => {
-    const names = [k, ...hostAliasesNow(k).aliases]
-    return { names, machines: new Set(names.map((n) => hostAliasesNow(n).machine).filter((m): m is string => !!m)) }
+  return sameMachineReader()(a, b)
+}
+
+/**
+ * `sameMachine` for a caller that compares many names: each name's links are read once, not once a pair
+ * (every read walks the links there are, so all pairs of 100 hosts held the event loop for 0.3 s). What was
+ * read is dropped as soon as the caller lets go of the turn: within one turn no link changes, after it one may.
+ */
+export function sameMachineReader(): (a: string, b: string) => boolean {
+  interface Read { links: Map<string, ReturnType<typeof hostAliasesNow>>; bans: Map<string, string | null>; known: Map<string, { names: string[]; machines: Set<string> }> }
+  let turn: Read | null = null
+  const once = <T>(kept: Map<string, T>, k: string, read: (k: string) => T): T => {
+    if (!kept.has(k)) kept.set(k, read(k))
+    return kept.get(k)!
   }
-  const x = of(a)
-  const y = of(b)
-  return x.names.some((n) => y.names.includes(n)) || [...x.machines].some((m) => y.machines.has(m))
+  return (a, b) => {
+    if (a === b) return true
+    if (!a || !b) return false
+    if (!turn) { turn = { links: new Map(), bans: new Map(), known: new Map() }; queueMicrotask(() => { turn = null }) }
+    const { links, bans: banned, known } = turn
+    const ba = once(banned, a, revokedAs)
+    if (ba && ba === once(banned, b, revokedAs)) return true
+    const of = (key: string) => once(known, key, (k) => {
+      const names = [k, ...once(links, k, hostAliasesNow).aliases]
+      return { names, machines: new Set(names.map((n) => once(links, n, hostAliasesNow).machine).filter((m): m is string => !!m)) }
+    })
+    const x = of(a)
+    const y = of(b)
+    return x.names.some((n) => y.names.includes(n)) || [...x.machines].some((m) => y.machines.has(m))
+  }
 }
 
 /**

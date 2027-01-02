@@ -107,12 +107,13 @@ export function sharedIn(
  */
 async function sameNow(config: Config): Promise<SameMachine> {
   if (isFollower()) return apart;
-  const [{ joinedTwins }, { daemonTwinGroups }, { sameMachine }] = await Promise.all([import('./joined-twins.js'), import('./daemon-twins.js'), import('../session-channel/revoked-hosts.js')]);
+  const [{ joinedTwins }, { daemonTwinGroups }, { sameMachineReader }] = await Promise.all([import('./joined-twins.js'), import('./daemon-twins.js'), import('../session-channel/revoked-hosts.js')]);
   const rows = config.hosts ?? {};
   const main = new Map(joinedTwins(rows, config.net).map((t) => [t.alias, t.joined]));
   const one = (name: string): string => main.get(name) ?? name;
   // The pairs as recorded, also of a machine none of whose names can be used now (joinedTwins leaves those out).
   const groups = daemonTwinGroups(rows);
+  const sameMachine = sameMachineReader();
   return (a, b) => one(a) === one(b) || groups.some((g) => g.includes(a) && g.includes(b)) || sameMachine(a, b);
 }
 

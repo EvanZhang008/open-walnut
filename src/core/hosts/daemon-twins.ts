@@ -228,12 +228,17 @@ export function daemonTwinsKnown(host: string, others: readonly string[]): boole
   return !!g && others.every((o) => g.has(o))
 }
 
+/** The aliases of a group whose rows still connect where they did when it was read. */
+function stillThere(group: ReadonlyMap<string, string>, rows: TwinRows): string[] {
+  return [...group].filter(([alias, reach]) => rows[alias] && reachOf(rows[alias]) === reach).map(([alias]) => alias)
+}
+
 /** The groups of aliases of one daemon whose rows still connect where they did, two or more each. */
 export function daemonTwinGroups(rows: TwinRows): string[][] {
   const out: string[][] = []
   let whole = true
   for (const g of groups) {
-    const members = [...g].filter(([alias, reach]) => rows[alias] && reachOf(rows[alias]) === reach).map(([alias]) => alias)
+    const members = stillThere(g, rows)
     if ([...g.keys()].some((a) => !rows[a])) whole = false
     if (members.length >= 2) out.push(members)
   }
@@ -255,7 +260,13 @@ export function rowsOfOneMachine(host: string, rows: TwinRows): string[] {
 
 /** The other aliases of `host`'s daemon in the last snapshot, by the rows last read in full (a sync read: a ban, revoked-hosts.ts). */
 export function daemonTwinsOfNow(host: string): string[] {
-  return daemonTwinGroups(lastRows).find((g) => g.includes(host))?.filter((a) => a !== host) ?? []
+  // Only the host's own groups are checked against the rows: this is asked of every host in turn.
+  for (const g of groups) {
+    if (!g.has(host)) continue
+    const members = stillThere(g, lastRows)
+    if (members.length >= 2 && members.includes(host)) return members.filter((a) => a !== host)
+  }
+  return []
 }
 
 /**
