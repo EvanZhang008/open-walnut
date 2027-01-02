@@ -481,7 +481,7 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     const card = cardNow();
     // The card's one field stays live on a greyed card (FollowUp stayLive): only a cover takes it.
     const own = card ? ownFieldOf(card) : null;
-    const live = [...Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]') && !answersNext(f)), ...(own && !own.closest('[inert]') ? [own] : [])];
+    const live = [...Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]') && !answersNext(f)), ...(own && !own.closest('[inert]') && !answersNext(own) ? [own] : [])];
     const joined = (f: HTMLElement) => { const box = f.closest<HTMLElement>(BOX_ROW); return !!box && saidIn(box).some((id) => !said.has(id)); };
     const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {

@@ -391,6 +391,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const ownRow = (id: string): OwnRow | null => (light && ownDraft ? { key: id === inRowOf ? reply.key : null, draft: ownDraft, onTyped: id === (its ?? took)?.id ? setTypedIt : NO_TYPED, fold: foldOf(things.find((x) => x.id === id)?.names ?? [], id), past: !stands.has(id) } : null);
   // His words take it from that row to the foot: the focus goes with it.
   const rowWas = useRef(inRowOf), follows1 = !!rowWas.current && !inRowOf && !!root.current?.querySelector(OWN_ROW)?.contains(document.activeElement);
+  // A low card above a chat draws no row but the question's: there this field takes what he types with no room of its own, till the card draws it (top-thread-light.css).
+  const wentOn = useRef(false);
+  wentOn.current = !inRowOf && (wentOn.current || follows1);
   useLayoutEffect(() => { rowWas.current = inRowOf; if (follows1) fieldIn(root.current?.querySelector('.org-request-foot.is-own'))?.focus({ preventScroll: true }); });
   // He writes on under the decision he answered, and its row goes, or is made anew, as the agent answers him or the thread has his answer (thread-card-boxes.tsx DecisionRow): his caret, and what he had begun, are in the Request's field.
   const typing = light && document.activeElement, within = typing && typing.closest(UNDER_DECISION) && root.current?.contains(typing) ? typing : null, wrote1 = useRef<string | null>(null);
@@ -440,7 +443,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   });
   const ownKey = owns && reply.key && (light ? reply.key : <FieldRightOver.Provider value={meets}>{reply.key}</FieldRightOver.Provider>), lastRow = !light || (!served && (!!key || done));
   // Under the question it is for where another waits, else under all that was said.
-  const ownRowHere = light && ownKey && (!lastRow || under) ? <div key="own row" ref={readyRow} className="org-request-foot is-own" data-testid="org-request-own-row" data-ready={inSight ? undefined : ''}><span className="org-request-foot-end">{ownKey}</span></div> : null;
+  const ownRowHere = light && ownKey && (!lastRow || under) ? <div key="own row" ref={readyRow} className="org-request-foot is-own" data-testid="org-request-own-row" data-ready={inSight ? undefined : ''} data-follows={wentOn.current ? '' : undefined}><span className="org-request-foot-end">{ownKey}</span></div> : null;
   const asksAt = ownRowHere && under ? inOrder.findIndex((g) => ('node' in g ? g.key === under : g.items.some((x) => 'x' in x && x.x.key === under))) : -1, nameHere = asksAt < 0 ? undefined : asksOfRow(inOrder[asksAt]!);
   // After what he said there already.
   const underAt = asksAt < 0 ? -1 : inOrder.reduce((last, g, i) => (nameHere?.includes(('node' in g ? sentOn.get(g.key) : onAskOf(g)) ?? '') ? i : last), asksAt);

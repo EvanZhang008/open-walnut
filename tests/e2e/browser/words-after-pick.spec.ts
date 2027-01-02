@@ -279,6 +279,46 @@ for (const { width, how, view } of HALVES) test(`half a sentence after a pick st
   await shot('sent')
 })
 
+/** The same with the question coming once his sentence is sent, his caret in the empty field. */
+for (const width of [1568, 390]) for (const view of ['list', 'top'] as const) test(`a second sentence is no answer to a question that came after the first: ${view}, ${width}`, async ({ page, request }) => {
+  const id = `th-00003${(n + 1).toString(16).padStart(3, '0')}0000`, { lead } = await leadWith(request, [id], true, [POTS]), sid = await startNode(request, lead), top = view === 'top'
+  const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/second-${view}-${width}-${name}.png` }) }
+  await send(request, 'patch', `/api/tasks/${lead}`, top ? { threads_on: true } : { threads_only: true })
+  const sent = sends(page)
+  await page.setViewportSize({ width: 1568, height: 995 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: true, top_thread: true }); await seedColumns(page, [sid]); await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('threads-only-view')
+  if (!top) await pane.getByTestId('org-threads-view-list').click()
+  await page.setViewportSize({ width, height: 995 })
+  const root = top ? page.locator('.top-row-float').or(panel.getByTestId('session-top')) : pane
+  if (top && !(await option(root.first(), POTS).isVisible())) await panel.getByTestId('top-thread-row-title').click({ timeout: 60_000 })
+  await root.getByTestId('org-answer-option').filter({ hasText: POTS.pick, visible: true }).first().click({ timeout: 60_000 })
+  await root.locator('[data-testid="org-thread-box-reply"], [data-testid="chat-thread-card-reply"]').filter({ visible: true }).first().click()
+  const now = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!, news = async () => (await now()).messages.flatMap((m) => m.replies ?? []).find((r) => r.kind === 'ask' && r.ask === NEWS)
+  const says = async (words: string) => { await page.keyboard.type(words, { delay: 30 }); await shot(`typed-${words === WORDS ? 1 : 2}`); await page.keyboard.press('Enter'); await expect.poll(async () => (await now()).messages.some((m) => m.text === words), { timeout: 30_000 }).toBe(true) }
+  await says(WORDS)
+  const caret = page.locator('textarea:focus'), came = page.getByText(top ? /1 more waits on you/ : /^(1 )?new$/i).filter({ visible: true }).first()
+  await expect(caret, 'his caret is in the empty field').toHaveValue('')
+  const read = readOf(page, NEWS), stood = (await caret.boundingBox())!
+  await asksMore(request, { lead, sid, id }, 'reply')
+  await read
+  await atRest(page.locator('body, textarea:focus').last())
+  await shot('came')
+  await expect(caret, 'and is there as the question comes').toHaveValue('')
+  expect.soft(Math.abs((await caret.boundingBox())!.y - stood.y), 'in the same place').toBeLessThanOrEqual(1)
+  await says(NEXT)
+  await shot('went')
+  expect(await news(), JSON.stringify(sent.find((x) => x.message === NEXT))).toBeTruthy()
+  expect((await news())!.acted, `the new question waits: ${JSON.stringify(sent.find((x) => x.message === NEXT))}`).toBeUndefined()
+  // He goes on to it, and then to its field: that one answers it.
+  await came.click()
+  await atRest(page.locator('body'))
+  await shot('on-to-it')
+  const own = page.getByRole('textbox', { name: /answer/i }).or(page.locator('textarea[placeholder*="my own answer"]')).filter({ visible: true }).last()
+  await own.click({ timeout: 20_000 }); await page.keyboard.type(FRESH); await page.keyboard.press('Enter')
+  await expect.poll(async () => !!(await news())?.acted, { timeout: 30_000, message: 'answered in its own field' }).toBe(true)
+})
+
 for (const width of [1568, 390]) for (const view of ['list', 'conversation'] as const) for (const how of ['pick', 'words'] as const) test(`a sentence from the first question's field stands at that question and moves nothing: ${view}, ${width}, after ${how === 'pick' ? 'a pick' : 'words'}`, async ({ page, request }) => {
   const id = `th-00002${(n + 1).toString(16).padStart(3, '0')}0000`, LONG = { ...POTS, text: Array.from({ length: 24 }, (_, i) => `Pot ${i + 1} stands by the shed and is cracked from the rim down to its foot.`).join('\n\n') }
   const { lead } = await leadWith(request, [id], true, [SHELF, LONG]), sid = await startNode(request, lead)

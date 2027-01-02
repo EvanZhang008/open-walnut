@@ -40,6 +40,9 @@ export function hisMove(was: OrgThread, now: OrgThread, at: number = Date.now())
 }
 
 
+/** His caret is in a field of the card `root` that he opened: not one that stands ready for a next word, nor one his answer went from. */
+const goesOnIn = (root: Element | null | undefined): boolean => { const at = document.activeElement; return !!at && !!root?.contains(at) && at.matches('textarea') && !at.closest('[data-ready], .thread-stay-field, [inert]'); };
+
 const FIELDS = new WeakMap<OrgThread, OrgThread>();
 /** `drawn`, answered in the field `was` had: the same object for the same one. */
 function inField(drawn: OrgThread, was: OrgThread): OrgThread {
@@ -73,7 +76,7 @@ function lessChat(drawn: OrgThread, was: OrgThread): OrgThread {
 
 /**
  * The next reading `now` of the thread on show, drawn as `was` and known as `had`: what came waits, until his own move, while he is on
- * the card (`on`) and something of it waits on him, or words of his stand on it (`writes`). Changes `had`.
+ * the card (`on`) and something of it waits on him, or words of his, or his caret in a field he goes on in, stand on it (`writes`). Changes `had`.
  */
 export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = false, on = true, writes = false } = {}): OrgThread {
   const waited = writes || had.waits.size > 0 || (on && !!waitsAs(was));
@@ -81,7 +84,8 @@ export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = 
   // The question on show in new words, with the same choices, is no other one: it is read where it stands.
   const at = asAsked(was);
   showWaits(had, ({ decides, reply }) => (decides || reply.kind === 'ask') && sameAsked(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
-  const goes = moves || hisMove(was, now);
+  // What he sends from a field he goes on in is no moving on: his next letter is for that field too.
+  const goes = moves || (!writes && hisMove(was, now));
   if (had.waits.size && goes) showWaits(had);
   const all = standsAs(had, was), drawn = waited && !goes ? lessChat(all, was) : all;
   // Its task's question, asked by the thread itself since: the same one, in another field. His is the one he is in.
@@ -102,8 +106,8 @@ export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread |
     if (!t) { had.current = null; return rows; }
     const of = (all: typeof rows) => all?.find((x) => same(x, t)) ?? t;
     if (!had.current || !same(had.current.row, t)) had.current = knownOf(of(last.current.rows));
-    // Words he writes on it since his answer: he is on it again, and has not moved on.
-    const writes = cardsWithWords([t.id]).size > 0;
+    // Words he writes on it since his answer, or his caret in a field he went on in (one that only stands ready after a pick is none): he is on it again, and has not moved on.
+    const writes = cardsWithWords([t.id]).size > 0 || goesOnIn(root());
     const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current || (!writes && !!gave?.current(t)), on: isOnCard(root()), writes });
     return drawn === t ? rows : rows!.map((x) => (x === t ? drawn : x));
   }, [rows, on, shown, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `root`: where the card is, read then

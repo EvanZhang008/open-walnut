@@ -42,6 +42,8 @@
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-boxes-ground.is-requests.is-requests.is-requests { padding-block: 4px 0; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-boxes-ground.has-decision > .org-thread-boxes > .org-thread-box[data-with-choices] { display: block; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box[data-with-choices] > :is(.org-request-title, .org-request-asked, .org-request-state, .org-request-shared, .org-request-foot, .org-thread-box-last, .org-thread-entry-meta, .org-thread-box-reply, .org-thread-box-sent, .org-answer-note, .thread-ack-stay-label) { display: none; }
+/* He went on in the field as the question's row went: it has his caret and his letters, with no room here, till the card draws it. */
+.session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box[data-with-choices] > .org-request-foot.is-own[data-follows] { display: block; position: absolute; inset: auto 0 0; height: 1px; margin: 0; overflow: clip; opacity: 0; pointer-events: none; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box > .org-request-decision.org-request-decision { margin-top: 0; }
 .session-top:is([data-room="lean"], [data-room="min"], [data-room="box"]) .top-thread-list .thread-light .org-thread-box.is-decision > .org-thread-decision-question { margin-top: 4px; }
 /* Its Acknowledge in the line of his own row, at that row's end inside the frame. */
