@@ -187,6 +187,17 @@ describe('what a window shows comes back with it', () => {
     expect(shared(COLUMNS)).toBe(strip('s2', 's1', 's3', 'pin-b'))
   })
 
+  it('a crashed panel taken out of the saved columns reads them, and shows none of the other window\'s', async () => {
+    elsewhere(COLUMNS, strip('s1'))
+    const tab = new FakeStorage()
+    const a = await open(tab)
+    a.layout.readColumns('homeColumns')
+    elsewhere(COLUMNS, strip('s9'))
+    a.layout.dropSavedColumn('homeColumns', 'crashed')
+    a.leave()
+    expect((await open(tab)).layout.readColumns('homeColumns').map((c) => c.id)).toEqual(['s1'])
+  })
+
   it('what the Org page reads of Home\'s columns is not what Home shows', async () => {
     elsewhere(COLUMNS, strip('s1'))
     const tab = new FakeStorage()

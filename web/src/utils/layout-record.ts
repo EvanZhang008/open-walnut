@@ -208,7 +208,7 @@ export function readString(field: LayoutField, stores: LayoutStores = {}): strin
 
 /** Drop one column from a saved strip (a panel that crashed, closed before its host could persist). */
 export function dropSavedColumn(field: LayoutField, id: string, store: Store | null = local()): void {
-  const cols = readColumns(field, { local: store });
+  const cols = peekColumns(field, { local: store });
   if (cols.some((c) => c.id === id)) writeColumns(field, cols.filter((c) => c.id !== id), store);
 }
 
