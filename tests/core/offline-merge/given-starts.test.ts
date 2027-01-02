@@ -4,7 +4,8 @@
  * journal, the session in the host's, and nothing orders the two drains. Against the real task store, session
  * tracker, ledger and conflict log of a temp home:
  *   - either journal first: the session is the task's, once, and its process is never asked to end;
- *   - a session with no grant waits, and when no grant comes it is named in a letter and left running;
+ *   - a session with no grant waits, and when no grant comes it is named in a letter and left running, also where the
+ *     companion that gave it was replaced before its journal was read;
  *   - the task has its session here too: both stay, and the letter names the host;
  *   - a grant is open, over a restart too, until that host's journal was read after it, and as long as it is
  *     the companion hears that its copy of the task is behind.
@@ -127,6 +128,24 @@ describe('the session of a start the companion gave to a host', () => {
       expect(stops).toEqual([])
       expect(await getSessionsForTask(id)).toEqual([])
     }
+  })
+
+  it('the companion was replaced before its grant was read: once the new one was read to its end the wait is over, and a letter says so', async () => {
+    await drain(journal(COMPANION, [], 'journal-of-the-first'))
+    const id = await bed('Water bed 8'), s = sid(), rec = run(s, id), host = journal(HOST, [rec])
+    const tries = () => _setHandoverBackoffForTesting([1, 1], { notYetTries: 0, notYetWaitsMs: [0] })
+    tries()
+    for (let i = 0; i < 6; i++) await drain(host)
+    expect(host.pending, 'no companion answered since').toHaveLength(1)
+    expect(await companionStartWait((await getTask(id))!, 0)).toBe('wait')
+    await drain(journal(COMPANION, [], 'journal-of-the-second'))
+    for (let i = 0; i < 6 && host.pending.length; i++) await drain(host)
+    expect(host.pending).toEqual([])
+    const told = entriesOf(rec.opId).filter((e) => e.kind !== 'waiting')
+    expect(told).toHaveLength(1)
+    expect(JSON.stringify(told[0])).toMatch(new RegExp(`set up anew.*its session ${s} on ${HOST} is left running|its session ${s} on ${HOST} is left running.*set up anew`))
+    expect(stops).toEqual([])
+    expect(await companionStartWait((await getTask(id))!, 0)).toBe('go')
   })
 
   it('started here too: both stay, the second on a task of its own, and the letter names the host', async () => {

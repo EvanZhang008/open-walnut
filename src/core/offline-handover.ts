@@ -1305,9 +1305,13 @@ async function applyTaken(
       const unbounded = byCompanion || onItsWay;
       const { notYet, notYetAll, early } = freeWaits(fail?.unbounded && !unbounded ? undefined : fail, err.notYet === true, fail?.notYet);
       const since = fail?.since ?? mark();
-      const over = byCompanion && !onItsWay && emptyAsOf > since && !companionReplacedSince(record.at + batch.offset);
+      const madeAt = record.at + batch.offset, replaced = byCompanion && companionReplacedSince(madeAt);
+      // A start the companion gave: its word was in the journal of the one before, which nothing brings any more. The
+      // session is never ended, so the new one's journal read to its end is the end of the wait, and the letter names it.
+      const given = (record as { given?: unknown }).given === true;
+      const over = byCompanion && !onItsWay && emptyAsOf > since && (!replaced || given);
       const free = unbounded ? !over : early;
-      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, over, since, unbounded, tell: byCompanion && !onItsWay && !early, reason: over ? `${reason}, and your cloud companion has handed over all it recorded` : reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
+      return waitApart(batch, record, { key, retryKey, count: free ? fail?.count ?? 0 : count, notYet, notYetAll, free, over, since, unbounded, tell: byCompanion && !onItsWay && !early, reason: over ? `${reason}, and ${replaced ? companionWaitWords(madeAt) : 'your cloud companion has handed over all it recorded'}` : reason, taskId, callerSid, opName, letter, ...(err.callerOnly ? { callerOnly: err.callerOnly } : {}), ...(err.untilDone ? { untilDone: err.untilDone, told: fail?.told } : {}) });
     }
     if (count <= retryBackoffMs.length) {
       const wait = retryBackoffMs[count - 1];
