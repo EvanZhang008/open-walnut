@@ -22,7 +22,7 @@ trap 'rm -rf "$W"' EXIT
 written() {
   # $1 the repository, then what git log lists: "written <commit> <time> <title>" of each.
   r_=$1; shift
-  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@"
+  git -C "$r_" -c core.quotePath=false -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@"
 }
 changes() {
   # $1 the repository, then the files, or none for all. Of each commit in $W/listed, for each file it changed, "part <commit> <exact> <own>":
@@ -31,7 +31,7 @@ changes() {
   r_=$1; shift
   [ -s "$W/listed" ] || return 0
   for u_ in 3 0; do
-    git -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U$u_ \\
+    git --literal-pathspecs -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U$u_ \\
       --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv --no-walk=unsorted --stdin -- "$@" < "$W/listed" > "$W/patch" || return 1
     # Each file's change as a commit of its own to patch-id, under a number as long as a commit's name. No line of a file's text starts a line here.
     : > "$W/of"
@@ -138,8 +138,9 @@ echo done
 `
 
 /**
- * Which of these commits a branch of another host's checkout holds, and the changes that landed on it
- * lately in these files. Args: <checkout> <ref> <days> <n> <n shas> <paths...>
+ * Which of these commits a branch of another host's checkout holds, and what the commits changed that landed
+ * on it lately and were written in one of these seconds, or else that touch one of these files (in those files).
+ * Args: <checkout> <ref> <days> <n> <n shas> <m> <m times> <paths...>
  *   held <sha> | part <sha> <exact> <own> | written <sha> <time> <title> | done
  */
 export const SOURCE_SCRIPT = `${GIT_HEAD}
@@ -149,13 +150,20 @@ while [ "$n" -gt 0 ]; do printf '%s\\n' "$1" >> "$W/want"; shift; n=$((n - 1)); 
 git -C "$R" rev-parse --verify -q "$REF^{commit}" > /dev/null || { echo 'bad	the branch is not there'; exit 0; }
 git -C "$R" rev-list "$REF" > "$W/all" || { echo 'bad	its commits could not be listed'; exit 0; }
 grep -Fx -f "$W/want" "$W/all" | sed 's/^/held	/' || :
-if [ $# -gt 0 ]; then
-  # The history is gone through once: that is most of the time it takes.
-  written "$R" --since="$DAYS days ago" "$REF" -- "$@" > "$W/written" || { echo 'bad	its changes could not be read'; exit 0; }
-  cut -f2 "$W/written" > "$W/listed"
-  changes "$R" "$@" || { echo 'bad	its changes could not be read'; exit 0; }
-  cat "$W/written"
-fi
+n=$1; shift; : > "$W/times"
+while [ "$n" -gt 0 ]; do printf '%s\\n' "$1" >> "$W/times"; shift; n=$((n - 1)); done
+if [ -s "$W/times" ]; then
+  written "$R" --since="$DAYS days ago" "$REF" > "$W/log" || { echo 'bad	its changes could not be read'; exit 0; }
+  awk -F '\\t' 'NR == FNR { want[$0]; next } $3 in want' "$W/times" "$W/log" > "$W/written"
+elif [ $# -gt 0 ]; then
+  # With the files named to git, this walk takes minutes: it lists what each commit touched, and they are picked here.
+  printf '%s\\n' "$@" > "$W/files"
+  written "$R" --name-only --no-renames --since="$DAYS days ago" "$REF" > "$W/log" || { echo 'bad	its changes could not be read'; exit 0; }
+  awk 'NR == FNR { want[$0]; next } /^written\\t/ { w = $0; next } w != "" && ($0 in want) { print w; w = "" }' "$W/files" "$W/log" > "$W/written"
+else echo done; exit 0; fi
+cut -f2 "$W/written" > "$W/listed"
+changes "$R" "$@" || { echo 'bad	its changes could not be read'; exit 0; }
+cat "$W/written"
 echo done
 `
 

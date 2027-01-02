@@ -301,7 +301,7 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
       expect(git(source, 'show', '--format=', '--name-only')).toBe('g.txt')
       await goes()
     })
-    it('there are many of them, in more files than are asked about in one go', async () => {
+    it('there are many of them, in more files than are looked for by name', async () => {
       const names = Array.from({ length: 450 }, (_, i) => `many/${i}.txt`)
       const all = (...l: Array<string | number>) => Object.fromEntries(names.map((n) => [n, lines(...l)]))
       shared(all(1, 2, 3, 4, 5))
@@ -468,6 +468,10 @@ describe('a pod is kept, with its reason, for', () => {
     put(copy(), { 'c.txt': lines(1, 2) }, 'first'); put(copy(), { 'c.txt': lines(1, 3) }, 'second', T2)
     put(source, { 'c.txt': lines(1, 3) }, 'joined', T2)
     await kept(/2 commits found nowhere else \(.*; commits joined into one or split as they landed are not recognized\)/)
+  })
+  it('a large one that never landed, and it says how far it was looked for', async () => {
+    put(copy(), Object.fromEntries(Array.from({ length: 101 }, (_, i) => [`many/${i}.txt`, 'x\n'])))
+    await kept(/1 commit found nowhere else .*; they touch 101 files/)
   })
   it('a commit only a tag names, light or with a note', async () => {
     git(copy(), 'checkout', '-q', '--detach'); commit(copy(), 'c.txt', 'three\n'); git(copy(), 'tag', 'light')

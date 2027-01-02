@@ -53,9 +53,8 @@ const AWAY_TOLD_MS = 6 * 60 * 60_000
 const RELAY_MS = 60 * 60_000
 const DROP_MS = 2 * 60_000
 const DAY_MS = 24 * 60 * 60_000
-/** Files asked about in one go, and how many times: what stands in more of them is not looked for. */
-const PATHS_MAX = 400
-const PATHS_ASKS = 10
+/** What landed is looked for by the files it touches in no more of them than this: the time it takes grows with each. */
+const PATHS_MAX = 100
 const SUBSCRIBER = 'pod-closing'
 const DELETED = 'Its pod and disk were deleted after its task was done. Its conversations and files are kept in Walnut.'
 
@@ -326,40 +325,44 @@ async function findElsewhere(pod: string, scan: PodScan, config: Config): Promis
     return lines.map((l) => l.split('\t'))
   }
   type Source = { host: string; path: string; ref: string }
-  const ask = async (src: Source, paths: string[]) => {
+  const ask = async (src: Source, times: string[] = [], paths: string[] = []) => {
     const there: Changes = { parts: new Map(), files: new Map(), written: new Map() }
-    for (const [kind, sha, ...rest] of await answer(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, ...paths.map((p) => `:(literal)${p}`)], 5 * 60_000)) {
+    for (const [kind, sha, ...rest] of await answer(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, String(times.length), ...times, ...paths], 5 * 60_000)) {
       if (kind === 'held') e.held.add(sha)
       else takeChange(there, kind, sha, rest)
     }
     for (const p of [...there.parts.values()].flat()) if (p.exact) e.exact.add(p.exact)
     for (const [sha, w] of there.written) {
       const landed = e.landed.get(w) ?? new Map<string, Set<string>>()
-      // Asked about more files than fit in one go, the same commit answers again with the rest of them.
-      landed.set(sha, new Set([...landed.get(sha) ?? [], ...(there.parts.get(sha) ?? []).map((p) => p.own).filter(Boolean)]))
+      // By its time it is read whole, by its files only in those.
+      if (!landed.has(sha)) landed.set(sha, new Set((there.parts.get(sha) ?? []).map((p) => p.own).filter(Boolean)))
       e.landed.set(w, landed)
     }
   }
   const sources: Source[] = []
   for (const { source: src } of config.pods?.repos ?? []) {
     if (!src?.host || !src.path || !src.ref) continue
-    try { await ask(src as Source, []); sources.push(src as Source) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
+    try { await ask(src as Source); sources.push(src as Source) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
   }
-  // What no source holds may have landed there under another hash: looked for by what it changed, in those files.
-  const paths = new Set<string>()
+  // What no source holds may have landed there under another hash. A land keeps the second a commit was written in, so that is asked first.
+  const missing = () => scan.repos.flatMap((r) => onlyHere(r, e).shas.map((sha) => ({ r, sha })))
+  const everywhere = async (...what: [string[], string[]?]) => {
+    for (const src of sources) try { await ask(src, ...what) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
+  }
+  const times = new Set<string>()
   for (const r of sources.length ? scan.repos : []) {
     const { shas } = onlyHere(r, e)
     if (!shas.length) continue
     try {
       for (const [kind, sha, ...rest] of await answer(pod, CHANGES_SCRIPT, [r.path, ...new Set([...shas, ...shas.flatMap((s) => writtenWith(r, s))])], 9 * 60_000)) takeChange(r, kind, sha, rest)
     } catch (err) { e.notes!.push(`its changes could not be read (${errText(err)})`); r.parts.clear() }
-    // A name git puts in quotes is asked about by none: its commit stays.
-    for (const s of shas) for (const p of r.files.get(s) ?? []) if (!p.startsWith('"')) paths.add(p)
+    for (const s of shas) { const t = r.written.get(s)?.split('\t')[0]; if (t && /^[0-9]+$/.test(t)) times.add(t) }
   }
-  const list = [...paths].slice(0, PATHS_MAX * PATHS_ASKS)
-  for (const src of sources) {
-    try { for (let i = 0; i < list.length; i += PATHS_MAX) await ask(src, list.slice(i, i + PATHS_MAX)) } catch (err) { e.notes!.push(`${src.ref} on ${src.host} could not be read (${errText(err)})`) }
-  }
+  if (times.size) await everywhere([...times])
+  // Else in commits written by others, or anew: every file's change exactly. A name git puts in quotes is asked about by none.
+  const paths = new Set(missing().flatMap(({ r, sha }) => r.files.get(sha) ?? []).filter((p) => !p.startsWith('"')))
+  if (paths.size > PATHS_MAX) e.notes!.push(`they touch ${paths.size} files, more than are looked for among other commits`)
+  else if (paths.size) await everywhere([], [...paths])
   for (const r of scan.repos) {
     const { shas, unknown } = onlyHere(r, e)
     if (!shas.length && !unknown) continue
