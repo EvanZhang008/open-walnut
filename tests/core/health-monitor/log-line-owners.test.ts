@@ -23,6 +23,7 @@ import { BUILTIN_ALARMS, logLineOwners } from '../../../src/core/health-monitor/
 import { healthSeriesNamesOf, RESUME_MACHINE_METRIC } from '../../../src/core/health-monitor/collect.js'
 import { LINKS_CUT_METRIC } from '../../../src/core/hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../../../src/core/pods/pod-wait-metric.js'
+import { POD_UNSAVED_LINE, POD_UNSAVED_METRIC } from '../../../src/core/pods/unsaved-metric.js'
 import { LINK_CLOSED_LOG_LINE, LINK_LOST_METRIC, LOST_IN_UPDATE_LOG_LINE, LOST_TOGETHER_LOG_LINE } from '../../../src/providers/link-lost-metric.js'
 import { HOST_BUSY_METRIC } from '../../../src/core/hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../../../src/core/hosts/shell-broken-count.js'
@@ -69,6 +70,8 @@ const CONSTANTS: Record<string, string> = {
   DELIVERY_STUCK_METRIC,
   STUCK_LOG_LINE,
   POD_WAIT_METRIC,
+  POD_UNSAVED_METRIC,
+  POD_UNSAVED_LINE,
 }
 
 function srcFiles(dir: string, out: string[] = []): string[] {

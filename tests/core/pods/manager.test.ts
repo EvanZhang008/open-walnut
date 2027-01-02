@@ -218,6 +218,24 @@ describe('a pod being deleted', () => {
   })
 })
 
+describe('a pod that is not being saved', () => {
+  it('is counted for its alarm once for each time it begins, and not at all for a pod broken on purpose', async () => {
+    const { snapshot } = await import('../../../src/core/observability/metrics.js')
+    const counted = () => snapshot().series.find((c) => c.name === 'pods.save_failed')?.sum ?? 0
+    const view = { name: 'pod-t1', taskId: 't1', state: 'awake' as const }
+    const unsaved = { since: '2030-01-01T00:00:00.000Z', tries: 1, error: 'context deadline exceeded' }
+    put({ state: 'awake', ready_at: 'T' }); w.rows.set('pod-t1', { on: true })
+    const before = counted()
+    for (const [v, n] of [[view, 0], [{ ...view, unsaved }, 1], [{ ...view, unsaved: { ...unsaved, tries: 2 } }, 1], [view, 1], [{ ...view, unsaved: { ...unsaved, since: '2030-01-01T01:00:00.000Z' } }, 2]] as const) {
+      cluster.pods.set('pod-t1', v); await sweepPods()
+      expect(counted() - before).toBe(n)
+    }
+    Object.assign(w.tasks.get('t1')!, { tags: ['trial:pods'] })
+    cluster.pods.set('pod-t1', { ...view, unsaved: { ...unsaved, since: '2030-01-01T02:00:00.000Z' } }); await sweepPods()
+    expect(counted() - before).toBe(2)
+  })
+})
+
 describe('a message to a task whose pod was deleted', () => {
   const saved = { at: 'T', sessions: 1, files: 2, bytes: 3 }
   beforeEach(() => {

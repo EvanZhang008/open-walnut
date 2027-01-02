@@ -68,6 +68,8 @@ const STATES: Record<string, PodState> = {
 
 const HAS_WORKER = new Set(['ACTOR_STATE_RUNNING', 'ACTOR_STATE_RESUMING', 'ACTOR_STATE_SUSPENDING', 'ACTOR_STATE_REVERTING'])
 
+/** Saves that worked took 90 seconds at most, for 9 GB. */
+const SAVE_SLOW_MS = 3 * 60_000
 const UPLOAD_WAIT_MS = 5 * 60_000
 /** Days a snapshot set aside stays, where the config says nothing. Walnut's own number. */
 export const KEEP_OLD_DAYS = 7
@@ -115,6 +117,8 @@ export class SubstrateDriver implements PodDriver {
   /** How many changes each actor had: a list read across one is an old one. */
   private readonly changes = new Map<string, number>()
   private readonly saveDue = new Map<string, number>()
+  /** Saves (sleeps too) that have not worked: since when they are tried, and what the last one said. Until one works. */
+  private readonly unsaved = new Map<string, { since: number; tries: number; error?: string }>()
   private readonly beingSaved = new Set<string>()
   /** When each snapshot was begun, by its uuid: Substrate does not say. */
   private readonly begun = new Map<string, number>()
@@ -179,6 +183,7 @@ export class SubstrateDriver implements PodDriver {
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
         ...(machine ?? (job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {})),
         ...(savedAt ? { savedAt: new Date(savedAt).toISOString() } : {}),
+        ...this.notSaved(name),
         ...(lost ? { lost: true } : { keptGb: this.o.snapshotGb }),
       })
     }
@@ -189,6 +194,7 @@ export class SubstrateDriver implements PodDriver {
     // The actor's name is all Substrate keeps for us, so the task must be readable from it.
     if (podNameFor(req.taskId) !== name || name.slice('pod-'.length) !== req.taskId) throw new Error(`the task id ${req.taskId} does not fit in a pod name`)
     await this.o.ate(['create', 'actor', name, '-a', this.o.atespace, '--template', this.o.template])
+    this.unsaved.delete(name)
     this.start(name, 'opening', async () => {
       await this.o.ate(['create', 'egress-policy', name, '-a', this.o.atespace, '-f', '-'], JSON.stringify({ metadata: { atespace: this.o.atespace, name: 'default' }, rules: this.o.egressRules }))
       await this.resume(name)
@@ -225,6 +231,7 @@ export class SubstrateDriver implements PodDriver {
     const lost = actor?.status?.state === 'ACTOR_STATE_CRASHED' && this.nothingKept(actor)
     if (lost) throw new Error(lost)
     this.lostMachine.delete(name)
+    this.unsaved.delete(name)
     this.start(name, 'waking', () => this.bringBack(name))
   }
 
@@ -549,7 +556,21 @@ export class SubstrateDriver implements PodDriver {
    * upload loses the actor.
    */
   private async suspend(name: string): Promise<void> {
-    await this.onMachine(name, ['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async'])
+    const now = this.unsaved.get(name) ?? { since: this.now(), tries: 0 }
+    this.unsaved.set(name, now)
+    try { await this.onMachine(name, ['suspend', 'actor', name, '-a', this.o.atespace, '--mode=async']) } catch (err) {
+      now.tries++
+      now.error = message(err)
+      throw err
+    }
+    this.unsaved.delete(name)
+  }
+
+  /** Said as soon as one failed, or has taken longer than any that works: the pod stands still all that time, and a later failure ends it. */
+  private notSaved(name: string): Pick<DriverPod, 'unsaved'> {
+    const u = this.unsaved.get(name)
+    if (!u || (!u.tries && this.now() - u.since < SAVE_SLOW_MS)) return {}
+    return { unsaved: { since: new Date(u.since).toISOString(), tries: u.tries, error: u.error ?? `its save has not ended after ${Math.round((this.now() - u.since) / 60_000)} minutes` } }
   }
 
   /** A change its machine takes part in. A silent machine never answers, so `leaveDead` ends the asking. */
@@ -749,6 +770,7 @@ export class SubstrateDriver implements PodDriver {
     await this.untilHeard(name, 'delete')
     this.lostMachine.delete(name)
     this.saveDue.delete(name)
+    this.unsaved.delete(name)
   }
 
   private async actors(): Promise<AteActor[]> {

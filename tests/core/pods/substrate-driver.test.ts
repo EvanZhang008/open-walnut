@@ -308,6 +308,31 @@ describe('the Substrate backend', () => {
     expect(f.calls).toHaveLength(4)
   })
 
+  it('says at once that a pod is not being saved: a save that failed, one that does not end, until one works', async () => {
+    const f = fake({ saveEveryMs: 15 * MIN, firstSaveMs: 5 * MIN })
+    await f.driver.open(NAME, REQ); await f.settle()
+    f.holdCalls()
+    f.clock.t += 5 * MIN; await f.driver.tick(); await f.settle()
+    const since = new Date(f.clock.t).toISOString()
+    expect((await f.one())?.unsaved).toBeUndefined()
+    f.clock.t += 4 * MIN
+    expect(await f.one()).toMatchObject({ state: 'awake', unsaved: { since, tries: 0, error: 'its save has not ended after 4 minutes' } })
+    f.failOn('suspend'); f.release(); await f.settle()
+    expect((await f.one())?.unsaved).toEqual({ since, tries: 1, error: 'suspend was refused' })
+    // Lost and brought back, it is at what was stored: what failed on its old machine is over.
+    const lost = fake({ saveEveryMs: 15 * MIN, firstSaveMs: 5 * MIN })
+    lost.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1', stored: true }); lost.failOn('suspend')
+    await lost.driver.sleep(NAME); await lost.settle()
+    expect((await lost.one())?.unsaved).toMatchObject({ tries: 1 })
+    lost.failOn(undefined); lost.actors.set(NAME, { ...lost.actors.get(NAME)!, state: 'ACTOR_STATE_CRASHED', worker: undefined, crash: 'killed' })
+    await lost.driver.recover(NAME); await lost.settle()
+    expect(await lost.one()).toMatchObject({ state: 'awake' }); expect((await lost.one())?.unsaved).toBeUndefined()
+    f.failOn(undefined)
+    // One pass finishes what the failed save left, the next one saves.
+    for (let i = 0; i < 2; i++) { f.clock.t += MIN; await f.driver.tick(); await f.settle() }
+    expect((await f.one())?.unsaved).toBeUndefined()
+  })
+
   // 2026-12-31: test pods stood still 8 to 20 at a time every 15 minutes, for a snapshot nobody reads.
   it('never stops a test pod for a save, and still moves it off a machine that shuts down', async () => {
     const test = 'pod-test-1'

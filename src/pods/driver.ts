@@ -14,6 +14,7 @@ export interface DriverPod {
   machine?: 'silent' | 'lost'
   lost?: boolean
   savedAt?: string
+  unsaved?: { since: string; tries: number; error: string }
   keptGb?: number
   /** On the machines for tests: counted at their price. */
   machines?: 'tests'

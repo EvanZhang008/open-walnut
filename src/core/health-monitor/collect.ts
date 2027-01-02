@@ -18,6 +18,7 @@ import fsp from 'node:fs/promises'
 import { addObserveTap } from '../observability/metrics.js'
 import { setLogLevelTap } from '../../logging/subsystem.js'
 import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
+import { POD_UNSAVED_METRIC } from '../pods/unsaved-metric.js'
 import { seriesKeyOf } from './evaluate.js'
 import { signatureKey } from './signature.js'
 import { USAGE_COUNTERS } from '../usage-watch/counters.js'
@@ -46,7 +47,7 @@ export const DISK_WRITTEN_METRIC = 'process.disk_written_mb'
 export const DISK_WRITTEN_DAY_METRIC = 'process.disk_written_gb_24h'
 
 /** Registry counters kept as `<name>{labels}` sums (the real-use recorder's too: usage-watch/record.ts). */
-const COUNTERS = new Set(['host.link.lost', HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC, HOST_SHELL_BROKEN_METRIC, LINKS_CUT_METRIC, ...USAGE_COUNTERS])
+const COUNTERS = new Set(['host.link.lost', HOST_BUSY_METRIC, HOST_BUSY_PACED_METRIC, HOST_SHELL_BROKEN_METRIC, LINKS_CUT_METRIC, POD_UNSAVED_METRIC, ...USAGE_COUNTERS])
 
 /** Registry latencies kept as a minute max, under the health key their labels map to. */
 function maxKeyOf(name: string, labels: Record<string, string> | undefined): string | null {

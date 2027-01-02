@@ -528,6 +528,8 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   Measured with one checkout of this repository, its packages and 1.5 GB of memory in use, on the
   machines of `nodes.yaml`: 8 seconds still for a save, 3 to 7 to fall asleep, 7 to wake where a machine is ready
   and about 2 minutes where one has to start. On a disk of 125 MB/s a save took 72 seconds;
+- a save that fails, or has not ended after 3 minutes, is said at once (`unsaved` in its view), while the pod still
+  runs: the leader logs `pods: a pod is not being saved` and the alarm `pods.save_failed` rings;
 - a pod on a worker that is shutting down is moved to another before that worker ends;
 - a machine can die and stay listed (no power, or it answers nobody). Kubernetes then keeps its worker's pod
   for the whole grace hour, and Substrate calls what ran there running. The controller looks at each pass: a

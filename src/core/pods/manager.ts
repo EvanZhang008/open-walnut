@@ -10,6 +10,8 @@
 import { notePodReady, notePodWaiting } from '../../providers/host-link-ledger.js'
 import { isClaudeLine } from '../../providers/pod-what-runs.js'
 import { log } from '../../logging/index.js'
+import { isPodTrial } from './pod-wait-metric.js'
+import { noteUnsaved } from './unsaved-metric.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { clause, errClause } from '../../utils/format.js'
 import { linkIsDown, withLinkWait } from '../transfer/link-wait.js'
@@ -1076,6 +1078,7 @@ async function sweepOne(b: PodBackendConfig, was: Task, status: PodsStatus, live
     else await removePodHost(pod.name).catch(() => {})
     return
   }
+  noteUnsaved(view, task.id, isPodTrial(task))
   if (view.monthUsd !== undefined && view.monthUsd !== pod.month_usd) await say(task.id, { month_usd: view.monthUsd })
   if (view.lost) { await lostForGood(b, task.id, pod, view.message); return }
   if (pod.wants === 'wake') { void driveWake(task.id); return }

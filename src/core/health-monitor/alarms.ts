@@ -23,6 +23,7 @@ import { HOST_BUSY_METRIC } from '../hosts/busy-count.js'
 import { HOST_SHELL_BROKEN_METRIC } from '../hosts/shell-broken-count.js'
 import { LINKS_CUT_METRIC } from '../hosts/links-cut-count.js'
 import { POD_WAIT_METRIC } from '../pods/pod-wait-metric.js'
+import { POD_UNSAVED_LINE, POD_UNSAVED_METRIC } from '../pods/unsaved-metric.js'
 import { LINK_CLOSED_LOG_LINE, LOST_IN_UPDATE_LOG_LINE, LOST_TOGETHER_LOG_LINE } from '../../providers/link-lost-metric.js'
 
 /**
@@ -212,6 +213,14 @@ export const BUILTIN_ALARMS: readonly AlarmDef[] = [
     metric: POD_WAIT_METRIC, kind: 'gauge', stat: 'max', periodMin: 30, comparison: '>', threshold: 15 * 60_000,
     evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
     unit: 'ms', action: { then: 'fix-task' },
+  },
+  {
+    id: 'pods.save_failed',
+    title: 'A task\'s pod is not being saved',
+    description: 'Pods whose regular save failed, or did not end within 3 minutes, in the last 30 minutes. Such a pod stands still while each try lasts; a later failed try ends it, and it goes back to its last good save, without what it did since. The log line "pods: a pod is not being saved" names the pod and what its cluster said.',
+    metric: POD_UNSAVED_METRIC, kind: 'counter', stat: 'sum', periodMin: 30, comparison: '>=', threshold: 1,
+    evaluationPeriods: 1, datapointsToAlarm: 1, missing: 'notBreaching',
+    unit: 'pods', action: { then: 'fix-task' }, logLines: [signatureKey('session', POD_UNSAVED_LINE)],
   },
   {
     // 2026-12-11: a note to a stopped task waited 230 hours, its sender told once on day one and
