@@ -76,6 +76,7 @@ import { createHeldCatalogs } from './held-catalogs-core.js'
 import { createLiveSettings } from './live-settings-core.js'
 import { createSessionActs, SEND_AGAIN } from './session-act-core.js'
 import { createSessionControl } from './session-control-core.js'
+import { createTurnMoves } from './turn-moves-core.js'
 import { findDeliveryMarkers, journalMarks } from './marker-find-core.js'
 import { createOfflineSearch } from './offline-search-core.js'
 import { createBoardOffline } from './offline-board-core.js'
@@ -1674,10 +1675,11 @@ const { STREAM_COMPACT_IDLE_MS, STREAM_COMPACT_SWEEP_MS, streamCompact, streamFo
   compactIdleStreams } = streamCompaction
 
 // ── C18: the synchronous pre-death fold drain, the stream epoch, the session snapshot and its push (daemon-session-snapshot.ts) ──
+const turnMoves = createTurnMoves()
 const sessionSnapshot = createDaemonSessionSnapshot({ FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout,
   logMsg,
   // The tailer is made further down, so asked on use.
-  subscriberEvent: (ws, sid, ev, data) => subscriberEvent(ws, sid, ev, data) })
+  subscriberEvent: (ws, sid, ev, data) => subscriberEvent(ws, sid, ev, data), noteMove: turnMoves.note })
 const { drainSessionFold, streamEpochOf, assembleSessionSnapshot, pushSnapshot } = sessionSnapshot
 
 // ── daemon-core wiring ──
@@ -4970,6 +4972,7 @@ const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
   quietMs: LEADER_QUIET_MS,
   ownsDir: () => ownsDaemonDir(),
   session: (sid) => sessions.get(sid),
+  turnMoves,
   sidTaken: (sid) => sessions.has(sid) || journaledIds().has(sid),
   ...hostStartSessions,
   answerPermission: (sid, raw, label) => answerPermission(sid, raw, label),

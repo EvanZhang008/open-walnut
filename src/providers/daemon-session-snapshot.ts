@@ -37,10 +37,12 @@ export interface DaemonSessionSnapshotDeps<W extends { readyState: number }> {
    * result as already seen, and a death snapshot reached it before that result.
    */
   subscriberEvent: (ws: W, sid: string, ev: string, data: Record<string, unknown>) => void
+  /** Each change of a session, for the times of its turns (turn-moves-core.ts). `began`: this runtime started its process. */
+  noteMove?: (sid: string, snapshot: SessionSnapshot, began: boolean) => void
 }
 
 export function createDaemonSessionSnapshot<W extends { readyState: number }>(deps: DaemonSessionSnapshotDeps<W>) {
-  const { FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout, logMsg, subscriberEvent } = deps
+  const { FOLD_REBUILD_CHUNK, SNAPSHOT_COALESCE_MS, TAILER_CARRY_MAX, sessions, applyTaskEvent, setTimeout, clearTimeout, logMsg, subscriberEvent, noteMove } = deps
 
   // ── C18: synchronous pre-death fold drain ──
   // The CLI writes its final `result` + companion `idle` lines microseconds before
@@ -190,6 +192,7 @@ export function createDaemonSessionSnapshot<W extends { readyState: number }>(de
     const prev = session.lastPushedSnapshot
     if (prev && !snapshotDiffers(prev, snapshot)) return
     session.lastPushedSnapshot = snapshot
+    noteMove?.(sid, snapshot, !!session.spawnTs)
     for (const ws of session.subscribers) {
       if (ws.readyState === 1) {
         try { subscriberEvent(ws, sid, 'snapshot', { sid, snapshot }) } catch {}

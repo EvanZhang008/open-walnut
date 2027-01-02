@@ -5,6 +5,7 @@
  * Each function is checked with the leader live, the leader away, and a daemon that no
  * longer owns its directory.
  */
+import { turnEndOf } from '../../src/providers/turn-moves-core.js'
 import { describe, expect, it } from 'vitest'
 import { createFollowerEntry, type FollowerEntryDeps } from '../../src/providers/follower-entry-core.js'
 import type { HostStartAnswer, HostStartPlan } from '../../src/providers/host-start-core.js'
@@ -85,6 +86,7 @@ function rig(over: { live?: boolean; owner?: boolean; handover?: boolean; backup
     sidTaken: (sid: string) => sid === 'sid-used',
     ran: (sid: string) => sid === 'sid-cut',
     answerPermission: async (...a: unknown[]) => { calls.push(['answerPermission', ...a]); return { ok: true as const, allow: true } },
+    turnMoves: { endOf: turnEndOf, of: (sid: string) => (sid === 'sid-a' ? [{ at: '2026-11-01T00:00:00.000Z', state: 'working' as const }] : []) },
     sessionControl: {
       stop: async (...a: unknown[]) => { calls.push(['stopSession', ...a]); return ok({ stopped: true }) },
       interrupt: async (...a: unknown[]) => { calls.push(['interruptSession', ...a.slice(0, 2), (a[4] as () => unknown)()]); return ok({ interrupted: true }) },
@@ -143,6 +145,7 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(e.sessions('/other')).toEqual({ host: '', asOf: null, sessions: [] })
     const out = e.sessions(HOME) as { sessions: Array<Record<string, unknown>> }
     expect(out.sessions[0]).toMatchObject({ sid: 'sid-a', state: 'working', prompt: { requestId: 'r1', toolName: 'Bash', input: { c: 1 } }, lastActiveAt: '2026-11-01T00:00:00.000Z' })
+    expect(out.sessions[0]!.moves).toEqual([{ at: '2026-11-01T00:00:00.000Z', state: 'working' }])
     // The stop that stands over it, and nothing of a turn that was never folded here.
     expect(out.sessions[1]).toEqual({ sid: 'sid-b', state: 'stopped', stop: { id: 's-1', at: '2026-11-01T00:00:00.000Z', by: 'agent', how: 'session' } })
   })

@@ -33,9 +33,39 @@ describe('the row of a session on this host', () => {
     expect(withLiveSession(row(), liveSessionOf({ state: 'stopped', stop: { id: 's-1', at: AT, how: 'session' } })).personStop).toMatchObject({ by: 'unknown' })
   })
 
+  it('says when its turns here began and ended: the copy\'s moves, then the ones seen here', () => {
+    const T = (m: number) => `2026-12-20T13:${String(m).padStart(2, '0')}:00.000Z`
+    const move = (m: number, process_status: string) => ({ timestamp: T(m), process_status, reason: 'x', changed_by: 'session-runner' })
+    const read = (moves: unknown[], over: Record<string, unknown>, live: Record<string, unknown>) => {
+      const r = withLiveSession(row({ status_history: undefined, ...over } as Partial<SessionRecord>), liveSessionOf({ lastActiveAt: T(50), moves, ...live }), () => Date.parse(T(59)))
+      expect(r.last_status_change).toBe(r.status_history?.[0]?.timestamp)
+      return (r.status_history ?? []).map((h) => `${h.timestamp.slice(14, 16)} ${h.process_status} ${h.reason}`)
+    }
+    const idle = { state: 'idle', lastTurn: 'completed' }
+    // A turn the primary saw begin: this host saw it begin a moment later, which is no second start.
+    expect(read([{ at: T(5), state: 'idle', end: 'completed' }, { at: T(2), state: 'working' }], { status_history: [move(1, 'running')] }, idle)).toEqual(['05 idle turn_completed', '01 running x'])
+    // One sent here since: its start and its end, over what the copy knew.
+    expect(read([{ at: T(9), state: 'idle', end: 'completed' }, { at: T(7), state: 'working' }, { at: T(3), state: 'idle' }], { process_status: 'idle', status_history: [move(4, 'idle'), move(1, 'running')] }, idle))
+      .toEqual(['09 idle turn_completed', '07 running message_sent', '04 idle x', '01 running x'])
+    // A session started here has no history of its own.
+    expect(read([{ at: T(3), state: 'idle', end: 'interrupted' }, { at: T(2), state: 'working' }], {}, { ...idle, lastTurn: 'interrupted' })).toEqual(['03 idle turn_interrupted', '02 running message_sent'])
+    expect(read([{ at: T(2), state: 'working' }], {}, { state: 'working' })).toEqual(['02 running message_sent'])
+    expect(read([{ at: T(6), state: 'stopped' }, { at: T(2), state: 'working' }], {}, { state: 'stopped', stop: stop({ by: 'task:lead' }) })).toEqual(['06 stopped expected_teardown', '02 running message_sent'])
+    // Not seen by a process manager restarted since: a turn's end is the last write, its start is not known.
+    expect(read([], { status_history: [move(1, 'running')] }, idle)).toEqual(['50 idle turn_completed', '01 running x'])
+    expect(read([], { process_status: 'idle', status_history: [move(1, 'idle')] }, { state: 'working' })).toEqual(['01 idle x'])
+  })
+
   it('a session this host judges, and one nothing is known of, are left as they are', () => {
     const own = row({ judge: 'host' } as Partial<SessionRecord>), other = row()
     expect(withLiveSession(own, liveSessionOf({ state: 'stopped' }))).toBe(own)
+    // The start of a turn its runner was not there for is the one thing added: never a second start, never a state.
+    const T = (m: number) => `2026-12-20T13:0${m}:00.000Z`
+    const moves = [{ at: T(6), state: 'idle', end: 'completed' }, { at: T(5), state: 'working' }, { at: T(2), state: 'working' }]
+    const h = (m: number, process_status: string) => ({ timestamp: T(m), process_status, reason: 'x', changed_by: 'session-runner' })
+    const judged = (...status_history: unknown[]) => withLiveSession({ ...own, process_status: 'idle', status_history } as SessionRecord, liveSessionOf({ state: 'idle', moves })) as SessionRecord
+    expect(judged(h(7, 'idle'), h(3, 'stopped'), h(1, 'running')).status_history!.map((m) => `${m.timestamp[15]} ${m.process_status}`)).toEqual(['7 idle', '5 running', '3 stopped', '1 running'])
+    expect(judged(h(7, 'idle'), h(4, 'running')).status_history).toHaveLength(2)
     expect(withLiveSession(other, undefined)).toBe(other)
   })
 })

@@ -626,6 +626,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/session-control-core.ts',
   // The stop that stands over a session here, for the rows its server shows (session-stop-facts.ts).
   'src/providers/session-stop-facts.ts',
+  // When a session here went to work and came to rest, for the same rows (turn-moves-core.ts).
+  'src/providers/turn-moves-core.ts',
   // The offline search on a host: same rule.
   'src/providers/offline-search-core.ts',
   'src/providers/offline-board-core.ts',

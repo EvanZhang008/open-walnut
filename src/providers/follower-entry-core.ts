@@ -17,6 +17,7 @@
  */
 import type { OneStart } from './one-start-core.js'
 import type { SessionControl } from './session-control-core.js'
+import type { TurnMoves } from './turn-moves-core.js'
 import type { LeaderBook } from './leader-core.js'
 import type { OfflineHost } from './offline-host-core.js'
 import type { HostStart, HostStartAnswer, HostStartPlan, TaskStartFields } from './host-start-core.js'
@@ -81,6 +82,8 @@ export interface FollowerEntryDeps<L> {
   answerPermission(sid: string, raw: Record<string, unknown>, label: string): Promise<{ ok: true; allow: boolean } | { ok: false; error: string; errorKind: string }>
   /** A stop or an interrupt of a session here (session-control-core.ts). */
   sessionControl: SessionControl
+  /** When a session here went to work, came to rest and ended, and how a turn did (turn-moves-core.ts). */
+  turnMoves: Pick<TurnMoves, 'of' | 'endOf'>
   /** Start the CLI from the plan through the session start gate (clock-host-start-core.ts `spawn`, the same function). */
   spawn(home: string, taskId: string, plan: HostStartPlan, messageId: string): Promise<unknown>
   /** Ends a session's process group with SIGTERM (clock-host-start-core.ts `stop`, the same function). */
@@ -205,9 +208,10 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       const prompt = pc && req.subtype === 'can_use_tool'
         ? { requestId: pc.reqId, toolName: pc.toolName || (typeof req.tool_name === 'string' ? req.tool_name : 'tool'), input: req.input ?? {}, ...(typeof req.decision_reason === 'string' ? { reason: req.decision_reason } : {}) }
         : null
-      const ended = live?.foldState?.turnActive ? null : live?.foldState?.lastResult
+      const lastTurn = live?.foldState?.turnActive ? undefined : deps.turnMoves.endOf(live?.foldState?.lastResult)
+      const moves = deps.turnMoves.of(s.sid)
       const stop = stops.get(s.sid)
-      return { ...s, state: !running ? 'stopped' : live!.foldState?.turnActive ? 'working' : 'idle', ...(ended && (ended.isError || ended.aborted !== undefined) ? { lastTurn: ended.isError ? 'failed' : ended.aborted ? 'interrupted' : 'completed' } : {}), ...(stop ? { stop } : {}), ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
+      return { ...s, state: !running ? 'stopped' : live!.foldState?.turnActive ? 'working' : 'idle', ...(lastTurn ? { lastTurn } : {}), ...(moves.length ? { moves } : {}), ...(stop ? { stop } : {}), ...(prompt ? { prompt } : {}), ...(lastActiveAt ? { lastActiveAt } : {}) }
     })
     return { host: copy.host, asOf: copy.asOf, sessions: list }
   }

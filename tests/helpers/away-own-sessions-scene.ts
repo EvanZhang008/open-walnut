@@ -68,6 +68,17 @@ export function awayOwnSessionsScene(o: {
         session_list: listed.find((s) => [s.id, s.claudeSessionId, s.sessionId].includes(t.sid))?.process_status,
       }
     }
+    /**
+     * The turn a job sent at `sentAt` has ended, by the one field it reads of the task's session: `status_history`,
+     * newest first, its move out of `running` and before it the move to `running`, both since the send.
+     */
+    const lastTurn = async (t: { id: string; sid: string }, sentAt: number): Promise<Answer> => {
+      const s = (good(await job('api', { method: 'GET', path: `/api/sessions/task/${t.id}` })).sessions as Answer[]).find((x) => x.claudeSessionId === t.sid)!
+      const [end, start] = (s.status_history ?? []) as Answer[]
+      return { now: s.process_status, end: end?.process_status, why: end?.reason, start: start?.process_status, since: [start, end].map((m) => Date.parse(m?.timestamp ?? '') >= sentAt), inOrder: String(start?.timestamp) <= String(end?.timestamp), active: Date.parse(s.lastActiveAt) >= sentAt }
+    }
+    // (A row its own host writes says why in its runner's words.)
+    const endedTurn = { now: 'idle', end: 'idle', why: o.judged ? expect.any(String) : 'turn_completed', start: 'running', since: [true, true], inOrder: true, active: true }
     const all = (state: string) => ({ task_get: state, task_get_bulk: state, session: state, session_v1: state, task_sessions: state, sessions_of_task: state, session_list: state })
     const hold = async (t: { id: string; sid: string }, name: string) => {
       await midTurn(t.sid, async () => good(await job('task_send', { to: t.id, title: 'Keep raking', text: `please hold until ${gate(name)}`, expect_reply: false, wake: true })))
@@ -109,10 +120,22 @@ export function awayOwnSessionsScene(o: {
     it('every read says what a session does now, not what the copy said when the primary left', async () => {
       keepLogsOnFailure(() => c, `away-own-sessions-${o.label}-live`)
       expect(await states(long)).toEqual(all('running'))
+      // The turn the copy saw begin goes on: its start is the newest move. (A row its own host writes was made running.)
+      if (!o.judged) expect((await rowOf(long.sid)).status_history?.[0]).toMatchObject({ process_status: 'running' })
+      const releasedAt = Date.now()
       fs.writeFileSync(gate('H'), '')
       await waitFor(() => turnsWith(c, long.sid, 'released') > 0 || null, 90_000, 'its turn to end')
       await new Promise((r) => setTimeout(r, 2_000))
       expect(await states(long)).toEqual(all('idle'))
+      expect(await lastTurn(long, releasedAt)).toMatchObject({ now: 'idle', end: 'idle', since: [false, true], active: true })
+      // A message a job sends into a running process: that turn's start and its end too, in a session of either side.
+      for (const t of [row, bed]) {
+        const sentAt = Date.now()
+        good(await job('task_send', { to: t.id, title: 'And weed', text: `weed it ${t.id}`, expect_reply: false, wake: true }))
+        await waitFor(() => turnsWith(c, t.sid, `weed it ${t.id}`) > 0 || null, 90_000, 'the message to be answered')
+        await looked()
+        expect(await lastTurn(t, sentAt)).toEqual(endedTurn)
+      }
       expect(await states(bed)).toEqual(all('idle'))
       expect((await rowOf(bed.sid)).status_reason).toBe('turn_completed')
     }, 300_000)
@@ -144,8 +167,11 @@ export function awayOwnSessionsScene(o: {
       // Noted for the primary under its own id, where the primary judges the session.
       if (!(o.judged && t === row)) expect(hostJournal(c).filter((r) => r.kind === 'stop' && r.sid === t.sid)).toMatchObject([{ stopRequestId: stopped.stopRequest.id, by: 'agent' }])
       // It was nobody's wish that it waits: the next message starts it again.
+      const sentAt = Date.now()
       good(await job('task_send', { to: t.id, title: 'Again', text: `rake it again ${t.id}`, expect_reply: false, wake: true }))
       await waitFor(() => turnsWith(c, t.sid, `rake it again ${t.id}`) > 0 || null, 120_000, 'the session to go on')
+      await looked()
+      expect(await lastTurn(t, sentAt)).toEqual(endedTurn)
     }, 300_000)
 
     it.each(both)('a person\'s Stop ends the turn of %s, then the session, and the row says it was theirs', async (_what, t) => {
