@@ -11922,9 +11922,11 @@ export class DaemonConnection {
             if (result.ok && result.alive) {
               // Transport-fact patch (no status fields → bypasses the C2 gate):
               // the projection never writes pid, and a rescued record without
-              // one is re-orphaned by the health monitor's dead-pool drain.
-              if (rescuedPid != null) {
-                await updateSessionRecord(s.claudeSessionId, { pid: rescuedPid } as any)
+              // one is re-orphaned by the health monitor's dead-pool drain. A session
+              // just adopted reads live already and has none yet: the host's snapshot names it.
+              const pid = rescuedPid ?? (s.pid == null ? (result as DaemonGetStateResult).snapshot?.pid : null)
+              if (pid != null) {
+                await updateSessionRecord(s.claudeSessionId, { pid } as any)
                   .catch(() => {})
               }
               await this.reattachRecoveredSession(s.claudeSessionId, true)
