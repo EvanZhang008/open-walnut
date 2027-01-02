@@ -27,6 +27,8 @@ vi.mock('../../src/constants.js', () => createMockConstants('walnut-replica-op-r
 const REFUSAL_CODES = new Set(['needs_leader', 'leader_only', 'vault_not_here', 'secrets_need_mac', 'not_supported_cloud', 'not_running', 'unavailable'])
 /** The probe's replica holds no copies yet: a route that reads one answers `copy_unreadable`, which a replica with its copies does not. */
 const NO_COPY_YET = 'copy_unreadable'
+/** The task the probe names is in no copy, so it may exist at the leader (row-source.ts copyMayLackTasks): said of that task, never of the op. */
+const NOT_IN_COPY = 'made_while_away'
 const SID = 'aaaaaaaa-1111-4111-8111-00000000c4c4'
 
 let env: HostReplicaEnv | null = null
@@ -78,7 +80,7 @@ async function probe(p: string): Promise<{ answered: boolean; said: string }> {
       code = pick(b.code, e?.code, typeof b.error === 'string' && /^[a-z_]+$/.test(b.error) ? b.error : undefined, b.status)
       why = pick(b.why, e?.why)
     } catch { /* not json */ }
-    const refused = why !== NO_COPY_YET && (r.status === 501 || r.status === 503 || REFUSAL_CODES.has(code))
+    const refused = why !== NO_COPY_YET && why !== NOT_IN_COPY && (r.status === 501 || r.status === 503 || REFUSAL_CODES.has(code))
     return { answered: !refused, said: `${r.status}${code ? ` ${code}` : ''}${why ? ` (${why})` : ''}` }
   } catch (err) {
     // A route that runs past the probe's wait ran: it is not a refusal.

@@ -29,6 +29,7 @@ import { threadsCopyClock } from '../core/replication/kinds/threads-follower.js'
 import { installHeldThreadWrites } from './threads-overlay.js'
 import { createOverlay, watchMaxAgeMs, type Overlay, type OverlayKind } from './overlay.js'
 import { createWritePort, type BoardBase, type PortAnswer, type TaskRow, type WriteActor, type WritePort } from './write-port.js'
+import { awayStops } from './away-stops.js'
 import { awayWrites } from './away-writes.js'
 import { awayNotes } from './away-notes.js'
 import { awayReads, overlayBoard, overlayTiers, SYNC_FIELD } from './away-reads.js'
@@ -38,9 +39,8 @@ import { writeActorOf } from './write-actor.js'
 import type { SessionRecord } from '../core/types.js'
 import type { AwayStart } from '../core/offline-merge/task-row-fold.js'
 import type { CallerTaskRow } from '../core/sessions/caller-placement.js'
-import { awayStops } from './away-stops.js'
 import type { AskLaunch } from './ask-launch.js'
-import { copyHoldsTask, copyMayLackTasks, copyRowSource, type RowSource } from './row-source.js'
+import { companionMakesTasks, copyHoldsTask, copyMayLackTasks, copyRowSource, type RowSource } from './row-source.js'
 
 /** The daemon capability note writes away ride on (WP11). */
 const NOTE_JOURNAL_CAP = 'note-journal-v1'
@@ -252,8 +252,8 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
     // The tasks whose sessions this host runs and judges read the status derived now, not the copy's.
     ...(opts.hostKey ? { shownStatus: hostAwayStatus(opts.hostKey).current } : {}),
     ...(source.kind === 'slice' ? { noCopy: true } : {}),
-    // A copy holds every task but the ones the cloud companion makes while it leads (row-source.ts).
-    ...(source.kind === 'copy' ? { mayLackTasks: copyMayLackTasks, holdsTask: copyHoldsTask } : {}),
+    // A copy holds every task but the ones made since its last round (row-source.ts).
+    ...(source.kind === 'copy' ? { mayLackTasks: copyMayLackTasks, companionLeads: companionMakesTasks, holdsTask: copyHoldsTask } : {}),
   })
   opts.setRpcAnswer(wsWrites({
     port, sessionHere, linked,

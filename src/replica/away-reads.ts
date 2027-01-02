@@ -24,10 +24,9 @@
  *       /sessions/task/:taskId                      first (away-live-rows.ts); the route answers
  *   GET /tasks/:id/<any other>, /v1/...             a task made here that the route cannot
  *                                                   find: 503 needs_leader, never "not found"
- *   any read of one task, or a bulk read naming it,  while the cloud companion leads, a task
- *   that neither the copy nor the overlay holds      the copy may lack it: the companion made it
- *                                                   (row-source.ts copyMayLackTasks), so 503
- *                                                   needs_leader `made_while_away`, which the
+ *   any read of one task, or a bulk read naming it,  this host has no copy, and the task may
+ *   that neither the copy nor the overlay holds      exist (row-source.ts copyMayLackTasks), so
+ *                                                   503 needs_leader `made_while_away`, which the
  *                                                   daemon asks the companion; never "not found"
  *   GET /v1/sessions                                this host's sessions with their live state
  *                                                   (follower.sessions), a task made here named
@@ -58,7 +57,7 @@ import { createBoardOffline, type OfflineSliceBoard } from '../providers/offline
 import type { Overlay } from './overlay.js'
 import { createdRow } from './write-port.js'
 import { NEEDS_LEADER_HEADERS, needsLeaderBody } from '../core/replication/needs-leader.js'
-import { MADE_WHILE_AWAY_MESSAGE, MADE_WHILE_AWAY_ROW_NOTE } from './row-source.js'
+import { MADE_WHILE_AWAY_MESSAGE, MADE_WHILE_AWAY_ROW } from './row-source.js'
 import { awayStatus, withHostSessions, withTasksMadeHere } from './away-read-folds.js'
 import type { HostSessionsNow } from './ask-launch.js'
 import { withShownStatus } from './away-status.js'
@@ -88,9 +87,11 @@ export interface AwayReadsDeps {
   noCopy?: boolean
   /**
    * Whether a task neither the copy nor the overlay holds may exist all the same (row-source.ts
-   * copyMayLackTasks: the cloud companion leads and makes tasks of its own); absent: never.
+   * copyMayLackTasks: the leader is away); absent: never.
    */
   mayLackTasks?(): boolean
+  /** Whether the cloud companion leads, and makes tasks of its own meanwhile: a list says so. */
+  companionLeads?(): boolean
   /**
    * Whether the copy holds the task (an id or the start of one): a 404 of a read UNDER one task
    * (its memory file, its sessions) is the companion's only when the task itself is not here.
@@ -432,7 +433,7 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
         make().then((b) => { if (!res.headersSent) json(b) }, () => { if (!res.headersSent) json(fallback) })
         return res
       }
-      /** A task this host does not hold while the companion leads: the companion's to answer (the daemon asks it). */
+      /** A task this host does not hold: whoever may answers it (the daemon asks the companion where that leads). */
       const companionBody = (): unknown => {
         res.status(503)
         for (const [k, v] of Object.entries(NEEDS_LEADER_HEADERS)) res.setHeader(k, v)
@@ -450,13 +451,14 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
           const out = { ...(b as Record<string, unknown>) }
           if (bulk) {
             const folded = res.statusCode < 300 && bulkProject ? overlayBulk(out, deps.overlay, bulkProject) : out
-            // An id still not found after the fold may be the companion's. Every id missing: the companion
-            // answers the whole read. Some held: those rows stay, and each missing row says why it may be.
+            // An id still not found after the fold may exist elsewhere. Every id missing: whoever may answers
+            // the whole read. Some held: those rows stay, and each missing row says that it may exist.
             const rows = Array.isArray(folded.tasks) ? folded.tasks as Array<Record<string, unknown>> : []
             const missing = rows.filter((t) => t?.error === 'not found')
-            if (!missing.length || deps.mayLackTasks?.() !== true) return deps.enrich ? later(() => withExecutions(folded, deps.overlay, deps.enrich!), folded) : json(folded)
-            if (missing.length === rows.length) return companionHolds()
-            return json({ ...folded, tasks: rows.map((t) => (t?.error === 'not found' ? { ...t, note: MADE_WHILE_AWAY_ROW_NOTE } : t)) })
+            const lacks = missing.length > 0 && deps.mayLackTasks?.() === true
+            if (lacks && missing.length === rows.length) return companionHolds()
+            const said = lacks ? { ...folded, tasks: rows.map((t) => (t?.error === 'not found' ? { ...t, ...MADE_WHILE_AWAY_ROW } : t)) } : folded
+            return deps.enrich ? later(() => withExecutions(said, deps.overlay, deps.enrich!), said) : json(said)
           }
           if (boardHit) {
             // `?team=1` answers the team owner's Board (board-v1.ts board_task_id), and the
@@ -467,7 +469,7 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
           if (focus) return json(res.statusCode < 300 ? overlayTiers(out, deps.overlay) : out)
           // A task made here is not in the copy its route reads: answered from the overlay, or the Mac's.
           const made = idOf && res.statusCode === 404 ? deps.overlay.taskForReaders(decode(idOf[1]!), null) as Row | null : null
-          // Neither the copy nor the overlay holds it, and the companion may: never "not found".
+          // Neither the copy nor the overlay holds it, and it may exist: never "not found".
           if (idOf && res.statusCode === 404 && !made && deps.mayLackTasks?.() === true) {
             // The task's own read: not found means the task is not here.
             if (one) return companionHolds()
@@ -499,7 +501,7 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
             return json(out)
           }
           if (Array.isArray(out.tasks)) {
-            const note = !LIST_PATHS.has(path) ? null : deps.noCopy ? NO_COPY_LIST_NOTE : deps.mayLackTasks?.() === true ? COMPANION_LIST_NOTE : null
+            const note = !LIST_PATHS.has(path) ? null : deps.noCopy ? NO_COPY_LIST_NOTE : deps.companionLeads?.() === true ? COMPANION_LIST_NOTE : null
             if (note) out.visibility_note = typeof out.visibility_note === 'string' && out.visibility_note ? `${out.visibility_note} ${note}` : note
             const fromCopy = new Set((out.tasks as Row[]).map((r) => r?.id))
             const tasks = overlayList(req, out.tasks as Row[], deps.overlay).map((r) => (r && typeof r.id === 'string' ? withShownStatus(r, shown) : r))

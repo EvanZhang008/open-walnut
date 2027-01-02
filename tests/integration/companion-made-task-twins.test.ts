@@ -22,7 +22,7 @@
  *   - a bulk read naming a task this host holds and the companion's: the held row as it is, the other
  *     row saying where it may be
  *   - task_list: this host's copy, with the note that what the companion made is not listed yet
- * And with the Mac away but no companion leading, the host answers a task it lacks as before: not found.
+ * And with the Mac away and no companion leading, the host says the same of a task it lacks: never that it does not exist.
  *
  * Hygiene: every dir is a temp dir (short: socket paths); each daemon is stopped by the pid it wrote
  * into its own dir, the fake host server and the mock session by the pids they logged.
@@ -152,7 +152,7 @@ async function startHostServer(): Promise<void> {
   callerTask = (await tm.addTask({ title: 'Ship the venue import', project: 'Acme' })).task.id
   Object.assign(process.env, { WALNUT_ROLE: 'replica', WALNUT_PLACEMENT: 'host', WALNUT_HOST_SERVER: '1' })
   ;(await import('../../src/core/server-role.js'))._resetServerRoleForTesting()
-  const [{ awayReads }, { awayWrites }, { wireAwayStarts }, { copyHoldsTask, copyMayLackTasks, copyMissing }, { createWritePort }, { errorHandler, notFoundHandler }] = await Promise.all([
+  const [{ awayReads }, { awayWrites }, { wireAwayStarts }, { companionMakesTasks, copyHoldsTask, copyMayLackTasks, copyMissing }, { createWritePort }, { errorHandler, notFoundHandler }] = await Promise.all([
     import('../../src/replica/away-reads.js'), import('../../src/replica/away-writes.js'), import('../../src/replica/away-starts.js'),
     import('../../src/replica/row-source.js'), import('../../src/replica/write-port.js'), import('../../src/web/middleware/error-handler.js'),
   ])
@@ -178,7 +178,7 @@ async function startHostServer(): Promise<void> {
     next()
   })
   app.use(express.json())
-  app.use('/api', awayReads({ overlay: overlay as never, answeredAway: () => true, refreshWaitMs: 100, mayLackTasks: copyMayLackTasks, holdsTask: copyHoldsTask }))
+  app.use('/api', awayReads({ overlay: overlay as never, answeredAway: () => true, refreshWaitMs: 100, mayLackTasks: copyMayLackTasks, companionLeads: companionMakesTasks, holdsTask: copyHoldsTask }))
   // The production wiring of the starts (server.ts), over the away pieces as away-wiring.ts hands them on.
   app.use('/api', wireAwayStarts({
     away: { port, actorOf: () => actor, task: shown, missing: copyMissing, overlay },
@@ -278,8 +278,8 @@ describe.skipIf(!BUN)('standalone daemon: a task the cloud companion made while 
       const rows = (mixed.reply as { result: { tasks: Array<Record<string, unknown>>; viaLeader?: unknown } }).result
       expect(rows.viaLeader).toBeUndefined()
       expect(rows.tasks.find((t) => t.id === callerTask)).toMatchObject({ id: callerTask, title: 'Ship the venue import' })
-      expect(rows.tasks.find((t) => t.id === id)).toMatchObject({ id, error: 'not found' })
-      expect(String(rows.tasks.find((t) => t.id === id)?.note)).toContain('cloud companion holds it')
+      expect(rows.tasks.find((t) => t.id === id)).toMatchObject({ id, error: 'not in this host\'s copy', code: 'needs_leader' })
+      expect(String(rows.tasks.find((t) => t.id === id)?.note)).toContain('It may exist')
 
       // Edited while away, then read: the edit (the second member of the class).
       const edited = await gatewayCall(d, SID, 'task_update', { id, tags: ['review'] })
@@ -315,9 +315,11 @@ describe.skipIf(!BUN)('standalone daemon: a task the cloud companion made while 
       expect(list.reply, JSON.stringify(list.reply).slice(0, 600)).toMatchObject({ ok: true })
       expect(JSON.stringify(list.reply)).toContain('the cloud companion leads meanwhile')
 
-      // Mac away, no companion leading: a task the copy lacks is "not found" here, as before.
+      // Mac away, no companion leading: the same answer. Only with the Mac there does a task the copy lacks not exist.
       setLeaderPresence(false, 'mac-away')
       const { copyMissing } = await import('../../src/replica/row-source.js')
+      expect(copyMissing(id)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'made_while_away' } } })
+      setLeaderPresence(true, 'leader')
       expect(copyMissing(id)).toMatchObject({ status: 404 })
       follower.close()
     } finally {
