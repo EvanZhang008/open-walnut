@@ -293,6 +293,14 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
       put(source, { 'f.txt': lines(1, 2, 'theirs', 'mine', 3) })
       await goes()
     })
+    it('and what landed was pulled back into the pod, beside the branch it was made on', async () => {
+      shared({ 'f.txt': lines(1, 2, 3, 4, 5, 6, 7) })
+      put(copy(), { 'f.txt': lines(1, 2, 3, 'mine', 5, 6, 7) })
+      put(source, { 'f.txt': lines(1, 'theirs', 3, 4, 5, 6, 7) }, 'theirs', T2)
+      land()
+      git(copy(), 'fetch', '-q', `file://${source}`, 'main:newest')
+      await goes()
+    })
     it('one of its files had landed already, in a commit of somebody else', async () => {
       shared({ 'f.txt': lines(1, 2, 3, 4, 5), 'g.txt': lines(1, 2, 3, 4, 5) })
       put(copy(), { 'f.txt': lines(1, 2, 'fix', 4, 5), 'g.txt': lines(1, 2, 'mine', 4, 5) })
@@ -430,13 +438,24 @@ describe('a pod is kept, with its reason, for', () => {
     put(source, { 'f.txt': lines('top', 1, 2, 3, 4) }, 'back', T2); put(source, { 'f.txt': lines('top', 1, 2, 'x', 3, 4) }, 'not mine', T1)
     await kept(/1 commit found nowhere else/)
   })
-  it('the second of two commits alike in all but their place, when one landed', async () => {
+  it('the second of two commits alike in all but their place, when one landed: neither is known to be it', async () => {
     const block = (a: string, b: string) => lines('p', 'q', 'r', 's', a, 't', 'u', 'v', 'w', 'x', b, 'y', 'z')
     put(source, { 'f.txt': block('off', 'off') }, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
     put(copy(), { 'f.txt': block('on', 'off') }); put(copy(), { 'f.txt': block('on', 'on') })
     put(source, { 'f.txt': lines('top') + block('off', 'off').replace('s\n', 'S\n').replace('x\n', 'X\n') }, 'theirs', T2)
     put(source, { 'f.txt': lines('top') + block('on', 'off').replace('s\n', 'S\n').replace('x\n', 'X\n') })
-    await kept(/1 commit found nowhere else/)
+    await kept(/2 commits found nowhere else \([0-9a-f]{10} is like another one here/)
+  })
+  it('the same change on two branches over different text, when one landed', async () => {
+    const own = git(copy(), 'branch', '--show-current')
+    put(source, { 'f.txt': lines(1, 2, 3, 4, 5) }, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
+    git(copy(), 'branch', 'other')
+    put(source, { 'f.txt': lines(1, 'theirs', 3, 4, 5) }, 'theirs', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
+    put(copy(), { 'f.txt': lines(1, 'theirs', 3, 'mine', 5) })
+    put(source, { 'z.txt': 'z\n' }, 'between', T2)
+    land()
+    git(copy(), 'checkout', '-q', 'other'); put(copy(), { 'f.txt': lines(1, 2, 3, 'mine', 5) }); git(copy(), 'checkout', '-q', own)
+    await kept(/1 commit found nowhere else \([0-9a-f]{10} is like another one here/)
   })
   it('commits of one file that landed joined into one: the steps between are only here', async () => {
     put(copy(), { 'c.txt': lines(1, 2) }, 'first'); put(copy(), { 'c.txt': lines(1, 3) }, 'second', T2)

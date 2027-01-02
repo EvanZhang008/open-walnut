@@ -129,22 +129,26 @@ function landedAgain(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<str
   if (!parts?.length || parts.length < (repo.files.get(sha)?.length ?? Infinity)) return false
   const same = (p: Part) => e.exact.has(p.exact)
   if (parts.every(same)) return true
-  return !!landedAs(repo, sha, e)?.some((l) => parts.every((p) => same(p) || l.own.has(p.own))) && !alikeBelow(repo, sha, parents)
+  return !!landedAs(repo, sha, e)?.some((l) => parts.every((p) => same(p) || l.own.has(p.own))) && !alike(repo, sha, e, parents)
 }
 const landedAs = (repo: RepoScan, sha: string, e: Elsewhere) => { const w = repo.written.get(sha); return w ? e.landed.get(w) : undefined }
 
-/** Another commit below it with the same lines, second and title: two changes in two places, of which one may have landed. */
-function alikeBelow(repo: RepoScan, sha: string, parents: Map<string, string[]>): boolean {
+/**
+ * Another commit with the same lines, second and title: below it, a second change in another place; on another
+ * branch, maybe the one of the two that landed. One that is elsewhere as itself and not below it is the land, pulled here.
+ */
+function alike(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<string, string[]>): boolean {
   const key = (s: string) => `${repo.written.get(s)}\n${(repo.parts.get(s) ?? []).map((p) => p.own).join()}`
-  const seen = new Set<string>(), todo = [...(parents.get(sha) ?? [])]
+  const others = [...repo.written.keys()].filter((s) => s !== sha && key(s) === key(sha))
+  if (!others.length) return false
+  const below = new Set<string>(), todo = [...(parents.get(sha) ?? [])]
   while (todo.length) {
     const at = todo.pop()!
-    if (seen.has(at)) continue
-    seen.add(at)
-    if (key(at) === key(sha)) return true
+    if (below.has(at)) continue
+    below.add(at)
     todo.push(...(parents.get(at) ?? []))
   }
-  return false
+  return others.some((s) => below.has(s) || !e.held.has(s))
 }
 
 /**
@@ -181,7 +185,8 @@ export function closeVerdict(scan: PodScan, elsewhere: Elsewhere, saved: SaveRes
     const { shas, unknown } = onlyHere(r, elsewhere)
     if (shas.length) {
       const as = (sha: string) => landedAs(r, sha, elsewhere)?.[0]?.sha
-      const list = shas.slice(0, 3).map((s) => { const l = as(s); return s.slice(0, 10) + (l ? ` landed as ${l.slice(0, 10)} with other lines` : '') }).join(', ')
+      const parents = new Map(r.commits.map((c) => [c.sha, c.parents]))
+      const list = shas.slice(0, 3).map((s) => { const l = as(s); return s.slice(0, 10) + (!l ? '' : alike(r, s, elsewhere, parents) ? ` is like another one here, and ${l.slice(0, 10)} may be either` : ` landed as ${l.slice(0, 10)} with other lines`) }).join(', ')
       reasons.push(`${name} has ${shas.length} ${shas.length === 1 ? 'commit' : 'commits'} found nowhere else (${list}${shas.every(as) ? '' : '; commits joined into one or split as they landed are not recognized'})`)
     } else if (unknown) reasons.push(`not every commit of ${name} could be compared`)
   }

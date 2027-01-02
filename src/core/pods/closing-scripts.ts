@@ -22,13 +22,19 @@ unset -f git 2>/dev/null || :
 W=$(mktemp -d) || exit 3
 trap 'rm -rf "$W"' EXIT
 changes() {
-  # $1 the repository, then what git log lists. Of each commit, for each file it changed, "part <commit> <exact> <own>":
+  # $1 the repository, then what git log lists, and after -- in which files alone. Of each commit, for each file it changed, "part <commit> <exact> <own>":
   # the id of that file's change with the three lines around it, and the id of the lines it added and removed
   # alone, which a land beside an edit made meanwhile keeps (-: none). Then "written <commit> <time> <title>".
   r_=$1; shift
+  # The history is gone through once: that is most of the time it takes.
+  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@" > "$W/written" || return 1
+  [ -s "$W/written" ] || return 0
+  while [ $# -gt 0 ] && [ "$1" != -- ]; do shift; done
+  [ $# -gt 0 ] || set -- --
+  cut -f2 "$W/written" > "$W/listed"
   for u_ in 3 0; do
     git -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U$u_ \\
-      --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv "$@" > "$W/patch" || return 1
+      --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv --no-walk=unsorted --stdin "$@" < "$W/listed" > "$W/patch" || return 1
     # Each file's change as a commit of its own to patch-id, under a number as long as a commit's name. No line of a file's text starts a line here.
     : > "$W/of"
     awk -v of="$W/of" '/^commit [0-9a-f]+$/ { c = $2; next } /^diff --git / { k = sprintf("%0" length(c) "d", ++n); print "commit " k; print k, c > of } { print }' "$W/patch" > "$W/each" || return 1
@@ -37,7 +43,7 @@ changes() {
   done
   cut -f1 "$W/u3" > "$W/c3"; cut -f1 "$W/u0" | cmp -s "$W/c3" - || return 1
   cut -f2 "$W/u0" | paste "$W/u3" - | sed 's/^/part	/'
-  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@"
+  cat "$W/written"
 }
 `
 
