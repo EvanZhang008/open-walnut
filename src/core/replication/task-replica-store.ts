@@ -352,6 +352,12 @@ export async function taskCopyRound(): Promise<number> {
   return isFollower() ? (await load()).asOf || 0 : 0
 }
 
+/** How far this box's clock is ahead of the primary's, in ms, as its last round shows it (with the time it took on its way). */
+export async function taskCopyAheadMs(): Promise<number> {
+  const { asOf, at } = await load()
+  return asOf && at ? at - asOf : 0
+}
+
 /** Whether this row is the primary's own, as its last round sent it (no write here since). */
 export async function taskReplicaHoldsRow(id: string): Promise<boolean> {
   if (!isFollower()) return false

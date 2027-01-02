@@ -6,6 +6,7 @@
  *   - the same host again: yes, with no second record; a restart keeps it;
  *   - no record, no yes; the record holds the task's id and the host's name alone;
  *   - once the primary read the journal, none until it was away for the whole takeover window since;
+ *   - a task the primary made or changed after the last beat heard of it: none, on either clock; one only changed here: yes;
  *   - everything the primary must decide, and every task kept private, is refused with words.
  */
 import fs from 'node:fs'
@@ -17,15 +18,17 @@ vi.mock('../../../src/constants.js', () => ({ ...createMockConstants('walnut-sta
 const h = vi.hoisted(() => ({
   gives: true, starts: true, quietMs: 120_000, since: 0, leads: ['devbox', 'newdev'], behind: [] as string[] | 'many' | null, whole: true,
   rows: [] as unknown[], at: { state: 'none' } as { state: string; sid?: string }, seen: undefined as unknown, made: false, restartingUntil: null as number | null,
+  /** When the last beat was heard, here; and how far this box's clock is ahead of the primary's. */
+  saidAt: Infinity as number | null, ahead: 0, writtenHere: false,
   /** What happens elsewhere while the last question is out. */
   meanwhile: (): void => {},
 }))
 vi.mock('../../../src/core/replica-takeover.js', async (orig) => ({ ...(await orig<object>()), leaderExperimentOn: async (id: string) => (id === 'hosts_start_while_away' ? h.gives : h.starts) }))
 vi.mock('../../../src/core/leader/backup-leader.js', async (orig) => ({ ...(await orig<object>()), getBackupLeader: async () => ({
-  tasksBehind: () => h.behind, leadFor: (host: string) => (h.leads.includes(host) ? { walnutId: 'w', epoch: 2 } : null),
+  tasksBehind: () => h.behind, lastBeatAt: () => h.saidAt, leadFor: (host: string) => (h.leads.includes(host) ? { walnutId: 'w', epoch: 2 } : null),
   status: () => ({ leading: h.leads.map((host) => ({ host, epoch: 2, since: h.since })), setAside: [], primaryLastSeenAt: Date.now() - h.quietMs, takeoverMs: 60_000, restartingUntil: h.restartingUntil }),
 }) }))
-vi.mock('../../../src/core/replication/task-replica-store.js', async (orig) => ({ ...(await orig<object>()), taskReplicaHoldsRow: async () => h.whole }))
+vi.mock('../../../src/core/replication/task-replica-store.js', async (orig) => ({ ...(await orig<object>()), taskReplicaHoldsRow: async () => h.whole && !h.writtenHere, taskCopyAheadMs: async () => h.ahead }))
 vi.mock('../../../src/core/companion-sessions.js', async (orig) => ({ ...(await orig<object>()), companionTaskSessionRows: async () => h.rows }))
 vi.mock('../../../src/core/leader/host-started.js', async (orig) => ({ ...(await orig<object>()), hostStarted: () => ({ now: async () => {}, seen: () => h.seen }) }))
 vi.mock('../../../src/core/leader/starts-mark.js', async (orig) => ({ ...(await orig<object>()), startsMade: async () => h.made }))
@@ -33,7 +36,8 @@ vi.mock('../../../src/core/leader/own-started.js', async (orig) => ({ ...(await 
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords, companionJournalTaskIds, drainCompanionJournal } from '../../../src/core/companion-journal.js'
-import { addTask, setProjectMetadata, updateTaskRaw } from '../../../src/core/task-manager.js'
+import { putCompanionBases, wholeBaseRow, writtenBaseRow } from '../../../src/core/companion-bases.js'
+import { addTask, getTask, setProjectMetadata, updateTaskRaw } from '../../../src/core/task-manager.js'
 import { markStart } from '../../../src/core/leader/own-started.js'
 import { journalStartAsked } from '../../../src/core/leader/start-kept.js'
 import { giveStart, givenTo } from '../../../src/core/leader/start-given.js'
@@ -57,7 +61,7 @@ beforeEach(() => {
   _resetCompanionJournalForTesting()
   fs.rmSync(companionJournalDir(), { recursive: true, force: true })
   fs.mkdirSync(WALNUT_HOME, { recursive: true })
-  Object.assign(h, { gives: true, starts: true, quietMs: 120_000, since: Date.now() - 60_000, leads: ['devbox', 'newdev'], behind: [], whole: true, rows: [], at: { state: 'none' }, seen: undefined, made: false, restartingUntil: null, meanwhile: () => {} })
+  Object.assign(h, { gives: true, starts: true, quietMs: 120_000, since: Date.now() - 60_000, leads: ['devbox', 'newdev'], behind: [], whole: true, rows: [], at: { state: 'none' }, seen: undefined, made: false, restartingUntil: null, saidAt: Infinity, ahead: 0, writtenHere: false, meanwhile: () => {} })
   primaryDrains(KINDS)
 })
 afterAll(() => { _resetCompanionJournalForTesting(); fs.rmSync(WALNUT_HOME, { recursive: true, force: true }) })
@@ -122,6 +126,39 @@ describe('the companion gives a start to one machine', () => {
       expect(await giveStart('devbox', other)).toMatchObject({ given: false })
       expect(records().some((r) => r.taskId === other)).toBe(false)
     } finally { at.mockRestore() }
+  })
+
+  it('made or changed on the primary after the last beat heard of it: no, for it may have started it; changed here alone: yes', async () => {
+    const id = await bed(), t = Date.now(), MIN = 60_000
+    const row = (createdAt: number, changedAt: number) => updateTaskRaw(id, { created_at: new Date(createdAt).toISOString(), updated_at: new Date(changedAt).toISOString() } as never, { source: 'test' })
+    const no = async (what: string) => { expect(await giveStart('devbox', id), what).toMatchObject({ given: false, why: 'copy_behind', message: expect.stringContaining('your Mac') }); expect(records()).toEqual([]) }
+    // The bridge went two minutes ago; the copy of a task came by the other door since.
+    h.saidAt = t - 2 * MIN
+    await row(t - MIN, t - MIN); await no('made since')
+    await row(t - 60 * MIN, t - MIN); await no('changed since')
+    await row(t - 60 * MIN, t - 2 * MIN - 1_000); await no('changed as that beat was on its way')
+    h.saidAt = null; await no('no beat known')
+    // The primary's clock is five minutes behind this one: what it made a minute ago says six.
+    h.saidAt = t - 2 * MIN; h.ahead = 5 * MIN
+    await row(t - 6 * MIN, t - 6 * MIN); await no('made since, by a clock that is behind')
+    // Three minutes ahead: made five minutes ago, it says two.
+    h.ahead = -3 * MIN
+    await row(t - 2 * MIN, t - 2 * MIN)
+    expect(await giveStart('devbox', id), 'made before, by a clock that is ahead').toEqual({ given: true })
+
+    // A phone changed it here while the primary was away: the primary's own version is the old one.
+    h.ahead = 0; h.writtenHere = true
+    const other = await bed()
+    const old = { ...(await getTask(other)), updated_at: new Date(t - 30 * MIN).toISOString() }
+    putCompanionBases([{ id: other, row: writtenBaseRow({ note: 'Row 3' }, ['note'], wholeBaseRow({ description: '', summary: '' }, old.updated_at)) }])
+    await updateTaskRaw(other, { created_at: new Date(t - 60 * MIN).toISOString(), updated_at: new Date(t).toISOString(), note: 'Row 3' } as never, { source: 'test' })
+    expect(await giveStart('devbox', other)).toEqual({ given: true })
+    // Its version is not known: no.
+    putCompanionBases([{ id: other, row: writtenBaseRow({ note: 'Row 3' }, ['description', 'note', 'summary'], undefined) }])
+    await updateTaskRaw(other, { note: 'Row 3' } as never, { source: 'test' })
+    fs.rmSync(path.join(companionJournalDir()), { recursive: true, force: true })
+    primaryDrains(KINDS)
+    await no('a version nobody dated')
   })
 
   it('a start of it elsewhere, known or on its way, a moment ago too: no', async () => {

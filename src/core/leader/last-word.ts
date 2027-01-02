@@ -107,6 +107,8 @@ export function createLastWord(deps: { stateFile: string | null; bootAt: number 
     },
     /** What the primary last said of the copy; null: not known. */
     now: (): TasksBehind | null => word?.behind ?? null,
+    /** When the beat that said it was heard, over a restart too; null: not known. */
+    at: (): number | null => word?.at ?? null,
     /** A beat was heard. */
     heard(behind: TasksBehind | null, at: number, walnutId: string | undefined): Promise<void> {
       heardOne = true

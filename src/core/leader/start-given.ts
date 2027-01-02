@@ -9,6 +9,8 @@
  *   - the companion leads that host, and the primary is silent for the whole takeover window;
  *   - the task is the primary's own, placed on that host, and no session, start or kept start of it is known anywhere
  *     (primary-task.ts, start-kept.ts startWay, host-started.ts);
+ *   - the primary made or changed nothing of the task after the last beat heard of it: the copy has a door of its own, and
+ *     what came by it since is the work of a primary that is there, which takes such a task for its own to start;
  *   - a task kept from outside services (marked local in a synced project, private) is never given;
  *   - the yes is written in this companion's journal first (`start-given`: the task's id and the host's name alone),
  *     in the same step as the last look. The primary reads there which machine to wait for, and takes the
@@ -82,6 +84,7 @@ async function judge(host: string, taskId: string): Promise<Given> {
     return no(e?.why ?? 'start_not_given', e?.message ?? `The cloud companion did not give this start. ${AGAIN}`)
   }
   const leader = await (await import('./backup-leader.js')).getBackupLeader()
+  if (await changedSince(row, leader?.lastBeatAt() ?? null)) return no('copy_behind', 'Your Mac made or changed this task after the cloud companion last heard from it, so it may be starting it. Its first start needs your Mac.')
   const session = (await (await import('../companion-sessions.js')).companionTaskSessionRows(taskId)).length > 0
   const [ownMade] = await Promise.all([startsMade(), hostStarted().now()])
   const { at, owed, kept } = await startWay(taskId)
@@ -105,6 +108,18 @@ async function judge(host: string, taskId: string): Promise<Given> {
 
 const hasSession = (): Given => no('task_has_session', 'This task has a session already; going on with it needs your Mac.')
 const onItsWay = (): Given => no('start_on_its_way', `A start of this task may be on its way on another machine already. ${AGAIN}`)
+
+/** A change as a beat was on its way may be missing in what that beat said of the copy (replication/copy-behind.ts). */
+const BEAT_ON_ITS_WAY_MS = 5_000
+
+/** The primary made or changed the task after the beat heard at `beatAt`, on this box's clock; not known: yes. What was written to it here is no change of the primary's. */
+async function changedSince(task: TaskRow, beatAt: number | null): Promise<boolean> {
+  if (beatAt === null) return true
+  const [{ taskCopyAheadMs, taskReplicaHoldsRow }, { leaderChangedAt }] = await Promise.all([import('../replication/task-replica-store.js'), import('../companion-bases.js')])
+  const changed = await taskReplicaHoldsRow(task.id) ? task.updated_at : leaderChangedAt(task.id)
+  const latest = Math.max(Date.parse(String(task.created_at)), Date.parse(String(changed))) + await taskCopyAheadMs()
+  return !(latest < beatAt - BEAT_ON_ITS_WAY_MS)
+}
 
 /** Where the primary placed the task: the machine its folder is on, else its project's. */
 async function placedOn(host: string, task: TaskRow, meta: { default_host?: unknown } | null): Promise<boolean> {

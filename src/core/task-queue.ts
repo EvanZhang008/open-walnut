@@ -235,7 +235,7 @@ function releaseLive(id: string): void {
  */
 export function noteKnownTaskRows(rows: readonly Task[], skipped: readonly string[] = []): void {
   const held = new Set(skipped);
-  putCompanionBases(rows.filter((t) => t && typeof t.id === 'string' && !held.has(t.id) && !liveInFlight.has(t.id)).map((t) => ({ id: t.id, row: wholeBaseRow(baseRowOf(t)) })));
+  putCompanionBases(rows.filter((t) => t && typeof t.id === 'string' && !held.has(t.id) && !liveInFlight.has(t.id)).map((t) => ({ id: t.id, row: wholeBaseRow(baseRowOf(t), t.updated_at) })));
 }
 
 /** These tasks are gone here: their bases go with them (not one whose live op is on its way). */

@@ -110,6 +110,13 @@ const WHOLE = '_whole'
 /** In a base row: when each field was last written here (this box's clock, ms), until a copy of the leader's row takes its place. */
 const WRITTEN_AT = '_at'
 
+/** In a base row: when the leader last changed the task, by its own clock (its row's `updated_at`), whatever was written here since. */
+const LEADER_AT = '_leaderAt'
+export function leaderChangedAt(id: string): string | undefined {
+  const at = companionBaseOf(id)?.[LEADER_AT]
+  return typeof at === 'string' ? at : undefined
+}
+
 /**
  * When each field of a task was last written here, for a record of this machine made before now that is
  * handed over after such a write (leader/own-machine-writes.ts): the newer one stands. Empty: none known.
@@ -123,9 +130,9 @@ function timesOf(row: Record<string, unknown> | undefined): Record<string, numbe
   return at && typeof at === 'object' && !Array.isArray(at) ? at as Record<string, number> : {}
 }
 
-/** A base row as the leader's copy has it: every text in full. */
-export function wholeBaseRow(row: Record<string, unknown>): Record<string, unknown> {
-  return { ...row, [WHOLE]: [...TEXTS] }
+/** A base row as the leader's copy has it: every text in full, and when it changed it last. */
+export function wholeBaseRow(row: Record<string, unknown>, changedAt?: string): Record<string, unknown> {
+  return { ...row, [WHOLE]: [...TEXTS], ...(changedAt ? { [LEADER_AT]: changedAt } : {}) }
 }
 
 /**
@@ -133,7 +140,7 @@ export function wholeBaseRow(row: Record<string, unknown>): Record<string, unkno
  * ones `known` had that did not change.
  */
 export function writtenBaseRow(row: Record<string, unknown>, written: readonly string[], known: Record<string, unknown> | undefined, times: Readonly<Record<string, number>> = {}): Record<string, unknown> {
-  return { ...row, [WHOLE]: TEXTS.filter((f) => written.includes(f) || isWhole(known, f, row[f])), [WRITTEN_AT]: { ...timesOf(known), ...times } }
+  return { ...row, [WHOLE]: TEXTS.filter((f) => written.includes(f) || isWhole(known, f, row[f])), [WRITTEN_AT]: { ...timesOf(known), ...times }, ...(known?.[LEADER_AT] ? { [LEADER_AT]: known[LEADER_AT] } : {}) }
 }
 
 function isWhole(base: Record<string, unknown> | undefined, field: string, now: unknown): boolean {

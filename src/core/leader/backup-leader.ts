@@ -413,7 +413,7 @@ export function createBackupLeader(deps: BackupLeaderDeps) {
     }
   }
 
-  return { noteHeartbeat, tasksBehind: word.now, tick, mayResume, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
+  return { noteHeartbeat, tasksBehind: word.now, lastBeatAt: word.at, tick, mayResume, leadFor, claimSettled, lostHost, status, isLeading: () => ledNow(deps.now()).length > 0 }
 }
 
 export type BackupLeader = ReturnType<typeof createBackupLeader>
