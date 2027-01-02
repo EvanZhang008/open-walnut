@@ -9,10 +9,12 @@
  * `git` below runs one git command (an argument list) and returns its trimmed output.
  */
 
+import { RELEASE_BRANCH } from './main-runs.mjs'
+
 /** What a release commit changes: these files and nothing else. bun.lock holds no version of its own. */
 export const RELEASE_FILES = ['package.json', 'CHANGELOG.md']
 
-export const releaseBranchVersion = (branch) => /^release\/(\d+\.\d+\.\d+)$/.exec(branch ?? '')?.[1] ?? null
+export const releaseBranchVersion = (branch) => RELEASE_BRANCH.exec(branch ?? '')?.[1] ?? null
 
 /** Whether `sha` only rolls a release: one parent, the CHANGELOG, and of package.json the version alone. */
 export function isReleaseRoll(git, sha) {

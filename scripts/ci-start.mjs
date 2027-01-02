@@ -38,7 +38,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { MAX_ATTEMPT, noVerdict, noVerdictInTurn, planRetry, requiredLegPatterns, startRetry } from './ci-runner-retry.mjs'
 import { isTransientGhFailure } from './lib/gh-transient.mjs'
-import { isMainRun } from './lib/main-runs.mjs'
+import { RELEASE_BRANCH, isMainRun } from './lib/main-runs.mjs'
 import { allJobs, jobsPage } from './lib/run-jobs.mjs'
 
 export const CI_WORKFLOW = 'ci.yml'
@@ -257,6 +257,23 @@ function pastTheWalk(runs) {
     .map((r) => gh([`repos/{owner}/{repo}/actions/runs/${r.id}`]))
 }
 
+/** Of CI's newest runs, those of a release's own branch (`release/<x.y.z>`, scripts/lib/release-branch.mjs) listed as going. */
+const candidatesListed = (runs) => runs.filter((r) => r.event === 'workflow_dispatch' && RELEASE_BRANCH.test(r.head_branch ?? '') && GOING.has(r.status)).sort(newestFirst)
+
+/**
+ * The run of a release candidate that is going, if any: main's next run waits for it. The two share the
+ * repository's 20 jobs, a release waits for its candidate, and main's next run covers every commit there is
+ * when it starts, so it loses none by waiting. Nothing is ever cancelled for it, and the schedule's next ask
+ * starts main's run once the candidate has ended. Read again by id, as the list may still call an ended run going.
+ */
+function candidateGoing() {
+  for (const r of candidatesListed(gh([`repos/{owner}/{repo}/actions/workflows/${CI_WORKFLOW}/runs?per_page=30&page=1`]).workflow_runs ?? [])) {
+    const now = gh([`repos/{owner}/{repo}/actions/runs/${r.id}`])
+    if (GOING.has(now.status)) return now
+  }
+  return null
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 const pollMs = () => Number(process.env.CI_START_POLL_MS) || 5000
 
@@ -398,6 +415,9 @@ function ciTurn(head, dryRun, own) {
   const plan = own(`reading the legs of CI run ${ended?.id}`, () => retryPlan(ended), null)
   if (!leftForHead(ended, plan, head, 'CI') && own(`running a leg of CI run ${ended?.id} again`, () => retry(ended, plan, dryRun), true)) return
   const verdict = decide({ head, runs })
+  // A candidate that could not be read holds nothing: main's run is never lost to a failed read.
+  const candidate = verdict.start ? own('reading the runs of release candidates', candidateGoing, null) : null
+  if (candidate) { console.log(`CI run ${candidate.id} of ${candidate.head_branch} is ${candidate.status}: main's next run starts once it ends`); return }
   console.log(verdict.reason)
   if (!verdict.start || dryRun) return
   // Listed on its commit: main's head when it was dispatched, which may have moved since.

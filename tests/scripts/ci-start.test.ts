@@ -377,6 +377,27 @@ else { process.stderr.write('unexpected ' + args.join(' ')); process.exit(1) }
     })
   })
 
+  it('a release candidate going holds main\'s next run, and cancels nothing: a release waits for it, main loses no commit', () => {
+    const candidate = run(7, OLD, 'queued', { head_branch: 'release/1.2.3' })
+    const state = { head: HEAD, chain: [HEAD, MID], bySha: { [MID]: [run(1, MID, 'completed')] }, lists: { 'ci.yml': [candidate, run(1, MID, 'completed')] }, dispatched: fresh() }
+    withState({ ...state, byId: { 7: { ...candidate, status: 'in_progress' } } }, (go, calls) => {
+      const r = go()
+      expect(r.code, r.out).toBe(0)
+      expect(r.out).toContain("CI run 7 of release/1.2.3 is in_progress: main's next run starts once it ends")
+      expect(dispatches(calls())).toEqual([])
+      expect(calls().filter((c) => c.includes('/runs/7/'))).toEqual([])
+    })
+    // Ended, or a run of some other branch: main's turn.
+    withState({ ...state, byId: { 7: { ...candidate, status: 'completed', conclusion: 'failure' } } }, (go, calls) => {
+      expect(go().out).toContain('started CI run 9')
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+    withState({ ...state, lists: { 'ci.yml': [{ ...candidate, head_branch: 'try/one' }] }, byId: {} }, (go, calls) => {
+      expect(go().out).toContain('started CI run 9')
+      expect(dispatches(calls())).toHaveLength(1)
+    })
+  })
+
   it('a run that ended past the walk is still followed: its leg that got no Mac runs again', () => {
     // 2026-12-24: 128 commits landed while CI run 51481309346 went; it ended with three required
     // legs that never got a Mac, no ask found it, and none of them ran.
