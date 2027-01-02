@@ -1047,6 +1047,8 @@ function withWriteLock<T>(call: SessionWriteCall, fn: () => Promise<T>): Promise
   const prev = writeLock;
   let resolve: () => void;
   writeLock = new Promise<void>((r) => { resolve = r; });
+  // Kept work until it ends, whoever started it (task-manager.ts withWriteLockNow).
+  void keepStoreWork(writeLock);
   // Bring the whole-store read cache up to date after EVERY locked mutation.
   // Every writer (create/update/batch/conditional/rename/complete/delete/link)
   // funnels through this lock, and SQLite records which session rows the section

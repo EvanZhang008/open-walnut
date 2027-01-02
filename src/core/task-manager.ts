@@ -1765,6 +1765,8 @@ function withWriteLockNow<T>(fn: () => Promise<T>): Promise<T> {
   const prev = writeLock;
   let resolve: () => void;
   writeLock = new Promise<void>((r) => { resolve = r; });
+  // Every section is kept work until it ends, whoever started it: a write nobody awaits is waited for before its store goes.
+  void keepStoreWork(writeLock);
   // Invalidate the whole-store read cache after a locked mutation that changed
   // rows without re-seeding it. Writers that end in writeStore() or
   // patchStoreCacheRows() re-seed (see taskStoreCacheSeeded); targeted registry

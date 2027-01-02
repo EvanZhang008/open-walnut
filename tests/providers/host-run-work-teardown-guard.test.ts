@@ -40,6 +40,7 @@ import { armKept, armWait, keptWork, storeWork } from '../../src/lib/kept-work.j
 import { noteStoreOpenFailure } from '../../src/lib/store-open-failures.js'
 import { createStaleBuildSweep } from '../../src/core/sessions/stale-build-sweep.js'
 import { ClaudeCodeSession, SessionRunner } from '../../src/providers/claude-code-session.js'
+import { endKeptWork } from '../helpers/end-kept-work.js'
 import { expectStoreOpenFailures, lateStoreOpens, storeOpenSeq } from '../helpers/store-open-failures.js'
 import { bareRecordWrites, bareSessionStoreWork, linedStoreWork, removesInTeardown, unheldTrackerLaterCalls, unwaitedRemovals } from '../helpers/kept-work-scan.js'
 
@@ -291,6 +292,27 @@ describe('a host-run session\'s work ends before the store goes', () => {
       release()
       runner.destroy()
       vi.restoreAllMocks()
+    }
+  })
+
+  it('every locked write of the task store and of the session store is kept work, whoever started it', async () => {
+    await probeSetup()
+    const { addTask, updateTaskRaw } = await import('../../src/core/task-manager.js')
+    const { createSessionRecord, updateSessionRecord } = await import('../../src/core/session-tracker.js')
+    const { task } = await addTask({ title: 'Sort the seed drawer', project: 'Garden' } as never)
+    await createSessionRecord('loose-write-sid', task.id, 'Garden', '/work/repo')
+    await endKeptWork()
+    const kept = vi.spyOn(storeWork().running, 'add')
+    try {
+      await updateTaskRaw(task.id, { summary: 'Sorted by month.' } as never)
+      expect(kept, 'a task write').toHaveBeenCalled()
+      await endKeptWork()
+      kept.mockClear()
+      await updateSessionRecord('loose-write-sid', { title: 'Seeds' } as never)
+      expect(kept, 'a session write').toHaveBeenCalled()
+    } finally {
+      kept.mockRestore()
+      await probeTeardown()
     }
   })
 
