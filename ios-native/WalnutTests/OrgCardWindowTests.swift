@@ -13,10 +13,10 @@ final class OrgCardWindowTests: XCTestCase {
     /// The views that draw the slots, by key: a slot is in the list as long as its view.
     private var views: [String: OrgCardWindow.Visit] = [:]
 
-    private func slot(_ key: String, shows: some Equatable, card: String? = nil) -> OrgCardWindow.Slot {
+    private func slot(_ key: String, shows: some Equatable, card: String? = nil, held: Bool = false) -> OrgCardWindow.Slot {
         let view = views[key] ?? OrgCardWindow.Visit()
         views[key] = view
-        return cards.slot(key, thread: card ?? key, shows: shows, card: card, view: view)
+        return cards.slot(key, thread: card ?? key, shows: shows, card: card, view: view, held: held)
     }
     private func laidOut(_ slot: OrgCardWindow.Slot, _ key: String, y: CGFloat, height: CGFloat, shows: some Equatable) {
         cards.laidOut(slot, by: views[key]!, frame: CGRect(x: 0, y: y, width: 400, height: height), shows: shows)
@@ -68,6 +68,24 @@ final class OrgCardWindowTests: XCTestCase {
         XCTAssertLessThanOrEqual(built(slots).count, 14)
         XCTAssertTrue(Set(55...64).isSubset(of: built(slots)), "a scroll from rest meets what is there already: \(built(slots))")
         XCTAssertEqual(slots[0].blank, height, "a space keeps its card's height, so nothing he sees moves")
+    }
+
+    /// A card's head, and a place with nothing in it, are drawn wherever they stand. While each took its turn among what goes, the
+    /// far cards stayed, and the list looked itself over for ever.
+    func testWhatIsAlwaysDrawnNeverHoldsUpWhatGoes() async throws {
+        let slots = layOut(40)
+        var heads: [OrgCardWindow.Slot] = []
+        for i in 0..<40 {
+            let y = CGFloat(i) * height, empty = slot("th-\(i)\nempty", shows: 0, card: "th-\(i)")
+            heads.append(slot("th-\(i)\nhead", shows: 0, card: "th-\(i)", held: true))
+            laidOut(heads[i], "th-\(i)\nhead", y: y, height: 60, shows: 0)
+            laidOut(empty, "th-\(i)\nempty", y: y + 60, height: 0, shows: 0)
+        }
+        try await settle(slots)
+        XCTAssertEqual(built(slots), built(slots).filter { $0 < 10 }, "what is far stayed")
+        XCTAssertTrue(heads.allSatisfy { $0.blank == nil }, "a head was taken away")
+        try await Task.sleep(for: .milliseconds(60))
+        XCTAssertFalse(cards.isLooking, "it looks for ever")
     }
 
     func testACardHeTouchedIsNeverTakenAway() async throws {

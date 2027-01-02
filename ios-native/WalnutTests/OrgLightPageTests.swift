@@ -93,7 +93,7 @@ final class OrgLightPageTests: XCTestCase {
         return (window, scroll)
     }
     private func stands(_ window: OrgCardWindow, _ id: String, card: String? = nil, view: OrgCardWindow.Visit, _ y: ClosedRange<CGFloat>) {
-        let thread = card ?? id, slot = window.slot(id, thread: thread, shows: 0, card: card, view: view, guess: false)
+        let thread = card ?? id, slot = window.slot(id, thread: thread, shows: 0, card: card, view: view)
         window.laidOut(slot, by: view, frame: CGRect(x: 16, y: y.lowerBound, width: 370, height: y.upperBound - y.lowerBound), shows: 0)
     }
 
@@ -331,10 +331,10 @@ final class OrgLightPageTests: XCTestCase {
     /// Every place he can be taken to is found under the key the page asks for: a card's own Acknowledge as one of its replies.
     func testTheCardsOwnAcknowledgeIsFoundWhereThePageLooks() throws {
         let window = OrgCardWindow(), view = OrgCardWindow.Visit(), card = OrgCardWindow.Visit()
-        let whole = window.slot("a", thread: "a", shows: 0, view: card, guess: false)
+        let whole = window.slot("a", thread: "a", shows: 0, view: card)
         window.laidOut(whole, by: card, frame: CGRect(x: 0, y: 600, width: 300, height: 200), shows: 0)
         let key = "a\n\(OrgLightCard.ackKey)"
-        let slot = window.slot(key, thread: "a", shows: 0, card: "a", view: view, guess: false)
+        let slot = window.slot(key, thread: "a", shows: 0, card: "a", view: view)
         window.laidOut(slot, by: view, frame: CGRect(x: 0, y: 700, width: 300, height: 50), shows: 0)
         let page = OrgLightPage()
         var c = try self.card("a", waits: false)

@@ -30,6 +30,8 @@ final class OrgCardWindow {
         @ObservationIgnored fileprivate var shown: (any Equatable)?
         /// Built again only to be measured: what it shows changed while it was away.
         @ObservationIgnored fileprivate var stale = false
+        /// Its view draws it whatever its place (a card's head, a box he writes in): nothing here to take away or bring back.
+        @ObservationIgnored fileprivate var held = false
         /// `blank` is a guess: it was never laid out.
         @ObservationIgnored fileprivate var guess = false
         /// When it was first built from such a guess: its conversations, new with it, start as guesses too.
@@ -122,17 +124,20 @@ final class OrgCardWindow {
 
     /// The place of `key`, a card of `thread` or (`card`) one of its conversations, showing `shows`,
     /// for the view `view`. One that was here before with the same words starts as it was left: its
-    /// empty space, unless it is near what he sees. `guess`: a new one may start as a guessed space.
-    func slot<V: Equatable>(_ key: String, thread: String, shows: V, card: String? = nil, view: Visit, guess: Bool = true) -> Slot {
+    /// empty space, unless it is near what he sees. A new one may start as a guessed space, `held` never.
+    func slot<V: Equatable>(_ key: String, thread: String, shows: V, card: String? = nil, view: Visit, held: Bool = false) -> Slot {
         let n = view.n
         guard let s = slots[key] else {
             let s = Slot(thread: thread, card: card)
             s.view = view
-            if Self.on, guess, !touched.contains(thread) { s.blank = guessed(card); s.guess = s.blank != nil }
+            s.held = held
+            if Self.on, !held, !touched.contains(thread) { s.blank = guessed(card); s.guess = s.blank != nil }
             slots[key] = s
             return s
         }
-        if let now = s.view, now === view || now.n > n { return s }
+        if let now = s.view, now !== view, now.n > n { return s }
+        s.held = held
+        if s.view === view { return s }
         s.view = view
         s.frame = nil
         s.stale = false
@@ -281,7 +286,7 @@ final class OrgCardWindow {
             guard let frame = slot.frame else { continue }
             // Its card is a space: nothing of it is there to build.
             if let card = slot.card, slots[card]?.blank != nil { continue }
-            if whole || touched.contains(slot.thread) {
+            if whole || slot.held || touched.contains(slot.thread) {
                 if slot.blank != nil { slot.blank = nil }
             } else if slot.blank != nil {
                 let away = Self.screens(frame, from: view)
@@ -291,7 +296,7 @@ final class OrgCardWindow {
                 // Laid out in the frame it was built in; from the next look on it may go again.
                 slot.stale = false
                 again = true
-            } else {
+            } else if frame.height > 0 {
                 built.append((key, Self.screens(frame, from: view)))
             }
         }
@@ -323,7 +328,7 @@ final class OrgCardWindow {
                 for part in slots.values where part.card == key {
                     guard let f = part.frame, f.height > 0 else { continue }
                     if let top = slot.frame?.minY { part.within = f.minY - top }
-                    if part.blank == nil { part.blank = f.height }
+                    if part.blank == nil, !part.held { part.blank = f.height }
                 }
             }
         }
@@ -434,7 +439,7 @@ struct OrgWindowed<Shows: Equatable, Content: View>: View {
 
     var body: some View {
         if let window {
-            let slot = window.slot(key, thread: thread, shows: shows, card: card, view: visit, guess: !held)
+            let slot = window.slot(key, thread: thread, shows: shows, card: card, view: visit, held: held)
             Group {
                 if let height = slot.blank, !held {
                     Color.clear
