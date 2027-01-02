@@ -156,11 +156,15 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
   const coming = useRef<{ top: number; until: number } | 'over' | null>(null);
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (coming.current === 'over' || !el || rows.length === 0 || el.clientHeight === 0) return;
+    if (coming.current === 'over' || !el || rows.length === 0) return;
     const back = coming.current ?? { top: readOrgPlace().listTop ?? 0, until: Date.now() + BACK_MS }, { top, until } = back;
     coming.current = back;
     // After a load of the page's own, the row he read; else the pixels.
     const row = backToRow('org', el);
+    // No place to take: nothing of the list is read, so coming to this page lays nothing out for it.
+    if (row === 'none' && !top) { coming.current = 'over'; return; }
+    // Not laid out yet: what was written to it went nowhere.
+    if (el.clientHeight === 0) return;
     if (top && (row === 'none' || row === 'gone')) el.scrollTop = top;
     if (row === 'back' || (row === 'none' && Math.abs(el.scrollTop - top) <= 1) || Date.now() > until) coming.current = 'over';
   });
