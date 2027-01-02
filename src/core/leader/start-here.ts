@@ -110,6 +110,8 @@ interface Asker {
   opId: string; person: boolean; unproven: boolean; callerHost?: string
   /** The start as it is owed from now on; `paying`: it is owed already, and this call pays it; `first`: no start of it went out, so one that is on its way there is another's. */
   owes: OwedStart; paying?: boolean; first?: boolean
+  /** A person pressed it, whoever's words they are: an agent's owed start made now is that person's (the machine's hourly limit). */
+  pressed?: boolean
   /** The op ids its caller may ask again under, where they are this request's (ledger.ts noteOwnStart). */
   askedAs: string[]
 }
@@ -124,7 +126,7 @@ function writeOf(asker: Asker): CompanionWrite {
       const { actor: by, host: _host, ...start } = params
       const actor = by as WriteActor | undefined
       // The person's device is known to this companion alone: its id would name nobody on the primary.
-      const who = actor?.kind === 'session' ? { actor } : { person: true }
+      const who = { ...(actor?.kind === 'session' ? { actor } : { person: true }), ...(asker.pressed ? { person: true } : {}) }
       if (start.check === true) {
         const r = await askStart({ ...start, ...who }, opts?.timeoutMs ?? 45_000)
         return r.ok ? { kind: 'applied', reply: r.reply } : { kind: 'refused', code: r.code, message: r.message, detail: r.detail, ...(r.retryAfterMs !== undefined ? { retryAfterMs: r.retryAfterMs } : {}) }
@@ -340,7 +342,7 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
   const own = debt?.by.person ? { ...debt.body, ...body, message: debt.body.message } : debt?.body
   const runs = debt?.opId ?? opId
   const isFirst = before?.opId !== runs || isNew === true
-  const [w, ask] = await coreAsk(debt?.by ?? asker, task.id, own ?? body, runs, { askedAs: [given, requestId], first: isFirst && !before?.late })
+  const [w, ask] = await coreAsk(debt?.by ?? asker, task.id, own ?? body, runs, { askedAs: [given, requestId], first: isFirst && !before?.late, pressed: asker.person })
   const press: Press = { task, person: asker.person, isFirst, how: booked?.how }
   if (isInHand(task.id, w.opId)) return toCaller(await inHandAnswer(task.id, w.opId), press)
   const release = takeInHand(task.id, w.opId)
@@ -413,14 +415,14 @@ export async function checkStartAs(asker: StartAsker, { pending, body, opId }: {
   return answer.answered || answer.status < 300 ? null : toCaller(answer, { task: pending, person: asker.person, isFirst: true })
 }
 
-async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, o: { paying?: true; first?: boolean; at?: number; askedAs?: Array<string | undefined> } = {}): Promise<[CompanionWrite, StartAsk]> {
+async function coreAsk(by: StartAsker, taskId: string, body: Record<string, unknown>, given: string | undefined, o: { paying?: true; first?: boolean; pressed?: boolean; at?: number; askedAs?: Array<string | undefined> } = {}): Promise<[CompanionWrite, StartAsk]> {
   const { person, sid, unproven } = by
   const actor: WriteActor = sid ? { kind: 'session', sid } : { kind: 'device', deviceId: 'person' }
   const caller: StartCaller = person ? { kind: 'person' } : unproven ? { kind: 'external' }
     : { kind: 'session', mode: (await ownStarted().now())?.modes[sid!] as SessionMode | undefined }
   const opId = given ?? mintOpId()
   const owes: OwedStart = { taskId, opId, body, by, at: o.at ?? Date.now() }
-  return [writeOf({ opId, person, unproven, owes, askedAs: (o.askedAs ?? []).filter((id) => id !== undefined), ...(o.paying ? { paying: true } : {}), ...(o.first ? { first: true } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
+  return [writeOf({ opId, person, unproven, owes, askedAs: (o.askedAs ?? []).filter((id) => id !== undefined), ...(o.paying ? { paying: true } : {}), ...(o.first ? { first: true } : {}), ...(o.pressed ? { pressed: true } : {}), ...(sid ? { callerHost: CLOUD_BOX_HOST_ALIAS } : {}) }), { taskId, body, actor, caller, unproven }]
 }
 
 const mintOpId = (): string => `op-${timeHex()}${crypto.randomBytes(8).toString('hex')}`

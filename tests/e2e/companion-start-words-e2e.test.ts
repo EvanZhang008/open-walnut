@@ -244,6 +244,19 @@ describe('other words while older ones are owed', () => {
     expect(companionJournalRecords().filter((x) => x.kind === 'start-asked' && x.taskId === id)).toHaveLength(1)
   }, 60_000)
 
+  it('an agent\'s owed start that a person presses is that person\'s: its machine is told so, with the agent\'s words', async () => {
+    const id = await c.bed(), sid = 'aa0e8400-e29b-41d4-a716-446655440032'
+    c.pm.start = 'failed'
+    expect((await startAs({ person: false, sid, unproven: false }, { ref: id, body: { message: 'Turn the compost' }, opId: crypto.randomUUID() }))?.status).toBe(504)
+    expect(await c.debtOf(id)).toMatchObject({ by: { person: false, sid } })
+    c.restarted()
+    c.pm.start = 'ok'
+    const r = await press(id)
+    expect(r, JSON.stringify(r)).toMatchObject({ status: 200, body: { started: true } })
+    expect(c.pm.asked.at(-1)).toMatchObject({ person: true, actor: { kind: 'session', sid } })
+    expect((await given(id))[0]).toContain('Turn the compost')
+  }, 60_000)
+
   it('the task closed: its words stay on it', async () => {
     const id = await owes('Water the row')
     expect((await c.user('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE' })).status).toBeLessThan(300)
