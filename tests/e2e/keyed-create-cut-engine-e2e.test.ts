@@ -10,7 +10,7 @@
  *
  * Every piece a real process, the engine a scripted adapter (host-judge-cluster.ts). The garden is made up.
  */
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
 import { startHostJudgeCluster, type HostJudgeCluster } from '../helpers/host-judge-cluster.js'
@@ -66,6 +66,9 @@ describe('a start beside a session of another engine the primary started on devb
   }, 900_000)
   afterAll(async () => { for (const f of ['hold-engine', 'lose-engine']) { try { fs.rmSync(file(f), { force: true }) } catch { /* no cluster */ } } await h?.stop() }, 180_000)
 
+  // A case that failed half way leaves the next one a primary that answers.
+  afterEach(() => { if (h?.c.asleep()) h.c.wakeMac() })
+
   it('a start whose answer was lost: once the companion leads, a new start of the task makes no second session', async () => {
     keepLogsOnFailure(() => h.c, 'engine-start-lost')
     const made = await h.c.mac('POST', '/api/tasks', { title: 'Water the fern bed', project: PROJECT, description: 'Row 3 is dry' })
@@ -85,7 +88,6 @@ describe('a start beside a session of another engine the primary started on devb
     process.stdout.write(`START ${JSON.stringify(r).slice(0, 700)}\n`)
     expect(r, JSON.stringify(r).slice(0, 800)).toMatchObject({ ok: false, code: 'start_unconfirmed', message: expect.stringContaining('on another engine') })
     expect(startedHere(fern)).toEqual([])
-    h.c.wakeMac()
   }, 400_000)
 
   it('a keyed create cut before its copy came: asked again and then started by its id, it has the primary\'s one session', async () => {
