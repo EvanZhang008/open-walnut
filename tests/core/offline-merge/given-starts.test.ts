@@ -15,7 +15,8 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-given-starts'))
 const dials = vi.hoisted(() => [] as string[])
-vi.mock('../../../src/core/hosts/link.js', () => ({ link: async (host: string) => { dials.push(host); return { hasCapability: () => true, drainJournalSoon: () => {} } } }))
+const off = vi.hoisted(() => new Set<string>())
+vi.mock('../../../src/core/hosts/link.js', () => ({ link: async (host: string) => { dials.push(host); if (off.has(host)) throw Object.assign(new Error(`no machine ${host}`), { name: 'UnknownHostError' }); return { hasCapability: () => true, drainJournalSoon: () => {} } } }))
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask, linkSession } from '../../../src/core/task-manager.js'
@@ -162,6 +163,23 @@ describe('a grant is open until that host was read', () => {
     restart()
     expect(await openGrant(id)).toBeNull()
     expect(await tasksGivenAway()).not.toContain(id)
+  })
+
+  it('the host switched off as the grant is read: nothing waits for it, and switched on again its session is the task\'s', async () => {
+    const id = await bed('Water bed 7'), s = sid()
+    off.add(HOST)
+    try {
+      await drain(journal(COMPANION, [grant(id)]))
+      await vi.waitFor(async () => expect(await openGrant(id)).toBeNull())
+      expect(await tasksGivenAway()).not.toContain(id)
+      restart()
+      expect(givenToHost(id, HOST), 'kept over a restart').toBe(true)
+    } finally { off.delete(HOST) }
+    const host = journal(HOST, [run(s, id)])
+    await drain(host)
+    expect(host.pending).toEqual([])
+    expect(await getTask(id)).toMatchObject({ exec_session_id: s })
+    expect(givenToHost(id, HOST)).toBe(false)
   })
 
   it('a grant in a host\'s own journal is none', async () => {

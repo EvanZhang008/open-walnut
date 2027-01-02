@@ -12,7 +12,8 @@
  *     Mac that read the companion and left again before it read the machine gets no second grant.
  *
  * It is over once that machine's session of the task is adopted, or its journal was read to its end since the
- * grant was known here and holds no record of the task, or that machine keeps no journal at all.
+ * grant was known here and holds no record of the task. A machine that keeps no journal, or is switched off in
+ * the settings, is not waited for; the grant stays, so the session it made is taken over once it is on again.
  *
  * Kept in the ledger's file (ledger.ts), so a restart waits on.
  */
@@ -70,9 +71,10 @@ function drop(taskId: string): void {
 /** The machine that may still hold a start of the task, or null. */
 export async function openGrant(taskId: string): Promise<string | null> {
   const g = all().get(taskId);
-  if (!g) return null;
+  // Nothing of a machine with no journal is waited for now: it may be on again later (the row stays).
+  if (!g || keepsNoJournal(g.host)) return null;
   const read = journalNamesOf(g.host).some((n) => journalReadAt(n) > g.at);
-  if (!keepsNoJournal(g.host) && (!read || await journalLeft(g.host, taskId))) return g.host;
+  if (!read || await journalLeft(g.host, taskId)) return g.host;
   drop(taskId);
   return null;
 }

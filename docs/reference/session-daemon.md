@@ -669,9 +669,12 @@ starts only on a machine the companion gave it to, and it gives a task to one ma
 - The session's record says `given`. It is a kind of its own in that machine's journal (`given:session`), handed only to a
   Mac that drains `start-given`: an older Mac would end the session (`offline-journal-core.ts` `lineKindOf`).
 - The Mac keeps each grant (`offline-merge/given-starts.ts`, a table of the ledger) until it read that machine's journal. Until then
-  its own start of the task waits, without a limit: only a person's Start now goes past it. Before any grant is known it waits for
-  the companion's journal too, for 30 minutes at most. A `given` session with no grant waits for one, and is never ended; if the
-  Mac started the task as well, both sessions stay and a letter names that machine.
+  its own start of the task waits, without a limit: only a person's Start now goes past it. A machine switched off in the settings is
+  not waited for, and its grant stays for when it is on again. Before any grant is known the Mac waits for the companion's journal
+  too, for 30 minutes at most, each time it may have been away: by its link to the companion's machine, or, where the companion runs
+  no sessions, by when its own process manager last heard the companion (`src/core/leader/companion-heard.ts`). A `given` session with
+  no grant waits for one, is never ended, and holds the Mac's own start of the task meanwhile; if the Mac started the task as
+  well, both sessions stay and a letter names that machine.
 
 **A task is not deleted from under its session, wherever the delete is asked** (`deleteTask`; on the companion the
 sessions are the ones it knows of, `src/core/leader/delete-check.ts`): refused 409 in the same words, with the Mac there or
