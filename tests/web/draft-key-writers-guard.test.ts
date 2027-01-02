@@ -20,7 +20,7 @@ import { draftWrites, tally, unmirroredWrites, webSources } from './helpers/draf
  * Why a raw write is no word draft:
  *  - store: the draft store's own records (refused sends' ownership, the write stamps).
  *  - record: a list or record of its own under a draft-prefixed key (an ask page list, a draft
- *    column's settings, a file editor's stash, a seed's base), never a box's words.
+ *    column's settings, a file editor's stash, a seed's base, the pictures kept beside a box's words), never a box's words.
  */
 const RAW_WRITES: Record<string, Record<string, { calls: number; why: 'store' | 'record' }>> = {
   'utils/drafts.ts': { FAILED_KEY: { calls: 2, why: 'store' } },
@@ -29,6 +29,7 @@ const RAW_WRITES: Record<string, Record<string, { calls: number; why: 'store' | 
   'utils/file-drafts.ts': { 'STASH_PREFIX + fileDraftKey(host, target)': { calls: 1, why: 'record' } },
   'components/sessions/draft-column-persist.ts': { 'draftColumnKey(d.id)': { calls: 1, why: 'record' } },
   'components/board/BoardReplyDock.tsx': { baseKey: { calls: 1, why: 'record' } },
+  'components/org/pick-undo.tsx': { key: { calls: 1, why: 'record' } },
 }
 
 /** Writes past the mirror: the store and the mirror only. `key`: a server copy adopted on a pull, which the store takes as a revision (draft-mirror.ts `adopted`). */

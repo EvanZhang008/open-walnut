@@ -144,7 +144,7 @@ for (const width of [1510, 390] as const) test(`${width}: a picture he put in th
   await box.locator('textarea').click()
   // sweep-keys: words in a field.
   await page.keyboard.type(words)
-  await box.locator('input[type="file"]').setInputFiles({ name: 'bell.png', mimeType: 'image/png', buffer: PNG })
+  await box.getByTestId('composer-file-input').setInputFiles({ name: 'bell.png', mimeType: 'image/png', buffer: PNG })
   await expect(box.locator('.chat-image-preview:not(.is-uploading)')).toHaveCount(1)
   await framesDrawn(page, 30)
   await box.getByRole('button', { name: /Mend the old one/ }).click()

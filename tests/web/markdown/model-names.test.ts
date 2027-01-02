@@ -225,10 +225,8 @@ function keyed(compound: string): boolean {
 const UNKEYED_HAS: Record<string, string> = {
   "web/src/styles/thread-light-decision.css: .thread-light .light-choices .org-answer-words .chat-send-group:has(> :disabled)":
     "the send button of his own answer (no rendered output inside it)",
-  "web/src/styles/thread-light-decision.css: .thread-light .light-choices .org-answer-words:focus-within .chat-send-group:has(> :disabled)":
-    "the send button of his own answer (no rendered output inside it)",
-  "web/src/styles/thread-light-card.css: .org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:has(> .inline-image-block)":
-    "his own message's pictures, folded to one line; it changes that message only",
+  "web/src/styles/thread-light-foot.css: .light-foot:has(> .light-foot-end:only-child > .light-foot-ack > [aria-hidden='true']:only-child)":
+    "the last row of a message (no rendered output inside it)",
   "web/src/styles/globals.css: .model-picker-rail:has(:focus-visible)":
     "the model picker's own rail (no rendered output inside it)",
   "web/src/styles/globals.css: .fv-wysiwyg-editor > .editor-mic-dock:has(:active)":
@@ -346,7 +344,7 @@ describe('the app finds its own controls, never a model\'s', () => {
 
   it('every role the app selects on is dropped from model markup, or listed with why a model element with it is harmless', () => {
     /** Roles of controls: the app finds them from the user's own pointer or key target, or inside its own components. */
-    const CONTROL_ROLES = new Set(['button', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'radio', 'radiogroup', 'tab', 'link', 'checkbox', 'switch', 'treeitem', 'alert', 'status', 'list']);
+    const CONTROL_ROLES = new Set(['button', 'menuitem', 'menuitemradio', 'menuitemcheckbox', 'option', 'radio', 'radiogroup', 'tab', 'link', 'checkbox', 'switch', 'treeitem', 'alert', 'status', 'list', 'textbox']);
     const roles = new Set<string>();
     for (const { src } of ts) for (const m of src.matchAll(/\[role=['"]?([a-z]+)['"]?\]/g)) roles.add(m[1]!);
     expect(roles.size).toBeGreaterThan(5);

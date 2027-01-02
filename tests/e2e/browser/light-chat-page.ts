@@ -9,6 +9,7 @@ import { pickCards } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { MOCK_SESSION_ID, mockSession, open } from './mock-session-harness'
 import { pinPageFlags } from './page-flags'
+import { beforeAnySend } from './sent-row-time'
 import { holdServerFlags } from './server-flags'
 import { firstTurnOver, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 
@@ -16,7 +17,7 @@ export const LIGHT_CHAT_FLAGS = { ...LIVE_THREADS_FLAGS, threads_request_respons
 
 /** One row of the chat as its history has it, and the reply as its agent wrote it, its card's lines with it. */
 export interface ChatRow { row: { role: 'user' | 'assistant'; text: string; timestamp: string; msgId: string; hidden?: string; thread?: { id: string }; mergedUuids?: string[] }; written?: string }
-export const his = (msgId: string, timestamp: string, text: string, thread?: string): ChatRow => ({ row: { role: 'user', text, timestamp, msgId, ...(thread ? { thread: { id: thread } } : {}) } })
+export const his = (msgId: string, timestamp: string, text: string, thread?: string): ChatRow => ({ row: { role: 'user', text, timestamp: beforeAnySend(timestamp), msgId, ...(thread ? { thread: { id: thread } } : {}) } })
 export const plain = (msgId: string, timestamp: string, text: string): ChatRow => ({ row: { role: 'assistant', text, timestamp, msgId } })
 /** A reply that is one card of `thread`; `end`: what its last line says after the thread's id. */
 export function card(msgId: string, timestamp: string, thread: string, text: string, end: string): ChatRow {
