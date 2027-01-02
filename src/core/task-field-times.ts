@@ -127,6 +127,27 @@ export function phaseTimeOf(task: TimedRow): number {
 }
 
 /**
+ * `turn_end` for a hand-back at a turn's end that replaces the phase of `task`: when the turn ended (`endedAt`, ms,
+ * where its host says; else now), and how long the phase it ends had stood. A message that asked for the task since
+ * that phase began is part of what ends. A phase read later from a journal of an absence is judged by the two
+ * (offline-merge/phase-under-turn-end.ts).
+ */
+export function turnEndOver(task: TimedRow, endedAt?: number): NonNullable<Task['turn_end']> {
+  const now = Date.now();
+  return {
+    at: new Date(Math.min(endedAt || now, now)).toISOString(),
+    under: new Date(Math.max(phaseTimeOf(task), phaseAskedAt(task))).toISOString(),
+  };
+}
+
+/** Whether a row write that moves the phase ends the `turn_end` of the row: every one does but one that writes it anew. */
+export function dropsTurnEnd(before: Partial<Task> | undefined, after: Partial<Task>): boolean {
+  const had = before?.turn_end;
+  if (!had || after.phase === undefined || after.phase === before.phase) return false;
+  return !after.turn_end || (after.turn_end.at === had.at && after.turn_end.under === had.under);
+}
+
+/**
  * When somebody last ASKED for the task to be open (ms), 0 when no time of it is kept: an open phase they
  * picked, or a message that would reopen a complete task (a person's, another task's), also one into a
  * task at work, which moves no phase. What moves the phase since without anybody asking (a session's turn

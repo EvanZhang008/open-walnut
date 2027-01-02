@@ -7368,7 +7368,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           const { isQuietTurn } = await import('../core/sessions/quiet-turn.js')
           if (!isQuietTurn(sessionId, turnGen)) {
             const { applySessionPhase } = await import('../core/phase.js')
-            await applySessionPhase(taskId, 'session:result', 'server.ts:compaction-stopped', { sessionId, turnGen })
+            await applySessionPhase(taskId, 'session:result', 'server.ts:compaction-stopped', { sessionId, turnGen, endedAt: event.timestamp })
           }
         }
         return
@@ -7466,7 +7466,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
           // Phase sync: session error → WAIT
           try {
             const { applySessionPhase } = await import('../core/phase.js')
-            await applySessionPhase(taskId, 'session:error', 'server.ts:session-result-error', { sessionId })
+            await applySessionPhase(taskId, 'session:error', 'server.ts:session-result-error', { sessionId, endedAt: event.timestamp })
           } catch (err) { log.web.warn('failed to apply session:error phase', { taskId, error: String(err) }) }
         }
         // Emit session:ended so the Sessions page refreshes
@@ -7511,7 +7511,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
             // ab0152cd). Undefined on non-CLI emitters → gate fails open.
             // A death the runner reports as the turn's end says so: restart recovery may hold it.
             const { turnLeft } = await import('../core/org/message-reactions.js')
-            await applySessionPhase(taskId, 'session:result', 'server.ts:session-result', { sessionId, turnGen, ...(processDied ? { processAlive: false } : {}), ...(turnLeft(eventData<'session:result'>(event)).only ? { nothingToRead: true } : {}) })
+            await applySessionPhase(taskId, 'session:result', 'server.ts:session-result', { sessionId, turnGen, endedAt: event.timestamp, ...(processDied ? { processAlive: false } : {}), ...(turnLeft(eventData<'session:result'>(event)).only ? { nothingToRead: true } : {}) })
           } catch (err) {
             log.web.warn('failed to apply session:result phase', { taskId, error: String(err) })
           }
@@ -7671,7 +7671,7 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         // Phase sync: session error → WAIT
         try {
           const { applySessionPhase } = await import('../core/phase.js')
-          await applySessionPhase(taskId, 'session:error', 'server.ts:session-error', { sessionId })
+          await applySessionPhase(taskId, 'session:error', 'server.ts:session-error', { sessionId, endedAt: event.timestamp })
         } catch (err) { log.web.warn('failed to apply session:error phase', { taskId, error: String(err) }) }
       }
       // Emit session:ended so the Sessions page refreshes

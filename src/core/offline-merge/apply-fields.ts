@@ -19,7 +19,7 @@ import { log } from '../../logging/index.js';
 import { asItsTestRun } from '../test-run.js';
 import { WALNUT_HOME } from '../../constants.js';
 import { READ_MARKER_KEYS, type Task, type TaskPhase, type TaskStatus } from '../types.js';
-import { HELD_PHASES, OFFLINE_PEER_DELIVERY_SOURCE, deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus } from '../phase.js';
+import { HELD_PHASES, OFFLINE_PEER_DELIVERY_SOURCE, deriveStatusFromPhase, phaseDerivedFields, phaseFromStatus, readMarkerForPhase } from '../phase.js';
 import type { ConflictEntry } from './conflict-log.js';
 import { applyPinFields, hasPinFields } from './pin-fields.js';
 import { premergeTexts, resolveTaskFields, type FieldWrite } from './task-fields.js';
@@ -27,6 +27,7 @@ import { RefusedWrite, WaitsApart, checkResolvedPatch, normalizeQueuedFields } f
 import { lookupRemap } from './ledger.js';
 import { frozenFieldTimes, laterFieldTimes, phaseAskedAt, phaseTimeOf } from '../task-field-times.js';
 import { closeStands, hisParkMeets } from '../sessions/person-delivery.js';
+import { phaseAgainstRow } from './phase-under-turn-end.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { actorRules, type JournalActorLike } from './journal-actor.js';
 import { COMPANION_HOST_KEY } from './companion-op.js';
@@ -282,10 +283,12 @@ async function applyFieldsOnce(
       const closing = close && closeStands(cur, close.at, byPerson) ? close : null;
       // A park that is not his only yields to what the person wrote after it (person-delivery.ts, the other order).
       const parking = park && (byPerson ? hisParkMeets(cur, park.at, park.promptAt) : park.at <= (Date.parse(cur.person_wrote?.at ?? '') || 0) ? 'drop' : 'merge');
-      const taken = (close && !closing) || parking === 'drop' ? withoutPhase(fields)
-        : parking === 'over' || (closing && cur.phase !== 'COMPLETE' && phaseAskedAt(cur)) ? phaseOver(fields, cur as Task) : fields;
+      const over = parking === 'over' || (!!closing && cur.phase !== 'COMPLETE' && !!phaseAskedAt(cur));
+      const taken = (close && !closing) || parking === 'drop' ? withoutPhase(fields) : over ? phaseOver(fields, cur as Task) : fields;
       st.undone = !!close && !closing;
-      const res = resolveTaskFields({ mac: cur as never, fields: taken, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
+      // Judged by what it came before, also where a turn's end was heard first (phase-under-turn-end.ts).
+      const phase = phaseAgainstRow(cur as Task, taken, fieldAt, over);
+      const res = resolveTaskFields({ mac: phase.row as never, fields: phase.older ? withoutPhase(taken) : phase.fields, at: ctx.at, offset: ctx.offset, pairValid, textMerges });
       // A Mac edit since the read moved a text this write merges: never a diff in the lock.
       if (res.staleText?.length) { st.outcome = 'resettle'; return null; }
       const moving = typeof res.patch.project === 'string' && !isInboxProject(res.patch.project) ? res.patch.project : undefined;
@@ -293,6 +296,9 @@ async function applyFieldsOnce(
       const entries: ConflictEntry[] = [...extra, ...(close && !closing && (!byPerson || phaseAskedAt(cur) >= close.at) ? [{
         ...entryBase(record), kind: 'task-field' as const, taskId, field: 'phase', base: fields.phase?.base, mac: cur.phase, replica: 'COMPLETE',
         kept: 'mac' as const, why: 'both-changed' as const, macAt: Math.max(phaseAskedAt(cur), Date.parse(cur.person_wrote?.at ?? '') || 0), replicaAt: close.at,
+      }] : []), ...(phase.older ? [{
+        ...entryBase(record), kind: 'task-field' as const, taskId, field: 'phase', base: taken.phase!.base, mac: cur.phase, replica: taken.phase!.value,
+        kept: 'mac' as const, why: 'both-changed' as const, macAt: phase.older.since, replicaAt: phase.older.at,
       }] : []), ...res.conflicts.map((c): ConflictEntry => ({
         ...entryBase(record), kind: 'task-field', taskId, field: c.field, base: c.base, mac: c.mac, replica: c.replica,
         kept: c.kept, why: c.why, macAt: c.macAt, replicaAt: c.replicaAt,
@@ -347,24 +353,27 @@ async function applyFieldsOnce(
       // Only a field the write changes is stamped; the pair's halves share their time.
       for (const f of Object.keys(res.fieldTimes)) fieldIso[f] = new Date(res.fieldTimes[f]).toISOString();
       conflictCount = entries.length;
+      // null clears it (the raw write's form).
+      const turnEnd = phase.taken ? { turn_end: phase.taken.turnEnd as Task['turn_end'] } : {};
       if (Object.keys(stored).length === 0) {
         // Nothing to change; a later equal write still moves the field's time (task-fields.ts).
-        const later = Object.entries(res.fieldTimes).filter(([f, t]) => t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
+        const later = Object.entries(res.fieldTimes).filter(([f, t]) => t > (Date.parse(phase.row.field_at?.[f] ?? '') || 0));
         st.outcome = 'skipped';
         if (!later.length && !entries.length) return null;
         const field_at = laterFieldTimes(cur as Task, later);
         ctx.conflicts.addDurable(entries);
         committed = entries;
-        return { field_at, ...(opKey ? { applied_ops: withOp(cur, opKey) } : {}) } as Partial<Task>;
+        return { field_at, ...turnEnd, ...(opKey ? { applied_ops: withOp(cur, opKey) } : {}) } as Partial<Task>;
       }
       // A field this write left equal but wrote later than the Mac moves its time too, in
       // the same row write (the stamp below only times fields whose value changes).
-      const bumped = Object.entries(res.fieldTimes).filter(([f, t]) => !(f in stored) && t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
+      const bumped = Object.entries(res.fieldTimes).filter(([f, t]) => !(f in stored) && t > (Date.parse(phase.row.field_at?.[f] ?? '') || 0));
       if (bumped.length) stored.field_at = laterFieldTimes(cur as Task, bumped);
       if (toPhase) {
         // What applyPhase derives online (phase.ts phaseDerivedFields): the read marker
         // (unless the record sets it), completed_at at the record's time, the session slots.
         const derived = phaseDerivedFields(cur, toPhase, new Date(ctx.at).toISOString());
+        if (phase.taken?.handedBack) Object.assign(derived.set, readMarkerForPhase('NEED_ACTION', cur));
         for (const [f, v] of Object.entries(derived.set)) if (!(f in stored)) stored[f] = v;
         for (const f of derived.clear) if (!(f in stored) && cur[f] !== undefined) stored[f] = null;
       }
@@ -378,6 +387,7 @@ async function applyFieldsOnce(
         const frozen = frozenFieldTimes(cur as Task);
         if (frozen) stored.field_at = { ...frozen, ...((stored.field_at as Record<string, string> | undefined) ?? {}) };
       }
+      Object.assign(stored, turnEnd);
       if (opKey) stored.applied_ops = withOp(cur, opKey);
       ctx.conflicts.addDurable(entries);
       committed = entries;

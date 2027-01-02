@@ -156,7 +156,7 @@ export async function reconcileHostTurnEnds(o: { log?: Log; hostId?: string; bef
       if (Number.isFinite(movedAt) && movedAt >= m.at) continue
       const seen = task.phase_changed_at
       const r = await applySessionPhase(task.id, m.edge, 'host-channel:boot-reconcile', {
-        sessionId: m.sid,
+        sessionId: m.sid, endedAt: m.at,
         ...(row.process_status === 'stopped' || row.process_status === 'error' ? { processAlive: false } : {}),
         shouldApply: (current) => current.phase_changed_at === seen,
       })

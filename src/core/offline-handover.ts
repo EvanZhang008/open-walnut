@@ -439,7 +439,8 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   // Asks the host started while this Mac was away (WP12): adopted by the drain, attached now.
   const { adoptedSessions } = await import('./offline-merge/apply-session.js');
   const adopted = adoptedSessions.get(conn.hostKey);
-  // A batch that stopped at a failed record may hide what they did to their tasks: the drain of its next try has them.
+  // Not while a failed record waits for its next try: that try joins a drain still running, and asking a silent host
+  // takes as long as the wait for it, so the record stayed on the host. The drain of that try has them.
   if (adopted?.size && !(batch.stopped && batch.retryIn !== null)) {
     adoptedSessions.delete(conn.hostKey);
     try {

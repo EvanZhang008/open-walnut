@@ -36,6 +36,7 @@ import { CLOSE_OPS, closesOfCall } from '../../ops/close-call.js';
 import { RefusedWrite } from './patch-check.js';
 import { catchUpShips } from './held-close-ships.js';
 import { closeStands, whyCloseFell } from '../sessions/person-delivery.js';
+import { turnEndUnder } from './phase-under-turn-end.js';
 
 /** The drains kind. */
 export const HELD_CLOSE_KIND = 'held-close';
@@ -137,10 +138,11 @@ export async function replayHeldClose(record: OpRecord, c: HeldCloseCtx): Promis
   const r = await executeOp(record.op, record.args, { ...ctx, ...(callId ? { callId } : {}) });
   if (!r.ok) throw replayFailure(r);
   // Its phase counts from when the session asked, as every replayed write's does (task-field-times.ts):
-  // what the user wrote or did after it stands (sessions/person-delivery.ts).
+  // what the user wrote or did after it stands (sessions/person-delivery.ts). A turn's end that came after it still does too.
   if (task.phase !== 'COMPLETE') {
-    const phase = new Date(record.at + c.offset).toISOString();
-    await updateTaskRaw(task.id, (cur) => (cur.phase === 'COMPLETE' ? { field_at: { ...(cur.field_at ?? {}), phase } } : null))
+    const at = record.at + c.offset;
+    const turn_end = turnEndUnder(task.turn_end, at) ?? undefined;
+    await updateTaskRaw(task.id, (cur) => (cur.phase === 'COMPLETE' ? { field_at: { ...(cur.field_at ?? {}), phase: new Date(at).toISOString() }, ...(turn_end ? { turn_end } : {}) } : null))
       .catch((err) => log.session.warn('offline handover: a held close keeps the time it ran', { host: c.host, taskId: task.id, error: err instanceof Error ? err.message : String(err) }));
   }
   c.result.replayed++;

@@ -64,7 +64,7 @@ import { runSessionMigrationIfNeeded } from './session-db-migration.js';
 import { areaMarked, assertTaskHistoryRowReadable, assertTaskHistoryWrite, sessionDbHandle, taskHistoryWriteNeedsCheck } from './router/history-write.js';
 import { OrgError } from './org/org-store.js';
 import { isFollower, isHostReplica, placement } from './server-role.js';
-import { stampedFieldTimes as stampFieldTimesPure, type FieldStamp } from './task-field-times.js';
+import { dropsTurnEnd, stampedFieldTimes as stampFieldTimesPure, type FieldStamp } from './task-field-times.js';
 
 /**
  * Per-field change times are the leader's own record (task-field-times.ts). A follower
@@ -2582,6 +2582,10 @@ async function writeStore(store: TaskStore, unasked?: string): Promise<void> {
         const stamped = stampedFieldTimes(storedTask(task.id), task, undefined, task.id === unasked);
         if (stamped) {
           task.field_at = stamped;
+          fingerprint = rowFingerprint(task);
+        }
+        if (dropsTurnEnd(storedTask(task.id), task)) {
+          delete task.turn_end;
           fingerprint = rowFingerprint(task);
         }
       }
@@ -8986,6 +8990,7 @@ function fileTasksLocked(
     // Per-field change times (task-field-times.ts), from the row as stored.
     const filedTimes = stampedFieldTimes(task, { ...task, ...prepared });
     if (filedTimes) prepared.field_at = filedTimes;
+    if (dropsTurnEnd(task, prepared)) prepared.turn_end = null as never;
     prepared.updated_at = now;
     const patchRow = taskToRow(prepared);
     // group_id rides the payload column: rebuild it from the merged task so the
@@ -11369,8 +11374,9 @@ function judgeRawRow(
   // Only a write that may reopen a complete task, or a person's, is somebody asking for its phase (phaseAskedAt).
   const stamped = stampedFieldTimes(task, { ...task, ...prepared }, opts?.fieldTimes, !opts?.reopenTerminal && !opts?.byPerson);
   if (stamped) prepared.field_at = stamped;
+  if (dropsTurnEnd(task, prepared)) prepared.turn_end = null as never;
   // A key whose value is undefined is not written (taskToRow skips it): never named as a clear.
-  const written = Object.keys(prepared).filter((k) => k !== 'field_at' && (prepared as Record<string, unknown>)[k] !== undefined);
+  const written = Object.keys(prepared).filter((k) => k !== 'field_at' && k !== 'turn_end' && (prepared as Record<string, unknown>)[k] !== undefined);
 
   // Build the UPDATE dynamically from the fields that actually changed.
   // taskToRow() already handles column mapping + JSON encoding + payload spill.
@@ -11664,6 +11670,7 @@ export async function updateTasksBulk(
         // Per-field change times (task-field-times.ts), from the row as stored.
         const bulkTimes = stampedFieldTimes(task, { ...task, ...prepared });
         if (bulkTimes) prepared.field_at = bulkTimes;
+        if (dropsTurnEnd(task, prepared)) prepared.turn_end = null as never;
         const patchRow = taskToRow(prepared);
         // See updateTaskRaw: recompute the payload column from the merged task so
         // a patch touching one payload field doesn't wipe the others (group_id …).

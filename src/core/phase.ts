@@ -102,7 +102,7 @@ import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
-import { askedFieldTimes } from './task-field-times.js'
+import { askedFieldTimes, turnEndOver } from './task-field-times.js'
 import { hisChoiceStands, wroteLate } from './sessions/person-delivery.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
 import { noteTurnInput, noteTurnStart } from './org/own-turns.js'
@@ -577,6 +577,8 @@ interface ApplySessionPhaseOpts {
   /** For a replay: when the edge happened (ms, this server's clock). The phase is stamped with it
    *  (task-field-times.ts), so what a person did after it and drains later still wins. */
   at?: number
+  /** For a turn's end: when its host says the turn ended (ms, this server's clock); absent, as it is heard. */
+  endedAt?: number
   /** For 'session:input': when a person sent a message that waited for this server (a letter answered or a
    *  line sent on the companion while it was away). It counts from then: a close or a park they made after it
    *  stands, nobody else's does (sessions/person-delivery.ts wroteLate). The words are delivered either way. */
@@ -876,6 +878,7 @@ async function movePhase(
     return { changed: false, oldPhase: task.phase }
   }
 
+  const endsTurn = newPhase === 'NEED_ACTION' && (trigger === 'session:result' || trigger === 'session:error' || trigger === 'reconciler')
   let oldPhase = task.phase
   let leftWait: { waitUntil: string | null } | undefined
   const reopensTerminal = trigger === 'session:input' && opts?.reopenTerminal === true
@@ -903,6 +906,8 @@ async function movePhase(
         // death whose result may be lost (opts.resultLost) is not.
         ...(newPhase === 'NEED_ACTION' && opts?.nothingToRead ? {} : readMarkerForPhase(newPhase!, (trigger === 'session:result' && !opts?.resultLost) || (trigger === 'reconciler' && opts?.turnEnd) ? current : undefined)),
         ...restoreSlot,
+        // What an absence's journal still says of the time before this end is judged by it, whenever it is read.
+        ...(endsTurn ? { turn_end: turnEndOver(current, opts?.endedAt) } : {}),
         // null keeps a wait that had no clock clock-free (prepareRawUpdate).
         ...(resume ? { wait_until: (resume.waitUntil ?? null) as never } : {}),
         // undefined = the default clock (prepareRawUpdate), never none: a routine whose trigger

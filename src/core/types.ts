@@ -1170,6 +1170,12 @@ export interface Task {
    * plugin's program run theirs; what closed the run before then did not know they had written.
    */
   person_wrote?: { at: string; took?: string };
+  /**
+   * Kept while the task stands handed back by its session's turn's end: when that turn ended, and since when the
+   * phase it ended had stood. A phase read later from a journal of an absence is judged against these, not against
+   * when the end was heard (offline-merge/phase-under-turn-end.ts). Any other move of the phase drops it.
+   */
+  turn_end?: { at: string; under: string };
   due_date?: string;
   /** When to START working on the task (ISO date or datetime). Drives the "Now"
    *  view: a task with a future start_date is deferred (hidden) until that time

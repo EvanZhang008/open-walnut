@@ -7,8 +7,9 @@
  * stopped, and nothing will wake it" until a pull half a minute later, and for good where that one's hand-back was
  * refused (2027-01-01). The record the host keeps says how the turn ended, whether its process runs or not.
  *
- * Not as the session is adopted: what it did to its own task follows in the same batch, written at the time it did it.
- * A hand-back dated now wins over that, and a task its session had set to wait read "needs you" for good.
+ * Once for all the sessions of a drain, side by side: asked about one by one as they are adopted, a host that does not
+ * answer held the drain for each. What a session did to its own task before that end is judged by when it did it,
+ * whichever is heard first (phase-under-turn-end.ts).
  */
 import { log } from '../../logging/index.js';
 import type { SessionSnapshot } from '../../providers/daemon-fold.js';
