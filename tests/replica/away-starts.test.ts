@@ -16,7 +16,7 @@ import { describe, expect, it, vi } from 'vitest'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import type { Request, Response } from 'express'
-import { awayStarts, frameAsCaller, startSessionId, type AwayStartsDeps } from '../../src/replica/away-starts.js'
+import { awayStarts, frameAsCaller, startSessionId, startsPrimaryTasks, type AwayStartsDeps } from '../../src/replica/away-starts.js'
 import { parseWalnutMessage } from '../../src/core/peers/walnut-message-tag.js'
 import type { ReplicaWrite, ReplicaWriteResult } from '../../src/replica/dispatch.js'
 import type { PortAnswer, WriteActor, WritePort } from '../../src/replica/write-port.js'
@@ -547,5 +547,61 @@ describe('the start check beside a start under way (start-core.ts noStartHere)',
     open()
     expect(await under).toMatchObject({ status: 200 })
     expect(await check()).toBeNull()
+  })
+})
+
+/** A task the Mac made, placed on this host: with the switch and the daemon's word, the daemon is asked to start it (providers/start-given-core.ts). */
+describe('a task the Mac made itself, with the experiment that lets its other machines start it', () => {
+  const given: Partial<AwayStartsDeps> = { takesPrimaryTasks: async () => true, primaryTask: async () => null }
+
+  it('a job\'s start asks the daemon as one of the Mac\'s tasks, with the job\'s own mode, words and session id', async () => {
+    const h = harness({ ...given, frame: async (text, actor, job) => `${(job as { plugin?: string } | null)?.plugin}/${(actor as { job?: string }).job}: ${text}` })
+    expect(await h.post('/v1/tasks/t4/start', { message: 'Row 3 is dry', mode: 'bypass' }, 'op-4')).toMatchObject({ status: 200, body: { sessionId: startSessionId('op-4', 't4'), started: true } })
+    expect(h.calls).toEqual([{ cmd: 'follower.start', params: expect.objectContaining({
+      run: 'task', sid: startSessionId('op-4', 't4'), taskId: 't4', primaryTask: true, mode: 'bypass', modeNamed: true, host: HOST, actor: JOB, firstMessage: 'acme/sync: Row 3 is dry',
+    }) }])
+    // The same call again names the same session, which the daemon starts once; one of this host's own says nothing of the Mac.
+    await h.post('/v1/tasks/t4/start', { message: 'Row 3 is dry' }, 'op-4')
+    expect(h.calls[1]!.params.sid).toBe(h.calls[0]!.params.sid)
+    await h.post('/v1/tasks/t1/start', { message: 'go' })
+    expect(h.calls[2]!.params).not.toHaveProperty('primaryTask')
+  })
+
+  it('refused by the companion, or the companion silent: its words, and nothing is kept', async () => {
+    for (const why of ['start_not_given', 'given_to_host', 'task_kept_private', 'copy_behind']) {
+      const h = harness({ ...given, ...asSession('sess-bypass') }, { start: { kind: 'refused', code: 'needs_leader', message: `no: ${why}`, detail: { why, nothingStarted: true } } })
+      const r = await h.post('/v1/tasks/t4/start', { message: 'go' })
+      expect(r).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why, message: `no: ${why}` } } })
+      expect(h.submits).toEqual([])
+    }
+  })
+
+  it('one placed on another machine, and the switch off: refused before the daemon is asked; off, with today\'s answer', async () => {
+    const away = harness({ ...given, projectMeta: async () => ({ default_host: 'newdev' }) })
+    expect((await away.post('/v1/tasks/t4/start', { message: 'go' })).body.error.why).toBe('task_runs_elsewhere')
+    const off = await harness({ takesPrimaryTasks: async () => false, primaryTask: async () => null }).post('/v1/tasks/t4/start', { message: 'go' })
+    expect(off).toEqual(await harness().post('/v1/tasks/t4/start', { message: 'go' }))
+    expect([...away.calls, ...away.submits]).toEqual([])
+  })
+
+  it('a daemon that cannot ask the companion, or the switch off: this host starts none', async () => {
+    const on = async () => true
+    expect(await startsPrimaryTasks(['task-start-v1', 'start-given-v1'], on)).toBe(true)
+    for (const older of [['task-start-v1'], [], null]) expect(await startsPrimaryTasks(older, on)).toBe(false)
+    expect(await startsPrimaryTasks(['start-given-v1'], async () => false)).toBe(false)
+  })
+
+  it('its session is on another machine: never a second one. The words say how to reach it; off, as before', async () => {
+    const on = (host: string | null): Partial<AwayStartsDeps> => ({ sessionsOfTask: async () => [{ sid: 's-1', host, startedAt: '2026-11-18T00:00:00Z' }] })
+    const words = async (over: Partial<AwayStartsDeps>) => {
+      const h = harness(over)
+      const r = await h.post('/v1/tasks/t4/start', { message: 'go' })
+      expect(r.body.error.why).toBe('task_runs_elsewhere')
+      expect([...h.calls, ...h.submits]).toEqual([])
+      return r.body.error.message as string
+    }
+    expect(await words({ ...given, ...on('newdev') })).toMatch(/session on newdev.*task_send/)
+    for (const mac of [null, 'local', '__local__']) expect(await words({ ...given, ...on(mac) })).toMatch(/session on your Mac.*waits for your Mac/)
+    expect(await words(on('newdev'))).toBe('This task\'s session runs on another machine; starting it needs your Mac.')
   })
 })

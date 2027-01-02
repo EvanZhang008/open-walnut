@@ -650,6 +650,29 @@ nothing started. Each debt is paid on its own. The rules for whoever would make 
   copy of, and "never started" of the others. A start past its time that a new one replaces is called off at the Mac first.
 - A `starts-owed.json` this version cannot read is kept beside it (`.unread-<time>`), never written over.
 
+**A task the Mac made starts on its own machine while the Mac is away** (experiment `hosts_start_while_away`, off by
+default, on top of `companion_starts_sessions`; for a plugin's job or a session on that machine). The rule: such a task
+starts only on a machine the companion gave it to, and it gives a task to one machine, once.
+- That machine's own server asks its process manager with `follower.start` and `primaryTask` (`src/replica/away-starts.ts`).
+  The process manager (capability `start-given-v1`, `src/providers/start-given-core.ts`) runs every check of the start, then
+  asks the companion over its bridge: `start.give` with the task's id, nothing else, at most 15 s.
+- The companion (`src/core/leader/start-given.ts`) says yes when it leads that machine, the Mac is silent for the takeover
+  window, its copy of the task is as new as the Mac's last word, the task is placed on that machine, and no session or
+  start of it is known anywhere. It writes `start-given {taskId, host}` in its journal before it says yes. Once the Mac
+  read that journal, it gives nothing to a machine until it took that machine's lead anew. Its own machine and every other
+  one then refuse the task (`given_to_host`).
+- After the yes, in one step with its first write, the process manager checks that the lead's epoch is the same and the
+  Mac still silent. The start is its own: the caller's name, mode, words and `_call_id` never leave it.
+- Refused, with nothing kept: a task with a session anywhere (a message reaches it there), one that is done, queued or
+  starting, a lead, one with a workspace or a pod, one kept local or private from a service its project syncs to, one
+  placed elsewhere, and any start while the companion cannot be reached or does not lead. The same call is safe again.
+- The session's record says `given`. It is a kind of its own in that machine's journal (`given:session`), handed only to a
+  Mac that drains `start-given`: an older Mac would end the session (`offline-journal-core.ts` `lineKindOf`).
+- The Mac keeps each grant (`offline-merge/given-starts.ts`, a table of the ledger) until it read that machine's journal. Until then
+  its own start of the task waits, without a limit: only a person's Start now goes past it. Before any grant is known it waits for
+  the companion's journal too, for 30 minutes at most. A `given` session with no grant waits for one, and is never ended; if the
+  Mac started the task as well, both sessions stay and a letter names that machine.
+
 **A task is not deleted from under its session, wherever the delete is asked** (`deleteTask`; on the companion the
 sessions are the ones it knows of, `src/core/leader/delete-check.ts`): refused 409 in the same words, with the Mac there or
 away. A start on its way, or a machine that has not said yet, refuses too (503, ask again). `force` stops the sessions
@@ -1123,7 +1146,7 @@ the very same write (`providers/offline-journal-core.ts` coalesceInto). Tests:
 
 **A private or keyed task made on a host is a kind of its own in the journal file** (`keyed:task-create`),
 and so is every later record that names it, a session of it or a request of either (`keyed:session`, ...;
-`providers/offline-journal-core.ts` isKeyed). A person may put an older version back while they wait: it
+`providers/offline-journal-core.ts` lineKindOf). A person may put an older version back while they wait: it
 knows `task-create`, not its marks, and would make a plain task of a private one. A kind it does not know
 stays in the file, neither handed out nor acked, on an older process manager too; this one hands them only
 to a server that says `task-create-keyed`. Rehearsed against the published release:

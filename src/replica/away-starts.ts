@@ -12,7 +12,9 @@
  *     the Mac's plain-session template (host-start-core.ts planTask), built as the Mac
  *     builds a fresh Claude Code start (fresh-claude-start.ts). The daemon journals its
  *     `session` record (`run: 'task'`) for the Mac's `task-start` drain, which adopts it as
- *     the task's own session. Anywhere else: `needs_leader` with why, except a session's start of a
+ *     the task's own session. A task the Mac made itself starts here too, when it is placed on this host and the
+ *     cloud companion gives it to this machine (the experiment `hosts_start_while_away`; the daemon asks,
+ *     providers/start-given-core.ts; a refusal is never kept). Anywhere else: `needs_leader` with why, except a session's start of a
  *     task this host's journal made (another host, an engine, a field only the Mac takes): that one is
  *     kept in the journal for the Mac (`start-asked`), which starts it when it is back
  *     (core/offline-merge/asked-starts.ts), and answered 202 `kept_for_mac` (keepForMac).
@@ -42,6 +44,13 @@ import { awayStartCore, type StartCoreDeps, type TaskSession } from './start-cor
 import type { VouchedJob } from '../core/plugin-jobs/job-caller.js'
 
 export { TASK_START_CAP, startSessionId, type TaskSession } from './start-core.js'
+
+/** The daemon capability the first start of a task the Mac made needs (follower.start `primaryTask`). */
+export const START_GIVEN_CAP = 'start-given-v1'
+/** Whether this host starts such a task: its daemon can ask the companion (an older one cannot), and the user's switch is on. */
+export async function startsPrimaryTasks(capabilities: readonly string[] | null, switchOn: () => Promise<boolean>): Promise<boolean> {
+  return capabilities?.includes(START_GIVEN_CAP) === true && await switchOn()
+}
 
 export interface AwayStartsDeps extends Omit<StartCoreDeps<ReplicaWrite>, 'send' | 'keeps' | 'keptAlready' | 'liveLimit'> {
   port: WritePort
@@ -155,6 +164,9 @@ export function wireAwayStarts(o: {
     // Still in this host's journal: a create the Mac already took may have been refused there,
     // and a session started for it now would be refused too (it answers needs_leader instead).
     madeHere: (taskId) => o.away.overlay.createPending(taskId),
+    takesPrimaryTasks: async () => startsPrimaryTasks(o.capabilities(), (await import('../core/leader/start-given.js')).givesStarts),
+    // What the task allows is the companion's to say, asked by the daemon once its own checks passed.
+    primaryTask: async () => null,
     // This machine's memory only: the copied config is the Mac's (its own local_live_limit).
     liveLimit: () => memoryLiveLimit(),
     freshStart: async ({ host, cwd, task, meta }) => {

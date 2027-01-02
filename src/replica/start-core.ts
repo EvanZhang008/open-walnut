@@ -161,6 +161,8 @@ export interface StartCoreDeps<W extends StartWrite> {
    * takes one, core/leader/primary-task.ts), else the answer. Absent: it never may.
    */
   primaryTask?(task: TaskRow): Promise<PortAnswer | null>
+  /** Whether such a task may start here now, asked before anything else of it (a host: its switch and its process manager's word, away-starts.ts). Absent: where `primaryTask` is given, yes. */
+  takesPrimaryTasks?(): Promise<boolean>
   /** A start of it is kept for the Mac already: said again, nothing starts here beside it. Absent: the journal's own dedupe says so. */
   keptAlready?(taskId: string): Promise<boolean>
   /** The Mac's words for a start of a task already started or starting (one-session-per-task.ts sessionExistsWords). */
@@ -185,6 +187,14 @@ export interface StartCoreDeps<W extends StartWrite> {
 }
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+/** A task whose conversation is on another machine: it goes on there, never in a second session here. */
+function goesOnElsewhere(s: TaskSession): string {
+  const host = str(s.host)
+  return !host || host === 'local' || host === '__local__'
+    ? 'This task has its session on your Mac, which is away, and a start here would be a second one. It waits for your Mac.'
+    : `This task has its session on ${host}, and a start here would be a second one. Send your words to the task with task_send: they reach that session while your Mac is away. Starting it again needs your Mac.`
+}
 
 /** What becomes of a start that cannot run here: kept for the primary where it may be, else its refusal. */
 type Keep = (refusal: PortAnswer) => Promise<PortAnswer>
@@ -288,11 +298,11 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
       const a = await deps.send(w, { sid: s.sid, taskId, text: message, actor, job, ...(hands && actor.kind === 'session' ? { handOff: { ...hands, by: actor.sid } } : {}) })
       return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
     }
-    if (sessions.length) return needsLeaderAnswer('task_runs_elsewhere', 'This task\'s session runs on another machine; starting it needs your Mac.')
+    if (sessions.length) return needsLeaderAnswer('task_runs_elsewhere', await deps.takesPrimaryTasks?.() ? goesOnElsewhere(latest(sessions)!) : 'This task\'s session runs on another machine; starting it needs your Mac.')
     // A task whose create this host's journal still holds, or one of the Mac's own that it said it takes a session of.
     const primaryTask = !(await deps.madeHere(taskId))
     if (primaryTask) {
-      if (!deps.primaryTask) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
+      if (!deps.primaryTask || await deps.takesPrimaryTasks?.() === false) return needsLeaderAnswer('task_made_on_mac', 'This task was made on your Mac, or your Mac has its create already; its first start needs your Mac.')
     }
     if (await deps.keptAlready?.(taskId)) return { answered: false, status: 202, body: { ...keptStartAnswer(taskId, 'its start was kept for your Mac already'), offline: true } }
     return runHere(w, asked, { mode: capped, job, task, primaryTask })
