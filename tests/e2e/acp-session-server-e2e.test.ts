@@ -878,8 +878,9 @@ rl.on('line', line => {
   it('load failure preserves history, migrates identity once, and leaves no phantom queue', async () => {
     const previousSessionId = sessionId
     // The turn before is over in the record too, not only in its words: its end is a revision of its own.
-    const beforeRecord = await waitForAsync(async () => (await getSessionsForTask(taskId))
-      .find((record) => record.claudeSessionId === previousSessionId && record.process_status === 'idle' && record.status_reason === 'turn_completed'), 20_000, 'the turn before settled')
+    const beforeRecord = await untilSessionSettled(previousSessionId, {
+      statuses: ['idle'], also: (row) => row.status_reason === 'turn_completed', what: 'the turn before settled',
+    })
     const runtimeId = beforeRecord.acpRuntimeId!
     const errorsBefore = eventsFor(previousSessionId, EventNames.SESSION_ERROR).length
     const failOnceFile = path.join(daemonDir, 'fail-next-load')

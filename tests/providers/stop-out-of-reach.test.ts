@@ -18,6 +18,7 @@ import { interruptSession } from '../../src/core/sessions/session-lifecycle.js'
 import { keepPersonStop } from '../../src/core/sessions/host-lifecycle.js'
 import { personStopNow } from '../../src/core/sessions/person-stop.js'
 import { updateSessionRecord } from '../../src/core/session-tracker.js'
+import { storeWork } from '../../src/lib/kept-work.js'
 
 async function runningOn(host: string | undefined, status: 'running' | 'idle' = 'running') {
   const h = harness({ running: status === 'running' })
@@ -62,4 +63,19 @@ it('a stop carried to a session is kept there without stopping its turn', async 
   await keepPersonStop(SID, 'person', 'turn')
   expect(await personStopNow(SID)).toMatchObject({ by: 'person', how: 'turn' })
   expect(h.session.interrupt).not.toHaveBeenCalled()
+})
+
+// Whoever pressed it has the answer while the runner still reads and writes the row: unheld, that work opened the
+// session store while a test's end removed it ("disk I/O error").
+it('a Stop its caller does not wait for is kept work until it is done', async () => {
+  const h = await runningOn(undefined)
+  let stopped!: () => void
+  vi.spyOn(h.session, 'interrupt').mockReturnValue(new Promise<void>((done) => { stopped = done }))
+  await expect(interruptSession(SID, 'web-ui', 'person')).resolves.toMatchObject({ status: 'interrupted' })
+  const run = h.runner.interruptOutcome(SID)
+  expect(run).toBeDefined()
+  expect(storeWork().running.has(run!)).toBe(true)
+  stopped()
+  await run
+  await vi.waitFor(() => expect(storeWork().running.has(run!)).toBe(false))
 })

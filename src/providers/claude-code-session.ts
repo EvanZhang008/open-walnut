@@ -18649,7 +18649,8 @@ export class SessionRunner {
   private acpStops = new Map<string, number>()
 
   private async handleInterrupt(sessionId: string, stoppedBy?: StoppedBy): Promise<void> {
-    const run = this.interruptNow(sessionId, stoppedBy)
+    // Kept: whoever published the Stop has its answer already, and this still reads and writes the row.
+    const run = keepStoreWork(this.interruptNow(sessionId, stoppedBy))
     this.interruptRuns.set(sessionId, run)
     try { await run }
     catch (err) { log.session.warn('bare interrupt: the turn was not stopped', { sessionId, error: err instanceof Error ? err.message : String(err) }) }
