@@ -103,6 +103,7 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-write.ts > saidIn': 'threads_requests: which box says a reply he acted on; it compares the words shown, holding words or not, and decides nothing on whether they answer him',
   'src/core/org/thread-requests-write.ts > actOnKnown': 'his read mark on an answer goes onto the reply that holds it: a mark he has already, copied; the reading an agent claims for him leaves holding words out by itself (heldReply)',
   'src/core/org/thread-press-replies.ts > pressedReplies': 'which messages have a place the old read marks can name at all, holding words or not; whether they answer him is not its call',
+  'src/core/org/thread-merged-words.ts > textsOn': 'every text on a card, holding words too, so that nothing a merge dropped is put beside the same words: only compared',
   'src/core/org/thread-merged-lost.ts > standsNow': 'whether the words of a reply a merge took still stand anywhere on the kept thread, holding words too: a count, nothing is written',
   'src/ops/org-answer-shapes.ts > repliesShownWhole': 'which of his lines this read is the first to show the caller whole: a message with any answer, holding words too, was in front of the session that wrote it',
   'src/ops/org-threads.ts > threadMessageAnswer': 'no message\'s answer: `caller.answer` in thread_get, the op under it, is the room the caller has for what it reads back',

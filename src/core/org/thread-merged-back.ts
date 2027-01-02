@@ -27,7 +27,7 @@ import { newReplyId } from './thread-reply-id.js';
 import type { OrgThread } from './threads-model.js';
 
 /** A reply under the first post of `gone` before that thread was merged, as a source has it. `first`: the id of that first post. */
-export interface LostPut { gone: string; first?: string; merged_at: string; source: string; version_at: string; reply: Raw }
+export interface LostPut { gone: string; first?: string; /** The message of his it stood under, where that one is here too. */ under?: string; merged_at: string; source: string; version_at: string; reply: Raw }
 /** His act on a reply that is still there (`reply`: its id or name, under his message `message`). */
 export interface LostAct { message: string; reply: string; acted: Raw }
 /** What one kept thread gets back. */
@@ -59,7 +59,8 @@ export function markOf(r: Raw): Pick<PutBack['put'][number], 'mark' | 'by'> {
 function headFor(t: Raw, p: LostPut, waits: ReadonlySet<unknown>): Raw | undefined {
   const heads: Raw[] = [];
   withHeads(t, (h) => { if (h.req !== undefined && !waits.has(h.id)) heads.push(h); return h; });
-  return heads.find((h) => p.first !== undefined && repliesIn(h).some((r) => r.id === p.first))
+  return heads.find((h) => p.under !== undefined && h.id === p.under)
+    ?? heads.find((h) => p.first !== undefined && repliesIn(h).some((r) => r.id === p.first))
     ?? heads.find((h) => repliesIn(h).some((r) => isRaw(r.was) && r.was.thread === p.gone))
     ?? [...heads].reverse().find((h) => isStr(h.at) && h.at <= p.merged_at) ?? heads[0];
 }

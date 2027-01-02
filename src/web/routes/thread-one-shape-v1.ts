@@ -115,6 +115,7 @@
  *                                                by a message of his in each; then with dry_run_at one Request, with the number
  *                                                and title of `keep` (or `title`), every message as it was. `waits_no_more`
  *                                                names his messages that read as answered by it
+ *     { step: "merged_words_back", dry_run: true, history?: path }   what merges dropped of the node's own words, put back as read at its own time
  *     { step: "swept_back", dry_run: true, nodes?, history? }   closed cards an older release deleted a week after their close, found in the
  *                                                data folder's git history: how many, what stays out and why, by id; then
  *                                                { step, dry_run_at, threads? } puts them back, closed, all or those named, and
@@ -234,7 +235,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'
           : b.written !== undefined && (typeof b.written !== 'string' || !b.written || b.restore === undefined || b.step === undefined) ? 'written'
           : b.step !== undefined && !(SHAPE_STEPS as readonly unknown[]).includes(b.step) ? 'step'
-            : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
+            : b.history !== undefined && (typeof b.history !== 'string' || !['merged_replies', 'merged_words_back', 'questions'].includes(String(b.step)) || b.dry_run !== true || b.restore !== undefined) ? 'history'
               : badList(b))
     if (bad) { sendV1Error(res, 400, 'bad_input', `${bad}: send { dry_run: true }, then { dry_run_at, nodes? }, or { restore: "all" or ids } with the same dry_run or dry_run_at (written: the at of one write, with its step); each may name a step: ${SHAPE_STEPS.join(', ')}.`); return }
     const o = { dryRun: b.dry_run === true, dryRunAt: b.dry_run_at as string | undefined, by: String((await callerOf(req)).by) }

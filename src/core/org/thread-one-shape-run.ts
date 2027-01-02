@@ -99,6 +99,7 @@ import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } 
 import type { NumberMarks } from './thread-requests-write.js';
 import { newStayKept, withTitles, type JoinItem, type OneJoined } from './thread-one-request.js';
 import { mergedLost, type LostInput, type LostOf, type LostReport } from './thread-merged-lost.js';
+import { mergedWords, type MergedWordsReport } from './thread-merged-words.js';
 import { itemAnswer } from './thread-item-answers.js';
 import type { LeftWhy } from './thread-questions-back.js';
 import { questionsLost, type QuestionsOf, type QuestionsReport } from './thread-questions-lost.js';
@@ -186,7 +187,7 @@ export interface ShapeReport {
   /** The same numbers for each step alone. */
   by_step: Partial<Record<ShapeStep, StepCounts>>;
   /** What was lost by merges, as this run looked for it (the dry run of `merged_replies` alone), and what of it is put back. */
-  lost?: LostReport; back?: BackPut;
+  lost?: LostReport; back?: BackPut; /** What merges dropped, as this run found it in the history (the dry run of `merged_words_back` alone); `back` is what of it is put. */ merged_words?: MergedWordsReport;
   /** Of the list given to `settled`: those handled now, those made one with another, those his to read again, and those refused with why; of a thread no node has, too. */
   settled?: { marked: MessageRef[]; folded: Array<MessageRef & { gone: string }>; unread: MessageRef[]; /** Questions again. */ asks: MessageRef[]; refused: Array<Partial<ThreadRef> & { reply: string; why: string; also_unread?: string[] }> };
   /** Of the list given to `answered_by`: his messages a reply under another request answers, those that asked for nothing, and those refused with why. */
@@ -477,7 +478,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   if (unknown.length) throw new ShapeRefused(404, 'unknown_node', `No threads are kept for: ${unknown.slice(0, LISTED).join(', ')}`);
   const dry = kept.dry;
   const byName = asked.find(fromList);
-  let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [], noThread: AnsweredItem[] = [], unworded: RewordItem[] = [], ungiven: GivenItem[] = [], unpaired: PairItem[] = [], unsaid: ChatAnswerItem[] = [], unplaced: PlaceItem[] = [], unjoined: JoinItem[] = [];
+  let given: Given | undefined, found: Pick<ShapeReport, 'lost' | 'questions_lost' | 'merged_words'> = {}, givenFile: string | undefined, nowhere: SettleItem[] = [], noThread: AnsweredItem[] = [], unworded: RewordItem[] = [], ungiven: GivenItem[] = [], unpaired: PairItem[] = [], unsaid: ChatAnswerItem[] = [], unplaced: PlaceItem[] = [], unjoined: JoinItem[] = [];
   if (o.dryRun && byName) {
     if (byName === 'settled') { const on = await onTheirNodes(o.settle ?? [], nodes, wordsAt, skip); given = { settle: on.by }; nowhere = on.nowhere; }
     else if (byName === 'answered_by') { const on = await onTheirNodes(o.answered ?? [], nodes, (_t, x) => x, skip); given = { answered: on.by }; noThread = on.nowhere; }
@@ -490,7 +491,8 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
     else if (byName === 'one_request') { const on = await onTheirNodes(o.join ?? [], nodes, withTitles, skip); given = { join: on.by }; unjoined = on.nowhere; }
     else {
       const look = lookOn(kept, all, nodes, o.history);
-      if (byName === 'questions') { const q = await lookForQuestions(look); found = { questions_lost: q.report }; given = { questions: q.questions }; }
+      if (byName === 'merged_words_back') { const { nodes: _n, ...of } = look, w = await mergedWords({ ...of, ...(o.nodes ? { nodes } : {}), now: t0 }); found = { merged_words: w.report }; given = { lost: w.lost }; }
+      else if (byName === 'questions') { const q = await lookForQuestions(look); found = { questions_lost: q.report }; given = { questions: q.questions }; }
       else { const l = await lookForLost(look); found = { lost: l.report }; given = { lost: l.lost }; }
     }
     givenFile = `${byName.replaceAll('_', '-')}.${at.replace(/[:.]/g, '-')}.json`;
@@ -568,7 +570,7 @@ async function shapeRun(o: ShapeRun): Promise<ShapeReport> {
   out.status_otherwise = { ...listed(otherwise.map(({ what, ...x }) => ({ ...x, what: what.join(', ') }))), what: countOf(otherwise.flatMap((x) => x.what)) };
   const into = threads.flatMap(({ at: on, is }) => (is.into ?? []).map((x) => ({ ...on, ...x })));
   out.into_request = { ...listed(into), what: countOf(into.map((x) => x.what)) };
-  if (byName === 'merged_replies') out.back = putIn(threads);
+  if (byName === 'merged_replies' || byName === 'merged_words_back') out.back = putIn(threads);
   if (byName === 'settled') out.settled = settledOf(threads, nowhere);
   if (byName === 'questions') out.questions = questionsPut(threads);
   if (byName === 'answered_by') out.answered_by = answeredOf(threads, noThread);

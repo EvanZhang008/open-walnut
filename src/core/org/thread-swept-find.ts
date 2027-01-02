@@ -50,7 +50,7 @@ export function standsToo(on: Standing, t: Raw): void {
 /** One thing a card holds. `mark`: what he did with the message `text` names, no words. `one`: it is said once, so the same name with other words on two sides is two things. */
 interface Word { name: string; at: string; text: unknown; mark?: true; one?: true }
 /** The same words said at the same time are one message, whatever it is called: a yes to another question is another. */
-const timedKey = (x: Omit<Word, 'name'>): string | undefined => { const k = x.at ? (x.mark ? `mark:${String(x.text)}` : saidKey(x.text)) : undefined; return k && `${x.at} ${k}`; };
+export const timedKey = (x: Omit<Word, 'name'>): string | undefined => { const k = x.at ? (x.mark ? `mark:${String(x.text)}` : saidKey(x.text)) : undefined; return k && `${x.at} ${k}`; };
 /**
  * All a card holds, by name: each message by its id, or its time and words where it has none; that he read it (`<id> acted`), the choice he made on it (`<id> choice`); the answer
  * kept on each of his (`<id> answer`), the node's first post (`first_post`) and the card's last word (`last_word`).
@@ -79,7 +79,7 @@ if (isRaw(m.acted)) {
 const CARDS_OWN = /^(?:first_post|last_word)$/;
 type Said = Map<string, { at: string; key: string | undefined }>;
 /** One look at a card: the version, when it was written and when the next one was, and what of it is asked. */
-export interface Sight { node: string; sha: string; at: number; gone: number; as: 'card' | 'merge_record' | 'sign_of_a_move'; closed?: string; was: string[]; messages: string[]; unsure?: true; /** What it left behind stood in that node after it. */ left?: true }
+export interface Sight { node: string; sha: string; at: number; gone: number; as: 'card' | 'merge_record' | 'sign_of_a_move'; closed?: string; was: string[]; messages: string[]; unsure?: true; /** What it left behind stood in that node after it. */ left?: true; /** Of a record of a merge: the card it went into. */ into?: string }
 /** Where one was seen last, and where it stood last as a card itself. `to`: the nodes a sign of a move names. `said`: all it said in any version read. */
 export interface Seen { last: Sight; card?: Sight; to: Set<string>; said: Said; /** What was said once on a side of its own history, each name and key: an edit there, or another choice, is seen by it. */ sides: Map<string, { name: string; key: string }>; /** What the version it stood in last says. */ now: { names: Said; keys: Set<string>; /** Its words, whatever their time. */ texts: Set<string> } }
 export interface LookInput { nodes?: readonly string[]; history?: string; deadline: number; stopping: () => void; now: number }
@@ -108,7 +108,7 @@ export async function lastSeen(o: LookInput, want: (id: string) => boolean): Pro
         const note = (id: string, t: Raw, v: number): void => {
           const as = asOf(t), had = mine.get(id);
           if (had && as !== 'card') return;
-          const s: Sight = { node, sha: vs[v]!.sha, at: vs[v]!.at, gone: v ? vs[v - 1]!.at : o.now, as, ...(had ? { left: true as const } : {}), ...(isRaw(t.closed) && typeof t.closed.at === 'string' ? { closed: t.closed.at } : {}), was: wasOf(t), messages: messageIds(t), ...(v && history.unreadable(node, vs[v - 1]!.sha) ? { unsure: true as const } : {}) };
+          const s: Sight = { node, sha: vs[v]!.sha, at: vs[v]!.at, gone: v ? vs[v - 1]!.at : o.now, as, ...(had ? { left: true as const } : {}), ...(isRaw(t.closed) && typeof t.closed.at === 'string' ? { closed: t.closed.at } : {}), was: wasOf(t), messages: messageIds(t), ...(isRaw(t.mergedInto) && typeof t.mergedInto.id === 'string' ? { into: t.mergedInto.id } : {}), ...(v && history.unreadable(node, vs[v - 1]!.sha) ? { unsure: true as const } : {}) };
           const to = isRaw(t.movedTo) && typeof t.movedTo.task === 'string' ? [t.movedTo.task] : [];
           mine.set(id, { last: had?.last ?? s, ...(as === 'card' ? { card: s } : {}), to: new Set([...(had?.to ?? []), ...to]), said: had?.said ?? new Map(), sides: had?.sides ?? new Map(), now: as === 'card' ? saidOn(t) : had?.now ?? saidOn({ id }) });
           if (as === 'card') fresh.delete(id);
@@ -152,6 +152,17 @@ function saidOn(t: Raw): Seen['now'] {
   const keys = new Set(wordsOf(t).flatMap((x) => timedKey(x) ?? []));
   return { names, keys, texts: new Set([...keys].map(wordsIn)) };
 }
+/** What a card held in any version read that the one taken of it lacks and that stands nowhere else, by a message's id (`there`) or the same words of the same time (`said`). */
+export function lacks(s: Seen, there: (name: string) => boolean, said: (key: string) => boolean): string[] {
+  const { now } = s, standsAs = (key: string): boolean => now.keys.has(key) || said(key);
+  const lost = [...s.said].filter(([name, x]) => {
+    const its = now.names.get(name);
+    if ((its && its.at >= x.at) || (CARDS_OWN.test(name) && x.key && now.texts.has(wordsIn(x.key)))) return false;
+    return !(there(name) || (x.key && standsAs(x.key)));
+  }).map(([name]) => name);
+  for (const { name, key } of s.sides.values()) if (now.names.has(name) && !standsAs(key) && !lost.includes(name)) lost.push(name);
+  return lost;
+}
 /** Where a card stood last, when nothing tells it went on from there: its last sight; or the node a sign of its move names, though that sign was seen as late or later. */
 const stoodLast = ({ last, card, to }: Seen): Sight => (last.as === 'sign_of_a_move' && card && !card.left && to.has(card.node) ? card : last);
 
@@ -174,13 +185,7 @@ export async function findSwept(o: LookInput & { on: Standing }): Promise<SweptF
     more = false;
     for (const c of out.cards) {
       if (missing.has(c.id)) continue;
-      const { said, sides, now } = all.get(c.id)!, standsAs = (key: string): boolean => now.keys.has(key) || o.on.words.has(key) || keys.has(key);
-      const lost = [...said].filter(([name, x]) => {
-        const its = now.names.get(name);
-        if ((its && its.at >= x.at) || (CARDS_OWN.test(name) && x.key && now.texts.has(wordsIn(x.key)))) return false;
-        return !(o.on.messages.has(name) || names.has(name) || (x.key && standsAs(x.key)));
-      }).map(([name]) => name);
-      for (const { name, key } of sides.values()) if (now.names.has(name) && !standsAs(key) && !lost.includes(name)) lost.push(name);
+      const lost = lacks(all.get(c.id)!, (name) => o.on.messages.has(name) || names.has(name), (key) => o.on.words.has(key) || keys.has(key));
       if (!lost.length) continue;
       missing.set(c.id, lost);
       if (!c.unsure) { c.unsure = true; more = true; }

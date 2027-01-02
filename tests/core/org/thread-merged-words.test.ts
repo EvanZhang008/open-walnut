@@ -1,0 +1,107 @@
+/**
+ * What a merge dropped of the node's words comes back on the card that stayed (src/core/org/thread-merged-words.ts, through the one run of
+ * thread-one-shape-run.ts, step merged_words_back): each at its own time, in its place among the others, read, asking nothing, and from which
+ * card. Nothing that stands is said twice, and it is taken back whole. On the files and on the database, a real git repository; garden words.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-merged-words'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
+import { _forgetThreadsSyncForTesting } from '../../../src/core/org/threads-sync.js'
+import { runOneShape, takeOneShapeBack } from '../../../src/core/org/thread-one-shape-run.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import * as store from '../../../src/core/org/threads-store.js'
+
+const DAY = 86_400_000, now = Date.now(), ago = (days: number) => new Date(now - days * DAY).toISOString()
+type Any = Record<string, unknown>
+const NODE = 'bed-a', INTO = 'th-0000000000a1', GONE = 'th-0000000000a2', HIS = 'tm-0000000000b1', OWN = 'tm-0000000000b2', rp = (n: number) => `rp-0000000000c${n}`
+const reply = (n: number, days: number, text: string, more: Any = {}): Any => ({ id: rp(n), name: `A${n}`, n: n + 1, in: HIS, at: ago(days), filedAt: ago(days), kind: 'answer', from: 'answer', text, ...more })
+const ACK = { acted: { at: ago(20), how: 'ack' } }
+/** His message as a card keeps it: the newest answer stands on it too. */
+const kept = (m: Any): Any => { const last = (m.replies as Any[]).at(-1)!; return { ...m, answer: { text: last.text, at: last.at }, answerFiled: `${last.at as string}#x` } }
+const his = (replies: Any[], more: Any = {}): Any => kept({ id: HIS, at: ago(40), text: 'Which hose fits the tap?', via: 'chat', req: 1, n: 1, in: HIS, round: 'A', readAt: ago(20), replies, ...more })
+
+describe.each([['the threads files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
+  const dir = path.join(WALNUT_HOME, 'org', 'threads')
+  const commit = (days: number) => { for (const args of [['add', '-A', 'org/threads'], ['commit', '-qm', 'x']]) execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: WALNUT_HOME, env: { ...process.env, GIT_COMMITTER_DATE: ago(days), GIT_AUTHOR_DATE: ago(days) } }) }
+  const put = (threads: Any[]) => fsp.writeFile(path.join(dir, `${NODE}.json`), JSON.stringify({ version: 1, taskId: NODE, threads }))
+  const card = async () => (await store.readThreads(NODE)).threads.find((t) => t.id === INTO)!
+  const stored = async () => JSON.stringify((await store.storedThreads(NODE)).stored)
+
+  beforeEach(async () => {
+    closeThreadsDb()
+    _forgetThreadsSyncForTesting()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(dir, { recursive: true })
+    _resetThreadsBackendForTesting(onDb)
+    execFileSync('git', ['init', '-q'], { cwd: WALNUT_HOME })
+    const into = { id: INTO, title: 'The garden tap', titled: true, state: 'answered', createdAt: ago(45), updatedAt: ago(20), by: 'human', tno: 1, nextN: 9, messages: [kept({ id: OWN, at: ago(44), text: 'Is the tap tight?', via: 'chat', req: 2, n: 2, in: OWN, round: 'A', readAt: ago(20), replies: [{ id: rp(8), name: 'A1', n: 3, in: OWN, at: ago(43), filedAt: ago(43), kind: 'answer', from: 'answer', text: 'It is tight.', ...ACK }] })] }
+    const gone = { id: GONE, title: 'A hose', titled: true, state: 'answered', createdAt: ago(41), updatedAt: ago(30), by: `task:${NODE}`, reply: 'An older summary nobody needs.', description: 'An older description.',
+      opener: { text: 'The old hose has a hole.', at: ago(41), from: 'node', by: `task:${NODE}` },
+      messages: [his([reply(1, 39, 'The half inch one.', ACK), reply(2, 38, 'The three quarter one leaks there.'), reply(3, 37, 'Shall I cut it to length?', { kind: 'ask', from: 'ask', options: ['Yes', 'No'] }), reply(4, 31, 'It is cut and fitted.')])] }
+    // A merge into a card that is gone too: nothing can be put back there.
+    const lone = { ...gone, id: 'th-0000000000a4', opener: undefined, messages: [], reply: undefined, closed: { how: 'dropped', at: ago(39), by: 'human' }, mergedInto: { id: 'th-0000000000a5', title: 'A tap', at: ago(39), by: 'human' } }
+    await put([into, lone]); commit(38)
+    await put([into, { ...gone, messages: [his([reply(1, 39, 'The half inch one.')])] }]); commit(36)
+    await put([into, gone]); commit(30)
+    // The merge took his message along, with two of its four replies, and left the rest.
+    await put([{ ...into, updatedAt: ago(20), was: [GONE], wasBy: { [GONE]: { by: 'human', at: ago(29) } }, messages: [...into.messages, his([reply(1, 39, 'The half inch one.', ACK), reply(4, 31, 'It is cut and fitted.', ACK)], { mergedFrom: GONE, mergedAt: ago(29) })] },
+      { ...gone, opener: undefined, messages: [], reply: undefined, closed: { how: 'dropped', at: ago(29), by: 'human' }, mergedInto: { id: INTO, title: 'The garden tap', at: ago(29), by: 'human' } }]); commit(28.9)
+    expect(await useThreadsDb()).toBe(onDb)
+  })
+  afterAll(async () => {
+    _resetThreadsBackendForTesting(undefined)
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+  })
+
+  it('the numbers first, with no word of a card and nothing written', async () => {
+    const before = await stored(), r = await runOneShape({ dryRun: true, step: 'merged_words_back' })
+    expect(r.merged_words).toMatchObject({ merges: { all: 1, no_source: [], with_loss: 1, into_gone: [{ gone: 'th-0000000000a4', into: 'th-0000000000a5' }] }, cards: 1, words: { replies: 1, questions: 1, answers: 0, first_posts: 1 }, his_nowhere: [], same_words: [], not_in_it: [], not_reached: [], unreadable: [] })
+    expect([r.back!.replies, r.back!.mark, r.back!.left, r.nodes.to_write, r.refused_nodes]).toEqual([3, { unread: 0, read: 3, told: 0 }, [], 1, []])
+    expect([r.after.unread, r.after.decisions, r.after.unanswered, r.after.threads, r.after.messages - r.before.messages]).toEqual([r.before.unread, r.before.decisions, r.before.unanswered, r.before.threads, 3])
+    expect(JSON.stringify(r)).not.toMatch(/hose|cut it|leaks/)
+    expect(await stored()).toBe(before)
+  })
+
+  it('a word said twice is named where it is not put; what stands elsewhere or is kept as older words is not put again; words of his that stand nowhere are named', async () => {
+    const into = (await store.storedThreads(NODE)).stored as { threads: Any[] }, was = structuredClone(into.threads), old = 'th-0000000000a6', at = (n: number) => `tm-0000000000d${n}`
+    const gone = { id: old, title: 'The gate', titled: true, state: 'answered', createdAt: ago(27), updatedAt: ago(26), by: 'human', opener: { text: 'The gate sticks.', at: ago(27), from: 'chat', by: 'human' },
+      messages: [{ id: at(1), at: ago(26.9), text: 'Oil it?', via: 'chat', replies: [reply(5, 26.8, 'It is cut and fitted.'), reply(6, 26.7, 'Sanded.'), reply(7, 26.6, 'Sanded.'), { ...reply(8, 26.5, 'Kept under older words.'), id: 'rp-0000000000e8' }, { ...reply(9, 26.4, 'Moved on with no id.'), id: undefined }] }] }
+    await put([...was, gone]); commit(26)
+    const now2 = was.map((t) => (t.id === INTO ? { ...t, was: [GONE, old], wasBy: { ...(t.wasBy as Any), [old]: { by: 'human', at: ago(25) } }, messages: (t.messages as Any[]).map((m) => (m.id === OWN ? { ...m, wordings: [{ at: ago(26.5), text: 'Kept under older words.' }] } : m)) } : t))
+    const other = { id: 'th-0000000000a7', title: 'Another gate', titled: true, state: 'answered', createdAt: ago(25), updatedAt: ago(25), by: 'human', messages: [{ id: at(2), at: ago(25), text: 'And this one?', via: 'chat', replies: [{ ...reply(9, 26.4, 'Moved on with no id.'), id: 'rp-0000000000e9', in: at(2) }] }] }
+    await put([...now2, other]); commit(24.9)
+    _forgetThreadsSyncForTesting()
+    const m = (await runOneShape({ dryRun: true, step: 'merged_words_back' })).merged_words!
+    expect(m.same_words.filter((x) => x.gone === old)).toEqual([{ gone: old, kind: 'replies', at: ago(26.8) }, { gone: old, kind: 'replies', at: ago(26.6) }, { gone: old, kind: 'replies', at: ago(26.5) }])
+    expect(m.lost.filter((x) => x.gone === old).map((x) => [x.kind, x.at])).toEqual([['replies', ago(26.7)]])
+    expect(m.his_nowhere).toEqual([{ gone: old, message: `at ${ago(27)}` }, { gone: old, message: at(1) }])
+  })
+
+  it('each comes back in its place by its own time, read, asking nothing, and is taken back whole', async () => {
+    const before = await stored(), dry = await runOneShape({ dryRun: true, step: 'merged_words_back' }), w = await runOneShape({ dryRunAt: dry.at, step: 'merged_words_back' })
+    expect([w.nodes.written, w.refused_nodes, w.unlike_nodes]).toEqual([1, [], []])
+    const t = await card(), his1 = t.messages.find((m) => m.id === HIS)!, by = [...his1.replies!].sort((a, b) => a.at.localeCompare(b.at))
+    expect(by.map((r) => [r.text, r.at])).toEqual([['The old hose has a hole.', ago(41)], ['The half inch one.', ago(39)], ['The three quarter one leaks there.', ago(38)], ['Shall I cut it to length?', ago(37)], ['It is cut and fitted.', ago(31)]])
+    expect(by.filter((r) => r.acted?.at === ago(29)).map((r) => [r.text, r.acted!.how])).toEqual([['The old hose has a hole.', 'done'], ['The three quarter one leaks there.', 'done'], ['Shall I cut it to length?', 'legacy']])
+    const says = status5Of(t as never, Date.now())
+    expect([says.thread, Object.values(says.messages).filter((s) => s === 'read' || s === 'decide')]).toEqual(['done', []])
+    // The question says it is asked no longer, never that he acknowledged it.
+    expect(says.ended).toEqual({ [rp(3)]: 'history' })
+    // Found once: a second look has nothing left.
+    expect((await runOneShape({ dryRun: true, step: 'merged_words_back' })).merged_words!.cards).toBe(0)
+    const look = await takeOneShapeBack('all', { dryRun: true, step: 'merged_words_back', written: w.at })
+    await takeOneShapeBack('all', { dryRunAt: look.at, step: 'merged_words_back', written: w.at })
+    // Every write names the messages a card's words are, and gives its next number: no word.
+    const strip = (x: string) => JSON.parse(x, (k, v: unknown) => (k === 'nextN' || k === 'whichMessage' ? undefined : v)).threads
+    expect(strip(await stored())).toEqual(strip(before))
+  })
+})

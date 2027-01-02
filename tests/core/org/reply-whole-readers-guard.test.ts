@@ -112,6 +112,7 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],
   'src/core/org/thread-done-marks.ts descriptionOf': [1, 'whether the description is the words the node said are not for him (done), so its read mark goes with them'],
+  'src/core/org/thread-merged-words.ts descriptionOf': [1, 'whether words a merge dropped stand in the kept card\'s summary (a compare, never handed on)'],
   'src/core/org/thread-merged-lost.ts descriptionOf': [1, 'whether the words of a reply a merge took still stand in the kept card\'s summary (a compare, counted, never handed on)'],
   'src/core/org/thread-questions-lost.ts descriptionOf': [1, 'the words a decision was asked with, whole, from an older version of its thread, for the message it gets back'],
   'src/core/org/thread-merge-keeps.ts descriptionOf': [3, 'what a merge must keep: the summary\'s own words as a message, and every text a card holds, whole (a compare, never handed on)'],
