@@ -76,11 +76,13 @@ describe('the words of a start are in its session once', () => {
     await w.copied(id)
     w.macLeaves(); w.links.ownLate = false
     await w.waitFor(async () => { const b = (await w.phone('GET', `/api/v1/tasks/${id}`)).body, t = b.task ?? b; return t.session_id || t.session_ids?.length }, 120_000, 'its session to show')
-    expect(w.owed(id), 'its start is in the book still').toBeDefined()
+    // Its start is in the book still, unless the companion looked at it in the moment between: then the task has a session, and says so.
+    const inBook = !!w.owed(id)
     const r = await press(id, 'thinned-more')
     // Taken, or said not to be: never `started` of the older words alone.
     const took = JSON.stringify(r.body).match(/goes in after|goes in there/) !== null
     expect(took || r.body.error?.code === 'session_exists', JSON.stringify(r)).toBe(true)
+    if (!inBook) expect(r.body.error?.code, JSON.stringify(r)).toBe('session_exists')
     const sid = w.ranWith('thinned')[0]![0]
     if (took) await w.waitFor(() => w.ranWith('thinned-more').length > 0, 60_000, 'the new words to be answered')
     w.macReturns()
