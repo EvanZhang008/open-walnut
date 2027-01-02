@@ -32,7 +32,7 @@ struct OrgCardScreen: View {
     var body: some View {
         let flow = page.flow
         VStack(spacing: 0) {
-            OrgCardBar(page: page, close: acts.close) { acts.look(.list) }
+            OrgCardBar(page: page, close: acts.close) { acts.look(.list) }.dynamicTypeSize(...OrgLightLook.barText)
             if let error { Text(error).font(.footnote).foregroundStyle(Theme.needsText).padding(.horizontal, 15.5).padding(.bottom, 6).accessibilityIdentifier("org.threads.error") }
             ZStack {
                 if let part = flow.front.first {

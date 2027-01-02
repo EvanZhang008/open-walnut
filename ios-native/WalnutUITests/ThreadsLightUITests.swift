@@ -61,6 +61,33 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         shot("40-all-handled")
     }
 
+    /// At the largest text size the bar is one of two rows at most, its keys are whole on the screen, and the list has the room.
+    func testTheLargestTextLeavesThePageItsRoom() throws {
+        try launch(WalkData(light: true), ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"])
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(4)
+        shot("111-largest-text")
+        func roomy(_ what: String) {
+            let sees = pageBand()
+            XCTAssertGreaterThan(sees.upperBound - sees.lowerBound, 200, "\(what): the bar leaves the list \(sees)")
+            for key in ["org.threads.toDecide", "org.threads.toAcknowledge", "org.threads.look"] {
+                let at = el(key).frame
+                XCTAssertTrue(at.width > 0 && at.minX >= 0 && at.maxX <= app.frame.maxX, "\(what): \(key) is off the screen at \(at)")
+            }
+        }
+        roomy("where it opens")
+        press("org.threads.toAcknowledge")
+        rest(2)
+        shot("112-largest-text-the-next-one")
+        roomy("at the next one")
+        XCUIDevice.shared.appearance = .dark
+        defer { XCUIDevice.shared.appearance = .light }
+        rest(2)
+        press("org.threads.toDecide")
+        rest(2)
+        shot("113-largest-text-dark")
+    }
+
     // MARK: - A press and its Undo, what comes in, and the chat
 
     func testAPressMovesNothingAndItsLineFoldsAndOpens() throws {

@@ -143,12 +143,13 @@ extension OrgThreadsView {
                                                                onEdit: { sendEdit(t, $0, card: false, stayed: false) },
                                                                onNew: sessionId != nil && t.closed == nil && c.live.count == 1 ? { stay.card(id).set([OrgLightCard.footKey], open: true) } : nil),
                                             pinned: true)
+                                .dynamicTypeSize(...OrgLightLook.barText)
                                 .environment(\.orgLightPage, lightPage)
                         }
                     }
                 }
-                .safeAreaInset(edge: .bottom, spacing: 0) { OrgLightNews(page: lightPage, shown: shown).previewDockFloor(key: "threads-news") }
-                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose, onCard: toCard) }
+                .safeAreaInset(edge: .bottom, spacing: 0) { OrgLightNews(page: lightPage, shown: shown).dynamicTypeSize(...OrgLightLook.barText).previewDockFloor(key: "threads-news") }
+                .safeAreaInset(edge: .top, spacing: 0) { OrgLightBar(page: lightPage, watched: watched, onClose: onClose, onCard: toCard).dynamicTypeSize(...OrgLightLook.barText) }
                 .modifier(OrgLightWatchReads(store: store))
         } else {
             list

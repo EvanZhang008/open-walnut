@@ -75,6 +75,7 @@ struct OrgLightBar: View {
         Button { page.next(decides: decides) } label: { face(n, decides: decides, tight: tight) }
         .buttonStyle(.plain)
         .fixedSize()
+        .accessibilityShowsLargeContentViewer { Text(OrgLight.words(n, decides: decides)) }
         .accessibilityHint("Goes to the next one")
         .accessibilityIdentifier(decides ? "org.threads.toDecide" : "org.threads.toAcknowledge")
     }

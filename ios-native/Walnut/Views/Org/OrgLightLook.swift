@@ -14,6 +14,10 @@ enum OrgLightLook {
     /// Left of a card's words, where the red dot stands, and right of them.
     static let gutter: CGFloat = 20, side: CGFloat = 14
 
+    /// The letters of the page's bars grow no further: at the largest text size they left the list a line of its own. A long press
+    /// on a key shows it large, as on a tab bar.
+    static let barText = DynamicTypeSize.xxLarge
+
     static let page = Color(uiColor: UIColor(light: 0xF5F5F7, dark: 0x000000)) // ui-standard-ok: the page's own ground
     /// A panel in the Card view.
     static let reply = OrgKeysBelowLook.box
