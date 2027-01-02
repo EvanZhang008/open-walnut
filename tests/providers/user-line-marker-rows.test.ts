@@ -202,6 +202,7 @@ describe('ratchet: a queue row goes out only through markProcessing, which notes
       'src/core/session-queue-lines.ts#repairCancelledTaken': 'noteLineCarries after durable restore',
       // ACP engines take one prompt per turn and report no command_lifecycle, so no marker.
       'src/core/session-message-queue.ts#markNextProcessing': 'acp, no marker',
+      'src/core/leader/waiting-there.ts#waitingThere': 'writes no row: another machine\'s waiting lines, drawn as it answered them',
     }
     const WRITES = /status\s*[:=]\s*'processing'/
     const found: string[] = []
