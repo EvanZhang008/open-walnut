@@ -298,9 +298,8 @@ for (const s of SIZES) {
     await expect(card.getByRole('button', { name: /^Acknowledge(?!d)/ }).filter({ visible: true })).toHaveCount(0)
     const said = card.getByTestId('org-request-response').filter({ hasText: news })
     await expect(said).not.toContainText('Needs you')
-    // Under his eyes it is acknowledged; come back to, his choice is his reply to the whole Request (request-replied.ts).
-    const word = n > 4 ? 'Replied' : 'Acknowledged'
-    expect((await said.innerText()).match(/Acknowledged|Replied/g), 'says so once').toEqual([word])
+    // His choice is his reply to the whole Request (request-replied.ts): what it read says so from the press on, and the same once he comes back.
+    expect((await said.innerText()).match(/Acknowledged|Replied/g), 'says so once').toEqual(['Replied'])
   })
 }
 
