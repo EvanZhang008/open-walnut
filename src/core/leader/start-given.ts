@@ -96,7 +96,7 @@ async function judge(host: string, taskId: string): Promise<Given> {
   // Its own machine out of reach: a start made there may run, unless this companion never made one.
   if (at.state !== 'none' && !(at.state === 'unreached' && !ownMade)) return onItsWay()
   if (owed || kept || startMarked(taskId) || isInHand(taskId)) return onItsWay()
-  const r = appendForMac({ kind: START_GIVEN_KIND, taskId, host }, { limit: true })
+  const r = appendForMac({ kind: 'start-given', taskId, host }, { limit: true })
   if (r?.ok) return { given: true }
   log.leader.error('companion: a start was not given, it could not be written down', { host, taskId, ...(r && !r.ok ? { code: r.code, error: r.message } : {}) })
   return no('start_not_given', `The cloud companion could not write the start down. ${AGAIN}`)

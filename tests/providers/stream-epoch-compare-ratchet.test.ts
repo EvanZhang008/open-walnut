@@ -44,6 +44,7 @@ const UNRELATED_EPOCHS: Record<string, string> = {
   'src/providers/daemon-trigger-commands.ts': 'trigger state epoch',
   'src/providers/daemon-trigger-runs.ts': 'trigger state epoch',
   'src/providers/leader-core.ts': 'leader epoch',
+  'src/providers/start-given-core.ts': 'leader epoch',
   'src/providers/oneshot-client.ts': 'connection epoch',
   'src/providers/port-scan-core.ts': 'port scan epoch',
   'src/providers/trigger-state-seed-core.ts': 'trigger state epoch',

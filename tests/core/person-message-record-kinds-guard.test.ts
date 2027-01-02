@@ -49,6 +49,7 @@ const CARRIES_NONE: Record<string, string> = {
   'inbox-reply-pictures': 'the same, with pictures',
   'start-asked': 'a start not run yet: the leader runs it, by the online path',
   'start-dropped': 'such a start called off',
+  'start-given': 'the machine the companion gave the start of a task to: the two names, no words',
   'session-act': 'an interrupt, or a change of a message still queued here: the leader\'s own queue delivers it, by the online path',
   'approval-state': 'an approval ask\'s state',
   'approval-answer': 'his tap on an approval of the leader\'s, no words of his',

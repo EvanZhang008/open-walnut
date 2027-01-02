@@ -102,7 +102,8 @@ describe('follower gateway daemon wiring', () => {
 
   it('the daemon starts a task\'s plain session for a follower only for a Mac that drains task-start', () => {
     // follower.start runs in the shared follower entry (follower-entry-core.ts start).
-    expect(src).toMatch(/followerEntry\.start\(home, cmd\)/)
+    // A task the leader made goes through the companion first (start-given-core.ts).
+    expect(src).toMatch(/\(cmd\.primaryTask === true \? startGiven : followerEntry\)\.start\(home, cmd\)/)
     expect(src).toMatch(/offline: offlineHost, hostStart(: hostStart)?,/)
     const entry = read('src/providers/follower-entry-core.ts')
     expect(entry).toContain("const taskRun = cmd.run === 'task'")
