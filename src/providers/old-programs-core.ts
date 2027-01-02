@@ -25,7 +25,7 @@ import fsp from 'node:fs/promises'
 import fs from 'node:fs'
 import path from 'node:path'
 import { DAEMON_BINARY_NAMES } from './daemon-live-sh.js'
-import { readDaemonInstanceHolder, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
+import { readDaemonInstanceOwner, type DaemonLockOwnerInfo } from './daemon-instance-lock.js'
 import { readOwnerHome } from './daemon-dir-owner.js'
 import { LEAVING_DUTIES, type LeavingDutyId } from './daemon-leave.js'
 import { parseServes, SERVES_FILE, walnutKeyOf } from './daemon-serves.js'
@@ -188,7 +188,7 @@ export function createOldPrograms(deps: OldProgramsDeps) {
   }
 
   async function managers(places: ManagerPlace[]): Promise<{ all: Manager[]; elsewhere: number }> {
-    const holder = deps.holder ?? ((dir: string) => readDaemonInstanceHolder({ runtimeDir: dir, uid: deps.uid }))
+    const holder = deps.holder ?? ((dir: string) => readDaemonInstanceOwner({ runtimeDir: dir, uid: deps.uid }))
     const held = await Promise.all(places.map(async (place) => ({
       place, realDir: await real(place.dir), by: await holder(place.dir),
       pidFile: Number((await fsp.readFile(path.join(place.dir, 'daemon.pid'), 'utf8').catch(() => '')).trim() || 0),
@@ -197,8 +197,8 @@ export function createOldPrograms(deps: OldProgramsDeps) {
     const byPid = new Map<number, Manager>()
     const lineOf = new Map(lines.map((l) => [l.pid, l]))
     for (const { place, by } of held) {
-      // One that only keeps the dir from an older release runs from another dir, where it is found.
-      if (!by || by.daemonDir) continue
+      // (One that only keeps the dir from an older release is no answer here: it runs from another dir, where it is found.)
+      if (!by) continue
       const line = lineOf.get(by.pid)
       const m = byPid.get(by.pid) ?? {
         pid: by.pid, program: !by.inProcess, service: by.service === true || (!!line && managerProgram(line.args)?.service === true),
