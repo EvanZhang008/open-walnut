@@ -12,14 +12,16 @@ import { act } from '../../web/node_modules/react/index.js'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { EXPERIMENTAL_FEATURES } from '../../src/core/experimental'
 import { status5Of } from '../../src/core/org/thread-status5'
+import { named } from '../../src/core/org/which-message-name'
 import { api, at, atRest, byTestId, counts, flags, listDraws, mountPane, replyOn, emit, rig, NODE } from './helpers/threads-pane-rig'
 
 const ID = (n: number) => `th-vine${String(n).padStart(4, '0')}`
+/** One card as the server sends it: its summary names the message it is. */
 const thread = (n: number, over: Record<string, unknown> = {}): OrgThread => {
-  const t = {
+  const t = named({
     id: ID(n), title: `Vine row ${n}`, titled: true, state: 'answered', createdAt: at(300), updatedAt: at(100 - n), tasks: [], reply: `Row ${n} is tied.`, replyIs: 'reply', replyAt: at(100 - n),
     messages: [{ id: `tm-vine${String(n).padStart(4, '0')}`, at: at(200), text: `How is vine row ${n}?`, via: 'chat', answer: { text: `Row ${n} is tied.`, at: at(100 - n) } }], ...over,
-  }
+  })
   return { ...t, status5: status5Of(t as never, Date.now()) } as unknown as OrgThread
 }
 const BELOW = ID(13)

@@ -17,6 +17,7 @@ const SRC = path.join(__dirname, '../../web/src')
 
 /** Kept for a moment only, and let go by itself (or nothing of the page is in it). */
 const CLEARED: Record<string, string> = {
+  'components/sessions/chat-card-handled.tsx away': 'the cards of the chat out of his sight, as the browser says: each is let go as it is back in sight or leaves the page',
   'hooks/usePhoneOverlayHistory.ts lastPop': 'a popstate: its element is the window',
   'utils/code-block-actions.ts refits': 'emptied at the next frame of what left the page or was measured',
   'utils/composer-caret-keep.ts sent': 'the box a message was sent from: cleared by the next press, Tab or Escape, or a move of the focus',
