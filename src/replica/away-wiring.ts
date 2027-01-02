@@ -227,6 +227,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
         const [{ getSessionByClaudeId }, { rowOwnedHere }] = await Promise.all([import('../core/session-tracker.js'), import('../core/sessions/session-row-owner.js')])
         return rowOwnedHere(await getSessionByClaudeId(sid).catch(() => null), opts.hostKey ?? '')
       },
+      lastStop: async (sid) => (await (await import('../core/session-tracker.js')).getSessionByClaudeId(sid).catch(() => null))?.stopRequest,
       lookAgain: () => soon(looks?.again()),
       log: (level, msg, data) => log.web[level](msg, data),
     }),

@@ -884,7 +884,8 @@ const teardownReasonOf = (cause: EndCause): string => (isPersonsEnd(cause) ? 'us
  */
 export async function terminateSession(
   sessionId: string,
-  opts: { force?: boolean } & EndCause,
+  /** `pressId`: the id of the call that asked, which its stop takes: a call that comes again finds it on the row (replica/away-stops.ts). */
+  opts: { force?: boolean; pressId?: string } & EndCause,
 ): Promise<TerminateResult> {
   const startedAt = Date.now();
   const { getSessionByClaudeId, updateSessionRecordConditionally, emitSessionStatusChanged } = await import('../session-tracker.js');
@@ -940,7 +941,7 @@ export async function terminateSession(
     const undoTeardown = live?.markExpectedTeardown(teardownReasonOf(cause));
     let confirmed = false;
     try {
-      const request = await sessionStops.request(sessionId, cause, holdFor && (async () => hold ?? await markPersonStop(sessionId, holdFor, 'session')));
+      const request = await sessionStops.request(sessionId, cause, holdFor && (async () => hold ?? await markPersonStop(sessionId, holdFor, 'session')), opts.pressId);
       const { isHostLostStopError } = await import('./host-lost.js');
       const lost = request.state === 'pending' && isHostLostStopError(request.error)
         ? (await getSessionByClaudeId(sessionId))?.hostLost : undefined;

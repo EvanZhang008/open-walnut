@@ -8,7 +8,8 @@
  *                                 phone (`leader.control`): noted under the stop's own id, with who asked,
  *                                 and the primary records that same stop when it takes the journal
  *   a session this host judges    this server's own stop of it (session-lifecycle.ts), as the primary or the
- *                                 companion hands it over; the primary reads it from the host's row
+ *                                 companion hands it over; the primary reads it from the host's row. Once by the
+ *                                 call's id, as the process manager's is: the same call again gets the first answer
  *   any other session             needs the primary, as before
  *
  * Who may stop whose session is the primary's rule, read by the same function (session-control-guard.ts):
@@ -16,6 +17,8 @@
  */
 import type { Request } from 'express'
 import type { ReplicaWrite } from './dispatch.js'
+import type { SessionRecord } from '../core/types.js'
+import { sendOnce } from '../core/sessions/send-once.js'
 import { needsLeaderAnswer, refusalAnswer, type PortAnswer } from './write-port.js'
 import { controlRefusal, actIdOf, interruptAnswer, stopAnswer, stopRefusal, type HostControlAnswer } from '../core/leader/host-control-answers.js'
 
@@ -32,6 +35,8 @@ export interface AwayStopsDeps {
   sessionHere(sid: string): Promise<boolean>
   /** Whether this server runs and judges it (session-row-owner.ts rowOwnedHere). */
   judgedHere(sid: string): Promise<boolean>
+  /** The newest stop on the row of a session it judges. */
+  lastStop(sid: string): Promise<Pick<NonNullable<SessionRecord['stopRequest']>, 'id' | 'requestedAt' | 'state'> | undefined>
   /** Reads the sessions here once more: a read right after the act says what it left. */
   lookAgain(): Promise<unknown>
   /** This host's name, for a sentence. */
@@ -41,8 +46,15 @@ export interface AwayStopsDeps {
 
 const said = (a: HostControlAnswer): PortAnswer => ({ answered: false, ...a, body: a.status === 200 ? { ...a.body, offline: true } : a.body })
 
-/** This server's own control of a session it judges: its refusals in the v1 shape (session-lifecycle-v1.ts sendLocalError). */
-async function ownControl(deps: Pick<AwayStopsDeps, 'lookAgain'>, run: () => Promise<HostControlAnswer>): Promise<PortAnswer> {
+/**
+ * This server's own control of a session it judges, once by `id` (the call's, actIdOf): a call that comes again after
+ * the session was started again ends nothing. Only what was done is kept: a refusal is asked again.
+ */
+const ownControl = (deps: Pick<AwayStopsDeps, 'lookAgain'>, id: string, run: () => Promise<HostControlAnswer>): Promise<PortAnswer> =>
+  sendOnce(`away-stop\n${id}`, () => controlNow(deps, run), { keep: (a) => 'status' in a && a.status === 200 })
+
+/** Its refusals are in the v1 shape (session-lifecycle-v1.ts sendLocalError). */
+async function controlNow(deps: Pick<AwayStopsDeps, 'lookAgain'>, run: () => Promise<HostControlAnswer>): Promise<PortAnswer> {
   const [{ SessionControlError }, { v1ErrorCode }] = await Promise.all([import('../core/sessions/session-controls.js'), import('../web/routes/v1-control-relay.js')])
   try {
     const answer = await run()
@@ -81,10 +93,16 @@ export function awayStops(deps: AwayStopsDeps) {
     const no = await refused(req, sid)
     if (no) return no
     const by = await (await import('../web/routes/changed-by.js')).stopAskerOf(req)
+    // The same call asked again (a lost answer, a retry of the dispatcher's) is the same stop.
+    const id = actIdOf(w.opId, 'stop', sid)
+    const started = Date.now()
     if (await deps.judgedHere(sid)) {
-      return ownControl(deps, async () => {
+      return ownControl(deps, id, async () => {
+        // Done before this server last started: the row names it.
+        const last = await deps.lastStop(sid)
+        if (last?.id === id && last.state === 'confirmed') return stopAnswer({ sid, hostName: deps.hostName, request: last, tookMs: Date.now() - started }, { stopped: true })
         const { terminateSession } = await import('../core/sessions/session-lifecycle.js')
-        const result = await terminateSession(sid, { force, by, why: 'asked' })
+        const result = await terminateSession(sid, { force, by, why: 'asked', pressId: id })
         const { refusedStop } = await import('../core/sessions/stop-refusals.js')
         const why = refusedStop(result)
         if (why) return { status: 409, body: { error: { code: 'stop_refused', message: why } } }
@@ -92,9 +110,7 @@ export function awayStops(deps: AwayStopsDeps) {
         return { status: 200, body: { ...result } }
       })
     }
-    const started = Date.now()
-    // The same call asked again (a lost answer, a retry of the dispatcher's) is the same stop to the process manager.
-    const request = { id: actIdOf(w.opId, 'stop', sid), requestedAt: new Date(started).toISOString(), by }
+    const request = { id, requestedAt: new Date(started).toISOString(), by }
     const r = await ask(w, sid, { action: 'stop', stopRequestId: request.id, requestedAt: request.requestedAt, by: request.by, ...(force ? { force: true } : {}) })
     if ('answered' in r) return r
     if ('refusal' in r) return said(stopRefusal(r.refusal))
@@ -107,14 +123,15 @@ export function awayStops(deps: AwayStopsDeps) {
     const stopper = routeStopper(req)
     const no = await refused(req, sid)
     if (no) return no
+    const actId = actIdOf(w.opId, 'interrupt', sid)
     if (await deps.judgedHere(sid)) {
-      return ownControl(deps, async () => {
+      return ownControl(deps, actId, async () => {
         const { interruptSession } = await import('../core/sessions/session-lifecycle.js')
         return { status: 200, body: { ...await interruptSession(sid, 'mobile', stopper) } }
       })
     }
     const person = stopper === 'person'
-    const r = await ask(w, sid, { action: 'interrupt', actId: actIdOf(w.opId, 'interrupt', sid), requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
+    const r = await ask(w, sid, { action: 'interrupt', actId, requestedAt: new Date().toISOString(), ...(person ? { person: true } : {}) })
     if ('answered' in r) return r
     if ('refusal' in r) return said(r.refusal)
     deps.log('info', 'replica: a turn on this host was ended while the Mac is away', { sessionId: sid, person, opId: w.opId })

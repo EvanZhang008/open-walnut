@@ -200,8 +200,9 @@ export class SessionStopCoordinator {
   /**
    * `cause`: who asks and why, kept on the request, so a try made later still writes the end as theirs. `mark`: puts
    * the session on hold for the person's word, or finds it there, and answers the id of what this press put there.
+   * `pressId`: the id a new request takes (a UUID); one that still waits keeps its own.
    */
-  async request(sid: string, cause: EndCause, mark?: () => Promise<string | undefined>): Promise<StopRequest> {
+  async request(sid: string, cause: EndCause, mark?: () => Promise<string | undefined>, pressId?: string): Promise<StopRequest> {
     const at = new Date().toISOString()
     return this.serial(sid, async () => {
       // In its turn: the stop before this one may have failed meanwhile, and taken the mark both relied on.
@@ -218,7 +219,7 @@ export class SessionStopCoordinator {
       const over = cause?.why !== 'session_replaced' ? undefined : waiting?.over ?? overOf(current.stopRequest)
       const stopRequest: StopRequest = waiting
         ? { ...askedAgain(waiting, cause, at), ...(theirs ? { by: cause.by, why: cause.why, over: undefined } : {}), ...(over !== undefined ? { over } : {}), ...(hold ? { hold } : {}) }
-        : { ...(over !== undefined ? { over } : {}), ...(hold ? { hold } : {}), id: randomUUID(), requestedAt: at, state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
+        : { ...(over !== undefined ? { over } : {}), ...(hold ? { hold } : {}), id: pressId ?? randomUUID(), requestedAt: at, state: 'pending', ...(cause ? { by: cause.by, why: cause.why } : {}) }
       if (current.stopRequest?.id !== stopRequest.id) this.asides.set(stopRequest.id, { from: current.stopRequest?.id ?? null, ids: [] })
       const record = await this.deps.save(sid, { stopRequest })
       this.deps.changed(record)
