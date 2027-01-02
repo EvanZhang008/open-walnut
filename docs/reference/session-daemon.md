@@ -641,15 +641,17 @@ nothing started. Each debt is paid on its own. The rules for whoever would make 
 **A task is not deleted from under its session, wherever the delete is asked** (`deleteTask`; on the companion the
 sessions are the ones it knows of, `src/core/leader/delete-check.ts`): refused 409 in the same words, with the Mac there or
 away. A start on its way, or a machine that has not said yet, refuses too (503, ask again). `force` stops the sessions
-first, through the host the companion leads or by the Mac, and one that does not stop keeps the task
-(`src/web/routes/task-delete.ts`). A delete made away that meets a session running on the Mac is not done: the task's note
+first. On the companion (through the host it leads, or by the Mac) one that does not stop keeps the task; on the Mac the
+stop is asked for and the task goes whatever its host answers (`src/web/routes/task-delete.ts`). A session whose start was
+never answered may run, so it holds a delete like a running one. A delete made away that meets a session running on the Mac is not done: the task's note
 says so, and the companion shows the row again. A delete names the sessions that ended while the Mac was away, whose records
 there may still read live. A session the Mac has no record of is ended by the phone's stop (`owner-stop.ts` `stopUnrecorded`).
 E2E: `tests/e2e/companion-delete-live-session-e2e.test.ts`.
 
 **The hourly limit on a machine's starts counts agents' starts alone** (`host-start-core.ts` `limits`): 10 in an hour, our own
 number, against a chain of agents that starts itself. A person's press is not counted and not refused by it; how many may
-run or start at once holds for both. An agent refused hears when the next can start, and nothing starts it later.
+run or start at once holds for both. An agent's owed start that a person presses is a person's. An agent refused hears when
+the next can start, and that its start is kept: the Mac makes it once it is back.
 
 Tests: `tests/core/offline-merge/asked-starts.test.ts`,
 `tests/e2e/companion-starts-owed-e2e.test.ts`, `tests/e2e/companion-start-words-said-e2e.test.ts`, every order of events
