@@ -68,6 +68,11 @@ const RELOAD_WINDOW_MS = 5 * 60_000;
  * by then it is the page he works in.
  */
 const START_MS = 5_000;
+/**
+ * How long after this page ended a reload of its own a chunk that fails is taken as cut off by that: ending a reload
+ * ends every other load under way with it, and each such load fails within moments.
+ */
+const CUT_OFF_MS = 2_000;
 /** How often a deferred reload re-checks for a safe moment. */
 const RETRY_MS = 10_000;
 /**
@@ -119,6 +124,8 @@ export interface StaleAssetDeps {
   holds: () => string | null;
   /** The server answers right now: a page loaded again without it ends on the browser's error page. */
   answers: () => Promise<boolean>;
+  /** A load that fails now was cut off by this page itself (`stopLoading`): its file is not lost. */
+  cutOff: () => boolean;
   /** Where `vite:preloadError` is dispatched (window in the browser). */
   target: EventTargetLike;
   /** Schedule the re-check for a deferred reload; returns its canceller. */
@@ -140,6 +147,15 @@ function reloadWithLogs(): void {
   try { beaconFlush(); } catch { /* logging must never block recovery */ }
   window.location.reload();
 }
+
+let stoppedAt: number | null = null;
+/** Ends a reload under way, and with it all that still loads. */
+export function stopLoading(stop: () => void = () => window.stop(), now: () => number = () => performance.now()): void {
+  stoppedAt = now();
+  stop();
+}
+/** On the clock that is never set back. */
+const justStopped = (now = performance.now()): boolean => stoppedAt !== null && now - stoppedAt <= CUT_OFF_MS;
 
 const refused = (): never => { throw new Error('sessionStorage is not available to this page'); };
 /** A storage whose every use throws. */
@@ -163,6 +179,7 @@ function resolveDeps(deps?: Partial<StaleAssetDeps>): StaleAssetDeps {
     hidden: deps?.hidden ?? (() => document.visibilityState === 'hidden'),
     holds: deps?.holds ?? (() => selfMovePage.loses()),
     answers: deps?.answers ?? (() => fetchServedBundle().then((served) => served !== null)),
+    cutOff: deps?.cutOff ?? (() => justStopped()),
     target: deps?.target ?? window,
     refresh: deps?.refresh ?? (() => bootGuard().refreshFailed()),
     retry: deps?.retry ?? ((check) => {
@@ -220,7 +237,7 @@ export function recordStaleReload(deps?: Partial<Pick<StaleAssetDeps, 'session' 
  * 'start'`, once per page) may do it for START_MS, on the same conditions.
  */
 export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => void {
-  const { session, now, reload, hidden, holds, answers, target, retry, refresh } = resolveDeps(deps);
+  const { session, now, reload, hidden, holds, answers, cutOff, target, retry, refresh } = resolveDeps(deps);
   let cancelRetry: (() => void) | null = null;
   let trying = false;
   /** When the start ended with a file missing; null: it did not. */
@@ -271,6 +288,8 @@ export function initStaleAssetRecovery(deps?: Partial<StaleAssetDeps>): () => vo
     // During the start the guard owns a chunk that did not load: it reloads after a wait, a few
     // times, then shows its screen. Reloading here too spent those tries in a second, with no wait.
     if (!bootGuard().isDone()) return;
+    // The reader came back to a page that was loading again by itself (self-move.ts): what that cut off is there still.
+    if (cutOff()) return;
     const payload = (e as Event & { payload?: unknown }).payload;
     log.warn('assets', 'chunk from a previous build failed to load (a deploy replaced it)', {
       error: String((payload as Error | undefined)?.message ?? payload ?? ''),
@@ -442,7 +461,7 @@ function pageMoveDeps(): SelfMoveDeps & CheckDeps {
     running: () => runningBundleId(),
     count: () => recordStaleReload(),
     reload: reloadWithLogs,
-    stopReload: () => window.stop(),
+    stopReload: () => stopLoading(),
     random: Math.random,
     say: (level, line, data) => log[level]('assets', line, data),
   };

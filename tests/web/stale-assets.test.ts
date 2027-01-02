@@ -11,7 +11,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import { parseHTML } from 'linkedom';
 import { holdsAt } from '../../web/src/utils/self-move-page';
 import {
-  recordStaleReload, initStaleAssetRecovery, type StaleAssetDeps,
+  recordStaleReload, initStaleAssetRecovery, stopLoading, type StaleAssetDeps,
 } from '../../web/src/utils/stale-assets';
 
 class FakeStorage {
@@ -205,6 +205,23 @@ describe('stale-assets: initStaleAssetRecovery', () => {
     await new Promise((r) => setTimeout(r, 0));
     expect(h.reloads()).toBe(0);
     h.teardown();
+  });
+
+  // Ending a reload ends every other load with it: a chunk cut off so is on the server still.
+  it('a chunk that fails right after the page ended a reload of its own is not lost: nothing is loaded again, then or later', () => {
+    let stops = 0;
+    const h = harness();
+    try {
+      stopLoading(() => { stops++; h.fire(); });
+      h.fire();
+      expect(stops).toBe(1);
+      expect(h.reloads()).toBe(0);
+      expect(h.hasRetry(), 'nothing waits for the next time it is hidden').toBe(false);
+      // One that fails later has its own reason.
+      stopLoading(() => {}, () => performance.now() - 10_000);
+      h.fire();
+      expect(h.reloads()).toBe(1);
+    } finally { h.teardown(); }
   });
 
   it.each([['voice or a recording'], ['something is playing'], ['a page inside this one']])('hidden, with %s: it waits', (why) => {
