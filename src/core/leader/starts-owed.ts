@@ -39,6 +39,8 @@ export interface OwedStart {
   body: Record<string, unknown>
   /** Who asked (start-here.ts StartAsker). */
   by: { person: boolean; sid?: string; unproven: boolean }
+  /** An agent's, and a person pressed it since: every try from then on is that person's to the machine's hourly limit. */
+  pressed?: true
   /** When it was asked. */
   at: number
   /** When it last went out to the machine; none: it never did. */
@@ -148,6 +150,11 @@ export function bookPress(start: OwedStart): Promise<Booked> {
 /** Its task says what became of it: it is made by itself no more, and stays for the primary to hear of. */
 export function noteLate(taskId: string, opId: string, _said: SaidOnTask): Promise<void> {
   return change(taskId, opId, (s) => (s.late ? null : { ...s, late: true }))
+}
+
+/** A person pressed it: whoever's words they are, each later try of it is theirs (start-here.ts). Throws when it cannot be written down. */
+export function notePressed(taskId: string, opId: string): Promise<void> {
+  return change(taskId, opId, (s) => (s.by.person || s.pressed ? null : { ...s, pressed: true }))
 }
 
 /** The primary's journal copy holds it. */

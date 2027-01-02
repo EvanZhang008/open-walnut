@@ -51,7 +51,7 @@ import { primaryTaskRefusal } from './primary-task.js'
 import { noteStartsMade } from './starts-mark.js'
 import { startWordsId } from './start-late.js'
 import { settleInSession, settleOnTask, settleRefused } from './start-settle.js'
-import { bookPress, hasWords, isInHand, oweStart, owedStart, refusedForSure, takeInHand, type Booked, type OwedStart } from './starts-owed.js'
+import { bookPress, hasWords, isInHand, notePressed, oweStart, owedStart, refusedForSure, takeInHand, type Booked, type OwedStart } from './starts-owed.js'
 import { noteOwnStart } from '../offline-merge/ledger.js'
 import { log } from '../../logging/index.js'
 import { timeHex } from '../../lib/time-ordered-id.js'
@@ -333,6 +333,8 @@ export async function startAs(asker: StartAsker, { ref, body, opId: given, reque
     // In the book before anything is asked, whatever is there already: no answer says that words are taken which are not.
     // Words for a task that has its session and is owed nothing are no start: its answer names the session.
     if (asker.person && hasWords(body) && (before || !(await hasSessionHere(task.id)))) booked = await bookPress(pressed)
+    // An agent's start that is owed is the person's from this press on, also where it does not come about now.
+    if (asker.person && before) await notePressed(task.id, before.opId)
   } catch (err) {
     log.leader.error('companion: the starts it owes could not be read or written; it starts none', { taskId: task.id, error: err instanceof Error ? err.message : String(err) })
     return needsLeaderAnswer('start_not_noted', 'The cloud companion could not read or write its disk just now. Nothing was started, and nothing was kept. Try again in a moment.') as Said
@@ -402,9 +404,9 @@ async function inHandAnswer(taskId: string, opId: string): Promise<Said> {
 }
 
 /** Pays a start this companion owes, as its asker's own call: what came of it, or null: not this companion's to start now. */
-export async function payHere({ taskId, opId, body, by, at }: OwedStart): Promise<Said | null> {
+export async function payHere({ taskId, opId, body, by, at, pressed }: OwedStart): Promise<Said | null> {
   if (!(await startsOnOwnMachine(taskId))) return null
-  const answer = await core.start(...await coreAsk(by, taskId, body, opId, { paying: true, at }))
+  const answer = await core.start(...await coreAsk(by, taskId, body, opId, { paying: true, pressed, at }))
   return answer.answered ? null : answer
 }
 

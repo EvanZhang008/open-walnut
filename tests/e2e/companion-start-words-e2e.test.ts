@@ -257,6 +257,23 @@ describe('other words while older ones are owed', () => {
     expect((await given(id))[0]).toContain('Turn the compost')
   }, 60_000)
 
+  it('an agent\'s owed start that a person pressed and that did not come about: each later try of it is still that person\'s', async () => {
+    const id = await c.bed(), sid = 'aa0e8400-e29b-41d4-a716-446655440033'
+    c.pm.start = 'failed'
+    expect((await startAs({ person: false, sid, unproven: false }, { ref: id, body: { message: 'Turn the compost' }, opId: crypto.randomUUID() }))?.status).toBe(504)
+    c.restarted()
+    await press(id)
+    expect(c.pm.asked.at(-1)).toMatchObject({ person: true })
+    expect(c.runsOf(id)).toHaveLength(0)
+    // Paid by itself from what is on the disk, after a restart too.
+    c.restarted()
+    const asked = c.pm.asked.length
+    c.pm.start = 'ok'
+    await waitFor(() => c.runsOf(id).length === 1, 30_000, 'it to be made')
+    expect(c.pm.asked.slice(asked)).toMatchObject([{ person: true, actor: { kind: 'session', sid } }])
+    expect((await given(id))[0]).toContain('Turn the compost')
+  }, 60_000)
+
   it('the task closed: its words stay on it', async () => {
     const id = await owes('Water the row')
     expect((await c.user('PATCH', `/api/v1/tasks/${id}`, { phase: 'COMPLETE' })).status).toBeLessThan(300)
