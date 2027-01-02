@@ -26,9 +26,9 @@ const REFUSED = { error: 'not a task', errorCode: 'internal', apiStatus: 400 }
 
 afterEach(() => cleanupJournalDirs())
 
-function world() {
+function world(drains: string[] = []) {
   const clock = { now: Date.parse('2026-12-20T12:00:00Z') }
-  const h = journalHost(journalTmpDir(), clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op', 'plugin-job-actor', 'task-create-keyed'] })
+  const h = journalHost(journalTmpDir(), clock, { drains: [...JOURNAL_V2_DRAINS, 'held-op', 'plugin-job-actor', 'task-create-keyed', ...drains] })
   const had = createLeaderHad()
   const written = new Set<string>()
   const delivered: string[] = []
@@ -250,5 +250,42 @@ describe('a create asked again after the leader', () => {
     const w = world()
     w.relayed('task_create')
     expect(codeOf(make(w, keyed))).not.toBe('hub_timeout')
+  })
+
+  /** As the process manager relays a job's create: each call under a new id of its own. */
+  const KEY = 'garden:bed-1'
+  const ask = (had: ReturnType<typeof createLeaderHad>, n: number, args: Record<string, unknown>) => had.sent(n, 'tools.call', { name: 'task_create', callId: `oc-outer-0000${n}`, args: { title: 'Water bed 1', idempotency_key: KEY, ...args } })
+
+  it('is known by the call id in its arguments and by its key, whatever id this call of it has', () => {
+    const had = createLeaderHad()
+    ask(had, 1, { _call_id: CALL })
+    expect([had.write(CREATE_OP), had.key(KEY), had.key('garden:bed-2')]).toEqual([true, true, false])
+    had.settled(1, REFUSED)
+    expect([had.write(CREATE_OP), had.key(KEY)]).toEqual([false, false])
+  })
+
+  it('the same key with other words for the task is refused; another way to start it is not', () => {
+    const had = createLeaderHad()
+    ask(had, 1, { tags: ['bed:one'], message: 'water bed 1' })
+    const said = (args: Record<string, unknown>) => had.conflict('tools.call', { name: 'task_create', callId: 'oc-outer-00009', args: { title: 'Water bed 1', idempotency_key: KEY, tags: ['bed:one'], message: 'water bed 1', ...args } })
+    expect(said({})).toBeNull()
+    expect(said({ mode: 'plan', expect_reply: false, _call_id: CALL })).toBeNull()
+    for (const other of [{ title: 'Water bed 2' }, { tags: ['bed:two'] }]) expect(said(other)).toMatchObject({ ok: false, error: { code: 'idempotency_conflict' } })
+    expect(said({ idempotency_key: 'garden:bed-2', title: 'Water bed 2' })).toBeNull()
+  })
+
+  it('a start the leader had is made here only where that leader takes the host\'s session for its own, and only for a start that names its machine', () => {
+    const start = (drains: string[], placed: boolean, engine = false) => {
+      const w = world(drains)
+      const other = writeOpId('oc-other0000001', 'POST', '/v1/tasks', 0)
+      w.host.journal.append(JHOME, { kind: 'task-create', taskId: BED, fields: { title: 'Water bed 1' }, placement: {}, createKey: KEY } as never, { opId: other } as never)
+      ask(w.had, 1, {})
+      return w.host.taskStarted(JHOME, BED, writeOpId('oc-other0000001', 'POST', `/v1/tasks/${BED}/start`, 0), undefined, { placed, engine })
+    }
+    expect(start(['one-start'], true)).toBeNull()
+    expect(start(['one-start'], false)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
+    // A leader from before it would start a second one: nothing is started, as before.
+    expect(start([], true)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
+    expect(start(['one-start'], true, true)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
   })
 })

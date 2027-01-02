@@ -104,6 +104,8 @@ const CORE_HELPERS = new Set([
   'src/core/sessions/walnut-commands.ts',
   'src/core/stream/compaction-notice.ts',
   'src/core/stream/hook-notice.ts',
+  // A create's key and what it asks as one text (hashes, no store): the same comparison the leader's route makes.
+  'src/core/task-create-key.ts',
   'src/core/text-cut.ts',
   'src/core/transcript-chain-leaf.ts',
   'src/core/transcript-chain-prefilter.ts',

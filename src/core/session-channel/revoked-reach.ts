@@ -49,7 +49,7 @@ const JOURNAL_KINDS = [
   'row', 'settle', 'delivery', 'op', 'settings', 'resume', 'stop',
   'task-fields', 'task-create', 'task-move', 'board', 'device-revoke', 'note', 'session', 'session-meta', 'inbox-state', 'chat-turn',
   'memory', 'note-move', 'note-attachment', 'conversation-edit', 'letter', 'inbox-reply', 'inbox-reply-pictures', 'inbox-reply-direct',
-  'agent-memory', 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'held-thread-id', 'plugin-job-actor', 'task-start', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'task-start-companion', 'approval-answer', 'task-create-keyed', 'task-start-primary', 'start-given',
+  'agent-memory', 'device-actor', 'routine-run', 'trigger-create', 'trigger-update', 'held-op', 'held-setup', 'held-own-task', 'held-close', 'held-ask', 'held-thread-id', 'plugin-job-actor', 'task-start', 'start-asked', 'start-dropped', 'session-send-direct', 'session-act', 'task-start-companion', 'approval-answer', 'task-create-keyed', 'task-start-primary', 'start-given', 'one-start',
 ] as const
 
 /** The events of the leader's own sessions there, read by their handlers (the fan-out). */

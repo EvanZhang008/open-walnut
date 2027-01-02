@@ -36,6 +36,8 @@ const KNOWN: Record<string, string[]> = {
   last_start: [
     // Says that a start the companion owed never was, or may have been: it names no host.
     'src/core/leader/start-late.ts updateTaskRaw',
+    // The start of a session a host made while this leader was away: the host's key, as the leader drains it.
+    'src/core/offline-merge/own-start-cut.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',
@@ -69,11 +71,14 @@ const KNOWN: Record<string, string[]> = {
   start_host: [
     // The place a start named, by the leader's names (kept-start.ts normalizes it), and its end once the session is up.
     'src/core/sessions/kept-start.ts updateTaskRaw via keptStartFields() from src/core/sessions/task-start.ts',
+    'src/core/sessions/kept-start.ts updateTaskRaw via usedUpStart() from src/core/offline-merge/own-start-cut.ts',
     'src/core/sessions/kept-start.ts updateTaskRaw via usedUpStart() from src/core/sessions/task-start.ts',
     'src/core/sessions/kept-start.ts updateTaskRaw via usedUpStart() from src/core/transfer/start-host.ts',
     'src/core/transfer/move-unstarted.ts updateTaskRaw',
   ],
   start_queue: [
+    // Cleared: the task has the session its host made.
+    'src/core/offline-merge/own-start-cut.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     'src/core/routines/run-start-deps.ts updateTaskRaw',
     // A run this server's stop cut goes back in line: the entry this process took from the same store, as it stood.
