@@ -196,7 +196,8 @@ describe('a host session\'s turn end waits for its own host\'s drain, the one it
     const body = card.slice(start)
     const ask = body.indexOf('const handOffs = cards && !input.settledOnly ? hostHandOffWait(sessionId) : undefined;')
     const wait = body.indexOf('if (handOffs) await handOffs;')
-    const filing = body.indexOf('const wrote = cards ? await applyReplyCards({')
+    // The first call that files, whatever it stands in (it names the turn's cards: namingThreads).
+    const filing = body.indexOf('applyReplyCards({')
     expect(ask).toBeGreaterThan(0)
     expect(wait).toBeGreaterThan(ask)
     expect(filing).toBeGreaterThan(wait)
