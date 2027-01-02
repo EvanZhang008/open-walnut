@@ -4,7 +4,9 @@
  * the same choices word for word after case and spaces (sameDecisionExactly). Words that are only
  * alike join nothing and stop nothing: both show. Pure.
  */
-import type { OrgThread } from './threads-model.js';
+import type { OrgThread, ThreadPatch } from './threads-model.js';
+import type { ThreadReply } from './thread-requests.js';
+import { threadOptionsOf } from './thread-options.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isDecisionId, sentTwice, type AskMemory, type AskRead, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
@@ -82,6 +84,14 @@ export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): Ask
   ask_options: (t.options ?? []).map(({ label, detail, recommended }) => ({ label, detail, recommended })) as AskRead['ask_options'],
 });
 
+/** The same of a question as its message keeps it. */
+const messageRead = (r: ThreadReply): AskRead => ({ state: 'needs', ask: r.ask ?? r.text, ask_more: bare(r.text), ask_options: choicesOf(r) as AskRead['ask_options'] });
+
+/** `patch` is the very write that put the question `r` of a card, whether he answered that or not. Choices it leaves out are that one's. Pure. */
+export function sameWrite(r: ThreadReply, patch: Pick<ThreadPatch, 'ask' | 'reply' | 'options'>): boolean {
+  try { return sentTwice(messageRead(r), keptRead({ state: 'needs', ask: patch.ask, ask_more: patch.reply, ask_options: patch.options ? threadOptionsOf(patch.options) : choicesOf(r) as AskRead['ask_options'] })); } catch { return false; }
+}
+
 /**
  * The id of the question waiting on `t` that `now` is the very write of, sent twice (ask-decision.ts sentTwice): the card's own, or one that
  * waits beside it, for a write may come again after the next question is up. `now`: all he reads of the write, or how that stands beside
@@ -89,7 +99,7 @@ export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): Ask
  */
 export function putTwice(t: OrgThread, now: (was: AskRead) => AskRead): string | undefined {
   const own = inNeeds(t) ? [{ id: t.askId, was: cardRead(t) }] : [];
-  const all = [...own, ...questionsOn(t).map((r) => ({ id: r.askId, was: { state: 'needs', ask: r.ask ?? r.text, ask_more: bare(r.text), ask_options: choicesOf(r) } as AskRead }))];
+  const all = [...own, ...questionsOn(t).map((r) => ({ id: r.askId, was: messageRead(r) }))];
   return all.find(({ id, was }) => !!id && sentTwice(was, keptRead(now(was))))?.id;
 }
 

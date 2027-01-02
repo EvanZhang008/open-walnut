@@ -70,7 +70,8 @@ import { cardView, nodeShared, sharedAnswers } from './thread-view.js';
 import { heldForHisAct } from './thread-answer-facts.js';
 import { sameEnd } from './one-reply.js';
 import { sameQuestionText, says } from './thread-text-stands.js';
-import { putTwice } from './ask-alike.js';
+import { asksOn } from './thread-return.js';
+import { putTwice, sameWrite } from './ask-alike.js';
 import { experimentalEnabled } from '../experimental.js';
 import { recordPress, recordsShown, recordsShownUntil, undoLine, undoPress, withoutStaleRecords, type AckUndoTarget } from './thread-ack-undo.js';
 import { endingItems, ItemsOver, itemsOver, withoutItems, type Decides } from './held-over.js';
@@ -999,7 +1000,7 @@ export async function patchThread(taskId: string, id: string, patch: ThreadPatch
   const recording = pressBoxes && await ackStaysOn() ? pressBoxes : null;
   const { ask_owner: ownerId, place, place_why: placeWhy, branch_of: branchTo, branch_name: branchName, branch_was: branchWas, ack_replies: namedReplies, ...asGiven } = patch;
   // One that waits beside the card's own, put again in its very words with the same choices and no id, is that one shown again, under its own id: a write repeated.
-  const given = by === 'human' || (asGiven.decision !== undefined && asGiven.decision !== 'new') || !asGiven.ask?.trim() ? asGiven : await askedAgainAs(taskId, id, asGiven);
+  const given = by === 'human' || (asGiven.decision !== undefined && asGiven.decision !== 'new' && asGiven.decision !== 'same') || !asGiven.ask?.trim() ? asGiven : await askedAgainAs(taskId, id, asGiven);
   const at = new Date().toISOString();
   // A summary (a reply with `covers`), or a plain reply beside a decision that waits, is one new message and no write of the card's own words: out of the patch before any reader of it.
   const coveredMod = given.covers !== undefined || (by !== 'human' && given.reply?.trim() && given.state === undefined) ? await import('./thread-covered.js') : null, coveredCard = coveredMod && (await readThreads(taskId)).threads.find((t) => t.id === id);
@@ -1882,22 +1883,34 @@ export async function setThreadAnswers(taskId: string, answers: ReadonlyMap<stri
 /** `decides` without a "same" on card `id`. */
 const withoutSame = (decides: Decides | undefined, id: string): Decides | undefined => (decides?.get(id) === 'same' ? new Map([...decides].filter(([k]) => k !== id)) : decides);
 
-/** `patch` naming by its id the question of card `id` that waits beside the card's own (undecided.ts questionsOn) and that it puts again in its very words, with the same choices; `patch` itself where it puts none. */
+/** `patch` naming by its id the question of card `id` that waits beside the card's own (undecided.ts questionsOn) and that it puts again in its very words, with the same choices, or the card's own where that waits out of needs; `patch` itself where it puts none. */
 async function askedAgainAs(taskId: string, id: string, patch: ThreadPatch): Promise<ThreadPatch> {
   const cur = (await readThreads(taskId)).threads.find((t) => t.id === id);
   if (!cur || cur.closed) return patch;
+  const needs = cur.state === 'needs';
+  if (needs && patch.decision === 'same') return patch;
   // Said to be new, it is another than any that waits, whatever its words (ask-id-words.ts, rule 1), or the very write that put one, sent twice.
   if (patch.decision === 'new') {
     const put = askPut(patch), twice = put && putTwice(cur, () => put);
     return twice ? { ...patch, decision: twice as `ask-${string}` } : patch;
   }
   const labels = (xs: readonly unknown[] | undefined): string => (xs ?? []).map((o) => (typeof o === 'string' ? o : String((o as { label?: unknown } | null)?.label ?? ''))).sort().join('\u0001');
+  // Out of needs the card keeps no choices, and its own question may wait all the same: its message, by the card's id, has them.
+  const open = questionsOn(cur), own = open.find((r) => !!r.askId && r.askId === cur.askId), its = own ? { ask: own.ask ?? own.text, options: choicesOf(own) } : cur;
   // Choices left out are the card's own kept (a line leaves out the ones the card has already), as the write keeps them.
-  const options = (patch.options ?? cur.options) as readonly unknown[] | undefined;
+  const options = (patch.options ?? its.options) as readonly unknown[] | undefined;
   // The card's own is meant where it has those words and choices too: of two that wait in the same words, no other.
-  const owns = sameQuestionText(cur, patch) && labels(cur.options as readonly unknown[] | undefined) === labels(options);
-  const again = owns ? undefined : questionsOn(cur).find((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
-  return again ? { ...patch, decision: again.askId as `ask-${string}` } : patch;
+  const owns = sameQuestionText(its, patch) && labels(its.options as readonly unknown[] | undefined) === labels(options);
+  const again = open.filter((r) => !!r.askId && r.askId !== cur.askId && sameQuestionText(r, patch) && labels(choicesOf(r).map((c) => c.label)) === labels(options));
+  // By its id where the card has another in the same words, answered or not: a card that comes back to needs drops the id, and the words then name either.
+  // Not where it is the very write of one he answered: that one is asked again, which his pick there speaks to (thread-return.ts pickUnheard).
+  const others = asksOn(cur).filter((r) => !!r.askId && r.askId !== own?.askId && sameQuestionText(r, patch));
+  if (owns) return own && !needs && others.length && !others.some((r) => r.acted && sameWrite(r, patch)) ? { ...patch, decision: own.askId as `ask-${string}` } : patch;
+  if (patch.decision === 'same') return patch;
+  // Of several nothing says which: a question of its own, for one too many is seen, and words put under the wrong one are not.
+  // The very write of one of them, sent again, is that one: each time it came he had one question more.
+  const one = again.length === 1 ? again[0] : again.find((r) => sameWrite(r, patch));
+  return again.length ? { ...patch, decision: one ? one.askId as `ask-${string}` : 'new' } : patch;
 }
 
 /** A task's own write on one of its threads; `fallback` when the thread refuses `patch` (a close he has not reacted to). */

@@ -36,6 +36,8 @@ import { optionWithin } from './thread-repick.js';
 import { answeredAll } from './thread-picked.js';
 import { sameQuestionText } from './thread-text-stands.js';
 import { validReplies, type ThreadReply } from './thread-requests.js';
+import { questionsOn } from './undecided.js';
+import { sameWrite } from './ask-alike.js';
 import { unreadByNode } from './thread-requests-edit.js';
 import { clipTo } from './thread-answer-max.js';
 
@@ -136,7 +138,10 @@ export function sameOptions(next: readonly unknown[], cur: ReadonlyArray<{ id: s
 export function pickUnheard(cur: OrgThread, patch: ThreadPatch, spoke = false): { his: OrgThread['messages'][number]; pick: string } | null {
   if (!answerBeforeAskNow() || spoke || patch.since_you_wrote?.trim()) return null;
   const named = patch.decision === 'same' || (patch.ask === undefined && patch.decision !== 'new');
-  const isIt = (r: ThreadReply): boolean => (named ? (!!r.askId && r.askId === cur.askId) || sameQuestionText(r, cur) : sameQuestionText(r, patch));
+  // Another question of the card waits in these words, the one named by its id or, with no mark, the card's own: the write puts that one, and his
+  // pick on its neighbour is no word on it. The very write of the one he picked on is that one again.
+  const id = patch.decision?.startsWith('ask-') ? patch.decision : patch.decision === 'new' ? undefined : cur.askId, waits = !!id && questionsOn(cur).some((r) => r.askId === id && (named || sameQuestionText(r, patch)));
+  const isIt = (r: ThreadReply): boolean => (waits ? r.askId === id || (!patch.decision && sameWrite(r, patch)) : named ? (!!r.askId && r.askId === cur.askId) || sameQuestionText(r, cur) : sameQuestionText(r, patch));
   // With words of his under it, his pick waits for an answer to those.
   const s = cur as unknown as Status5Thread, picked = new Set([...pickedOf(s), ...unansweredOf(s)]);
   for (const his of [...cur.messages].reverse()) {

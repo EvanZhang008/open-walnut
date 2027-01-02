@@ -167,6 +167,53 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     expect((await asked(w)).filter((r) => r.pick).map((r) => [r.id, r.pick]).sort()).toEqual([[shed, 'Yes'], [hedge, 'No']].sort())
   })
 
+  // Out of needs the card shows no choices, and in the same words nothing but its id says which of the two is its own.
+  it.each((['a thread_update', 'a card line', 'a card line with "same"'] as const).flatMap((door) => (['the agent only replies there', 'he picks on the report\'s', 'the agent only replies there, and he picks on the report\'s'] as const).map((first) => [door, first] as const)))('both wait on one card, %s says the card\'s own again with no id of it, after %s: the words are that one\'s, and so is his press', async (door, first) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }, AGAIN = 'I cut the hedge on Monday.'
+    await report(w, SHED); const shed = (await getTask(w.id)).status_report!.ask_id!, card = (await stored(w)).find((t) => t.reportAsk?.id === shed)!.id
+    const turn = async () => { await new Promise((r) => setTimeout(r, 20)); const at = new Date().toISOString(); await updateSessionRecord(w.sid, { turnEnds: { last: at } } as never); await new Promise((r) => setTimeout(r, 20)); return at }
+    const press = (id: string, pick: string) => answers(w, { id: card, askId: id, options: SHED.picks.map((label) => ({ label })) }, pick)
+    await line(w, card, HEDGE, HEDGE.more, ' decision="new"', await turn()); const hedge = (await stored(w)).find((t) => t.id === card)!.askId!
+    expect(new Map(await waiting(w))).toEqual(new Map([[shed, SHED.more], [hedge, HEDGE.more]]))
+    const picked = first.endsWith('the report\'s'), left: Array<[string, string]> = picked ? [] : [[shed, SHED.more]]
+    if (first.startsWith('the agent')) { await turn(); await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'answered', reply: 'The ladder is here.' }, w.sid); await settled(w) }
+    if (picked) await press(shed, 'Yes')
+    expect(new Map(await waiting(w))).toEqual(new Map([...left, [hedge, HEDGE.more]]))
+    const began = await turn()
+    if (door !== 'a thread_update') await line(w, card, HEDGE, AGAIN, door === 'a card line' ? '' : ' decision="same"', began)
+    else { await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: AGAIN, user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid); await settled(w) }
+    expect(new Map(await waiting(w))).toEqual(new Map([...left, [hedge, AGAIN]])); expect(await waiting(w)).toHaveLength(left.length + 1)
+    await press(hedge, 'No')
+    expect(await waiting(w)).toEqual(left); expect(new Map((await asked(w)).filter((r) => r.pick).map((r) => [r.id, r.pick]))).toEqual(new Map([...(picked ? [[shed, 'Yes'] as const] : []), [hedge, 'No'] as const]))
+  })
+
+  it.each([['said to be new', { decision: 'new' }], ['with no mark', {}]] as const)('two in the same words on one card, the agent replied there and he picks on the report\'s: the very write of that one, %s, is refused with his pick, and the other waits', async (_mark, more) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
+    await report(w, SHED); const shed = (await getTask(w.id)).status_report!.ask_id!, card = (await stored(w)).find((t) => t.reportAsk?.id === shed)!.id
+    await line(w, card, HEDGE, HEDGE.more, ' decision="new"'); const hedge = (await stored(w)).find((t) => t.id === card)!.askId!
+    await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'answered', reply: 'The ladder is here.' }, w.sid); await settled(w)
+    await answers(w, { id: card, askId: shed, options: SHED.picks.map((label) => ({ label })) }, 'Yes')
+    const res = await fetch(`http://127.0.0.1:${port}/api/v1/tasks/${w.id}/threads/${card}`, { method: 'PATCH', headers: { 'content-type': 'application/json', 'x-walnut-caller-sid': w.sid }, body: JSON.stringify({ state: 'needs', ask: SHED.ask, options: SHED.picks, reply: SHED.more, user_kind: 'user_own', user_kind_why: 'He works in the garden himself', ...more }) })
+    expect(res.status).toBe(409); expect(await res.text()).toContain('He picked \\"Yes\\" on this very question'); await settled(w)
+    expect(await waiting(w)).toEqual([[hedge, HEDGE.more]])
+  })
+
+  it.each(['a thread_update', 'a card line'] as const)('two wait in the same words beside the card\'s own in others, and %s says those words with no id: nothing says which of the two, so both stand as they were and it is a question of its own', async (door) => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }, AGAIN = 'I cut the hedge on Monday.'
+    await report(w, SHED); const card = (await stored(w)).find((t) => t.reportAsk)!.id
+    await line(w, card, HEDGE, HEDGE.more, ' decision="new"'); await line(w, card, TREE, TREE.more, ' decision="new"')
+    const before = await waiting(w); expect(before.map(([, words]) => words).sort()).toEqual([HEDGE.more, SHED.more, TREE.more].sort())
+    if (door === 'a card line') await line(w, card, HEDGE, AGAIN, '')
+    else { await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: AGAIN, user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid); await settled(w) }
+    const after = await waiting(w), ids = new Set(before.map(([id]) => id)); expect(after).toHaveLength(4)
+    expect(after.filter(([id]) => ids.has(id)).sort()).toEqual([...before].sort()); expect(after.filter(([id]) => !ids.has(id)).map(([, words]) => words)).toEqual([AGAIN])
+    // The card asks the other one again, and the very same write comes once more: that one, never one more.
+    await line(w, card, TREE, 'The pear keeps longer.', '')
+    if (door === 'a card line') await line(w, card, HEDGE, AGAIN, '')
+    else { await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: HEDGE.ask, options: HEDGE.picks, reply: AGAIN, user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid); await settled(w) }
+    expect((await waiting(w)).map(([id]) => id).sort()).toEqual(after.map(([id]) => id).sort())
+  })
+
   it('a card asks, and two reports later the task puts the same words as a new question: each waits on a card, with what was said of it', async () => {
     const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
     await line(w, (await stored(w))[0].id, HEDGE, HEDGE.more, ' decision="new"')
@@ -181,7 +228,10 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const began = new Date().toISOString(), card = (await stored(w))[0].id, KIND = { user_kind: 'user_own', user_kind_why: 'The hedge is his own' }; await updateSessionRecord(w.sid, { turnEnds: { last: began } } as never); await new Promise((r) => setTimeout(r, 20))
     const update = (q: Question, more: object = {}) => call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: q.ask, options: q.picks, reply: q.more, ...KIND, ...more }, w.sid)
     if (door === 'the report') await update(SHED); else await report(w, SHED)
-    const said = door === 'the report' ? await report(w, HEDGE, 'new') : door === 'a card line' ? await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began) : await update(HEDGE, { decision: 'new' })
+    // A status pass between the steps of the write takes the question first: the words come all the same.
+    let over = false; const passes = (async () => { while (!over) { await askNowOnThread(w.id); await new Promise((r) => setTimeout(r, 0)) } })()
+    let said: Any
+    try { said = door === 'the report' ? await report(w, HEDGE, 'new') : door === 'a card line' ? await line(w, card, HEDGE, HEDGE.more, ' decision="new"', began) : await update(HEDGE, { decision: 'new' }) } finally { over = true; await passes }
     await settled(w)
     const waits = (await asked(w)).filter((r) => !r.acted), r = (await getTask(w.id)).status_report!
     expect([waits.length, r.state === 'needs' && !!r.ask], 'one waits').toEqual([1, false])

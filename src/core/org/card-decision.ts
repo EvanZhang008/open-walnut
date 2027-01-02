@@ -30,7 +30,7 @@ import type { StatusReport } from '../user-status.js';
 import type { Task } from '../types.js';
 import type { OrgThread, ThreadsFile } from './threads-model.js';
 import { isDecisionId, memoryOf, mintAskId, stillRemembered, type AskMemory, type DecisionWords } from '../ask-decision.js';
-import { asksHim, askedExactly, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, threadWords, type DecisionLine } from './ask-alike.js';
+import { asksHim, askedExactly, decisionsAsked, declaresTaskDecision, inNeeds, lineExactly, offersMore, sameDecisionExactly, stillAsks, threadWords, type DecisionLine } from './ask-alike.js';
 import { placesAskOnThread } from '../sessions/status-threads.js';
 import { askThreadsServed } from './ask-threads.js';
 import { askMarkId } from './ask-thread-mark.js';
@@ -38,7 +38,7 @@ import { snoozedNow } from './thread-view.js';
 import { threadAskText } from './thread-task-ask.js';
 import { decisionNamedIn, hisOwnMessage } from './thread-answer-facts.js';
 import { validReplies } from './thread-requests.js';
-import { endedUnanswered } from './thread-return.js';
+import { asksOn, endedUnanswered } from './thread-return.js';
 import type { ThreadDecision } from './thread-held-decision.js';
 import { askIdHow, holdsDecisionId, replyAsksDecision, shownAskId, type AskIdHow } from './ask-id-words.js';
 
@@ -107,18 +107,21 @@ export const hadByAnother = (threads: readonly OrgThread[], id: string, than?: s
  * it (decision="ask-...", ask-alike.ts declaresTaskDecision), or asks it word for word (sameDecisionExactly)
  * and no other card of the task had it (hadByAnother; `others`: the task's cards but this one), so one question of
  * its report and one card are one decision, never two cards; the id the write itself gave the card (`now`, read after it:
- * threads-store.ts, which keeps the one it had where the line says it is that question); or minted. Words only alike give nothing. Pure but for the new id.
+ * threads-store.ts, which keeps the one it had where the line says it is that question); or minted. `before`: the card as it stood before the write. Words only alike give nothing. Pure but for the new id.
  */
 export function cardDecision(
-  now: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(),
+  now: OrgThread | undefined, card: DecisionLine, report: StatusReport | null | undefined, others: readonly OrgThread[], nowMs = Date.now(), before?: OrgThread,
 ): { id: string; how: AskIdHow } {
   const own = openTaskAsk(report);
   const last = !own && report?.last_ask && stillRemembered(report.last_ask, nowMs) ? report.last_ask : null;
   const mem = own ?? last;
   if (own && declaresTaskDecision(card, own)) return { id: own.id, how: 'certain' };
   // Said before to be another than the report asks in these words (ask-apart.ts apartFromCard), the card's own stays so in every later line.
-  // So does one beside which the report's waits in a message of its own: with that one's id on the card, the two were one and his pick ended both.
-  const apart = !!now && (!!report?.ask_apart?.some((id) => holdsDecisionId(now, id)) || (!!mem && decisionsAsked(now).some((as) => as !== now && holdsDecisionId(as, mem.id))));
+  // So does one beside which the report's waits in a message of its own, and one that waited before this write beside the report's, whether
+  // he answered that or not: with that one's id on the card, the two were one, and his pick on either was the other's.
+  const beside = (t: OrgThread, id: string): boolean => decisionsAsked(t).some((as) => as !== t && holdsDecisionId(as, id))
+    || (!!before && stillAsks(before, t.askId ?? '') && asksOn(t).some((r) => replyAsksDecision(r, id)));
+  const apart = !!now && (!!report?.ask_apart?.some((id) => holdsDecisionId(now, id)) || (!!mem && beside(now, mem.id)));
   if (mem && isDecisionId(mem.id) && !apart && lineExactly(mem, card) && !hadByAnother(others, mem.id)) return { id: mem.id, how: 'certain' };
   if (now && isDecisionId(now.askId)) return { id: now.askId, how: askIdHow(now) };
   return { id: mintAskId(), how: 'certain' };

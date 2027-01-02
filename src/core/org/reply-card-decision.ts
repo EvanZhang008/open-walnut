@@ -416,7 +416,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   } else {
     // A line's write, never an op's for the next line (reply-card-op.ts noteLineWrote).
     const said = saidOfLines([card])?.map((s) => (onPress ? { ...s, onPress: true as const } : s));
-    const newId = await asks.apartAhead(taskId, card.thread, patch, op?.since);
+    const { newId } = await asks.apartAhead(taskId, card.thread, patch, op?.since);
     noteLineWrote([await store.patchThread(taskId, card.thread, patch, by, source, { author: true, idleOut: (x) => { idle = x; }, ...(newId ? { newId } : {}), ...(spoke ? { spoke } : {}), ...(said ? { said, ...(saidOut ? { saidOut } : {}) } : {}) })], op, before.replyAt);
   }
   // Written: a mark left by an earlier refusal of this thread's decision goes (status-thread-asked.ts).
@@ -426,7 +426,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   const { threads } = await store.readThreads(taskId), others = threads.filter((t) => t.id !== target);
   // Said to be new, it is another than the report asks in the same words, or asked last and a card took: it never takes that one's id.
   const { askedOn, newOnCard } = await import('./ask-apart.js'), read = patch.decision === 'new' ? newOnCard(report, askedOn(threads.find((t) => t.id === target)), op?.since) : undefined, apart = !!read && 'apart' in read;
-  const given = cards.cardDecision(threads.find((t) => t.id === target), { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, patch.decision === 'new' && !(read && 'same' in read) ? null : report, others);
+  const given = cards.cardDecision(threads.find((t) => t.id === target), { ask: patch.ask, options: card.options, decision: card.decision, ...(card.decisionId ? { decisionId: card.decisionId } : {}) }, patch.decision === 'new' && !(read && 'same' in read) ? null : report, others, Date.now(), before);
   await asks.markThreadDecision(taskId, target, given.id, given.how);
   if (apart) await asks.keepApartFromCard(taskId, target, op?.since);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).

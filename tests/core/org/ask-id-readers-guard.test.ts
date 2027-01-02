@@ -88,7 +88,11 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/undecided.ts#oneWaiting': 1,
   'src/core/org/thread-requests-replies.ts#ownWaitsOn': 2,
   'src/core/org/thread-requests-replies.ts#staysBeside': 2,
-  'src/core/org/threads-store.ts#askedAgainAs': 2,
+  // The card's own question by its message, and another one of the card's in the same words.
+  'src/core/org/threads-store.ts#askedAgainAs': 5,
+  'src/core/org/thread-return.ts#pickUnheard': 2,
+  // Whether the card's own question waited under its id before this write.
+  'src/core/org/card-decision.ts#cardDecision': 2,
   'src/core/org/thread-requests-replies.ts#fileReplies': 2,
   'src/core/org/undecided-write.ts#endReplaced': 2,
   // Whether the merge of this write called it one with the question the card asks, and whether it waits under its id.

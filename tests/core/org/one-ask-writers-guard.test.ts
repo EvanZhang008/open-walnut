@@ -46,7 +46,7 @@ const WRITERS: Record<string, { lines: number; how: string }> = {
   'core/org/choice-thread-model.ts': { lines: 1, how: 'the Board choice\'s own card (writeHeldThread)' },
   'core/human-inbox/sign-in-card.ts': { lines: 2, how: 'the one sign-in card (writeThreadsFor): no letter or choice of its own' },
   'core/org/ask-beside-ask.ts': { lines: 1, how: 'the question a task still asks beside its new one, on a card of its own: patchThread' },
-  'core/org/ask-alike.ts': { lines: 2, how: 'only read: a question that waits beside the card\'s own, compared with a write sent again (putTwice); writes no card' },
+  'core/org/ask-alike.ts': { lines: 3, how: 'only read: a question of the card, waiting or answered, compared with a write sent again (putTwice, sameWrite); writes no card' },
   'core/org/ask-taken.ts': { lines: 1, how: 'only read: a question beside the report\'s own, to say whether a close left it to him (leftQuestion); writes no card' },
   'core/org/ask-taken-report.ts': { lines: 1, how: 'only read: the question a report asks, as the task last remembers it (memoryOf); writes no card' },
   'core/org/answered-twins.ts': { lines: 1, how: 'reads the question a card shows for its task\'s report as an ask, to compare it with what he answered (placeAsks); writes nothing' },

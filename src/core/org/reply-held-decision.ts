@@ -17,8 +17,11 @@ import { queueCardWrite } from '../sessions/status-thread-carded.js';
 import { cardReadNow } from './card-read-now.js';
 import { applyNeedsCard, cardsNow, needsKey, sameAskAs, upAlready } from './reply-card-decision.js';
 import { saysSame } from './reply-card-asks.js';
+import { stillAsks } from './ask-alike.js';
+import { sameDecisionId } from './ask-id-words.js';
 import { holdsCards, noteAskedEarly } from './reply-card-held.js';
 import { turnBound } from './reply-card-op.js';
+import { decisionNamedIn } from './thread-answer-facts.js';
 import { pressOf } from './thread-pressed.js';
 import type { CardStop } from './reply-card-stop.js';
 import { refusal, type LineRefusal } from './reply-card-told.js';
@@ -28,10 +31,12 @@ import { writtenByTurn } from './turn-wrote.js';
 
 /**
  * What he wrote or pressed since `at` on a decision that is off the card now, which `unread` says the reply never saw. Any words
- * he typed took it off, a question back too (thread-return.ts): they wait for their answer, "No reply yet", and nothing is asked over them. Pure.
+ * he typed took it off, a question back too (thread-return.ts): they wait for their answer, "No reply yet", and nothing is asked over them.
+ * What names another question of the card settled that one, where the card's own waits still. Pure.
  */
 function settledSince(t: OrgThread, at: string | undefined, unread: (m: ThreadMessage) => boolean = () => true): ThreadMessage[] {
-  return !at || t.state === 'needs' ? [] : t.messages.filter((m) => m.at > at && unread(m));
+  const waits = !!t.askId && stillAsks(t, t.askId), ofAnother = (m: ThreadMessage): boolean => { const id = decisionNamedIn(m); return waits && !!id && !sameDecisionId(id, t.askId); };
+  return !at || t.state === 'needs' ? [] : t.messages.filter((m) => m.at > at && unread(m) && !ofAnother(m));
 }
 
 /**

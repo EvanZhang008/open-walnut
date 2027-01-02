@@ -936,15 +936,16 @@ async function tellApart(taskId: string, card: string, q: AskedOnCard | undefine
 
 /**
  * Before the write `patch` of card `id`, where it puts a new question: the report is told first, with the id the question will get, which is
- * returned for the write (ThreadDoor.newId). Told only after, a status pass between the two writes (askNowOnThread) joins them by their words.
+ * returned for the write (ThreadDoor.newId); `counted`: it is the report's own. Told only after, a status pass between the two writes (askNowOnThread) joins them by their words.
  */
-export async function apartAhead(taskId: string, id: string, patch: ThreadPatch, since: string | undefined): Promise<string | undefined> {
-  if (patch.decision !== 'new') return undefined;
+export async function apartAhead(taskId: string, id: string, patch: ThreadPatch, since: string | undefined): Promise<{ newId?: string; counted?: boolean }> {
+  if (patch.decision !== 'new') return {};
   const [{ askPut }, { readThreads }] = await Promise.all([import('./threads-model.js'), import('./threads-store.js')]);
   const t = (await readThreads(taskId)).threads.find((x) => x.id === id), put = t && askPut(patch), askId = mintAskId();
   // The same write sent twice puts none.
-  if (!t || !put || putTwice(t, () => put)) return undefined;
-  return await tellApart(taskId, id, { id: askId, read: keptRead(put) }, since) === 'apart' ? askId : undefined;
+  if (!t || !put || putTwice(t, () => put)) return {};
+  const is = await tellApart(taskId, id, { id: askId, read: keptRead(put) }, since);
+  return is === 'apart' ? { newId: askId } : { counted: is === 'same' };
 }
 
 /** A write put the question of card `id` as a new one: told to the report as it stands on the card, before askNowOnThread joins the two. 'same': it is the report's, which its writer is told. Never throws. */
