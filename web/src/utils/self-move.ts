@@ -308,8 +308,9 @@ export function createSelfMove(d: SelfMoveDeps): SelfMove {
       undoLeave = () => { undo(); putBack(d.session, SELF_MOVE_LAST_KEY, last, lastBefore); };
       d.say('warn', 'this page nobody uses moves itself to the build served', { from, to: served, hidden: hiddenSince !== null, awayMs: d.now() - (hiddenSince ?? quietSince) });
       d.reload();
-      // Another build may have been served meanwhile. Not at once: this timer too may have slept with the machine.
-      leaving = d.setTimeout(() => { leaving = null; undo(); plan(RETRY_MS); }, NEVER_LEFT_MS);
+      // No answer yet: ended, never only forgotten, or a server that answers later takes the page from under a reader who is
+      // back by then. Another build may have been served meanwhile. Not at once: this timer too may have slept with the machine.
+      leaving = d.setTimeout(() => { leaving = null; d.stopReload(); undo(); plan(RETRY_MS); }, NEVER_LEFT_MS);
     } catch (err) {
       // A look that failed: it stays as it is.
       undo();

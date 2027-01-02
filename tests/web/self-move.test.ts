@@ -549,6 +549,20 @@ describe('a hidden page moves itself to the build served', () => {
     expect(back.session.held.has(SELF_MOVE_NOTE_KEY)).toBe(false)
   })
 
+  // A server slow to answer: forgotten but still on its way, the reload took the page from under a reader who was back by then.
+  it('a reload with no answer yet is ended when it is given up, so none comes under a reader who is back later', async () => {
+    const p = leaving()
+    await p.pass(AWAY_MS)
+    expect(p.at.reloads).toBe(1)
+    await p.pass(NEVER_LEFT_MS - 1)
+    expect(p.at.stopped, 'it has its time first').toBe(0)
+    await p.pass(5_001)
+    expect(p.at.stopped).toBe(1)
+    p.show(false)
+    expect(p.at.stopped, 'nothing is left to end').toBe(1)
+    expect(p.at.reloads).toBe(1)
+  })
+
   it('a build served while a reload is still under way is moved to once that one is given up', async () => {
     const p = load('OLD')
     deploy(p, 'NEW')
