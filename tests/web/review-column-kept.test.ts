@@ -95,13 +95,13 @@ describe('the review column of a chat loaded anew', () => {
       document.dispatchEvent(new window.Event('visibilitychange'))
     }
     try {
-      for (const cards of [true, false]) {
+      for (const [hiddenFor, cards] of [[600_000, true], [600_000, false], [3_000, true]] as const) {
         noteReviewColumn('c', true)
         shows(true)
         const c = await chat()
         await c.draw({ loaded: true, questions: true })
-        await c.passes(600_000)
-        expect(c.now().gutter, 'hidden for ten minutes, its older rows not drawn').toBe('open')
+        await c.passes(hiddenFor)
+        expect(c.now().gutter, 'its older rows are not drawn while it is hidden').toBe('open')
         await act(async () => { shows(false) })
         await c.passes(4_000)
         expect(c.now().gutter).toBe('open')

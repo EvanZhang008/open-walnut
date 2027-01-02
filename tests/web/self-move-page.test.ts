@@ -11,7 +11,8 @@ import { holdCapture, holdDictationMic, holdLiveTake } from '../../web/src/utils
 import { foundGone, foundThere } from '../../web/src/utils/found-gone'
 import { holdPage } from '../../web/src/utils/page-hold'
 import { backToRow, cursorBack, rowBox } from '../../web/src/utils/self-move-back'
-import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, type PageLook } from '../../web/src/utils/self-move-page'
+import { SAME_PX, holdsAt, losesAt, lookAt, movedFrom, selfMovePage, type PageLook } from '../../web/src/utils/self-move-page'
+import { listOnPage } from '../../web/src/components/org/thread-place-store'
 
 /** A page of `html`: what has data-gone takes no room, data-top scrolls that far down, data-left that far sideways, data-y stands there. */
 function pageOf(html: string): Document {
@@ -401,6 +402,15 @@ describe('what counts as having come back', () => {
       expect(movedFrom(was, chat({ box: 160, from: -240, lineAt: 400 }), '/')).toBeNull()
       expect(movedFrom(was, chat({ from: -240, lineAt: 400 }), '/')).toMatchObject({ part: 'chat row', lost: true, px: 160 })
     })
+  })
+
+  it('leaves with each list\'s place as it stands then, read before what the window keeps is written', () => {
+    const order: string[] = [], kept = new Map<string, string>()
+    vi.stubGlobal('window', { sessionStorage: { getItem: (k: string) => kept.get(k) ?? null, setItem: (k: string, v: string) => { order.push('left'); kept.set(k, v) }, removeItem: () => {} } })
+    vi.stubGlobal('document', pageOf(''))
+    const gone = listOnPage(() => { order.push('read') })
+    try { selfMovePage.leave() } finally { gone() }
+    expect(order).toEqual(['read', 'left'])
   })
 
   it('the sheet that fills the page is as wide as it was, or the column beside its text is lost; a wider one is not known', () => {
