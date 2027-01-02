@@ -15,6 +15,7 @@ import { log } from '../logging/index.js';
 import { exitsBetween, placesOf, recordQueueExits, type QueueExit } from './session-queue-exits.js';
 import type { RelayFates, RewordedRelays } from './relay-fates.js';
 import type { StepClock } from '../lib/step-clock.js';
+import { keepStoreWork } from '../lib/kept-work.js';
 
 // ── Types ──
 
@@ -375,10 +376,11 @@ export async function getStore(): Promise<QueueStore> {
  */
 export function mutateStore<R>(fn: (s: QueueStore) => R, strict = false, durable = false, group = false, clock?: Pick<StepClock, 'mark'>): Promise<R> {
   markSafely(clock, 'enqueue.store');
-  return new Promise<R>((resolve, reject) => {
+  // Kept work until it is written, whoever started it: a write nobody awaits is waited for before its store goes.
+  return keepStoreWork(new Promise<R>((resolve, reject) => {
     waiting.push({ fn, strict, durable, group, clock, resolve: resolve as (r: unknown) => void, reject });
     if (!committing) void commitWaiting();
-  });
+  }));
 }
 
 /**
