@@ -254,6 +254,8 @@ export interface SessionThreadsApi {
   canAsk: boolean;
   /** The chat had a question map when it was loaded last, and its questions are still to come (they are in its record). */
   mapToCome: boolean;
+  /** The same for its review column, open when it was loaded last (hooks/useReviewSidebar.ts). */
+  reviewToCome: boolean;
 }
 
 const NOOP = () => {};
@@ -322,6 +324,7 @@ const EMPTY: SessionThreadsApi = {
   setFileCardHost: NOOP,
   canAsk: false,
   mapToCome: false,
+  reviewToCome: false,
 };
 
 /**

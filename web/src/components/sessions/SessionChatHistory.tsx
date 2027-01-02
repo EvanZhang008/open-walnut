@@ -5384,6 +5384,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
 
   // ── The question map (always on screen in a session with questions) ──
   const [mapDoneOpen, setMapDoneOpen] = useState<ReadonlySet<string>>(() => new Set());
+  const rowsIn = !loading && !phase2Pending && !firstCheckPending;
   const threadMap = useThreadMapLayout(containerRef, threadsApi.canAsk, {
     tree: threadTree,
     index: threadsApi.metaIndex,
@@ -5394,7 +5395,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     currentKey: hasQuestions ? targetKey : null,
     doneGroupsOpen: mapDoneOpen,
   }, () => isAtBottom.current, {
-    id: sessionId, toCome: threadsApi.mapToCome, rowsIn: !loading && !phase2Pending && !firstCheckPending,
+    id: sessionId, toCome: threadsApi.mapToCome, rowsIn,
     inNextLoad: questionInTail(threadTree, threadRows.length, HISTORY_TAIL_LIMIT),
   }, (write) => {
     // The one place first (reader-anchor.ts `put`): the map's own hold keeps the top row, as every older hold does, only when there is none.
@@ -5627,6 +5628,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     quoteInChat: quoteInChatApi, markViewed: threadsApi.markViewed, enlargedKey, sentText: reviewSentText,
     renderBody: renderReviewBody, bodySig: reviewBodySig,
     canAsk: threadsApi.canAsk, draftKeyOf: reviewDraftKeyOf, sendToQuestion: sendFromReview,
+    chat: { id: sessionId, loaded: !threadsApi.reviewToCome && rowsIn, linear: threadsApi.viewMode === 'linear' },
   });
   // Leaving full screen closes the column, told by the panel in the very draw that takes the sheet's
   // class off: the column itself reads that class once it is off (useReviewSidebar.ts), a draw later.

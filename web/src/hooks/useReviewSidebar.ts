@@ -22,11 +22,18 @@ import { log } from '@/utils/log';
 import { frameLater } from '@/utils/frame-later';
 import { useLeanCallback } from './useLeanCallback';
 import { REVIEW_OPEN_ATTR, useSheetMark } from './useSheetMark';
+import { hadReviewColumn, noteReviewColumn } from '@/utils/thread-map-seen';
 
 export interface ReviewSidebarArgs {
   containerRef: RefObject<HTMLElement | null>;
   conversationMode: boolean;
   hasQuestions: boolean;
+  /**
+   * The chat, for the room of a column it had when it was loaded last (utils/thread-map-seen.ts): kept from its first
+   * draw until a card is there again. `loaded`: its rows and its questions are in. `linear`: it is in Conversation Mode
+   * (`conversationMode` also asks for questions, which are still to come then).
+   */
+  chat?: { id: string; loaded: boolean; linear: boolean };
 }
 
 export interface ReviewSidebar {
@@ -82,6 +89,8 @@ function setVar(box: HTMLElement, name: string, value: string): void {
 
 const NO_ANCHORS: ReadonlyMap<string, number> = new Map();
 const REVIEW_EMPTY_HOLD_MS = 1200;
+/** How long a loaded chat's column may stand with no card in it: its older rows are drawn meanwhile, or fetched first. */
+const REVIEW_BACK_MS = 5_000;
 
 /**
  * Where a passage is beside the text (utils/review-sidebar.ts PassagePlace), its top from the
@@ -109,7 +118,13 @@ function inFullscreen(el: HTMLElement | null): boolean {
 }
 
 export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
-  const { containerRef, conversationMode, hasQuestions } = a;
+  const { containerRef, chat } = a;
+  const chatId = chat?.id, loaded = !chat || chat.loaded;
+  // The chat whose column has come, or is known not to.
+  const [came, setCame] = useState<string | null>(null);
+  const toCome = chatId !== undefined && came !== chatId && hadReviewColumn(chatId);
+  const conversationMode = a.conversationMode || (toCome && !loaded && chat!.linear);
+  const hasQuestions = a.hasQuestions || (toCome && !loaded);
   const [fullscreen, setFullscreen] = useState(false);
   // Only whether the box is wide enough, and only measured in fullscreen: a
   // width in state re-rendered the whole timeline on every frame of a column
@@ -308,8 +323,17 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     const t = setTimeout(() => setHeld(false), REVIEW_EMPTY_HOLD_MS);
     return () => clearTimeout(t);
   }, [available, anchors.size]);
+  useEffect(() => {
+    if (!toCome || (!loaded && anchors.size === 0)) return;
+    if (anchors.size > 0) { setCame(chatId!); return; }
+    // Not one to show here: as it is drawn first, its sheet and its width are not read yet.
+    const t = setTimeout(() => setCame(chatId!), available ? REVIEW_BACK_MS : REVIEW_EMPTY_HOLD_MS);
+    return () => clearTimeout(t);
+  }, [toCome, loaded, available, anchors.size, chatId]);
   // Folded, the bar is there only while a card would be: its count is never 0.
-  const gutter = reviewGutterOf({ available, collapsed, cards: anchors.size > 0 || (held && !collapsed) ? Math.max(1, anchors.size) : 0 });
+  const gutter = reviewGutterOf({ available, collapsed, cards: anchors.size > 0 || ((held || toCome) && !collapsed) ? Math.max(1, anchors.size) : 0 });
+  // Only full screen says so: the same chat in a column has none, and its next load may be in full screen again.
+  useEffect(() => { if (chatId !== undefined && loaded && fullscreen && !toCome) noteReviewColumn(chatId, gutter === 'open'); }, [chatId, loaded, fullscreen, toCome, gutter]);
   // The cards' layer comes with the column, the bar's slot once a card is measured (the gutter):
   // each gets its numbers in the commit that mounts it, so the first frame draws them right.
   useLayoutEffect(paintBoxes, [available, collapsed, gutter, paintBoxes]);

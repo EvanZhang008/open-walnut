@@ -815,7 +815,7 @@ show inline after the open ones, other completed hits that show the query fold i
   history box at least `REVIEW_MIN_BOX` (880px) wide, one card per asked passage sits in a
   right gutter (`data-review-sidebar="open"|"collapsed"` on `.session-history`; no attribute and no
   room at all while no card is on screen, held 1.2 s so a re-derive to nothing never reflows the
-  text; open, the sheet itself grows outward by the column's width, its side margins shrinking
+  text; a chat loaded anew keeps the room it had from its first draw, `utils/thread-map-seen.ts`, `reviewToCome`; open, the sheet itself grows outward by the column's width, its side margins shrinking
   from a tenth of the page area down to the 12px gutter at most, so the chat keeps its width:
    `fullscreen-tab.css`, 2026-11-03;
   a narrow window has no margin to give and the text narrows as before), level with its passage in content

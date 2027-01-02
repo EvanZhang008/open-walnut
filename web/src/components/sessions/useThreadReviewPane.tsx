@@ -10,7 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { useSetOnChange } from '@/hooks/useSetOnChange';
 import { ContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
-import { useReviewSidebar } from '@/hooks/useReviewSidebar';
+import { useReviewSidebar, type ReviewSidebarArgs } from '@/hooks/useReviewSidebar';
 import type { ImageAttachment } from '@/api/chat';
 import type { SessionHistoryMessage } from '@/types/session';
 import type { ThreadMark } from '@/utils/thread-mark-hit';
@@ -22,6 +22,7 @@ import type { ReviewGutter } from '@/utils/review-sidebar';
 import { buildReviewEntries, reviewTurnIndex, ThreadReviewBar, ThreadReviewSidebar, withLiveAnswers, withSentQuestions } from './ThreadReviewSidebar';
 
 export interface ThreadReviewPaneArgs {
+  chat?: ReviewSidebarArgs['chat'];
   sessionId: string;
   containerRef: RefObject<HTMLDivElement | null>;
   conversationMode: boolean;
@@ -68,7 +69,7 @@ export interface ThreadReviewPane {
 }
 
 export function useThreadReviewPane(a: ThreadReviewPaneArgs): ThreadReviewPane {
-  const review = useReviewSidebar({ containerRef: a.containerRef, conversationMode: a.conversationMode, hasQuestions: a.hasQuestions });
+  const review = useReviewSidebar({ containerRef: a.containerRef, conversationMode: a.conversationMode, hasQuestions: a.hasQuestions, chat: a.chat });
   const [selected, setSelected] = useSetOnChange<string | null>(null);
   useEffect(() => { setSelected(null); }, [a.sessionId, review.on]);
 
