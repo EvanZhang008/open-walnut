@@ -13,7 +13,7 @@ import { parseHTML } from 'linkedom'
 import { PLACES_MAX, enteringNow, restoredTop } from '../../web/src/components/org/thread-cards-tree-model'
 import { PARTS_MAX, nearestParts, standingPart, standsNow } from '../../web/src/components/org/view-place-parts'
 import { isHisScrollOf } from '../../web/src/hooks/scroll-jump'
-import { PLACES_KEY, PLACES_WRITE_MS, listKeyOf, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
+import { PLACES_KEY, PLACES_WRITE_MS, keepPlacesNow, listKeyOf, listOnPage, parsePlaces, placeStore, placesText } from '../../web/src/components/org/thread-place-store'
 
 /** A tab's storage, counting its writes. */
 function fakeStorage(start: Record<string, string> = {}) {
@@ -246,5 +246,24 @@ describe('what he saw inside a card, as the list is drawn again', () => {
     expect(standsNow(parts, root, rows, 100, 800)).toBeNull()
     rows[0]!.el.classList.remove('is-soon')
     expect(standsNow(parts, root, rows, 100, 800), 'drawn, with that part gone from it: the next one seen').toEqual({ top: 600, offset: 20 })
+  })
+})
+
+// A card he was done with goes by itself a minute later, in a hidden window too, and the next one stands in its place. Kept
+// as it was read before that, the list came back with the next card a whole card lower, and the page's own check said it was lost.
+describe('a page that loads by itself keeps every list as it stands then, not as it was scrolled last', () => {
+  it('each list on the page is asked, and one that left it is not', () => {
+    const asked: string[] = []
+    const off = listOnPage(() => asked.push('a')), offB = listOnPage(() => asked.push('b'))
+    keepPlacesNow()
+    off()
+    keepPlacesNow()
+    offB()
+    expect(asked).toEqual(['a', 'b', 'b'])
+  })
+  it('the list gives its own reading, and the page asks before it goes', () => {
+    const src = (f: string) => readFileSync(join(__dirname, '../../web/src', f), 'utf8')
+    expect(src('components/org/thread-cards-tree.tsx')).toContain('useEffect(() => listOnPage(note), [note]);')
+    expect(src('utils/self-move-page.ts')).toMatch(/leave: \(\) => \{ keepPlacesNow\(\); return leaveWindowOwn\(/)
   })
 })

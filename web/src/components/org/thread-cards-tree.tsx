@@ -39,7 +39,7 @@
  * task of its own has no card a row could bring into view: no switch there.
  */
 import { traceInteraction } from '@/utils/interaction-timer';
-import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import { useExperimental } from '@/hooks/useExperimental';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -57,7 +57,7 @@ import { enteringNow, inFamilies, parentsHere, restoredTop, rowCard, type Enteri
 import { KEEPS_WRITING, boxWritten } from '@/utils/composer-caret-keep';
 import { drawnOtherwise } from './drawn-open';
 import { useKeysBelow } from './keys-below';
-import { dropPlace, keepPlace, listKeyOf, placesOf } from './thread-place-store';
+import { dropPlace, keepPlace, listKeyOf, placesOf, listOnPage } from './thread-place-store';
 import { READ_BY, cardRowsOf, ownerOfRow, partStands, partsRead, rowRead } from './thread-row-read';
 import { CARD_HEAD, askThreadFocus, endThreadFocus, threadFocusAsk, whileSettling } from './thread-focus';
 import { BAR_ROW } from './thread-list-bar-model';
@@ -451,6 +451,7 @@ export function useCardsTree(node: string, owner: string | undefined, all: reado
     return () => { his.stop(); stop(); leave(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the list comes and goes: `note` and `leave` read the view and node of the moment (useLeanCallback)
   }, []);
+  useEffect(() => listOnPage(note), [note]);
   // A jump to a card shows the list first; on the list it changes nothing.
   const toList = useLeanCallback((from?: RowLeft) => go('list', from, true), [go]);
   // The row he came from last is marked while the Tree shows.

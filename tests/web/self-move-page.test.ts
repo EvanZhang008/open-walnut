@@ -25,12 +25,14 @@ function pageOf(html: string): Document {
     scrollLeft: { configurable: true, get(this: Element) { return num(this, 'data-left') } },
     scrollHeight: { configurable: true, get(this: Element) { return Number(this.getAttribute('data-full') ?? 5000) } },
     clientHeight: { configurable: true, get() { return 500 } },
-    clientWidth: { configurable: true, get() { return 100 } },
+    clientWidth: { configurable: true, get(this: Element) { return Number(this.getAttribute('data-wide') ?? 100) } },
+    offsetWidth: { configurable: true, get(this: Element) { return Number(this.getAttribute('data-wide') ?? 0) } },
     paused: { configurable: true, get(this: Element) { return !this.hasAttribute('data-playing') } },
     muted: { configurable: true, get(this: Element) { return this.hasAttribute('data-muted') } },
     currentTime: { configurable: true, get(this: Element) { return num(this, 'data-at') } },
   })
-  vi.stubGlobal('getComputedStyle', (el: Element) => ({ overflowY: el.hasAttribute('data-box') ? 'auto' : 'visible' }))
+  vi.stubGlobal('getComputedStyle', (el: Element) => ({ overflowY: el.hasAttribute('data-box') ? 'auto' : 'visible', display: 'block', position: 'static', float: 'none', paddingTop: '0px', paddingBottom: '0px' }))
+  vi.stubGlobal('HTMLElement', window.HTMLElement)
   return document as unknown as Document
 }
 beforeEach(() => { vi.stubGlobal('CSS', { escape: (x: string) => x }); vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => {}, removeItem: () => {} }) })
@@ -363,14 +365,46 @@ describe('what counts as having come back', () => {
       vi.stubGlobal('sessionStorage', { getItem: (k: string) => store.get(k) ?? null })
       const doc = at(300, [['x', -30], ['a', 10], ['b', 50]]), box = rowBox(name as 'home' | 'org', doc)!
       let top = 300
-      Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v } })
-      expect(backToRow(name as 'home' | 'org', box)).toBe(false)
+      // The rows stand by how far the box is scrolled; it ends at `end`.
+      let end = 5000
+      Object.defineProperty(box, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = Math.min(v, end) } })
+      const his = box.children[2] as HTMLElement
+      Object.defineProperty(his, 'getBoundingClientRect', { value: () => ({ top: 350 - top, bottom: 390 - top, height: 40 }) })
+      expect(backToRow(name as 'home' | 'org', box)).toBe('none')
       store.set('walnut.selfMove.note', JSON.stringify({ look: was }))
-      expect(backToRow(name as 'home' | 'org', box)).toBe(true)
+      end = 310
+      expect(backToRow(name as 'home' | 'org', box), 'rows under it are still to come').toBe('short')
+      end = 5000
+      expect(backToRow(name as 'home' | 'org', box)).toBe('back')
       expect(top).toBe(340)
       store.set('walnut.selfMove.note', JSON.stringify({ look: { rows: { [name]: { id: 'gone', nth: 0, top: 10 } } } }))
-      expect(backToRow(name as 'home' | 'org', box)).toBe(false)
+      expect(backToRow(name as 'home' | 'org', box)).toBe('gone')
     })
+  })
+
+  describe('a chat is judged by the line he read, where it stands on the screen: that is how it is put back', () => {
+    /** One message with the two lines he looks at; `from`: where its text begins, `box`: where the chat's own box does. */
+    const chat = ({ from = -400, lineAt = 240, box = 0 }: { from?: number; lineAt?: number; box?: number } = {}) => pageOf(`<div class="session-panel" data-session-id="s1"><div class="session-history" data-box data-h="500" data-y="${box}" data-top="900"><div data-message-id="m1" data-row-keys="m:m1" data-y="${from}" data-h="1200"><p data-y="${from}" data-h="${lineAt - from}">What stands over it.</p><p data-y="${lineAt}" data-h="60">The line he reads.</p></div></div></div>`)
+    const was = lookAt(chat(), '/')
+
+    it('what is over that line in its own message drew taller: nothing of his place moved', () => {
+      expect(was.chats['s1#0']!.lines?.length).toBeGreaterThan(0)
+      expect(movedFrom(was, chat({ from: -423 }), '/')).toBeNull()
+      expect(movedFrom(was, chat({ lineAt: 263 }), '/')).toMatchObject({ part: 'chat row', lost: true, px: 23 })
+    })
+
+    it('a card that lay over the chat is there no more: its box begins higher, and his line stands where it stood', () => {
+      expect(movedFrom(lookAt(chat({ box: 160 }), '/'), chat(), '/')).toBeNull()
+    })
+  })
+
+  it('the sheet that fills the page is as wide as it was, or the column beside its text is lost; a wider one is not known', () => {
+    const at = (sheet: number, page = 2865) => { const doc = pageOf(`<div class="open-walnut-fullscreen" data-wide="${sheet}"></div>`); doc.documentElement.setAttribute('data-wide', String(page)); return doc }
+    const was = lookAt(at(2675), '/')
+    expect(movedFrom(was, at(2675), '/')).toBeNull()
+    expect(movedFrom(was, at(2355), '/')).toEqual({ part: 'full screen width', lost: true, px: -320 })
+    expect(movedFrom(was, at(2995), '/')).toEqual({ part: 'full screen width', lost: false, px: 320 })
+    expect(movedFrom(was, at(1100, 1280), '/'), 'another window size').toBeNull()
   })
 
   it('a full screen that is not there is lost: another window leaving its own changes nothing here', () => {

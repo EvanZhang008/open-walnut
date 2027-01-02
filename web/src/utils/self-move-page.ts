@@ -17,6 +17,7 @@ import { insideAwayHome } from './home-away';
 import { pageHeld } from './page-hold';
 import { STAND_IN } from '@/components/org/thread-list-read';
 import type { PlacedView, ViewPlace } from '@/components/org/thread-cards-tree-model';
+import { keepPlacesNow } from '@/components/org/thread-place-store';
 import { partStands, partsRead, rowOffset, rowRead } from '@/components/org/thread-row-read';
 import { PLACE_BOTTOM_PX, placeDrift, readPlace, type ReadingPlace } from '@/components/sessions/reading-place';
 import { scrollBoxOf } from './scroll-box';
@@ -52,6 +53,8 @@ export interface ListPlace { view: string; row: ViewPlace['row'] | null; parts?:
 export interface PageLook {
   path: string;
   full: string | null;
+  /** How wide it is, in a window this wide: a column beside its text that did not come back leaves it narrower. */
+  fullWidth?: { px: number; window: number };
   /** Each session panel on screen, with the view its header's tools have open. */
   panels: Record<string, string>;
   chats: Record<string, ReadingPlace>;
@@ -74,10 +77,20 @@ const cardIn = (list: HTMLElement): string | undefined => all(list, ONE_CARD)[0]
 /** What its rows are: conversations, or cards (the List's, the Tree's and Time by thread's are read alike). */
 const rowsOf = (list: HTMLElement): PlacedView => (list.querySelector('.thread-time-item[data-group]') ? 'time-conversation' : 'list');
 
+/** The sheet that fills the page, as it is laid out (a motion of it says nothing); null: none. */
+function widthOfFull(doc: Document): { px: number; window: number } | null {
+  const sheet = all(doc, FULL)[0] as HTMLElement | undefined;
+  return sheet?.offsetWidth ? { px: sheet.offsetWidth, window: doc.documentElement.clientWidth } : null;
+}
+/** A chat is judged as it is put back (reading-place.ts): by the line he read, at its height on the screen, in the same box. */
+const CHAT_BOX = 'self-move';
+
 export function lookAt(doc: Document = document, path: string = location.pathname): PageLook {
   const look: PageLook = { path, full: all(doc, FULL).length > 0 ? fullscreenPlace() : null, panels: {}, chats: {}, lists: {}, rows: {} };
+  const wide = widthOfFull(doc);
+  if (wide) look.fullWidth = wide;
   for (const [id, panel] of panelsIn(doc)) look.panels[id] = openViews(panel);
-  for (const [key, box] of chatsIn(doc)) { const place = readPlace(box); if (place) look.chats[key] = place; }
+  for (const [key, box] of chatsIn(doc)) { const place = readPlace(box, CHAT_BOX, true); if (place) look.chats[key] = place; }
   for (const [key, list] of listsIn(doc)) {
     const box = scrollBoxOf(list) ?? list;
     const { top, bottom } = box.getBoundingClientRect();
@@ -109,7 +122,7 @@ function shifted(box: HTMLElement, by: number, part: string): Moved | null {
 function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {
   // At its end before and now, whatever came meanwhile.
   if (was.atBottom && placeDrift(box, was)! <= PLACE_BOTTOM_PX) return null;
-  const row = placeDrift(box, { ...was, atBottom: false });
+  const row = placeDrift(box, { ...was, atBottom: false }, CHAT_BOX);
   return row === null ? unknown('chat row') : shifted(box, row, 'chat row');
 }
 
@@ -153,6 +166,9 @@ export function movedFrom(was: PageLook, doc: Document = document, path: string 
   const over = Object.keys(was.panels).filter(isGone), ofGone = (key: string): boolean => over.some((id) => key.includes(id));
   if (over.length > 0) found.push(() => unknown('session panel'));
   if (was.full !== null && !ofGone(was.full) && all(doc, FULL).length === 0) found.push(() => lost('full screen'));
+  // Wider is no loss: a question asked from his phone meanwhile brings the column that was not there.
+  const wide = was.fullWidth && widthOfFull(doc), by = wide && wide.window === was.fullWidth!.window ? wide.px - was.fullWidth!.px : 0;
+  if (Math.abs(by) > SAME_PX) found.push(() => ({ ...(by < 0 ? lost : unknown)('full screen width'), px: by }));
   const panels = panelsIn(doc), chats = chatsIn(doc), lists = listsIn(doc);
   const stood = Object.keys(was.panels).filter((id) => !over.includes(id)), stand = [...panels.keys()].filter((id) => !over.includes(id));
   if (stood.join(' ') !== stand.join(' ')) found.push(() => lost(stood.every((id) => panels.has(id)) ? 'session panels' : 'session panel'));
@@ -234,4 +250,4 @@ export function losesAt(doc: Document = document, { searches = true }: { searche
 export const holdsAt = (doc: Document = document): string | null => losesAt(doc)
   ?? (isTypingBox(doc.activeElement) && !(emptyComposer(doc.activeElement) !== null && onScreen(doc.activeElement!)) ? 'the cursor is in a box' : null);
 
-export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(document, { searches: false }), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), came: cameAsItWas, look: () => lookAt(), moved: (was) => movedFrom(was) };
+export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(document, { searches: false }), holds: () => holdsAt(), leave: () => { keepPlacesNow(); return leaveWindowOwn(shownViews()); }, came: cameAsItWas, look: () => lookAt(), moved: (was) => movedFrom(was) };

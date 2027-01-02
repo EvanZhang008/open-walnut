@@ -141,6 +141,18 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') tab.flush(); });
 }
 
+const onPage = new Set<() => void>();
+/** A list is on the page: `keep` keeps the place it stands at. Returns its end. */
+export function listOnPage(keep: () => void): () => void {
+  onPage.add(keep);
+  return () => { onPage.delete(keep); };
+}
+/**
+ * Every list on the page keeps where it stands now. A place is read after a scroll; a card that goes by itself (one he was
+ * done with, a minute later) moves the rest with none, and a hidden page is told of no scroll until it is shown.
+ */
+export function keepPlacesNow(): void { for (const keep of onPage) keep(); }
+
 export const placesOf = tab.placesOf;
 export const keepPlace = tab.keepPlace;
 export const dropPlace = tab.dropPlace;
