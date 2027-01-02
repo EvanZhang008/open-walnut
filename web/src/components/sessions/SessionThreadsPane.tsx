@@ -12,6 +12,7 @@ import { useSessionSend } from '@/hooks/useSessionSend';
 import { threadFollowUp } from '@/components/org/thread-follow-up-send';
 import { OrgThreads } from '@/components/org/OrgThreads';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
+import { useThreadAsked } from '@/components/org/thread-focus';
 import { SessionCardStream } from '@/components/org/card-stream-provider';
 import { setTaskThreads } from './session-threads-model';
 import { FitButton, HeaderFitMore, useHeaderFit } from '@/components/common/HeaderFit';
@@ -35,7 +36,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, 
   onClose?: () => void;
 }) {
   // Read here, not by the panel: a read of the threads draws this pane, never the whole panel and its chat.
-  const threads = useOrgThreads(task.id, true);
+  const threads = useOrgThreads(task.id, true, { asked: useThreadAsked(task.id) });
   const { send } = useSessionSend(sessionId, { sendOnly: true });
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);

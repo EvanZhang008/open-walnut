@@ -47,9 +47,10 @@ import { SEARCH_DEBOUNCE_MS } from '@/hooks/useTaskSearch';
 import { log } from '@/utils/log';
 import { usePageViewOf } from '@/utils/view-memory';
 import { useOpenThread } from './open-thread';
+import { useThreadsNamed } from './useOrgThreads';
 import { openThreadHere } from '@/utils/thread-open-here';
 import { outsideAskSeq, useThreadFocusTick } from './thread-focus';
-import { THREADS_SEARCH_CLOSED, foundCountLine, foundHitsOf, isThreadsSearchKept, keepListedHere, keptWithWords, searchFieldOpen, threadsScopeNote, threadsViewScopeOf, type FoundHits, type ThreadsViewSearchKept } from './threads-view-search';
+import { THREADS_SEARCH_CLOSED, foundCountLine, foundHitsOf, isThreadsSearchKept, threadOfHit, keepListedHere, keptWithWords, searchFieldOpen, threadsScopeNote, threadsViewScopeOf, type FoundHits, type ThreadsViewSearchKept } from './threads-view-search';
 import { movedSince, noteSearchPlaces, placeOf, placeOwed, restorePlace, searchStepOf, tellIfMoved, watchSearchPlace, type ListPlace } from './threads-search-place';
 
 export interface ThreadsViewSearch {
@@ -77,6 +78,8 @@ export interface ThreadsViewSearch {
    * until an answer and the view's threads are both read.
    */
   found: FoundHits | null;
+  /** The threads of those hits that are in no list any more, closed past their week (named-threads.ts). */
+  past: readonly OrgThread[];
   /** How many threads the hits show for the words (0 with no answer), and whether the answer says more match than it holds. */
   count: number;
   more: boolean;
@@ -146,18 +149,21 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
   // agent's threads. Only more typing in one scope keeps the last answer up.
   const answer = got && got.node === node && got.within === within ? got.answer : null;
   const answerQuery = answer ? got!.q : q;
-  const busy = !!q && !failed && got?.key !== askKey;
+  // A hit of this node that its list does not hold is a card closed past its week: read by its id, and drawn here alone.
+  const unlisted = useMemo(() => (answer && threads ? [...new Set(answer.rows.filter((r) => r.node === node && !threadOfHit(r, node, threads)).map((r) => r.threadId))] : []), [answer, node, threads]);
+  const { rows: past, looking } = useThreadsNamed(node || undefined, unlisted);
+  const busy = !!q && !failed && (got?.key !== askKey || looking);
   /** An answer or a failure came for the words the field holds, in any scope (All agents switched keeps the hits up). */
   const landed = failed || got?.node === node;
-  // The hits cover the list only from then on, over threads that are read.
-  const showHits = open && !!q && landed && threads !== null;
-  const head = open && (phone || showHits);
   /** Whether the hits cover the list now, for the place noted as the search changes. */
-  const coveredNow = useRef(showHits);
+  const coveredNow = useRef(false);
+  // The hits cover the list only from then on, over threads that are read.
+  const showHits = open && !!q && landed && threads !== null && (!looking || coveredNow.current);
+  const head = open && (phone || showHits);
   coveredNow.current = showHits;
   // Made again only when an answer lands or the view's threads are read again, never per keystroke:
   // the found cards are drawn from it (threads-found.tsx).
-  const found = useMemo(() => (answer && threads ? foundHitsOf(answer.rows, node, threads) : null), [answer, node, threads]);
+  const found = useMemo(() => (answer && threads ? foundHitsOf(answer.rows, node, past.length ? [...threads, ...past] : threads) : null), [answer, node, threads, past]);
   // What the hits show: the hits this view holds, as cards, and other agents'.
   const count = found ? found.cards.length + found.others.length : 0;
   // The answer's own word: a hit left out here (its thread gone from the view) does not take it back.
@@ -319,6 +325,6 @@ export function useThreadsViewSearch(nodeId: string | undefined, threads: readon
 
   return {
     on, open, always: on && !phone, query: open ? kept.q : '', allAgents: open && kept.all, showHits, head,
-    answer, answerQuery, found, count, more, countLine: q ? foundCountLine(count, found?.others.length ?? 0, more) : '', busy, failed, scopeNote: open ? threadsScopeNote(kept.all, cut) : '', keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit,
+    answer, answerQuery, found, past, count, more, countLine: q ? foundCountLine(count, found?.others.length ?? 0, more) : '', busy, failed, scopeNote: open ? threadsScopeNote(kept.all, cut) : '', keyRef, fieldRef, hostRef, openField, close, setQuery, setAllAgents, retry, openHit,
   };
 }

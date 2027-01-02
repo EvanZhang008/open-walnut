@@ -40,6 +40,7 @@ import { TRIAGE_LABEL } from '@/components/org/thread-triage';
 import { ThreadState } from '@/components/org/ThreadState';
 import type { ThreadBadge } from '@/components/org/thread-badge';
 import { readThreadsAfter, subscribeOrgThreads, threadsReadKey, useOrgThreads } from '@/components/org/useOrgThreads';
+import { useThreadAsked } from '@/components/org/thread-focus';
 import { heldReadOf } from '@/components/org/card-live-hold';
 import { ThreadsSearchHost, ThreadsSearchKey, ThreadsSearchRow } from '@/components/org/ThreadsViewSearch';
 import { useThreadsViewSearch } from '@/components/org/useThreadsViewSearch';
@@ -105,7 +106,7 @@ export function ThreadsOnlyView(props: ThreadsOnlyProps) {
 
 function ThreadsOnlyList({ task, sessionId, chatShown, barBack, onShowChat, onNarrow, searchKeySlot }: ThreadsOnlyProps) {
   // Read here, not by the panel: a read of the threads draws this view, never the whole panel and its chat.
-  const threads = useOrgThreads(task.id, true);
+  const threads = useOrgThreads(task.id, true, { asked: useThreadAsked(task.id) });
   // Search inside these threads (threads_search): its field above the list (on a phone, behind the top bar's key).
   const search = useThreadsViewSearch(task.id, threads.threads);
   const { send } = useSessionSend(sessionId);

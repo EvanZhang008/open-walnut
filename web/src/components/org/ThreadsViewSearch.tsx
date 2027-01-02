@@ -115,7 +115,7 @@ export function ThreadsSearchHost({ search, children, cut = false }: { search: T
   const cards = search.on && search.showHits ? search.found?.cards ?? null : null;
   const query = cards ? search.answerQuery : '';
   // The same value across keystrokes (an answer's hits and its words): typing draws the field, never the list.
-  const found = useMemo<ThreadsFoundSlot>(() => ({ slot, rows: cards, query }), [slot, cards, query]);
+  const found = useMemo<ThreadsFoundSlot>(() => ({ slot, rows: cards, past: search.past, query }), [slot, cards, search.past, query]);
   if (!search.on) return <>{children}</>;
   return (
     <div className={`threads-search-host${search.showHits ? ' is-covered' : ''}`} ref={search.hostRef}>

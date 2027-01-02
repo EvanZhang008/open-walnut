@@ -31,7 +31,7 @@ function memberLine(m: Topic['members'][number]): string {
 
 function HostThread({ topic }: { topic: Topic }) {
   const link = topic.thread;
-  const state = useOrgThreads(link?.node, !!link);
+  const state = useOrgThreads(link?.node, !!link, { card: link?.threadId });
   const t = link ? state.threads?.find((x) => x.id === link.threadId) : undefined;
   if (!link) return null;
   return (

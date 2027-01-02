@@ -612,7 +612,7 @@ describe('the chat reads the node\'s threads through one selector', () => {
   it('the Org node hands down the threads it reads: its source is asked for the node and the switch its own read is', () => {
     // Its chat is not mounted here (NodeChat stands in for it), so what it passes is held by its text.
     const node = named.find((f) => f.file.endsWith('/OrgNodeDetail.tsx'))!.text
-    const read = /= useOrgThreads\(([^)]*)\)/.exec(node)?.[1]
+    const read = /= useOrgThreads\((\w+, \w+)/.exec(node)?.[1]
     expect(read, 'the node reads its threads').toBeTruthy()
     expect(/const chatThreads = useThreadsSource\(([^)]*)\)/.exec(node)?.[1]).toBe(read)
   })

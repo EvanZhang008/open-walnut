@@ -94,6 +94,18 @@ export function threadFocusAsk(node: string | undefined, now = Date.now()): stri
   return askOf(node, now)?.thread ?? null;
 }
 
+/**
+ * The thread last asked for on this node while the calling view stands: its list names it (useOrgThreads `asked`), so a
+ * card closed past its week, which no list holds, is there for the jump, as every other card is. Its place ends with the
+ * next ask, or with the view.
+ */
+export function useThreadAsked(node: string | undefined): string | null {
+  useThreadFocusTick();
+  const last = useRef<{ node: string; id: string } | null>(null), id = threadFocusAsk(node);
+  if (node && id) last.current = { node, id };
+  return last.current?.node === node ? last.current!.id : null;
+}
+
 /** He went to another view by his own press since: the ask places nothing any more. */
 export function endThreadFocus(node: string | undefined): void { if (node) asks.delete(node); }
 

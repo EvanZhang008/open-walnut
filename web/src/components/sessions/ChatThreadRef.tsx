@@ -43,7 +43,7 @@ export function ChatThreadRef({ chat, at, rowKey, rowMs, opensByItself, focus }:
 }) {
   const { id, node } = at;
   const Card = useContext(ReplyThreadContext)?.refCard;
-  const state = useOrgThreads(node, true);
+  const state = useOrgThreads(node, true, { card: id });
   const t = state.threads?.find((x) => x.id === id && !x.owner);
   const name = useTaskTitle(node) ?? node;
   const backing = backingNode(useStoreTask(node) ?? undefined);

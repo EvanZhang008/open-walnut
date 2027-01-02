@@ -186,8 +186,8 @@ export function ChatThreadCard({ piece, rowAt, rowId, nth, headElsewhere, later 
     const to = ids.length && its && !keepsReply(its, ids) ? chatThreads!.find((x) => keepsReply(x, ids)) : undefined;
     return to && { id: to.id, title: to.title };
   }, [filed, where, chatThreads]);
-  const { at, there, all: thereAll, backing: thereBacking, state: thereState, below } = useThreadElsewhere(host?.chat, split ?? where.thread);
-  const here: OrgThread | undefined = !at.node && !at.gone && !at.away ? chatThreads?.find((x) => x.id === at.id) : undefined;
+  const { at, there, mine, all: thereAll, backing: thereBacking, state: thereState, below } = useThreadElsewhere(host?.chat, split ?? where.thread);
+  const here: OrgThread | undefined = !at.node && !at.gone && !at.away ? chatThreads?.find((x) => x.id === at.id) ?? mine : undefined;
   const t = here ?? there;
   const elsewhereNow = !here && !!there;
   const [holder, state, threads, backing] = elsewhereNow ? [at.node, thereState, thereAll, thereBacking] : [host?.chat, chatState, chatThreads, host?.backing];

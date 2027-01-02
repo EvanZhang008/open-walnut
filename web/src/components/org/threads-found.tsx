@@ -39,6 +39,8 @@ import { COVER_LIST_PROPS } from './leave-motion-names';
 export interface ThreadsFoundSlot {
   slot: HTMLElement | null;
   rows: readonly ThreadHitRow[] | null;
+  /** The threads of hits the list does not hold: closed past their week (named-threads.ts). */
+  past?: readonly OrgThread[];
   query: string;
 }
 
@@ -98,7 +100,7 @@ export function ThreadsFound({ node, threads, card, onClick }: {
   return createPortal(
     <ol className="org-thread-list threads-found-hits" {...COVER_LIST_PROPS} data-testid="threads-found-list" onClick={onClick}>
       {rows.map((r) => {
-        const t = threadOfHit(r, node, threads);
+        const t = threadOfHit(r, node, threads) ?? threadOfHit(r, node, found?.past ?? null);
         if (!t) return null;
         const key = threadHitKey(r);
         const mark = marks.get(key);

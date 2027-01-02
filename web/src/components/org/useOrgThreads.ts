@@ -3,8 +3,8 @@
  * and re-read on reconnect. Writes made here show at once and are undone when the server refuses.
  */
 import './reads-nothing-switch';
-import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, undoOrgThreadChange, undoOrgThreadPick, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react';
+import { fetchOrgThread, fetchOrgThreads, forgetHeldThreads, patchOrgThread, undoOrgThreadChange, undoOrgThreadPick, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { onlyRowOwner, ownerField } from '@/api/thread-owner';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -39,6 +39,7 @@ import { UNDONE } from './ack-grace';
 import { wasTakenBack } from '@/api/kept-writes';
 import { minuteNow, subscribeMinute } from '@/utils/minute-clock';
 import { inServedOrder, sameRows, takeRows, withRecord } from './thread-row-merge';
+import { keepPast, listedOf, noNamed, wantNamed, type NamedThreads } from './named-threads';
 import { readNothing, type LeaveSettle, type LeftFailure, type OrgThreadsState, type WriteOpts } from './org-threads-state';
 import { markThreadsReadOnly } from '../../../../src/core/org/thread-kept';
 import { marksOnly } from '../../../../src/lib/threads-change';
@@ -56,6 +57,8 @@ export { heardOn, type HeardBox } from './thread-drawn-now';
  */
 interface NodeThreads {
   read: OrgThread[] | null; pending: Map<string, OrgThreadPatch>; drawn: OrgThread[] | null; seq: number;
+  /** The cards named by their id that are in no list (named-threads.ts), and `drawn` with their rows. */
+  named: NamedThreads; all: OrgThread[] | null;
   /** The reads of its cards still out, several per card at once (reads-in-flight.ts): `pending` draws them as one. */
   reads: ReadsInFlight;
   /** His answers to questions its cards keep open, still out: what each reads is drawn read (thread-drawn-now.ts repliedOn). */
@@ -107,7 +110,7 @@ const notifyLeft = () => { for (const fn of [...leftListeners]) fn(); };
 onRefusedLate((taskId) => { notifyLeft(); if (taskId && nodes.has(taskId)) void readNode(taskId, 'write'); });
 function nodeOf(taskId: string): NodeThreads {
   let n = nodes.get(taskId);
-  if (!n) { n = { read: null, pending: new Map(), reads: new Map(), answering: new Set(), drawn: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
+  if (!n) { n = { read: null, pending: new Map(), reads: new Map(), answering: new Set(), drawn: null, named: noNamed(), all: null, seq: 0, settledAt: 0, counted: false, catchUp: 0, ownerReadAt: 0, readEndedAt: 0, readTookMs: 0, readStartOrder: 0, ownerAskOrder: 0, failed: false, surfaces: 0, left: new Map(), failures: new Map(), leftTimers: new Map(), queuedSeq: 0, readSeen: null, flightSeen: null }; nodes.set(taskId, n); }
   return n;
 }
 /**
@@ -132,10 +135,12 @@ function redraw(taskId: string): OrgThread[] | null {
     ? n.read.map((t) => { const p = n.pending.get(t.id); return p ? optimistic(t, p, n.read!) : t; })
     : n.read;
   for (const a of n.answering) patched = patched && patched.map((t) => (t.id === a.id ? repliedOn(t, a.words, a.at, a.box) : t));
-  n.drawn = patched && drawLeft(waitsEnded(patched, now), n.left, now);
+  n.all = patched && drawLeft(waitsEnded(patched, now), n.left, now);
+  n.drawn = listedOf(n.named, n.all, n.drawn);
   // Never written in place from here on (an update is a new row): what the list, its groups and its counts work out of
   // a row is kept with it, so a draw works out the rows that changed and no other (thread-kept.ts).
-  if (n.drawn) markThreadsReadOnly(n.drawn);
+  if (n.all) markThreadsReadOnly(n.all);
+  if (n.drawn && n.drawn !== n.all) markThreadsReadOnly(n.drawn);
   // The lists draw the marks now: the card he acted on is theirs again (a list of the ones in progress may show it).
   let handed = false;
   for (const m of n.left.values()) if (m.card) { delete m.card; handed = true; }
@@ -285,8 +290,9 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     let dropped = false;
     for (const id of overtaken(node.left, next)) { dropLeft(node, id); dropped = true; }
     // Off the rows (queued-now.ts); a list heard while this read was on its way is newer than its own.
-    const { rows: fresh, queued } = takeQueued(next);
-    hearQueuedRead(taskId, fresh, node.queuedSeq === queuedAt ? queued : null);
+    const { rows: listed, queued } = takeQueued(next);
+    hearQueuedRead(taskId, listed, node.queuedSeq === queuedAt ? queued : null);
+    const fresh = keepPast(node.named, listed, node.read);
     // A thread that did not change keeps its object (takeRows), so its card and what is cached by it stay;
     // a snooze's end still gets a new list (below), its threads kept. No list read yet (null): the answer as it came.
     const kept = node.read ? takeRows(node.read, fresh) : fresh;
@@ -299,6 +305,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
       // Its start is still stamped: live words held for a read begun after them (card-live-hold.ts) are
       // released by this one too. Only the readers of that stamp draw; the lists keep `drawn`.
       if (node.readSeen !== startedAt) { node.readSeen = startedAt; for (const fn of [...listeners]) fn(); }
+      lookForNamed(taskId, node);
       return true;
     }
     // The held answer again (an unchanged poll hands back the very array, api/org-threads.ts) taken
@@ -308,6 +315,7 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     node.failed = false; node.readSeen = startedAt;
     if (catchUp) node.catchUp++;
     redraw(taskId);
+    lookForNamed(taskId, node);
     return true;
   }, (err: unknown) => {
     if (mine !== node.seq) return 'stale';
@@ -336,6 +344,30 @@ function startRead(taskId: string, node: NodeThreads, whys: ReadonlySet<string>)
     queueMicrotask(() => { if (node.joinable === joinable) node.joinable = undefined; });
   }
   return p;
+}
+
+/** The cards named here that the list just read does not hold. */
+function lookForNamed(taskId: string, node: NodeThreads): void {
+  for (const id of node.named.want.keys()) if (!node.read?.some((t) => t.id === id)) lookFor(taskId, node, id);
+}
+
+/** Read one card by its id, where the node's list does not hold it (named-threads.ts). Only a closed one is kept so: an open one is the list's, whose next read brings it. */
+function lookFor(taskId: string, node: NodeThreads, id: string): void {
+  const { named } = node, asked = performance.now();
+  if (!node.read || named.out.has(id) || (!named.past.has(id) && node.read.some((t) => t.id === id))) return;
+  named.out.add(id);
+  void fetchOrgThread(taskId, id).then((t) => {
+    named.out.delete(id);
+    if (nodes.get(taskId) !== node || !named.want.has(id) || !node.read) return;
+    const had = node.read.find((x) => x.id === id), first = !named.looked.has(id);
+    named.looked.add(id);
+    // The list has it meanwhile, or his write on it is newer than this answer.
+    if (t?.closed && (!had || (named.past.has(id) && !node.pending.has(id) && node.settledAt < asked))) {
+      named.past.add(id);
+      node.read = takeRows(node.read, [...node.read.filter((x) => x !== had), t]);
+    } else if (!first) return;
+    redraw(taskId);
+  });
 }
 
 /**
@@ -469,16 +501,54 @@ export function useThreadsSource(taskId: string | undefined, enabled: boolean): 
   return useMemo(() => threadsSource(taskId, enabled), [taskId, enabled]);
 }
 
+const NO_NAMES: readonly string[] = [];
+const NO_ONE = {};
+/**
+ * The cards of a node named by their ids that its lists do not hold, closed past their week (named-threads.ts), and
+ * whether one is still looked for. Reads the node's list for nobody: whatever shows its threads does (useOrgThreads).
+ */
+export function useThreadsNamed(taskId: string | undefined, ids: readonly string[]): { rows: readonly OrgThread[]; looking: boolean } {
+  const key = taskId ? ids.join(' ') : '';
+  useEffect(() => {
+    if (!taskId || !key) return undefined;
+    const node = nodeOf(taskId), ends = key.split(' ').map((id) => wantNamed(node.named, id));
+    for (const id of key.split(' ')) lookFor(taskId, node, id);
+    return () => { for (const end of ends) end(); };
+  }, [taskId, key]);
+  const all = useSyncExternalStore(subscribe, () => (key ? nodes.get(taskId!)?.all ?? null : null));
+  // Told apart from the rows: an id no card has ends the looking and changes none of them.
+  const looking = useSyncExternalStore(subscribe, () => {
+    const n = key ? nodes.get(taskId!) : undefined;
+    return !!n?.all && key.split(' ').some((id) => !n.named.looked.has(id) && !n.all!.some((t) => t.id === id));
+  });
+  const last = useRef<readonly OrgThread[]>(NO_THREADS);
+  const rows = useMemo(() => {
+    const named = new Set(key.split(' ')), past = taskId ? nodes.get(taskId)?.named.past : undefined;
+    const next = past?.size && all ? all.filter((t) => t.closed && named.has(t.id) && past.has(t.id)) : NO_THREADS;
+    return next.length === last.current.length && next.every((t, i) => t === last.current[i]) ? last.current : next;
+  }, [all, key, taskId]);
+  last.current = rows;
+  return { rows, looking };
+}
+
 /** How long a read is waited for that holds an answer of his (answers). */
 export const ANSWER_FILED_MS = 60_000;
 
-export function useOrgThreads(taskId: string | undefined, enabled: boolean): OrgThreadsState {
+/**
+ * A node's threads. `card`: the one card the caller draws, by its id: with its row also when it is in no list, and not
+ * read (`threads` null) while it is looked for. `asked`: a list with the one card he asked it for (thread-focus.ts
+ * useThreadAsked), drawn meanwhile.
+ */
+export function useOrgThreads(taskId: string | undefined, enabled: boolean, one: { card?: string | undefined; asked?: string | null } = NO_ONE): OrgThreadsState {
   // The store's writes only, never its rows: an open chat keeps this hook mounted, and the full
   // context changes on every task write (TaskStoreActions).
   const tasks = useTaskStoreActions();
   // His own action takes its card away at once (thread-left.ts): an Acknowledge or a Snooze marks it too.
   const leaveAtOnce = useExperimental('threads_leave_at_once');
-  const threads = useSyncExternalStore(subscribe, () => drawnOf(taskId, enabled));
+  const listed = useSyncExternalStore(subscribe, () => drawnOf(taskId, enabled));
+  const name = enabled ? one.card ?? one.asked : undefined, { rows: past, looking } = useThreadsNamed(taskId, useMemo(() => (name ? [name] : NO_NAMES), [name]));
+  const waits = looking && !!one.card;
+  const threads = useMemo(() => (!listed || waits ? null : past.length ? [...listed, ...past] : listed), [listed, past, waits]);
   const failed = useSyncExternalStore(subscribe, () => !!(enabled && taskId && nodes.get(taskId)?.failed));
   // A write that did not go is said on its own card (thread-write-failure.tsx), never above the list.
   const error = failed ? 'Threads could not be read. They come back when the server answers.' : null;
@@ -583,7 +653,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
       const boxed = opts?.box !== undefined && patch.ack_answers?.length === 1 ? { ...patch, ack_skip_stale: true } : patch;
       // A card of a task below names its owner (the card's own row, WriteOpts.owner), so the write lands on that record;
       // a write whose caller named none (an Undo, a Reopen) names the one row drawn by that id (api/thread-owner.ts onlyRowOwner).
-      const owned = ownerField(opts?.owner ?? onlyRowOwner(node.drawn ?? node.read, threadId, taskId), taskId);
+      const owned = ownerField(opts?.owner ?? onlyRowOwner(node.all ?? node.read, threadId, taskId), taskId);
       // Kept while the server is away: said quietly beside the key he pressed, till it went (api/kept-writes.ts).
       const press = failureOfPatch(patch, KEPT_WORDS, opts?.box), waits = { ...press, why: KEPT_WORDS, said: true as const };
       const onWaiting = () => { landed(); opts?.waiting?.(); if (opts?.quiet) return; node.failures.set(threadId, waits); notifyLeft(); };
@@ -674,7 +744,7 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
   }, [taskId, load]);
 
   const answers = useLeanCallback((threadId: string, words?: string, box?: HeardBox): ((ok: boolean) => void) => {
-    const row = () => (taskId ? drawnOf(taskId, true)?.find((t) => t.id === threadId) : undefined), was = row(), at = new Date().toISOString();
+    const row = () => (taskId ? nodes.get(taskId)?.all?.find((t) => t.id === threadId) : undefined), was = row(), at = new Date().toISOString();
     const here = was && answeredHere(tasks?.get(was.owner?.task_id ?? taskId!), was, box ? repliedOn(was, words ?? '', at, box) : heardOn(was, undefined, words, at), words);
     if (!here) return () => {};
     // Once a read holds his answer: a question it left open on the card is asked again everywhere.

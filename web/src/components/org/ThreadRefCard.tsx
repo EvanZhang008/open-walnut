@@ -58,7 +58,7 @@ const asksNothing = (t: OrgThread): boolean => !offersDecision(t);
 const isOver = (): boolean => true;
 
 function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
-  const listed = useOrgThreads(node, true), of = only.of;
+  const listed = useOrgThreads(node, true, { card: id }), of = only.of;
   // A question of its own: the thread as it asks that one alone, so his press here answers it. Once that is over nothing else the thread asks is drawn in its place.
   const mine = useMemo(() => (of ? (listed.threads ?? []).find((x) => x.id === id && !x.owner) : undefined), [listed.threads, id, of]), asks = useMemo(() => (mine && of ? asksNamed(mine, of) : null), [mine, of]), over = !!of && !asks;
   const given = useMemo(() => (asks && asks !== mine ? { ...listed, threads: listed.threads!.map((x) => (x === mine ? asks : x)) } : listed), [listed, mine, asks]);
@@ -85,7 +85,7 @@ function useRefParts({ viewer, node, below, all, t }: { viewer: string; node: st
 }
 
 function RefCard({ viewer, node, id, below, compact, end }: ThreadRefCardProps) {
-  const listed = useOrgThreads(node, true);
+  const listed = useOrgThreads(node, true, { card: id });
   // What he presses on it greys where it stands, as in a list (useAckStay): drawn by its record alone, the Request he had just answered
   // folded to one line under his pointer. No minute runs: one card he opened to read is his till he closes it. With the stays off it
   // goes without the list's own "taken away" marks, redrawn in place by its record.

@@ -36,7 +36,7 @@ import type { OpenFileRequest } from '@/utils/open-anywhere';
 import type { Task } from '@open-walnut/core';
 import { SessionPanel } from '@/components/sessions/SessionPanel';
 import { threadsModeOf } from '@/components/sessions/session-threads-model';
-import { threadFocusAsk, topShows, useThreadFocusTick } from './thread-focus';
+import { threadFocusAsk, topShows, useThreadAsked, useThreadFocusTick } from './thread-focus';
 import { ReplyThreadContext, ReplyThreadsContext, type ReplyThreadHost } from '@/components/sessions/reply-thread-line';
 import { ChatCardReplyRow } from '@/components/sessions/chat-card-reply-row';
 import { ThreadRefCard } from '@/components/org/ThreadRefCard';
@@ -368,7 +368,7 @@ export const OrgNodeDetail = memo(function OrgNodeDetail({ row, rows, tasks, ini
   // Not while they are off (threads_modes): the server refuses the read, and a refused read would stay on the tab once they are back on.
   const threadsRead = keepsBrief && threadsOn && !(threadsModes && !!contact && threadsModeOf(contact, false, true) === 'off');
   const threadsId = threadsRead ? contact?.id ?? row.contactId : undefined;
-  const threads = useOrgThreads(threadsId, threadsRead);
+  const threads = useOrgThreads(threadsId, threadsRead, { asked: useThreadAsked(threadsId) });
   // For the chat's leaves that print something of the threads: where they are kept, the same object at every write of one.
   const chatThreads = useThreadsSource(threadsId, threadsRead);
   // Read again each minute, by the clock itself: a snooze's end is news with nothing written. The same news draws nothing.
