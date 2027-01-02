@@ -89,6 +89,30 @@ describe('the review column of a chat loaded anew', () => {
     expect(hadReviewColumn('c')).toBe(false)
   })
 
+  it('a page loaded while it is hidden waits for its cards from when it is shown', async () => {
+    const shows = (hidden: boolean) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+      document.dispatchEvent(new window.Event('visibilitychange'))
+    }
+    try {
+      for (const cards of [true, false]) {
+        noteReviewColumn('c', true)
+        shows(true)
+        const c = await chat()
+        await c.draw({ loaded: true, questions: true })
+        await c.passes(600_000)
+        expect(c.now().gutter, 'hidden for ten minutes, its older rows not drawn').toBe('open')
+        await act(async () => { shows(false) })
+        await c.passes(4_000)
+        expect(c.now().gutter).toBe('open')
+        if (cards) await c.marks(1)
+        await c.passes(2_000)
+        expect(c.now().gutter).toBe(cards ? 'open' : null)
+        await act(async () => { root!.unmount() })
+      }
+    } finally { shows(false) }
+  })
+
   it('a chat that had none is given none, in Tree Mode none is kept, and one in its column says nothing of it', async () => {
     const c = await chat()
     await c.draw({ loaded: false, questions: false })

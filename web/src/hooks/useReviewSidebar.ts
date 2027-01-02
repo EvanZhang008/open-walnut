@@ -20,6 +20,7 @@ import { usePageView } from '@/utils/view-memory';
 import { useReviewSidebarCollapsed } from './useReviewSidebarCollapsed';
 import { log } from '@/utils/log';
 import { frameLater } from '@/utils/frame-later';
+import { isPageHidden, onPageVisible } from '@/utils/page-visibility';
 import { useLeanCallback } from './useLeanCallback';
 import { REVIEW_OPEN_ATTR, useSheetMark } from './useSheetMark';
 import { hadReviewColumn, noteReviewColumn } from '@/utils/thread-map-seen';
@@ -327,8 +328,17 @@ export function useReviewSidebar(a: ReviewSidebarArgs): ReviewSidebar {
     if (!toCome || (!loaded && anchors.size === 0)) return;
     if (anchors.size > 0) { setCame(chatId!); return; }
     // Not one to show here: as it is drawn first, its sheet and its width are not read yet.
-    const t = setTimeout(() => setCame(chatId!), available ? REVIEW_BACK_MS : REVIEW_EMPTY_HOLD_MS);
-    return () => clearTimeout(t);
+    const ms = available ? REVIEW_BACK_MS : REVIEW_EMPTY_HOLD_MS;
+    // Only the time in view counts: a page that is hidden draws no older rows, and it is loaded hidden when it moves
+    // itself to a newer build, so the wait was over, and the column with it, before he was back.
+    let t: ReturnType<typeof setTimeout> | undefined, off: (() => void) | undefined;
+    const wait = () => {
+      off?.();
+      clearTimeout(t);
+      t = setTimeout(() => { if (isPageHidden()) off = onPageVisible(wait); else setCame(chatId!); }, ms);
+    };
+    if (isPageHidden()) off = onPageVisible(wait); else wait();
+    return () => { off?.(); clearTimeout(t); };
   }, [toCome, loaded, available, anchors.size, chatId]);
   // Folded, the bar is there only while a card would be: its count is never 0.
   const gutter = reviewGutterOf({ available, collapsed, cards: anchors.size > 0 || ((held || toCome) && !collapsed) ? Math.max(1, anchors.size) : 0 });
