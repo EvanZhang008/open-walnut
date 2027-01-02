@@ -99,6 +99,7 @@ const SPAWNS: Record<string, string> = {
   'await this.drainAcpQueue(drainTarget, establishedId).catch((err) => {': 'a worker that just came up; one that holds nothing asks in drainAcpQueueNow',
   'await this.drainAcpQueue(session, sid).catch((err) => {': 'a worker that just came up; one that holds nothing asks in drainAcpQueueNow',
   'void keepRunning(runnerWork, this.drainAcpQueue(session, sid)).catch(() => {})': 'a worker that just came up; one that holds nothing asks in drainAcpQueueNow',
+  'if (aside.length > 0 && !this.acpDestroyed) void keepRunning(runnerWork, this.drainAcpQueue(': 'what waits behind a message a Stop kept back; a worker that holds nothing asks in drainAcpQueueNow',
   'const ask = this.acpResumesOnHost(sessionId, host, undefined, { attaching: true })': 'a read of an open panel attaches: no message starts it',
   'return found ?? await this.maybeAttachAcpSession(sessionId) ?? this.hostProxyOf(sessionId)': 'a read of an open panel attaches: no message starts it',
   'const acp = this.findAcpSession(sessionId) ?? await this.maybeAttachAcpSession(sessionId)': 'a control of an open panel: no message starts it',

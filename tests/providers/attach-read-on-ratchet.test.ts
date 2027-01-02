@@ -120,7 +120,7 @@ const STATE_NOW: Record<string, string> = {
   [EventNames.SESSION_REPLY_HELD]: 'never for a line read again: its emit is gated by the history-line check (the hold was logged when it came)',
 }
 const NOT_IN_LINES: Record<string, string> = {
-  [EventNames.SESSION_SEND]: 'a send', [EventNames.SESSION_MESSAGE_QUEUED]: 'a send', [EventNames.SESSION_QUEUED_CANCELLED]: 'a cancel',
+  [EventNames.SESSION_SEND]: 'a send', [EventNames.SESSION_MESSAGE_QUEUED]: 'a send',
   [EventNames.SESSION_DELIVERY_HELD]: 'a send held', [EventNames.SESSION_STARTED]: 'a spawn', [EventNames.SESSION_SETTINGS_APPLIED]: 'a settings change',
   [EventNames.TRANSFER_FORK_INIT]: 'a transfer', [EventNames.SESSION_BATCH_FAILED]: 'a send that failed',
 }

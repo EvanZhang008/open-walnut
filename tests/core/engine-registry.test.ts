@@ -114,6 +114,8 @@ describe('engine registry', () => {
     });
     expect(engineCaps('opencode').acpAdapter).toEqual({
       source: 'cli', binary: 'opencode', args: ['acp'], versionArgs: ['--version'],
+      // Its install at start must ask no audit: the request could leave it deaf for good.
+      envDefaults: { npm_config_audit: 'false' },
     });
     expect(engineCaps('goose').acpAdapter).toEqual({
       source: 'cli', binary: 'goose', args: ['acp'], versionArgs: ['--version'],

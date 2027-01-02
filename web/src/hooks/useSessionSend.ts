@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useLayoutEffect, useRef } from 'react';
+import { useHeldState } from '@/hooks/held-state';
 import { useResetOnChange } from '@/hooks/useResetOnChange';
 import { wsClient } from '@/api/ws';
 import { hasPendingHintsSource, takePendingHints, takePendingHintsAsync } from '@/utils/pending-hints';
@@ -394,7 +395,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
   // promoted panel must already hold the message the pending column showed.
   const [optimisticMsgs, setOptimisticMsgs] = useState<OptimisticMessage[]>(() => seededBubbles(activeSessionId));
   // The red line, tied to the send it is about (send-acceptance.ts shownSendError).
-  const [sendErrorState, setSendErrorState] = useState<SendErrorState | null>(null);
+  const [sendErrorState, sendErrorRef, setSendErrorState] = useHeldState<SendErrorState | null>(null);
   const setSendError = useCallback((text: string | null, userUuid?: string, bubble?: boolean) => {
     setSendErrorState(text === null ? null : { text, ...(userUuid ? { userUuid } : {}), ...(bubble ? { bubble: true } : {}) });
   }, []);
@@ -1035,7 +1036,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     log.info('send', 'stop turn requested', { sessionId });
     try {
       await wsClient.sendRpc('session:interrupt', { sessionId });
-      setSendErrorState((was) => (was?.stop ? null : was));
+      if (sendErrorRef.current?.stop) setSendErrorState(null);
       return true;
     } catch (e) {
       const err = e as Error;
