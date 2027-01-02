@@ -14,8 +14,14 @@ import { WALNUT_HOME, TASKS_FILE } from '../../src/constants.js'
 import { startServer, stopServer } from '../../src/web/server.js'
 import { addTask, getTask, setProjectMetadata } from '../../src/core/task-manager.js'
 import { listSessions } from '../../src/core/session-tracker.js'
+import { COMPANION_HANDOVER_HOST, drainCompanionJournalNow } from '../../src/core/companion-journal-drain.js'
 import { CLOUD_BOX_HOST_ALIAS } from '../../src/core/hosts/cloud-box-host.js'
 import { refreshCloudBoxHost } from '../../src/core/hosts/cloud-box-probe.js'
+import { runAskedStarts } from '../../src/core/offline-merge/asked-starts.js'
+import { journalReadAt, journalWholeAt } from '../../src/core/offline-merge/journals-read.js'
+import { tasksBehind } from '../../src/core/replication/copy-behind.js'
+import { getQueue } from '../../src/core/session-message-queue.js'
+import { DaemonConnection, peekDaemonConnection, pushBridgeConfigToHost } from '../../src/providers/daemon-connection.js'
 import { seedPrimaryPairing, startCloudBoxReplica, type CloudBoxReplica } from './cloud-box-replica.js'
 import { isolateFromRealSsh } from './isolate-ssh.js'
 
@@ -27,9 +33,20 @@ export const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeou
 const START_BYTES = 5_000
 const count = (text: string, part: string): number => text.split(part).length - 1
 
-export async function macAndCompanion() {
+/**
+ * The clocks of both, each through its own test setting: the Mac beats each half second and redials within two, and the
+ * companion leads five seconds after the last beat. A test file that takes them mocks SHORT_BREAK_MS (leader/protocol.ts)
+ * to less than those five: as in real use, a Mac the companion led for was then away for more than a short break.
+ */
+const QUICK = { mac: { WALNUT_LEADER_HEARTBEAT_MS: '500', WALNUT_BRIDGE_DIAL_TIMEOUT_MS: '2000' }, companion: { WALNUT_LEADER_TAKEOVER_MS: '5000' } }
+
+/** `quick`: with the clocks above; else the Mac's are those of real use, and the companion leads after 15 s. */
+export async function macAndCompanion(o: { quick?: true } = {}) {
   const base = await fsp.mkdtemp(path.join(os.tmpdir(), 'walnut-own-start-'))
-  const replica: CloudBoxReplica = await startCloudBoxReplica(base, undefined, { env: { WALNUT_IN_PROCESS_DAEMON: '1', MOCK_CLAUDE_QUEUE_MIDTURN: '1', MOCK_CLAUDE_READ_NOTES: '1', WALNUT_LEADER_TAKEOVER_MS: '15000', WALNUT_LEADER_TICK_MS: '300' } })
+  const env: Record<string, string> = { WALNUT_IN_PROCESS_DAEMON: '1', MOCK_CLAUDE_QUEUE_MIDTURN: '1', MOCK_CLAUDE_READ_NOTES: '1', WALNUT_LEADER_TAKEOVER_MS: '15000', WALNUT_LEADER_TICK_MS: '300', ...(o.quick ? QUICK.companion : {}) }
+  const replica: CloudBoxReplica = await startCloudBoxReplica(base, undefined, { env })
+  /** From its next restart on, the companion looks this often at what it owes while the Mac answers; 0: as in real use (30 s). */
+  const looksEach = (ms: number): void => { env.WALNUT_LEADER_OWED_LOOK_MS = ms ? String(ms) : '' }
   let macAway = false
   const links = {
     /** A door of the companion that stays shut for the Mac after its link is back: the other journal is read first. */
@@ -43,7 +60,9 @@ export async function macAndCompanion() {
   }
   const sockets = new Set<net.Socket>()
   const macLeaves = (): void => { macAway = true; for (const s of sockets) s.destroy(); sockets.clear() }
-  const macReturns = (without = ''): void => { links.shut = without; macAway = false }
+  /** Its network is back: it dials at once, as after a wake, not at its backoff's next time. */
+  const macDials = (): void => { void pushBridgeConfigToHost('__local__'); void peekDaemonConnection(CLOUD_BOX_HOST_ALIAS)?.reconnectNow().catch(() => undefined) }
+  const macReturns = (without = ''): void => { links.shut = without; macAway = false; if (o.quick) macDials() }
 
   const phone = async (method: string, p: string, body?: unknown): Promise<{ status: number; body: any }> => {
     const r = await fetch(`http://127.0.0.1:${replica.port}${p}`, { method, headers: { authorization: `Bearer ${replica.tokens.phone}`, 'content-type': 'application/json' }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) })
@@ -51,9 +70,9 @@ export async function macAndCompanion() {
     return { status: r.status, body: j }
   }
   const stream = (sid: string): string => { try { return fs.readFileSync(replica.streamFile(sid), 'utf-8') } catch { return '' } }
-  async function waitFor<T>(fn: () => Promise<T> | T, ms: number, what: string): Promise<NonNullable<T>> {
+  async function waitFor<T>(fn: () => Promise<T> | T, ms: number, what: string, every = 200): Promise<NonNullable<T>> {
     const end = Date.now() + ms; let last: unknown
-    while (Date.now() < end) { try { const v = await fn(); if (v) return v as NonNullable<T> } catch (e) { last = e } await new Promise((r) => setTimeout(r, 200)) }
+    while (Date.now() < end) { try { const v = await fn(); if (v) return v as NonNullable<T> } catch (e) { last = e } await new Promise((r) => setTimeout(r, every)) }
     throw new Error(`timed out: ${what} ${String(last ?? '')}\n${replica.diagnostics()}`)
   }
   /** The copies the companion keeps for itself hold `part`: while the Mac answers, its reads are the Mac's. */
@@ -100,6 +119,8 @@ export async function macAndCompanion() {
   await fsp.writeFile(path.join(WALNUT_HOME, 'config.yaml'), 'version: 1\nuser:\n  name: Tester\ndefaults:\n  priority: none\nhosts:\n  devbox:\n    hostname: devbox.invalid\nexperimental:\n  companion_own_machine: true\n  companion_starts_sessions: true\nsession_limits:\n  __cloudbox__: 4\n')
   await seedPrimaryPairing(WALNUT_HOME, `127.0.0.1:${(proxy.address() as net.AddressInfo).port}`, replica.tokens)
   const isolation = isolateFromRealSsh(base)
+  const clocks = DaemonConnection as unknown as { RECONNECT_MAX_DELAY_MS: number }, before = { env: Object.keys(QUICK.mac).map((k) => [k, process.env[k]] as const), redial: clocks.RECONNECT_MAX_DELAY_MS }
+  if (o.quick) { Object.assign(process.env, QUICK.mac); clocks.RECONNECT_MAX_DELAY_MS = 2_000 }
   const primaryPort = ((await startServer({ port: 0, dev: true })).address() as net.AddressInfo).port
 
   const owesFile = () => path.join(replica.box.data, 'cache', 'journal', 'starts-owed.json')
@@ -128,7 +149,7 @@ export async function macAndCompanion() {
   async function away(): Promise<void> {
     links.ownMute = ''; links.ownLate = false; macReturns()
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
-    await sleep(3_000)
+    await macRound()
     macLeaves()
     await waitFor(leads, 90_000, 'the companion to lead its machine')
   }
@@ -146,16 +167,63 @@ export async function macAndCompanion() {
     await cut
     return id
   }
+  /**
+   * The next round of all that gives a start's words on the Mac, over when this resolves: each journal whose door is open
+   * read to its end anew, then every start it keeps looked at, and what it gave on its disk.
+   */
+  async function macRound(): Promise<void> {
+    if (links.shut !== COMPANION_DOOR) {
+      // One that runs may have read before now: the one after it.
+      await drainCompanionJournalNow()
+      const from = Date.now()
+      await waitFor(async () => { await drainCompanionJournalNow(); return journalWholeAt(COMPANION_HANDOVER_HOST) >= from }, 120_000, 'the Mac to read the companion\'s journal to its end')
+    }
+    if (links.shut !== MACHINE_DOOR) {
+      const link = await waitFor(() => { const c = peekDaemonConnection(CLOUD_BOX_HOST_ALIAS); return c?.connected ? c : null }, 120_000, 'the Mac\'s link to that machine')
+      const from = Date.now()
+      link.drainJournalSoon()
+      await waitFor(() => journalReadAt(CLOUD_BOX_HOST_ALIAS) >= from, 120_000, 'the Mac to read that machine\'s journal')
+    }
+    await runAskedStarts('the next round')
+  }
+  /**
+   * Nothing said to the session is on its way: no row of it waits on either of the two, and its last line is answered. A
+   * Mac that is away gives nothing, and keeps the row of words whose answer it did not hear until it is back.
+   */
+  async function allAnswered(sid: string): Promise<void> {
+    const rows = (): boolean => {
+      const dir = path.join(replica.box.data, 'cache', 'send-queue')
+      let names: string[] = []
+      try { names = fs.readdirSync(dir).filter((f) => f.endsWith('.json')) } catch { return false }
+      return names.some((f) => { try { return fs.readFileSync(path.join(dir, f), 'utf8').includes(sid) } catch { return true } })
+    }
+    const answered = (): boolean => stream(sid).lastIndexOf('"type":"result"') > stream(sid).lastIndexOf('"subtype":"walnut-injected"')
+    await waitFor(async () => !rows() && (macAway || !(await getQueue(sid)).length) && answered(), 60_000, `all that was said to ${sid} to be answered`)
+  }
+  /**
+   * The Mac sent the companion its copy of a task it took, and said with a beat after it that it changed nothing since:
+   * gone before that, the companion starts that task only with the Mac (leader/primary-task.ts).
+   */
+  async function copied(id: string): Promise<void> {
+    await waitFor(async () => { const b = await tasksBehind(); return b !== 'many' && !b.includes(id) }, 120_000, 'the companion to have the Mac\'s copy of it')
+    const from = Date.now()
+    await waitFor(() => {
+      const w = JSON.parse(fs.readFileSync(path.join(replica.box.data, 'cache', 'leader', 'companion.json'), 'utf8')).word
+      return w.at > from && Array.isArray(w.behind) && !w.behind.includes(id)
+    }, 60_000, 'the Mac to have said that its copy is whole')
+  }
   const noSecond = async (id: string) => {
     await waitFor(async () => !(await leads()), 120_000, 'the Mac to lead')
-    await sleep(5_000)
+    await macRound()
     expect((await listSessions()).filter((s) => s.taskId === id)).toHaveLength(1)
   }
 
   return {
-    macPort: primaryPort, replica, links, macLeaves, macReturns, phone, stream, waitFor, boxHolds, leads, owed, ranWith, hoursAgo, ready, away, task, lost, noSecond,
+    macPort: primaryPort, replica, links, macLeaves, macReturns, phone, stream, waitFor, boxHolds, leads, owed, ranWith, hoursAgo, ready, away, task, lost, noSecond, macRound, allAnswered, copied, looksEach,
     stop: async (): Promise<void> => {
       try { await stopServer() } catch { /* down */ }
+      clocks.RECONNECT_MAX_DELAY_MS = before.redial
+      for (const [k, v] of before.env) if (v === undefined) delete process.env[k]; else process.env[k] = v
       macLeaves()
       proxy.close()
       await replica.stop()
