@@ -44,6 +44,7 @@ import { attachSse, emitSse, sseConnCount, type SseAudience } from '../sse-chann
 import { ambientTestRun, isTestRunTask, phoneListedTasks, unmarkForTestViewer } from '../../core/test-run.js'
 import { CHAT_TURN_FRAME_KIND, handleBridgeChatTurnFrame } from './chat-turn-relay.js'
 import { LEADER_HEARTBEAT_KIND } from '../../core/leader/protocol.js'
+import { noteCompanionHeard } from '../../core/leader/companion-heard.js'
 import { SEND_PATH_READY_KIND } from '../../core/send-path-announce.js'
 import { log } from '../../logging/index.js'
 import type { Task } from '../../core/types.js'
@@ -187,7 +188,7 @@ export async function forwardMobileEventToBridge(kind: string, data: unknown): P
   const conn = getConnectedDaemonConnection('__local__')
   if (!conn || !conn.hasCapability('mobile-event')) return false
   // `home`: this Walnut's own bridge link on a daemon several Walnuts share.
-  await conn.send('mobile-event', { kind, data, home: WALNUT_HOME })
+  noteCompanionHeard(await conn.send('mobile-event', { kind, data, home: WALNUT_HOME }))
   return true
 }
 

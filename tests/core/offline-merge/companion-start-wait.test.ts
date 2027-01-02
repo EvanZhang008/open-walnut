@@ -36,6 +36,7 @@ import { START_WAIT_MS, _resetJournalsReadForTesting, noteDrainEnded } from '../
 import { applyStartGiven, _resetGivenStartsForTesting } from '../../../src/core/offline-merge/given-starts.js'
 import { dropGivenStart } from '../../../src/core/offline-merge/ledger.js'
 import { _setCompanionForTesting } from '../../../src/core/offline-merge/companion-read.js'
+import { _resetCompanionHeardForTesting, noteCompanionHeard } from '../../../src/core/leader/companion-heard.js'
 import { resetCloudBoxStateForTest, setCloudBoxState } from '../../../src/core/hosts/cloud-box-host.js'
 import type { Task } from '../../../src/core/types.js'
 
@@ -54,6 +55,7 @@ beforeEach(() => {
   _resetGivenStartsForTesting()
   _setCompanionForTesting({ configured: async () => companion, read: async () => undefined })
   setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'ready', checkedAt: null })
+  _resetCompanionHeardForTesting()
 })
 afterAll(() => { _setCompanionForTesting(null); resetCloudBoxStateForTest(); _resetJournalsReadForTesting() })
 
@@ -365,5 +367,49 @@ describe('a start the companion may have given to another machine', () => {
     expect(await wait()).toBe('wait')
     const at = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + START_WAIT_MS + 1_000)
     try { expect(await wait()).toBe('go-unread') } finally { at.mockRestore() }
+  })
+
+  it.each(['no link to it was ever made', 'one was asked for and refused'])('a companion that runs no sessions: its own link says how long this Mac was away (%s)', async (how) => {
+    h.gives = true
+    h.link = how.startsWith('no') ? null : { connected: false, connectPhaseSince: 0, disconnectedSince: null }
+    setCloudBoxState({ domain: 'box.example.test', secure: true, capability: 'exec_off', checkedAt: null })
+    const t0 = Date.now(), at = vi.spyOn(Date, 'now')
+    const clock = (sec: number) => at.mockReturnValue(t0 + sec * 1_000)
+    /** A beat at that second, the companion last heard at `heard`. */
+    const beat = (sec: number, heard: number, relayed = true) => { clock(sec); noteCompanionHeard({ relayed, heardMsAgo: (sec - heard) * 1_000 }) }
+    const made = (sec: number) => task({ id: 'mtaskgate-0002', created_at: new Date(t0 + sec * 1_000).toISOString() })
+    try {
+      clock(5)
+      noteDrainEnded(['companion'], false)
+      for (const sec of [15, 30]) beat(sec, sec - 1)
+      expect(await wait()).toBe('go')
+      // Gone for a few seconds: no absence.
+      beat(45, 40, false)
+      beat(60, 59)
+      expect(await wait(), 'a short drop').toBe('go')
+      // The net goes at 61 and is back at 660. devbox was given the task and started it; its link here is back first.
+      for (const sec of [75, 90, 105]) beat(sec, 59)
+      for (const sec of [120, 300, 645]) beat(sec, 59, false)
+      clock(658)
+      expect(await wait(), 'the companion not linked yet').toBe('wait')
+      expect(await wait(made(62)), 'made as the net went').toBe('wait')
+      expect(await wait(made(400)), 'made while it was gone: the companion never had it').toBe('go')
+      beat(661, 660)
+      expect(await wait(), 'the companion linked, its journal not read yet').toBe('wait')
+      expect(await wait(made(50)), 'made before the net went, this server running').toBe('wait')
+      clock(663)
+      noteDrainEnded(['companion'], false)
+      companionJournalRead('companion')
+      beat(676, 675)
+      expect(await wait()).toBe('go')
+      // Away again, never read: bounded as any, and the absence after that is waited for anew.
+      for (const sec of [700, 1_300]) beat(sec, 690, false)
+      expect(await wait()).toBe('wait')
+      clock(1_300 + START_WAIT_MS / 1_000)
+      expect(await wait()).toBe('go-unread')
+      beat(4_000, 3_999)
+      beat(5_000, 4_100, false)
+      expect(await wait()).toBe('wait')
+    } finally { at.mockRestore() }
   })
 })

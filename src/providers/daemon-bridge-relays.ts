@@ -396,8 +396,10 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
     if (walnutScope.foreign(cmd, gatewayClientHomes.get(ws))) return sendError(ws, id, 'mobile-event: this socket speaks for another Walnut')
     const link = bridgeLinkFor(walnutScope.askedHome(cmd) || (gatewayClientHomes.get(ws) ?? ''))
     const uplink = link?.adapter ? link.uplink : null
+    // When the companion was last heard: a link that lost its network takes frames until it is given up.
+    const heard = link?.lastInbound ? { heardMsAgo: Math.max(0, Date.now() - link.lastInbound) } : {}
     if (!link || !uplink) {
-      return sendOk(ws, id, { relayed: false })
+      return sendOk(ws, id, { relayed: false, ...heard })
     }
     // Truthful ack: `queued` means paced behind unconfirmed bytes, `relayed:
     // false` means the uplink refused it (closing or over its queue cap).
@@ -407,6 +409,7 @@ export function createDaemonBridgeRelays<W extends object>(deps: DaemonBridgeRel
       queued: outcome === 'queued',
       queuedBytes: uplink.queuedBytes,
       connId: link.connId,
+      ...heard,
     })
   }
 

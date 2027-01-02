@@ -23,6 +23,7 @@
  */
 
 import { CLOUD_BOX_HOST_ALIAS } from '../hosts/cloud-box-host.js';
+import { companionLinkTimes, type LinkTimes } from '../leader/companion-heard.js';
 import { SHORT_BREAK_MS } from '../leader/protocol.js';
 import type { Task } from '../types.js';
 import { journalNamesOf } from './ledger.js';
@@ -93,10 +94,16 @@ const recordSince = new Map<string, Waited>();
 /** A link that is back has this long to bring the journal, however long the wait was before; from its first return: one that breaks each minute never brings it. */
 const BACK_READ_MS = 60_000;
 
-/** Since when the link to that machine is up or down, and how long this Mac slept: all that says when it may have been away. */
-async function sinceWhen() {
+/**
+ * Since when the link to that machine is up or down, and how long this Mac slept: all that says when it may have been
+ * away. A companion that runs no sessions has no such machine here: its own link says it then.
+ */
+async function sinceWhen(now: number) {
   const [{ peekDaemonConnection }, { sleptBetween, sleepIntervals }] = await Promise.all([import('../../providers/daemon-connection.js'), import('../../lib/sleep-ledger.js')]);
-  return { link: peekDaemonConnection(CLOUD_BOX_HOST_ALIAS), sleptBetween, sleepIntervals };
+  const box = peekDaemonConnection(CLOUD_BOX_HOST_ALIAS);
+  // One that was never up says nothing of an absence.
+  const link: LinkTimes = box && (box.connected || box.disconnectedSince !== null) ? box : companionLinkTimes(now);
+  return { link, sleptBetween, sleepIntervals };
 }
 
 /**
@@ -107,8 +114,8 @@ async function sinceWhen() {
  */
 function sinceLastAway(wait: Waited, now: number, { link, sleptBetween, sleepIntervals }: Awaited<ReturnType<typeof sinceWhen>>): void {
   const asleep = sleepIntervals(wait.from, now).filter((s) => s.end - s.start >= SHORT_BREAK_MS).at(-1)?.start ?? 0;
-  const down = link?.disconnectedSince ?? null;
-  const cut = down !== null ? (now - down >= SHORT_BREAK_MS ? down : 0) : link?.lastLongBreak?.from ?? 0;
+  const down = link.disconnectedSince ?? null;
+  const cut = down !== null ? (now - down >= SHORT_BREAK_MS ? down : 0) : link.lastLongBreak?.from ?? 0;
   const away = Math.max(asleep, cut);
   if (away <= wait.from) return;
   const over = away - wait.since - sleptBetween(wait.since, away) >= START_WAIT_MS;
@@ -128,10 +135,10 @@ async function waitedOut(taskId: string, now: number, what: Unread): Promise<boo
     wait = recordSince.get(taskId) ?? waitFrom(now);
     recordSince.set(taskId, wait);
   } else wait = unreadSince ??= waitFrom(now);
-  const clocks = await sinceWhen();
+  const clocks = await sinceWhen(now);
   sinceLastAway(wait, now, clocks);
   const { link, sleptBetween } = clocks, { since } = wait;
-  if (link?.connected && link.connectPhaseSince > since) {
+  if (link.connected && link.connectPhaseSince > since) {
     wait.backAt ??= link.connectPhaseSince;
     if (now - wait.backAt < BACK_READ_MS) return false;
   }
@@ -166,14 +173,14 @@ export const mayHoldUnread = async (task: Task): Promise<boolean> => await unrea
 /**
  * The companion's own journal may hold a word of a start that this Mac has not read since it was last away: that it is
  * made there, or that its words are somewhere. It answered when it was last read whole, so only an absence after that
- * counts: a sleep, or the link to its machine, which goes down with the companion's own. A read that broke off since
- * says nothing: while this Mac leads, the companion gives no words of its own.
+ * counts: a sleep, or a lost link (sinceWhen). A read that broke off since says nothing: while this Mac leads, the
+ * companion gives no words of its own.
  */
 export async function companionUnread(now = Date.now()): Promise<boolean> {
   const read = journalWholeAt(COMPANION_HANDOVER_HOST);
   if (!read) return true;
-  const { link, sleptBetween } = await sinceWhen();
-  const down = link?.disconnectedSince ?? null, cut = down !== null ? { from: down, to: now } : link?.lastLongBreak;
+  const { link, sleptBetween } = await sinceWhen(now);
+  const down = link.disconnectedSince ?? null, cut = down !== null ? { from: down, to: now } : link.lastLongBreak;
   return (!!cut && cut.to - Math.max(cut.from, read) >= SHORT_BREAK_MS) || sleptBetween(read, now) >= SHORT_BREAK_MS;
 }
 
@@ -188,12 +195,12 @@ async function unread(task: Task, now: number, may: MayHave): Promise<Unread | n
   const machine = may.machine && !keepsNoJournal(CLOUD_BOX_HOST_ALIAS);
   if (machine && recordLeftOf(CLOUD_BOX_HOST_ALIAS, task.id)) return 'machine';
   if (!machine && !may.companion) return null;
-  const { link, sleptBetween } = await sinceWhen();
+  const { link, sleptBetween } = await sinceWhen(now);
   const madeAt = Date.parse(task.created_at);
   // Made since this Mac was last away (before this boot, a lost link, a sleep): the companion led with no
   // copy of it, whatever of that machine's journal is still to be read.
-  const down = link?.disconnectedSince ?? null;
-  const backAt = Math.max(bootAt, down ?? (link?.connected ? link.connectPhaseSince : 0));
+  const down = link.disconnectedSince ?? null;
+  const backAt = Math.max(bootAt, down !== null ? link.lostBy ?? down : link.connected ? link.connectPhaseSince : 0);
   if (madeAt >= backAt && sleptBetween(madeAt, now) < SHORT_BREAK_MS) return null;
   if (may.companion && await companionUnread(now)) return 'companion';
   if (!machine) return null;
@@ -201,7 +208,7 @@ async function unread(task: Task, now: number, may: MayHave): Promise<Unread | n
   const read = journalReadAt(CLOUD_BOX_HOST_ALIAS);
   if (!read) return 'machine';
   if (down !== null) return now - down >= SHORT_BREAK_MS ? 'machine' : null;
-  if (link?.connected && link.connectPhaseSince > read) return 'machine';
+  if (link.connected && link.connectPhaseSince > read) return 'machine';
   return sleptBetween(read, now) >= SHORT_BREAK_MS ? 'machine' : null;
 }
 
