@@ -49,6 +49,7 @@ const KEPT: Kept[] = [
     line: "return states.every((t) => ['idle', 'running'].includes(String(t?.session_status?.process_status ?? t?.exec_session_status?.process_status ?? ''))) || null",
     why: 'waits for the Mac\'s rows to read live again (idle or running) once it is back, not for a turn to end; the next step is taken by the host, not by those rows',
   },
+  { file: 'tests/helpers/away-own-sessions-scene.ts', line: "await rowIs(t.sid, (r) => r.process_status !== 'running', 'the turn to be over')", why: `${REMOTE}; the interrupt was answered just before, and the host's own word of it is what the case checks` },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "return r?.process_status === 'idle' ? r : undefined", why: PROJECTION },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'idle') return undefined", why: PROJECTION },
   { file: 'tests/e2e/session-snapshot-live.test.ts', line: "if (r?.process_status !== 'running') return undefined", why: 'waits for the second turn to run (it keeps waiting while the row is not running), not for one to end' },
