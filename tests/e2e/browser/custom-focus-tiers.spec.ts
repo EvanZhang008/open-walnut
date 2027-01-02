@@ -103,9 +103,11 @@ test('settings CRUD: create, rename, and the tier appears across the UI', async 
     const tab = page.locator('.todo-section-tabs [role="tab"]', { hasText: stamp }).first()
     await expect(tab).toBeVisible({ timeout: 10_000 })
 
-    // Its solo view mounts a drop zone + inline add.
+    // Its solo view holds the tier's own drop zone, which takes no room until a drag gives it
+    // some (home-navigation.css), and the inline add.
     await tab.click()
-    await expect(page.locator('[data-drop-zone$="-drop-zone"]').first()).toBeVisible({ timeout: 10_000 })
+    await expect(page.locator('[data-drop-zone^="ct_"]')).toHaveCount(1, { timeout: 10_000 })
+    await expect(page.locator('[data-drop-zone="focus-drop-zone"]')).toHaveCount(0)
     await expect(page.getByText(`Add to ${stamp}…`).first()).toBeVisible()
   } finally {
     await cleanupTiers(page, stamp)

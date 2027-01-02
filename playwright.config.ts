@@ -7,6 +7,8 @@ import { perRunWorkers } from './tests/e2e/browser/pw-concurrency.js'
 import { engageGate } from './tests/e2e/browser/pw-gate.js'
 // Every test browser is silent: an init script in every frame, and Chromium's own mute.
 import { CHROMIUM_SILENT } from './tests/e2e/browser/pw-silence.js'
+// Each spec file starts from the page settings its server was seeded with, not the last file's.
+import { ownPrefsPerSpecFile } from './tests/e2e/browser/pw-own-prefs.js'
 // Proof videos: recorded at the page's own size, with a pointer, encoded to MP4.
 import { VIDEO_USE, withVideoReporter } from './tests/e2e/browser/pw-video.js'
 // A run with event-start.ts's trial switch set never ends as a success.
@@ -41,6 +43,7 @@ const backendPorts = oneFront ? serverPorts.map((_, slot) => apiPort(serverPorts
 // to queue behind a concurrent run and to reap an orphaned fixture server before
 // `reuseExistingServer` silently attaches to it. See tests/e2e/browser/pw-gate.ts.
 engageGate(serverPorts[0]!, [...serverPorts.slice(1), ...backendPorts])
+ownPrefsPerSpecFile()
 // The build runs once this run holds the gate: a build is a minute or two of a busy CPU and a
 // few GB, which the gate keeps one run at a time.
 prepareTestSpa()

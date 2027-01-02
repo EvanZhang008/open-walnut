@@ -33,6 +33,7 @@ import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecor
 import { WHALE_ANCHOR_SESSION, WHALE_CEILING_BYTES, WHALE_GAP_SESSION, WHALE_SESSION, whaleJsonl, whaleRecord, whaleTask } from './whale-history-fixture'
 import { fixtureHome, fixtureRealHome, pwFixtureHome } from './fixture-home'
 import { holdProbeUntilBooted } from './fixture-ready-gate'
+import { seedFixturePrefs } from './pw-own-prefs'
 import { runDelayedTaskWriters } from './fixture-boot-writers'
 import { setUpFakeAgy } from './fake-agy-fixture'
 import { buildCompareFixture, compareFixtureTask } from './compare-fixture'
@@ -288,16 +289,8 @@ await fs.writeFile(
   }, null, 2),
 )
 
-// A new install opens on the chat slot (web/src/pages/home-panel-flags.ts). The
-// specs written while it started hidden assume a closed slot, so the shared
-// fixture remembers "closed" the way a user who closed it would; a fresh browser
-// adopts it at boot. A spec about the real first screen isolates ui-prefs
-// (isolateUiPrefs) and sees the product default.
-await fs.mkdir(path.join(tmpBase, 'config', 'share'), { recursive: true })
-await fs.writeFile(
-  path.join(tmpBase, 'config', 'share', 'ui-prefs.json'),
-  JSON.stringify({ 'open-walnut-home-chat-visible': { v: 'false', ts: 1 } }, null, 2),
-)
+// The page settings every spec file starts from (pw-own-prefs.ts puts them back before each file).
+await seedFixturePrefs(tmpBase)
 
 // The change watcher's snapshots for `pw-task-changes` (change-status.spec.ts, the shape of
 // src/core/changes/model.ts): a merged change in an invented paper-boat race, with one stage
