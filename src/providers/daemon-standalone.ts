@@ -5039,6 +5039,7 @@ const START_GIVE_WAIT_MS = 15_000
 /** A task the leader made, started here while it is away, once the companion gave it to this machine. */
 const startGiven = createStartGiven({
   leaderBook, offline: offlineHost, entry: followerEntry, starts: leaderStart,
+  neverRan: (sid) => !offlineHost.engineOf(sid) && !hostStartSessions.ran(sid),
   ask: (home, taskId) => {
     let answered: (a: GiveAnswer) => void = () => {}
     const answer = new Promise<GiveAnswer>((resolve) => { answered = resolve })

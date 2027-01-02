@@ -20,7 +20,7 @@ function rig() {
   const state = {
     drains: ['start-given', 'task-start-primary', 'task-start-companion'], records: [] as Array<{ sid: string; taskId: string }>,
     lead: { walnutId: 'w', epoch: 2, ownServer: true } as { walnutId: string; epoch: number; ownServer: boolean } | null,
-    primaryAnswers: false, linked: true, wait: null as null | Promise<void>, checks: 0, clis: [] as Array<{ sid: string; by: unknown; cmd: Record<string, unknown> }>, asked: [] as unknown[][],
+    primaryAnswers: false, linked: true, ran: new Set<string>(), wait: null as null | Promise<void>, checks: 0, clis: [] as Array<{ sid: string; by: unknown; cmd: Record<string, unknown> }>, asked: [] as unknown[][],
     refuse: null as null | { ok: false; error: string; extra: Record<string, unknown> },
     answer: (_a: GiveAnswer): void => {}, finish: (_ok: boolean): void => {},
   }
@@ -51,7 +51,7 @@ function rig() {
   }
   const starts = createLeaderStart({ leaderBook, offline, entry, modeOf: () => undefined, ended: (h: string) => { ended.push(h) }, log: () => {} } as unknown as LeaderStartDeps)
   const given = createStartGiven({
-    leaderBook, offline, entry, starts, log: () => {},
+    leaderBook, offline, entry, starts, neverRan: (sid: string) => !state.ran.has(sid), log: () => {},
     ask: (...args: unknown[]) => { state.asked.push(args); return state.linked ? new Promise<GiveAnswer>((resolve) => { state.answer = resolve }) : null },
   } as unknown as StartGivenDeps)
   const cmd = (sid: string, taskId = TASK) => ({ run: 'task', sid, taskId, title: 'Water bed 1', firstMessage: 'Row 3 is dry', mode: 'bypass' })
@@ -142,6 +142,17 @@ describe('a start of the primary\'s own task on a host', () => {
       expect(await going, what).toMatchObject(code ? { ok: false, extra: { errorKind: code } } : { ok: true })
       expect(r.state.clis.length, what).toBe(code ? 0 : 1)
     }
+  })
+
+  it('a session the primary recorded that never ran here is said as that, not as one on this machine', async () => {
+    const r = rig()
+    r.state.records.push({ sid: 'sid-recorded', taskId: TASK })
+    const never = await r.job('sid-1') as { ok: false; error: string; extra: unknown }
+    expect(never).toMatchObject({ ok: false, extra: { errorKind: 'needs_leader', detail: { why: 'session_not_started', nothingStarted: true } } })
+    expect(never.error).toMatch(/sid-recorded.*never started on this machine/)
+    r.state.ran.add('sid-recorded')
+    expect(await r.job('sid-1')).toMatchObject({ ok: false, error: expect.stringContaining('has a session on this machine already'), extra: { errorKind: 'session_exists', existing: 'sid-recorded' } })
+    expect([r.state.asked, r.state.clis]).toEqual([[], []])
   })
 
   it('a lost yes starts nothing and says so; the same start asked again starts once, and once more is that one', async () => {

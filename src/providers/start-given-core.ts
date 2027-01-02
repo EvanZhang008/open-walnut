@@ -40,6 +40,8 @@ export interface StartGivenDeps {
   offline: Pick<OfflineHost, 'sessionsOfTask'>
   entry: Pick<FollowerEntry, 'start' | 'primaryAnswers'>
   starts: Pick<LeaderStart, 'otherOf' | 'hold'>
+  /** No process of that session, of any engine, ever ran on this machine. */
+  neverRan(sid: string): boolean
   /** Asks the companion that leads `home`, within a deadline. Null: none leads, or there is no link to it. */
   ask(home: string, taskId: string): Promise<GiveAnswer> | null
   log(level: 'info' | 'warn' | 'error', msg: string, data?: Record<string, unknown>): void
@@ -67,6 +69,10 @@ export function createStartGiven(deps: StartGivenDeps) {
     // Its session is here: this very start ran, and its record answers.
     if (deps.offline.sessionsOfTask(home, taskId).includes(sid)) return deps.entry.start(home, cmd, BY)
     const other = deps.starts.otherOf(home, taskId, sid)
+    // One the primary recorded as it was cut, in the copy alone: the companion's copy names it too, so it gives no other start of the task.
+    if (other !== undefined && deps.offline.sessionsOfTask(home, taskId).includes(other) && deps.neverRan(other)) {
+      return no(`your Mac recorded session ${other} for this task before it went away, and that session never started on this machine. The task has its session there, so its start needs your Mac. Nothing was started; once your Mac answers, the same call is safe to send again.`, 'session_not_started')
+    }
     if (other !== undefined) return { ok: false, error: 'follower.start: this task has a session on this machine already', extra: { errorKind: 'session_exists', existing: other } }
     if (cmd.check === true) return deps.entry.start(home, cmd, BY)
     const release = deps.starts.hold(home, taskId, sid)
