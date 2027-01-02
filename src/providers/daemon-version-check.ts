@@ -524,6 +524,7 @@ export const DAEMON_SOURCE_FILES = [
   // The walnut-net identity of a service set, for its leader (walnut daemon net-id and net-forget, daemon-service-cli.cjs).
   'src/providers/service-set-net.ts',
   'src/providers/daemon-serves.ts',
+  'src/providers/daemon-leave.ts',
   // The account lookup daemon-service-cli.ts refuses a faked home with, bundled into its .cjs.
   'src/lib/account.ts',
   'src/lib/account-env.ts',
@@ -738,6 +739,8 @@ export const DAEMON_SOURCE_FILES = [
   'src/lib/secret-names.ts',
   'src/providers/host-facts-core.ts',
   'src/providers/host-vitals-core.ts',
+  'src/lib/tunnel-daemon-dir.ts',
+  'src/providers/old-programs-core.ts',
   'src/providers/desktop-update-core.ts',
   // Stream compaction (stream-compact-core.ts): same import-or-inline rule.
   'src/providers/stream-compact-core.ts',

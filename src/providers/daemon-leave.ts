@@ -36,15 +36,29 @@ export interface LeavingDuty {
   acts: string
   /** The command's params that turn it off for `home`. */
   off(home: string, walnutId: string): Record<string, unknown>
+  /**
+   * Where a daemon keeps it between restarts, and how the kept text reads while it is on: what a Walnut's own
+   * server looks at in the daemon it left (old-programs-core.ts). `base`: the daemon's dir; its `state` dir (a
+   * service's own, else the daemon's dir); or `tmp`, a service's state dir, else the account's ~/.open-walnut/tmp.
+   */
+  kept: { base: 'dir' | 'state' | 'tmp'; file(key: string): string; on(kept: Record<string, unknown>): boolean }
+  /** What is still on, as a person reads it after "still has". */
+  still: string
 }
 
+const some = (v: unknown): boolean => Array.isArray(v) && v.length > 0
+
 export const LEAVING_DUTIES: Readonly<Record<LeavingDutyId, LeavingDuty>> = {
-  triggers: { cmd: 'triggers.configure', acts: 'checks each trigger on its clock and fires into sessions', off: (home) => ({ home, config: { version: 1, triggers: [] } }) },
-  jobs: { cmd: 'jobs.configure', acts: 'runs plugin jobs on their schedules', off: (home, walnutId) => ({ home, spec: { v: 1, home, walnutId, jobs: [] } }) },
+  triggers: { cmd: 'triggers.configure', acts: 'checks each trigger on its clock and fires into sessions', off: (home) => ({ home, config: { version: 1, triggers: [] } }),
+    kept: { base: 'state', file: (key) => `walnuts/${key}/triggers.json`, on: (k) => some(k.triggers) }, still: 'this Walnut\'s triggers' },
+  jobs: { cmd: 'jobs.configure', acts: 'runs plugin jobs on their schedules', off: (home, walnutId) => ({ home, spec: { v: 1, home, walnutId, jobs: [] } }),
+    kept: { base: 'tmp', file: (key) => `plugin-jobs/jobs-${key}.json`, on: (k) => some(k.jobs) }, still: 'this Walnut\'s plugin jobs' },
   // `everyHome`: with it, the followers of this Walnut kept under another of its homes go too (a leader switch's
   // old machine keeps one under the new leader's home, host-server-other-home-v1); an older daemon removes this home's.
-  follower: { cmd: 'server.configure', acts: 'keeps a Walnut server running there, which starts work by itself', off: (home) => ({ home, spec: null, everyHome: true }) },
-  bridge: { cmd: 'bridge.configure', acts: 'dials the cloud companion and serves what it relays', off: (home) => ({ home, enabled: false }) },
+  follower: { cmd: 'server.configure', acts: 'keeps a Walnut server running there, which starts work by itself', off: (home) => ({ home, spec: null, everyHome: true }),
+    kept: { base: 'tmp', file: (key) => `host-server/server-${key}.json`, on: (k) => !!k.spec && typeof k.spec === 'object' }, still: 'a second Walnut server of this Walnut' },
+  bridge: { cmd: 'bridge.configure', acts: 'dials the cloud companion and serves what it relays', off: (home) => ({ home, enabled: false }),
+    kept: { base: 'dir', file: (key) => `walnuts/${key}/bridge.json`, on: (k) => k.enabled === true }, still: 'this Walnut\'s link to the cloud companion' },
 }
 
 /** The commands that set a leaving duty (the move's hold makes each wait). */
@@ -105,7 +119,7 @@ export const HOME_FILE_SITES: Readonly<Record<string, { sites: number; state: Le
   // A follower may also sit under another home of the same Walnut (host-server-other-home-v1): the follower duty's `everyHome` removes those too.
   'host-server-core.ts': { sites: 2, state: 'follower' },
   'daemon-hooks.ts': { sites: 4, state: { stays: 'hooks.json: run only inside this Walnut\'s sessions there, which the move stops' } },
-  'daemon-standalone.ts': { sites: 4, state: { stays: 'the notes\' attachments copy, the leader record\'s key, the hooks fold of a declared home move, the service sets\' base dir: data read when asked, never on a clock' } },
+  'daemon-standalone.ts': { sites: 5, state: { stays: 'the notes\' attachments copy, the leader record\'s key, the key a look for old programs reads by, the hooks fold of a declared home move, the service sets\' base dir: data read when asked, never on a clock' } },
   'daemon-transcripts.ts': { sites: 1, state: { stays: 'turn-snapshots.json: applied only at the turn ends of this Walnut\'s sessions there, which the move stops' } },
   'daemon-host-services.ts': { sites: 1, state: { stays: 'the workspace allow list: read only when a command of this Walnut asks for a workspace' } },
   'workspace-core.ts': { sites: 1, state: { stays: 'the same workspace allow list (its own per-home dir)' } },

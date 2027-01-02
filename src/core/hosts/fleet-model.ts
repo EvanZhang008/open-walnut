@@ -5,6 +5,7 @@
  * every rule is pinned by a unit test (tests/core/hosts/fleet-model.test.ts);
  * fleet.ts gathers the inputs.
  */
+import type { OldProgramsView } from './old-programs-health.js'
 import type { HostStats, HostVitals, VitalsBucket, VitalsOutage, VitalsRecent, VitalsWindow } from '../../providers/host-vitals-core.js'
 import type { HostProfile } from './host-profile.js'
 import type { HostLoadView } from './host-loads.js'
@@ -108,6 +109,8 @@ export interface FleetHost {
      * the leader switch makes a machine lead only when it says `leader`, here and in launcher.goodRoles.
      */
     serviceRoles?: Array<'replica' | 'leader'>
+    /** What an earlier setup left running on the host, as last looked at (old-programs-health.ts). */
+    oldPrograms?: OldProgramsView
     /**
      * The host's one Walnut service runs here (src/providers/one-service-mode.ts): the session helper and
      * this Walnut's server in one program, said "Walnut service". Absent: the session helper on its own.

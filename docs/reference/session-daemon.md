@@ -1663,6 +1663,18 @@ trigger. A daemon older than `net-off-if-v1` loses only the list entry: turn its
 (`net.configure` with `enabled: false`) when nobody else is on it. Read copies left in its state dir act
 on nothing, and deleting them is the user's call.
 
+**A machine that still runs an old program says so itself; nobody has to notice it first.** Cleaning up at a
+move or a start covers only what that code knew of, so each connected machine also looks at what really runs
+on it (`host.oldPrograms`, capability `old-programs-v1`, `src/providers/old-programs-core.ts`), when it
+connects and every 30 minutes, the primary included. Two things are a find: a second process manager of the same
+Walnut, and another Walnut's server that still does something for this one (each leaving duty, or the
+host network). A find that stayed 10 minutes is one Walnut Health item for the machine, recovered when it is gone,
+and host_get's `daemon.oldPrograms` (`src/core/hosts/old-programs-health.ts`). A machine still on two programs has
+one process manager and is no find; another Walnut's server is named there and never reported for running. A
+machine that is away, runs an older build or failed its look reads as not looked at, never as clean. It only
+looks: nothing is stopped. A new leaving duty, a new dir a process manager runs from and a new way one is started
+each fail `tests/providers/old-programs.test.ts` until the look covers them.
+
 Leaving a host
 (`leaveServiceSet`) stops this Walnut's follower there, then runs
 `walnut daemon uninstall --yes --walnut <id>`: the set's boot item goes, and its whole dir

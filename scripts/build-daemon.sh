@@ -391,6 +391,7 @@ SOURCES=(
   src/providers/daemon-service-uninstall-tail.ts
   src/providers/service-set-net.ts
   src/providers/daemon-serves.ts
+  src/providers/daemon-leave.ts
   src/lib/account.ts
   src/lib/account-env.ts
   src/lib/daemon-dir.ts
@@ -525,6 +526,8 @@ SOURCES=(
   src/lib/secret-names.ts
   src/providers/host-facts-core.ts
   src/providers/host-vitals-core.ts
+  src/lib/tunnel-daemon-dir.ts
+  src/providers/old-programs-core.ts
   src/providers/desktop-update-core.ts
   src/providers/stream-compact-core.ts
   src/providers/stream-copies-core.ts

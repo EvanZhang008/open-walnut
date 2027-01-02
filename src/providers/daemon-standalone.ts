@@ -7681,8 +7681,8 @@ const sessionChanges = createDaemonChanges<ServerWebSocket<WsData>>({ daemonEnv,
 const { computeChangesCached, releaseIdleChangesState, CHANGES_RELEASE_AFTER_MS } = sessionChanges
 
 // ── One-shot claude runs, workspace transfer, host facts (daemon-host-transfer.ts) ──
-const hostTransfer = createDaemonHostTransfer({ daemonEnv, GATEWAY_SHIM_PATH, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs: sharedPlacesOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError, noteDiskWrite: options.noteDiskWrite })
-const { oneShot, replyOneShot, transferCore, transferPack, desktopUpdate, hostFacts, hostVitals, uploadsOwnerlessRoot, uploadsRootFor, transferAnswer } = hostTransfer
+const hostTransfer = createDaemonHostTransfer({ daemonEnv, GATEWAY_SHIM_PATH, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs: sharedPlacesOurs, SET_ID, IN_SERVER: !LISTEN, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError, noteDiskWrite: options.noteDiskWrite })
+const { oneShot, replyOneShot, transferCore, transferPack, desktopUpdate, hostFacts, hostVitals, oldPrograms, uploadsOwnerlessRoot, uploadsRootFor, transferAnswer } = hostTransfer
 
 // ── Commands for tasks on other hosts (capability 'host-exec-v1') ──
 // PARITY: The logic is host-exec-core.ts; this
@@ -7919,6 +7919,19 @@ const hostCommandAnswers: Answers<WsOf> = {
   // 'host-vitals-v1' (host-vitals-core.ts): now (CPU, load, memory, uptime) and the
   // ledger fold (up and linked minutes, outages, boots). Read-only, like host.facts.
   'host.vitals': hostLocal('host.vitals', (cmd) => hostVitals.vitals(cmd) as unknown as Promise<Record<string, unknown>>),
+  // 'old-programs-v1' (old-programs-core.ts): what an earlier setup left running here, for the Walnut this socket
+  // is bound to. Read-only, like host.facts.
+  'host.oldPrograms': hostLocal('host.oldPrograms', async (_cmd, from) => {
+    const home = gatewayClientHomes.get(from)
+    const now = home ? walnutScope.whereNow(home) : ''
+    return {
+      ...await oldPrograms.look({
+        keys: home ? [...new Set([walnutScope.keyOf(home), walnutScope.pathKeyOf(now)])] : [],
+        alsoOurs: serverDataHomes().filter((dir) => !!home && servedWalnutOf(dir) === now).map((dir) => walnutScope.pathKeyOf(dir)),
+        walnutId: home ? leaderBook.recordOf(home)?.walnutId ?? null : null,
+      }),
+    }
+  }),
   'desktop.updateStatus': hostLocal('desktop.updateStatus', () => desktopUpdate.status()),
   'desktop.restart': hostLocal('desktop.restart', (cmd) => desktopUpdate.restart(cmd.token, cmd.force), true),
 }

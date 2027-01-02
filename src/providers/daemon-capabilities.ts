@@ -1300,6 +1300,11 @@ export const ADVERTISED_DAEMON_CAPABILITIES = [
   // up and linked shares, outages and boots. Read-only; not bridge-reachable, not for
   // followers. Optional: without it the fleet view shows the host's status alone.
   'host-vitals-v1',
+  // 'old-programs-v1' (old-programs-core.ts): `host.oldPrograms` answers what an earlier setup
+  // left running on this host for the Walnut that asks: a second process manager of its own, or
+  // another Walnut's that still acts for it. Read-only; not bridge-reachable, not for followers.
+  // Optional: without it the host's card says it was not looked at.
+  'old-programs-v1',
   // 'oneshot-v1' (oneshot-core.ts): every `claude -p` Walnut starts outside a
   // session runs here (micro-Claude, inline subagents, the claude-cli model
   // adapter). `oneshot.run {runId, command, args, cwd, env, input, endInput,

@@ -27,6 +27,7 @@ import { log } from '../../logging/index.js'
 import { reportGauge } from '../health-monitor/gauges.js'
 import { hostProblemNeedsYou } from '../notifications/audience.js'
 import { forgetDaemonUpdateWaits, noteDaemonUpdateWait } from './daemon-update-wait-health.js'
+import { sweepOldPrograms } from './old-programs-health.js'
 import { reachedOnlyThroughDoor } from './host-transports.js'
 import { DARK_WAKE_HOLD_WHY, linkMayBeDarkWake } from '../../providers/daemon-update-wait.js'
 import type { HostStatus } from './host-status.js'
@@ -264,6 +265,8 @@ export async function reportHostDownGauges(): Promise<string[]> {
   // A host removed from the config: its update wait's item recovers and its clocks go, and its
   // gauge (sticky: it rides every row until set again) says it is not down any more.
   forgetDaemonUpdateWaits(listed)
+  // The same sweep has each connected machine say what an earlier setup left running on it; never waited for here.
+  void sweepOldPrograms(listed)
   for (const key of swept) if (!listed.has(key)) { reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, 0); linkedAt.delete(key) }
   swept = listed
   watched = watching

@@ -21,6 +21,7 @@ import { createTransferPack, type TransferPackDeps } from './transfer-pack-core.
 import { checkoutShareGitArgs } from './checkout-share.js'
 import { createHostFacts, type HostFactsDeps } from './host-facts-core.js'
 import { createHostVitals, type HostVitalsDeps } from './host-vitals-core.js'
+import { createOldPrograms, type OldProgramsDeps } from './old-programs-core.js'
 import { createDesktopUpdate } from './desktop-update-core.js'
 import { ensureTaskDir, isTaskDirId, taskDirPath } from './task-dir-core.js'
 import type { createCliArgvFiles } from './cli-argv-files-core.js'
@@ -43,6 +44,8 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
   machineWideOurs: () => Promise<boolean>
   /** The service set this runtime is, '' for the default one. */
   SET_ID: string
+  /** A Walnut server holds this runtime in its own process (experiment in_process_daemon, a host's one service). */
+  IN_SERVER: boolean
   DAEMON_INSTANCE_ID: string
   DAEMON_START_TS: number
   /** Where the task directories are (uploads land in the task's own). */
@@ -68,7 +71,7 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTransferDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs, SET_ID, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs, SET_ID, IN_SERVER, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
 
   // ── One-shot claude runs (host-local, capability 'oneshot-v1') ──
   // PARITY: The logic is oneshot-core.ts
@@ -129,6 +132,13 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
     // A Walnut server's own link: any socket but a follower's, a lane's or the bridge.
     linked: () => { for (const c of wsClients) if (isServerClient(c)) return true; return false },
     running: () => { let n = 0; for (const s of sessions.values()) if (s.state === 'running') n++; return n },
+  })
+
+  // ── What an earlier setup left running here (old-programs-core.ts, 'old-programs-v1') ──
+  const oldPrograms = createOldPrograms({
+    home: HOME_DIR, uid: process.getuid?.() ?? -1, platform: process.platform === 'darwin' ? 'darwin' : 'linux', env: daemonEnv as NodeJS.ProcessEnv,
+    self: { pid: process.pid, dir: DAEMON_DIR, setId: SET_ID, startedAt: DAEMON_START_TS, inServer: IN_SERVER },
+    shared: machineWideOurs, execFile: execFile as unknown as OldProgramsDeps['execFile'],
   })
 
   /**
@@ -199,7 +209,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
 
   return {
     oneShot, replyOneShot,
-    transferCore, transferPack, desktopUpdate, hostFacts, hostVitals,
+    transferCore, transferPack, desktopUpdate, hostFacts, hostVitals, oldPrograms,
     uploadsOwnerlessRoot, uploadsRootFor, transferAnswer,
   }
 }

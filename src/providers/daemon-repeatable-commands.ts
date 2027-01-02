@@ -27,7 +27,7 @@ export const REPEATABLE_READS: Readonly<Record<string, string>> = {
   'fs.readImage': 'read', 'fs.find': 'read', 'fs.grep': 'read', 'fs.resolvePath': 'read',
   'git.status': 'read', 'git.diff': 'read', 'git.refs': 'read', 'git.fileShow': 'read', 'git.fileLog': 'read',
   'changes.compute': 'read', 'changes.file': 'read', 'ledger.scan': 'read', getState: 'read', status: 'read', list: 'read',
-  'host.slice': 'read', 'host.vitals': 'read', 'host.facts': 'read', 'host.load': 'read',
+  'host.slice': 'read', 'host.vitals': 'read', 'host.oldPrograms': 'read', 'host.facts': 'read', 'host.load': 'read',
   'exec.list': 'read', 'exec.read': 'read', 'jobs.status': 'read', 'net.status': 'read', 'server.status': 'read',
   'replica.status': 'read', 'triggers.state.snapshot': 'read', 'taskdir.list': 'read', 'taskdir.sizes': 'read', 'cli.holder': 'read',
   'usage.scan': 'read', 'usage.sessionCost': 'read', 'usage.costState': 'read', 'usage.budget.get': 'read',

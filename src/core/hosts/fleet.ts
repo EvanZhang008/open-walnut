@@ -31,6 +31,7 @@ import { getConfig } from '../config-manager.js'
 import { log } from '../../logging/index.js'
 import type { Config } from '../types.js'
 import type { HostVitals } from '../../providers/host-vitals-core.js'
+import { oldProgramsView } from './old-programs-health.js'
 import { hostStatusFrame } from './host-connect-action.js'
 import { listStatusHosts, type HostDef } from './host-status.js'
 import { reachedOnlyThroughDoor } from './host-transports.js'
@@ -409,6 +410,7 @@ export function assembleCard(e: HostEntry, conn: VitalsConn | undefined, parts: 
       bootStart: fleetBootStart(conn.bootStart ?? null),
       ...(conn.launcher ? { launcher: fleetLauncher(conn.launcher) } : {}),
       ...(conn.serviceRoles ? { serviceRoles: [...conn.serviceRoles] } : {}),
+      oldPrograms: oldProgramsView(e.host, conn),
       // Only this Walnut's service: another Walnut's on the host leaves this Walnut's server a separate program there.
       ...(servesThisWalnut(conn.servesAs, WALNUT_HOME) ? { serves: 'walnut-serve' as const } : {}),
       ...(IS_EPHEMERAL && !e.local ? { throwaway: true } : {}),

@@ -29,6 +29,7 @@ import { LocalDaemon } from './local-daemon.js'
 import { inProcessDaemonWanted } from './in-process-daemon.js'
 import { log } from '../logging/index.js'
 import { isProductionDaemonDir, localDaemonDirChoice } from '../lib/daemon-dir.js'
+import { tunnelDaemonDir as tunnelDir } from '../lib/tunnel-daemon-dir.js'
 
 /**
  * Where it lives. `WALNUT_TUNNEL_DAEMON_DIR` is for tests (a throwaway dir).
@@ -41,12 +42,7 @@ import { isProductionDaemonDir, localDaemonDirChoice } from '../lib/daemon-dir.j
  * the keying, and so does the Mac that adopts it.
  */
 export function tunnelDaemonDir(env: NodeJS.ProcessEnv = process.env, home: string = os.homedir(), owner?: string): string {
-  const base = env.WALNUT_TUNNEL_DAEMON_DIR || path.join(home, '.local', 'state', 'open-walnut', 'primary-daemon')
-  if (owner === undefined) return base
-  // Device ids (and the names an earlier build keyed by) are
-  // [A-Za-z0-9][A-Za-z0-9_.-]{0,63}; anything else never names a dir.
-  if (!/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(owner)) throw new Error(`the key of the tunnel's Walnut server ${JSON.stringify(owner)} is not a device id`)
-  return path.join(`${base}.by-device`, owner, 'daemon')
+  return tunnelDir(env, home, owner)
 }
 
 /** Its streams: beside a keyed dir, or `<dir>-streams` for the unkeyed one. */
