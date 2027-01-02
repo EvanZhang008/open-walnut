@@ -237,10 +237,10 @@ final class OrgLightCardTests: XCTestCase {
             ])
         }
         let t = try closed(#","why":"The list was replaced.","unread":["rp-2"]"#)
-        XCTAssertEqual(OrgLightCard.of(input(t, first: true)).rows.map(\.state), [.ended(.init(word: "Acknowledged")), .plain])
+        XCTAssertEqual(OrgLightCard.of(input(t, first: true)).requests.flatMap(\.rows).map(\.state), [.ended(.init(word: "Acknowledged")), .plain])
         XCTAssertEqual(OrgLightCard.closedWhy(t), "The list was replaced.")
         let bare = try closed("")
-        XCTAssertEqual(OrgLightCard.of(input(bare, first: true)).rows.map(\.state), [.ended(.init(word: "Acknowledged")), .ended(.init(word: "Acknowledged"))])
+        XCTAssertEqual(OrgLightCard.of(input(bare, first: true)).requests.flatMap(\.rows).map(\.state), [.ended(.init(word: "Acknowledged")), .ended(.init(word: "Acknowledged"))])
         XCTAssertNil(OrgLightCard.closedWhy(bare))
     }
 
