@@ -150,7 +150,7 @@ describe('settling a held note by hand', () => {
     expect(sent).toEqual([]);
     expect((await queuedTells()).some((t) => t.mid === 'qm-close-1' && t.callerSid === SENDER && t.kind === 'dropped')).toBe(true);
     await vi.waitFor(async () => {
-      const line = (await readDeliveryLines(1)).find((l) => l.id === 'qm-close-1' && l.step === 'dropped');
+      const line = (await readDeliveryLines(2)).find((l) => l.id === 'qm-close-1' && l.step === 'dropped');
       expect(line?.why).toContain('said in the default instructions since');
     });
     expect(await stuckMessages(now)).toEqual([]);

@@ -6,6 +6,8 @@
  * it is or dropped with why, and old days are pruned.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import { existsSync, readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import path from 'node:path'
 import { createMockConstants } from '../../helpers/mock-constants.js'
@@ -75,12 +77,20 @@ describe('the steps of a message', () => {
 })
 
 describe('the ledger file', () => {
+  it('no test reads one day of it: a step goes to the UTC day of its own time, so one read is empty just after midnight', () => {
+    const root = path.resolve(__dirname, '../../..')
+    const files = execFileSync('git', ['ls-files', '-z', '--', 'tests/*.ts'], { cwd: root, encoding: 'utf8' }).split('\0').filter(Boolean)
+    const readers = files.filter((f) => existsSync(path.join(root, f))).map((f) => ({ f, src: readFileSync(path.join(root, f), 'utf8') })).filter((x) => x.src.includes('readDeliveryLines('))
+    expect(readers.length).toBeGreaterThan(5)
+    expect(readers.filter((x) => /readDeliveryLines\(\s*1\s*\)/.test(x.src)).map((x) => x.f)).toEqual([])
+  })
+
   it('records the bus events of the queue and the CLI', async () => {
     await onDeliveryEvent(ev(EventNames.SESSION_MESSAGE_QUEUED, { sessionId: 's1', messageId: 'qm-1', source: 'peer' }))
     await onDeliveryEvent(ev(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: 's1', count: 1, messageIds: ['qm-1'] }))
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's1', uuid: 'u-1', rowIds: ['qm-1'] }))
     await onDeliveryEvent(ev(EventNames.SESSION_BATCH_FAILED, { sessionId: 's1', messageIds: ['qm-5'], error: 'stopped', parked: true }))
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines.map((l) => l.step)).toEqual(['queued', 'written', 'read', 'parked'])
     const by = Object.fromEntries(trailsOf(lines).map((x) => [x.id, x]))
     expect(by['qm-1'].state).toBe('read')
@@ -95,11 +105,11 @@ describe('the ledger file', () => {
     dropParts('s3', [{ at: Date.now(), text: 'x', mid: 'mid-z' }], DROP_WHY.age)
     // Both steps are recorded after a module import the hold starts and does not wait for.
     await vi.waitFor(async () => {
-      const seen = await readDeliveryLines(1)
+      const seen = await readDeliveryLines(2)
       expect(seen.some((l) => l.step === 'carried')).toBe(true)
       expect(seen.some((l) => l.step === 'dropped')).toBe(true)
     })
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines.find((l) => l.step === 'carried')).toMatchObject({ id: 'qm-c', sessionId: 's2', ids: ['mid-a', 'mid-b'] })
     expect(lines.find((l) => l.step === 'dropped')).toMatchObject({ id: 'mid-z', sessionId: 's3', why: DROP_WHY.age })
   })
@@ -109,7 +119,7 @@ describe('the ledger file', () => {
     const taken = await pendingHeldNotices('s4')
     taken!.release()
     await quietWindow()
-    expect((await readDeliveryLines(1)).filter((l) => l.step === 'carried')).toEqual([])
+    expect((await readDeliveryLines(2)).filter((l) => l.step === 'carried')).toEqual([])
   })
 
   it('a message still waiting says for how many minutes, held, parked or queued; one that went on does not', () => {
@@ -134,7 +144,7 @@ describe('the ledger file', () => {
     await recordDelivery({ step: 'sent', id: 'qm-1', title: `a  title\nwith ${'x'.repeat(200)}` })
     const file = path.join(DELIVERY_LEDGER_DIR(), (await fs.readdir(DELIVERY_LEDGER_DIR()))[0])
     await fs.appendFile(file, '{"at":"2026-11-23T1')
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines).toHaveLength(1)
     expect(lines[0].title).toMatch(/^a title with x+$/)
     expect(lines[0].title!.length).toBeLessThanOrEqual(120)
@@ -179,14 +189,14 @@ describe('every way into a session has its row, with its task', () => {
     const raw = await enqueueMessage('s-perm', 'his words', { sentBy: 'person' })
     const sent = await enqueueMessage('s-ui', 'more words', { source: 'ui', taskId: 'task-ui' })
     await deliveryLedgerWritten()
-    const by = Object.fromEntries(trailsOf(await readDeliveryLines(1)).map((x) => [x.id, x]))
+    const by = Object.fromEntries(trailsOf(await readDeliveryLines(2)).map((x) => [x.id, x]))
     expect(by[raw.id]).toMatchObject({ state: 'queued', sessionId: 's-perm' })
     expect(by[raw.id].steps[0].source).toBe('person')
     expect(by[sent.id]).toMatchObject({ state: 'queued', sessionId: 's-ui', taskId: 'task-ui' })
     // The queue's own event says so, and is not recorded twice; a host's forwarded one still is.
     await onDeliveryEvent(ev(EventNames.SESSION_MESSAGE_QUEUED, { sessionId: 's-ui', messageId: sent.id, source: 'ui', ledgered: true }))
     await onDeliveryEvent({ name: EventNames.SESSION_MESSAGE_QUEUED, data: { sessionId: 's-host', messageId: 'qm-host-1', ledgered: true }, source: 'host-channel', timestamp: Date.now() } as never)
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines.filter((l) => l.id === sent.id && l.step === 'queued')).toHaveLength(1)
     expect(lines.filter((l) => l.id === 'qm-host-1' && l.step === 'queued')).toHaveLength(1)
   })
@@ -198,7 +208,7 @@ describe('every way into a session has its row, with its task', () => {
     await onDeliveryEvent({ name: EventNames.SESSION_MESSAGES_DELIVERED, data: { sessionId: 's-late', count: 1, messageIds: ['qm-late'] }, timestamp: happened } as never)
     // A time ahead of this clock (a host's clock running fast) is not trusted.
     await onDeliveryEvent({ name: EventNames.SESSION_MESSAGE_QUEUED, data: { sessionId: 's-late', messageId: 'qm-ahead' }, timestamp: Date.now() + 3_600_000 } as never)
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines.find((l) => l.step === 'read' && l.sessionId === 's-late')?.at).toBe(new Date(happened).toISOString())
     expect(lines.find((l) => l.step === 'written' && l.id === 'qm-late')?.at).toBe(new Date(happened).toISOString())
     expect(Date.parse(lines.find((l) => l.id === 'qm-ahead')!.at)).toBeLessThanOrEqual(Date.now())
@@ -211,7 +221,7 @@ describe('every way into a session has its row, with its task', () => {
       await onDeliveryEvent(ev(EventNames.SESSION_MESSAGES_DELIVERED, { sessionId: 's-pi', count: 1, messageIds: ['qm-pi'] }))
       await recordDelivery({ step: 'queued', id: 'qm-other', sessionId: 's-other' })
     } finally { setDeliveryTaskResolver(null) }
-    const lines = await readDeliveryLines(1)
+    const lines = await readDeliveryLines(2)
     expect(lines.filter((l) => l.id === 'qm-pi').map((l) => l.taskId)).toEqual(['mtaskpi-0001', 'mtaskpi-0001'])
     expect(lines.find((l) => l.id === 'qm-other')?.taskId).toBeUndefined()
   })
@@ -227,12 +237,12 @@ describe('every way into a session has its row, with its task', () => {
     await withStartLine(base, { message: '  ', taskId: 't-init' }, 'ui', false).commit('s-init')
     expect(commits).toEqual(['s-new', 's-two', 's-acp', 's-init'])
     // The two start lines are recorded after a module import the commit starts and does not wait for.
-    await vi.waitFor(async () => expect((await readDeliveryLines(1)).filter((l) => l.id.startsWith(START_LINE_PREFIX))).toHaveLength(2))
+    await vi.waitFor(async () => expect((await readDeliveryLines(2)).filter((l) => l.id.startsWith(START_LINE_PREFIX))).toHaveLength(2))
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's-new', uuid: 'u-first', taskId: 'mtaskfirst-1' }))
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's-two', uuid: 'u-cli', taskId: 'mtasktwo-1' }))
     // A later line with no row of the same session is not that first line again.
     await onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's-two', uuid: 'u-later' }))
-    const trails = trailsOf(await readDeliveryLines(1))
+    const trails = trailsOf(await readDeliveryLines(2))
     const starts = trails.filter((x) => x.id.startsWith(START_LINE_PREFIX))
     expect(starts.map((x) => ({ session: x.sessionId, task: x.taskId, state: x.state, from: x.from, reads: x.steps.filter((s) => s.step === 'read').length })).sort((a, b) => a.session!.localeCompare(b.session!))).toEqual([
       { session: 's-new', task: 'mtaskfirst-1', state: 'read', from: 'person', reads: 1 },
@@ -262,7 +272,7 @@ describe('every way into a session has its row, with its task', () => {
       now.mockReturnValue(real + 5_100)
       await recordDelivery({ step: 'written', id: 'qm-new-1', sessionId: 's-new-task' })
     } finally { now.mockRestore(); setDeliveryTaskResolver(null) }
-    const lines = (await readDeliveryLines(1)).filter((l) => l.id === 'qm-new-1')
+    const lines = (await readDeliveryLines(2)).filter((l) => l.id === 'qm-new-1')
     expect(lines.map((l) => l.taskId)).toEqual([undefined, 'mtasknew-0001'])
   })
 
@@ -282,7 +292,7 @@ describe('the turn that took a message failed', () => {
   const TOO_OLD = 'API Error: 400 Claude Code 2.1.322 does not support this model.'
   const user = (uuid: string, ...rowIds: string[]) => onDeliveryEvent(ev(EventNames.SESSION_USER_LINE, { sessionId: 's1', uuid, ...(rowIds.length ? { rowIds } : {}) }))
   const end = (over: object = {}) => onDeliveryEvent(ev(EventNames.SESSION_RESULT, { sessionId: 's1', result: 'done', ...over }))
-  const stateOf = async (id: string) => trailsOf(await readDeliveryLines(1)).find((x) => x.id === id)?.state
+  const stateOf = async (id: string) => trailsOf(await readDeliveryLines(2)).find((x) => x.id === id)?.state
   beforeEach(() => _resetDeliveryTurns())
 
   it('is not read until a clean turn, across failed turns, and an earlier read stays read', async () => {

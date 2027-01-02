@@ -46,7 +46,7 @@ const SID = 'eeeeeeee-1111-4222-8333-555555555555'
 const settle = deliveryLedgerWritten
 let ledger: { stop: () => void } | null = null
 
-const trail = async (id: string) => trailsOf(await readDeliveryLines(1)).find((t) => t.id === id)
+const trail = async (id: string) => trailsOf(await readDeliveryLines(2)).find((t) => t.id === id)
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
@@ -98,7 +98,7 @@ describe('a row that leaves the queue unsent says so in the ledger', () => {
       s.queues[NEW] = [{ ...m, sessionId: NEW }]
     }, true)
     await settle()
-    const moved = (await readDeliveryLines(1)).filter((l) => l.id === row.id && l.step === 'queued')
+    const moved = (await readDeliveryLines(2)).filter((l) => l.id === row.id && l.step === 'queued')
     expect(moved.map((l) => l.sessionId)).toEqual([SID, NEW])
     expect(moved[1].why).toBe(`moved from session ${SID}`)
   })
@@ -110,10 +110,10 @@ describe('a row on its way between queues (session-queue-transit.ts)', () => {
     const row = await enqueueMessage(SID, 'switch words')
     await takeIntoTransit('switch-t1', 'switch', SID, (r) => r.id === row.id)
     await settle()
-    expect((await readDeliveryLines(1)).filter((l) => l.id === row.id).map((l) => l.step)).toEqual(['queued'])
+    expect((await readDeliveryLines(2)).filter((l) => l.id === row.id).map((l) => l.step)).toEqual(['queued'])
     await landTransit('switch-t1', NEW)
     await settle()
-    const steps = (await readDeliveryLines(1)).filter((l) => l.id === row.id)
+    const steps = (await readDeliveryLines(2)).filter((l) => l.id === row.id)
     expect(steps.map((l) => [l.step, l.sessionId])).toEqual([['queued', SID], ['queued', NEW]])
   })
 
@@ -125,7 +125,7 @@ describe('a row on its way between queues (session-queue-transit.ts)', () => {
     await takeIntoTransit('host-t2', 'host', SID, (r) => r.id === took.id)
     await dropTransit('host-t2')
     await settle()
-    for (const id of [back.id, took.id]) expect((await readDeliveryLines(1)).filter((l) => l.id === id).map((l) => l.step), id).toEqual(['queued'])
+    for (const id of [back.id, took.id]) expect((await readDeliveryLines(2)).filter((l) => l.id === id).map((l) => l.step), id).toEqual(['queued'])
   })
 })
 
@@ -135,7 +135,7 @@ describe('a step a way out names is for the row it takes out, in that write only
     await mutateStore((s) => { noteQueueExit(row.id, 'dropped', { why: 'a recheck kept it' }); s.queues[SID]![0].status = 'processing' })
     await removeProcessed(SID, [row.id])
     await settle()
-    expect((await readDeliveryLines(1)).filter((l) => l.id === row.id).map((l) => l.step)).toEqual(['queued'])
+    expect((await readDeliveryLines(2)).filter((l) => l.id === row.id).map((l) => l.step)).toEqual(['queued'])
   })
 
   it('a row whose words rode another line is `written`, a host\'s give-back says nothing', async () => {
@@ -145,7 +145,7 @@ describe('a step a way out names is for the row it takes out, in that write only
     await withdrawQueuedLines(SID, [back.id])
     await settle()
     expect((await trail(rode.id))?.state).toBe('written')
-    expect((await readDeliveryLines(1)).filter((l) => l.id === back.id).map((l) => l.step)).toEqual(['queued'])
+    expect((await readDeliveryLines(2)).filter((l) => l.id === back.id).map((l) => l.step)).toEqual(['queued'])
   })
 })
 

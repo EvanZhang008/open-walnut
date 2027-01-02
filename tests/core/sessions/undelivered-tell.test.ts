@@ -51,7 +51,7 @@ async function settle(): Promise<void> {
   }
   await flushDropTells()
 }
-const steps = async (id: string) => (await readDeliveryLines(1)).filter((l) => l.id === id).map((l) => l.step)
+const steps = async (id: string) => (await readDeliveryLines(2)).filter((l) => l.id === id).map((l) => l.step)
 const tellOf = (sid: string) => held.get(sid)?.get(DROP_TELL_KEY)?.text ?? ''
 
 /** A peer's message to TARGET, sent by SENDER (as session-send-core.ts records it). */
@@ -95,12 +95,12 @@ describe('a message set aside tells its sender once, and the ledger has the park
     await parkMessages([row], `${HOST_REFUSED_REASON}: host_runs_sessions_off`)
     await settle()
     expect(await steps(row.id)).toEqual(['queued', 'sent', 'parked', 'told'])
-    const line = (await readDeliveryLines(1)).find((l) => l.id === row.id && l.step === 'parked')
+    const line = (await readDeliveryLines(2)).find((l) => l.id === row.id && l.step === 'parked')
     expect(line?.why).toContain('host_runs_sessions_off')
     expect(tellOf(SENDER)).toContain('not delivered yet')
     expect(tellOf(SENDER)).toContain('"Copy the recording"')
     // The trail's state is the park; `told` is no state.
-    expect(trailsOf(await readDeliveryLines(1)).find((t) => t.id === row.id)?.state).toBe('parked')
+    expect(trailsOf(await readDeliveryLines(2)).find((t) => t.id === row.id)?.state).toBe('parked')
 
     // Back in line and parked again: its sender is not told twice.
     await unparkMessage(TARGET, row.id)
@@ -169,7 +169,7 @@ describe('a message voided unsent tells its sender, and the notes that rode it t
     await parkMessages([row], `${HOST_REFUSED_REASON}: host_runs_sessions_off`)
     await settle()
     expect(tellOf(RIDER)).toContain('it rode message')
-    expect((await readDeliveryLines(1)).filter((l) => l.id === 'qm-rider-2' && l.step === 'told').map((l) => l.via)).toEqual(['note-wait', 'park'])
+    expect((await readDeliveryLines(2)).filter((l) => l.id === 'qm-rider-2' && l.step === 'told').map((l) => l.via)).toEqual(['note-wait', 'park'])
   })
 
   it('a host\'s queue fact that its row was dropped tells the sender here', async () => {
@@ -191,7 +191,7 @@ describe('a message voided unsent tells its sender, and the notes that rode it t
     await recordDelivery({ step: 'dropped', id, sessionId: TARGET, why: 'not delivered: its task is complete' })
     await settle()
     expect((await getSessionRequest(request.id))?.status).not.toBe('pending')
-    const told = (await readDeliveryLines(1)).filter((l) => l.id === id && l.step === 'told')
+    const told = (await readDeliveryLines(2)).filter((l) => l.id === id && l.step === 'told')
     expect(told).toHaveLength(1)
     expect(told[0].why).toContain(request.id)
     expect(tellOf(SENDER)).toBe('')
@@ -224,7 +224,7 @@ describe('the 11-26 case: a peer\'s ask its target\'s host refused, then retired
     // Parked where it is: answered through its request (the park proves it never ran).
     await vi.waitFor(async () => {
       await settle()
-      const first = (await readDeliveryLines(1)).filter((l) => l.id === row.id).map((l) => [l.step, l.via])
+      const first = (await readDeliveryLines(2)).filter((l) => l.id === row.id).map((l) => [l.step, l.via])
       expect(first).toContainEqual(['parked', undefined])
       expect(first).toContainEqual(['told', 'request'])
     }, { timeout: 20_000, interval: 200 })
@@ -383,7 +383,7 @@ describe('a message is dropped only after its sender was told, with its words', 
     await settle()
     expect(await endFolderWaits(TARGET, FOLDER_WAIT_ENDED.notMade)).toBe(1)
     await settle()
-    const told = (await readDeliveryLines(1)).filter((l) => l.id === row.id && l.step === 'told')
+    const told = (await readDeliveryLines(2)).filter((l) => l.id === row.id && l.step === 'told')
     expect(told.map((l) => [l.told, l.via])).toContainEqual([SENDER, 'request'])
   })
 
@@ -487,6 +487,6 @@ describe('a message is dropped only after its sender was told, with its words', 
     await parkMessages([row], GONE)
     await deleteMessage(TARGET, row.id)
     await settle()
-    expect((await readDeliveryLines(1)).filter((l) => l.id === row.id && l.step === 'told' && l.via === 'void')).toHaveLength(2)
+    expect((await readDeliveryLines(2)).filter((l) => l.id === row.id && l.step === 'told' && l.via === 'void')).toHaveLength(2)
   })
 })

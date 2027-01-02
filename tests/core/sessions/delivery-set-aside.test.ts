@@ -51,7 +51,7 @@ const GONE = 'Not sent: the working directory no longer exists (/gone)'
 const TRANSIENT = 'Not delivered: Claude Code exited before it read this message. Retry it.'
 let ledger: { stop: () => void } | null = null
 
-const trail = async (id: string) => trailsOf(await readDeliveryLines(1)).find((t) => t.id === id)
+const trail = async (id: string) => trailsOf(await readDeliveryLines(2)).find((t) => t.id === id)
 
 beforeEach(async () => {
   await fsp.rm(WALNUT_HOME, { recursive: true, force: true })

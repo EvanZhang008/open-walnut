@@ -141,7 +141,7 @@ describe('due quiet notes resume a stopped task held for the user in a quiet tur
     expect(startsOf(sid)).toBeGreaterThan(starts)
     const state = await heldNoteState('qm-resume-na')
     expect(isQuietRowId(state.row ?? '')).toBe(true)
-    const carried = (await readDeliveryLines(1)).filter((l) => l.step === 'carried' && (l as { ids?: string[] }).ids?.includes('qm-resume-na'))
+    const carried = (await readDeliveryLines(2)).filter((l) => l.step === 'carried' && (l as { ids?: string[] }).ids?.includes('qm-resume-na'))
     expect(carried).toHaveLength(1)
     expect(await getQueue(sid)).toEqual([])
     // Nothing the user sees moved.
@@ -163,7 +163,7 @@ describe('due quiet notes resume a stopped task held for the user in a quiet tur
 
     expect(startsOf(sid)).toBeGreaterThan(starts)
     expect(isQuietRowId((await heldNoteState('qm-resume-sz')).row ?? '')).toBe(true)
-    expect((await readDeliveryLines(1)).some((l) => l.step === 'carried' && (l as { ids?: string[] }).ids?.includes('qm-resume-sz'))).toBe(true)
+    expect((await readDeliveryLines(2)).some((l) => l.step === 'carried' && (l as { ids?: string[] }).ids?.includes('qm-resume-sz'))).toBe(true)
     expect(await seen(taskId)).toEqual(before)
     expect((await getTask(taskId) as { start_date?: string }).start_date).toBe(day)
     expect(pushes).toEqual([])

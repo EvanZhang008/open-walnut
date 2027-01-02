@@ -127,7 +127,7 @@ const MIN = 60_000;
 async function toldInLedger(mid: string, n = 1): Promise<Array<{ via?: string; told?: string; sessionId?: string }>> {
   let out: Array<{ via?: string; told?: string; sessionId?: string }> = [];
   await vi.waitFor(async () => {
-    out = (await readDeliveryLines(1)).filter((l) => l.id === mid && l.step === 'told');
+    out = (await readDeliveryLines(2)).filter((l) => l.id === mid && l.step === 'told');
     expect(out).toHaveLength(n);
   });
   return out;
@@ -531,7 +531,7 @@ describe('held notes that asked for no reply, past the max hold', () => {
     expect(await heldNoteState('qm-st')).toMatchObject({ state: 'delivered', row: row.id });
     expect(heldNoticeKeys(SENDER)).toEqual([]);
     // The ledger says that tell was taken back before the sender read it.
-    await vi.waitFor(async () => expect((await readDeliveryLines(1)).filter((l) => l.id === 'qm-st' && l.step === 'untold')).toHaveLength(1));
+    await vi.waitFor(async () => expect((await readDeliveryLines(2)).filter((l) => l.id === 'qm-st' && l.step === 'untold')).toHaveLength(1));
   });
 
   it('a waiting tell no live session takes: the note reads not told, is told again a max hold later, and again if the sender\'s task completes first', async () => {
