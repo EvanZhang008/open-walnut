@@ -56,8 +56,8 @@ export interface ReplyComposerProps {
   stayLive?: boolean;
   /** Its words answer an open decision now (org/answer-fields.tsx): an option pressed beside it goes with them. None: never. */
   answers?: () => boolean;
-  /** The words the box shows, whenever they change: typed, dictated, restored, come from another window, emptied by a send (ChatInput onValueChange). */
-  onValueChange?: (text: string) => void;
+  /** The words the box shows, whenever they change: typed, dictated, restored, come from another window, emptied by a send (ChatInput onValueChange); `here`: his caret is in this very box. */
+  onValueChange?: (text: string, here?: boolean) => void;
 }
 
 export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId, taskId, testId = 'org-answer-input', sendTestId = 'org-answer-send', sendTitle = 'Send', label, holdHeight: holds = false, holdOnSend = false, letsGoAtSend = false, stayLive = false, onValueChange, answers }: ReplyComposerProps) {
@@ -159,7 +159,7 @@ export function ReplyComposer({ placeholder, draftKey: ownKey, onSend, sessionId
         sendTestId={sendTestId}
         sendTitle={sendTitle}
         // Marked while it holds words, for what is drawn on its outline and for the key drawn in it (styles/one-card-view.css), with no draw of the card for a letter he types.
-        onValueChange={(text: string) => { const written = !!text.trim(); box.current?.toggleAttribute('data-written', written); inRow?.(box.current, written); onValueChange?.(text); }}
+        onValueChange={(text: string) => { const written = !!text.trim(); box.current?.toggleAttribute('data-written', written); inRow?.(box.current, written); onValueChange?.(text, !!box.current?.contains(document.activeElement)); }}
       />
     </div>
   );

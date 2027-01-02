@@ -11,7 +11,7 @@ import type { ImageAttachment } from '@/api/chat';
 import { askReplyDraftKey, boxDraftKey, cardDraftKey, decisionDraftKey } from './thread-box-draft';
 import { AnswerFieldsContext, useAnswerFields, withOption, type WordsSend } from './answer-fields';
 import { optionWithWords } from './option-words';
-import { DecidedPick, DecisionDraft } from './card-field-slot';
+import { DecidedPick, DecisionDraft, useTypedFor } from './card-field-slot';
 import { useHeldWords } from './held-press';
 import { keptQuestionOf } from './kept-question';
 import { decisionOf } from './card-field-target';
@@ -97,7 +97,7 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
    * locks where they go whenever words appear (card-field-target.ts; review r3 finding 1: his keys alone
    * left words from another window with no lock and no line).
    */
-  onWords?: (value: string) => void;
+  onWords?: (value: string, here?: boolean) => void;
   /** Its words answer the card's open decision now: an option pressed beside it goes with them (answer-fields.tsx). */
   answers?: () => boolean;
   /** The card's one field's note slot (thread-sending.tsx FieldNote): where its words go, his reply on its way, or its kept room; its "Not sent" takes the same slot. */
@@ -131,12 +131,12 @@ export function FollowUp({ threadId, title, owner, cardOwner, onSend, failure, b
   const voiced = useRef(false), voice = useVoiceSent(threadId);
   if (voice === 'unheard') voiced.current = true; else if (!failed) voiced.current = false;
   const sendId = box ? 'org-thread-box-follow-send' : 'org-thread-follow-send';
-  const words = (v: string) => {
+  const words = (v: string, here?: boolean) => {
     if (goesTo && v) { typedOn.current = true; setSentTo(false); }
     // He emptied it: nothing is left that did not go. A send on its way empties it too.
     if (light && !v.trim() && had.current && !onWay.current) forgetNotSent(key);
     had.current = !!v.trim();
-    onWords?.(v);
+    onWords?.(v, here);
   };
   const drop = () => { forgetNotSent(key); discardDraft(key); setFailed(false); setDropped((n) => n + 1); onWords?.(''); };
   // A send that failed before this card was drawn is said only while what he sent stands here: a voice he let go of leaves nothing.
@@ -402,7 +402,8 @@ export function NeedsAnswer({ t, owner, onFollowUp, snoozed, state, watched, opt
 
 /** A decision's own field. */
 function OwnWords({ asking, ...p }: { asking: boolean; draft: string } & Parameters<typeof FollowUp>[0]) {
-  return <><DecisionDraft draft={asking ? p.draft : null} /><FollowUp {...p} /></>;
+  const typed = useTypedFor(asking ? p.draft : null);
+  return <><DecisionDraft draft={asking ? p.draft : null} /><FollowUp {...p} onWords={(v, here) => { p.onWords?.(v); typed(v, here); }} /></>;
 }
 
 /**

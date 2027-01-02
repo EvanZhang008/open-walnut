@@ -11,7 +11,7 @@ import type { CardBox } from './thread-card-boxes-model';
 import type { OpenDecision } from './card-field-target';
 import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { draftOfAsked, keepAsked, wordsBackFrom } from './thread-box-draft';
-import { noteAsks } from './words-begun';
+import { asksOf, noteAsks } from './words-begun';
 
 export interface CardFieldSlot {
   /** What he sent from a Reply stands in its place (sent-in-place.ts). */
@@ -82,18 +82,26 @@ export function useKeptKey(own: string): string {
  * A decision's own field, by its draft key (null: he answered it, or it takes no words). Words he began for this question elsewhere
  * on the card (an earlier version's fields) come into it as it is drawn. One with a key of its own kind (an ask's, a letter's, a
  * Board choice's) is remembered beside the question while it holds words, for when the thread asks it no more (thread-box-draft.ts).
+ * Two places may draw one draft, each at another question of the card (the list at the one he reads, the chat at the newest): which one
+ * the words are for is said by the field he types in (useTypedFor). Here it is only filled in where nothing says it, or each would
+ * write over the other, told of it every time, without end.
  */
 export function useDecisionField(draft: string | null): void {
   const of = useContext(AskedContext), past = !!useContext(DecidedPick)?.past;
   useEffect(() => {
     if (!of || !draft || past) return undefined;
     wordsBackFrom(of.id, of.asked, draft, of.box);
-    const keep = () => { keepAsked(of.id, of.asked, draft, of.named); if (of.ask) noteAsks(draft, draftHolds(draft) ? of.ask : undefined); };
+    const keep = () => { keepAsked(of.id, of.asked, draft, of.named); if (of.ask) noteAsks(draft, draftHolds(draft) ? asksOf(draft) ?? of.ask : undefined); };
     keep();
     const off = onDraftKeys(keep);
     // Once its composer has put down his last letters.
     return () => { off(); setTimeout(keep, 0); };
   }, [of && JSON.stringify(of), draft, past]); // eslint-disable-line react-hooks/exhaustive-deps -- `of` by what it says
+}
+/** Told what stands in the field of `draft` (null: it takes no words), and whether his caret is in it: as he types there, his words are for the question this field asks. */
+export function useTypedFor(draft: string | null): (value: string, here?: boolean) => void {
+  const ask = useContext(AskedContext)?.ask;
+  return (value, here) => { if (here && draft && ask && value.trim()) noteAsks(draft, ask); };
 }
 /**
  * The same, drawn before the field it is for: a box reads the pictures kept under its key as it is mounted, by an effect of its own, so the
