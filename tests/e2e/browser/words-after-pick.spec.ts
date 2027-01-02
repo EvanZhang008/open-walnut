@@ -15,6 +15,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { dailyPageFlags, pinPageFlags } from './page-flags'
+import { STILL_FRAMES } from './scroll-settled'
 import { beforeAnySend } from './sent-row-time'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { answerTaskList } from './task-list-stub'
@@ -216,6 +217,10 @@ async function asksMore(request: APIRequestContext, at: { lead: string; sid: str
   if (how === 'card') { const r = await request.patch(`/api/v1/tasks/${at.lead}/threads/${at.id}`, { data: { state: 'needs', ask: NEWS, reply: `The bulbs came. ${NEWS}`, options: [{ label: 'By the gate' }, { label: 'By the wall' }], user_kind: 'user_own', user_kind_why: 'Only the user knows the garden' }, headers: caller }); expect(r.ok(), await r.text()).toBe(true) }
   else { const r = await request.post(`/api/v1/sessions/${at.sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from([`<walnut-card open="${at.id}"/>`, `The bulbs came. ${NEWS}`, `<walnut-card thread="${at.id}" state="needs" ask="${NEWS}" options="By the gate; By the wall" kind="user_own" why="Only the user knows the garden" latest="The bulbs"/>`].join('\n')).toString('base64url')}` }, headers: caller }); expect(r.ok(), await r.text()).toBe(true) }
 }
+/** The page's own read of the threads that first holds `words`: asked for before the step that brings them. */
+const readOf = (page: Page, words: string) => page.waitForResponse(async (r) => r.request().method() === 'GET' && /\/threads(\?|$)/.test(r.url()) && (await r.text().catch(() => '')).includes(words), { timeout: 60_000 })
+/** What the page drew of it is over: `at` has stood in one place for so many frames in a row. */
+const atRest = (at: Locator) => at.evaluate((el, frames) => new Promise<void>((done) => { let last = NaN, same = 0; const look = () => { const y = el.getBoundingClientRect().top; same = y === last ? same + 1 : 0; last = y; if (same >= frames) done(); else requestAnimationFrame(look) }; look() }), STILL_FRAMES)
 const HALVES: Array<{ width: number; how: 'card' | 'reply'; view: 'list' | 'thread' | 'conversation' | 'top' }> = [1568, 390].flatMap((width) => (['card', 'reply'] as const).flatMap((how) => (['list', 'thread', 'conversation', 'top'] as const).map((view) => ({ width, how, view }))))
 for (const { width, how, view } of HALVES) test(`half a sentence after a pick stays as a question comes ${how === 'card' ? 'on the card' : 'with a reply'}: ${view}, ${width}`, async ({ page, request }) => {
   const id = `th-00001${(n + 1).toString(16).padStart(3, '0')}0000`, { lead } = await leadWith(request, [id], true, [POTS]), sid = await startNode(request, lead), top = view === 'top'
@@ -252,10 +257,12 @@ for (const { width, how, view } of HALVES) test(`half a sentence after a pick st
   if (top && width === 390) expect.soft(await page.locator('.light-own-reply:has(textarea:focus)').evaluate((r) => r.parentElement!.getBoundingClientRect().right - r.querySelector('.wn-input')!.getBoundingClientRect().right), 'no room is kept beside his words').toBeLessThanOrEqual(8)
   await shot('before')
   expect.soft(await rowHeight(), 'and so have its first words').toBeLessThanOrEqual(50)
+  const read = readOf(page, NEWS)
   await asksMore(request, { lead, sid, id }, how)
   const now = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!, asks = async () => (await now()).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask')
   await expect.poll(async () => (await asks()).some((r) => r.ask === NEWS), { timeout: 60_000, message: 'the new question is stored' }).toBe(true)
-  await page.waitForTimeout(3000) // eslint-disable-line playwright/no-wait-for-timeout -- the page has heard of it, and its next looks are over
+  await read
+  await atRest(page.locator('body, textarea:focus').last())
   await shot('came')
   expect.soft(await his(), 'one field, with his words and his caret, where it was').toEqual([{ ...before, top: expect.any(Number) }])
   expect.soft(Math.abs(((await his())[0]?.top ?? 0) - before.top), 'the field has not moved').toBeLessThanOrEqual(1)
@@ -290,9 +297,11 @@ for (const width of [1568, 390]) for (const view of ['list', 'conversation'] as 
   await page.keyboard.type(WORDS)
   const field = page.locator('textarea:focus'), before = { ...(await tops()), field: Math.round((await field.boundingBox())!.y) }
   await shot('typed')
+  const read = readOf(page, WORDS)
   await page.keyboard.press('Enter')
   await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!.messages.some((m) => m.text === WORDS), { timeout: 30_000 }).toBe(true)
-  await page.waitForTimeout(1500) // eslint-disable-line playwright/no-wait-for-timeout -- every draw of the send is over
+  await read
+  await atRest(field)
   await shot('sent')
   const after = { ...(await tops()), field: Math.round((await field.boundingBox())!.y) }, bubble = (await card.getByText(WORDS, { exact: true }).filter({ visible: true }).last().boundingBox())!
   expect.soft(Math.abs(after.field - before.field), `the field stays: ${JSON.stringify({ before, after, bubble })}`).toBeLessThanOrEqual(1)
