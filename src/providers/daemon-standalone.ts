@@ -3335,7 +3335,7 @@ const sessionActs = createSessionActs({
   ask: (sid, prefix, request, timeoutMs) => ofSession(sid, (row) => engines.interrupt(row), () => liveSettings.ask(sid, prefix, request, timeoutMs)),
   turnOf: (sid) => {
     const row = engines.engineOf(sid)
-    if (row) return engines.turnNow(row)
+    if (row) return engines.turnToEnd(row)
     const session = sessions.get(sid)
     if (!session || session.state === 'dead') return null
     const snap = assembleSessionSnapshot(session)

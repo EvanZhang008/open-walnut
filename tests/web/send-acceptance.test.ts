@@ -33,7 +33,7 @@ vi.mock('@/api/ws', () => ({
 }))
 
 import { confirmKept, keptRowOf, noteKept, onKept, sendSessionMessage } from '../../web/src/api/session-send'
-import { acceptedBubble, applyLateKept, shownSendError, type AcceptableBubble } from '../../web/src/components/sessions/send-acceptance'
+import { acceptedBubble, applyLateKept, shownSendError, turnOnItsWay, type AcceptableBubble } from '../../web/src/components/sessions/send-acceptance'
 
 const U1 = '11111111-1111-4111-8111-111111111111'
 const U2 = '22222222-2222-4222-8222-222222222222'
@@ -106,6 +106,19 @@ describe('shownSendError: the red line goes with its send', () => {
   it('an error with no send (a paste upload) stays', () => {
     expect(shownSendError({ text: 'Large paste upload failed' }, [])).toBe('Large paste upload failed')
     expect(shownSendError(null, [])).toBeNull()
+  })
+})
+
+describe('turnOnItsWay: Stop is offered while an engine wakes', () => {
+  const at = (over: Record<string, unknown>) => turnOnItsWay([{ queueId: 'qm-1', status: 'received', ...over } as never])
+  it('from the server\'s yes until the turn has the message', () => {
+    expect(at({})).toBe(true)
+    expect(at({ status: 'pending' })).toBe(false)
+    expect(at({ status: 'delivered' })).toBe(false)
+    expect(at({ status: 'failed', parked: true })).toBe(false)
+  })
+  it('not for a message that waits for something else, or is being changed', () => {
+    for (const over of [{ heldReason: 'x' }, { afterTurn: true }, { changing: true }, { waitsForConnection: true }, { waitsFor: 'host' }]) expect(at(over)).toBe(false)
   })
 })
 

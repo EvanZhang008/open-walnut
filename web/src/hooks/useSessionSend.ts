@@ -1035,11 +1035,12 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     log.info('send', 'stop turn requested', { sessionId });
     try {
       await wsClient.sendRpc('session:interrupt', { sessionId });
+      setSendErrorState((was) => (was?.stop ? null : was));
       return true;
     } catch (e) {
       const err = e as Error;
       log.error('send', 'stop turn failed', { sessionId, error: err.message });
-      setSendError(`Stop failed: ${err.message}`);
+      setSendErrorState({ text: `Stop failed: ${err.message}`, stop: true });
       return false;
     }
   }, []);

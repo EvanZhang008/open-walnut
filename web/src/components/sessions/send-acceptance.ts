@@ -81,18 +81,28 @@ export function applyLateKept<T extends AcceptableBubble>(
   return { next: changed ? next : bubbles, settled };
 }
 
+/**
+ * A message of the person's is with the server and its turn has not begun: an engine that wakes takes seconds to. Stop
+ * works on it already, so the composer offers it. Not one that waits for something else, or that is being changed.
+ */
+export function turnOnItsWay(bubbles: ReadonlyArray<AcceptableBubble & { heldReason?: string; afterTurn?: boolean; changing?: boolean }>): boolean {
+  return bubbles.some((m) => m.status === 'received' && !m.heldReason && !m.afterTurn && !m.changing && !m.waitsForConnection && !m.waitsFor);
+}
+
 /** The panel's red line: the send it is about, by user line, when there is one. */
 export interface SendErrorState {
   text: string;
   userUuid?: string;
   /** The failed send's bubble shows this error itself (its badge and its Retry). */
   bubble?: boolean;
+  /** It says a Stop failed: a later Stop that worked takes it away. */
+  stop?: boolean;
 }
 
 /**
  * The line shows while the send it is about still reads failed. A send the
  * server proved it kept (or history shows) takes its line with it; an error with
- * no send (a paste upload, a Stop) stays until the next send.
+ * no send (a paste upload, a Stop) stays until the next send; a Stop's also until one works.
  */
 export function shownSendError(err: SendErrorState | null, bubbles: readonly AcceptableBubble[]): string | null {
   if (!err) return null;

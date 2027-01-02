@@ -40,6 +40,10 @@ breaking changes).
 
 ### Fixed
 
+- Stop works while Codex, OpenCode, Gemini, Pi and the other engines beside Claude Code still start: the message
+  does not run, and your words are back in the box. Stop is shown from the moment the message is sent. When an
+  engine does not confirm the Stop, the page says so
+- OpenCode no longer stops answering a few seconds after it starts, which left the next message waiting
 - A machine on the host network comes back after a restart. One that joined before Walnut moved its
   runtime files out of `/tmp` went on looking for its Walnut server there, so it stayed
   "reachable, but its Walnut server did not take the connection" until its network was set up again.

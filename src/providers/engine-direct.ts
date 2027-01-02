@@ -105,6 +105,9 @@ export type EngineDelivery =
   | { ok: false; reason: EngineRefusal; error: string; written?: undefined }
   | { ok: false; reason: string; error: string; written: 'line' }
 
+/** `stop`: the stops of its worker when it came. `gone`: its prompt went to the worker. */
+interface OnItsWay { runtimeId: string; stop: number; gone: boolean; answer: Promise<EngineDelivery> }
+
 export type EngineAnswer = { ok: true; fields: Record<string, unknown> } | { ok: false; error: string; errorKind: string }
 
 /** Why a mode of an engine session is not changed here. */
@@ -125,7 +128,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   const STOP_WAIT_MS = 12_000
   const KEPT = 200
   /** A message on its way to its worker: the same one asked for again meanwhile waits for that. */
-  const inFlight = new Map<string, Promise<EngineDelivery>>()
+  const inFlight = new Map<string, OnItsWay>()
   /** Stops of a worker: a delivery that waited behind one does not start it again. */
   const stops = new Map<string, number>()
   /** How each prompt answered here was answered, for a second press whose first answer was lost. */
@@ -156,22 +159,26 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   function deliver(row: EngineRow, text: string, messageId: string, o: { start: boolean; stopFence?: string | null }): Promise<EngineDelivery> {
     const key = `${row.runtimeId}\n${messageId}`
     const running = inFlight.get(key)
-    if (running) return running.then((r) => (r.ok ? { ...r, duplicate: true as const } : r))
-    const stop = stops.get(row.runtimeId) ?? 0
-    const mine = deps.gate(row.runtimeId, () => deliverNow(row, text, messageId, o, stop))
+    if (running) return running.answer.then((r) => (r.ok ? { ...r, duplicate: true as const } : r))
+    const way = { runtimeId: row.runtimeId, stop: stops.get(row.runtimeId) ?? 0, gone: false }
+    const answer = deps.gate(row.runtimeId, () => deliverNow(row, text, messageId, o, way))
       .finally(() => { inFlight.delete(key) })
-    inFlight.set(key, mine)
-    return mine
+    inFlight.set(key, Object.assign(way, { answer }))
+    return answer
   }
 
-  async function deliverNow(row: EngineRow, text: string, messageId: string, o: { start: boolean; stopFence?: string | null }, stop: number): Promise<EngineDelivery> {
+  /** A message on its way here may still start a turn: no stop came after it, or the worker has its prompt already. */
+  const turnComes = (runtimeId: string): boolean =>
+    [...inFlight.values()].some((w) => w.runtimeId === runtimeId && (w.gone || (stops.get(runtimeId) ?? 0) === w.stop))
+
+  async function deliverNow(row: EngineRow, text: string, messageId: string, o: { start: boolean; stopFence?: string | null }, way: Omit<OnItsWay, 'answer'>): Promise<EngineDelivery> {
     const had = async () => (await deps.taken(row.runtimeId, [messageId])).found.includes(messageId)
     if (await had()) {
       deps.log('info', 'engine direct: the session has this message already; not given again', { sid: row.sid, messageId })
       return { ok: true, duplicate: true }
     }
     const last = o.stopFence === undefined ? undefined : deps.lastStop(row)
-    const stopped = () => (stops.get(row.runtimeId) ?? 0) !== stop
+    const stopped = () => (stops.get(row.runtimeId) ?? 0) !== way.stop
     const stoppedAnswer: EngineDelivery = { ok: false, reason: 'session_stopped', error: 'the session was stopped after this message' }
     if (stopped() || (last && last !== o.stopFence)) return stoppedAnswer
     let started = false
@@ -189,6 +196,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
       const say = { sid: row.runtimeId, budgetSid: row.sid, walnutMessageId: messageId, text }
       let r: OpAnswer
       let steered = false
+      way.gone = true
       if (state?.turnActive) {
         // Into the running turn only when the engine never makes a turn of its own of it, as the server asks for it.
         if (!state.capabilities.steering || !state.capabilities.steeringInjectOnly) return turnRuns()
@@ -205,7 +213,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
       }
       // The stop ended the worker under it: not given to a new one. Its journal says whether the old one read it.
       if (stopped()) return await had() ? { ok: true } : stoppedAnswer
-      if (r.errorKind === 'no_worker') continue
+      if (r.errorKind === 'no_worker') { way.gone = false; continue }
       // The turn ended under a steer, or began under a prompt: nothing of it went in.
       if (r.errorKind === TURN_RUNS || r.errorKind === 'steer_race' || r.errorKind === 'no_turn' || (steered && r.errorKind === 'protocol')) return turnRuns()
       const refused = OP_NOT_GIVEN.find((kind) => kind === r.errorKind)
@@ -218,10 +226,20 @@ export function createEngineDirect(deps: EngineDirectDeps) {
 
   const turnRuns = (): EngineDelivery => ({ ok: false, reason: TURN_RUNS, error: 'a turn is running, and this engine takes no words into it' })
 
-  /** The turn in the shape an interrupt reads (session-act-core.ts): `lastResultAt` changes when one ends. */
+  /** The turn of a worker that runs, or null: `lastResultAt` changes when one ends. */
   function turnNow(row: EngineRow): TurnNow | null {
     const t = deps.turnOf(row.runtimeId)
     return t ? { active: t.active || t.control, lineWaits: false, leftRunning: t.leftRunning, lastResultAt: t.ended } : null
+  }
+
+  /**
+   * What an interrupt goes by (session-act-core.ts): the turn that runs, or one on its way. A worker can take many
+   * seconds to start, and until it is up no turn shows: an interrupt that read only the turn found nothing to end.
+   */
+  function turnToEnd(row: EngineRow): TurnNow | null {
+    const now = turnNow(row)
+    if (!turnComes(row.runtimeId)) return now
+    return { active: false, leftRunning: false, lastResultAt: null, ...now, lineWaits: true }
   }
 
   /** End the running turn: the engine's own way when it has one, else its process group (acp-daemon.ts acpAbortTurn). */
@@ -230,6 +248,8 @@ export function createEngineDirect(deps: EngineDirectDeps) {
     supersede(row)
     const r = await deps.runOp({ sid: row.runtimeId, commandId: `qx-${deps.now().toString(36)}` }, 'cancel')
     if (!r.ok && r.errorKind === 'no_worker') return { wrote: 'dead', response: null }
+    // Not answered, and nothing runs or is on its way: nothing is left for it to end.
+    if (!r.ok && !turnNow(row)?.active && !turnComes(row.runtimeId)) return { wrote: 'dead', response: null }
     return { wrote: 'ok', response: r.ok ? { subtype: 'success', response: {} } : null }
   }
 
@@ -311,7 +331,7 @@ export function createEngineDirect(deps: EngineDirectDeps) {
   }
 
   return {
-    engineOf: deps.engineOf, pidOf: (row: EngineRow) => deps.heldBy(row.runtimeId)?.pid ?? null, status, deliver, turnNow, interrupt, stop, answer,
+    engineOf: deps.engineOf, pidOf: (row: EngineRow) => deps.heldBy(row.runtimeId)?.pid ?? null, status, deliver, turnNow, turnToEnd, interrupt, stop, answer,
     taken: (row: EngineRow, ids: string[]) => deps.taken(row.runtimeId, ids),
   }
 }

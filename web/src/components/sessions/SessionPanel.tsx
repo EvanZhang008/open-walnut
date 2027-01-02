@@ -14,6 +14,7 @@ import { isShown, RouteShownSignalContext, whileShown } from '@/contexts/RouteSh
 import { stableHtml } from '@/hooks/useStableHtml';
 import { PauseGlyphIcon, PlayGlyphIcon, WarningTriangleIcon } from '@/components/common/PhoneIcons';
 import { ContextFullBanner } from './ContextFullBanner';
+import { turnOnItsWay } from './send-acceptance';
 import { needsContextRecovery } from '@/utils/context-full';
 import { useStableNavigate } from '@/hooks/useStableNavigate';
 import { copyTextDeferred } from '@/utils/clipboard';
@@ -2950,7 +2951,8 @@ const SessionPanelBody = memo(function SessionPanelBody({ keptChain, sessionId, 
   // Walnut's own idle compaction is quiet: the composer stays as it was (a send, never a Stop), and a
   // message typed meanwhile goes out after it (the CLI runs it as its own turn).
   const idleCompacting = useIdleCompacting(sessionId);
-  const composerStreaming = isStreaming && !idleCompacting;
+  // An engine that wakes shows no turn for seconds, and Stop keeps its message from starting one.
+  const composerStreaming = (isStreaming || (engineIsAcp && turnOnItsWay(optimisticMsgs))) && !idleCompacting;
   const compactContext = useCompactContext({
     sessionId: onQuestionPage || engineSwitch.pick ? undefined : sessionId,
     session,

@@ -4,6 +4,7 @@
  */
 import { expect, it } from 'vitest'
 import { createEngineDirect } from '../../src/providers/engine-direct.js'
+import { createSessionActs } from '../../src/providers/session-act-core.js'
 
 const ROW = { home: '/fixture/home', sid: '40000000-0000-4000-8000-0000000000c9', runtimeId: 'acp-painter' }
 
@@ -58,4 +59,23 @@ it('taken only after the stop: its turn is ended too', async () => {
   accept()
   expect(await sent).toMatchObject({ ok: true })
   expect(m.ops).toEqual(['prompt', 'cancel', 'cancel'])
+})
+
+it('the person\'s Stop through the companion gets there too, though no turn shows while the worker starts', async () => {
+  const m = machine({ up: false })
+  const acts = createSessionActs({
+    now: () => Date.now(), sleep: (ms: number) => new Promise((r) => setTimeout(r, ms)), log: () => {},
+    ask: () => m.engines.interrupt(ROW as never), turnOf: () => m.engines.turnToEnd(ROW as never),
+    taken: () => true, journal: () => true, pending: () => [], lost: () => null, idsOfLines: async () => [], markersOf: async () => ({ found: [], complete: true }),
+  } as never)
+  const press = () => acts.interrupt(ROW.home, ROW.sid, { actId: crypto.randomUUID(), requestedAt: '2026-10-10T10:00:00.000Z', person: true })
+  // Nothing on its way: nothing is asked of the engine.
+  await press()
+  expect(m.ops).toEqual([])
+  const sent = acts.around(ROW.sid, ['qm-1'], () => m.send())
+  await tick()
+  expect(await press()).toMatchObject({ ok: true })
+  m.start()
+  expect(await sent).toMatchObject(STOPPED)
+  expect(m.ops).toEqual(['cancel'])
 })

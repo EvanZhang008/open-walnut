@@ -17644,7 +17644,7 @@ export class SessionRunner {
         sessionId: deliverySessionId, count: 1, messageIds: [message.id],
       }, ['main-ai'], { source: 'session-runner' })
     } catch (err) {
-      if (err instanceof DeliveryWithdrawnError && err.handedOver) {
+      if (err instanceof DeliveryWithdrawnError && err.cut) {
         // A Stop ended the worker its prompt had gone to: read there, it is the stopped turn's; else it never ran.
         const at = session.sessionId ?? sessionId
         if (!session.hasTaken(message.id)) return await this.setStoppedAside(at, [message.id])
@@ -18652,23 +18652,27 @@ export class SessionRunner {
     await this.interruptNativeSession(sessionId, 'stop', stoppedBy)
   }
 
-  /** `unsent`: the messages this Stop kept from leaving. Throws when the turn could not be ended. */
-  private async stopAcpTurn(sessionId: string, acp: AcpSession, unsent: string[]): Promise<void> {
+  /** `before`: the messages this Stop kept from leaving so far. Throws when the turn could not be ended. */
+  private async stopAcpTurn(sessionId: string, acp: AcpSession, before: string[]): Promise<void> {
     const ids = new Set([sessionId, acp.sessionId ?? sessionId])
     for (const id of ids) {
       // A send the budget held must not go out after the Stop either.
       this.cancelBudgetRetry(id)
       this.acpAbortInProgress.add(id)
     }
+    // Asked once more: a message may have set out while the mark was written.
+    let aside = [...before, ...acp.stopSends()]
     try {
       // Nothing runs and nothing is on its way: the Stop is for the message about to go. Left in the queue as held, it
       // would run first at the person's next word.
-      const next = unsent.length === 0 && acp.activity === 'idle' && !acp.sendsGone ? await this.nextPending(acp.sessionId ?? sessionId) : []
+      if (aside.length === 0 && acp.activity === 'idle' && !acp.sendsGone) aside = await this.nextPending(acp.sessionId ?? sessionId)
       // Their words are back before the engine is up, which can take half a minute.
-      await Promise.all([this.setStoppedAside(acp.sessionId ?? sessionId, [...unsent, ...next]), acp.stopTurn()])
+      await Promise.all([this.setStoppedAside(acp.sessionId ?? sessionId, aside), acp.stopTurn()])
     } finally {
       for (const id of ids) this.acpAbortInProgress.delete(id)
     }
+    // No turn ran, so none ends to hand out what waits behind: held until the person's word, sent after anyone else's Stop.
+    if (aside.length > 0) void this.drainAcpQueue(acp, acp.sessionId ?? sessionId).catch((err) => log.session.warn('acp: the queue was not looked at after a Stop', { sessionId, error: String(err) }))
   }
 
   /**
