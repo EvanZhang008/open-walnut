@@ -6,6 +6,8 @@ breaking changes).
 
 ## [Unreleased]
 
+## [0.6.55] - 2027-01-02
+
 ### Changed
 
 - After this version, going back to 0.6.53 shows some Threads answers you had read as unread again.
