@@ -28,6 +28,7 @@ const PLANT_TYPED = 'Fewer trips please, put them in one van', PLANT_SAID = 'All
 const NEW_HINGE = 'A new hinge is on, the door shuts.', SHOPS = 'Two shops have it. My pick is the near one.'
 let look: Look | undefined
 let release: RestoreServerFlags | undefined
+let sid = ''
 test.setTimeout(240_000)
 test.beforeAll(async ({ request }) => {
   test.setTimeout(240_000)
@@ -50,7 +51,7 @@ test.beforeAll(async ({ request }) => {
   ]))
   // His words on a decision answer it, as in daily use: without that switch it stays open, and the next question gives its words back as his to read.
   release = await holdServerFlags(request, (await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457))).walnutHome, { ...TIME_SERVER_ON, threads_request_response: true, threads_answer_before_ask: true })
-  await startNode(request, look.lead)
+  sid = await startNode(request, look.lead)
 })
 test.afterAll(async ({ request }) => { await release?.(request); await cleanLook(request, look) })
 
@@ -141,6 +142,8 @@ for (const width of WIDTHS) {
     const first = decision(order, 'Which shop for the soil?'), asks = decision(order, 'Does the order go today?')
     await expect(first).toHaveAttribute('data-ack-stay-box', '')
     await expect(first).toContainText(typed)
+    // The agent has his words: what it writes while they wait in its session's queue answers none of them, and its next question is then refused (`returned_ask`).
+    await expect.poll(async () => (await (await request.get(`/api/v1/sessions/${sid}/history?tail=80`)).text()).includes(`processed your message: ${typed}`), { timeout: 30_000, message: 'the agent has his words' }).toBe(true)
     await nodeSays(request, look!.lead, ORDER[width], { reply: said, state: 'answered' })
     const answer = order.getByTestId('org-request-response').filter({ hasText: said })
     await expect(answer, 'its answer comes in').toHaveCount(1, { timeout: 30_000 })
