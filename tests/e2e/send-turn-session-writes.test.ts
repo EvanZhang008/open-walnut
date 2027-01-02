@@ -85,7 +85,6 @@ describe('one send and its turn', () => {
     //   hint state (hint-send.ts, the send's answer waits for it),
     //   the person's input time (syncPhaseAfterSend),
     //   the send's running status with its pid, host and output file (one write),
-    //   the process the line was queued in (lineQueuedPid, once per process),
     //   the turn's own init (Claude Code prints one per line it runs): its record persist (a
     //   create that finds the row), the start-refused check, the MCP mount status, the model and
     //   its IN_PROGRESS status commit (its status read once those are in: here the turn's idle),
@@ -93,9 +92,10 @@ describe('one send and its turn', () => {
     //   the result's record persist (persistSessionRecord: a create that finds the row),
     //   the runner's stamped turn end (idle, turn_completed),
     //   the prompt cache (idle-compaction.ts) and the turn's end time (turn-ends.ts).
-    // 18 before (trunk 3c0135ddb1, its mock opening each turn with an init), 14 now. Gone: the
+    // 18 before (trunk 3c0135ddb1, its mock opening each turn with an init), 13 now. Gone: the
     // pid, host and output file alone, two of the three result writes, and the turn-end status
-    // commit's write of the values the runner's write had just stored.
+    // commit's write of the values the runner's write had just stored. The process the line was
+    // queued in (lineQueuedPid, once per process) is written at the start: its line has an id too.
     expect.soft(listOf(writes).sort()).toEqual(EXPECTED_WRITES_SHADOW)
     // The same, as the store's labelled write sections of the session rows (session-db.ts
     // transactionWhenFree); 'handed-sessions.in-store' is another table's.
@@ -108,6 +108,7 @@ describe('one send and its turn', () => {
     expect.soft(row.consumedOffset).toBe(live.consumedOffset)
     expect.soft(row.pid).toBe(live.processPid)
     expect.soft(row.costWatermarkPid).toBe(live.processPid)
+    expect.soft(row.lineQueuedPid).toBe(live.processPid)
     // The turn-end status event still goes out, once, from the runner, on the stored row.
     expect.soft(needAction).toEqual([{ source: 'session-runner', process_status: 'idle', activity: null, errorMessage: null }])
   }, 60_000)
@@ -132,7 +133,7 @@ describe('one send and its turn', () => {
     // The gate drops the runner's stamped write and the send's status (its pid, host and output
     // file still land); the turn-end status commit writes only if the row that write left lacks
     // its values. Here it holds them (the status the gate kept is the first turn's idle, the
-    // activity was never set), so the list is shadow mode's: 18 before, 14 now. A turn whose
+    // activity was never set), so the list is shadow mode's: 18 before, 13 now. A turn whose
     // activity is on the row makes the commit write (the next test).
     expect.soft(listOf(writes).sort()).toEqual(EXPECTED_WRITES_ENFORCE)
     expect.soft(sections.filter((l) => l.startsWith('tracker.')).sort()).toEqual(EXPECTED_ROW_SECTIONS)
@@ -256,7 +257,6 @@ const EXPECTED_WRITES_SHADOW: string[] = [
   'createSessionRecord()',
   'updateSessionRecord(activity,errorMessage,mode,modeFromLaunch,outputFile,pid,planCompleted,process_status)',
   'updateSessionRecord(consumedOffset,costWatermark,costWatermarkPid,lastTurnSpeed)',
-  'updateSessionRecord(lineQueuedPid)',
   'updateSessionRecord(mcpMountStatus)',
   'updateSessionRecord(model)',
   'updateSessionRecord(turnEnds)',
@@ -285,7 +285,7 @@ const EXPECTED_ROW_SECTIONS: string[] = [
   'tracker.update-conditionally', 'tracker.update-conditionally', 'tracker.update-conditionally',
   'tracker.update-conditionally', 'tracker.update-conditionally', 'tracker.update-conditionally',
   'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
-  'tracker.update-record', 'tracker.update-record', 'tracker.update-record',
+  'tracker.update-record', 'tracker.update-record',
 ]
 
 /** What trunk (597f0ac7fe) stored in the fields these writes and the status path write, after
