@@ -84,10 +84,12 @@ async function judge(host: string, taskId: string): Promise<Given> {
     return no(e?.why ?? 'start_not_given', e?.message ?? `The cloud companion did not give this start. ${AGAIN}`)
   }
   const leader = await (await import('./backup-leader.js')).getBackupLeader()
-  if (await changedSince(row, leader?.lastBeatAt() ?? null)) return no('copy_behind', 'Your Mac made or changed this task after the cloud companion last heard from it, so it may be starting it. Its first start needs your Mac.')
   const session = (await (await import('../companion-sessions.js')).companionTaskSessionRows(taskId)).length > 0
   const [ownMade] = await Promise.all([startsMade(), hostStarted().now()])
   const { at, owed, kept } = await startWay(taskId)
+  // As it is now: a copy may have come while the machines were asked.
+  const newest = await tasks.getTask(taskId).catch(() => null)
+  if (await changedSince(newest as unknown as TaskRow | null, leader?.lastBeatAt() ?? null)) return no('copy_behind', 'Your Mac made or changed this task after the cloud companion last heard from it, so it may be starting it. Its first start needs your Mac.')
 
   // From here to the record is one step: no other start of the task, and no read of the primary, comes between.
   const s = leader?.status(), led = s?.leading.find((l) => l.host === host), now = Date.now()
@@ -113,8 +115,8 @@ const onItsWay = (): Given => no('start_on_its_way', `A start of this task may b
 const BEAT_ON_ITS_WAY_MS = 5_000
 
 /** The primary made or changed the task after the beat heard at `beatAt`, on this box's clock; not known: yes. What was written to it here is no change of the primary's. */
-async function changedSince(task: TaskRow, beatAt: number | null): Promise<boolean> {
-  if (beatAt === null) return true
+async function changedSince(task: TaskRow | null, beatAt: number | null): Promise<boolean> {
+  if (!task || beatAt === null) return true
   const [{ taskCopyAheadMs, taskReplicaHoldsRow }, { leaderChangedAt }] = await Promise.all([import('../replication/task-replica-store.js'), import('../companion-bases.js')])
   const changed = await taskReplicaHoldsRow(task.id) ? task.updated_at : leaderChangedAt(task.id)
   const latest = Math.max(Date.parse(String(task.created_at)), Date.parse(String(changed))) + await taskCopyAheadMs()

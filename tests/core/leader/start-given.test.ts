@@ -21,7 +21,7 @@ const h = vi.hoisted(() => ({
   /** When the last beat was heard, here; and how far this box's clock is ahead of the primary's. */
   saidAt: Infinity as number | null, ahead: 0, writtenHere: false,
   /** What happens elsewhere while the last question is out. */
-  meanwhile: (): void => {},
+  meanwhile: (): void => {}, slowly: (): Promise<unknown> => Promise.resolve(),
 }))
 vi.mock('../../../src/core/replica-takeover.js', async (orig) => ({ ...(await orig<object>()), leaderExperimentOn: async (id: string) => (id === 'hosts_start_while_away' ? h.gives : h.starts) }))
 vi.mock('../../../src/core/leader/backup-leader.js', async (orig) => ({ ...(await orig<object>()), getBackupLeader: async () => ({
@@ -32,7 +32,7 @@ vi.mock('../../../src/core/replication/task-replica-store.js', async (orig) => (
 vi.mock('../../../src/core/companion-sessions.js', async (orig) => ({ ...(await orig<object>()), companionTaskSessionRows: async () => h.rows }))
 vi.mock('../../../src/core/leader/host-started.js', async (orig) => ({ ...(await orig<object>()), hostStarted: () => ({ now: async () => {}, seen: () => h.seen }) }))
 vi.mock('../../../src/core/leader/starts-mark.js', async (orig) => ({ ...(await orig<object>()), startsMade: async () => h.made }))
-vi.mock('../../../src/core/leader/own-started.js', async (orig) => ({ ...(await orig<object>()), taskStarted: async () => { h.meanwhile(); return h.at } }))
+vi.mock('../../../src/core/leader/own-started.js', async (orig) => ({ ...(await orig<object>()), taskStarted: async () => { h.meanwhile(); await h.slowly(); return h.at } }))
 
 import { WALNUT_HOME } from '../../../src/constants.js'
 import { _resetCompanionJournalForTesting, companionJournalDir, companionJournalRecords, companionJournalTaskIds, drainCompanionJournal } from '../../../src/core/companion-journal.js'
@@ -61,7 +61,7 @@ beforeEach(() => {
   _resetCompanionJournalForTesting()
   fs.rmSync(companionJournalDir(), { recursive: true, force: true })
   fs.mkdirSync(WALNUT_HOME, { recursive: true })
-  Object.assign(h, { gives: true, starts: true, quietMs: 120_000, since: Date.now() - 60_000, leads: ['devbox', 'newdev'], behind: [], whole: true, rows: [], at: { state: 'none' }, seen: undefined, made: false, restartingUntil: null, saidAt: Infinity, ahead: 0, writtenHere: false, meanwhile: () => {} })
+  Object.assign(h, { gives: true, starts: true, quietMs: 120_000, since: Date.now() - 60_000, leads: ['devbox', 'newdev'], behind: [], whole: true, rows: [], at: { state: 'none' }, seen: undefined, made: false, restartingUntil: null, saidAt: Infinity, ahead: 0, writtenHere: false, meanwhile: () => {}, slowly: () => Promise.resolve() })
   primaryDrains(KINDS)
 })
 afterAll(() => { _resetCompanionJournalForTesting(); fs.rmSync(WALNUT_HOME, { recursive: true, force: true }) })
@@ -138,6 +138,13 @@ describe('the companion gives a start to one machine', () => {
     await row(t - 60 * MIN, t - MIN); await no('changed since')
     await row(t - 60 * MIN, t - 2 * MIN - 1_000); await no('changed as that beat was on its way')
     h.saidAt = null; await no('no beat known')
+    // Its copy comes while the machines are asked.
+    h.saidAt = t - 2 * MIN
+    await row(t - 60 * MIN, t - 30 * MIN)
+    let came: Promise<unknown> | undefined
+    h.meanwhile = () => { h.meanwhile = () => {}; came = row(t - 60 * MIN, t - MIN) }
+    h.slowly = () => came ?? Promise.resolve()
+    await no('changed while it was judged')
     // The primary's clock is five minutes behind this one: what it made a minute ago says six.
     h.saidAt = t - 2 * MIN; h.ahead = 5 * MIN
     await row(t - 6 * MIN, t - 6 * MIN); await no('made since, by a clock that is behind')
