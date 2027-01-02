@@ -12,8 +12,9 @@ import { whenPressServed } from '@/utils/press-served';
 
 /** How often a card that holds something back is asked whether he is on it. Off it at two looks in a row, he left. */
 const LOOK_MS = 400;
-let down: { on: EventTarget | null; at: number } | null = null;
-if (typeof document !== 'undefined') document.addEventListener('pointerdown', (e) => { down = { on: e.target, at: performance.now() }; }, true);
+// Held weakly: the last press may be on a column's Close, and that button, held, keeps the whole closed column in memory.
+let down: { on: WeakRef<Node> | null; at: number } | null = null;
+if (typeof document !== 'undefined') document.addEventListener('pointerdown', (e) => { down = { on: e.target instanceof Node ? new WeakRef(e.target) : null, at: performance.now() }; }, true);
 const noHover = (): boolean => typeof matchMedia === 'function' && matchMedia('(hover: none)').matches;
 
 /** `since`: when what waits came (performance.now); none: it comes now. */
@@ -24,7 +25,7 @@ export function isOnCard(root: Element | null | undefined, since = Infinity): bo
   for (const f of root.querySelectorAll('textarea')) { const frame = f.closest('.wn-input, .chat-input-box'); if (f.value.trim() || (frame && !fieldEmpty(frame))) return true; }
   if (root.querySelector(`[data-at-work], ${MIC_AT_WORK}`)) return true;
   if (!noHover()) return root.matches(':hover');
-  return document.visibilityState === 'visible' && !(down && down.at > since && !(down.on instanceof Node && root.contains(down.on)));
+  return document.visibilityState === 'visible' && !(down && down.at > since && !root.contains(down.on?.deref() ?? null));
 }
 
 /** While `holds`, tells `left` once he is off the card `root` gives. */

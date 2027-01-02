@@ -198,15 +198,16 @@ function onKeyDownCapture(e: KeyboardEvent): void {
   const opts = top.opts.current;
   const closeOnEscape = typeof opts.closeOnEscape === 'function' ? opts.closeOnEscape() : opts.closeOnEscape;
   if (closeOnEscape === false) return;
-  if (closeOnEscape === 'if-unclaimed') { deferredEscape = { event: e, layerId: top.id }; return; }
+  if (closeOnEscape === 'if-unclaimed') { deferredEscape = { event: new WeakRef(e), layerId: top.id }; return; }
   e.preventDefault();
   e.stopImmediatePropagation();
   if (opts.onEscape?.(e)) return;
   opts.onClose('escape');
 }
 
-/** An Escape the topmost layer let the page have first (`closeOnEscape: 'if-unclaimed'`). */
-let deferredEscape: { event: KeyboardEvent; layerId: number } | null = null;
+/** An Escape the topmost layer let the page have first (`closeOnEscape: 'if-unclaimed'`). Held weakly: one the
+ *  page stops never comes back here, and the event holds the element it was pressed in. */
+let deferredEscape: { event: WeakRef<KeyboardEvent>; layerId: number } | null = null;
 
 /** The deferred Escape came up through the page's elements (React's handlers are all below the
  *  document). Unclaimed, it is the layer's, before what lies under the layer hears of it: a full
@@ -214,7 +215,7 @@ let deferredEscape: { event: KeyboardEvent; layerId: number } | null = null;
  *  while this listened on the window, so one Escape closed the window with the card open over it. */
 function onKeyDownBubble(e: KeyboardEvent): void {
   const deferred = deferredEscape;
-  if (!deferred || deferred.event !== e) return;
+  if (!deferred || deferred.event.deref() !== e) return;
   deferredEscape = null;
   // Stopping propagation claims a key too, and such an event never reaches this listener.
   if (escapeWasConsumedByOthers(e)) return;
