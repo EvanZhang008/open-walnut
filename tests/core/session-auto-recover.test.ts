@@ -25,7 +25,7 @@ import {
   type AutoRecoverConfig,
   type AutoRecoverDeps,
 } from '../../src/core/session-auto-recover.js'
-import { startThereOf, type StartThere } from '../../src/core/sessions/auto-recover-env.js'
+import { startThereOf, type StartThere } from '../../src/core/sessions/start-words-there.js'
 import { podLoss, RESUME_MESSAGE } from '../../src/core/sessions/restart-loss.js'
 import { cutTurnError } from '../../src/core/sessions/unheard-failed-turn.js'
 import { eventRowId, isEventRowOf } from '../../src/core/sessions/event-rows.js'
@@ -1185,6 +1185,36 @@ describe('start recovery (2026-11-05: starts killed while booting, starts that n
       ['booting', { ok: true, exists: true, snapshot: { cliState: 'running', turnActive: false, lastResult: null } as never }, { words: 'coming' }],
       ['died booting', { ok: true, exists: true, snapshot: { cliState: 'dead', turnActive: false, lastResult: null } as never }, { words: 'none' }],
     ])('what the machine says: %s', (_what, resp, want) => { expect(startThereOf(resp)).toEqual(want) })
+
+    const ended = { ok: true, exists: true, snapshot: { cliState: 'idle', turnActive: false, lastResult: { isError: false, endOffset: 9 } } as never }
+    const runs = { ok: true, exists: true, snapshot: { cliState: 'running', turnActive: true, lastResult: null } as never }
+    const dead = { ok: true, exists: true, snapshot: { cliState: 'dead', turnActive: true, lastResult: null } as never }
+    it.each<[string, Parameters<typeof startThereOf>[0], Parameters<typeof startThereOf>[1], StartThere]>([
+      ['a turn ended there, on other words', ended, 'no-word', { words: 'none' }],
+      ['a turn runs, and nothing of the line yet', runs, 'no-word', { words: 'coming' }],
+      ['it ended before it read the line', dead, 'no-word', { words: 'none' }],
+      ['answered', ended, { fate: 'ran', state: 'started', answer: 'yes' }, { words: 'there', open: false }],
+      ['its turn runs', runs, { fate: 'unanswered', state: 'started' }, { words: 'there', open: true }],
+      ['read, and its process is gone', dead, { fate: 'unanswered', state: 'started' }, { words: 'there', open: false }],
+      ['written, not read', runs, { fate: 'waiting' }, { words: 'coming' }],
+      ['dropped unread', ended, { fate: 'cancelled', state: 'cancelled' }, { words: 'refused' }],
+      ['no such session, whatever else', { ok: true, exists: false }, null, { words: 'none' }],
+    ])('by the id of the line: %s', (_what, resp, line, want) => { expect(startThereOf(resp, line)).toEqual(want) })
+
+    it('stopped before it was known: the machine is asked all the same, and words it has never read as not delivered', async () => {
+      for (const there of [true, false]) {
+        const w = new World(), said = { now: null as StartThere | null }
+        const { sar, read } = asked(w, said)
+        await w.advance(1_000)
+        w.records.set('s1', { ...w.records.get('s1')!, process_status: 'stopped', personStop: { id: 'p1', at: new Date(w.t).toISOString(), by: 'person' } as never })
+        await w.advance(CFG.delayMs + 60_000)
+        expect([read, w.released, w.parkedHeld, sar.hasPending('s1')], 'held, and nothing waits for a recovery').toEqual([[], [], [], false])
+        expect(w.held.get('s1')).toHaveLength(1)
+        said.now = there ? { words: 'there', open: false } : { words: 'none' }
+        await w.advance(30_000)
+        expect([read, w.held.get('s1') ?? []]).toEqual([there ? ['s1'] : [], []])
+      }
+    })
   })
 
   it('hours without room on its host are no failure to start: after a restart in the middle it still goes, and its own two hours count on', async () => {

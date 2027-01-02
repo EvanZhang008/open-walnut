@@ -14017,6 +14017,14 @@ function runInTriggerPushGate<T>(key: string, fn: () => Promise<T>): Promise<T> 
 export async function readDaemonLineFate(
   conn: DaemonConnection | null, sid: string, uuid: string, messageIds: string[],
 ): Promise<LineFate | null> {
+  const said = await readDaemonLine(conn, sid, uuid, messageIds)
+  return said === 'no-word' ? null : said
+}
+
+/** The same, with what a host that has the session and no word of the line says told apart (`no-word`) from no answer (null). */
+export async function readDaemonLine(
+  conn: DaemonConnection | null, sid: string, uuid: string, messageIds: string[],
+): Promise<LineFate | 'no-word' | null> {
   if (!sid || !conn?.connected || !conn.hasCapability('line-fate-read-v1')) return null
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -14024,6 +14032,7 @@ export async function readDaemonLineFate(
     // its own absolute deadline, never extended by bytes arriving on that link.
     const deadline = new Promise<null>((resolve) => { timer = setTimeout(() => resolve(null), 10_000) })
     const reply = await Promise.race([conn.send('line.fate', { sid, uuid, messageIds }, 10_000), deadline])
+    if (reply && reply.ok !== true && reply.reason === 'unknown') return 'no-word'
     if (!reply || reply.ok !== true) return null
     const kind = reply.fate
     if (kind !== 'ran' && kind !== 'cancelled' && kind !== 'dropped' && kind !== 'waiting' && kind !== 'unanswered') return null

@@ -167,6 +167,7 @@ interface CancellationScope {
   confirmedCancelled?: boolean
 }
 import { interruptedByShutdown, isServerStopping } from '../core/server-stopping.js'
+import { firstWordsUnsettled } from '../core/sessions/start-words-there.js'
 import { offerCutTurn, offerStartDeath, setUnreadFirstLineProbe, startRecoveryOwns, withdrawStartDeath } from '../core/sessions/start-recovery.js'
 import { classifySessionError } from '../core/session-error-kind.js'
 import { lineUuidFor, lineCarriedAs, noteTurnUserUuid, pickBatchUuid, rowsCarriedBy, turnUserUuid } from './batch-uuid.js'
@@ -4163,10 +4164,13 @@ export class ClaudeCodeSession {
     this._quietDeathError = null
     this._clearStartRefusedAtInit = false
     this._spawnLineRow = null
+    // A fresh start's line always goes out under an id: its machine answers for the line by it when the start's own
+    // answer is lost (core/sessions/start-words-there.ts).
+    const firstLineId = opts?.uuid ?? (message && !resumeSessionId && !onSpawnSettled ? crypto.randomUUID() : undefined)
     // A queue delivery's rows are its own record (_resumeLineHold); a fork or a spilled
     // prompt is not a line a plain resend could repeat.
     this._spawnFirstLine = message && !onSpawnSettled && !forkSession && !spillFile && !opts?.markers?.length
-      ? { text: message, ...(opts?.uuid ? { uuid: opts.uuid } : {}) }
+      ? { text: message, ...(firstLineId ? { uuid: firstLineId } : {}) }
       : null
     this._startLine = message && !onSpawnSettled ? { text: message, ...(spillFile ? { spill: spillFile.localPath } : {}) } : null
     this._spawnedAtMs = Date.now()
@@ -4469,7 +4473,7 @@ export class ClaudeCodeSession {
       cwd: resolvedCwd,
       message,
       // Spread, so an absent uuid never reaches the daemon as an explicit key.
-      ...(opts?.uuid ? { uuid: opts.uuid } : {}),
+      ...(firstLineId ? { uuid: firstLineId } : {}),
       ...(opts?.markers ? { markers: opts.markers } : {}),
       resume: isResume && resumeNow,
       fork: forkSession,
@@ -20868,6 +20872,12 @@ export class SessionRunner {
     }
     if (stopRecord?.stopRequest?.state === 'pending') {
       log.session.info('processNext: waiting for user stop confirmation', { sessionId })
+      return
+    }
+    // Its start went out and was never answered: what was written since waits behind its first words, until their
+    // machine was asked about them or recovery gave them up (both kick the queue again).
+    if (await firstWordsUnsettled(stopRecord)) {
+      log.session.info('processNext: waiting for what became of the words of its start', { sessionId })
       return
     }
     // A leader switch holds it (stopped in the data home, its records not in place here yet): its rows wait, and the

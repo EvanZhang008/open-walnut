@@ -167,6 +167,8 @@ export class SessionAutoRecover {
   private readonly hostNextStart = new Map<string, number>()
   /** Start deaths whose process read its first line after all (withdrawStartDied). */
   private readonly withdrawn = new Set<string>()
+  /** Stopped sessions whose machine is asked about the words of their start (askAfterStop). */
+  private readonly askingAfterStop = new Set<string>()
   private timer: ReturnType<typeof setTimeout> | null = null
   private timerAt = 0
   private stopped = false
@@ -937,7 +939,10 @@ export class SessionAutoRecover {
   /** Rows a start death held that no recovery here owns (the server stopped mid-way, recovery is off): a Retry is the user's. */
   private async parkOrphanedHolds(): Promise<void> {
     for (const sid of await this.deps.sessionsWithHeld().catch(() => [] as string[])) {
-      if (this.tracked(sid)) continue
+      if (this.tracked(sid) || this.askingAfterStop.has(sid)) continue
+      // Stopped while its start was not answered: its machine is asked on.
+      const loss = this.enabled ? (await this.deps.getSession(sid).catch(() => null))?.restartLoss : undefined
+      if (loss?.cause === 'start_died' && loss.before?.startSent) { void this.askAfterStop(sid); continue }
       await this.settleHeld(sid, { park: notStartedReason('Walnut restarted before it could start the session again') })
     }
   }
@@ -979,13 +984,50 @@ export class SessionAutoRecover {
       return false
     }
     if (said?.words === 'none') {
-      await this.deps.patchLoss(sid, (cur) => cur && { ...cur, before: { ...cur.before, startSent: undefined } })
+      // Still a start that went out: what was written since waits until its words are back in line (firstWordsUnsettled), and a later try asks again.
       log.session.info('start recovery: the machine never had the words of the start; it is given once more', { sessionId: sid, host: item.hostKey })
       return true
+    }
+    if (said?.words === 'refused') {
+      await this.giveUp(rec, `Claude Code on ${hostName(rec)} ended the message unread`)
+      return false
     }
     if (lossAge(loss, this.deps.now()) > this.waitCap(loss)) await this.giveUp(rec, `its host ${rec.host ?? ''} did not say whether the session started`.replace('  ', ' '))
     else this.requeue(item, RECHECK_MS)
     return false
+  }
+
+  /**
+   * A start that went out and was never answered, and its recovery is off (the session was stopped meanwhile): its
+   * machine may have run the words all the same, so it is asked before they read as not delivered. In the session: they
+   * leave the queue. Not there, or nobody could say for as long as a start waits for its host: they go where a
+   * stop's messages go. Not counted as recovering (tracked): nothing is started, and the task's hand-back waits for nothing.
+   */
+  private async askAfterStop(sid: string): Promise<void> {
+    if (this.askingAfterStop.has(sid)) return
+    this.askingAfterStop.add(sid)
+    try {
+      while (!this.stopped) {
+        const rec = await this.deps.getSession(sid)
+        if (!rec?.restartLoss) return
+        const said = await (this.deps.startThere?.(rec) ?? Promise.resolve(null)).catch(() => null)
+        if (said?.words === 'there') {
+          await this.deps.heldWereRead?.(sid)
+          log.session.info('start recovery: the stopped session had read the words of its start', { sessionId: sid })
+          return
+        }
+        if ((said && said.words !== 'coming') || lossAge(rec.restartLoss, this.deps.now()) > this.waitCap(rec.restartLoss)) {
+          await this.settleHeld(sid, rec.archived ? { park: notStartedReason('the session was archived') } : 'deliver')
+          return
+        }
+        await new Promise<void>((resolve) => { this.deps.setTimer(resolve, RECHECK_MS) })
+      }
+    } catch (err) {
+      log.session.warn('start recovery: asking after a stop failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
+      await this.settleHeld(sid, 'deliver')
+    } finally {
+      this.askingAfterStop.delete(sid)
+    }
   }
 
   private async fire(item: QueueItem): Promise<void> {
@@ -1002,7 +1044,8 @@ export class SessionAutoRecover {
       if (this.withdrawn.delete(sid) || !rec || rec.archived || heldByPersonStop(rec) || !loss || loss.state !== 'queued' || loss.by === 'pod' || !rec.taskId) {
         log.session.info('restart recovery: dropped, record changed', { sessionId: sid, state: loss?.state ?? null })
         if (rec && heldByPersonStop(rec)) await this.deps.patchLoss(sid, (cur) => cur?.state === 'queued' ? { ...cur, state: 'skipped', reason: 'the user stopped the session' } : cur).catch(() => undefined)
-        await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })
+        if (rec && !rec.archived && loss?.cause === 'start_died' && loss.before?.startSent) void this.askAfterStop(sid)
+        else await this.settleHeld(sid, rec && !rec.archived ? 'deliver' : { park: notStartedReason('the session was archived') })
         return
       }
       if (loss.cause === 'start_died' && loss.before?.startSent) {

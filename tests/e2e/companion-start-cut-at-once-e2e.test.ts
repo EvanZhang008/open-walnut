@@ -27,6 +27,11 @@ const rowOf = async (sid: string) => (await listSessions()).find((s) => s.claude
 const settled = async () => { w.macReturns(); await w.waitFor(async () => !(await w.leads()), 120_000, 'the Mac to lead'); await sleep(8_000) }
 const newSession = (words: string) => w.phone('POST', '/api/v1/sessions', { cwd: path.join(w.replica.box.projects, 'alpha'), host: CLOUD_BOX_HOST_ALIAS, project: 'Garden', message: `${SESSIONS}${words}`, sessionIdOptional: true })
 
+const onMac = async (p: string, body: unknown) => {
+  const r = await fetch(`http://127.0.0.1:${w.macPort}${p}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  return { status: r.status, body: await r.json().catch(() => null) as any }
+}
+
 /** While the Mac is cut off: where the words are, and what the task says. Never nowhere, never "its turn ended". */
 async function owedWhileAway(taskId: string, sid: string, words: string): Promise<void> {
   const queue = await getQueue(sid), row = await rowOf(sid)
@@ -74,6 +79,28 @@ describe('a start answered as the link to its machine goes', () => {
     expect((await rowOf(r.body.sessionId))?.status_reason).toBe('spawn_outcome_unknown')
     await owedWhileAway(r.body.taskId, r.body.sessionId, 'bed-lost')
     await ranOnce(r.body.taskId, r.body.sessionId, 'bed-lost')
+  }, 400_000)
+
+  it('the link is back and a second message is sent before that machine was asked: it waits, and both are in the session, the first words first', async () => {
+    await settled()
+    w.links.macStartLost = true
+    const r = await newSession('bed-first'), sid = r.body.sessionId
+    expect(r.status, JSON.stringify(r)).toBe(201)
+    await w.waitFor(() => !w.links.macStartLost, 30_000, 'the start to be lost on its way')
+    w.macReturns()
+    // The link is back and that machine has no such session: nothing else holds a message back from here on.
+    await w.waitFor(async () => (await rowOf(sid))?.status_reason === 'daemon_reported_exit', 60_000, 'the record to say so')
+    expect((await rowOf(sid))?.restartLoss, 'nobody asked that machine yet').toMatchObject({ state: 'queued', before: { startSent: true } })
+    const sent = await onMac(`/api/v1/sessions/${sid}/messages`, { text: `${SESSIONS}row-second` })
+    expect(sent.status, JSON.stringify(sent)).toBe(202)
+    // Seen as waiting, never refused and never ahead of the first words.
+    await sleep(1_500)
+    if (!w.ranWith('bed-first').length) expect((await getQueue(sid)).map((m) => m.status)).toEqual(['parked', 'pending'])
+    await w.waitFor(() => w.ranWith('row-second').length > 0, 90_000, 'the second message to be answered')
+    await w.waitFor(async () => (await getQueue(sid)).length === 0, 30_000, 'the book to be empty')
+    await sleep(5_000)
+    expect([w.ranWith('bed-first'), w.ranWith('row-second')]).toEqual([[[sid, 1]], [[sid, 1]]])
+    expect(w.stream(sid).indexOf('"result":"bed-first"')).toBeLessThan(w.stream(sid).indexOf('"result":"row-second"'))
   }, 400_000)
 
   it('the same, with the companion leading that machine meanwhile', async () => {

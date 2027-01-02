@@ -12,21 +12,10 @@ import { bus, EventNames } from '../event-bus.js'
 import type { SessionRecord, SessionRestartLoss, StatusReason, TaskPhase } from '../types.js'
 import type { SessionSnapshot } from '../../providers/daemon-fold.js'
 import { cliHostOf, execHostOf } from './session-row-owner.js'
+import { askStartThere, type StartThere } from './start-words-there.js'
 
 /** Message source tag: also how we recognise our own sends. */
 export const AUTO_RECOVER_SOURCE = 'auto-recover'
-
-export type StartThere = { words: 'there'; open: boolean } | { words: 'coming' } | { words: 'none' }
-
-/** What a machine's `getState` of a fresh start's session says of its first line: a turn there can only be that line's. */
-export function startThereOf(resp: { ok?: boolean; exists?: boolean; alive?: boolean; snapshot?: SessionSnapshot } | null | undefined): StartThere | null {
-  if (!resp?.ok) return null
-  if (resp.exists === false) return { words: 'none' }
-  const snap = resp.snapshot
-  if (!snap) return null
-  if (snap.turnActive || snap.lastResult) return { words: 'there', open: snap.turnActive && snap.cliState !== 'dead' }
-  return snap.cliState === 'dead' ? { words: 'none' } : { words: 'coming' }
-}
 
 export interface AutoRecoverConfig {
   enabled: boolean
@@ -103,11 +92,7 @@ export interface AutoRecoverDeps {
   recoveryOwner: (record: SessionRecord) => Promise<'server' | 'daemon' | 'unknown'>
   /** The host daemon's fold of the session's stream file; null when it cannot answer. */
   fetchSnapshot: (record: SessionRecord) => Promise<SessionSnapshot | null>
-  /**
-   * Of a start whose answer was lost: what its machine's own record says of its words. `there`: they are in the
-   * session (`open`: the turn on them still runs). `coming`: its process is up and has not read them yet. `none`:
-   * that machine has no such session, or one whose process ended before it read them. null: it did not say. Optional in tests.
-   */
+  /** Of a start whose answer was lost: what its machine's own record says of its words (start-words-there.ts). null: it did not say. Optional in tests. */
   startThere?: (record: SessionRecord) => Promise<StartThere | null>
   /** Its rows held for a start, once its machine has the words: they left the queue as read. Optional in tests. */
   heldWereRead?: (sessionId: string) => Promise<string[]>
@@ -185,13 +170,16 @@ async function podComesBack(record: SessionRecord): Promise<boolean> {
   return pod?.state !== 'awake' || !!pod.back
 }
 
+/** Messages in line in the session's queue. */
+async function pendingRows(sessionId: string): Promise<number> {
+  const { getQueue } = await import('../session-message-queue.js')
+  return (await getQueue(sessionId).catch(() => [])).filter((m) => m.status === 'pending').length
+}
+
 export function defaultDeps(): AutoRecoverDeps {
   if (!placement) void import('../hosts/host-loads.js').then((m) => { placement = m }).catch(() => undefined)
   return {
-    pendingMessages: async (sessionId) => {
-      const { getQueue } = await import('../session-message-queue.js')
-      return (await getQueue(sessionId).catch(() => [])).filter((m) => m.status === 'pending').length
-    },
+    pendingMessages: pendingRows,
     unsettledMessages: async (sessionId) => {
       const { getQueue } = await import('../session-message-queue.js')
       return (await getQueue(sessionId).catch(() => [])).filter((m) => m.status === 'pending' || m.status === 'processing').length
@@ -206,7 +194,8 @@ export function defaultDeps(): AutoRecoverDeps {
     settleHeld: async (sessionId, how) => {
       const { settleStartRecoveryHeld } = await import('../session-message-queue.js')
       const ids = await settleStartRecoveryHeld(sessionId, how)
-      if (how === 'deliver' && ids.length > 0) bus.emit(EventNames.SESSION_SEND, { sessionId, message: '' }, ['session-runner'], { source: 'auto-recover' })
+      // What waited behind them (start-words-there.ts) goes on too, whatever becomes of them.
+      if (ids.length > 0 && (how === 'deliver' || await pendingRows(sessionId) > 0)) bus.emit(EventNames.SESSION_SEND, { sessionId, message: '' }, ['session-runner'], { source: 'auto-recover' })
       return ids
     },
     parkQueued: async (sessionId, ids, reason) => {
@@ -294,18 +283,12 @@ export function defaultDeps(): AutoRecoverDeps {
         return null
       }
     },
-    startThere: async (record) => {
-      try {
-        const { getPooledSnapshotConnection } = await import('../../providers/daemon-connection.js')
-        const conn = getPooledSnapshotConnection(execHostOf(record))
-        return conn ? startThereOf(await conn.send('getState', { sid: record.claudeSessionId }, 15_000) as Parameters<typeof startThereOf>[0]) : null
-      } catch {
-        return null
-      }
-    },
+    startThere: askStartThere,
     heldWereRead: async (sessionId) => {
       const { startRecoveryHeld, removeStartRecoveryRows } = await import('../session-message-queue.js')
-      return removeStartRecoveryRows(sessionId, (await startRecoveryHeld(sessionId)).map((r) => r.id))
+      const ids = await removeStartRecoveryRows(sessionId, (await startRecoveryHeld(sessionId)).map((r) => r.id))
+      if (await pendingRows(sessionId) > 0) bus.emit(EventNames.SESSION_SEND, { sessionId, message: '' }, ['session-runner'], { source: 'auto-recover' })
+      return ids
     },
     cutTurnError: async (record, snap) => (await import('./unheard-failed-turn.js')).cutTurnError(record, snap),
     acpWorkerAlive: async (record) => {
