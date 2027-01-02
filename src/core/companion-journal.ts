@@ -152,12 +152,12 @@ export function companionJournalDue(): boolean {
 
 /**
  * Tasks a record still names (their rows are held against copy rounds until the Mac has them, and
- * their queued ops wait behind them). Not a `start-asked` or a `start-dropped`: they write no field of the task, and one a
+ * their queued ops wait behind them). Not a `start-asked`, a `start-dropped` or a `start-given`: they write no field of the task, and one a
  * rolled-back Mac leaves undrained would hold the task's row and its ops for good.
  */
 export function companionJournalTaskIds(): Set<string> {
   const out = new Set<string>()
-  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string' && r.kind !== 'start-asked' && r.kind !== 'start-dropped') out.add(r.taskId)
+  for (const r of companionJournalRecords()) if (typeof r.taskId === 'string' && r.kind !== 'start-asked' && r.kind !== 'start-dropped' && r.kind !== 'start-given') out.add(r.taskId)
   return out
 }
 
@@ -246,11 +246,12 @@ export function journalTaskCreate(input: {
  * The kinds whose writer lives in its own module, through appendForMac: each names its kind literally at
  * its call (`start-asked`: leader/start-kept.ts journalStartAsked; `start-dropped`: start-kept.ts dropKeptStartForMac; `session-send-direct`, a person's send
  * this box delivered without the Mac: sessions/sent-without-leader.ts; `approval-state`, the state of an
- * ask this box keeps for a host it led: approvals/led-state.ts; `approval-answer`, the person's answer to
+ * ask this box keeps for a host it led: approvals/led-state.ts; `start-given`, a start of the Mac's own task given to
+ * one host: leader/start-given.ts; `approval-answer`, the person's answer to
  * an ask of the Mac's own: approvals/mac-asks-away.ts), where the class guard reads it
  * (tests/web/routes/v1-forward-held.test.ts).
  */
-export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'session-send-direct' | 'approval-state' | 'approval-answer'
+export type KindWrittenElsewhere = 'start-asked' | 'start-dropped' | 'start-given' | 'session-send-direct' | 'approval-state' | 'approval-answer'
 
 /**
  * The kinds this build writes for the Mac that a Mac names only once this box said so: those the
@@ -707,6 +708,10 @@ export function startCompanionJournalDue(): { stop: () => void } {
 
 // --- the door's side (web/routes/bridge-journal.ts) ---
 
+let readAt = 0
+/** When the Mac last asked for this journal (0: not since this process started, and then it leads no host it led before). */
+export const primaryReadAt = (): number => readAt
+
 /**
  * The Mac's next batch; `kinds` (what it applies) is kept for the writers. `writes`: the switched
  * kinds this build writes (SWITCHED_KINDS_WRITTEN), which the Mac reads before it names one.
@@ -717,6 +722,8 @@ export function startCompanionJournalDue(): { stop: () => void } {
  * (leader/start-settle.ts startsSettledByPrimary): heard first, so none of them is written for it again.
  */
 export async function drainCompanionJournal(kinds: string[] | null, after?: number, starts?: unknown): Promise<{ ok: boolean; records: JournalRecord[]; more: boolean; now: number; journalId?: string; writes: string[]; holds: string[]; taskQueue?: number; startsHeard?: true; error?: string; why?: string }> {
+  // Before the first await: a start given to a host is in this read, or is given no more (leader/start-given.ts).
+  readAt = Date.now()
   if (kinds) {
     const next = [...new Set(kinds)].sort()
     const have = [...readDrains()].sort()
@@ -811,6 +818,7 @@ export function _resetCompanionJournalForTesting(): void {
   try { journal?.close() } catch { /* closed */ }
   journal = null
   drains = null
+  readAt = 0
   readOwed = false
   listeners.clear()
 }

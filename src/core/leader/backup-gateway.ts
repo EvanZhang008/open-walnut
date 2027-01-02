@@ -610,6 +610,10 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
       const everyHost = (name: string) => (isLedAskOp(name) ? !!deps.ledAsks : gatewayTakes(name))
       return { ok: true, result: { ...await answersNow({ ops: listOps(), everyHost }) } }
     }
+    // The first start of a task the primary made, on the host that asks: yes to one machine alone (start-given.ts).
+    if (frame.capability === 'start.give' && typeof payload.taskId === 'string') {
+      return { ok: true, result: { ...await (await import('./start-given.js')).giveStart(host, payload.taskId) } }
+    }
     if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
     const name = typeof payload.name === 'string' ? payload.name : ''
     let args = asRecord(payload.args)

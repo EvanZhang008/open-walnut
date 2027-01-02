@@ -48,6 +48,7 @@ import {
 } from './start-kept.js'
 import { ownStarted, startMarked, startsSessionsHere, taskStarted } from './own-started.js'
 import { primaryTaskRefusal } from './primary-task.js'
+import { givenTo } from './start-given.js'
 import { noteStartsMade } from './starts-mark.js'
 import { startWordsId } from './start-late.js'
 import { settleInSession, settleOnTask, settleRefused } from './start-settle.js'
@@ -137,6 +138,9 @@ function writeOf(asker: Asker): CompanionWrite {
       // Another start of it is on its way, or was written down a moment ago: nobody's goes beside it.
       if (at.state === 'may_have_started' && (asker.first || (owed?.opId !== asker.opId && !owed?.late))) return unsure
       if (owed && owed.opId !== asker.opId && !owed.late) return unsure
+      // Given to another machine: that one starts it, and a yes is never taken back. Read in the step that marks this start.
+      const given = givenTo(taskId)
+      if (given !== undefined) return { kind: 'refused', code: 'needs_leader', message: `This task's start was given to ${given} while your Mac is away, so it starts on no other machine until your Mac is back.`, detail: { why: 'given_to_host', nothingStarted: true } }
       const mark = kept ? null : noteStartHere(taskId)
       if (!mark) return { kind: 'refused', code: 'needs_leader', message: 'its start was kept for your Mac already', detail: { why: 'kept_for_mac', nothingStarted: true } }
       try {

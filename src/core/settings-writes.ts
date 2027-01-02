@@ -46,7 +46,7 @@ type AskingRoute = { [K in keyof typeof SETTINGS_ROUTES]: (typeof SETTINGS_ROUTE
  * by nobody: what the user lets it do in the primary's place, and how many sessions its machine may hold for it.
  */
 export const READ_FROM_PRIMARY: readonly string[] = [
-  'experimental.companion_own_machine', 'experimental.companion_starts_sessions', 'experimental.engine_direct', 'experimental.replica_takeover',
+  'experimental.companion_own_machine', 'experimental.companion_starts_sessions', 'experimental.hosts_start_while_away', 'experimental.engine_direct', 'experimental.replica_takeover',
   'session_limits.__cloudbox__',
 ]
 

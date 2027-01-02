@@ -1196,6 +1196,16 @@ export const EXPERIMENTAL_FEATURES = [
     ownSwitchOnly: true,
   },
   {
+    id: 'hosts_start_while_away',
+    category: 'hosts',
+    name: 'Your other machines start your Mac\'s tasks while it is away',
+    summary: 'While your Mac is away, a task placed on another machine gets its first start there at once, not when your Mac is back.',
+    description: 'A task your Mac made, with no session yet, placed on one of your other machines: a plugin\'s job or a session on that machine can start it there while your Mac is away. That machine asks the cloud companion first. The companion gives a task to one machine only, when it has the task\'s newest version, nothing started it anywhere and your Mac is not heard, and writes that down before it says yes. Back, your Mac waits for that machine before it starts such a task itself (Start now does not wait), and takes the session over with all it did; if both did start it, both sessions stay and you pick. Never started this way: a task you keep local or private, one with a workspace or a pod of its own, a lead, one that has a session or a start already, one placed on another machine. It needs "The cloud companion starts new work on its own machine while your Mac is away" to be on too, a cloud companion that can be reached, and an up-to-date Walnut on each of them. Off: such a start waits for your Mac, as before; a session already running goes on. It keeps its own switch: "every experiment on" does not turn it on.',
+    default: false,
+    // It starts processes on more machines while the Mac is away: only its own switch turns it on.
+    ownSwitchOnly: true,
+  },
+  {
     id: 'engine_direct',
     category: 'hosts',
     name: 'Reach every engine\'s sessions while your Mac is away',

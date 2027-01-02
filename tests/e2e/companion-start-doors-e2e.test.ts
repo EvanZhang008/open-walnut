@@ -46,7 +46,7 @@ import { payOwedStarts } from '../../src/core/leader/starts-owed-pay.js'
 import { LOCAL_HOST, lookupApplied, markOpsCutByStop, recordApplied } from '../../src/core/offline-merge/ledger.js'
 import { taskIdForKey } from '../../src/core/task-create-idempotency.js'
 import { startSessionId } from '../../src/replica/start-core.js'
-import { companionJournalRecords } from '../../src/core/companion-journal.js'
+import { appendForMac, companionJournalRecords } from '../../src/core/companion-journal.js'
 import { syncTaskReplica } from '../../src/core/replication/task-replica.js'
 import { setLeaderPresence } from '../../src/core/server-role.js'
 import { LEADER_START_CAPABILITY, LEADER_START_PRIMARY_CAPABILITY } from '../../src/providers/leader-core.js'
@@ -476,6 +476,18 @@ describe('a task the primary made itself', () => {
     await payOwedStarts()
     await waitFor(async () => runsOf(id).length === 1 && (await owedStarts()).length === 0, 30_000, 'it to be made')
   }, 60_000)
+
+  it('given to another machine while the primary is away: never on this one too, and the words say where it went', async () => {
+    const id = await primaryMade()
+    await macDrains([...DRAINS, 'task-start-primary', 'start-given'])
+    try {
+      expect(appendForMac({ kind: 'start-given', taskId: id, host: 'devbox' }, { limit: true })).toMatchObject({ ok: true })
+      const r = await press(id)
+      expect(r, JSON.stringify(r)).toMatchObject({ status: 503, body: { error: { code: 'needs_leader', why: 'given_to_host', message: expect.stringContaining('given to devbox') } } })
+      expect(pm.asked).toHaveLength(0)
+      expect(runsOf(id)).toEqual([])
+    } finally { await macDrains([...DRAINS, 'task-start-primary']) }
+  })
 
   it('edited here since: still whole, and it starts with the edit', async () => {
     const id = await primaryMade()

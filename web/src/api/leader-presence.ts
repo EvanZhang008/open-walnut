@@ -284,6 +284,10 @@ export const NEEDS_LEADER_REASONS: Readonly<Record<string, string>> = {
   machine_not_reached: 'The part of the cloud companion\'s machine that runs your Mac\'s sessions does not answer, so this start waits for your Mac.',
   start_not_known: 'It cannot be said right now whether this task runs on the cloud companion\'s machine; try again in a moment.',
   start_not_noted: 'The cloud companion could not write to its disk, so this start waits for your Mac.',
+  given_to_host: 'The cloud companion gave this start to another of your machines, so it starts nowhere else until your Mac is back.',
+  start_not_given: 'Your Mac made this task, and the cloud companion did not give its start to this machine. Nothing was started; you can ask again.',
+  start_on_its_way: 'A start of this task may be on its way on another machine already.',
+  task_kept_private: 'This task stays on your own machines, so its first start is on your Mac.',
   not_sent: 'The message did not reach that session; nothing was sent.',
   target_host_judged: 'That session is run by its own host, which the cloud companion cannot reach right now; try again in a minute.',
   // A session's reads (away-session-reads.ts).
