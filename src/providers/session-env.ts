@@ -86,15 +86,18 @@ const ENV_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/
 
 type Env = Record<string, string | undefined>
 
+/** A home below the temp folder or a task's: a test's or a trial's (wk_data_of, kill-guard-core.ts). */
+const THROWAWAY_HOME = /^(\/private)?((\/var)?\/tmp|\/var\/folders)\/|\/open-walnut\/tasks\//
+
 /**
  * Keeps in `env` (STARTED_BY_TASK_ENV) the task this server was started from, before its session's identity
  * is dropped: all a trial server starts says it, so the task can stop what it left behind (kill-guard-core.ts).
  * The first one stays: a trial server's own sessions carry made-up tasks. The host's own server belongs to
- * nobody (`own`), whichever task's deploy started it.
+ * nobody (`own`), whichever task's deploy started it; one in the usual folder of a throwaway home is no host's own.
  */
 export function noteStartedByTask(env: Env, own = false): void {
   const id = env[STARTED_BY_TASK_ENV] || (env.WALNUT_TASK_DIR ?? '').match(/\/open-walnut\/tasks\/([A-Za-z0-9_-]+)\/?$/)?.[1] || env.WALNUT_TASK_ID
-  if (own || !id) delete env[STARTED_BY_TASK_ENV]
+  if ((own && !THROWAWAY_HOME.test(env.HOME ?? '')) || !id) delete env[STARTED_BY_TASK_ENV]
   else env[STARTED_BY_TASK_ENV] = id
 }
 

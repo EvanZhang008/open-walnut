@@ -110,7 +110,7 @@ const ENGINE_KEPT_OPEN = '--input-format|acp-worker|(^| )(app-server|mcp-server|
 /** What a host's own server program is called in a process table. */
 const PROGRAM = 'daemon'
 /** A Walnut server by command line; with engines and the system's own, PROTECTED_ARGS: never signalled when this task did not start them, with or without a reason. */
-const SERVER_ARGS = `(^|/)walnut[^ /]*( [^ ]*)? (web|${PROGRAM}|serve|--session-host)|(^|/)${PROGRAM} --|open-walnut[^ ]*/${PROGRAM}|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/`
+const SERVER_ARGS = `(^|/)walnut[^ /]*( [^ ]*)? (web|${PROGRAM}|serve|--session-host)|walnut[^ ]*/cli[.][jt]s (web|${PROGRAM}|serve)( |$)|(^|/)${PROGRAM} --|open-walnut[^ ]*/${PROGRAM}|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/`
 const PROTECTED_ARGS = `${ENGINE_ARGS}|${SERVER_ARGS}|(^|/)(systemd|launchd|sshd|dockerd|containerd)( |$)`
 /** The same by bare name, for a walk up from the caller. */
 const STOP_NAMES = `^(${ENGINE_NAMES}|daemon|walnut.*|Walnut|systemd|launchd|sshd|init)$`
@@ -433,13 +433,11 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
       wk_script=$(wk_script_of $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $3 }' | sort -u))
       if [ -n "$wk_script" ]; then
         wk_other=$(${o.ownerOf} $(printf '%s\\n' "$wk_out" | awk '$1 == "O" { print $2 } $1 == "A" || $1 == "G" { print $3 }' | sort -u) | awk '$2 != ENVIRON["wk_id"] { print $1 }')
-        # Nor a server there, unless its code is of this folder or its data is trial; never on another task's data.
+        # Nor a server there, unless its data is trial: its code may be this folder's while its data is the person's.
         wk_srv=$(wk_server_of $wk_foreign)
         if [ -n "$wk_srv" ]; then
-          wk_code=$(wk_script_of $wk_srv) wk_data=$(wk_data_of $wk_srv); export wk_code wk_data wk_srv
-          wk_other="$wk_other $(awk 'BEGIN { n = split(ENVIRON["wk_code"], l, /[ \\n]+/); for (i = 1; i <= n; i++) ok[l[i]] = 1
-            n = split(ENVIRON["wk_data"], l, /[ \\n]+/); for (i = 1; i < n; i += 2) { if (l[i + 1] == "trial" || l[i + 1] == "ours") ok[l[i]] = 1; if (l[i + 1] == "other") delete ok[l[i]] }
-            n = split(ENVIRON["wk_srv"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (l[i] != "" && !(l[i] in ok)) print l[i] }')"
+          wk_ok=" $(wk_data_of $wk_srv | awk '$2 == "trial" || $2 == "ours" { print $1 }' | tr '\\n' ' ')"
+          for wk_p in $wk_srv; do case "$wk_ok" in *" $wk_p "*) ;; *) wk_other="$wk_other $wk_p" ;; esac; done
         fi
         export wk_script wk_other
         wk_mine="$wk_mine$(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_script"], l, /[ \\n]+/); for (i = 1; i <= n; i++) s[l[i]] = 1; n = split(ENVIRON["wk_other"], l, /[ \\n]+/); for (i = 1; i <= n; i++) x[l[i]] = 1 }

@@ -150,6 +150,11 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(261), 1, P(261), 'claude -p --input-format stream-json', 'other'],
   [P(262), 1, P(262), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
   [P(263), 1, P(263), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'other'],
+  [P(264), 1, P(264), 'node /h/.open-walnut-worktrees/open-walnut/fix-task-mine/dist/walnut web --port 3456'],
+  [P(265), 1, P(265), 'node /h/.open-walnut-worktrees/open-walnut/fix-task-mine/dist/walnut web --port 3456'],
+  [P(266), 1, P(266), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js web --port 4000'],
+  // The host's own server by the way its service starts it.
+  [P(267), 1, P(267), '/opt/bun /h/.open-walnut-host/app/1/dist/cli.js web --port 3456'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
@@ -176,6 +181,7 @@ const PLACES: Record<number, readonly [home: string, data?: string, run?: string
   252: E2E, 253: E2E, 254: E2E, 255: ['/tmp/x', undefined, '/tmp/x-run', '/h/open-walnut/tasks/task-other'],
   256: ['/h', undefined, '/tmp/x-run'], 257: ['/h', undefined, '/tmp/open-walnut'], 258: ['/h', undefined, '/h/.cache/open-walnut'], // 259: cannot be read
   260: ['/h', undefined, '/tmp/x-run', undefined, 'task-mine'], 261: ['/h', undefined, '/tmp/x-run', '/h/open-walnut/tasks/task-other', 'task-mine'],
+  264: ['/h', undefined, '/tmp/open-walnut'], 266: ['/h', undefined, '/tmp/x-run', undefined, 'task-mine'], // 265: cannot be read
   262: [...E2E, 'task-other'], 263: ['/tmp/x', undefined, undefined, '/tmp/x/task-dirs/task-9'],
 }
 
@@ -366,14 +372,16 @@ describe('what a kill may reach', () => {
     expect(tree.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), tree.stderr).toEqual([String(P(212)), String(P(213))])
     // The host's own server, wherever it stands, and whatever its caller says.
     const reason = { WALNUT_KILL_REASON: 'I started this one myself' }
-    for (const n of [216, 220, 226, 236]) for (const env of [{}, reason]) expect(check(n, env), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('is a Walnut server') })
+    for (const n of [216, 220, 226, 236, 267]) for (const env of [{}, reason]) expect(check(n, env), `P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stderr: expect.stringContaining('is a Walnut server') })
     // Another task's: started by it, its code, its folder's data, and what it runs below mine.
     for (const n of [215, 224, 225, 230, 231, 232, 233]) expect(check(n).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
     expect(check(237).status, 'the host\'s own by its bare name').toBe(KILL_REFUSED_EXIT)
-    // Below mine but on real data, or behind a process that is; and my folder's code as an orphan on the
-    // person's data or on data nobody can read. On macOS an orphan that runs a script of my folder is mine
-    // with what it started (the test above), so there I may stop those.
-    for (const n of [234, 235, 221, 222, 223, 227]) expect(check(n).status, `P(${n})`).toBe(os === 'linux' ? KILL_REFUSED_EXIT : 0)
+    // My folder's code as an orphan on the person's data or on data nobody can read, started by a trial server of
+    // mine or not, and in my workspace.
+    for (const n of [221, 222, 223, 227, 264, 265, 266]) expect(check(n).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
+    // Below mine but on real data, or behind a process that is. On macOS an orphan that runs a script of my
+    // folder is mine with what it started (the test above), so there I may stop those.
+    for (const n of [234, 235]) expect(check(n).status, `P(${n})`).toBe(os === 'linux' ? KILL_REFUSED_EXIT : 0)
     expect(run([STOP_TREE], 214)).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
   })
   it.each(['linux', 'macOS'])('%s: an engine or a worker a trial server of this task left behind may be stopped, a real session never', (os) => {

@@ -220,6 +220,8 @@ describe('session identity', () => {
     // Its own sessions carry made-up tasks: the first one stays.
     expect(of({ WALNUT_TASK_DIR: '/tmp/r/open-walnut/tasks/made-up', [STARTED_BY_TASK_ENV]: 'T-1' })).toBe('T-1')
     expect(of({ WALNUT_TASK_DIR: '/h/.local/state/open-walnut/tasks/T-1', [STARTED_BY_TASK_ENV]: 'T-0' }, true)).toBeUndefined()
+    expect(of({ WALNUT_TASK_ID: 'T-1', HOME: '/tmp/h-1' }, true), 'the usual folder of a made-up home').toBe('T-1')
+    expect(of({ WALNUT_TASK_ID: 'T-1', HOME: '/home/me' }, true)).toBeUndefined()
     expect(of({ PATH: '/bin' })).toBeUndefined()
     expect(withoutSessionIdentity({ [STARTED_BY_TASK_ENV]: 'T-1', WALNUT_TASK_DIR: '/x' })).toEqual({ [STARTED_BY_TASK_ENV]: 'T-1' })
   })
