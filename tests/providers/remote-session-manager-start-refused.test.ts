@@ -61,6 +61,7 @@ const REFUSALS: Record<string, Reply> = {
   session_live: { ok: false, errorKind: 'session_live', reason: 'session_live', error: 'session already has a running CLI (pid 4242, started by a terminal)' },
   claude_missing: { ok: false, errorKind: 'claude_missing', error: 'Claude Code is not installed on this host.' },
   claude_needs_node: { ok: false, errorKind: 'claude_needs_node', error: 'Claude Code on this host is the npm build and no working Node.js was found.' },
+  started_here: { ok: false, errorKind: 'started_here', startedSid: 'sid-of-devbox', error: 'start: this host started the task itself while it was away' },
   unknown: { ok: false, error: 'something else' },
   no_pid: { ok: true, outputFile: '/nonexistent/x.jsonl', offset: 0 },
 }

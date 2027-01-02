@@ -256,6 +256,7 @@
   "SshLoginRefusedError",
   "StagedWrongError",
   "StaleHashError",
+  "StartedHereError",
   "StepFailed",
   "StepFailed",
   "StepFailed",

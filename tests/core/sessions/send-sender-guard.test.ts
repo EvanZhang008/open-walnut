@@ -140,7 +140,8 @@ const CALL_SITES: Record<string, number> = {
   'src/core/sessions/left-running.ts': 1,          // what a failed move had stopped, told to the session that goes on: walnut-notify
   'src/core/sessions/switch-asker.ts': 1,          // a switch or a move that did not happen, told to the agent that asked: walnut-notify
   'src/core/sessions/task-session-claim.ts': 1,
-  'src/core/sessions/task-start.ts': 3,            // frameStartText; a continued conversation (and a move off a lost host) passes the start's source
+  // frameStartText; a continued conversation (a move off a lost host, a start that gave way to its host's) passes the start's source
+  'src/core/sessions/task-start.ts': 4,
   // The one wake of a session that owes the user an answer: a Walnut envelope, source wait-until like needs-recheck.
   'src/core/sessions/usage-limit-wait.ts': 1,     // the continue at the usage limit's reset (auto-continue's source)
   'src/core/sessions/user-asks.ts': 1,

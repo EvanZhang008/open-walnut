@@ -76,7 +76,8 @@ export function remoteOutputSentinel(hostKey: string, sid: string): string {
 /** A `send` carrying `dedupe` writes nothing when the daemon can tell what became of the line. */
 /**
  * Start refusals under which no CLI of this Walnut runs for the sid: the daemon
- * spawned nothing (a budget hold, a superseding stop, Claude Code missing) or the
+ * spawned nothing (a budget hold, a superseding stop, Claude Code missing, the task
+ * started by this host itself while this server was away) or the
  * transcript belongs to another Walnut. A transport refused this way writes
  * nothing and stops nothing (`_startRefused`); so does one whose fresh start this
  * server's own stop fence refused before it left (start()). Any other refusal (`session_live`:
@@ -86,7 +87,7 @@ export function remoteOutputSentinel(hostKey: string, sid: string): string {
  * (tests/providers/remote-session-manager-start-refused.test.ts).
  */
 export const START_REFUSALS_RUN_NOTHING: ReadonlySet<string> = new Set([
-  'budget_paused', 'budget_checking', 'session_stopped', 'claude_missing', 'claude_needs_node', 'session_other_walnut',
+  'budget_paused', 'budget_checking', 'session_stopped', 'claude_missing', 'claude_needs_node', 'session_other_walnut', 'started_here',
 ])
 export const START_REFUSALS_MAY_RUN: ReadonlySet<string> = new Set(['session_live'])
 

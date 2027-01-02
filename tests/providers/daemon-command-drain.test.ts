@@ -141,6 +141,7 @@ function compileHandle(source: string, environment: Record<string, unknown>): (w
     BRIDGE_ALLOWED_COMMANDS: new Set(), BRIDGE_SESSION_COMMANDS: new Set(), BRIDGE_READ_COMMANDS: new Set(), FOLLOWER_ALLOWED_COMMANDS: new Set(), LANE_ALLOWED_COMMANDS: new Set(),
     waitsForNews,
     // No act of a person holds a session here, and a write is no moved session's (daemon-standalone.ts).
+    asOneStart: (_ws: unknown, _id: unknown, _cmd: unknown, run: () => unknown) => run(),
     primaryHeldByAct: () => false, aroundWrite: (_ws: unknown, _cmd: unknown, write: () => unknown) => write(),
     bridgeHearsSession: () => true, bridgeReadsSession: () => true, followerScope: () => false, safeSend: vi.fn(), sendError: vi.fn(), logMsg: vi.fn(),
     // host_exec runs: none here is resumable, so every read is admitted like other work.

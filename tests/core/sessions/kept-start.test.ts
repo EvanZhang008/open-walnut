@@ -69,7 +69,7 @@ describe('no launch setting is left out', () => {
     builtMessage: 'the message as it was first built, this ask\'s', podFrom: 'a pod is asked for by Task.pod', userRequest: 'the user\'s words for one start', expectReply: 'the asker\'s', replyTimeoutSecs: 'the asker\'s', handsOn: 'the asker\'s',
     callerSid: 'who asks', callerJob: 'who asks', callerProgram: 'who asks', callerUnproven: 'who asks', startAttemptId: 'a confirmed plan\'s', source: 'who asks',
     awaitStart: 'how the call answers', answerWithinMs: 'how the call answers', ownMove: 'a move\'s', forkedFromSessionId: 'a move\'s', codexPreset: 'a move\'s',
-    subagentModel: 'a move\'s', forkCut: 'a move\'s', byPerson: 'who asks', messageId: 'this ask', fixesHost: 'kept as Task.relief', queuedAt: 'the queue\'s',
+    subagentModel: 'a move\'s', forkCut: 'a move\'s', byPerson: 'who asks', messageId: 'this ask', fixesHost: 'kept as Task.relief', queuedAt: 'the queue\'s', withCreate: 'the create it came with',
   }
   it('every field of a start is kept or named here with why', () => {
     const file = path.join(import.meta.dirname, '../../../src/core/sessions/task-start.ts')
