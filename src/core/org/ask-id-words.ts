@@ -415,6 +415,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/answer-held.ts#gaveAnswer': { how: 'other', why: 'the question a card was drawn with, against the messages of the same thread since: whether one of his answers it' },
   'web/src/components/org/answer-held.ts#asksOther': { how: 'own', why: 'the question a card was drawn with, among those the same card still asks' },
   'web/src/components/org/top-stays.ts#sameAsk': { how: 'own', why: 'the question the card on show above a chat was drawn with, against the same card\'s own in new words' },
+  'web/src/components/org/top-stays.ts#onIt': { how: 'own', why: 'whether his message on the card on show above a chat answers the question that very card asks' },
   'web/src/components/org/top-stays.ts#waitsAs': { how: 'own', why: 'the question the card on show above a chat asks, as a name of what waits on it: compared with its own name alone' },
   'web/src/components/org/card-field-target.ts#decisionOf': { how: 'own', why: 'the id of the question this very card asks, carried beside it as the field it is answered in is told' },
   'web/src/components/org/thread-box-draft.ts#askedDrafts': { how: 'own', why: 'the draft kept for a question of this very card, under the key its field had while the task asked it' },

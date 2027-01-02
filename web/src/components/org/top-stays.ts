@@ -12,8 +12,9 @@
  * A task's asks that no thread holds: actions/ask-pages.ts, the same rule for the page on show.
  */
 import { useLayoutEffect, useMemo, useReducer, useRef, type RefObject } from 'react';
-import type { OrgThread } from '@/api/org-threads';
+import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { isAnswerToAsk } from '../../../../src/core/org/same-question';
 import { hisOwnAct } from '../../../../src/core/org/thread-requests';
 import { summaryAsIn } from '../../../../src/core/org/which-message';
 import { endedWord } from './decision-ended';
@@ -28,10 +29,13 @@ const same = (a: OrgThread, b: OrgThread): boolean => a.id === b.id && a.owner?.
 /** What waits on him on `t`, as one name: the same for as long as he did nothing to it. Empty: nothing. Pure. */
 export const waitsAs = (t: OrgThread, now: number = Date.now()): string => [...waitingOf(t, now), ...(asksHim(t) ? [asAsked(t).askId ?? asAsked(t).ask ?? ''] : [])].join('\n');
 
+/** His message `m`, new on the card he sees as `was`, is a doing of his on it: written on the card, or an answer to what it asks. What he wrote in the chat is filed on the card once a turn has read it, often with the next question: he may have sent it before he looked at the card at all. Pure. */
+const onIt = (was: OrgThread, m: OrgThreadMessage): boolean => m.via !== 'chat' || !!m.took || isAnswerToAsk(m, asAsked(was).askId ?? '');
+
 /** Between `was`, as he sees it, and `now` he acted on it, here or elsewhere: he wrote on the thread, or answered, read or put aside what waited on him. Pure. */
 export function hisMove(was: OrgThread, now: OrgThread, at: number = Date.now()): boolean {
   const had = new Set(was.messages.map((m) => m.id)), his = waitingOf(was, at);
-  return now.ackedAt !== was.ackedAt || now.messages.some((m) => !had.has(m.id)) || [...repliesOf(now)].some(([k, r]) => his.has(k) && (hisOwnAct(r.acted?.how) || !!r.snoozed));
+  return now.ackedAt !== was.ackedAt || now.messages.some((m) => !had.has(m.id) && onIt(was, m)) || [...repliesOf(now)].some(([k, r]) => his.has(k) && (hisOwnAct(r.acted?.how) || !!r.snoozed));
 }
 
 /** One and the same question: by its id, or by its words where one of them was stored before questions had ids. */
@@ -58,6 +62,16 @@ function standsAs(had: Known, was: OrgThread): OrgThread {
   return out;
 }
 
+const LESS = new WeakMap<OrgThread, OrgThread>();
+/** `drawn` without what he wrote in the chat and that was filed on the card since `was`: one box more moves the options under his mouse. The same object for the same one. */
+function lessChat(drawn: OrgThread, was: OrgThread): OrgThread {
+  const had = new Set(was.messages.map((m) => m.id)), messages = drawn.messages.filter((m) => had.has(m.id) || onIt(was, m));
+  if (messages.length === drawn.messages.length) return drawn;
+  let out = LESS.get(drawn);
+  if (!out) LESS.set(drawn, out = { ...drawn, messages });
+  return out;
+}
+
 /**
  * The next reading `now` of the thread on show, drawn as `was` and known as `had`: what came waits, until his own move, while he is on
  * the card (`on`) and something of it waits on him, or words of his stand on it (`writes`). Changes `had`.
@@ -68,10 +82,11 @@ export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = 
   // The question on show in new words, with the same choices, is no other one: it is read where it stands.
   const at = asAsked(was);
   showWaits(had, ({ decides, reply }) => decides && sameAsk(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
-  if (had.waits.size && (moves || hisMove(was, now))) showWaits(had);
-  const drawn = standsAs(had, was);
+  const goes = moves || hisMove(was, now);
+  if (had.waits.size && goes) showWaits(had);
+  const all = standsAs(had, was), drawn = waited && !goes ? lessChat(all, was) : all;
   // Its task's question, asked by the thread itself since: the same one, in another field. His is the one he is in.
-  return (on || writes) && !moves && was.heldAsk && !drawn.heldAsk && !had.waits.size && asksHim(drawn) && sameAsk(at, asAsked(drawn)) && !hisMove(was, now) ? inField(drawn, was) : drawn;
+  return (on || writes) && was.heldAsk && !drawn.heldAsk && !had.waits.size && asksHim(drawn) && sameAsk(at, asAsked(drawn)) && !goes ? inField(drawn, was) : drawn;
 }
 
 /**

@@ -13,7 +13,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
+import { nodeOpens, removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -51,18 +51,22 @@ const open = async (page: Page, sid: string, where: Where): Promise<Locator> => 
   await pane.getByTestId(where === 'list' ? 'org-threads-view-list' : 'org-threads-view-card').click({ timeout: 60_000 })
   return pane
 }
-async function asked(page: Page, request: APIRequestContext, [w, h]: readonly [number, number], where: Where) {
+/** A task that asks the first question in its report, or (`own`) on a card of its own. */
+async function asked(page: Page, request: APIRequestContext, [w, h]: readonly [number, number], where: Where, own = false) {
   const { task: { id: task } } = await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Long bed ${where} ${w} ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
   made.push(task)
   const sid = await startNode(request, task)
   await send(request, 'patch', `/api/tasks/${task}`, where === 'strip' ? { threads_on: false } : { threads_on: true, ...(where === 'top' ? {} : { threads_only: true }) })
-  await send(request, 'patch', `/api/tasks/${task}`, { phase: 'NEED_ACTION' })
-  await report(request, { task, sid }, FIRST)
+  if (own) await nodeOpens(request, task, { title: FIRST.ask, text: 'The long bed is raked.', state: 'needs', ask: FIRST.ask, options: FIRST.ask_options.map((o) => o.label), user_kind: 'user_own', user_kind_why: 'Only he knows the garden' })
+  else {
+    await send(request, 'patch', `/api/tasks/${task}`, { phase: 'NEED_ACTION' })
+    await report(request, { task, sid }, FIRST)
+  }
   await expect.poll(async () => (await rowsOf(request, task)).map((t) => t.title), { timeout: 60_000 }).toEqual([FIRST.ask])
   await page.setViewportSize({ width: w, height: h })
   await isolateUiPrefs(page); await pinPageFlags(page, FLAGS, []); await seedColumns(page, [sid]); await loadHome(page)
   const root = await open(page, sid, where), id = (await rowsOf(request, task))[0]!.id
-  const ask = ((await (await request.get(`/api/tasks/${task}`)).json()) as { task: { status_report: { ask_id: string } } }).task.status_report.ask_id
+  const ask = ((await (await request.get(`/api/tasks/${task}`)).json()) as { task: { status_report?: { ask_id: string } } }).task.status_report?.ask_id ?? ''
   return { task, sid, root, id, ask }
 }
 const still = (page: Page, name: string) => page.screenshot({ path: `${STILLS}/${name}.png`, animations: 'disabled' })
@@ -315,6 +319,36 @@ for (const [w, h] of SIZES) for (const beside of [true, false]) test(`his mouse 
   await expect(root).toContainText(SECOND.ask, { timeout: 30_000 })
   if (!beside) expect(await says(request, sid)).not.toContain('Oak')
   expect(await asksNow(request, task)).toEqual([SECOND.ask])
+})
+// He wrote in the chat, then rests on an option of the card above it. The turn that reads his words asks something else on that very card: his words
+// are filed there with it, and they are none of his doing on the question he looks at.
+const AGAIN = [
+  { what: 'the turn that reads his words asks on that card', by: 'line', own: true },
+  { what: 'the report asks', by: 'report', own: true },
+  { what: 'the report, which asked the first, asks', by: 'report', own: false },
+] as const
+for (const [w, h] of SIZES) for (const { what, by, own } of AGAIN) test(`his mouse rests on an option of the card above the chat as ${what}: the card stays, his press answers his own, and the new one comes as he leaves: top, ${w}`, async ({ page, request }) => {
+  const { task, sid, root, id } = await asked(page, request, [w, h], 'top', own), card = cardOf(root, 'top', id), option = card.getByTestId('org-answer-option').nth(1)
+  await expect(option).toBeVisible({ timeout: 60_000 })
+  await option.hover()
+  const stood = await option.boundingBox()
+  if (by === 'report') await report(request, { task, sid }, SECOND)
+  else await send(request, 'post', `/api/v1/sessions/${sid}/messages`, { text: `snapshot-clean-turn:The bed is raked.\n\n<walnut-card thread="${id}" needs="you" ask="${SECOND.ask}" options="${SECOND.ask_options.map((o) => o.label).join('; ')}" kind="user_own" why="Only he knows the garden" latest="The bed is raked"/>` })
+  const all = async () => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ ask?: string; messages: Array<{ replies?: Array<{ ask?: string }> }>; opener?: { replies?: Array<{ ask?: string }> } }> }).threads.flatMap((t) => [t.ask, ...[t.opener, ...t.messages].flatMap((m) => (m?.replies ?? []).map((r) => r.ask))])
+  await expect.poll(all, { timeout: 90_000 }).toContain(SECOND.ask)
+  await page.keyboard.press('Shift', { delay: 2_500 })
+  await still(page, `again-${by}-${own ? 'own' : 'report'}-${w}`)
+  await expect(card.getByTestId('org-answer-option')).toHaveText([/Pine/, /Oak/])
+  await expect(root.getByRole('button', { name: /more waits? on you|Decision on/ }).first()).toBeVisible()
+  expect(await option.boundingBox(), 'the option under his mouse').toEqual(stood)
+  await page.mouse.down(); await page.mouse.up()
+  await page.keyboard.press('Shift', { delay: 2_000 })
+  expect(await says(request, sid)).not.toMatch(/: Leave it/)
+  await expect.poll(() => says(request, sid), { timeout: 60_000 }).toContain('Oak')
+  await away(page, sid)
+  // On that very card it comes forward; on one of its own, it is one step of the bar away from the answer he just gave.
+  if (by === 'line') await expect(root.getByTestId('org-answer-option').and(root.locator(':enabled'))).toHaveText([/Dig it out/, /Leave it/], { timeout: 30_000 })
+  else await expect(root).toContainText('Decision on')
 })
 // Nothing on the card asks him: it shows an answer he has not read. The report's question, which has no message of its own there, comes with a new answer.
 for (const [w, h] of SIZES) test(`he is on an answer he has not read as the report asks a question on its card, with a new answer: the card stays, and both come as he leaves: top, ${w}`, async ({ page, request }) => {

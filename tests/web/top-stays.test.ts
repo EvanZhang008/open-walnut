@@ -73,10 +73,26 @@ describe('the thread on show', () => {
     expect(read(first, both, { on: false }).drawn).toBe(both)
     const answered = asking(dig, [{ ...bark, acted: { how: 'choice', at: at(5), pick: { label: 'Yes' } } }, dig])
     expect(read(first, answered).drawn).toBe(answered)
-    // Words of his on the thread, wherever he wrote them.
+    // Words he wrote on a card of the thread, wherever that one stands.
     const wrote = { ...both, messages: [...both.messages, { id: 'tm-2', from: 'human', at: at(6), text: 'The pine one', replies: [] }] } as unknown as OrgThread
     expect(read(first, wrote).drawn).toBe(wrote)
     expect(hisMove(first, both)).toBe(false)
+  })
+  it('stands on as what he wrote in the chat is filed on the card with the next question, unless it answers the one he reads', () => {
+    const chat = (more: object = {}) => ({ id: 'tm-2', from: 'human', at: at(4), text: 'And the long bed?', via: 'chat', replies: [], ...more })
+    const filed = (m: object) => ({ ...both, messages: [...both.messages, m] }) as unknown as OrgThread
+    expect(hisMove(first, filed(chat()))).toBe(false)
+    expect(shows(read(first, filed(chat())).drawn)[0], 'in one reading').toBe(bark.ask)
+    // First the question, and his words a moment later.
+    const { drawn, had } = read(first, both)
+    const after = readShown(had, drawn, filed(chat()))
+    expect(shows(after)[0], 'in two').toBe(bark.ask)
+    // His words wait with it: a box more on the card would move what he looks at.
+    const alone = { ...first, messages: [...first.messages, chat()] } as unknown as OrgThread, ids = (t: OrgThread) => t.messages.map((m) => m.id)
+    for (const t of [after, read(first, alone).drawn]) expect(ids(t)).toEqual(['tm-1'])
+    expect(ids(read(first, alone, { moves: true }).drawn)).toEqual(['tm-1', 'tm-2'])
+    expect(read(first, alone, { on: false }).drawn).toBe(alone)
+    for (const answer of [{ onQuestion: { askId: bark.askId } }, { took: [{ askId: bark.askId }] }]) expect(hisMove(first, filed(chat(answer)))).toBe(true)
   })
   it('with nothing that waits on him lets what comes in, but for the words he writes there', () => {
     const through = thread([{ ...bark, acted: { how: 'choice', at: at(3), pick: { label: 'Yes' } } }]), now = asking(dig, [{ ...bark, acted: { how: 'choice', at: at(3), pick: { label: 'Yes' } } }, dig])
