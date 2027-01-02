@@ -1427,7 +1427,8 @@ export function MainPage({ visible = true, navigateRef }: MainPageProps) {
       if (saved > 0) requestAnimationFrame(() => {
         const target = homeScroller(el);
         // After a load of the page's own, the row he read: the pixels show another once a task came in above it.
-        if (backToRow('home', target)) return;
+        const row = backToRow('home', target);
+        if (row === 'back' || row === 'short') return;
         // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
         markProgrammaticScroll(target);
         target.scrollTop = saved;

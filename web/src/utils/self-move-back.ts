@@ -81,12 +81,18 @@ export function cursorBack(el: HTMLTextAreaElement | null): void {
   el!.focus({ preventScroll: true });
 }
 
-/** Puts the list's row back where the page before the move had it. False: no move, or the row is gone; the caller's own pixels hold. */
-export function backToRow(name: RowList, box: HTMLElement): boolean {
-  const place = kept()?.rows?.[name] ?? null, off = place && rowOff(name, box, place);
-  if (off === null) return false;
+/**
+ * Puts the list's row back where the page before the move had it. `none`: no move, or nothing kept of this list; `gone`:
+ * the row is not in the list now. For both the caller's own pixels hold. `short`: it is there, and the list does not
+ * reach far enough to bring it back: rows are still to come.
+ */
+export function backToRow(name: RowList, box: HTMLElement): 'none' | 'gone' | 'short' | 'back' {
+  const place = kept()?.rows?.[name];
+  if (!place) return 'none';
+  const off = rowOff(name, box, place);
+  if (off === null) return 'gone';
   // The list's scroll keeper is told (keeper-box-scrolls-marked.test.ts).
   markProgrammaticScroll(box);
   box.scrollTop += off;
-  return true;
+  return Math.abs(rowOff(name, box, place) ?? 0) <= 1 ? 'back' : 'short';
 }

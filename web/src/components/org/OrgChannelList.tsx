@@ -18,13 +18,14 @@
  * the VPs instead (OrgDirectorSection).
  */
 import { countRender } from '@/utils/render-count';
-import { memo, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteValue } from '@/utils/minute-clock';
 import { DisclosureButton } from '@/components/controls';
 import '@/styles/org-rail.css';
 import { readOrgPlace, writeOrgPlace } from './org-place';
 import { backToRow } from '@/utils/self-move-back';
+import { untilHisScroll } from '@/hooks/scroll-jump';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { type ChannelRow, type MovedRow, shownName } from './org-channels-model';
 import { usePointerHold } from './hold-order';
@@ -49,6 +50,8 @@ import { EmptyState } from '@/components/common/EmptyState';
 /** What a right-click is on: a row of the list, or a project under "Archived". */
 export type ChannelMenuTarget = { row: ChannelRow } | { moved: MovedRow };
 type OnMenu = (e: MouseEvent, target: ChannelMenuTarget) => void;
+/** How long the list's place is waited for as its rows come. */
+const BACK_MS = 10_000;
 const NO_ROWS: readonly ChannelRow[] = [];
 const NO_MOVED: readonly MovedRow[] = [];
 
@@ -147,19 +150,26 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
   // One identity, so a memo'd row is not drawn again for a new closure.
   const openMenu = useLeanCallback<OnMenu>((e, target) => { menu.open(e, target); }, []);
   const onMenu: OnMenu | undefined = rowMenu ? openMenu : undefined;
-  // Back on the page, the list is where it was scrolled to (org-place.ts), once its rows are in.
-  const scrollRestored = useRef(false);
+  // Back on the page, the list is where it was scrolled to (org-place.ts), once its rows are in. They can come in
+  // parts (a task written as the page loads is there before the list is), and the first part is too short to stand
+  // there: so the place is taken again as rows come, till it is reached, he scrolls the list, or BACK_MS is over.
+  const coming = useRef<{ top: number; until: number } | 'over' | null>(null);
   useLayoutEffect(() => {
     const el = listRef.current;
-    if (scrollRestored.current || !el || rows.length === 0) return;
-    scrollRestored.current = true;
+    if (coming.current === 'over' || !el || rows.length === 0 || el.clientHeight === 0) return;
+    const back = coming.current ?? { top: readOrgPlace().listTop ?? 0, until: Date.now() + BACK_MS }, { top, until } = back;
+    coming.current = back;
     // After a load of the page's own, the row he read; else the pixels.
-    if (backToRow('org', el)) return;
-    const top = readOrgPlace().listTop;
-    if (top) el.scrollTop = top;
-  }, [rows.length]);
+    const row = backToRow('org', el);
+    if (top && (row === 'none' || row === 'gone')) el.scrollTop = top;
+    if (row === 'back' || (row === 'none' && Math.abs(el.scrollTop - top) <= 1) || Date.now() > until) coming.current = 'over';
+  });
+  useEffect(() => untilHisScroll(() => listRef.current, () => { coming.current = 'over'; }).stop, []);
   const scrollSave = useRef<number | null>(null);
   const onScroll = () => {
+    // Short of his place still: what it shows is not where he left it.
+    const back = coming.current;
+    if (back !== null && back !== 'over' && Date.now() <= back.until) return;
     if (scrollSave.current !== null) return;
     scrollSave.current = window.setTimeout(() => {
       scrollSave.current = null;
