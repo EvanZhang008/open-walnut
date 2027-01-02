@@ -235,6 +235,20 @@ describe.each(VIEWS.filter((v) => !ONE(v)))('%s: two messages of one moment', (v
   })
 })
 
+/** An answer a later turn takes back and then says again: two of one moment, the last in the words of the first. */
+const SAID_AGAIN: Record<string, Kind> = { again: { news: [FIRST], t: () => card({ messages: [his(2, 100, HIS, [reply('A1', 90, FIRST), reply('A2', 60, NEWS, { replaces: 'A1', corrects: true }), reply('A3', 60, FIRST, { replaces: 'A2', corrects: true })])] }) } }
+describe.each(VIEWS.filter((v) => !ONE(v)))('%s: an answer taken back and said again', (v) => {
+  it.each([['the card', false], ['the lighter card', true]] as const)('%s: the one that stands is under the one it took back', async (_look, light) => {
+    flags.threads_light_card = light
+    await show(v, 'again', false, SAID_AGAIN)
+    const shut = words(host)
+    expect(shut.indexOf('Acknowledged') >= 0 && shut.indexOf('Acknowledged') < shut.indexOf(FIRST), `folded: ${shut}`).toBe(true)
+    for (const el of host.querySelectorAll('[data-testid="org-request-read"], [aria-expanded="false"]')) await act(async () => { (el as HTMLElement).click() })
+    const all = words(host)
+    expect(all.indexOf(NEWS) >= 0 && all.indexOf(NEWS) < all.lastIndexOf(FIRST), `opened: ${all}`).toBe(true)
+  })
+})
+
 describe.each(VIEWS)('%s', (v) => {
   const kinds = Object.entries(KINDS).filter(([, k]) => newsIn(v, k).length + asksIn(v, k).length > 0), withNews = kinds.filter(([, k]) => newsIn(v, k).length > 0)
 

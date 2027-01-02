@@ -103,7 +103,7 @@ export function askedIn(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'te
 /** The piece drawn here says the card's summary, or holds it: a box is given words, not which message they are. */
 const saysSummary = (t: OrgThread, text: string): boolean => { const own = flat(summaryHead(t)); return !!own && (flat(ownPart(text)) === own || saidWhole(own, text)); };
 /** The piece `p` of box `b` (its own words, or one beside them) as the thread's replies have it. */
-export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'>): Each {
+export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'text' | 'at' | 'live' | 'asks' | 'askOf' | 'none'> & Partial<Pick<Box, 'ack'>>): Each {
   const served = (t as { status5?: Status5 }).status5?.messages;
   // An older server's: no message has a status, and a question it keeps open is one all the same.
   const kept = !served && p.asks ? standsIn(p, t, heldBy(t).holders) : undefined;
@@ -128,7 +128,9 @@ export function eachOf(t: OrgThread, b: Pick<Box, 'messages'>, p: Pick<Box, 'tex
   // A question is itself by its name: another one with the same explanation is another message, with an end and an answer of its own.
   const asked = p.askOf === undefined ? undefined : of.find(({ r }) => questionNameOf(r) === p.askOf);
   const others = (r: ThreadReply): boolean => !!asked && otherQuestion(asked.r, r, asked.m.replies!);
-  const said = asked ? [asked] : under.filter(({ r }) => says(r));
+  // Said, taken back and said again, two replies have the same words: it is the one its own mark names, else the one of its moment, never just the first.
+  const itsOwn = ({ m, r }: (typeof of)[number]): number => (p.ack?.id === replyIdOf(m, r) ? 0 : r.at === p.at ? 1 : 2);
+  const said = asked ? [asked] : under.filter(({ r }) => says(r)).sort((x, y) => itsOwn(x) - itsOwn(y));
   // The summary no reply records is a message too, and the server's word for it is its box's (thread-status5.ts unreadUnrecorded): never
   // that of a reply of its moment (one written with the first post would say "Acknowledged" with no key, over a card that says "Needs you").
   const boxes = (t as { status5?: Status5 }).status5?.boxes;
