@@ -251,6 +251,18 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect((await reads('bed-b', n)).t.messages[0]!.replies![0]).toEqual(expect.objectContaining({ unread }))
   })
 
+  it('an answer that came after he had read the one before it is over by the put-back too, and when he had read is kept', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], n = 0x62
+    await put('bed-b', [...a, { ...card(n, 30, { closed: { how: 'dropped', at: ago(30), by: 'task:bed-b', why: 'Done' } }), messages: [{ id: tm(n), at: ago(50), text: 'How deep?', via: 'chat', req: n, n: 1, in: tm(n), round: 'A', answer: { text: 'Two spades.', at: ago(41) }, readAt: ago(45),
+      replies: [{ id: rp(n), name: 'A1', n: 2, in: tm(n), at: ago(41), filedAt: ago(41), kind: 'answer', from: 'answer', text: 'Two spades.', acted: { at: ago(40), how: 'done' } }] }] }]); commit(22.5); await put('bed-b', a); commit(22)
+    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), w = await sweptBack({ dryRunAt: dry.at })
+    expect([dry.left.would_show.first.map((x) => x.why), w.cards.first.includes(id(n)), w.shows_at_reopen, await seen('bed-b')]).toEqual([['card_under_it'], true, [], before])
+    const t = (await reads('bed-b', n)).t
+    expect([t.messages[0]!.readAt, t.putBack?.read, t.messages[0]!.replies![0]!.acted]).toEqual([w.at, { [tm(n)]: ago(45) }, { at: ago(40), how: 'done' }])
+    await namingThreads(ids(n), () => store.patchThread('bed-b', id(n), { reopen: true }, 'human'))
+    expect((await reads('bed-b', n)).asks).toEqual([])
+  })
+
   it('no old words go to a task: what had not reached it says so, whole, and nothing is on its way after a reopen', async () => {
     const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold, queued] = [0x5a, 0x5b, 0x5c, 0x5d, 0x5e]
     const says = (n: number, delivery: Any, more: Any = {}) => { const c = card(n, 30); return { ...c, messages: [...c.messages as Any[], { id: tm(n + 0x80), at: ago(31), text: `And the far end of bed ${n}?`, via: 'follow-up', req: n, n: 3, in: tm(n), round: 'B', delivery: { at: ago(31), ...delivery }, ...more }] } }

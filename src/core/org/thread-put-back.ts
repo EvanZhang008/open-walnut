@@ -111,7 +111,8 @@ function ended(made: OrgThread, s: Shows, at: string, seen: Map<string, keyof Pu
   for (const q of s.asked) { seen.set(q.id ?? q.name, 'questions'); const its = own(q); if (its) over.add(its); }
   // The marks of before the replies: an answer and a summary can be unread by them alone.
   if (!s.rest.length && !s.asked.length && !asks) {
-    for (const m of made.messages) if (m.answer && !m.readAt && !m.replies?.some(hisOwnWait)) readAt.set(m.id, at);
+    // One he had read before the answer came is as unread there as one never read.
+    for (const m of made.messages) if (m.answer && !(m.readAt && m.readAt >= m.answer.at) && !m.replies?.some(hisOwnWait)) readAt.set(m.id, at);
     for (const k of ['opener', 'description'] as const) posts.add(k);
   }
   const fresh = [...posts].filter((k) => (k === 'opener' ? !!made.opener && made.entriesRead?.opener !== made.opener.at : made.entriesRead?.description !== (summaryAt(made) ?? made.updatedAt)));
