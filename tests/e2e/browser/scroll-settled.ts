@@ -35,6 +35,12 @@ export interface Settled { ok: boolean; frames: number; ms: number; why: string;
  * pass running, planned or owed on the box (WebKit; none runs in Chromium). At most `waitMs`: by default
  * PASS_WAIT_MS in WebKit, IDLE_WAIT_MS in Chromium. A box still moving, or a pass still to come, is a
  * failed step, never a place read in the middle of it.
+ *
+ * The time counts from the last rows the chat drew. Full screen opens the review column, and the chat
+ * then draws its rows back to the first question a few at a time (on the heavy Home 99 to 514 rows in
+ * nine steps, each of which plans the passes anew): 11 to 13 s on a quiet machine, over 20 s on a busy
+ * one with the line where it was all along. Only more rows than ever count, so it ends with the rows
+ * the chat has; a pass that starts over, or a place that moves, gets no more time.
  */
 export const settleOn = (history: Locator, watched: Watched, webkit: boolean, waitMs: number = webkit ? PASS_WAIT_MS : IDLE_WAIT_MS) => history.evaluate((h, [watched, webkit, frames, waitMs, lineSrc]) => new Promise<Settled>((done) => {
   type State = { running: boolean; due: boolean; owed: boolean }
@@ -45,7 +51,9 @@ export const settleOn = (history: Locator, watched: Watched, webkit: boolean, wa
   const read = (): number | null => watched === 'top' ? Math.round(h.scrollTop)
     : watched === 'gap' ? Math.round(h.scrollHeight - h.clientHeight - h.scrollTop)
     : line!(h, [false, 2])?.dy ?? null
-  const until = t0 + waitMs
+  const rows = () => h.querySelectorAll('[data-message-id]').length
+  let most = rows()
+  let until = t0 + waitMs
   let last = read()
   let since = t0
   let same = 0
@@ -57,6 +65,8 @@ export const settleOn = (history: Locator, watched: Watched, webkit: boolean, wa
     seen++
     const now = performance.now()
     const q = read()
+    const drawn = rows()
+    if (drawn > most) { most = drawn; until = now + waitMs }
     const s = hook.state(h as HTMLElement)
     if (webkit && !s) { why = 'no pass state for this box in WebKit'; end(false); return }
     const busy = s && (s.running || s.due || s.owed) ? `a pass ${s.running ? 'running' : s.due ? 'planned' : 'owed'}` : ''
