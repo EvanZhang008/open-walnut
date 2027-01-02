@@ -21,6 +21,7 @@ import { isPointerThread } from './thread-requests.js';
 import { cardSays, markedAnswer } from './thread-said.js';
 import { DECISION_KEY, messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Status5Thread } from './thread-status5.js';
 import { overNodes, type StepStore } from './thread-node-steps.js';
+import { threadsBootHoldOver } from './threads-boot-arm.js';
 import { opened } from './thread-step-check.js';
 import { summaryKept } from './which-message.js';
 import { named, naming } from './which-message-name.js';
@@ -122,4 +123,4 @@ export function oldReadsGiven(node: string, store: StepStore): Promise<void> | u
   return first ? first.then(() => OLD_READS.given(node, store)) : OLD_READS.given(node, store);
 }
 /** The steps for every node that has one still to come, one after another. */
-export async function giveOldReads(store: StepStore): Promise<void> { await NAMES.all(store); await OLD_READS.all(store); }
+export async function giveOldReads(store: StepStore): Promise<void> { await threadsBootHoldOver(); await NAMES.all(store); await OLD_READS.all(store); }

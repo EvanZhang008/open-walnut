@@ -40,8 +40,8 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
   const file = path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`)
   const seen = async () => (await store.readThreads(NODE)).threads.map((t) => t.id)
   const stored = async (id: string) => ((await store.storedThreads(NODE)).stored as ThreadsFile).threads.find((t) => t.id === id)!
-  /** Without the numbers and the Requests' records an ordinary write gives a card that has none. */
-  const unnumbered = async (id: string) => { const { tno: _t, nextN: _n, reqs: _r, ...t } = await stored(id) as OrgThread & { tno?: number; nextN?: number; reqs?: unknown }; return { ...t, messages: t.messages.map(({ id: m, text, answer, readAt }) => ({ m, text, answer, readAt })) } }
+  /** Without what an ordinary write gives a card that has none: the numbers, the Requests' records, and which message its words are. */
+  const unnumbered = async (id: string) => { const { tno: _t, nextN: _n, reqs: _r, ...t } = await stored(id) as OrgThread & { tno?: number; nextN?: number; reqs?: unknown }; return { ...t, messages: t.messages.map(({ id: m, text, answer, readAt }) => { const { whichMessage: _w, ...a } = answer ?? {}; return { m, text, answer: a, readAt } }) } }
   const named = <T,>(fn: () => Promise<T>, ids = [OLD]) => namingThreads(ids, fn)
 
   beforeEach(async () => {

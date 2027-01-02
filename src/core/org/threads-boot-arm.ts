@@ -83,6 +83,12 @@ export function threadsBootReadGate(now = Date.now()): 'start' | 'held' | 'given
   return 'given-up'
 }
 
+const HOLD_LOOK_MS = 250
+/** A pass over every node waits here while the start's hold lasts: its reads would load each node in place, on the loop, which the hold's short life spares. It asks the hold and changes nothing of it. */
+export async function threadsBootHoldOver(): Promise<void> {
+  while (armed && hold?.() && Date.now() - heldSince < holdMaxMs) await new Promise<void>((go) => { setTimeout(go, HOLD_LOOK_MS).unref?.() })
+}
+
 /** Once the gate said 'given-up', until the next arm or disarm: how long the hold lasted, and the start's word on who held it. */
 export function threadsBootHoldGivenUp(): { heldMs: number; by: Record<string, unknown> } | null {
   return givenUp
