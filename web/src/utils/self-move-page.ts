@@ -205,11 +205,14 @@ const inItsOwnWindow = (doc: Document): boolean => !!doc.pictureInPictureElement
 const playing = (doc: Document): boolean => inItsOwnWindow(doc)
   || Array.from(doc.querySelectorAll<HTMLMediaElement>('audio, video')).some((m) => (!m.paused && !m.ended && !m.muted) || ((!m.paused || m.currentTime > 0) && onScreen(m)));
 
-/** What a reload would end or lose, the one that fetches a lost file as the page starts included (stale-assets.ts). */
-export function losesAt(doc: Document = document): string | null {
+/**
+ * What a reload would end or lose. `searches: false` is for the load that fetches a lost file (stale-assets.ts): it
+ * waits for all of this but the words of a search, which are typed again sooner than a broken page is borne.
+ */
+export function losesAt(doc: Document = document, { searches = true }: { searches?: boolean } = {}): string | null {
   // Stricter than the reload the reader asks for: a draft kept in storage comes back after that one,
   // but words on their way are his hand on the page, and it is not taken from under it.
-  if (hasUnsentWords(doc) || listUnsavedWork(doc, doc.activeElement, 'reload').length > 0) return 'words not sent or not saved';
+  if (hasUnsentWords(doc, { searches }) || listUnsavedWork(doc, doc.activeElement, 'reload').length > 0) return 'words not sent or not saved';
   if (captureRunning()) return 'voice or a recording';
   if (playing(doc)) return 'something is playing';
   if (pageHeld()) return 'a plugin records or plays';
@@ -231,4 +234,4 @@ export function losesAt(doc: Document = document): string | null {
 export const holdsAt = (doc: Document = document): string | null => losesAt(doc)
   ?? (isTypingBox(doc.activeElement) && !(emptyComposer(doc.activeElement) !== null && onScreen(doc.activeElement!)) ? 'the cursor is in a box' : null);
 
-export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), came: cameAsItWas, look: () => lookAt(), moved: (was) => movedFrom(was) };
+export const selfMovePage: SelfMovePage<PageLook> & { loses: () => string | null } = { loses: () => losesAt(document, { searches: false }), holds: () => holdsAt(), leave: () => leaveWindowOwn(shownViews()), came: cameAsItWas, look: () => lookAt(), moved: (was) => movedFrom(was) };

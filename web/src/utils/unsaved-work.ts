@@ -91,6 +91,12 @@ export function holdUnsavedWork(read: () => HeldWork | null): () => void {
 /** Text-bearing input types only: a checked checkbox is not unsaved typing. */
 const TEXT_INPUT_TYPES = new Set(['text', 'search', 'url', 'email', 'tel', 'password', 'number', '']);
 /**
+ * Single-line boxes whose words are a search: quick to type again. The load that fetches a lost file does not wait
+ * for them (hasUnsentWords `searches`), or a query left in a box would keep a broken page broken. Not a picker's:
+ * some hold a name or an address he typed (MemberPicker.tsx).
+ */
+const QUERY_BOX = '[type="search"], [data-no-draft="search"]';
+/**
  * Editors whose contenteditable holds a DOCUMENT, not unsaved typing: the
  * CodeMirror source editor and the TipTap surfaces. Scanning them for text
  * reports "unsaved" for as long as any file is open; their real dirty state is
@@ -229,12 +235,13 @@ export const isTypingBox = (el: Element | null): boolean => !!el && (el.matches(
  * (ItemEditor.tsx keeps no draft of them by design), a picture pasted into any reply box is in the page's
  * memory alone, and so are the words of most searches and of a block edited in place, with the cursor in
  * them or not. A document editor says itself what is not saved (listUnsavedWork). A wrong yes costs a wait, a wrong no his work.
+ * `searches: false` leaves the words of a search out (QUERY_BOX).
  */
-export function hasUnsentWords(doc: Document = document): boolean {
+export function hasUnsentWords(doc: Document = document, { searches = true }: { searches?: boolean } = {}): boolean {
   const typed = (el: HTMLInputElement | HTMLTextAreaElement) => !!(el.value ?? '').trim() && !el.closest(MODEL_MARKUP_HOSTS) && !el.matches(SAVED_BOX);
   return Array.from(doc.querySelectorAll('textarea')).some(typed)
     || Array.from(doc.querySelectorAll('input')).some((el) => TEXT_INPUT_TYPES.has((el.getAttribute('type') ?? '').toLowerCase())
-      && !el.hasAttribute('readonly') && !el.hasAttribute('disabled') && typed(el))
+      && !el.hasAttribute('readonly') && !el.hasAttribute('disabled') && (searches || !el.matches(QUERY_BOX)) && typed(el))
     || Array.from(doc.querySelectorAll('[contenteditable]')).some((el) => isTypingBox(el) && !!(el.textContent ?? '').trim()
       && !el.closest(DOCUMENT_EDITOR_SELECTOR) && !el.closest(MODEL_MARKUP_HOSTS) && !el.matches(SAVED_BOX))
     // Only a picture not sent yet has the key that takes it out; the conversation's own have none.

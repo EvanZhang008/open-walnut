@@ -84,6 +84,22 @@ describe('what keeps a hidden page from moving itself', () => {
     expect(holdsAt(pageOf(QUIET + html))).toBe(why)
   })
 
+  // A query left in a box would keep a page with a lost file broken until someone clears it: the load that
+  // fetches the file does not wait for it (stale-assets.ts reads this through selfMovePage.loses).
+  it.each([
+    ['a search', '<input type="search" value="beans">'], ['a search box of another kind', '<input data-no-draft="search" value="beans">'],
+  ])('the words of %s keep the page from moving itself, and no lost file from being fetched', (_name, html) => {
+    const doc = pageOf(QUIET + html)
+    expect(holdsAt(doc)).toBe('words not sent or not saved')
+    expect(losesAt(doc, { searches: false })).toBeNull()
+  })
+
+  it('words in any other box keep a lost file from being fetched too', () => {
+    for (const html of ['<input type="text" value="a name">', '<textarea>a reply</textarea>', '<div contenteditable="true">a block</div>']) {
+      expect(losesAt(pageOf(QUIET + html), { searches: false })).toBe('words not sent or not saved')
+    }
+  })
+
   it('an empty search, a saved field, a box that cannot be typed in, a note\'s own editor and a picture already sent hold nothing', () => {
     expect(holdsAt(pageOf(`${QUIET}<input type="search" value=""><div contenteditable="true"> </div><div class="ProseMirror" contenteditable="true">a saved note</div><div contenteditable="false">words</div>
       <input data-walnut-saved="" value="Garden"><input readonly value="copied"><input disabled value="off"><input type="checkbox" value="on">
