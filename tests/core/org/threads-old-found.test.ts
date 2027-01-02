@@ -36,8 +36,8 @@ const card = (id: string, closedDays?: number, more: Partial<OrgThread> = {}): O
 } as OrgThread)
 
 describe.each([['the threads files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
-  const NODE = `vp-find-${onDb ? 'db' : 'json'}`
-  const file = path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`)
+  // A node of its own for each test: what a turn's end still does after its test never meets the next test's file.
+  let round = 0, NODE = '', file = ''
   const seen = async () => (await store.readThreads(NODE)).threads.map((t) => t.id)
   const stored = async (id: string) => ((await store.storedThreads(NODE)).stored as ThreadsFile).threads.find((t) => t.id === id)!
   /** Without what an ordinary write gives a card that has none: the numbers, the Requests' records, and which message its words are. */
@@ -45,6 +45,8 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
   const named = <T,>(fn: () => Promise<T>, ids = [OLD]) => namingThreads(ids, fn)
 
   beforeEach(async () => {
+    NODE = `vp-find-${onDb ? 'db' : 'json'}-${++round}`
+    file = path.join(WALNUT_HOME, 'org', 'threads', `${NODE}.json`)
     closeThreadsDb()
     _forgetThreadsSyncForTesting()
     await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
