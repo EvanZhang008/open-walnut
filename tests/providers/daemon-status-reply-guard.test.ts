@@ -81,6 +81,7 @@ const READERS: Record<string, string> = {
   'src/core/sessions/replaced-session.ts': 'ok checked: no answer (null)',
   'src/core/session-channel/host-boot.ts': 'statusReplyAlive: an error reply is null, which keeps the row this host\'s (the stranded-row sweep gives back only a row whose CLI the runtime says is dead)',
   'src/core/sessions/auto-recover-env.ts': 'ok checked: no evidence (null)',
+  'src/core/sessions/start-words-there.ts': 'ok checked: no evidence (null), asked again',
   'src/core/sessions/host-work.ts': 'hostWorkFrom: ok checked, an error reply is null (no answer): the silent-target notice waits, never told on it',
   'src/core/leader/delete-check.ts': 'ok checked: an error reply is no proof that the process is gone, and the delete stays refused',
   'src/core/send-direct-gate.ts': 'directPathShut: only an error reply with errorKind not_owner shuts the direct path; any other error reply, or no answer, leaves it open as far as it knows, and the delivery\'s own precheck decides',

@@ -11,6 +11,7 @@
  * puts it back in line (they were not) or parks it for a Retry (its wait is over, the task moved on, a boot without
  * recovery); a delete takes it with the session.
  */
+import { judgeOf } from './judge-of.js'
 import { execHostOf } from './session-row-owner.js'
 import type { SessionRecord } from '../types.js'
 import type { SessionSnapshot } from '../../providers/daemon-fold.js'
@@ -50,9 +51,10 @@ export async function askStartThere(record: SessionRecord): Promise<StartThere |
   try {
     const [{ getPooledSnapshotConnection, readDaemonLine }, { startRecoveryHeld }] = await Promise.all([
       import('../../providers/daemon-connection.js'), import('../session-message-queue.js')])
-    const conn = getPooledSnapshotConnection(execHostOf(record))
-    if (!conn) return null
     const sid = record.claudeSessionId
+    // One its host judges by now: that host settles its start.
+    const conn = judgeOf(sid) === 'host' ? null : getPooledSnapshotConnection(execHostOf(record))
+    if (!conn) return null
     const uuid = (await startRecoveryHeld(sid)).find((r) => r.lineUuid)?.lineUuid
     const line = uuid ? await readDaemonLine(conn, sid, uuid, []) : null
     return startThereOf(await conn.send('getState', { sid }, 15_000) as StateReply, line)
