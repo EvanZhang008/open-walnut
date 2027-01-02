@@ -284,6 +284,8 @@ export interface OwnAttachWiring {
   runner: { attachOwnLive(sid: string, pid?: number, budgetMs?: number): Promise<unknown> }
   /** Does the runner hold a live session of `sid` already? */
   holds(sid: string): boolean
+  /** The runner's object of `sid` that holds no live process goes. */
+  dropIdle?(sid: string): void
   ownRows(): Promise<OwnRowLike[]>
   /** The engine of `sid`'s row (undefined: none, or Claude Code). */
   engineOf(sid: string): Promise<string | undefined>
@@ -327,6 +329,9 @@ export async function installOwnAttach(w: OwnAttachWiring): Promise<() => void> 
   setSaidLines(w.saidLine ?? null)
   setForgetLines(w.forgetLines ?? null)
   setJudgeAttach(async (sid, path) => {
+    // The runtime started it again itself (`<path>.resume`): the runner's object of the process a stop ended is no
+    // reader of the new one, and the row would go on saying stopped.
+    if (path.endsWith('.resume') && judgedHere(sid)) w.dropIdle?.(sid)
     if (w.holds(sid) || !judgedHere(sid) || w.disowned?.().has(sid) || isAcpEngine(await w.engineOf(sid))) return
     if (w.leaderWordPending?.()) {
       w.log?.('info', 'host sessions: a line into an own session goes before the leader\'s word on it is here; the boot attach takes it after', { sessionId: sid, path })

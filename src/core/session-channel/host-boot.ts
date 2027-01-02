@@ -377,7 +377,7 @@ export async function startHostSessions(o: StartHostSessionsOptions): Promise<Ho
   const [{ selfHostConnection }, { getSessionByClaudeId }] = await Promise.all([import('../../replica/self-host.js'), import('../session-tracker.js')])
   const delayMs = Number(process.env.WALNUT_HOST_OWN_ATTACH_DELAY_MS)
   up.ownAttach = await (await import('./host-judged-lines.js')).installOwnAttach({
-    runner: sessionRunner, holds: runnerHolds, ownRows: () => ownSessionRows(o.hostKey), runnerReady: sessionRunner.initialized,
+    runner: sessionRunner, holds: runnerHolds, dropIdle, ownRows: () => ownSessionRows(o.hostKey), runnerReady: sessionRunner.initialized,
     engineOf: async (sid) => (await getSessionByClaudeId(sid).catch(() => null))?.engine ?? undefined,
     liveCli: (sid) => runtimeLiveCli(sid), liveSids: () => runtimeLiveSids(), toldLine: (sid) => log.toldLine(sid), saidLine: (sid) => log.saidLine(sid), forgetLines: (sid) => log.forgetLines(sid),
     readsReady: () => selfHostConnection(o.hostKey)?.connected === true,

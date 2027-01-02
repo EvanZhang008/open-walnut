@@ -40,12 +40,13 @@ describe('attachJudgeFirst', () => {
 })
 
 describe('installOwnAttach: the attach before a write', () => {
-  function wire(o: { reads?: () => boolean; engines?: Record<string, string>; live?: Record<string, LiveCli>; disowned?: Set<string>; wordPending?: () => boolean } = {}) {
+  function wire(o: { ended?: Set<string>; reads?: () => boolean; engines?: Record<string, string>; live?: Record<string, LiveCli>; disowned?: Set<string>; wordPending?: () => boolean } = {}) {
     const attached: Array<{ sid: string; pid?: number }> = []
     const held = new Set<string>()
     const stop = installOwnAttach({
       runner: { attachOwnLive: async (sid, pid) => { attached.push({ sid, ...(pid !== undefined ? { pid } : {}) }); held.add(sid); return {} } },
       holds: (sid) => held.has(sid),
+      dropIdle: (sid) => { if (!o.live?.[sid] || o.ended?.has(sid)) held.delete(sid) },
       ownRows: async () => [],
       engineOf: async (sid) => o.engines?.[sid],
       liveCli: async (sid) => o.live?.[sid] ?? null,
@@ -58,6 +59,23 @@ describe('installOwnAttach: the attach before a write', () => {
     })
     return { attached, stop }
   }
+
+  it('a stopped session the runtime started again itself is read by a new object, not the one of the process a stop ended', async () => {
+    judge.here.add('own')
+    const live: Record<string, LiveCli> = { own: { pid: 8 } }
+    const ended = new Set<string>()
+    const w = wire({ live, ended })
+    const stop = await w.stop
+    await attachJudgeFirst('own', 'write-port.send')
+    // Its process ended by a stop; the runner keeps the object of it. The runtime starts it again with a message.
+    ended.add('own')
+    live.own = { pid: 9 }
+    await attachJudgeFirst('own', 'write-port.send')
+    expect(w.attached).toEqual([{ sid: 'own', pid: 8 }])
+    await attachJudgeFirst('own', 'write-port.resume')
+    expect(w.attached).toEqual([{ sid: 'own', pid: 8 }, { sid: 'own', pid: 9 }])
+    stop()
+  })
 
   // Final review of 2026-11-30's fix: before this process heard the leader's word on its own rows, an
   // attach before a write could take a CLI the leader took back, while the leader was right there.

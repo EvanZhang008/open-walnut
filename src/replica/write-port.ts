@@ -546,6 +546,8 @@ export function createWritePort(deps: WritePortDeps): WritePort {
       const r = await w.call('follower.send', { sid, text: body, messageId: sendMessageId(messageId, w.opId), ...(opts?.threadId ? { threadId: opts.threadId, ...boxWire(opts.threadBox), ...pressWire(opts.threadPress) } : pressWire(opts?.threadPress)), ...(opts?.person ? { person: true } : {}), ...(opts?.handOff ? { handOff: opts.handOff, handOffFrom: opts.handOff.by } : {}), ...(opts?.ownOpId ? { ownOpId: true } : {}) })
       if (r.kind === 'answered') return { answered: true }
       if (r.kind === 'refused') return refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs)
+      // The process manager started it again itself: nobody reads that CLI yet, and its row would go on saying stopped.
+      if (r.reply.resumed === true) await attachJudgeFirst(sid, 'write-port.resume')
       log('info', 'replica: a message went to a session on this host while the Mac is away', { sessionId: sid, messageId: r.reply.messageId, opId: w.opId })
       return {
         answered: false, status: 202,
