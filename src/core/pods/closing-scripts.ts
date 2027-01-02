@@ -7,7 +7,7 @@
 
 /** Commits read per repository, newest first; a history longer than this must be proven by its newest ones. */
 export const COMMITS_MAX = 300
-/** Of those, how many get the exact id of their patch. */
+/** Of those, how many have their changes read. */
 export const PATCHES_MAX = 60
 export const REPOS_MAX = 60
 /** How far back a commit landed under another hash is looked for. */
@@ -21,19 +21,31 @@ unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE GIT_COMMON_DIR GIT_OBJECT_DIRECTORY S
 unset -f git 2>/dev/null || :
 W=$(mktemp -d) || exit 3
 trap 'rm -rf "$W"' EXIT
-patches() {
-  # $1 the repository, then what git log lists: "<patch id> <commit>" of each.
+changes() {
+  # $1 the repository, then what git log lists. Of each commit, for each file it changed, "part <commit> <exact> <own>":
+  # the id of that file's change with the three lines around it, and the id of the lines it added and removed
+  # alone, which a land beside an edit made meanwhile keeps (-: none). Then "written <commit> <time> <title>".
   r_=$1; shift
-  git -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U3 \\
-    --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv "$@" > "$W/patch" || return 1
-  git -C "$r_" patch-id --verbatim < "$W/patch"
+  for u_ in 3 0; do
+    git -C "$r_" -c core.quotePath=false -c log.showSignature=false log --no-merges --format='commit %H' -p --binary --full-index -U$u_ \\
+      --submodule=short --ignore-submodules=none --diff-algorithm=myers --src-prefix=a/ --dst-prefix=b/ --no-renames --no-color --no-ext-diff --no-textconv "$@" > "$W/patch" || return 1
+    # Each file's change as a commit of its own to patch-id, under a number as long as a commit's name. No line of a file's text starts a line here.
+    : > "$W/of"
+    awk -v of="$W/of" '/^commit [0-9a-f]+$/ { c = $2; next } /^diff --git / { k = sprintf("%0" length(c) "d", ++n); print "commit " k; print k, c > of } { print }' "$W/patch" > "$W/each" || return 1
+    git -C "$r_" patch-id --verbatim < "$W/each" > "$W/ids" || return 1
+    awk 'f == 1 { id[$2] = $1; next } { print $2 "\\t" (($1 in id) ? id[$1] : "-") }' f=1 "$W/ids" f=2 "$W/of" > "$W/u$u_" || return 1
+  done
+  cut -f1 "$W/u3" > "$W/c3"; cut -f1 "$W/u0" | cmp -s "$W/c3" - || return 1
+  cut -f2 "$W/u0" | paste "$W/u3" - | sed 's/^/part	/'
+  git -C "$r_" -c log.showSignature=false -c i18n.logOutputEncoding=UTF-8 log --no-merges --format='written%x09%H%x09%at%x09%s' "$@"
 }
 `
 
 /**
  * Every git repository under the home: what only its working copy holds, and its newest commits.
  *   home <path> | repo <path> | remote <url> | dirty <n> | stash <n> | op <name> | hidden <n>
- *   tip <sha> | commit <sha> [parents] | more | patch <sha> <id> | file <sha> <path> | bare <path>
+ *   tip <sha> | commit <sha> [parents] | more | part <sha> <exact> <own> | written <sha> <time> <title>
+ *   file <sha> <path> | bare <path>
  *   bad <why> | end | done
  */
 export const SCAN_SCRIPT = `${GIT_HEAD}
@@ -97,8 +109,7 @@ one() {
   head -n "$N" "$W/revs" | sed 's/ /	/;s/^/commit	/'
   [ "$(wc -l < "$W/revs")" -le "$N" ] || echo more
   set -- $(cat "$W/tips2")
-  patches "$r" --topo-order --max-count="$P" "$@" > "$W/ids" || { echo 'bad	its changes could not be read'; return; }
-  awk '{ print "patch\\t" $2 "\\t" $1 }' "$W/ids"
+  changes "$r" --topo-order --max-count="$P" "$@" || { echo 'bad	its changes could not be read'; return; }
   git -C "$r" -c core.quotePath=false -c log.showSignature=false log --no-merges --topo-order --max-count="$P" --no-renames --format='commit %H' --name-only "$@" > "$W/names" || { echo 'bad	its changes could not be read'; return; }
   awk '/^commit [0-9a-f]+$/ { s = $2; next } NF { print "file\\t" s "\\t" $0 }' "$W/names"
 }
@@ -112,9 +123,9 @@ echo done
 `
 
 /**
- * Which of these commits a branch of another host's checkout holds, and the exact ids of the
- * changes that landed on it lately in these files. Args: <checkout> <ref> <days> <n> <n shas> <paths...>
- *   held <sha> | patch <id> | done
+ * Which of these commits a branch of another host's checkout holds, and the changes that landed on it
+ * lately in these files. Args: <checkout> <ref> <days> <n> <n shas> <paths...>
+ *   held <sha> | part <sha> <exact> <own> | written <sha> <time> <title> | done
  */
 export const SOURCE_SCRIPT = `${GIT_HEAD}
 R=$1; REF=$2; DAYS=$3; n=$4; shift 4
@@ -124,8 +135,7 @@ git -C "$R" rev-parse --verify -q "$REF^{commit}" > /dev/null || { echo 'bad	the
 git -C "$R" rev-list "$REF" > "$W/all" || { echo 'bad	its commits could not be listed'; exit 0; }
 grep -Fx -f "$W/want" "$W/all" | sed 's/^/held	/' || :
 if [ $# -gt 0 ]; then
-  patches "$R" --since="$DAYS days ago" --full-diff "$REF" -- "$@" > "$W/ids" || { echo 'bad	its changes could not be read'; exit 0; }
-  awk '{ print "patch\\t" $1 }' "$W/ids"
+  changes "$R" --since="$DAYS days ago" "$REF" -- "$@" || { echo 'bad	its changes could not be read'; exit 0; }
 fi
 echo done
 `

@@ -50,6 +50,20 @@ function commit(dir: string, file: string, text: string, message = `change ${fil
   git(dir, 'commit', '-qm', message)
   return git(dir, 'rev-parse', 'HEAD')
 }
+/** Several files at once, written at a given second: what a land keeps of a commit. null: a file removed. */
+const T1 = '2030-05-07T09:00:01Z', T2 = '2030-05-07T09:00:02Z'
+function put(dir: string, files: Record<string, string | null>, message = 'mine', date = T1): string {
+  for (const [f, text] of Object.entries(files)) { if (text === null) fs.rmSync(path.join(dir, f)); else write(path.join(dir, f), text) }
+  git(dir, 'add', '-A')
+  git(dir, 'commit', '-qm', message, '--date', date)
+  return git(dir, 'rev-parse', 'HEAD')
+}
+/** As a land does it: the pod's newest n commits, one by one, onto the source as it is now. */
+function land(n = 1): void {
+  git(source, 'fetch', '-q', copy(), 'HEAD')
+  git(source, 'cherry-pick', n === 1 ? 'FETCH_HEAD' : `FETCH_HEAD~${n}..FETCH_HEAD`)
+}
+const lines = (...l: Array<string | number>) => l.map((x) => `${x}\n`).join('')
 const run = async (_host: string, script: string, args: string[]) => {
   if (failOn && script.includes(failOn)) throw new Error('the link was lost')
   const r = spawnSync('sh', ['-c', script, 'sh', ...args], { env: env(), encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
@@ -261,6 +275,40 @@ describe('a done task\'s pod whose work is all elsewhere', () => {
     expect(await closePodIfSafe('demo-1')).toBe('closed')
   })
 
+  describe('though it does not read the same where it landed:', () => {
+    /** A file both sides have before the task starts. */
+    const shared = (files: Record<string, string>) => { put(source, files, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main') }
+    const goes = async () => { const out = await closePodIfSafe('demo-1'); expect(task.pod.kept_reason).toBeUndefined(); expect(out).toBe('closed') }
+    it('the lines beside its own were changed first', async () => {
+      shared({ 'f.txt': lines(1, 2, 3, 4, 5, 6, 7, 8, 9) })
+      put(copy(), { 'f.txt': lines(1, 2, 3, 4, 'mine', 6, 7, 8, 9), 'new.txt': 'new\n' })
+      put(source, { 'f.txt': lines(1, 2, 'theirs', 4, 5, 6, 7, 8, 9) }, 'theirs', T2)
+      land()
+      await goes()
+    })
+    it('a conflict right beside them was settled by hand, its own lines untouched', async () => {
+      shared({ 'f.txt': lines(1, 2, 3) })
+      put(copy(), { 'f.txt': lines(1, 2, 'mine', 3) })
+      put(source, { 'f.txt': lines(1, 2, 'theirs', 3) }, 'theirs', T2)
+      put(source, { 'f.txt': lines(1, 2, 'theirs', 'mine', 3) })
+      await goes()
+    })
+    it('one of its files had landed already, in a commit of somebody else', async () => {
+      shared({ 'f.txt': lines(1, 2, 3, 4, 5), 'g.txt': lines(1, 2, 3, 4, 5) })
+      put(copy(), { 'f.txt': lines(1, 2, 'fix', 4, 5), 'g.txt': lines(1, 2, 'mine', 4, 5) })
+      put(source, { 'f.txt': lines(1, 2, 'fix', 4, 5), 'other.txt': 'x\n' }, 'theirs', T2)
+      land()
+      expect(git(source, 'show', '--format=', '--name-only')).toBe('g.txt')
+      await goes()
+    })
+    it('commits of different files joined into one, or one split by its files', async () => {
+      put(copy(), { 'c.txt': 'c\n' }, 'first'); put(copy(), { 'd.txt': 'd\n' }, 'second', T2)
+      put(source, { 'c.txt': 'c\n', 'd.txt': 'd\n' }, 'both at once')
+      put(copy(), { 'e.txt': 'e\n', 'g.txt': 'g\n' }, 'one'); put(source, { 'e.txt': 'e\n' }, 'part 1'); put(source, { 'g.txt': 'g\n' }, 'part 2')
+      await goes()
+    })
+  })
+
   it('a real remote is fetched, and what it holds then is elsewhere', async () => {
     commit(copy(), 'c.txt', 'three\n')
     const sha = git(copy(), 'rev-parse', 'HEAD')
@@ -331,6 +379,69 @@ describe('a pod is kept, with its reason, for', () => {
     commit(copy(), 'c.txt', 'if x:\n  y\n')
     commit(source, 'c.txt', 'if x:\n    y\n')
     await kept(/1 commit found nowhere else/)
+  })
+  describe('a commit that landed otherwise, in the same second and under the same title:', () => {
+    const was = lines(1, 2, 3, 4, 5, 6), mine = lines(1, 2, 'a', 'b', 5, 6)
+    const beside = (text: string) => lines('top') + text
+    it.each<[string, () => void]>([
+      ['one line less', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 5, 6)) })],
+      ['one line more', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 'b', 'c', 5, 6)) })],
+      ['one line other', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 'B', 5, 6)) })],
+      ['another order', () => put(source, { 'f.txt': beside(lines(1, 2, 'b', 'a', 5, 6)) })],
+      ['a space more', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 'b ', 5, 6)) })],
+      ['a line it removed still there', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 'b', 4, 5, 6)) })],
+      ['no end to its last line', () => put(source, { 'f.txt': beside(lines(1, 2, 'a', 'b', 5) + 6) })],
+    ])('%s', async (_n, landed) => {
+      put(source, { 'f.txt': was, 'g.txt': was }, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
+      put(copy(), { 'f.txt': mine })
+      // Somebody's line at the top, near enough to stand around the change: nothing matches by its surroundings.
+      put(source, { 'f.txt': beside(was) }, 'theirs', T2)
+      landed()
+      await kept(/1 commit found nowhere else \([0-9a-f]{10} landed as [0-9a-f]{10} with other lines\)/)
+    })
+    it('one of its files left out', async () => {
+      put(copy(), { 'c.txt': 'c\n', 'd.txt': 'd\n' }); put(source, { 'c.txt': 'c\n' })
+      await kept(/landed as [0-9a-f]{10} with other lines/)
+    })
+    it('the same lines in another file', async () => {
+      put(copy(), { 'f.txt': mine }); put(source, { 'g.txt': mine })
+      await kept(/1 commit found nowhere else/)
+    })
+    it('a file that is not text, with other bytes', async () => {
+      const bytes = (n: number) => Buffer.from([0, 1, 2, 3, 0, n]).toString('latin1')
+      put(copy(), { 'x.bin': bytes(1) }); put(source, { 'x.bin': bytes(2) })
+      await kept(/landed as [0-9a-f]{10} with other lines/)
+    })
+    it('the right to run a file, which alone it changed', async () => {
+      fs.chmodSync(path.join(copy(), 'a.txt'), 0o755); put(copy(), {}); put(source, { 'z.txt': 'z\n' })
+      await kept(/1 commit found nowhere else/)
+      delete task.pod.next_check
+      fs.chmodSync(path.join(source, 'a.txt'), 0o755); put(source, {})
+      expect(await closePodIfSafe('demo-1')).toBe('closed')
+    })
+  })
+  it('a commit whose lines are there, but written by another: another second, or another title', async () => {
+    put(source, { 'f.txt': lines(1, 2, 3, 4) }, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
+    put(copy(), { 'f.txt': lines(1, 2, 'x', 3, 4) })
+    put(source, { 'f.txt': lines('top', 1, 2, 3, 4) }, 'theirs', T2)
+    put(source, { 'f.txt': lines('top', 1, 2, 'x', 3, 4) }, 'mine', T2)
+    await kept(/1 commit found nowhere else \([0-9a-f]{10}; commits joined/)
+    delete task.pod.next_check
+    put(source, { 'f.txt': lines('top', 1, 2, 3, 4) }, 'back', T2); put(source, { 'f.txt': lines('top', 1, 2, 'x', 3, 4) }, 'not mine', T1)
+    await kept(/1 commit found nowhere else/)
+  })
+  it('the second of two commits alike in all but their place, when one landed', async () => {
+    const block = (a: string, b: string) => lines('p', 'q', 'r', 's', a, 't', 'u', 'v', 'w', 'x', b, 'y', 'z')
+    put(source, { 'f.txt': block('off', 'off') }, 'shared', T2); git(copy(), 'pull', '-q', `file://${source}`, 'main')
+    put(copy(), { 'f.txt': block('on', 'off') }); put(copy(), { 'f.txt': block('on', 'on') })
+    put(source, { 'f.txt': lines('top') + block('off', 'off').replace('s\n', 'S\n').replace('x\n', 'X\n') }, 'theirs', T2)
+    put(source, { 'f.txt': lines('top') + block('on', 'off').replace('s\n', 'S\n').replace('x\n', 'X\n') })
+    await kept(/1 commit found nowhere else/)
+  })
+  it('commits of one file that landed joined into one: the steps between are only here', async () => {
+    put(copy(), { 'c.txt': lines(1, 2) }, 'first'); put(copy(), { 'c.txt': lines(1, 3) }, 'second', T2)
+    put(source, { 'c.txt': lines(1, 3) }, 'joined', T2)
+    await kept(/2 commits found nowhere else \(.*; commits joined into one or split as they landed are not recognized\)/)
   })
   it('a commit only a tag names, light or with a note', async () => {
     git(copy(), 'checkout', '-q', '--detach'); commit(copy(), 'c.txt', 'three\n'); git(copy(), 'tag', 'light')
@@ -570,9 +681,10 @@ describe('a pod left in a cluster its open failed in', () => {
 
 describe('the verdict', () => {
   const ok = { ok: true as const, sessions: 1, files: 1, bytes: 1 }
-  const a = 'a'.repeat(40), b = 'b'.repeat(40), id = 'f'.repeat(40)
+  const a = 'a'.repeat(40), b = 'b'.repeat(40), id = 'f'.repeat(40), changed = `file\t${a}\tx\npart\t${a}\t${id}\t${id}\n`
   const scan = (body: string) => parseScan(`home\t/h\nrepo\t/h/r\n${body}end\ndone\n`)
-  const none = { held: new Set<string>(), patches: new Set<string>() }
+  const there = (held: string[], exact: string[]) => ({ held: new Set(held), exact: new Set(exact), landed: new Map() })
+  const none = there([], [])
   it.each([
     ['nothing on it', 'home\t/h\ndone\n', ok, true],
     ['no end', 'home\t/h\n', ok, false],
@@ -582,14 +694,20 @@ describe('the verdict', () => {
     ['a copy that failed', 'home\t/h\ndone\n', { ok: false as const, why: 'no' }, false],
   ])('%s', (_n, out, saved, want) => { expect(closeVerdict(parseScan(out), none, saved).ok).toBe(want) })
   it('a landed twin covers itself, never what is below it', () => {
-    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\ncommit\t${b}\npatch\t${a}\t${id}\n`)
-    expect(closeVerdict(s, { held: new Set(), patches: new Set([id]) }, ok).ok).toBe(false)
-    expect(closeVerdict(s, { held: new Set([b]), patches: new Set([id]) }, ok).ok).toBe(true)
+    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\ncommit\t${b}\n${changed}`)
+    expect(closeVerdict(s, there([], [id]), ok).ok).toBe(false)
+    expect(closeVerdict(s, there([b], [id]), ok).ok).toBe(true)
+  })
+  it('a change git gave no id, or a file with no change read, is not taken as landed', () => {
+    const s = (more: string) => closeVerdict(scan(`tip\t${a}\ncommit\t${a}\t${b}\n${changed}${more}`), there([b], [id]), ok).ok
+    expect(s('')).toBe(true)
+    expect(s(`part\t${a}\t-\t-\n`)).toBe(false)
+    expect(s(`file\t${a}\ty\n`)).toBe(false)
   })
   it('a history longer than was read is not taken as covered', () => {
-    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\nmore\npatch\t${a}\t${id}\n`)
-    expect(closeVerdict(s, { held: new Set(), patches: new Set([id]) }, ok)).toMatchObject({ ok: false, reasons: [expect.stringContaining('not every commit')] })
-    expect(closeVerdict(s, { held: new Set([a]), patches: new Set() }, ok).ok).toBe(true)
+    const s = scan(`tip\t${a}\ncommit\t${a}\t${b}\nmore\n${changed}`)
+    expect(closeVerdict(s, there([], [id]), ok)).toMatchObject({ ok: false, reasons: [expect.stringContaining('not every commit')] })
+    expect(closeVerdict(s, there([a], []), ok).ok).toBe(true)
   })
 })
 

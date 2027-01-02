@@ -330,8 +330,12 @@ that is there costs money. `pods.delete_after_days` (default 2) after its task
 completed, and only when all of these hold:
 
 - no checkout on it has an uncommitted change, a stash or an unfinished operation;
-- every commit on it is elsewhere: on its remote after a fetch, or at `source`, by hash or by exact
-  content;
+- every commit on it is elsewhere: on its remote after a fetch, or at `source`, by hash or by content.
+  By content means file by file: each file's change landed there exactly, in one commit or several; or the
+  commit itself did (same title, written in the same second) with the same lines added and removed in the
+  same order, and only the lines around them different, since others had changed those first. One line more,
+  less or other keeps the pod, and its reason names the commit it landed as. So do commits of one file that
+  landed joined into one, or one file's change that landed in parts: neither can be told from work that is lost;
 - every transcript, and the files the task delivered, are copied to the leader
   (`pods-saved/` in its data folder) and match by SHA-256.
 

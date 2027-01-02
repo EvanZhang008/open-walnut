@@ -5,7 +5,7 @@
  *   - no repository on it holds uncommitted or untracked work, a stash or an unfinished operation;
  *   - every commit of its branches is elsewhere: on a real remote after a fresh fetch, or on the
  *     branch its repository's configured source names, as itself or as the very same change under
- *     another hash (a land re-hashes commits);
+ *     another hash (a land re-hashes commits, and may put one beside lines changed meanwhile);
  *   - every conversation on it and every file its tasks delivered are here, checked (saved.ts);
  *   - nothing runs in it but what the task left behind at rest (manager.ts), no message waits for it, and no open task has a session on it.
  * Whatever is not known counts as not so: the pod stays, `task.pod.kept_reason` says why, and it is
@@ -59,6 +59,8 @@ const DELETED = 'Its pod and disk were deleted after its task was done. Its conv
 
 // ── What the scan said ──
 
+/** One file's change in a commit: its id with the lines around it, and that of the lines it added and removed alone. '' when git gives none. */
+interface Part { exact: string; own: string }
 export interface RepoScan {
   path: string
   /** What keeps it, each said of the repository ("has a stash"). */
@@ -67,11 +69,23 @@ export interface RepoScan {
   /** Newest first, at most COMMITS_MAX: a commit and its parents. */
   commits: Array<{ sha: string; parents: string[] }>
   more: boolean
-  patches: Map<string, string>
+  parts: Map<string, Part[]>
+  /** When each was written, to the second, and its title: a land keeps both. */
+  written: Map<string, string>
   files: Map<string, string[]>
   ended: boolean
 }
 export interface PodScan { home: string; repos: RepoScan[]; bad: string[]; done: boolean }
+
+const idOf = (s?: string) => (s && /^[0-9a-f]{40,64}$/.test(s) ? s : '')
+const addTo = <T>(m: Map<string, T[]>, k: string, v: T) => { const l = m.get(k); if (l) l.push(v); else m.set(k, [v]) }
+/** `part` and `written`, which a pod and a source say alike. */
+function takeChange(into: Pick<RepoScan, 'parts' | 'written'>, kind: string, sha: string, rest: string[]): boolean {
+  if (kind === 'part') addTo(into.parts, sha, { exact: idOf(rest[0]), own: idOf(rest[1]) })
+  else if (kind === 'written') into.written.set(sha, rest.join('\t'))
+  else return false
+  return true
+}
 
 export function parseScan(out: string): PodScan {
   const scan: PodScan = { home: '', repos: [], bad: [], done: false }
@@ -83,7 +97,7 @@ export function parseScan(out: string): PodScan {
     const b = rest.join('\t')
     if (kind === 'home') scan.home = a
     else if (kind === 'done') scan.done = true
-    else if (kind === 'repo') { cur = { path: a, problems: [], tips: [], commits: [], more: false, patches: new Map(), files: new Map(), ended: false }; scan.repos.push(cur) }
+    else if (kind === 'repo') { cur = { path: a, problems: [], tips: [], commits: [], more: false, parts: new Map(), written: new Map(), files: new Map(), ended: false }; scan.repos.push(cur) }
     else if (kind === 'bare') scan.bad.push(`${a} is a bare repository`)
     else if (!cur || cur.ended) scan.bad.push(kind === 'bad' ? a : 'an answer that could not be read')
     else if (kind === 'end') cur.ended = true
@@ -95,15 +109,43 @@ export function parseScan(out: string): PodScan {
     else if (kind === 'tip') cur.tips.push(a)
     else if (kind === 'commit') cur.commits.push({ sha: a, parents: b.split(' ').filter(Boolean) })
     else if (kind === 'more') cur.more = true
-    else if (kind === 'patch') cur.patches.set(a, b)
-    else if (kind === 'file') cur.files.set(a, [...(cur.files.get(a) ?? []), b])
+    else if (kind === 'file') addTo(cur.files, a, b)
+    else if (takeChange(cur, kind, a, rest)) continue
     else if (kind !== 'remote') cur.problems.push('gave an answer that could not be read')
   }
   return scan
 }
 
-/** What is elsewhere: commits as themselves, and changes by the exact id of their patch. */
-export interface Elsewhere { held: Set<string>; patches: Set<string>; notes?: string[] }
+/** What is elsewhere: commits as themselves, and what landed: every file's exact change, and each commit by when it was written and its title. */
+export interface Elsewhere { held: Set<string>; exact: Set<string>; landed: Map<string, Array<{ sha: string; own: Set<string> }>>; notes?: string[] }
+
+/**
+ * Its change landed under another hash, file by file: each file's change is there exactly, or, when the commit
+ * itself is (written in the same second, with the same title), with the same lines added and removed in the same
+ * order, and only what stands around them different. One line more, less or other is another change.
+ */
+function landedAgain(repo: RepoScan, sha: string, e: Elsewhere, parents: Map<string, string[]>): boolean {
+  const parts = repo.parts.get(sha)
+  if (!parts?.length || parts.length < (repo.files.get(sha)?.length ?? Infinity)) return false
+  const same = (p: Part) => e.exact.has(p.exact)
+  if (parts.every(same)) return true
+  return !!landedAs(repo, sha, e)?.some((l) => parts.every((p) => same(p) || l.own.has(p.own))) && !alikeBelow(repo, sha, parents)
+}
+const landedAs = (repo: RepoScan, sha: string, e: Elsewhere) => { const w = repo.written.get(sha); return w ? e.landed.get(w) : undefined }
+
+/** Another commit below it with the same lines, second and title: two changes in two places, of which one may have landed. */
+function alikeBelow(repo: RepoScan, sha: string, parents: Map<string, string[]>): boolean {
+  const key = (s: string) => `${repo.written.get(s)}\n${(repo.parts.get(s) ?? []).map((p) => p.own).join()}`
+  const seen = new Set<string>(), todo = [...(parents.get(sha) ?? [])]
+  while (todo.length) {
+    const at = todo.pop()!
+    if (seen.has(at)) continue
+    seen.add(at)
+    if (key(at) === key(sha)) return true
+    todo.push(...(parents.get(at) ?? []))
+  }
+  return false
+}
 
 /**
  * The commits of a repository that are nowhere else as far as is known, walking from its branches:
@@ -111,7 +153,7 @@ export interface Elsewhere { held: Set<string>; patches: Set<string>; notes?: st
  * before the walk did.
  */
 export function onlyHere(repo: RepoScan, e: Elsewhere): { shas: string[]; unknown: boolean } {
-  const byId = new Map(repo.commits.map((c) => [c.sha, c]))
+  const parents = new Map(repo.commits.map((c) => [c.sha, c.parents]))
   const seen = new Set<string>()
   const todo = [...repo.tips]
   const shas: string[] = []
@@ -120,11 +162,10 @@ export function onlyHere(repo: RepoScan, e: Elsewhere): { shas: string[]; unknow
     const sha = todo.pop()!
     if (seen.has(sha) || e.held.has(sha)) continue
     seen.add(sha)
-    const c = byId.get(sha)
-    if (!c) { unknown = true; continue }
-    const id = repo.patches.get(sha)
-    if (!id || !e.patches.has(id)) shas.push(sha)
-    todo.push(...c.parents)
+    const up = parents.get(sha)
+    if (!up) { unknown = true; continue }
+    if (!landedAgain(repo, sha, e, parents)) shas.push(sha)
+    todo.push(...up)
   }
   return { shas, unknown }
 }
@@ -138,8 +179,11 @@ export function closeVerdict(scan: PodScan, elsewhere: Elsewhere, saved: SaveRes
     if (!r.ended) reasons.push(`${name} was not read whole`)
     for (const p of r.problems) reasons.push(`${name} ${p}`)
     const { shas, unknown } = onlyHere(r, elsewhere)
-    if (shas.length) reasons.push(`${name} has ${shas.length} ${shas.length === 1 ? 'commit' : 'commits'} found nowhere else (${shas.slice(0, 3).map((s) => s.slice(0, 10)).join(', ')})`)
-    else if (unknown) reasons.push(`not every commit of ${name} could be compared`)
+    if (shas.length) {
+      const as = (sha: string) => landedAs(r, sha, elsewhere)?.[0]?.sha
+      const list = shas.slice(0, 3).map((s) => { const l = as(s); return s.slice(0, 10) + (l ? ` landed as ${l.slice(0, 10)} with other lines` : '') }).join(', ')
+      reasons.push(`${name} has ${shas.length} ${shas.length === 1 ? 'commit' : 'commits'} found nowhere else (${list}${shas.every(as) ? '' : '; commits joined into one or split as they landed are not recognized'})`)
+    } else if (unknown) reasons.push(`not every commit of ${name} could be compared`)
   }
   if (reasons.length && elsewhere.notes?.length) reasons.push(...elsewhere.notes)
   if (!saved) { if (!reasons.length) reasons.push('its conversations and files were not kept here') } else if (!saved.ok) reasons.push(saved.why)
@@ -275,7 +319,7 @@ const words = (t: Task | null) => [t?.note, t?.summary, t?.description].filter((
 
 /** Ask the configured sources, then the repositories' own remotes, for what only the pod seems to have. */
 async function findElsewhere(pod: string, scan: PodScan, config: Config): Promise<Elsewhere> {
-  const e: Elsewhere = { held: new Set(), patches: new Set(), notes: [] }
+  const e: Elsewhere = { held: new Set(), exact: new Set(), landed: new Map(), notes: [] }
   const all = [...new Set(scan.repos.flatMap((r) => [...r.tips, ...r.commits.map((c) => c.sha)]))]
   if (!all.length) return e
   for (const repo of config.pods?.repos ?? []) {
@@ -283,13 +327,16 @@ async function findElsewhere(pod: string, scan: PodScan, config: Config): Promis
     if (!src?.host || !src.path || !src.ref) continue
     try {
       const ask = async (paths: string[]) => {
+        const there: Pick<RepoScan, 'parts' | 'written'> = { parts: new Map(), written: new Map() }
         const lines = (await deps.run(src.host, SOURCE_SCRIPT, [src.path, src.ref, String(TWIN_DAYS), String(all.length), ...all, ...paths.map((p) => `:(literal)${p}`)], 5 * 60_000)).split('\n').filter(Boolean)
         if (lines.at(-1) !== 'done') throw new Error(lines.find((l) => l.startsWith('bad\t'))?.slice(4) ?? 'its answer did not finish')
         for (const l of lines) {
-          const [kind, v] = l.split('\t')
+          const [kind, v, ...rest] = l.split('\t')
           if (kind === 'held') e.held.add(v)
-          else if (kind === 'patch' && /^[0-9a-f]{40,64}$/.test(v)) e.patches.add(v)
+          else takeChange(there, kind, v, rest)
         }
+        for (const p of [...there.parts.values()].flat()) if (p.exact) e.exact.add(p.exact)
+        for (const [sha, w] of there.written) addTo(e.landed, w, { sha, own: new Set((there.parts.get(sha) ?? []).map((p) => p.own).filter(Boolean)) })
       }
       await ask([])
       // What it does not hold may have landed there under another hash: looked for in the files it changed.
