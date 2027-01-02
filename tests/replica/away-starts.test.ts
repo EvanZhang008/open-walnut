@@ -218,6 +218,17 @@ describe('away starts', () => {
     expect(lag.calls.map((c) => c.params.sid)).toEqual([SID_1, SID_1])
   })
 
+  it('a session the Mac recorded for the create and never started here is none: the create\'s own start makes the first', async () => {
+    const recorded = async (id: string) => (id === 't4' ? [{ sid: 'sid-never-here', host: HOST, startedAt: '2026-11-18T00:00:00Z' }] : [])
+    const h = harness({ sessionsOfTask: recorded, primaryTask: async () => null } as never)
+    h.deps.port.send = (async () => ({ answered: false, status: 404, body: { error: { code: 'not_found' } } })) as never
+    expect(await h.post('/v1/tasks/t4/start', { message: 'go', cwd: '/work/acme', with_create: true })).toMatchObject({ status: 200, body: { started: true, sessionId: startSessionId('op-1', 't4') } })
+    expect(h.calls.map((c) => c.params.taskId)).toEqual(['t4'])
+    // Any other start is no create's: the refusal stands, as its conversation may be there.
+    expect((await h.post('/v1/tasks/t4/start', { message: 'go' }, 'op-2')).status).toBe(404)
+    expect(h.calls).toHaveLength(1)
+  })
+
   it('concurrent starts at the limit: each takes its slot before it starts, so only the ones that fit start', async () => {
     let open!: () => void
     const gate = new Promise<void>((r) => { open = r })

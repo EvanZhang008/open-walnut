@@ -31,6 +31,7 @@ export const CUTS = {
   spawn: 'it recorded the session',
   send: 'it was about to send the start',
   sent: 'its start was answered',
+  handed: 'it had handed the session to the host that judges it',
 } as const
 export type Cut = keyof typeof CUTS
 
@@ -55,7 +56,12 @@ export const CUT_BOOT = `
   }
   const { sessionRunner } = await import(${JSON.stringify(path.join(ROOT, 'src/providers/claude-code-session.ts'))})
   const start = sessionRunner.startSession
-  sessionRunner.startSession = async function (...a) { await held('spawn'); return start.apply(this, a) }
+  sessionRunner.startSession = async function (...a) {
+    await held('spawn')
+    const r = await start.apply(this, a)
+    await held('handed')
+    return r
+  }
   const { DaemonConnection } = await import(${JSON.stringify(path.join(ROOT, 'src/providers/daemon-connection.ts'))})
   const send = DaemonConnection.prototype.send
   DaemonConnection.prototype.send = async function (cmd, ...a) {

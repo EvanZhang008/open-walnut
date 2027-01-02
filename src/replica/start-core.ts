@@ -296,9 +296,12 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
       const handed = b.thread_handed === true
       const hands = actor.kind === 'session' ? handOffOf({ thread: b.thread, hands_on: b.hands_on }, !handed) : undefined
       const a = await deps.send(w, { sid: s.sid, taskId, text: message, actor, job, ...(hands && actor.kind === 'session' ? { handOff: { ...hands, by: actor.sid } } : {}) })
-      return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
+      // The create's own start: the primary recorded a session of it that never came here, so it starts below (one-start-core.ts).
+      const neverCame = b.with_create === true && !a.answered && a.status === 404
+      if (!neverCame) return a.answered || a.status >= 300 ? a : { answered: false, status: 200, body: { taskId, sessionId: s.sid, continued: true, started: true, offline: true } }
+      deps.log('info', 'replica: the session the Mac recorded for this create never came to this host; started here', { taskId, recorded: s.sid, opId: w.opId })
     }
-    if (sessions.length) return needsLeaderAnswer('task_runs_elsewhere', await deps.takesPrimaryTasks?.() ? goesOnElsewhere(latest(sessions)!) : 'This task\'s session runs on another machine; starting it needs your Mac.')
+    if (sessions.length > own.length) return needsLeaderAnswer('task_runs_elsewhere', await deps.takesPrimaryTasks?.() ? goesOnElsewhere(latest(sessions)!) : 'This task\'s session runs on another machine; starting it needs your Mac.')
     // A task whose create this host's journal still holds, or one of the Mac's own that it said it takes a session of.
     const primaryTask = !(await deps.madeHere(taskId))
     if (primaryTask) {
