@@ -12,7 +12,7 @@ metadata:
   labels: {workload: walnut-task}
 spec:
   replicas: ${WORKERS}
-  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.1.0
+  workerImage: "${WORKER_IMAGE}"
   sandboxClasses:
   - name: gvisor
   template:

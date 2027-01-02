@@ -1,7 +1,10 @@
 /** The pod controller: its caps, its estimate, its refusals, and the agent-sandbox driver against a stand-in cluster. */
+import { spawnSync } from 'node:child_process'
 import crypto from 'node:crypto'
 import fs from 'node:fs'
 import type { AddressInfo } from 'node:net'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { parse } from 'yaml'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { AgentSandboxDriver, diskGone, stateOf } from '../../src/pods/agent-sandbox.js'
@@ -460,6 +463,19 @@ describe('agent-sandbox', () => {
     expect(new Set(levels).size).toBeGreaterThan(190)
     // The one mode whose disk is mounted with the level.
     expect(made[0].spec.volumeClaimTemplates.map((t) => t.spec.accessModes)).toEqual([['ReadWriteOncePod']])
+  })
+
+  describe('Substrate\'s worker', () => {
+    const dir = fileURLToPath(new URL('../../infra/kubernetes/substrate/', import.meta.url))
+    const deploy = (env: Record<string, string>) => spawnSync('bash', [path.join(dir, 'deploy.sh')], { encoding: 'utf8', env: { PATH: '/nowhere:/usr/bin:/bin', ACTOR_IMAGE: 'r/a@sha256:1', TEMPLATE: 't', ...env } })
+    it('is never the release\'s own image, whose save of a task with its memory full of files does not end', () => {
+      expect(fs.readFileSync(path.join(dir, 'pool.yaml'), 'utf8')).toMatch(/^ {2}workerImage: "\$\{WORKER_IMAGE\}"$/m)
+      expect(fs.readFileSync(path.join(dir, 'worker.Dockerfile'), 'utf8')).toMatch(/cherry-pick .*"\$\{CHANGE\}"/)
+      expect(deploy({})).toMatchObject({ status: 1, stderr: expect.stringContaining('build worker.Dockerfile') })
+    })
+    it('is named by its digest', () => {
+      expect(deploy({ WORKER_IMAGE: 'r/w:v1' })).toMatchObject({ status: 1, stderr: expect.stringContaining('by its digest') })
+    })
   })
 
   describe('shared memory', () => {
