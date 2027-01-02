@@ -27,7 +27,8 @@ function balanced(src: string, open: number): string {
   return src.slice(open)
 }
 
-const RECORD_WRITE = /(?<![\w.$])(?:[\w$]+(?:\(\))?\.)*(?:updateSessionRecord\w*|createSessionRecord)\(/g
+// The rows a session took leave the queue, and what was sent to a pod's session is kept after them (pods/sessions-back.ts).
+const RECORD_WRITE = /(?<![\w.$])(?:[\w$]+(?:\(\))?\.)*(?:updateSessionRecord\w*|createSessionRecord|removeProcessed|removeTaken)\(/g
 
 /** The index of the `(` or `[` that `close` (a `)` or `]`) ends. */
 function openOf(src: string, close: number): number {

@@ -482,7 +482,7 @@ describe.skipIf(!BUN)('standalone daemon: a new ask on the host while the Mac is
 })
 
 describe.skipIf(!BUN)('standalone daemon: the limits of a new ask on the host', () => {
-  it('a retry starts once, a bad mode, model or folder is refused, ten asks an hour per Walnut, and no walnut mount', async () => {
+  it('a retry starts once, a bad mode, model or folder is refused, ten starts an hour by agents per Walnut, and no walnut mount', async () => {
     const d = await spawnDaemon('standalone-limits')
     const m = mockFor('standalone-limits')
     const mac = await macConnects(d)
@@ -522,14 +522,17 @@ describe.skipIf(!BUN)('standalone daemon: the limits of a new ask on the host', 
     expect((await cmd(follower, startCmd(raw, task(4), { model: 'global.anthropic.claude-fable-5[1m]', effort: 'low', firstMessage: 'please exit' }))).ok).toBe(true)
     const rw = await callOf(m.out, raw)
     expect(rw.argv.slice(rw.argv.indexOf('--model'), rw.argv.indexOf('--model') + 4)).toEqual(['--model', 'global.anthropic.claude-fable-5[1m]', '--effort', 'low'])
-    // Ten asks an hour for this Walnut on this host; the eleventh waits, and says how long.
-    for (let i = 5; i <= 10; i++) expect((await cmd(follower, startCmd(newSid(), task(i), { firstMessage: 'please exit' }))).ok, `start ${i}`).toBe(true)
-    const over = await cmd(follower, startCmd(newSid(), task(11), { firstMessage: 'please exit' }))
-    expect(over, JSON.stringify(over)).toMatchObject({ ok: false, errorKind: 'throttled' })
+    // Ten starts an hour by agents for this Walnut on this host; the eleventh waits, and says how long.
+    // A person's own (the four above, and one more after the limit) are neither counted nor refused.
+    const byAgent = { firstMessage: 'please exit', actor: { kind: 'session', sid: first } }
+    for (let i = 5; i <= 14; i++) expect((await cmd(follower, startCmd(newSid(), task(i), byAgent))).ok, `start ${i}`).toBe(true)
+    const over = await cmd(follower, startCmd(newSid(), task(15), byAgent))
+    expect(over, JSON.stringify(over)).toMatchObject({ ok: false, errorKind: 'throttled', detail: { why: 'agent_starts_hour' } })
     expect(over.retryAfterMs).toBeGreaterThan(0)
-    await waitFor(() => readLines(path.join(m.out, 'calls.jsonl')).length === 10, 30_000, 'ten CLIs')
+    expect((await cmd(follower, startCmd(newSid(), task(16), { firstMessage: 'please exit' }))).ok, 'a person\'s own start after it').toBe(true)
+    await waitFor(() => readLines(path.join(m.out, 'calls.jsonl')).length === 15, 30_000, 'fifteen CLIs')
     await sleep(500)
-    expect(readLines(path.join(m.out, 'calls.jsonl'))).toHaveLength(10)
+    expect(readLines(path.join(m.out, 'calls.jsonl'))).toHaveLength(15)
     follower.close()
     await teardown(d)
   }, 240_000)

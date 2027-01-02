@@ -405,6 +405,8 @@ describe('a host-run session\'s work ends before the store goes', () => {
   it('the scans find each shape of record work nobody holds, and of a teardown that removes before it waits', () => {
     // 2026-12-16, review of the first cut: each of these passed it.
     expect(bareRecordWrites("void updateSessionRecord(sid, { acpControlCut: true }).catch(() => {})")).toHaveLength(1)
+    expect(bareRecordWrites('removeProcessed(sid, ids).catch((err) => { warn(err) })')).toHaveLength(1)
+    expect(bareRecordWrites('void keepStoreWork(removeProcessed(sid, ids)).catch((err) => { warn(err) })')).toEqual([])
     expect(bareRecordWrites("for (const id of due) {\n  updateSessionRecord(id, patch).catch(() => {})\n}")).toHaveLength(1)
     expect(bareRecordWrites("void import('../core/session-tracker.js').then(async ({ updateSessionRecord }) => { await updateSessionRecord(a, b) })")).toHaveLength(1)
     expect(bareRecordWrites("void sessionPort().records.loadTracker().then(({ getSessionByClaudeId }) => getSessionByClaudeId(a))")).toHaveLength(1)

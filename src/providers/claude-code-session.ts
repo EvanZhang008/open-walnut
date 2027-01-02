@@ -6589,7 +6589,7 @@ export class ClaudeCodeSession {
     const ran = why !== 'cancelled' && why !== 'stopped'
     // Until the rows are gone from the queue file, the CLI's word on them is this (org/reply-queued.ts).
     if (ran) noteReleasing(sid, ids)
-    const removed = removeTaken(sid, ids, { ran, rows }).then(() => true, (err) => {
+    const removed = keepStoreWork(removeTaken(sid, ids, { ran, rows })).then(() => true, (err) => {
       log.session.warn('removing taken queue rows failed', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
       return false
     }).finally(() => { if (ran) forgetReleasing(sid, ids) })
@@ -6743,7 +6743,7 @@ export class ClaudeCodeSession {
   private removeWrittenRows(rows: QueuedMessage[]): void {
     const sid = this.claudeSessionId
     if (!sid || rows.length === 0) return
-    removeProcessed(sid, rows.map((m) => m.id)).catch((err) => {
+    void keepStoreWork(removeProcessed(sid, rows.map((m) => m.id))).catch((err) => {
       log.session.warn('removeProcessed failed after FIFO write', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     })
   }
@@ -7264,7 +7264,7 @@ export class ClaudeCodeSession {
       this.awaitLineAnswer(uuid, rows, after)
       return
     }
-    removeProcessed(sid, rows.map((m) => m.id)).catch((err) => {
+    void keepStoreWork(removeProcessed(sid, rows.map((m) => m.id))).catch((err) => {
       log.session.warn('removeProcessed failed after the resumed process read its first line', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
     })
   }
