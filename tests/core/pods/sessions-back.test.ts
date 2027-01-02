@@ -2,6 +2,8 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { storeWork } from '../../../src/lib/kept-work.js'
+import { endKeptWork } from '../../helpers/end-kept-work.js'
 import { createMockConstants } from '../../helpers/mock-constants.js'
 
 vi.mock('../../../src/constants.js', () => createMockConstants('sessions-back'))
@@ -159,6 +161,13 @@ describe('a pod that went back to an earlier state', () => {
     await back()
     expect(w.record.endpointWait).toBeUndefined()
   })
+  it('the keeping of what was delivered runs on after the send, and a test\'s end waits it out', async () => {
+    keepDelivered(S, [{ id: 'a', sessionId: S, message: 'do a', status: 'processing', enqueuedAt: ago(1), seq: 1 }])
+    expect(storeWork().running.size).toBe(1)
+    await endKeptWork()
+    expect(fs.existsSync(path.join(WALNUT_HOME, 'local', 'pod-messages', `${S}.json`))).toBe(true)
+  })
+
   it('nothing is kept of a session on another machine', async () => {
     w.record.host = 'devbox'; await deliver('a')
     await vi.waitFor(() => expect(w.looked).toBeGreaterThan(0))
