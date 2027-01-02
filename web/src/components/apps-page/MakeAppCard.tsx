@@ -85,7 +85,7 @@ export function MakeAppCard() {
   return (
     <div className="apps-make" data-testid="apps-make-card">
       <h3 className="apps-make-title">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg>
+        <span className="wn-glyph" aria-hidden="true"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d="M12 3l2 6 6 2-6 2-2 6-2-6-6-2 6-2z" /></svg></span>
         Describe an app in one sentence
       </h3>
       <p className="apps-make-sub">

@@ -266,7 +266,7 @@ function AskRow({ a, task, vp, own, onOpen, onQuote, canQuote, answers }: {
       answer={<OrgInlineAnswer alert={a} task={task} summary={summary} onAnswer={answers.start} {...(failure && failure.of !== 'snooze' ? { failure } : {})} />}
       tools={<>
         {quote}
-        {task && <OrgWatchToggle task={task} className="btn btn-sm btn-ghost org-ask-tool" />}
+        {task && <OrgWatchToggle task={task} className="btn btn-icon btn-sm btn-ghost org-ask-tool" />}
         {/* Done and asking nothing: close it from the card (2026-11-03). */}
         {a.category === 'close' && (
           <button

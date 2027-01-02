@@ -139,15 +139,18 @@
   .app-shell-navigation .todo-panel .todo-panel-board {
     min-width: 44px;
   }
-  /* A filter's count sits on Display's corner, so the key stays a 44 px circle and the row stays whole
+  /* A filter's count sits on Display's corner, so it never widens the key and the row stays whole
      (2026-11-27 review: one filter widened it to 59 px and pushed Board into the row's 16 px). */
-  .app-shell-navigation .todo-panel .dm-display-btn { position: relative; width: 44px; }
+  .app-shell-navigation .todo-panel .dm-display-btn { position: relative; }
   .app-shell-navigation .todo-panel .dm-display-btn .tp-badge { position: absolute; top: 2px; right: 0; }
 
   /* A phone types in its full-screen search layer, never in the row's field, so the row
      keeps its fixed fold (useToolbarFit stays off): under 420px Display shows its icon alone. */
   @container todo-toolbar (max-width: 419px) {
     .app-shell-navigation .todo-panel .tp-btn-label { display: none; }
+    /* The icon alone is a 44 px circle. Wider than this the key shows its word too and is as wide
+       as the two: held at 44 px there, the word took the whole key and the icon was drawn 0 px wide. */
+    .app-shell-navigation .todo-panel .dm-display-btn { width: 44px; }
   }
   /* The row (16 px in, page-head.css) needs 369 px for the 148 px field (box-mic.css), New task's
      words, Display and Board. Narrower (the scope is the row's full width), New task shows its plus

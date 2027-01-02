@@ -251,7 +251,7 @@ export function SessionTurnsView({ sessionId, sessionCwd, sessionHost, onComment
         {data?.enabled === false && (
           <div className="turns-strip">Turn snapshots are off, so new turns are not recorded. Turn them on in Settings, under Sessions.</div>
         )}
-        {skipNote && <div className="turns-strip">{ICON_WARNING} <span>The last turn was not recorded: {skipNote}.</span></div>}
+        {skipNote && <div className="turns-strip"><span className="wn-glyph" aria-hidden="true">{ICON_WARNING}</span> <span>The last turn was not recorded: {skipNote}.</span></div>}
         {notice && (
           <div className="turns-strip turns-strip-ok" role="status">
             <span>{notice.text}</span>
@@ -376,7 +376,7 @@ export function SessionTurnsView({ sessionId, sessionCwd, sessionHost, onComment
       {toolbar}
       {error && data && (
         <div className="session-diff-error-strip">
-          {ICON_WARNING} <span>Refresh failed: {error}</span>
+          <span className="wn-glyph" aria-hidden="true">{ICON_WARNING}</span> <span>Refresh failed: {error}</span>
           <button type="button" className="btn btn-sm" onClick={() => load()}>Retry</button>
         </div>
       )}

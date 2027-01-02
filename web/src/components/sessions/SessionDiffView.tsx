@@ -3123,7 +3123,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
           slim strip instead of blanking the view. */}
       {error && (
         <div className="session-diff-error-strip">
-          {ICON_WARNING} <span>Refresh failed: {error}</span>
+          <span className="wn-glyph" aria-hidden="true">{ICON_WARNING}</span> <span>Refresh failed: {error}</span>
           <button className="btn btn-sm" onClick={() => load(true)}>Retry</button>
         </div>
       )}
@@ -3168,7 +3168,7 @@ export function SessionDiffView({ sessionId, sessionCwd, sessionHost, onSelectCo
               <div className="session-diff-tree" ref={tree.panelRef} style={{ width: tree.width }}>
                 {data!.anyPartial && (
                   <div className="session-diff-partial-note" title="Some files changed on disk after the session edited them — those diffs are reconstructed best-effort.">
-                    {ICON_WARNING} some diffs reconstructed
+                    <span className="wn-glyph" aria-hidden="true">{ICON_WARNING}</span> some diffs reconstructed
                   </div>
                 )}
                 {tree2.map((repo) => (

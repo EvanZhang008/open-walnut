@@ -21,6 +21,8 @@
 }
 .turns-strip-ok { background: var(--accent-subtle); color: var(--fg); }
 .turns-strip > span { flex: 1 1 auto; min-width: 0; }
+/* The mark before the words keeps its own width: the words are the part that gives way. */
+.turns-strip > .wn-glyph { flex: none; }
 /* Its × (NoticeClose, the family's look) at the end of the line. */
 .turns-strip > .turns-strip-close { flex: none; margin: -4px -4px -4px 0; }
 
