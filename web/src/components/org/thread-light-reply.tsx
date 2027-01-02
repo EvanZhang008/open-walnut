@@ -6,28 +6,24 @@
  * What he writes here is about the thread, about no answer of it: it names none (box-ref.ts WHOLE_THREAD), so nothing he has not read is
  * read by it. What he sent stands in the field's place, in the room it had, with its time in front, till the card is drawn anew and has it
  * among its Requests (2026-12-28: drawn there at once, it came under a grey "Message" line and moved all under it by 123 px). A key where the
- * send key was, or his next letter, brings the field again, under it. On a card that waits on his decision, one that
- * stood there as he began to write, it is a Reply to the Request that decision is in: it names no decision, so it answers each one waiting
- * there that he had before him, and it stands as his own message, never in the field of one of them.
+ * send key was, or his next letter, brings the field again, under it. On a card that asks him something they open a new Request all the same: each
+ * question there has a field of its own, and none is ended by these words.
  */
 import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
-import { clearDraft, draftHolds, onDraftKeys, readDraftJson, shownDraft, writeDraftJson } from '@/utils/drafts';
+import { draftHolds, onDraftKeys, shownDraft } from '@/utils/drafts';
 import { STAY_LIVE } from '@/utils/stay-live';
 import { jumpTo } from '@/hooks/scroll-jump';
 import { WHOLE_THREAD, type PressRef } from '../../../../src/core/org/box-ref';
-import { standingQuestions } from '../../../../src/core/org/kept-served';
 import { useFieldLock } from './card-field-lock';
 import { hadTo } from './words-begun';
 import { FootFieldContext, type useCardFieldSlot } from './card-field-slot';
-import { decisionOf, lockOf, type OpenDecision } from './card-field-target';
-import { asAsked } from './kept-question';
+import { lockOf } from './card-field-target';
 import { sentNow, settle } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
-import { useChoiceHeld } from './useAckStay';
 import { OpenReply } from './open-reply';
 import { FollowUp } from './thread-card-answer';
 import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
@@ -97,22 +93,13 @@ function useKeyboardOver(root: RefObject<HTMLElement | null>): void {
   }, [root]);
 }
 
-/** Which question of the card stood there as he began the words of `draft` ('': none), kept beside them. */
-const forKey = (draft: string): string => `${draft}:for`;
-const named = (asked: OpenDecision | null): string => (asked ? `${asked.id}\n${asked.ask}` : '');
-
-/** The message whose Request holds the question the card asks; none: no message of it does (a card from before messages did, another task's question). */
-const askedUnder = (t: OrgThread): string | undefined => { const { askId } = asAsked(t); return t.heldAsk ? undefined : standingQuestions(t).find(({ r }) => r.askId === askId)?.under; };
-
-function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onOpen }: LightReplyProps) {
-  // One he answered stands as it asked him while the card holds his press: these words are no second answer to it (2026-12-29: they took his pick away).
-  const plain = useContext(FootFieldContext) === 'plain', answered = useChoiceHeld(t.id), root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks && !answered ? decisionOf(asAsked(t)) : null;
+function Field({ t, owner, leave, boxes, slot, reply, now, post, open, onOpen }: LightReplyProps) {
+  const plain = useContext(FootFieldContext) === 'plain', root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id);
   const drawn = () => ({ open: slot.slot.drawn.current ?? boxes.open }), seen = useSeenAtPress(t.id);
   const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawn()), card: seen(), drewTo: hadTo(t) }), lockOf(null));
   const sent = slot.sent.filter((s) => s.from === 'thread'), [, taller] = useReducer((n: number) => n + 1, 0);
   // He goes on: the field stands again, under what he sent. Till then it is there unseen, with the caret in it.
   const [again, setAgain] = useState(false), unseen = sent.length > 0 && !again, box = () => root.current?.querySelector('textarea') ?? null;
-  const had = useRef(shownDraft(draft).trim());
   // His own press brought it: the caret is in it at once. Words he began bring it with no press, and take the caret from nowhere.
   const [pressed] = useState(open);
   // What of it is out of sight comes in with that press, never at his first letter: at the bottom edge of a phone nothing does (thread-light-foot.css).
@@ -132,17 +119,10 @@ function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onO
       <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive filesUnder="thread" placeholder={plain ? '' : NEW_REQUEST}
         onWords={(value) => {
           field.onWords(value);
-          const now = value.trim();
-          if (now) setAgain(true);
-          if (!now) { if (had.current) clearDraft(forKey(draft)); } else if (!had.current) writeDraftJson(forKey(draft), named(asked));
-          had.current = now;
+          if (value.trim()) setAgain(true);
         }}
         onSend={async (text, images) => {
-          const answers = !!asked && readDraftJson<string>(forKey(draft)) === named(asked);
-          const under = answers ? askedUnder(t) : undefined, drewTo = hadTo(t, field.key);
-          // With no such message his words answer the card itself.
-          if (answers && !under) return field.send(() => leave.words('reply', text, () => post(text, images, undefined, t.askId ? { ask: t.askId, ...(drewTo ? { drewTo } : {}) } : undefined), images?.length ?? 0, drewTo));
-          const to: ThreadBox = under ? { re: under, ...(drewTo ? { drewTo } : {}) } : { re: WHOLE_THREAD };
+          const to: ThreadBox = { re: WHOLE_THREAD };
           if (t.closed) return field.send(() => leave.words('follow-up', text, () => post(text, images, undefined, undefined)));
           const said = sentNow(t, text, { from: 'thread', height: box()?.closest('.light-foot-next')?.getBoundingClientRect().height ?? 0, images });
           setAgain(false);

@@ -25,6 +25,7 @@ import { messageOf } from './long-answer';
 import { readsHere, typesHere } from './reads-here';
 import { answersIn, saidWith } from './decision-answer';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { asksIn } from './box-reply-ref';
 import { askName, asksOf, pieceNames, piecesOf, type Greyed, type Piece } from './request-pieces';
 import type { CardBox } from './thread-card-boxes-model';
 import { MIC_AT_WORK } from './stay-writing';
@@ -72,6 +73,9 @@ export function answeredIn(t: OrgThread): (names: readonly (string | undefined)[
   const by = new Map([...answersIn(t)].map(([r, ms]) => [askName(questionNameOf(r)), ms.map((m) => m.id)] as const));
   return (names) => names.flatMap((n) => (n ? by.get(n) ?? [] : []));
 }
+
+/** The question of thread `t` known by one of `names`, by the id of the message that asked it. Pure. */
+export const askIdOf = (t: OrgThread, names: readonly (string | undefined)[]): string | undefined => asksIn(t).find((r) => names.includes(askName(questionNameOf(r))))?.id;
 
 /**
  * Of thread `t`: the messages of his that what is known by one of `names`, an answer or a question, is stored under, by their ids. One text that answers

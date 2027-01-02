@@ -397,7 +397,9 @@ export function boxPressOf(threadId: string, key?: string): BoxPress | null {
   let typed: HTMLElement | null = null;
   let card: HTMLElement | null = null;
   let reply = false;
-  if (key === undefined) [typed, card, reply] = [focused ? active : null, focused, !!active?.closest(BOX_REPLY)];
+  // A Reply he is in is where he wrote, by whatever key it is sent: a Request's stands in the row of a question he answered, which is a box of another key.
+  const inReply = !!focused && !!active?.closest(BOX_REPLY);
+  if (key === undefined || inReply) [typed, card, reply] = [focused ? active : null, focused, inReply];
   else {
     const cards = Array.from(document.querySelectorAll<HTMLElement>(`${CARD_ROWS}[data-thread-id="${threadId}"]:not([data-copy])`)).filter((c) => !c.closest('[inert]'));
     for (const c of focused ? [focused, ...cards.filter((x) => x !== focused)] : cards) {
@@ -465,6 +467,8 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
   // from a key that went), the key he pressed, or a greyed part.
   const ours = (a: Element | null) => (mine?.isConnected ? a === mine
     : !a || a === document.body || a === typed || a.matches(GROUP_HEAD) || ownHead(a) || !!a.closest('[data-ack-stay-box], [data-ack-stay], [inert]'));
+  // The field of a question that waits is no place for what he types on with: it may be drawn as a new box right after his words, and his next sentence answered it.
+  const answersNext = (f: HTMLElement) => f !== typed && !!f.closest('[data-answers-ask]');
   let frame = 0;
   let stopped = false;
   // How many times the field would not take the focus: tried again for a few frames, never without end.
@@ -477,7 +481,7 @@ export function focusAfterWords(threadId: string, press?: BoxPress | null): void
     const card = cardNow();
     // The card's one field stays live on a greyed card (FollowUp stayLive): only a cover takes it.
     const own = card ? ownFieldOf(card) : null;
-    const live = [...Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]')), ...(own && !own.closest('[inert]') ? [own] : [])];
+    const live = [...Array.from(card?.querySelectorAll<HTMLElement>(BOX_FIELDS) ?? []).filter((f) => !f.closest('[data-ack-stay-box], [data-ack-stay], [inert]') && !answersNext(f)), ...(own && !own.closest('[inert]') ? [own] : [])];
     const joined = (f: HTMLElement) => { const box = f.closest<HTMLElement>(BOX_ROW); return !!box && saidIn(box).some((id) => !said.has(id)); };
     const target = fieldAfterWords(live, keyOf, before, typedKey, joined);
     if (target) {

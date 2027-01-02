@@ -24,7 +24,7 @@ import path from 'node:path'
 /** Where a card's controls use the shared path: how many `leave.<kind>(` calls, and which controls. */
 const LEAVE_SITES: Record<string, { n: number; why: string }> = {
   'web/src/components/org/OrgThreads.tsx': { n: 8, why: 'the lighter card\'s "Acknowledge all n" (LightAckAll) and Snooze in its head\'s menu (threads_light_card), the card\'s Acknowledge (today\'s, or a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll; with threads_ack_every_card the key that reads the unread words it draws, everyCardAckSeen), its Follow up box, and the held ask\'s answer' },
-  'web/src/components/org/thread-light-reply.tsx': { n: 3, why: '"Reply to thread..." at the lighter card\'s foot: his answer to the decision that stood as he began, words on a closed card, else words that name no answer' },
+  'web/src/components/org/thread-light-reply.tsx': { n: 2, why: '"New request" at the lighter card\'s foot: words on a closed card, else words that name no answer and no question' },
   'web/src/components/org/thread-light-conversation.tsx': { n: 1, why: 'Snooze in the menu of a conversation by time' },
   'web/src/components/org/thread-card-answer.tsx': { n: 2, why: 'Snooze (ThreadTools), and on a card waiting on him its answer: its choice buttons and its own field, one send (useThreadChoice)' },
   'web/src/components/org/PoppedThreadCard.tsx': { n: 7, why: 'the lighter card\'s "Acknowledge all n" (LightAckAll) and Snooze in its head\'s menu (threads_light_card), a task-below card\'s Follow up (its answer to a decision goes by useThreadChoice), its Acknowledge (today\'s, a boxed card\'s CardBoxFootAck after the box, or its "Acknowledge n replies", CardAckAll) and its Snooze' },

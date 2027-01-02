@@ -45,8 +45,8 @@ import { unsentFor, unsentIn } from './unsent-in';
 import { useBoxReply, type BoxReplyTo } from './thread-box-reply';
 import { asSaid, filedAs, saidInPlace, type SentInPlace } from './sent-in-place';
 import { answersIn, besidePick, isAtQuestion, saidWith } from './decision-answer';
-import { answerOf, asksOf, didOf, isIn, isThrough, leftOf, askName, namesOf, pieceNames, piecesOf, servedIn, type Piece } from './request-pieces';
-import { answeredIn, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, standsUntil, foldStood, useStandsEnd, takenBackHere, waitsInLine, writtenOver, type Thing } from './request-stands';
+import { answerOf, asksOf, didOf, isIn, isThrough, leftOf, askName, namesAsk, namesOf, pieceNames, piecesOf, servedIn, type Piece } from './request-pieces';
+import { answeredIn, askIdOf, keptUnder, storedNames, fieldRightOver, overField, sentStands, standing, standsAlone, standsUntil, foldStood, useStandsEnd, takenBackHere, waitsInLine, writtenOver, type Thing } from './request-stands';
 import { Pictures } from '@/components/common/PictureStrip';
 import { ackAnswersPatch, readsSeveral } from './thread-card-ack';
 import { CardBoxMenu, type BoxSnooze } from './thread-card-box-menu';
@@ -143,8 +143,8 @@ interface RequestCardProps {
   onFreed: (pictures: readonly object[]) => void;
 }
 
-/** A decision's last row that is its Request's field (stay-said.tsx). */
-const OWN_ROW = '.light-own-reply', UNDER_DECISION = '.org-request-decision .org-thread-box-reply', NO_TYPED = () => {};
+/** A decision's last row that is its Request's field (stay-said.tsx); his field in a decision, that row or its own Reply. */
+const OWN_ROW = '.light-own-reply', UNDER_DECISION = `.org-request-decision :is(.org-thread-box-reply, ${OWN_ROW})`, NO_TYPED = () => {};
 /** Folds or opens a Request by its name, `title`. */
 type Turn = (open: boolean, title: HTMLElement) => void;
 /** A Request's name as the line that folds it and opens it again, its status at the end. What is no Request is called by `words`. */
@@ -242,10 +242,17 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const asksStill = (x: (typeof parts)[number][number]): boolean => x.each.status === 'decide' && !x.gave;
   const asking = !!inside?.some((d) => d.waits) || parts.flat().some(asksStill), fields = new Set([...(inside ?? []).filter((d) => d.waits).map((d) => d.key), ...parts.flat().filter((x) => !!askedIn(t, x.b, x.p)).map((x) => x.key)]);
   // On the lighter card each answer had a Reply of its own once, so words he began there have a field of their own at its end (thread-light-left.tsx).
-  const ownDraft = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined;
+  // At a question he answered it stays one field while he is in it: what he sent there is a message of the Request by now, and the key of the newest one
+  // shut the field under his caret. Words he began there and did not send are in it after a reload too.
+  const draftNow = light ? boxReplyDraftKey(t.id, (at ?? last).key) : undefined, draftKept = useRef<string | undefined>(undefined), atAskNow = useRef(false);
+  if (!light || draftKept.current === undefined) draftKept.current = draftNow && !draftHolds(draftNow) ? repliesIn(t, run.map(({ b }) => b)).find((k) => begunWith(k)?.over?.some(namesAsk)) ?? draftNow : draftNow;
+  else if (!atAskNow.current) draftKept.current = draftNow;
+  const ownDraft = draftKept.current;
   // What stands right over its own field, as drawn last: what the words he begins there are written on.
   const overNow = useRef<readonly string[]>([]), writesOn = useLeanCallback(() => overNow.current, []);
-  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at ? to : null, boxes, id, ownDraft, writesOn);
+  // The question it stands at, as drawn last: what he writes there is on that one, and ends no other that waits.
+  const askNow = useRef<string | undefined>(undefined), onAsk = useLeanCallback(() => askNow.current, []);
+  const boxes = run.map(({ b }) => b), reply = useBoxReply(t, at ?? last, at ? to : null, boxes, id, ownDraft, writesOn, onAsk);
   // What he sent from here is a message of his here: where the message it is filed as stands once the card draws that one, last till then.
   const sentAs = (m: OrgThreadMessage) => reply.sent.find((s) => filedAs(s, m)) ?? fromFoot.find((s) => s.from === 'foot' && !!s.images && filedAs(s, m));
   const sentHere = (m: OrgThreadMessage) => sentAs(m) ?? fromFoot.find((s) => filedAs(s, m));
@@ -302,7 +309,6 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const staysWhole = !opened && openedIn.current === held, lines = !opened && !laid && !held.opened, puts = lines && !staysWhole;
   const { open: ackOpen, setOpen: setAckOpen, first } = useAckLine(inner, things, stands, puts, lines || !!opened);
   const shows = (id: string): boolean => !puts || ackOpen || stands.has(id);
-  overNow.current = writtenOver(things, shows);
   // A decision in it still waits: what he read beside it greys by itself, never the Request.
   const grey = (isGrey && !asks && !notYet.some((x) => waits(asSaid(x)))) || (readThere && !open && !asking);
   // What his words not sent are written on stays at a Hide all too: nothing there for that key to fold, or to count.
@@ -358,26 +364,38 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // The lighter card has it under every Request. Where a decision waits, or he put it aside, its last row is that field, and one he answered a moment ago keeps its row: no second one under it, and his press makes the card no taller.
   // Once he picked or acknowledged, that last row is this very field, till he has written under the decision: then it stands under his words.
   const asked1 = light ? seen.filter((x) => x.asks && stands.has(x.id)) : [], took = [...asked1].reverse().find((x) => !x.wants && !x.aside);
-  // Words he has in this field as he answers stay where they stand, at the foot: in the decision's row they moved under his eyes, and hid what he had begun there.
-  const waited = useRef<readonly string[]>([]), keepsFoot = useRef<string | null>(null);
-  if (!took) keepsFoot.current = null; else if (waited.current.includes(took.id) && ownDraft && draftHolds(ownDraft)) keepsFoot.current = took.id;
+  // Words he has in this field as he answers stay where they stand, at the foot or at the question he wrote them on: in this decision's row they moved under his eyes, and hid what he had begun there.
+  const waited = useRef<readonly string[]>([]), stoodAt = useRef<string | null | undefined>(undefined), keeps = useRef<{ took: string; at: string | null } | null>(null), holds = !!ownDraft && draftHolds(ownDraft);
+  if (keeps.current?.took !== took?.id) keeps.current = took && holds && waited.current.includes(took.id) ? { took: took.id, at: stoodAt.current ?? null } : null;
   waited.current = asked1.flatMap((x) => (x.wants || x.aside ? [x.id] : []));
-  const [typedIt, setTypedIt] = useState(false), inRowOf = took && ownDraft && !typedIt && keepsFoot.current !== took.id && !notYet.length && !seen.slice(seen.indexOf(took) + 1).some((x) => x.his) ? took.id : null;
-  const inSight = !light || (!inRowOf && ((!!reply.open && !reply.unseen) || (!!ownDraft && draftHolds(ownDraft)) || !asked1.length || (!!took && !typedIt && !asked1.some((x) => x.wants))));
+  const kept = keeps.current, its = kept ? asked1.find((x) => x.id === kept.at && !x.wants && !x.aside) : took;
+  // While another question waits this field stays at the one he answered, for what he writes next too: at the foot nothing told which of them his words were on.
+  // One he is in at the foot as a question comes stays there.
+  const besides = useRef<string | null>(null), inUse = holds || (!!reply.open && !reply.unseen), waitsToo = asked1.some((x) => x.wants);
+  if (besides.current !== its?.id) besides.current = null;
+  if (its && waitsToo && (!inUse || stoodAt.current === undefined || stoodAt.current === its.id)) besides.current = its.id;
+  const stays = its !== undefined && besides.current === its.id;
+  // A question drawn anew once he answered it has no last row of its own to hold the field: it stands under that question then.
+  const itsPiece = all.find((x) => x.key === its?.id), hasRow = !itsPiece || !!itsPiece.gave || fields.has(itsPiece.key);
+  const [typedIt, setTypedIt] = useState(false), inRowOf = its && ownDraft && hasRow && !typedIt && (stays || (!notYet.length && !seen.slice(seen.indexOf(its) + 1).some((x) => x.his))) ? its.id : null;
+  const inSight = !light || (!inRowOf && ((!!reply.open && !reply.unseen) || holds || !asked1.length || (!!took && !typedIt && !waitsToo)));
   // After words of his in the decision's own row it stands in the line under them till he writes on (light-ready-seat.ts): a row of its own coming in there moved all he reads below.
-  const owns = inSight || (!inRowOf && !!reply.unseen), readyRow = useRef<HTMLDivElement>(null);
-  useReadySeat(readyRow, light && owns && !inSight);
+  const owns = inSight || (!inRowOf && !!reply.unseen), readyRow = useRef<HTMLDivElement>(null), under = stays && !inRowOf ? its.id : null, atAsk = things.find((x) => x.id === (inRowOf ?? under));
+  stoodAt.current = atAsk?.id ?? null; atAskNow.current = !!atAsk && inUse;
+  askNow.current = atAsk && askIdOf(t, atAsk.names ?? []);
+  overNow.current = writtenOver(atAsk ? [atAsk] : things, shows);
+  useReadySeat(readyRow, light && owns && !inSight, under);
   const foldOf = (names: readonly (string | undefined)[], id?: string) => { const all1 = [...names, id].filter((n): n is string => !!n); return light && standsUntil(held, all1) !== null ? () => foldStood(t.id, all1) : null; };
-  const ownRow = (id: string): OwnRow | null => (light && ownDraft ? { key: id === inRowOf ? reply.key : null, draft: ownDraft, onTyped: id === took?.id ? setTypedIt : NO_TYPED, fold: foldOf(things.find((x) => x.id === id)?.names ?? [], id), past: !stands.has(id) } : null);
+  const ownRow = (id: string): OwnRow | null => (light && ownDraft ? { key: id === inRowOf ? reply.key : null, draft: ownDraft, onTyped: id === (its ?? took)?.id ? setTypedIt : NO_TYPED, fold: foldOf(things.find((x) => x.id === id)?.names ?? [], id), past: !stands.has(id) } : null);
   // His words take it from that row to the foot: the focus goes with it.
   const rowWas = useRef(inRowOf), follows1 = !!rowWas.current && !inRowOf && !!root.current?.querySelector(OWN_ROW)?.contains(document.activeElement);
   useLayoutEffect(() => { rowWas.current = inRowOf; if (follows1) fieldIn(root.current?.querySelector('.org-request-foot.is-own'))?.focus({ preventScroll: true }); });
-  // He writes on under the decision he answered, and its row goes as the agent answers him (thread-card-boxes.tsx DecisionRow): his caret, and what he had begun, are in the Request's field.
-  const typing = light && document.activeElement, under = typing && root.current?.querySelector(UNDER_DECISION)?.contains(typing) ? typing : null, wrote1 = useRef<string | null>(null);
-  wrote1.current = under ? (under as HTMLTextAreaElement).value : null;
+  // He writes on under the decision he answered, and its row goes, or is made anew, as the agent answers him or the thread has his answer (thread-card-boxes.tsx DecisionRow): his caret, and what he had begun, are in the Request's field.
+  const typing = light && document.activeElement, within = typing && typing.closest(UNDER_DECISION) && root.current?.contains(typing) ? typing : null, wrote1 = useRef<string | null>(null);
+  wrote1.current = within ? (within as HTMLTextAreaElement).value : null;
   useLayoutEffect(() => {
     const words = wrote1.current;
-    if (words === null || under?.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
+    if (words === null || within?.isConnected || (document.activeElement && document.activeElement !== document.body)) return;
     const his = words ? [...root.current?.querySelectorAll('textarea') ?? []].find((f) => f.value === words) : undefined;
     if (his) his.focus({ preventScroll: true }); else reply.goesOn?.();
   });
@@ -418,6 +436,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
     return drawn.length > 0 && <Asked key={g.key} b={g.b} goesOn={prev?.b === g.b && !!(prev.asks || g.asks)} read={!light && (open || asking) && greyed(g.b)} his={light && isValidElement(end) && end.type === RequestAsked}>{drawn}</Asked>;
   });
   const ownKey = owns && reply.key && (light ? reply.key : <FieldRightOver.Provider value={meets}>{reply.key}</FieldRightOver.Provider>), lastRow = !light || (!served && (!!key || done));
+  // Under the question it is for where another waits, else under all that was said.
+  const ownRowHere = light && ownKey && (!lastRow || under) ? <div key="own row" ref={readyRow} className="org-request-foot is-own" data-testid="org-request-own-row" data-ready={inSight ? undefined : ''}><span className="org-request-foot-end">{ownKey}</span></div> : null;
+  const underAt = ownRowHere && under ? inOrder.findIndex((g) => ('node' in g ? g.key === under : g.items.some((x) => 'x' in x && x.x.key === under))) : -1;
   // A message in no Request has no name to say it beside: its last row does, in room that is there already. The lighter card has no such room, so it is
   // not said under a question he answered a moment ago: as his answer was taken, the line came in and moved all he read below it.
   const plainWip = wip && !h.n && !fold && !(light && took) && <span className="org-request-state is-under" data-testid="org-request-wip">{wip}</span>;
@@ -435,7 +456,7 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
         {/* On the lighter card each answer is grey or not by its own status, and its Request's name and his words never are: a box's mark is of one of its answers alone. */}
         {/* There its one line of what is handled stands over all of it, never between his question and the answer to it. */}
         {light && ackLine && <div className="org-request-asked">{ackLine}</div>}
-        <StandReadyContext.Provider value={reply.standReady}>{parted}</StandReadyContext.Provider>
+        <StandReadyContext.Provider value={reply.standReady}>{underAt < 0 ? parted : [...parted.slice(0, underAt + 1), ownRowHere, ...parted.slice(underAt + 1)]}</StandReadyContext.Provider>
         {light && <LeftReplies t={t} run={boxes} to={to} mine={(ownKey || inRowOf) && ownDraft ? [ownDraft] : []} over={writesOn} />}
         {!lastRow && plainWip}
         {light && last.shared && <span className="org-request-shared">one reply to this and another thread</span>}
@@ -444,13 +465,13 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
           {/* Always drawn: narrow, it keeps the status's line as his press takes the status away (thread-keys-below.css). */}
           <span className="org-thread-entry-by">{plainWip}{last.shared ? 'one reply to this and another thread' : ''}</span>
           <span className="org-thread-box-end" data-with-ack={besideField ? '' : undefined}>
-            {ownKey}
+            {ownRowHere ? null : ownKey}
             {live && <LiveRoom ack>Acknowledge</LiveRoom>}
             {besideField}
             {((beside && his.messages.length > 0) || snooze || onUnread) && <CardBoxMenu live={!!onUnread} label={h.n ? 'More for this request' : 'More for this message'} onShow={beside && his.messages.length > 0 ? () => onShow(his.messages[his.messages.length - 1]!, his) : null} snooze={snooze} onUnread={onUnread} />}
           </span>
         </div></>}
-        {light && !lastRow && ownKey && <div ref={readyRow} className="org-request-foot is-own" data-testid="org-request-own-row" data-ready={inSight ? undefined : ''}><span className="org-request-foot-end">{ownKey}</span></div>}
+        {underAt < 0 && ownRowHere}
         {reply.field}
       </AtPressRoot>
     </li>

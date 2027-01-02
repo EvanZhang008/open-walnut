@@ -8,6 +8,8 @@ import { describe, expect, it } from 'vitest'
 import { answeredAskAmong, answeredAskOf, boxReplyRef } from '../../web/src/components/org/box-reply-ref'
 import { answersIn } from '../../web/src/components/org/decision-answer'
 import { endedOf, endedWord, NO_LONGER_ASKED } from '../../web/src/components/org/decision-ended'
+import { askName } from '../../web/src/components/org/request-pieces'
+import { askIdOf } from '../../web/src/components/org/request-stands'
 import { replyTargetOf } from '../../web/src/components/sessions/chat-card-reply-model'
 import { NO_REPLY } from '../../src/core/org/box-ref'
 
@@ -34,6 +36,12 @@ it('one that waits is named by its own field alone, and a plain answer by nothin
   const t = thread(asks(1, PICKED), asks(2, { undecided: true, keptOpen: at(3) }))
   expect(answeredAskOf(t, box({ askOf: 'rp-000000000002', asks: true }))).toBeUndefined()
   expect(answeredAskOf(t, box({}))).toBeUndefined()
+})
+
+it("a Request's field at a question he answered names that one by what the card knows it by, and no other", () => {
+  const t = thread(asks(1, PICKED), asks(3, { undecided: true, keptOpen: at(4) }), asks(2))
+  expect([1, 2, 3].map((n) => askIdOf(t, ['a/0', askName(`rp-00000000000${n}`)]))).toEqual([1, 2, 3].map((n) => `rp-00000000000${n}`))
+  expect([askIdOf(t, []), askIdOf(t, [undefined, 'a/0']), askIdOf(t, [askName('rp-000000000009')])]).toEqual([undefined, undefined, undefined])
 })
 
 it('a card in the chat names the one question it put to him, once he answered it', () => {

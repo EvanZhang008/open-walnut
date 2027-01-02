@@ -11,7 +11,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createElement as h, act } from '../../web/node_modules/react/index.js'
-import { NO_REPLY } from '../../src/core/org/box-ref'
+import { NO_REPLY, WHOLE_THREAD } from '../../src/core/org/box-ref'
 import { keyPage } from './helpers/key-page'
 import { acknowledged, asked, at, card, ID, LEAD, MINE, NOW, reply, STATUSES, type Row } from './helpers/garden-thread'
 
@@ -122,7 +122,7 @@ describe('a card drawn twice: a send from one copy reads what goes with his word
     await say(copy(1).querySelector('[data-testid="org-thread-menu-btn"]')!, 'click')
     await say([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent!.includes('New request'))!, 'click')
   }
-  it('the lighter card\'s field for the thread while his decision is waited for: his words answer the decision', async () => {
+  it('the lighter card\'s "New request" while his decision is waited for: his words name the thread as a whole and answer nothing', async () => {
     Object.assign(flags, { threads_light_card: true, threads_keys_below: true, threads_request_response: true })
     draft = cardDraftKey(ID)
     const field: Field = (n) => copy(n).querySelector('.light-foot-field textarea')
@@ -130,8 +130,8 @@ describe('a card drawn twice: a send from one copy reads what goes with his word
     await openField()
     await begin(field, 'After the rain, half of it')
     await send(field)
-    expect(went[0]).toMatchObject({ text: 'After the rain, half of it', press: { ask: 'ask-mulch-1' } })
-    expect(went[0]!.box, 'a line to the whole thread').toBeUndefined()
+    expect(went[0]).toMatchObject({ text: 'After the rain, half of it', box: { re: WHOLE_THREAD } })
+    expect(went[0]!.press, 'no question is named').toBeUndefined()
   })
 
   it('the same from a card alone, Send pressed before his last letters are stored and with the focus out of the field', async () => {
@@ -144,7 +144,7 @@ describe('a card drawn twice: a send from one copy reads what goes with his word
     await say(field(1)!, 'input')
     expect([readDraft(draft), document.activeElement === field(1)]).toEqual(['', false])
     await send(field)
-    expect(went[0]).toMatchObject({ press: { ask: 'ask-mulch-1' } })
-    expect(went[0]!.box).toBeUndefined()
+    expect(went[0]).toMatchObject({ text: 'After the rain, half of it', box: { re: WHOLE_THREAD } })
+    expect(went[0]!.press).toBeUndefined()
   })
 })

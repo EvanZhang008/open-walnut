@@ -55,18 +55,19 @@ export function boxReplyRef(t: OrgThread, b: Box & AsBegun): ThreadBox | undefin
 
 /**
  * The question he is through with that box `b` of `t` draws right over its own Reply, by the id of the message that asked it: what he
- * writes there is a word more on that one and ends no other (request-replied.ts); what came since he began to write (`upTo`) takes nothing from it. None at the foot of a Request, whose Reply is the whole Request's. Pure.
+ * writes there is a word more on that one and ends no other (request-replied.ts); what came since he began to write (`upTo`) takes nothing from it. None at the foot of a Request, whose Reply is the whole Request's; a Request's field that stands at a question says which itself (RequestCard.tsx). Pure.
  */
 export function answeredAskOf(t: OrgThread, b: Box & { upTo?: string | null }): string | undefined {
   const { before, after } = besideOwn(b), { upTo } = b, over = [...before, ownWords(b), ...after].filter((x) => upTo === undefined || upTo === null || x.at <= upTo).at(-1);
   // As the thread has it: a card held at his press draws it as it asked him yet.
-  return !over?.askOf || askedIn(t, b, over) ? undefined : asksOf(t).find((r) => questionNameOf(r) === over.askOf)?.id;
+  return !over?.askOf || askedIn(t, b, over) ? undefined : asksIn(t).find((r) => questionNameOf(r) === over.askOf)?.id;
 }
 
-const asksOf = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask');
+/** Every question the node put on `t`, in order. Pure. */
+export const asksIn = (t: OrgThread): ThreadReply[] => [t.opener, ...t.messages].flatMap((m) => validReplies((m as { replies?: unknown } | undefined)?.replies)).filter((r) => r.kind === 'ask');
 /** The same for a card in the chat, whose words are the replies `its`: the one question it drew, once he answered it. Two: its Reply is of neither by name. Pure. */
 export function answeredAskAmong(t: OrgThread, its: readonly Pick<ReplyRef, 'id'>[]): string | undefined {
-  const drawn = asksOf(t).filter((r) => its.some((x) => x.id === r.id));
+  const drawn = asksIn(t).filter((r) => its.some((x) => x.id === r.id));
   return drawn.length === 1 && answeredByHim(drawn[0]!) ? drawn[0]!.id : undefined;
 }
 

@@ -65,7 +65,7 @@ import { boxRefOf, replyBoxOf, type CardBox, type CardBoxes } from './thread-car
 import type { ThreadBox } from './thread-follow-up-send';
 import type { PressRef } from '../../../../src/core/org/box-ref';
 import type { CardLeave } from './useLeaveCard';
-import { asBegun, asksOf, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
+import { asBegun, asksOf, begunWith, forgetBegun, hadTo, moveBegun, noteBegun, type AsBegun } from './words-begun';
 
 type Box = CardBox<OrgThreadMessage>;
 
@@ -187,8 +187,9 @@ export function WordsAtEnd({ t, asks, one = false, boxes, to }: { t: OrgThread; 
 
 /** Box `b`'s Reply: its key, for the box's foot, and its field, under that foot while open. Neither with nothing to take the words, nor on new words alone of a box held above (`part`: that box has them).
  * `run`: the boxes this one Reply stands for (a Request's). `request`: that Request, whose card draws all he sent from here (`sent`) as messages of his in it.
- * `only`: that draft alone, one more field. `over`: what stands right over the Request's field now, by its names (request-stands.ts writtenOver). */
-export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, over?: () => readonly string[]): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ /** His caret stood in another field that went: it is in this one. */ goesOn?: () => void; keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** That one stands ready for his next words, and he has typed none of them. */ unseen?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
+ * `only`: that draft alone, one more field. `over`: what stands right over the Request's field now, by its names (request-stands.ts writtenOver).
+ * `asked`: the question he answered that a Request's field stands at now, by the id of the message that asked it: his words there are on that one. */
+export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: BoxReplyTo | null | undefined, run: readonly Box[] = [b], request?: string, only?: string, over?: () => readonly string[], asked?: () => string | undefined): { key: ReactNode; field: ReactNode; stands?: readonly OrgThreadMessage[]; sent: readonly SentInPlace[]; /** Words of his stand in its field, sent or not. */ /** His caret stood in another field that went: it is in this one. */ goesOn?: () => void; keeps?: boolean; /** Words of his not sent stand in it. */ writes?: boolean; /** Its field is drawn in the place of its key (a Request's). */ open?: boolean; /** That one stands ready for his next words, and he has typed none of them. */ unseen?: boolean; /** Its field stands under the box unseen, for his next words after a send `from` another field of it, till he leaves it. */ standReady?: (from: HTMLTextAreaElement | null) => void } {
   const own = boxReplyDraftKey(t.id, b.key);
   // Drawn anew once words are saved here after it was drawn: the last ones typed on a card as it was merged away.
   useSyncExternalStore(onDraftKeys, () => (only ? String(draftHolds(only)) : repliesIn(t, run).join('\n')));
@@ -211,8 +212,9 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
   const wrote = draft === own ? null : draftIn(t, run, draft);
   // That box as it is where its send names that message; else the message alone, which reads nothing.
   const at = !wrote || (only && to?.request !== undefined) ? b : boxRefOf(wrote.box, t.messages).re === wrote.m ? wrote.box : { ...wrote.box, ackId: wrote.m, ack: null };
-  // What his words are typed on as he sends them: the question over this Reply, where he answered it.
-  const typedOn = (): Box & AsBegun => { const was = asBegun(draft, at, !!wrote), onAsk = request === undefined && at === b && (!only || to?.request !== undefined) ? b.onAsk ?? answeredAskOf(t, was) : undefined; return { ...was, ...(onAsk ? { onAsk } : {}) }; };
+  // The question this field stands at, where he answered it; what his words are typed on as he sends them: that one, else the one they were begun on.
+  const standsAt = () => (request !== undefined ? asked?.() : at === b && (!only || to?.request !== undefined) ? b.onAsk : undefined);
+  const typedOn = (): Box & AsBegun => { const was = asBegun(draft, at, !!wrote), onAsk = standsAt() ?? begunWith(draft)?.on ?? (request === undefined && at === b && (!only || to?.request !== undefined) ? answeredAskOf(t, was) : undefined); return { ...was, ...(onAsk ? { onAsk } : {}) }; };
   // Each press that opens it puts the focus in it, once it is drawn; a card drawn with words kept takes no focus.
   const [presses, setPresses] = useState(0);
   const root = useRef<HTMLDivElement>(null), [, taller] = useReducer((n: number) => n + 1, 0);
@@ -307,7 +309,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
   const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open ? (light ? fieldStays(field, sentFrom(field)) : null) : asMessage && !light ? null : fieldStays(field, seated(field) ? sentFrom(field) : readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
-    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leavesOpen?.(t));
+    if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leavesOpen?.(t), standsAt());
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     const begun = typedOn(), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t, begun.onAsk) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
@@ -324,7 +326,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     onWay.current++;
     const ok = await to.send(its, text, images, asksOf(draft)).catch((e: unknown) => { back(); throw e; }).finally(() => { onWay.current--; });
     if (ok && mine) settle(mine, 'taken');
-    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.(), leaving); }
+    if (ok) { forgetBegun(draft); noteBegun(draft, fieldIn(root.current)?.value ?? '', at, undefined, hadTo(t), over?.(), leaving, standsAt()); }
     // Words he typed while it was on its way stay, in the open field; so does the field he is in and typed nothing in yet, unseen under what he sent.
     if (!ok) back(); else if (holds()) makeRoom(mine); else if (!inside() && !onWay.current) setOpen(false);
     return ok;

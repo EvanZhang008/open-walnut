@@ -4,7 +4,8 @@
  * Reply at the foot of a Request is of the whole Request: it ends what waits there, and the page draws those words as the answer of
  * neither question ("No longer asked"). A question of another Request waits on. In the List, by thread, by conversation and in the
  * Card view, with today's cards and the lighter ones; and on a card in a chat and the one that floats over it, by what they
- * send. A real server, invented garden words.
+ * send. On the lighter card the field that stands at a question he answered, by a pick or in his own words, is that question's, for
+ * the sentence after it too: each other question waits on, in the store and on a card drawn anew. A real server, invented garden words.
  */
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -26,25 +27,27 @@ const SHOTS = process.env.LOOK_SHOTS ?? ''
 const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 /** The older question, which the card keeps open, and the newer one, the card's own. */
 const SHELF = { n: 1, ask: 'The top shelf or the low one?', options: ['Top', 'Low'], pick: 'Top' }, POTS = { n: 2, ask: 'May I throw away the cracked pots?', options: ['Yes', 'No'], pick: 'Yes' }
+/** A third one, between the two. */
+const SEEDS = { n: 3, ask: 'Shall I sow the peas now?', options: ['Now', 'Later'], pick: 'Now' }
 type Q = typeof SHELF
 const WORDS = 'but only the red one'
 const made: string[] = []
 let release: RestoreServerFlags | undefined, home = '', n = 0
 
 /** A card with both questions: under one message of his, or each under its own. */
-function threadOf(id: string, one: boolean) {
+function threadOf(id: string, one: boolean, three = false) {
   const k = id.slice(3), open = { undecided: true, keptOpen: at(18) }
-  const asked = (q: Q, over = {}) => ({ name: one ? `A${q.n}` : 'A1', id: `rp-${k}${q.n}`, at: at(20 - q.n), filedAt: at(20 - q.n), placed: true, kind: 'ask', from: 'ask', text: `About it: ${q.ask}`, ask: q.ask, options: q.options, askId: `ask-${k}${q.n}`, ...over })
+  const asked = (q: Q, over = {}) => ({ name: one ? `A${q.n}` : 'A1', id: `rp-${k}${q.n}`, at: at(q === SEEDS ? 18.5 : 20 - q.n), filedAt: at(q === SEEDS ? 18.5 : 20 - q.n), placed: true, kind: 'ask', from: 'ask', text: `About it: ${q.ask}`, ask: q.ask, options: q.options, askId: `ask-${k}${q.n}`, ...over })
   const mine = (i: number, text: string, replies: object[]) => ({ id: `tm-${k}${i}`, at: at(30 - i), text, via: 'chat', req: i, round: String.fromCharCode(64 + i), readsNothing: true, replies })
   return { id, title: `Pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(40), updatedAt: at(8), latest: 'The pots', state: 'needs', ask: POTS.ask, askId: `ask-${k}2`, needsAt: at(18), reply: `About it: ${POTS.ask}`, replyAt: at(18), options: POTS.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay',
-    messages: one ? [mine(1, 'what about the pots', [asked(SHELF, open), asked(POTS)])] : [mine(1, 'which shelf is for the blue ones', [asked(SHELF, open)]), mine(2, 'and the cracked ones', [asked(POTS)])] }
+    messages: one ? [mine(1, 'what about the pots', [asked(SHELF, open), ...(three ? [asked(SEEDS, open)] : []), asked(POTS)])] : [mine(1, 'which shelf is for the blue ones', [asked(SHELF, open)]), mine(2, 'and the cracked ones', [asked(POTS)])] }
 }
-async function leadWith(request: APIRequestContext, ids: readonly string[], one: boolean) {
+async function leadWith(request: APIRequestContext, ids: readonly string[], one: boolean, three = false) {
   const project = `Pots ${++n} ${STAMP}`
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Sort the pots', project, source: 'local' })).task.id)
   const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
-  writeLeadThreads(home, lead, ids.map((id) => threadOf(id, one)))
+  writeLeadThreads(home, lead, ids.map((id) => threadOf(id, one, three)))
   return { lead, project }
 }
 type Sent = { message: string; threadId?: string; threadAsk?: string; threadRe?: string; threadReply?: string; threadReplies?: string; threadDrewTo?: string }
@@ -129,6 +132,114 @@ for (const { light, one, q, view, waits, slow } of RUNS) test(`${light ? 'lighte
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${light ? 'light' : 'today'}-${view}-${q === SHELF ? 'older' : 'newer'}-anew.png` })
     }
   })
+})
+
+/** The fields in sight that stand under the options of `q` and over the next question's, as he looks for a place to write on that one. */
+async function fieldsAt(card: Locator, q: Q, qs: readonly Q[]): Promise<Locator[]> {
+  const y = (await option(card, q).boundingBox())!.y, rest = await Promise.all(qs.filter((x) => x !== q).map(async (x) => (await option(card, x).boundingBox())?.y ?? 0))
+  const end = Math.min(...rest.filter((v) => v > y), Infinity), all = card.locator('textarea, .reply-open-plain').filter({ visible: true }), found: Locator[] = []
+  for (let i = 0; i < await all.count(); i++) { const box = await all.nth(i).boundingBox(); if (box && box.height > 4 && box.y > y && box.y < end && !(await all.nth(i).evaluate((e) => !!e.closest('[inert]') || (e as HTMLTextAreaElement).disabled))) found.push(all.nth(i)) }
+  return found
+}
+const NEXT = 'and wash it first', OWN = 'the green one', HALF = 'then put', REST = ' it back'
+const ON: Array<{ width: number; q: Q; how: 'pick' | 'words'; three?: true; view?: 'conversation' }> = [
+  ...[1568, 390].flatMap((width) => [SHELF, POTS].flatMap((q) => (['pick', 'words'] as const).map((how) => ({ width, q, how })))),
+  ...(['pick', 'words'] as const).map((how) => ({ width: 1568, q: SEEDS, how, three: true as const })),
+  ...[SHELF, POTS].map((q) => ({ width: 1568, q, how: 'pick' as const, view: 'conversation' as const })),
+]
+for (const { width, q, how, three, view } of ON) test(`the field at a question he answered is that question's: ${view ?? 'list'}, ${width}, the ${q === SHELF ? 'older' : q === SEEDS ? 'middle' : 'newer'} one by ${how === 'pick' ? 'a pick' : 'words'}`, async ({ page, request }) => {
+  const id = `th-00000e${(n + 1).toString(16).padStart(2, '0')}0000`, { lead } = await leadWith(request, [id], true, three), qs = three ? [SHELF, SEEDS, POTS] : [SHELF, POTS], others = qs.filter((x) => x !== q)
+  const sid = await startNode(request, lead), shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/at-${view ?? 'list'}-${width}-${q.n}-${how}-${name}.png` }) }
+  await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
+  const sent = sends(page)
+  await page.setViewportSize({ width: 1568, height: 1400 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: true }); await seedColumns(page, [sid]); await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
+  await pane.getByTestId(view ? 'org-threads-view-time' : 'org-threads-view-list').click()
+  if (view) await pane.getByTestId(`org-threads-time-${view}`).click()
+  const card = pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).filter({ has: page.getByTestId('org-answer-option').filter({ hasText: q.pick }) }).first()
+  await expect(option(card, q)).toBeVisible({ timeout: 60_000 })
+  await page.setViewportSize({ width, height: 1400 })
+  await expect(option(card, q)).toBeVisible()
+  await option(card, q).scrollIntoViewIfNeeded()
+  const now = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!
+  const wait = async () => Object.fromEntries((await now()).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask' && others.some((x) => x.ask === r.ask)).map((r) => [r.ask, r.acted ? 'ended' : 'waits']))
+  const says = async (typed: string, words = typed) => {
+    await expect(page.locator('textarea:focus'), 'he writes in a field').toHaveCount(1)
+    await page.keyboard.type(typed)
+    await shot(`typed-${words.split(' ')[0]}`)
+    await page.keyboard.press('Enter')
+    await expect.poll(async () => (await now()).messages.some((m) => m.text === words), { timeout: 30_000, message: 'his words are stored' }).toBe(true)
+    await shot(`sent-${words.split(' ')[0]}`)
+    const went = sent.find((x) => x.threadId === id && x.message === words)!
+    expect.soft(await wait(), `${words}: ${JSON.stringify(went)}`).toEqual(Object.fromEntries(others.map((x) => [x.ask, 'waits'])))
+    return went
+  }
+  if (how === 'pick') await option(card, q).click()
+  else {
+    await (await fieldsAt(card, q, qs))[0]!.click()
+    await says(OWN)
+  }
+  await shot('answered')
+  // The one place to write at that question; he goes to it, or is in it already after words of his.
+  let at: Locator[] = []
+  await expect.poll(async () => { at = await fieldsAt(card, q, qs); return at.length }, { message: 'a field at the question he answered' }).toBe(1)
+  if (how === 'pick') await at[0]!.click()
+  expect.soft((await says(WORDS)).threadReply, 'named by the question').toBe(`rp-${id.slice(3)}${q.n}`)
+  // He goes on in the same field.
+  expect.soft((await says(NEXT)).threadReply, 'named by the question, the next one too').toBe(`rp-${id.slice(3)}${q.n}`)
+  // Half a sentence there is at that question after a reload too.
+  await page.keyboard.type(HALF)
+  await page.waitForTimeout(1500) // eslint-disable-line playwright/no-wait-for-timeout -- the draft is put down a moment after his last letter
+  await page.reload()
+  const box = pane.locator('textarea')
+  await expect.poll(async () => { for (const f of await box.all()) if ((await f.inputValue().catch(() => '')) === HALF) return true; return false }, { timeout: 60_000, message: 'his half sentence' }).toBe(true)
+  await shot('half')
+  const holding = (await Promise.all((await box.all()).map(async (f) => ((await f.inputValue().catch(() => '')) === HALF ? f : null)))).find((f) => !!f)!
+  // A question in the card's own box folds to a line as the page is loaded: his half sentence stands at the card's end then.
+  const shown = pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).filter({ has: page.getByTestId('org-answer-option').filter({ hasText: q.pick }) }).first()
+  if (await shown.count()) expect(await Promise.all((await fieldsAt(shown, q, qs)).map((f) => f.inputValue().catch(() => ''))), 'in the field at its question').toContain(HALF)
+  else expect([q, how]).toEqual([POTS, 'words'])
+  await holding.click()
+  await page.keyboard.press('End')
+  expect.soft((await says(REST, HALF + REST)).threadReply, 'named by the question after a reload').toBe(`rp-${id.slice(3)}${q.n}`)
+  await page.reload()
+  for (const x of others) await expect(option(pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).filter({ has: page.getByTestId('org-answer-option').filter({ hasText: x.pick }) }).first(), x)).toBeEnabled({ timeout: 60_000 })
+  await expect(pane.getByText('No longer asked')).toHaveCount(0)
+  await shot('anew')
+})
+
+const WHOLE = 'tm-000000000000', FRESH = 'when do the bulbs go in'
+for (const light of [true, false]) for (const width of [1568, 390]) for (const one of light ? [false, true] : [false]) test(`${light ? 'lighter cards' : 'cards of today'}, ${width}: words in "New request" ${one ? 'from the menu' : 'at the foot'} open a new Request and end no question`, async ({ page, request }) => {
+  const id = `th-00000f${(n + 1).toString(16).padStart(2, '0')}0000`, { lead } = await leadWith(request, [id], one), sid = await startNode(request, lead)
+  await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
+  const sent = sends(page)
+  await page.setViewportSize({ width: 1568, height: 1400 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: light }); await seedColumns(page, [sid]); await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view'), card = pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).first()
+  await pane.getByTestId('org-threads-view-list').click()
+  await expect(option(card, SHELF)).toBeVisible({ timeout: 60_000 })
+  await page.setViewportSize({ width, height: 1400 })
+  await option(card, SHELF).click()
+  await expect(card.locator('[data-testid="org-answer-option"][data-chosen="true"]')).toHaveCount(1)
+  const foot = card.getByTestId('org-thread-reply-key')
+  // Today's card has no field for the thread while it asks him something.
+  if (!light) { await expect(foot).toHaveCount(0); await expect(card.getByText('New request')).toHaveCount(0); return }
+  if (one) { await card.getByRole('button', { name: /^More/ }).first().click(); await page.getByRole('menuitem', { name: /New request/ }).click() } else await foot.click()
+  await expect(page.locator('textarea:focus')).toHaveCount(1)
+  await page.keyboard.type(FRESH)
+  await page.keyboard.press('Enter')
+  const now = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!
+  await expect.poll(async () => (await now()).messages.some((m) => m.text === FRESH), { timeout: 30_000 }).toBe(true)
+  if (SHOTS) await page.screenshot({ path: `${SHOTS}/new-request-${width}-${one ? 'menu' : 'foot'}.png` })
+  const went = sent.find((x) => x.threadId === id && x.message === FRESH)!, t = await now(), asks = t.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask')
+  expect.soft(asks.find((r) => r.ask === POTS.ask)?.acted, JSON.stringify(went)).toBeUndefined()
+  expect.soft([went.threadRe, went.threadReply, went.threadAsk], 'the thread as a whole').toEqual([WHOLE, undefined, undefined])
+  const reqs = t.messages.map((m) => [m.text, (m as { req?: number }).req])
+  expect(reqs.at(-1), `a Request of its own: ${JSON.stringify(reqs)}`).toEqual([FRESH, one ? 2 : 3])
+  await page.reload()
+  await expect(option(card, POTS)).toBeEnabled({ timeout: 60_000 })
+  await expect(pane.getByText('No longer asked')).toHaveCount(0)
 })
 
 for (const light of [true, false]) test(`${light ? 'lighter cards' : 'cards of today'}: on a card in a chat and on the one over it, his words name the question he picked on`, async ({ page, request }) => {

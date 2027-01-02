@@ -826,6 +826,9 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
   one field (`open-reply.tsx`). Where a decision waits, its last option is that field; once he picked or acknowledged, the
   same row is the Request's own field (`OwnRowContext`, `card-field-slot.ts`) till he has written under the decision, so the press moves
   nothing. Words of his that say only the option he pressed are that option, marked: they are no message beside it.
+  While another question of that Request waits, the field stays at the one he answered (its last row after a pick, the line under it
+  after words of his), for the next sentence too, and what he writes there names that question and ends no other. Only with none
+  waiting is it at the foot, under his words. "New request" opens a new Request, whatever waits on the card: it names no question and ends none.
 - **Nothing the record holds is left out.** Every message of the thread is drawn, or counted in a line that opens it, and
   one he has not read, or is asked, is drawn with nothing opened. The keys, the foot's number, the bar's and the record's
   statuses are one count: `statusItemsOf`, each message once (`sweepAsks`). "No reply yet" is said where
