@@ -207,7 +207,7 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     const dry = await sweptBack({ dryRun: true }), list = await seen('bed-a'), all = await sweptBack({ dryRunAt: dry.at })
     expect([all.left.would_show.first.map((x) => x.thread), all.failed, await seen('bed-a')]).toEqual([ids(SHOWS), [], list])
     const w = await sweptBack({ dryRunAt: dry.at, threads: ids(SHOWS) }), { threads: _t, messages: _m, characters: _c, ...rest } = w.before
-    expect([w.cards.first, w.failed, w.in_sight.after - w.in_sight.before, w.shows_at_reopen, w.after]).toEqual([ids(SHOWS), [], 1, [], expect.objectContaining(rest)])
+    expect([w.cards.first, w.put_in_sight, w.failed, w.in_sight.after - w.in_sight.before, w.shows_at_reopen, w.after]).toEqual([ids(SHOWS), ids(SHOWS), [], 1, [], expect.objectContaining(rest)])
     // Read from the store, in the database too.
     closeThreadsDb(); _forgetThreadsSyncForTesting()
     const t = (await store.readThreads('bed-a')).threads.find((x) => x.id === id(SHOWS))!
@@ -222,6 +222,26 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     if (onDb) expect(threadsDb().prepare('SELECT count(*) FROM thread_messages WHERE thread_id NOT IN (SELECT id FROM threads)').pluck().get()).toBe(0)
   })
 
+  it('cards over cards, the lowest over one in sight: all are named, and written at once or from the lowest up they are in sight', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [top, mid, low] = [0x5f, 0x60, 0x61]
+    const on = (n: number) => ({ branchOf: { id: id(n), title: 'Bed', by: 'human', at: ago(45), via: 'move' } }), open = { ...a[0]!, ...on(low) }
+    await put('bed-b', [open, card(top, 30), card(mid, 30, on(top)), card(low, 30, on(mid))]); commit(22.5); await put('bed-b', [open]); commit(22)
+    const dry = await sweptBack({ dryRun: true }), list = await seen('bed-b'), mine = (r: Awaited<ReturnType<typeof sweptBack>>) => r.left.would_show.first.filter((x) => x.node === 'bed-b').map((x) => [x.thread, x.why])
+    expect(mine(dry)).toEqual(ids(top, mid, low).map((x) => [x, 'card_under_it']))
+    const fresh = async () => { closeThreadsDb(); _forgetThreadsSyncForTesting(); return (await store.readThreads('bed-b')).threads.map((t) => t.id).sort() }
+    const now = async (...ns: number[]) => expect(await fresh()).toEqual([...ids(...ns), open.id].sort())
+    const all = await sweptBack({ dryRunAt: dry.at, threads: ids(top, mid, low) })
+    expect([all.failed, all.put_in_sight.sort(), all.in_sight.after - all.in_sight.before]).toEqual([[], ids(top, mid, low), 3]); await now(top, mid, low)
+    expect((await takeSweptBack(all.at)).taken_back).toBe(3); await now()
+    for (const n of [low, mid, top]) expect((await sweptBack({ dryRunAt: dry.at, threads: ids(n) })).put_in_sight).toEqual(ids(n))
+    await now(top, mid, low)
+    for (const w of (await sweptWrites()).reverse()) await takeSweptBack(w.at)
+    expect(await seen('bed-b')).toEqual(list)
+    // The highest first: nothing in sight hangs under it yet. The lower ones would have it in sight with them, and are left out.
+    const one = await sweptBack({ dryRunAt: dry.at, threads: ids(top) }), rest = await sweptBack({ dryRunAt: dry.at, threads: ids(mid, low) })
+    expect([one.put_in_sight, rest.cards.back, rest.failed, mine(rest)]).toEqual([[], 0, [], ids(mid, low).map((x) => [x, 'card_above_it'])]); await now()
+  })
+
   it('one he marked unread again before an agent closed it comes back too, out of sight, as he left it', async () => {
     const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], n = 0x59, unread = { at: ago(32), by: 'human', was: { acted: { at: ago(40), how: 'ack' } } }
     const c = card(n, 30, { closed: { how: 'dropped', at: ago(30), by: 'task:bed-b', why: 'Done' } }, { acted: undefined, unread }); delete (c.messages as Any[])[0]!.readAt
@@ -232,17 +252,19 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
   })
 
   it('no old words go to a task: what had not reached it says so, whole, and nothing is on its way after a reopen', async () => {
-    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold] = [0x5a, 0x5b, 0x5c, 0x5d]
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold, queued] = [0x5a, 0x5b, 0x5c, 0x5d, 0x5e]
     const says = (n: number, delivery: Any, more: Any = {}) => { const c = card(n, 30); return { ...c, messages: [...c.messages as Any[], { id: tm(n + 0x80), at: ago(31), text: `And the far end of bed ${n}?`, via: 'follow-up', req: n, n: 3, in: tm(n), round: 'B', delivery: { at: ago(31), ...delivery }, ...more }] } }
     const cards = [says(his, { state: 'pending', whole: 'And the far end, all of it?' }, { clipped: true }), says(answered, { state: 'claimed', queued: 'qm-1' }, { answer: { text: 'Straw there too.', at: ago(30.5) }, readAt: ago(30.2) }),
-      says(agents, { state: 'pending', by: 'task:bed-a' }), says(untold, { state: 'delivered' })]
+      says(agents, { state: 'pending', by: 'task:bed-a' }), says(untold, { state: 'delivered' }), says(queued, { state: 'claimed', queued: 'qm-2' })]
     await put('bed-b', [...a, ...cards]); commit(22.5); await put('bed-b', a); commit(22)
-    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), ns = [his, answered, agents, untold], w = await sweptBack({ dryRunAt: dry.at, threads: ids(...ns) })
-    const never = [{ thread: id(his), node: 'bed-b', messages: 1 }]
-    expect([dry.never_sent, w.never_sent, w.cards.back, w.failed, await seen('bed-b'), await store.hasOpenDeliveries('bed-b')]).toEqual([never, never, 4, [], before, false])
+    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), ns = [his, answered, agents, untold, queued], w = await sweptBack({ dryRunAt: dry.at, threads: ids(...ns) })
+    const way = { not_sent: [{ thread: id(his), node: 'bed-b', messages: 1 }], queued: [{ thread: id(queued), node: 'bed-b', messages: 1 }], of_agents: 1 }
+    expect([dry.on_their_way, w.on_their_way, w.cards.back, w.failed, await seen('bed-b'), await store.hasOpenDeliveries('bed-b')]).toEqual([way, way, 5, [], before, false])
     for (const n of ns) await namingThreads(ids(n), () => store.patchThread('bed-b', id(n), { reopen: true }, 'human'))
-    const now = async (n: number) => (await reads('bed-b', n)).t.messages.find((m) => m.id === tm(n + 0x80))!.delivery
-    expect(await Promise.all(ns.map(now))).toEqual([{ state: 'dropped', at: w.at, whole: 'And the far end, all of it?' }, { state: 'delivered', at: w.at, queued: 'qm-1', told: true }, { state: 'dropped', at: w.at, by: 'task:bed-a' }, { state: 'delivered', at: ago(31), told: true }])
+    const on = async (n: number) => (await reads('bed-b', n)).t.messages.find((m) => m.id === tm(n + 0x80))!, now = async (n: number) => (await on(n)).delivery
+    expect(await Promise.all(ns.map(now))).toEqual([{ state: 'dropped', at: w.at }, { state: 'delivered', at: w.at, queued: 'qm-1', told: true }, { state: 'dropped', at: w.at, by: 'task:bed-a' }, { state: 'delivered', at: ago(31), told: true }, { state: 'sent', at: w.at, queued: 'qm-2' }])
+    // Kept whole only for the way, where the card had them cut: whole on the card now.
+    expect([(await on(his)).text, (await on(his)).clipped]).toEqual(['And the far end, all of it?', undefined])
     expect(await store.hasOpenDeliveries('bed-b')).toBe(false)
   })
 

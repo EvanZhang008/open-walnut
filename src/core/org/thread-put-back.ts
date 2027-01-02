@@ -43,20 +43,26 @@ function asBeforeItsClose(t: OrgThread): OrgThread {
   return { ...withHeads(t as unknown as Raw, (h) => (repliesIn(h).some(its) ? { ...h, replies: (h.replies as Raw[]).map((r) => { const { acted: _acted, ...rest } = r; return its(r) ? rest : r; }) } : h)) as unknown as OrgThread, closed };
 }
 
+/** Of the messages on a card that were on their way when it was deleted: the user's that had never left, the user's that were in a session's queue once, and those of agents. */
+export interface OnItsWay { unsent: number; queued: number; agents: number }
 /**
- * `t` with nothing of it on its way any more: a message that had not reached the task then would go to it at the next sweep (thread-reply.ts), for the
- * user's while the card is closed too, for an agent's once it is reopened; and one that had would be told to the tasks above, late. It was read where
- * the task answered it, or opened the card whole; else it says it was not delivered, its words whole. `unsent`: those of the user's.
+ * `t` with nothing of it on its way any more: a message that had not reached the task then would go to it at the next sweep (thread-reply.ts), one of the
+ * user's while the card is closed too, one of an agent's once it is reopened; and one that had would be told to the tasks above, late. It was read where
+ * the task answered it, or opened the card whole. Else one never in a queue says it was not delivered, and one that was says it was sent: whether it was
+ * read is not known. Its words whole, where the card held them cut until they were read.
  */
-function nothingOnItsWay(t: OrgThread, at: string): { made: OrgThread; unsent: number } {
-  let unsent = 0;
+function nothingOnItsWay(t: OrgThread, at: string): { made: OrgThread; way: OnItsWay } {
+  const way: OnItsWay = { unsent: 0, queued: 0, agents: 0 };
   const messages = t.messages.map((m) => {
     if (!m.delivery || (!deliveryOpen(m) && (m.delivery.state !== 'delivered' || m.delivery.told))) return m;
-    if (!deliveryOpen(m) || m.answer || m.delivery.seen || m.replies?.length) return { ...m, delivery: { ...m.delivery, ...(deliveryOpen(m) ? { state: 'delivered' as const, at } : {}), told: true } };
-    if (personsReply(m)) unsent++;
-    return { ...m, delivery: { ...m.delivery, state: 'dropped' as const, at } };
+    const { whole, ...delivery } = m.delivery, { clipped, ...rest } = m, said = whole ? { ...rest, text: whole } : { ...rest, ...(clipped ? { clipped } : {}) };
+    if (!deliveryOpen(m)) return { ...said, delivery: { ...delivery, told: true } };
+    if (m.answer || delivery.seen || m.replies?.length) return { ...said, delivery: { ...delivery, state: 'delivered' as const, at, told: true } };
+    const queued = !!delivery.queued || !!delivery.earlierRows?.length;
+    way[!personsReply(m) ? 'agents' : queued ? 'queued' : 'unsent']++;
+    return { ...said, delivery: { ...delivery, state: queued ? 'sent' as const : 'dropped' as const, at } };
   });
-  return { made: messages.some((m, i) => m !== t.messages[i]) ? { ...t, messages } : t, unsent };
+  return { made: messages.some((m, i) => m !== t.messages[i]) ? { ...t, messages } : t, way };
 }
 
 /** `t`, a closed card, after the user's own reopen of it, as the store writes that (threads-store.ts patchThread). `marks`: the next numbers of its node, where they matter. */
@@ -131,11 +137,11 @@ function read(t: OrgThread, at: string, readAt: ReadonlyMap<string, string>, pos
  * `t`, a closed card of `node` that comes back at `at`, with all over that would be unread or asked once he reopened it, but for what he left so himself. What that is, is
  * told one way: his own reopen is run on the card in memory (afterHisReopen), what it then shows him is ended on the closed card, and it is run again until it shows
  * nothing more. `numbers`: the next numbers of the node, for a card that has none yet; without them such a card keeps what only the reopen would file. `stuck`: what no mark ends; `his`: what he marked unread again or put aside;
- * `unsent`: messages of his that never reached the task, and do not go now.
+ * `way`: what was on its way, and does not go now.
  */
-export function putBackOver(t: OrgThread, at: string, now: number, node?: string, numbers?: NumberMarks): { made: OrgThread; marks: PutBackMarks; stuck: number; his: number; unsent: number } {
+export function putBackOver(t: OrgThread, at: string, now: number, node?: string, numbers?: NumberMarks): { made: OrgThread; marks: PutBackMarks; stuck: number; his: number; way: OnItsWay } {
   const seen = new Map<string, keyof PutBackMarks>(), marks: PutBackMarks = { replies: 0, questions: 0, posts: 0 };
-  const { holds: _holds, ...card } = t, { made: still, unsent } = nothingOnItsWay(asBeforeItsClose(card), at);
+  const { holds: _holds, ...card } = t, { made: still, way } = nothingOnItsWay(asBeforeItsClose(card), at);
   let made = withPutBack(still, at, t.closed ? { closed: t.closed.at } : {}), shows = showsReopened(made, now, node, numbers);
   for (let turn = 0; left(made, shows) && turn < 8; turn++) {
     const next = ended(made, shows, at, seen, !!numbers);
@@ -143,5 +149,5 @@ export function putBackOver(t: OrgThread, at: string, now: number, node?: string
     made = next; shows = showsReopened(made, now, node, numbers);
   }
   for (const k of seen.values()) marks[k]++;
-  return { made, marks, his: shows.his.length, unsent, stuck: left(made, shows) };
+  return { made, marks, his: shows.his.length, way, stuck: left(made, shows) };
 }

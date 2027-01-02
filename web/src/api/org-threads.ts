@@ -81,7 +81,7 @@ export interface OrgThreadMessage {
   key?: string;
   /** His reply from a card above the task that owns the thread, on its way there (src/core/org/thread-reply.ts). */
   delivery?: {
-    state: 'pending' | 'claimed' | 'delivered' | 'dropped'; at: string; via?: string
+    state: 'pending' | 'claimed' | 'delivered' | 'dropped' | 'sent'; at: string; via?: string
     /** An agent wrote it for him (the writer), not his own words. */
     by?: string
     /** Dropped because he took it back before the task read it. */

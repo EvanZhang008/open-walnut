@@ -243,9 +243,11 @@ export interface OnQuestion { askId?: string; under?: string; thanks?: true; nam
 /**
  * A reply's way to the owner's session (experiment threads_pop_up): `pending` (filed, not sent
  * yet: the session is gone or the wake is still gathering), `claimed` (in the session's queue as
- * `queued`), `delivered` (the session read it), `dropped` (the thread settled before it went).
+ * `queued`), `delivered` (the session read it), `dropped` (the thread settled before it went), `sent` (it was in a
+ * session's queue once and nothing more is known: a card a repair put back, thread-put-back.ts. Added 2027-01-02;
+ * an older version shows it as sent and does nothing with it).
  */
-export const DELIVERY_STATES = ['pending', 'claimed', 'delivered', 'dropped'] as const;
+export const DELIVERY_STATES = ['pending', 'claimed', 'delivered', 'dropped', 'sent'] as const;
 export type ThreadDeliveryState = typeof DELIVERY_STATES[number];
 export interface ThreadDelivery {
   state: ThreadDeliveryState;
