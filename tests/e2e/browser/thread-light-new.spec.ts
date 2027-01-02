@@ -72,8 +72,8 @@ const cardOf = (page: Page, walk: Walk, w: Width) => at(page, 'org-thread').and(
 const acted = async (page: Page, walk: Walk, w: Width) => ((await threadsOf(page.request, look!.lead)).find((x) => x.id === ID(walk, w)) as unknown as { messages: Array<{ replies?: Array<{ text: string; acted?: unknown }> }> }).messages.flatMap((m) => m.replies ?? []).filter((r) => r.acted).map((r) => r.text)
 const askedOn = async (page: Page, walk: Walk, w: Width) => ((await threadsOf(page.request, look!.lead)).find((x) => x.id === ID(walk, w)) as unknown as { messages: Array<{ replies?: Array<{ kind: string; text?: string; ask?: string; acted?: { how: string; pick?: { label?: string } } }> }> }).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask')
 const counted = async (page: Page) => Number((await at(page, 'thread-sweep-ack').getAttribute('aria-label'))!.split(' ')[0])
-async function open(page: Page, w: Width, walk: Walk): Promise<Locator> {
-  await preparePage(page, w < 500 ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 1000, theme: 'light' }, FLAGS)
+async function open(page: Page, w: Width, walk: Walk, more: readonly string[] = []): Promise<Locator> {
+  await preparePage(page, w < 500 ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 1000, theme: 'light' }, [...FLAGS, ...more])
   await openLead(page, look!.project, T.beds[38]!)
   if (w < 500) await page.setViewportSize({ width: w, height: 844 })
   else await page.getByTestId('org-rail-fullscreen').click()
@@ -89,7 +89,7 @@ const goNew = async (page: Page) => { await at(page, 'thread-light-new').click()
 const all = async (page: Page, card: Locator) => [card, card.getByTestId('org-thread-title').first(), card.getByTestId('org-thread-menu-btn'), ...await card.getByTestId('org-request-response').all(), ...await card.locator('xpath=following-sibling::*[1]').all(), ...await card.locator('xpath=preceding-sibling::*[1]').all()]
 
 for (const width of [390, 320]) test(`${width}: every key over the cards takes its press, in Card with no "New" in its seat and in the List with one`, async ({ page }) => {
-  const card = await open(page, 390, width === 390 ? 'answer' : 'two')
+  const card = await open(page, 390, width === 390 ? 'answer' : 'two', ['threads_card_view'])
   if (width !== 390) await page.setViewportSize({ width, height: 844 })
   /** The keys from the top of the list's bar to the end of `last` that something else lies over, by what is at the middle of each on the screen. */
   const covered = (last: Locator) => last.evaluate((key) => {

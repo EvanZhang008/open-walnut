@@ -11,7 +11,7 @@
 import type { OrgThread } from '@/api/org-threads';
 import { hisOwnAct, type ThreadReply } from '../../../../src/core/org/thread-requests';
 import { markedAnswer, withAnswer, withSays } from '../../../../src/core/org/thread-said';
-import { summaryAsIn } from '../../../../src/core/org/which-message';
+import { isOfMessage, summaryAsIn, summaryKept } from '../../../../src/core/org/which-message';
 import { gaveTo, withGaveOver } from './kept-question';
 import { withRepicks } from './pick-change';
 import { messageStatus, needsHim5, status5Of, statusItemsOf, type Status5, type Status5Thread } from '../../../../src/core/org/thread-status5';
@@ -145,7 +145,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
     if (answered) had.as = withSays(had.as, undefined);
     const later = [...had.waits.values()].map((x) => x.reply);
     for (const [on, a] of holdersOf(t).map(([k, h]) => [k, markedAnswer(h)] as const)) {
-      if (!a || !later.some((r) => r.at === a.at || r.text === a.text)) had.answers.set(on, a);
+      if (!a || !later.some((r) => r.at === a.at || isOfMessage(a, r))) had.answers.set(on, a);
       // An answer that waits is not drawn from its message either: that keeps the one he knows. Words of his the card first gets with their
       // reply already (a merge brings such) are drawn, for his part is never held, and the reply alone waits.
       else if (!had.answers.has(on)) { had.answers.set(on, undefined); had.withIt.add(on); }
@@ -162,7 +162,7 @@ export function showWaits(had: Known, those: (w: Waits) => boolean = () => true)
   if (!any) return false;
   if (!had.waits.size) letAll(had, had.row);
   // What the thread says by now he has too, where none of what still waits says it: kept as of before, his own pick was older than words he had read, and they ended its grey. Not how far the card goes: that stops before what waits.
-  else if (![...had.waits.values()].some(({ reply: r }) => r.at === had.row.replyAt || r.text === had.row.reply)) { had.as = { ...had.as, ...pick(had.row, SAID.filter((k) => k !== 'drawn_to')) }; had.said = had.row; }
+  else if (![...had.waits.values()].some(({ reply: r }) => r.at === had.row.replyAt || isOfMessage(summaryKept(had.row), r))) { had.as = { ...had.as, ...pick(had.row, SAID.filter((k) => k !== 'drawn_to')) }; had.said = had.row; }
   delete had.made;
   return true;
 }

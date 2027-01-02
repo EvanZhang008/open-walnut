@@ -157,14 +157,14 @@ export function newsPlaceOf(c: Conversation): ReadonlySet<string> {
   return new Set(boxes.some((b) => !b.messages.length && b.kind !== 'decision') || !ids.length ? [...ids, POST] : ids);
 }
 
-/** The first of the answers `shown` as `card` draws them: by the reply it is, a decision by when it was put to him (several may stand side by side), else by its words; a decision found by neither is the last one the card draws. */
+/** The first of the answers `shown` as `card` draws them: by the reply it is, a decision by when it was put to him (several may stand side by side), else the last one the card draws; an answer that names no reply, by its words. */
 export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement | null {
   const says = new Set(shown.map((w) => w.reply.id)), text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
   const starts = shown.map((w) => w.reply.text.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
   const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')];
   const asks = shown.filter((w) => w.decides), put = new Set(asks.flatMap((w) => [w.reply.at, seenFrom(w.reply)]));
   const decisions = asks.length ? [...card.querySelectorAll<HTMLElement>('.org-thread-box[data-kind="decision"]')] : [];
-  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? [...all, ...decisions].find((x) => starts.some((w) => text(x).includes(w))) ?? decisions.at(-1) ?? null;
+  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? decisions.at(-1) ?? null;
 }
 
 /** `el` of `card` to where he reads, clear of the names pinned there; `focus`: the key he pressed is gone, so the next Tab goes on from it. */

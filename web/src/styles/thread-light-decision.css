@@ -164,7 +164,7 @@
   .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { flex-wrap: wrap; row-gap: 0; min-height: 72px; align-content: flex-start; padding-top: 6px; }
   .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > :is(.org-thread-box-card-key, .org-thread-box-end:not(.org-thread-box-card-key + *)) { flex: 1 0 100%; justify-content: flex-end; }
   /* His pick's Undo stands in that second row beside the word: a whole row for each made the card taller as the Undo came. */
-  .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:has(+ .org-thread-box-end [data-testid="thread-ack-stay-undo"]) { flex: 1 0 72%; }
+  .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:has(+ .org-thread-box-end > [data-testid="thread-ack-stay-undo"], + .org-thread-box-end > .thread-ack-stay-label > [data-testid="thread-ack-stay-undo"]) { flex: 1 0 72%; }
 }
 /* The narrowest card has room for the whole of "Write my own answer": its microphone stands at the row's end. */
 @container thread-cards (max-width: 260px) { .thread-light .light-choices .org-answer-words.org-answer-words .wn-input.is-line > :is(.chat-input-controls, .chat-input-compact-actions) { padding-inline-end: 0; } }
