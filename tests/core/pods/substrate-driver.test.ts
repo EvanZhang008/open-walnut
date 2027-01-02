@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ateCli, SubstrateDriver } from '../../../src/pods/substrate-driver.js'
 import type { Kube } from '../../../src/pods/kube.js'
 import { Workers } from '../../../src/pods/substrate-workers.js'
@@ -34,6 +34,8 @@ function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number;
   const silentNode = { asks: 0 }
   /** Workers that end as they should. */
   const ending = new Set<string>()
+  /** Snapshots no wake from ends. */
+  const still = new Set<string>()
   let silentSince = '2029-12-31T23:00:00Z'
   let onPause: ((ms: number) => Promise<void>) | undefined
   const clock = { t: Date.parse('2030-01-01T00:00:00Z') }
@@ -72,8 +74,8 @@ function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number;
       // With scaling each worker holds one, as the real ones do.
       const free = (a?.state === 'ACTOR_STATE_RESUMING' && a.worker) || [...workers].find(([w, s]) => s === 'WORKER_STATE_ACTIVE' && !(opts.scaling && [...actors.values()].some((x) => x.worker === w)))?.[0]
       if (opts.scaling && !free) throw new Error('no worker has room for the actor')
-      const pull = opts.pulls?.(name, stop)
-      if (pull) { actors.set(name, { state: 'ACTOR_STATE_RESUMING', template, worker: free }); await pull }
+      const pull = still.has(a?.snaps?.at(-1)?.uuid ?? '') ? new Promise<void>((_r, no) => stop?.addEventListener('abort', () => no(new Error('The operation was aborted')))) : opts.pulls?.(name, stop)
+      if (pull) { actors.set(name, { state: 'ACTOR_STATE_RESUMING', template, worker: free, ...(a?.snaps ? { snaps: a.snaps } : {}) }); await pull }
       actors.set(name, { state: 'ACTOR_STATE_RUNNING', ...(template ? { template } : {}), worker: free, ...(a?.snaps ? { snaps: a.snaps } : {}) })
     }
     if (opts.stores && verb === 'suspend') { actors.set(name, { state: 'ACTOR_STATE_SUSPENDED', snaps: [...(a?.snaps ?? []).filter(isStored), { uuid: `own-${++snapshots}`, generation: snapshots + 1, owner: 'SNAPSHOT_OWNER_ACTOR', locality: 'node-1', durableSnapshot: { state: 'SNAPSHOT_STORAGE_STATE_PENDING' } }] }); return '' }
@@ -83,13 +85,15 @@ function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number;
     return ''
   }
   // The cluster's side: the number asked for, and what each worker pod costs to delete.
-  const pool = { down: false, slow: false, replicas: 0, scaled: [] as number[], costs: new Map<string, string>() }
+  const pool = { down: false, slow: false, replicas: 0, scaled: [] as number[], out: new Map<string, string>(), costs: new Map<string, string>() }
   const kube = {
-    get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) }, ...(dead.get(w) || ending.has(w) ? { deletionTimestamp: '2030-01-01T01:00:00Z' } : {}) }, status: { conditions: [{ type: 'Ready', status: dead.has(w) || ending.has(w) ? 'False' : 'True', lastTransitionTime: silentSince }, { type: 'ContainersReady', status: ending.has(w) ? 'False' : 'True' }] }, spec: { nodeName: w.replace('w', 'node-') } })) }),
-    patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string>; labels?: Record<string, null> } }) => {
+    get: async (path: string) => (pool.down ? Promise.reject(new Error('no answer')) : path.endsWith('/scale') ? { spec: { replicas: pool.replicas } } : path.includes('given-up') ? { items: [...pool.out].map(([name, at]) => ({ metadata: { name, labels: { 'openwalnut.dev/given-up': at } } })) } : { items: [...workers.keys()].map((w) => ({ metadata: { name: `pod-of-${w}`, annotations: { 'controller.kubernetes.io/pod-deletion-cost': pool.costs.get(`pod-of-${w}`) }, ...(dead.get(w) || ending.has(w) ? { deletionTimestamp: '2030-01-01T01:00:00Z' } : {}) }, status: { conditions: [{ type: 'Ready', status: dead.has(w) || ending.has(w) ? 'False' : 'True', lastTransitionTime: silentSince }, { type: 'ContainersReady', status: ending.has(w) ? 'False' : 'True' }] }, spec: { nodeName: w.replace('w', 'node-') } })) }),
+    patch: async (path: string, body: { spec?: { replicas: number }; metadata?: { annotations: Record<string, string>; labels?: Record<string, string | null> } }) => {
+      if (body.metadata?.labels?.['ate.dev/worker-pool']) { expect(body.metadata.labels).toEqual({ 'ate.dev/worker-pool': 'tasks' }); pool.out.delete(path.split('/').pop()!); return }
       if (body.metadata?.labels) {
-        expect(body.metadata.labels).toEqual({ 'ate.dev/worker-pool': null })
+        expect(body.metadata.labels).toMatchObject({ 'ate.dev/worker-pool': null })
         if (pool.slow) return
+        if (body.metadata.labels['openwalnut.dev/given-up']) { expect(body.metadata.annotations).toEqual({ 'controller.kubernetes.io/pod-deletion-cost': '-1' }); pool.out.set(path.split('/').pop()!, body.metadata.labels['openwalnut.dev/given-up']) }
         const w = path.split('/').pop()!.replace('pod-of-', '')
         workers.delete(w)
         for (const [n, a] of actors) if (a.worker === w) {
@@ -104,7 +108,7 @@ function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number;
     ...(opts.scaling ? { workers: new Workers({ namespace: 'tasks', pool: 'tasks', spare: 1, downAfterMinutes: 5, ...(opts.idle !== undefined ? { idle: opts.idle } : {}) }, kube, () => {}, () => clock.t) } : {}),
     ate, atespace: 'tasks', template: 'task-1', egressRules: [{ any: 1 }], snapshotGb: 2, saveEveryMs: opts.saveEveryMs ?? 15 * MIN, firstSaveMs: opts.firstSaveMs ?? 5 * MIN,
     notes: { load: async (k) => notes.get(k) ?? null, save: async (k, t) => { if (noteFails.key === k && noteFails.left-- > 0) throw new Error('no answer'); notes.set(k, t) } }, log: () => {}, now: () => clock.t, pause: async (ms) => { await onPause?.(ms); clock.t += ms; opts.paused?.(clock.t) },
-    answerMs: 5,
+    answerMs: 5, wakeMs: 50,
     ...(opts.quiet ? { askQuiet: opts.quiet } : {}),
     sendInvite: async (_actor, invite) => { invites.push(invite); return opts.invited !== true },
   })
@@ -112,7 +116,7 @@ function fake(opts: { idle?: number; saveEveryMs?: number; firstSaveMs?: number;
   const one = async () => (await driver.list())[0]
   const settle = async () => { for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r)) }
   const stored = () => { for (const a of actors.values()) for (const x of a.snaps ?? []) x.durableSnapshot = { state: 'SNAPSHOT_STORAGE_STATE_COMPLETED' } }
-  return { silentNode, dead, ending, silent: (since: number) => { silentSince = new Date(since).toISOString() }, driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
+  return { silentNode, dead, ending, still, silent: (since: number) => { silentSince = new Date(since).toISOString() }, driver, start, pool, tags, stored, watchPause: (f: (ms: number) => Promise<void>) => { onPause = f }, notes, actors, workers, calls, invites, clock, one, settle, holdCalls: () => { hold = true }, release: () => { hold = false; held.splice(0).forEach((r) => r()) }, failOn: (v?: string) => { fail = v }, justGone: (n: number) => { gone = n }, failNotes: (key: string, left: number) => { Object.assign(noteFails, { key, left }) }, unreadable: (why: string, left = Infinity) => { unread = { why, left } } }
 }
 const NAME = 'pod-abc-123'
 const OWN = '0a1b2c3d'
@@ -433,10 +437,10 @@ describe('the Substrate backend', () => {
   })
 
   describe('until a snapshot is in object storage', () => {
-    const awake = async () => { const f = fake({ stores: true }); f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' }); return f }
+    const awake = async (scaling = false) => { const f = fake({ stores: true, scaling }); f.actors.set(NAME, { state: 'ACTOR_STATE_RUNNING', worker: 'w1' }); return f }
     /** One stored at `t`, then another begun two minutes later that is still on its machine. */
-    const older = async () => {
-      const f = await awake(); const t = f.clock.t
+    const older = async (scaling = false) => {
+      const f = await awake(scaling); const t = f.clock.t
       await f.driver.sleep(NAME); await f.settle(); f.stored()
       await f.driver.wake(NAME); await f.settle(); f.clock.t += 2 * MIN
       await f.driver.sleep(NAME); await f.settle()
@@ -456,6 +460,28 @@ describe('the Substrate backend', () => {
       await f.driver.wake(NAME); await f.settle()
       expect((await f.one())?.state).toBe('awake')
       expect(f.clock.t).toBe(t)
+    })
+    it('a wake that stands still gives its machine up; twice from the same snapshot, and that is of no use', async () => {
+      const f = await awake(true); const crashed = () => vi.waitFor(async () => { const p = await f.one(); if (p?.state !== 'crashed') throw new Error(`${p?.state}`); return p })
+      const t = new Date(f.clock.t).toISOString()
+      await f.driver.sleep(NAME); await f.settle(); f.stored()
+      f.still.add(f.actors.get(NAME)!.snaps!.at(-1)!.uuid)
+      // Once can be its machine: it is tried on another, and only then said to be of no use.
+      f.workers.set('w2', 'WORKER_STATE_ACTIVE'); f.workers.set('w3', 'WORKER_STATE_ACTIVE')
+      await f.driver.wake(NAME)
+      expect(await crashed()).toMatchObject({ savedAt: t, unusable: true, message: expect.stringContaining('stood still') })
+      expect([...f.pool.out.keys()].sort()).toEqual(['pod-of-w1', 'pod-of-w2'])
+      // A worker given up is ended by going back in the pool: not while a snapshot may still be on its way from it, nor before all the others are ready.
+      f.pool.replicas = 1; await f.driver.tick(); await f.settle(); expect(f.pool.out.size).toBe(2)
+      f.pool.replicas = 2; f.clock.t += 7 * MIN; await f.driver.tick(); await f.settle(); expect(f.pool.out.size).toBe(2)
+      f.pool.replicas = 1; await f.start().tick(); await f.settle(); expect(f.pool.out.size).toBe(0)
+    })
+    it('one still on its way to object storage is waited for, also when a wake from it stood still', async () => {
+      const { f, t } = await older(true); f.still.add(f.actors.get(NAME)!.snaps!.at(-1)!.uuid)
+      await f.driver.wake(NAME)
+      await vi.waitFor(async () => { if (f.actors.get(NAME)?.state !== 'ACTOR_STATE_CRASHED') throw new Error('not yet') }); await f.settle()
+      expect(await f.one()).toMatchObject({ state: 'waking', message: expect.stringContaining('being stored') })
+      f.stored(); expect(await f.one()).toMatchObject({ state: 'crashed' }); expect((await f.one())?.savedAt).not.toBe(t); expect(await f.one()).not.toHaveProperty('unusable')
     })
     it('is not waited for for ever', async () => {
       const f = await awake()

@@ -544,7 +544,7 @@ async function openNow(taskId: string): Promise<void> {
     if (!files && pod.bucket) {
       const { restoreCopy } = await import('./bucket.js')
       const missing = await overLinks(b, pod.name, setup, by, () => restoreCopy(b, pod.name, copy.cwd, pod.bucket!))
-      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older and cannot be opened now; earlier conversations and code are in the older versions of its copy, kept for days (docs/reference/kubernetes-pods.md, "An earlier copy, taken back")` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
+      copy.note = `This pod was made again from the copy of ${pod.bucket.at}: ${pod.back?.snapshot && pod.back.to === 'copy' ? `the one before was lost, and its last snapshot, begun ${pod.back.snapshot}, was older, or no wake from it ended, and cannot be opened now; earlier conversations and code are in the older versions of its copy, kept for days (docs/reference/kubernetes-pods.md, "An earlier copy, taken back")` : 'the one before was lost with its disk'}.${missing ? ` Not in it: ${clause(missing)}.` : ''}`
       back = { ...(pod.back ?? { at: pod.opened_at ?? pod.at }), to: 'copy', ready: { since: pod.bucket.changed_at ?? pod.bucket.at, text: `${copy.note} Programs that ran in it have ended, and files outside your repositories and task directory are gone.${pod.back?.said ? ` Before it went down its cluster said: "${pod.back.said}". If that names a limit of this pod, such as its memory, run less at once than you did.` : ''} A turn cut short by the loss is not in it either: check what was done before you do it again.` } }
     }
     // Lost at work, and what was kept here as an earlier pod of it closed is all there is.
@@ -709,13 +709,14 @@ async function goBackTo(b: PodBackendConfig, taskId: string, view: PodView): Pro
   const { capabilities } = await polledStatus(b)
   const pod = (await taskOf(taskId))?.pod
   if (!pod || !capabilities.includes('recover')) return 'snapshot'
-  if (pod.back) return pod.back.to
-  const newer = (await import('./bucket.js')).newerOf(view.savedAt, pod.bucket)
+  // Chosen already, unless that snapshot has turned out to be of no use.
+  if (pod.back && !(view.unusable && pod.back.to === 'snapshot')) return pod.back.to
+  const newer = (await import('./bucket.js')).newerOf(view.unusable ? new Date(0).toISOString() : view.savedAt, pod.bucket)
   // Only where it can be opened again: a pod cleared away and not opened helps nobody.
   const copy = newer === 'copy' && capabilities.includes('set-aside')
     && ((await configNow()).pods?.repos ?? []).some((r) => r.name === pod.cwd?.split('/').pop())
     && (await backendWithRoom(b.id)).backend?.id === b.id
-  const working = await (await import('./sessions-back.js')).sessionsAtWork(pod.name)
+  const working = [...new Set([...(pod.back?.working ?? []), ...await (await import('./sessions-back.js')).sessionsAtWork(pod.name)])]
   const said = downSaid(view)
   if (said) log.session.warn('pods: a pod went down', { taskId, pod: pod.name, said })
   await say(taskId, { back: { at: now(), to: copy ? 'copy' : 'snapshot', ...(said ? { said } : {}), ...(working.length ? { working } : {}), ...(view.savedAt ? { snapshot: view.savedAt } : {}), ...(newer !== 'snapshot' && !copy ? { beside: true } : {}) } })
@@ -779,7 +780,7 @@ async function wakeNow(taskId: string): Promise<void> {
   if (up === 'gone') await lostPod(taskId, pod.name)
   if (up === 'lost') await lostForGood(b, taskId, pod)
   if (up === 'copy') {
-    await step(taskId, { state: 'waking', message: 'Its copy outside the cluster is newer than its last snapshot, so it is made again from that. The snapshot is being set aside.' })
+    await step(taskId, { state: 'waking', message: 'It is made again from its copy outside the cluster, the better one of the two. Its last snapshot is being set aside.' })
     const gone = await (await import('./closing.js')).setAsideOlderPod(b, pod.name).catch(async (err: unknown) => {
       // Not tried again and again: it goes back to its snapshot, with the copy beside. Not heard from, it may be under way.
       if (!(err instanceof ControllerAwayError)) await editTaskPod(taskId, (p) => (p?.back ? { ...p, back: { ...p.back, to: 'snapshot', beside: true } } : undefined))

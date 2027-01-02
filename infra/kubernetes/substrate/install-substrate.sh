@@ -61,4 +61,12 @@ ateapi:
 Y
 [ -x "$WORK/bin"/ate-setup ] || go build -o "$WORK/bin"/ate-setup ./cmd/ate-setup
 [ -x "$WORK/bin"/kubectl-ate ] || go build -o "$WORK/bin"/kubectl-ate ./cmd/kubectl-ate
+# The install puts the release's own list of gVisor versions in place. What was added to it (gvisor.sh) goes back at
+# once: a pod whose version is not listed wakes without its programs. So run this while no task is at work.
+had="$(kubectl get sandboxconfig gvisor-default -o json 2>/dev/null || true)"
 "$WORK/bin"/ate-setup deploy ate-system --config "$WORK/install.yaml"
+if [ -n "$had" ]; then
+  kubectl get sandboxconfig gvisor-default -o json | jq --argjson had "$had" '.spec.versions as $new
+    | {spec: {defaultVersion: $had.spec.defaultVersion, versions: ($new + [$had.spec.versions[] | select(.name as $n | all($new[]; .name != $n))])}}' \
+    | kubectl patch sandboxconfig gvisor-default --type merge --patch-file /dev/stdin
+fi

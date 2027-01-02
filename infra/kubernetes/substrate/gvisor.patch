@@ -1,0 +1,83 @@
+diff --git a/pkg/tcpip/stack/stack.go b/pkg/tcpip/stack/stack.go
+index 518871f..e6361e0 100644
+--- a/pkg/tcpip/stack/stack.go
++++ b/pkg/tcpip/stack/stack.go
+@@ -61,6 +61,12 @@ type RestoredEndpoint interface {
+ 	Restore(*Stack)
+ }
+ 
++// PreparedEndpoint is a RestoredEndpoint that is told, before any endpoint of
++// its stack is restored, that all of them are about to be.
++type PreparedEndpoint interface {
++	PrepareRestore()
++}
++
+ // ResumableEndpoint is an endpoint that needs to be resumed after save.
+ type ResumableEndpoint interface {
+ 	// Resume resumes an endpoint.
+@@ -2422,6 +2428,11 @@ func (s *Stack) Restore() {
+ 	for _, r := range preservedRoutes {
+ 		s.AddRoute(r)
+ 	}
++	for _, e := range eps {
++		if p, ok := e.(PreparedEndpoint); ok {
++			p.PrepareRestore()
++		}
++	}
+ 	for _, e := range eps {
+ 		e.Restore(s)
+ 	}
+diff --git a/pkg/tcpip/transport/tcp/endpoint_state.go b/pkg/tcpip/transport/tcp/endpoint_state.go
+index 9a9b7fb..4618a8d 100644
+--- a/pkg/tcpip/transport/tcp/endpoint_state.go
++++ b/pkg/tcpip/transport/tcp/endpoint_state.go
+@@ -115,19 +115,6 @@ var connectingLoading sync.WaitGroup
+ 
+ // loadState is invoked by stateify.
+ func (e *Endpoint) loadState(_ context.Context, epState EndpointState) {
+-	// This is to ensure that the loading wait groups include all applicable
+-	// endpoints before any asynchronous calls to the Wait() methods.
+-	// For restore purposes we treat all endpoints with state after
+-	// StateEstablished and before StateClosed like connected endpoint.
+-	if epState.connected() {
+-		connectedLoading.Add(1)
+-	}
+-	switch {
+-	case epState == StateListen:
+-		listenLoading.Add(1)
+-	case epState.connecting():
+-		connectingLoading.Add(1)
+-	}
+ 	// Directly update the state here rather than using e.setEndpointState
+ 	// as the endpoint is still being loaded and the stack reference is not
+ 	// yet initialized.
+@@ -144,6 +131,28 @@ func (e *Endpoint) afterLoad(ctx context.Context) {
+ 	e.stack.RegisterRestoredEndpoint(e)
+ }
+ 
++// PrepareRestore implements stack.PreparedEndpoint.PrepareRestore.
++//
++// It is called for all endpoints of a stack before any of them is restored, so
++// that the loading wait groups include all applicable endpoints before any
++// asynchronous calls to the Wait() methods. An endpoint is not counted when it
++// is loaded: endpoints of a stack that is never restored (that of a non-root
++// network namespace) would be waited for forever.
++func (e *Endpoint) PrepareRestore() {
++	epState := EndpointState(e.origEndpointState)
++	// For restore purposes we treat all endpoints with state after
++	// StateEstablished and before StateClosed like connected endpoint.
++	if epState.connected() {
++		connectedLoading.Add(1)
++	}
++	switch {
++	case epState == StateListen:
++		listenLoading.Add(1)
++	case epState.connecting():
++		connectingLoading.Add(1)
++	}
++}
++
+ // Close the endpoint during restore if terminateAtRestore was set for the endpoint.
+ func (e *Endpoint) closeEndpointAtRestore() {
+ 	e.mu.Lock()
+

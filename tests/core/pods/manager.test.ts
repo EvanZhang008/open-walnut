@@ -735,6 +735,18 @@ describe('a pod whose machine was lost', () => {
     await send(whole); await awake()
     expect(w.notices).toEqual([expect.stringMatching(/made again from the copy[\s\S]*its cluster said: "killed for exceeding its memory limit"/)])
   })
+  it('a snapshot whose wake stood still is never the better one: it is made again from its copy, however old', async () => {
+    vi.spyOn(cluster, 'wake').mockImplementationOnce(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', message: 'Its wake stood still.', savedAt: T2, unusable: true }) })
+    await send({ ...whole, changed_at: T1, packed_at: T1, at: T1 }); await awake()
+    expect(w.steps).toContain('aside pod-t1')
+    expect(w.notices).toEqual([expect.stringMatching(/made again from the copy[\s\S]*Its wake stood still/)])
+  })
+  it('that holds for one chosen before it was known, and its sessions are still told', async () => {
+    lose(T2); cluster.recover = async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', message: 'Its wake stood still.', savedAt: T2, unusable: true }) }
+    await send({ ...whole, changed_at: T1, packed_at: T1, at: T1 })
+    await vi.waitFor(async () => { await driveWake('t1'); expect(podOf()).toMatchObject({ state: 'awake' }) }, 5_000)
+    expect(w.steps).toContain('aside pod-t1'); expect(w.notices).toHaveLength(1)
+  })
   it('one whose machine the cluster says was lost is told that, and nothing more', async () => {
     vi.spyOn(cluster, 'wake').mockImplementationOnce(async (n: string) => { Object.assign(cluster.pods.get(n)!, { state: 'crashed', machine: 'lost', message: 'Its machine was lost.', savedAt: T2 }) })
     await send({ ...whole, changed_at: T1, packed_at: T1, at: T1 }); await awake()

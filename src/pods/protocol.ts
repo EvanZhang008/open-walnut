@@ -59,6 +59,8 @@ export interface PodView {
   lost?: boolean
   /** Crashed: when the snapshot it would go back to was begun, by the controller's clock. Absent: not known. */
   savedAt?: string
+  /** Crashed: a wake from that snapshot stood still, so one more would too. */
+  unusable?: true
   /** Its saves have not worked since then (`tries` ended, none well), and what the last one said. Lost now, it goes back to before that. */
   unsaved?: { since: string; tries: number; error: string }
   /** What it keeps while asleep, in GB (a disk's size, or a snapshot's). */

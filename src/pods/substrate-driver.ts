@@ -37,8 +37,10 @@ export interface SubstrateOptions {
   firstSaveMs: number
   /** For tests: how long a machine may take to hear that a pod of it ends. */
   answerMs?: number
+  /** For tests: how long a wake may take. */
+  wakeMs?: number
   /** The number of workers follows the awake pods. Without it, there are as many as someone set. */
-  workers?: Pick<Workers, 'settle' | 'leaveDead' | 'silent' | 'idle'>
+  workers?: Pick<Workers, 'settle' | 'leaveDead' | 'giveUp' | 'endGivenUp' | 'silent' | 'idle'>
   log(line: string): void
   now?(): number
   pause?(ms: number): Promise<void>
@@ -101,6 +103,11 @@ const NO_ANSWER = 'its machine did not answer'
 const JUST_GONE_RE = new RegExp(`no atelet pod found on node|while connecting to atelet|${NO_ANSWER}`)
 const JUST_GONE_MS = 14 * 60_000
 const ANSWER_MS = 60_000
+/** A wake takes seconds, and under a minute from a snapshot of 10 GB. One that takes this long is given up. */
+const WAKE_STILL_MS = 4 * 60_000
+/** Once may be its machine. Twice from the same snapshot, on two machines, is the snapshot. */
+const STILL_TWICE = 2
+const STOOD_STILL = 'Its wake from its last snapshot stood still, so its machine was given up.'
 /** The newest snapshot was only on a machine, and that is gone: nothing is still on its way. */
 const MACHINE_GONE_RE = /node holding the actor's .*(no longer exists|is unknown)|actor has no local snapshot/
 
@@ -118,6 +125,8 @@ export class SubstrateDriver implements PodDriver {
   private readonly changes = new Map<string, number>()
   private readonly saveDue = new Map<string, number>()
   /** Saves (sleeps too) that have not worked: since when they are tried, and what the last one said. Until one works. */
+  /** How often a wake from a snapshot stood still, by the snapshot. */
+  private readonly stoodStill = new Map<string, number>()
   private readonly unsaved = new Map<string, { since: number; tries: number; error?: string }>()
   private readonly beingSaved = new Set<string>()
   /** When each snapshot was begun, by its uuid: Substrate does not say. */
@@ -183,6 +192,7 @@ export class SubstrateDriver implements PodDriver {
         ...(actor.metadata?.createTime ? { createdAt: actor.metadata.createTime } : {}),
         ...(machine ?? (job?.message ? { message: job.message } : storing ? { message: 'Its last snapshot is being stored.' } : said && (state === 'failed' || state === 'crashed') ? { message: said } : {})),
         ...(savedAt ? { savedAt: new Date(savedAt).toISOString() } : {}),
+        ...(state === 'crashed' && (this.stoodStill.get(lastStored(actor)?.uuid ?? '') ?? 0) >= STILL_TWICE ? { unusable: true as const, message: STOOD_STILL } : {}),
         ...this.notSaved(name),
         ...(lost ? { lost: true } : { keptGb: this.o.snapshotGb }),
       })
@@ -602,8 +612,32 @@ export class SubstrateDriver implements PodDriver {
       if (name) this.lostMachine.add(name)
       this.asking.get(name)?.abort()
     })
+    await this.o.workers?.endGivenUp()
   }
   private onDead(a: AteActor): boolean { return this.deadWorkers.has(a.status?.workerAssignment?.workerPod ?? '') }
+
+  /**
+   * A wake that stands still on a machine that is well (the sandbox waits for itself) is said to be under way for
+   * ever, and asking again goes to the same machine. Once its worker is out of the pool, Substrate calls it
+   * crashed, and it can be brought back.
+   */
+  private async leaveStill(name: string): Promise<boolean> {
+    const now = async () => (await this.actors()).find((a) => a.metadata?.name === name)
+    const actor = await now()
+    const worker = actor?.status?.workerAssignment?.workerPod
+    if (!worker || !this.o.workers || actor.status?.state !== 'ACTOR_STATE_RESUMING' || this.onDead(actor)) return false
+    const at = newest(actor)?.uuid
+    if (at) this.stoodStill.set(at, (this.stoodStill.get(at) ?? 0) + 1)
+    this.o.log(`${name}: its wake from ${at} stood still on ${worker}, given up`)
+    await this.o.workers.giveUp(worker)
+    // Substrate looks by itself later and later; a resume makes it look now.
+    for (let i = 0; i < 10; i++) {
+      await this.onMachine(name, ['resume', 'actor', name, '-a', this.o.atespace], this.o.answerMs ?? ANSWER_MS).catch(() => {})
+      if ((await now())?.status?.state !== 'ACTOR_STATE_RESUMING') return true
+      await this.pause(ROOM_LOOK_MS)
+    }
+    return false
+  }
 
   private async noteBegun(name: string, at: number): Promise<void> {
     await this.writeBegun(name, at).catch((err) => this.o.log(`${name}: when its snapshot was begun is not written down: ${message(err)}`))
@@ -685,9 +719,9 @@ export class SubstrateDriver implements PodDriver {
   /** On a worker and awake, or what Substrate said when none had room. */
   private async place(name: string, saved: boolean): Promise<Error | undefined> {
     if (!saved) await this.savesPickedUp()
-    const run = this.onMachine(name, ['resume', 'actor', name, '-a', this.o.atespace]).then(() => undefined, (err: Error) => {
+    const run = this.onMachine(name, ['resume', 'actor', name, '-a', this.o.atespace], this.o.wakeMs ?? WAKE_STILL_MS).then(() => undefined, async (err: Error) => {
       if (NO_ROOM_RE.test(message(err))) return err
-      throw err
+      throw message(err) === NO_ANSWER && await this.leaveStill(name) ? new Error(STOOD_STILL) : err
     })
     if (saved) this.pickingUp.add(run)
     try { return await run } finally {

@@ -21,12 +21,16 @@ export interface WorkersConfig {
 /** Who needs a worker: `count` of them, on these worker pods or machines where that is known. */
 export interface WorkerNeed { count: number; pods: Set<string>; nodes: Set<string> }
 
-interface WorkerPod { metadata?: { name?: string; annotations?: Record<string, string>; deletionTimestamp?: string }; spec?: { nodeName?: string }; status?: { conditions?: Array<{ type?: string; status?: string; lastTransitionTime?: string }> } }
+interface WorkerPod { metadata?: { name?: string; labels?: Record<string, string>; annotations?: Record<string, string>; deletionTimestamp?: string }; spec?: { nodeName?: string }; status?: { conditions?: Array<{ type?: string; status?: string; lastTransitionTime?: string }> } }
 
 const POOL_LABEL = 'ate.dev/worker-pool'
+/** On a worker taken out of the pool because what it held stood still: since when, in milliseconds. */
+const GIVEN_UP = 'openwalnut.dev/given-up'
 const DELETION_COST = 'controller.kubernetes.io/pod-deletion-cost'
 /** A machine may be back within minutes, and Kubernetes gives up on its pods after 5 of its own. */
 const DEAD_AFTER_MS = 3 * 60_000
+/** What its task saved last may still be on its way from that machine: the driver waits 5 minutes for that. */
+const GIVEN_UP_MS = 6 * 60_000
 
 export class Workers {
   private last: Promise<void> = Promise.resolve()
@@ -34,6 +38,8 @@ export class Workers {
   silent: ReadonlySet<string> = new Set()
   private next: Promise<void> | undefined
   private tooManySince: number | undefined
+  /** There may be one given up: also after a restart. */
+  private givenUp = true
   private readonly scalePath: string
   private readonly podsPath: string
 
@@ -96,14 +102,36 @@ export class Workers {
     }
   }
 
+  /** Takes a worker out of the pool whose machine is well: what it holds stands still. Substrate then says that it was lost. */
+  async giveUp(pod: string): Promise<void> {
+    await this.kube.patch(`${this.podsPath}/${pod}`, { metadata: { labels: { [POOL_LABEL]: null, [GIVEN_UP]: String(this.now()) }, annotations: { [DELETION_COST]: '-1' } } })
+    this.givenUp = true
+  }
+
+  /**
+   * Ends the workers given up. Nobody owns one that is out of the pool, and its machine would be paid for for ever:
+   * back in the pool once every other one is ready, it is the one too many that Kubernetes ends. Any sooner
+   * that would be the one that came in its place, and this one takes no task any more.
+   */
+  async endGivenUp(): Promise<void> {
+    if (!this.givenUp) return
+    const all = (await this.pods(GIVEN_UP)).filter((p) => !p.metadata?.labels?.[POOL_LABEL] && !p.metadata?.deletionTimestamp)
+    this.givenUp = all.length > 0
+    const out = all.filter((p) => this.now() - Number(p.metadata?.labels?.[GIVEN_UP]) >= GIVEN_UP_MS)
+    if (!out.length) return
+    const ready = (await this.pods()).filter((p) => p.status?.conditions?.some((c) => c.type === 'Ready' && c.status === 'True')).length
+    if (ready < await this.replicas()) return
+    for (const p of out) await this.kube.patch(`${this.podsPath}/${p.metadata!.name}`, { metadata: { labels: { [POOL_LABEL]: this.c.pool } } })
+  }
+
   /** Silent and told to end, with nobody there to end it. */
   private isDead(pod: WorkerPod): boolean {
     const since = pod.status?.conditions?.find((c) => c.type === 'Ready')?.lastTransitionTime
     return !!pod.metadata?.name && !!pod.metadata.deletionTimestamp && this.now() - Date.parse(since ?? '') >= DEAD_AFTER_MS
   }
 
-  private async pods(): Promise<WorkerPod[]> {
-    return (await this.kube.get<{ items?: WorkerPod[] }>(`${this.podsPath}?labelSelector=${encodeURIComponent(`${POOL_LABEL}=${this.c.pool}`)}`)).items ?? []
+  private async pods(those = `${POOL_LABEL}=${this.c.pool}`): Promise<WorkerPod[]> {
+    return (await this.kube.get<{ items?: WorkerPod[] }>(`${this.podsPath}?labelSelector=${encodeURIComponent(those)}`)).items ?? []
   }
 
   private async replicas(): Promise<number> {

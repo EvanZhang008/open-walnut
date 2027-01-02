@@ -546,6 +546,15 @@ What `src/pods/substrate-driver.ts` adds to Substrate, which never saves an acto
   one lets that call hang. Each try ends after a minute and is made again until the cluster has dropped the
   machine, about 10 minutes after it went silent. So a silent machine costs its task about 11 minutes, and a
   machine that lost its power 2 to 6;
+- a wake that has not ended after 4 minutes (`WAKE_STILL_MS` in `substrate-driver.ts`, our number; a good one takes
+  under a minute) is given up: a sandbox that waits for itself never ends, and asking again goes to the same machine.
+  Its worker is taken out of the pool, so Substrate calls the pod crashed, and is ended some minutes later, once
+  another worker is ready. The pod wakes once more on another machine. When that stands still too, the snapshot
+  is of no use (`unusable`): the pod is made again from its copy, and the snapshot is set aside. One cause is known and mended: see `gvisor.sh`, which gives new pods a gVisor without it. To look at such
+  a wake while it stands still: `kubectl exec` of the worker's own `runsc debug -stacks`;
+- a snapshot can also start without its programs, files kept: Substrate does that when no worker it may use
+  has the gVisor the snapshot was taken with (`kubectl ate update actor --worker-selector`, and a pool whose
+  `SandboxConfig` lists another version). Walnut never does it by itself;
 - `recover` takes a crashed pod back to its last stored snapshot (the leader asks for it by itself),
   after up to 5 minutes for one still uploading.
   One lost before its first save is `lost`: its template's snapshot would bring back an empty pod. So is
@@ -687,7 +696,7 @@ Setting it up needs the aws CLI, eksctl, kubectl, helm, go, git, docker, bun, jq
 `infra/kubernetes/substrate/`: `cluster.yaml` (eksctl), `setup-aws.sh` (a
 private bucket for snapshots, one for the copies outside the cluster, and a role for each program that
 reads one; name the second in `config.json` as `save`), `install-substrate.sh`,
-the images (`Dockerfile` on a task pod image, split by `split-layers.py` into even layers, which a new machine unpacks in half the time, `controller.Dockerfile`, and `worker.Dockerfile`: Substrate's worker with one later change, without which a save of a busy task hangs), `install-nodes.sh` (Karpenter
+the images (`Dockerfile` on a task pod image, split by `split-layers.py` into even layers, which a new machine unpacks in half the time, `controller.Dockerfile`, and `worker.Dockerfile`: Substrate's worker with one later change, without which a save of a busy task hangs), `gvisor.sh` (that worker's sandbox with `gvisor.patch`), `install-nodes.sh` (Karpenter
 and the workers' machines), `deploy.sh` (the workers and the template), then the token and the machine
 as above with `install-controller.sh`. Its `config.json` adds `template`, `saveEveryMinutes`,
 `egressRules`, `workers` and `snapshotGb` (for the estimate). An actor's size is in the template and a worker's in `pool.yaml`; Substrate places none that does not fit.
