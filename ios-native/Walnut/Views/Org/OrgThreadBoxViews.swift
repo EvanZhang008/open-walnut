@@ -70,7 +70,7 @@ struct OrgThreadBoxStack: View {
     @State private var afterSendCount = 0
     /// The conversations drawn in place, by time. With its keys at the bottom that is every one of them.
     private var openList: [OrgThreadBoxes.Box] {
-        [boxes.decision].compactMap { $0 } + (below == nil ? boxes.open : OrgBoxRow.byTime(boxes.open, earlier: boxes.earlier))
+        [boxes.decision].compactMap { $0 } + (below == nil ? boxes.open : OrgBoxRow.byTime(boxes.open, earlier: boxes.earlier, in: thread))
     }
 
     /// What is drawn, in order: every conversation in its place, those he is done with side by side as

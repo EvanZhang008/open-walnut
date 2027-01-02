@@ -86,6 +86,24 @@ enum OrgBoxRow: Identifiable, Equatable {
         return out
     }
 
+    /// `open` with every read one of `earlier` where its time puts it; of one moment, in the order thread `t` keeps them: a turn says how
+    /// far it is and then the answer it owes with one time on both. One the thread keeps no message of leaves its moment as it was. Pure.
+    static func byTime(_ open: [OrgThreadBoxes.Box], earlier: [OrgThreadBoxes.Box], in t: OrgThread) -> [OrgThreadBoxes.Box] {
+        var out = byTime(open, earlier: earlier)
+        guard Set(out.map(\.at)).count < out.count else { return out }
+        var places: [String: Int] = [:]
+        let ids: [String?] = [t.opener?.id] + (t.opener?.replies?.list ?? []).map(\.id) + t.messages.flatMap { m -> [String?] in [m.id] + (m.replies?.list ?? []).map(\.id) }
+        for case let id? in ids { places[id] = places.count }
+        var from = 0
+        while from < out.count {
+            let to = out[from...].firstIndex { $0.at != out[from].at } ?? out.count, run = out[from..<to]
+            let at = run.compactMap { b in (b.named?.id ?? b.messages.last?.id).flatMap { places[$0] } }
+            if run.count > 1, !out[from].at.isEmpty, at.count == run.count { out.replaceSubrange(from..<to, with: zip(at, run).sorted { $0.0 < $1.0 }.map(\.1)) }
+            from = to
+        }
+        return out
+    }
+
     /// `open` with every read one of `earlier` where its time puts it. Pure.
     static func byTime(_ open: [OrgThreadBoxes.Box], earlier: [OrgThreadBoxes.Box]) -> [OrgThreadBoxes.Box] {
         var out = open

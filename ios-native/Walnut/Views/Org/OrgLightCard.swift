@@ -202,7 +202,7 @@ struct OrgLightCard: Equatable {
         guard let boxes = x.boxes else { return OrgLightCard(ack: ack(x), approvals: x.approvals) }
         let t = x.thread, behind = Set(boxes.earlier.map(\.key)), over = OrgThreadRepick.over(t), requests = OrgThreadHeadings.requests(of: t)
         var all = OrgBoxRow.byTime(boxes.open + [boxes.decision].compactMap { $0 }.filter { $0.at.isEmpty },
-                                   earlier: boxes.earlier + [boxes.decision].compactMap { $0 }.filter { !$0.at.isEmpty })
+                                   earlier: boxes.earlier + [boxes.decision].compactMap { $0 }.filter { !$0.at.isEmpty }, in: t)
         let picked = over.union(pressed(all, x))
         if !picked.isEmpty { for i in all.indices { all[i].picked.formUnion(picked.intersection(all[i].messages.map(\.id))) } }
         all.removeAll(where: \.onlyPicked)
