@@ -10,6 +10,8 @@ import '@/styles/just-came.css';
 
 /** How long. The number keys of the Card view go by it too (OneCardView.tsx). */
 export const CAME_MS = 700;
+/** On a card in that moment (styles/just-came.css). */
+export const CAME_MARK = 'data-just-came';
 const KEPT_MAX = 300;
 /** What each place had on show last. */
 const last = new Map<string, { name: string; /** When it took the place of another; none: it was the first. */ at?: number }>();
@@ -20,8 +22,8 @@ export const tookPlace = (was: string | undefined, name: string): boolean => was
 
 function hold(card: Element): void {
   clearTimeout(ends.get(card));
-  card.setAttribute('data-just-came', '');
-  ends.set(card, setTimeout(() => card.removeAttribute('data-just-came'), CAME_MS));
+  card.setAttribute(CAME_MARK, '');
+  ends.set(card, setTimeout(() => card.removeAttribute(CAME_MARK), CAME_MS));
 }
 
 /** Never held: his field's own keys, and an Undo, which answers nothing and has its own short time. */
@@ -31,7 +33,7 @@ const ANSWERS = ':is(.ask-card-answer, .org-thread-box-choices, .action-needed-a
 const OTHER = 'button, a, input, textarea, select, label, summary, [contenteditable="true"], [role="button"]';
 if (typeof document !== 'undefined') document.addEventListener('click', (e) => {
   const on = e.target instanceof Element ? e.target : null;
-  if (!on?.closest('[data-just-came]') || on.closest(FREE) || (on.closest(OTHER) && !on.closest(ANSWERS))) return;
+  if (!on?.closest(`[${CAME_MARK}]`) || on.closest(FREE) || (on.closest(OTHER) && !on.closest(ANSWERS))) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);

@@ -149,6 +149,9 @@ for (const [name, id] of [['an answered card', ANSWERED], ['a decision', DECISIO
     const room = await openCard(page, id)
     // One fit may still write something on the card the one before had not (the marks of what runs on below its end): the next takes it in.
     for (let i = 0; i < 3; i++) await fitsAfter(room, ASK)
+    // The mark of a question that just came goes by itself (just-came.ts), and changes nothing a fit goes by.
+    await expect(room.locator('[data-just-came]')).toHaveCount(0)
+    for (const came of [true, false]) expect(await fitsAfter(room, `body.querySelector('.session-top .top-thread').toggleAttribute('data-just-came', ${came}); ${ASK}`), `its mark ${came ? 'comes' : 'goes'}`).toEqual([])
     const before = await stands(room)
     expect(await fitsAfter(room, longer(20, 20)), 'a longer body with the same room above the composer').toEqual([])
     expect(await fitsAfter(room, ASK), 'a state of the column that moves nothing').toEqual([])

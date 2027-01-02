@@ -47,6 +47,7 @@ import { floorBoxes, markOptional, newestBoxShown, optionalRowsHeight } from '@/
 import { gaveIn } from '@/components/org/ack-stay';
 import { useAckStay } from '@/components/org/useAckStay';
 import { stillHis } from '@/components/org/answer-held';
+import { CAME_MARK } from '@/components/org/just-came';
 import { useCameLater, useTopStays, waitsAs } from '@/components/org/top-stays';
 import { LeftWords } from '@/components/org/OneCardFoot';
 import { useOpenThread } from '@/components/org/open-thread';
@@ -284,12 +285,13 @@ const readsRoom = (top: HTMLElement): boolean => !!top.querySelector(':scope > .
 /**
  * All a fit goes by, as it stands now: the room, the card as it is written, how much of its newest box shows where its boxes are
  * scrolled to, whether his focus is in it (cut options count what is below them only while it is not, top-give-way.ts), and the size of
- * every part of it (a font that came in, a style of the page around it: what changes the card with no change of its own).
+ * every part of it (a font that came in, a style of the page around it: what changes the card with no change of its own). Not the mark
+ * of a question that just came, which goes by itself after a moment and changes only what takes a press (just-came.ts).
  */
 function fitsBy(el: HTMLElement): string {
   const { above, half } = topRooms(el);
   const sizes = [el, ...el.querySelectorAll('*')].map((part) => { const r = part.getBoundingClientRect(); return `${r.width}x${r.height}`; });
-  return [above, half, el.parentElement!.clientWidth, window.innerWidth, window.innerHeight, heightHeld(el), newestBoxShown(el), el.contains(document.activeElement), sizes.join(' '), el.outerHTML].join('|');
+  return [above, half, el.parentElement!.clientWidth, window.innerWidth, window.innerHeight, heightHeld(el), newestBoxShown(el), el.contains(document.activeElement), sizes.join(' '), el.outerHTML.replaceAll(` ${CAME_MARK}=""`, '')].join('|');
 }
 
 /** Whether he is typing in a field of the card. */
