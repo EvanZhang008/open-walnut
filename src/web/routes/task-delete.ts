@@ -1,10 +1,11 @@
 /**
  * A delete of a task as a route is asked for it, the one way of both (task-v1.ts, tasks.ts): refused while a session of
  * it runs (task-manager.ts ActiveSessionError, each route words its own 409), and with `force` its sessions are stopped
- * first. One that did not stop keeps the task: a session never goes on with its task gone.
+ * first.
  *
  * On a follower the sessions are not in its own store, so each is stopped the way the stop button stops it there
- * (session-stop-v1.ts cloudTerminate): through the host it leads, or by the primary.
+ * (session-stop-v1.ts cloudTerminate): through the host it leads, or by the primary. One that did not stop keeps the task
+ * there. On the primary each is asked to stop, and the task goes whatever its host answers.
  */
 import type { Request, Response } from 'express'
 import { log } from '../../logging/index.js'
@@ -25,6 +26,7 @@ export async function deleteTaskAsked(req: Request, res: Response, id: string, f
     const elsewhere: string[] = []
     for (const sid of stopped) if (await relaysToPrimary(sid)) elsewhere.push(sid)
     for (const sid of elsewhere) if (!await stoppedFromHere(req, res, sid)) throw err
+    for (const sid of stopped) if (!elsewhere.includes(sid)) await stopUnanswered(req, sid)
     const { completeTaskSessions } = await import('../../core/session-tracker.js')
     await completeTaskSessions(stopped, { why: 'task_deleted' })
     // Every slot deleteTask guards: plan and exec, and the primary session_id, or the delete below is refused again.
@@ -37,6 +39,16 @@ export async function deleteTaskAsked(req: Request, res: Response, id: string, f
   const { task, ended } = result
   log.web.info(stopped.length ? 'task force-deleted (stopped sessions)' : 'task deleted', { taskId: task.id, source, ...(stopped.length ? { stoppedSessions: stopped.length } : {}) })
   bus.emit(EventNames.TASK_DELETED, { id: task.id, task, ended }, ['web-ui'], { source })
+}
+
+/** One whose start was never answered reads as ended in the store and may run: its host is told to stop it, now or once it links. */
+async function stopUnanswered(req: Request, sid: string): Promise<void> {
+  const { getSessionByClaudeId } = await import('../../core/session-tracker.js')
+  if ((await getSessionByClaudeId(sid))?.status_reason !== 'spawn_outcome_unknown') return
+  const { terminateSession } = await import('../../core/sessions/session-lifecycle.js')
+  await terminateSession(sid, { force: true, by: await stopAskerOf(req), why: 'task_deleted' }).catch((err: unknown) => {
+    log.web.warn('task delete: a session whose start was never answered could not be stopped', { sessionId: sid, error: err instanceof Error ? err.message : String(err) })
+  })
 }
 
 async function stoppedFromHere(req: Request, res: Response, sid: string): Promise<boolean> {

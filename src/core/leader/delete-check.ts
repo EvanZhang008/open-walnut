@@ -10,9 +10,12 @@
 import { NeedsLeaderError } from '../replication/needs-leader.js'
 import type { SessionRecord } from '../types.js'
 
-/** A session that ended, or was put away, holds no delete back. The one rule, for the store's rows and for these. */
-export const endedForDelete = (r: Pick<SessionRecord, 'archived' | 'process_status'>): boolean =>
-  r.archived === true || r.process_status === 'stopped' || r.process_status === 'error'
+/**
+ * A session that ended, or was put away, holds no delete back. The one rule, for the store's rows and for these.
+ * One whose start was never answered reads as an error and may run: it holds the delete until its host says, or a stop (`force`) ends it.
+ */
+export const endedForDelete = (r: Pick<SessionRecord, 'archived' | 'process_status' | 'status_reason'>): boolean =>
+  r.archived === true || r.process_status === 'stopped' || (r.process_status === 'error' && r.status_reason !== 'spawn_outcome_unknown')
 
 /** `ended`: the copy says it runs, and its machine says its process is gone (stopped with the primary away). */
 export interface SessionsHere { running: string[]; ended: string[] }

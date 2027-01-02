@@ -538,6 +538,15 @@ describe('deleteTask', () => {
       expect(deleted.id).toBe(task.id);
     }
 
+    // An error that only says nobody answered its start: it may run, so it holds the delete until that is known.
+    const { task: unanswered } = await addTask({ title: 'Unanswered start' });
+    await seedSession('sess-unanswered', unanswered.id, 'error');
+    await sessionTracker.updateSessionRecord('sess-unanswered', { status_reason: 'spawn_outcome_unknown' });
+    await linkSession(unanswered.id, 'sess-unanswered');
+    await expect(deleteTask(unanswered.id)).rejects.toThrow(ActiveSessionError);
+    await sessionTracker.updateSessionRecord('sess-unanswered', { process_status: 'stopped', status_reason: 'daemon_reported_exit' });
+    expect((await deleteTask(unanswered.id)).task.id).toBe(unanswered.id);
+
     const { task: orphan } = await addTask({ title: 'Unknown session' });
     await linkSession(orphan.id, 'sess-no-record');
     const { task: gone } = await deleteTask(orphan.id);
