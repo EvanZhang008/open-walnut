@@ -131,10 +131,10 @@ function factsOf(t: Raw): Raw {
   const word = (r: Raw): string | undefined => t.status5?.messages?.[r.id]
   return {
     state: t.state, closed: !!t.closed, ask: t.ask ?? null, askId: t.askId ?? null, options: (t.options ?? []).map((o: Raw) => o.label ?? o),
-    waiting: replies.filter((r) => word(r) === 'decide').map((r) => ({ ask: r.ask ?? null, text: r.text, options: r.options ?? [] })),
+    waiting: replies.filter((r) => word(r) === 'decide').map((r) => ({ ask: r.ask ?? null, askId: r.askId ?? null, req: r.req ?? null, text: r.text, options: r.options ?? [] })),
     unread: replies.filter((r) => word(r) === 'read').map((r) => r.text),
-    replies: replies.map((r) => ({ name: r.name, req: r.req, kind: r.kind, text: r.text, says: word(r) ?? null, replaces: r.replaces ?? null, acted: r.acted ?? null })),
-    his: messages.filter((m) => m !== t.opener).map((m) => ({ text: m.text, reactions: (m.reactions ?? []).map((x: Raw) => x.emoji), owed: (t.status5?.unanswered ?? []).includes(m.id) })),
+    replies: replies.map((r) => ({ name: r.name, req: r.req, kind: r.kind, text: r.text, ask: r.ask ?? null, askId: r.askId ?? null, says: word(r) ?? null, replaces: r.replaces ?? null, acted: r.acted ?? null })),
+    his: messages.filter((m) => m !== t.opener).map((m) => ({ text: m.text, req: m.req ?? null, reactions: (m.reactions ?? []).map((x: Raw) => x.emoji), owed: (t.status5?.unanswered ?? []).includes(m.id) })),
   }
 }
 const stateOf = async (w: Walk): Promise<Raw> => {
@@ -173,16 +173,26 @@ const CASES: Record<string, { task: string; title: string; opens: string }> = {
   options: { task: 'Plan the herb bed', title: 'Herbs for the shady corner', opens: 'I am looking at what grows in the shade.' },
   correction: { task: 'Water the vegetable beds', title: 'How often to water', opens: 'I am reading up on the beds.' },
   acknowledge: { task: 'Lay the garden path', title: 'What the path is made of', opens: 'I am pricing the path.' },
+  two: { task: 'Plant the front bed', title: 'What goes in the front bed', opens: 'I am measuring the front bed.' },
   emoji: { task: 'Tie up the beans', title: 'Twine for the beans', opens: 'I am counting the poles.' },
   /** The teammate whose words start a turn in the others. */
   mate: { task: 'Order for the garden', title: 'What is on order', opens: 'I am keeping the list of orders.' },
 }
 const HERBS = 'Mint or parsley for the shady corner?', PATH = 'Gravel or brick for the path?', NEW_PATH = 'Should the path be loose stones or laid bricks?', LAST_PATH = 'Which goes on the path, pebbles or tiles?'
 const WRONG = 'Water the tomatoes once a week.', RIGHT = 'Water the tomatoes every two days in dry weather, not once a week.'
+const MULCH = 'Bark or straw over the soil?', EDGE = 'Slate or timber round the edge?', BULBS = 'Tulips or irises at the back?'
 const THUMB = '\u{1F44D}'
 /** The same question in other words, under its id (`decision: "same"`; without it the card asks another question). */
 const rewords = (w: Walk, ask: string, words: string, options: string[]) =>
   updates(w, { state: 'needs', decision: 'same', ask, reply: words, options: options.map((label, i) => ({ label, ...(i ? {} : { recommended: true }) })), user_kind: 'user_own', user_kind_why: 'It is his garden, and he asked to choose.' })
+
+/** A later turn, on a teammate's word, asks one thing more in the Request going on; those that wait go on waiting. */
+async function asksToo(w: Walk, when: string, words: string, ask: string, options: string): Promise<void> {
+  const had = (await facts(w)).waiting.length
+  willSay(w, when, `${words}\n\n${line(`state="wip" needs="you" ask="${ask}" options="${options}" ${OWN}`)}`)
+  await teammateSays(w, `News of the ${when}.`)
+  await until(`"${ask}" waits beside the others`, async () => (await facts(w)).waiting.length === had + 1)
+}
 
 const STEPS: Record<string, (w: Walk) => Promise<unknown>> = {
   /** The turn ends on a decision whose choices are typed wrong: the question goes up without them. */
@@ -217,6 +227,14 @@ const STEPS: Record<string, (w: Walk) => Promise<unknown>> = {
     await teammateSays(w, 'The stones for the path are due to be ordered.')
     await until('the question waits', async () => (await facts(w)).waiting.length === 1)
   },
+  /** One Request, two questions that wait. */
+  'asks-two': async (w) => {
+    willSay(w, 'front bed', `Bark keeps the soil moist for two years. Straw is cheaper and lasts a summer.\n\n${line(`state="wip" needs="you" ask="${MULCH}" options="Bark; Straw" ${OWN}`)}`)
+    await hisWords(w, 'What do you need from me for the front bed?')
+    await until('the first question waits', async () => (await facts(w)).waiting.length === 1)
+    await asksToo(w, 'edging', 'Slate lasts longest. Timber is easy to cut to length.', EDGE, 'Slate; Timber')
+  },
+  'asks-a-third': (w) => asksToo(w, 'bulbs', 'Tulips flower first. Irises come back every year.', BULBS, 'Tulips; Irises'),
   'asks-in-other-words': (w) => rewords(w, NEW_PATH, 'Loose stones let the rain through. Laid bricks stay level under a barrow.', ['Loose stones', 'Laid bricks']),
   'asks-in-words-again': (w) => rewords(w, LAST_PATH, 'Pebbles are the cheapest. Tiles need a flat bed under them.', ['Pebbles', 'Tiles']),
   /** He tells the agent something; its turn on that is held. */

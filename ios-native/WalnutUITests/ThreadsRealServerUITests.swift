@@ -210,12 +210,159 @@ final class ThreadsRealServerUITests: XCTestCase {
         try inLightAndDark("d-3-the-emoji-in-the-chat")
     }
 
+    // MARK: - Two questions of one Request
+
+    private static let mulch = "Bark or straw over the soil?", edge = "Slate or timber round the edge?", bulbs = "Tulips or irises at the back?"
+
+    /// He chooses on the later of two questions and adds words in that question's own row: they are on that one, whether his
+    /// choice is still on the phone or the server has it, and the other goes on waiting.
+    func testWordsAfterAChoiceLeaveTheOtherQuestionWaiting() throws {
+        for (round, waits) in [false, true].enumerated() {
+            try two()
+            try choose("Slate")
+            if waits { try choiceIsIn("Slate") }
+            let words = "Dark grey slate, please."
+            try write(words, in: try ownRow(of: Self.edge), id: "org.thread.option.own")
+            shot("e-\(round + 1)-words-in-its-own-row")
+            element("org.thread.option.own.send").tap()
+            try went(words)
+            try choiceIsIn("Slate")
+            try stayAsked([Self.mulch], "his words on the one answered the other")
+            XCTAssertEqual(card()?.box(asking: Self.mulch)?.choices.count, 2, "the other cannot be answered on the card")
+            shot("e-\(round + 1)-the-other-still-waits")
+        }
+    }
+
+    /// Words in the card's box for a new Request are one, and answer neither question that waits.
+    func testANewRequestLeavesBothQuestionsWaiting() throws {
+        for round in 1...2 {
+            let before = try two()
+            let old = Set((facts(before)["waiting"] as? [JSON] ?? []).compactMap { $0["req"] as? Int })
+            try bring(element("org.thread.more"), "the card's three dots")
+            element("org.thread.more").tap()
+            let new = element("org.thread.reply")
+            XCTAssertTrue(new.waitForExistence(timeout: 8), "no New request in the card's menu")
+            new.tap()
+            let words = "Where do I buy a wheelbarrow?"
+            try write(words, in: element("org.thread.new"), id: "org.thread.new")
+            shot("f-\(round)-a-new-request")
+            element("org.thread.new.send").tap()
+            try went(words)
+            try stayAsked([Self.mulch, Self.edge], "the new Request answered a question")
+            let mine = (facts(try state())["his"] as? [JSON])?.last { ($0["text"] as? String)?.contains(words) == true }
+            let req = try XCTUnwrap(mine?["req"] as? Int, "his words are in no Request")
+            XCTAssertFalse(old.contains(req), "it went into the Request that was there")
+            XCTAssertEqual(card()?.box(asking: Self.mulch)?.choices.count, 2)
+            XCTAssertEqual(card()?.box(asking: Self.edge)?.choices.count, 2)
+            shot("f-\(round)-both-still-wait")
+        }
+    }
+
+    /// A question comes while his words are half written in the row of the one he chose on: they stay, the keyboard goes on where
+    /// it was, and they go whole.
+    func testAQuestionThatComesWhileHeWritesLeavesHisWordsWhole() throws {
+        for round in 1...2 {
+            try two()
+            try choose("Slate")
+            try choiceIsIn("Slate")
+            let first = "Dark grey slate, ", rest = "ten centimetres high."
+            try write(first, in: try ownRow(of: Self.edge), id: "org.thread.option.own")
+            let input = element("org.thread.option.own.input"), stood = input.frame
+            shot("g-\(round)-half-written")
+            XCTAssertEqual(asked(try step("asks-a-third")), [Self.mulch, Self.bulbs])
+            // Till the page has it: drawn, or counted behind its key.
+            XCTAssertTrue(pollUntil(timeout: 30) { self.element("org.threads.news").exists || self.card()?.says(Self.bulbs) == true }, "the new question never came")
+            RunLoop.current.run(until: Date().addingTimeInterval(2))
+            XCTAssertEqual(input.value as? String, first, "his words changed")
+            XCTAssertEqual(input.frame.maxY, stood.maxY, accuracy: 6, "the field moved")
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard went")
+            shot("g-\(round)-a-question-came")
+            app.typeText(rest)
+            XCTAssertTrue(waitForValueContaining(input, first + rest, timeout: 10), "he goes on somewhere else: \(input.value ?? "")")
+            shot("g-\(round)-whole")
+            element("org.thread.option.own.send").tap()
+            try went(first + rest)
+            try stayAsked([Self.mulch, Self.bulbs], "his words answered another question")
+            let news = element("org.threads.news")
+            if news.exists { news.tap() }
+            XCTAssertTrue(pollUntil(timeout: 20) { self.card()?.box(asking: Self.bulbs)?.choices.count == 2 }, "the new question cannot be answered on the card")
+            shot("g-\(round)-sent-whole-the-new-one-waits")
+        }
+    }
+
+    /// The card with its two questions in front of him, as the server has it.
+    @discardableResult
+    private func two() throws -> JSON {
+        app?.terminate()
+        try start("two")
+        let s = try step("asks-two"), waiting = facts(s)["waiting"] as? [JSON] ?? []
+        XCTAssertEqual(asked(s), [Self.mulch, Self.edge])
+        XCTAssertEqual(Set(waiting.map { $0["req"] as? Int }).count, 1, "they are not of one Request: \(waiting)")
+        try open()
+        XCTAssertTrue(pollUntil(timeout: 20) { [Self.mulch, Self.edge].allSatisfy { self.card()?.box(asking: $0)?.choices.count == 2 } }, "the two questions are not on the card, each with its choices")
+        return s
+    }
+
+    private func choose(_ label: String) throws {
+        let key = element("org.thread.\(thread)").buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND label BEGINSWITH %@", label)).firstMatch
+        try bring(key, "the choice \(label)")
+        key.tap()
+        XCTAssertTrue(pollUntil(timeout: 10) { self.card()?.box(asking: Self.edge)?.choices.isEmpty == true }, "the choice did not take")
+    }
+
+    /// The server took the choice for the question it was put to, and for no other.
+    private func choiceIsIn(_ label: String) throws {
+        func picks() -> [JSON] { ((try? state())?["sends"] as? [JSON] ?? []).filter { !($0["pick"] is NSNull) } }
+        XCTAssertTrue(pollUntil(timeout: 40) { picks().last?["status"] as? Int == 202 }, "the choice was not taken: \(picks())")
+        XCTAssertEqual(picks().count, 1, "it went twice")
+        let row = (facts(try state())["replies"] as? [JSON] ?? []).first { $0["askId"] as? String == picks().first?["ask"] as? String }
+        XCTAssertEqual(row?["ask"] as? String, Self.edge, "the choice went to another question: \(picks())")
+    }
+
+    /// The row for his own words of the question `ask`.
+    private func ownRow(of ask: String) throws -> XCUIElement {
+        let id = "org.thread.option.own"
+        func place() -> Int? {
+            guard let c = card(), let mine = c.box(asking: ask)?.frame(of: id) else { return nil }
+            return c.nodes.filter { $0.identifier == id }.firstIndex { $0.frame == mine }
+        }
+        XCTAssertTrue(pollUntil(timeout: 10) { place() != nil }, "\(ask) has no row for his own words")
+        return element("org.thread.\(thread)").descendants(matching: .any).matching(identifier: id).element(boundBy: try XCTUnwrap(place()))
+    }
+
+    private func write(_ words: String, in box: XCUIElement, id: String) throws {
+        try bring(box, "the box for his words")
+        box.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5)).tap()
+        let input = element("\(id).input")
+        XCTAssertTrue(input.waitForExistence(timeout: 8), "the box did not open")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "no keyboard")
+        app.typeText(words)
+        XCTAssertTrue(waitForValueContaining(input, words, timeout: 10), "his words are not in the field: \(input.value ?? "")")
+    }
+
+    /// The server took his words, once and whole.
+    private func went(_ words: String) throws {
+        func sent() -> [JSON] { ((try? state())?["sends"] as? [JSON] ?? []).filter { ($0["text"] as? String)?.contains(words) == true } }
+        XCTAssertTrue(pollUntil(timeout: 40) { sent().last?["status"] as? Int == 202 }, "his words were not taken: \((try? state())?["sends"] ?? "nothing")")
+        XCTAssertEqual(sent().count, 1, "they went twice")
+        XCTAssertEqual(sent().first?["text"] as? String, words)
+    }
+
+    /// Those that wait for him, now and once the agent's turn on his words is over.
+    private func stayAsked(_ asks: [String], _ why: String) throws {
+        XCTAssertEqual(asked(try state()), asks, why)
+        RunLoop.current.run(until: Date().addingTimeInterval(10))
+        let s = try state()
+        XCTAssertEqual(asked(s), asks, "\(why), \(facts(s)["replies"] ?? "")")
+    }
+
     // MARK: - The card
 
     /// The card at one moment.
     private struct Card {
         let nodes: [XCUIElementSnapshot]
         func count(_ id: String) -> Int { nodes.filter { $0.identifier == id && !$0.frame.isEmpty }.count }
+        func frame(of id: String) -> CGRect? { nodes.first { $0.identifier == id && !$0.frame.isEmpty }?.frame }
         func label(_ id: String) -> String? { nodes.first { $0.identifier == id && !$0.frame.isEmpty }?.label }
         func says(_ words: String) -> Bool { nodes.contains { ThreadsRealServerUITests.text($0).contains(words) } }
         /// How many pieces of text hold `words`, a group's own label not counted.
