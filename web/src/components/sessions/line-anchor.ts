@@ -79,6 +79,8 @@ function relink(a: LineAnchor, el: HTMLElement): boolean {
 
 /** Replaced elements: no text inside, so they anchor themselves. */
 const REPLACED = new Set(['IMG', 'svg', 'VIDEO', 'CANVAS', 'IFRAME']);
+/** The mark of a row that opens in place (choice-controls.css): it turns as the row opens, so its top is no place of a line; the words beside it are. */
+const TURNS = '.wn-disclosure-chevron';
 
 /**
  * The box's visible top on screen: its own top, or the bottom of the panel's
@@ -196,6 +198,7 @@ export function topLineIn(root: Node, edge: number, bottom: number): { node: Nod
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT, {
     acceptNode(n) {
       if (n.nodeType === Node.TEXT_NODE) return (n as Text).data.trim() ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_REJECT;
+      if ((n as Element).matches(TURNS)) return NodeFilter.FILTER_REJECT;
       const r = (n as Element).getBoundingClientRect();
       // A box drawn wholly above the edge holds no line of the top: skip all of it.
       // (display:contents and inline wrappers measure 0 and are walked into.)

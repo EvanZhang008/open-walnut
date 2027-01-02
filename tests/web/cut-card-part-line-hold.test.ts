@@ -289,6 +289,24 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(partSeen(held)?.moved).toBe(0)
   })
 
+  // The mark before the words of a row that opens in place turns as it opens: its box is taller and higher half way, and held, it scrolled the list by that.
+  it('passes over the mark that turns as a row opens: the words beside it hold', () => {
+    const { box, card, entry, p } = page()
+    const row = el('button', null, -5, 20), mark = el('span', null, 0, 12), word = el('span', null, -4, 18)
+    // A browser names it in small letters, this DOM does not.
+    const icon = Object.defineProperty(el('svg', null, 0, 12), 'tagName', { value: 'svg' })
+    mark.className = 'wn-disclosure-chevron'
+    const said = document.createTextNode('Acknowledged')
+    lineTops.set(said, -4)
+    mark.appendChild(icon)
+    word.appendChild(said)
+    row.append(mark, word)
+    entry.insertBefore(row, p)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    expect(held.holds?.[0]?.node).toBe(said)
+    expect(held.holds?.some((h) => h.node === icon)).toBe(false)
+  })
+
   // The word of what he did is on the card's top line too: with his Undo it goes, and that other one is no place to hold.
   it('the word his Undo takes away never holds, though the card says it elsewhere too', () => {
     const { box, card, entry, p } = page()
