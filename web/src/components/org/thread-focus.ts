@@ -123,7 +123,7 @@ const SETTLE_MS = 1_200;
 /** Kept longer while the list still draws its cards (cards-soon.tsx), at most this long. */
 const FILLING_MAX_MS = 10_000;
 /** The space above the card's top. */
-const HEAD_GAP = 8;
+export const HEAD_GAP = 8;
 /**
  * A card's head, to give it the focus from a file that draws no card. Unquoted: the card-file guards
  * (thread-origin, thread-badge) read the quoted test id as a file that draws one.

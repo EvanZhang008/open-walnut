@@ -3,10 +3,14 @@
 /* Its cards scroll in their own box, not under the list's bar: what they pin stands at that box's edges. */
 .one-card { --list-bar: 0px !important; --list-foot: 0px; display: flex; flex-direction: column; min-height: 0; }
 .one-card .org-thread.is-keys-below.is-keys-below { --head-top: 0px; }
-.one-card-nav { display: flex; align-items: center; gap: 4px; flex: none; padding-bottom: 8px; }
+.one-card-nav { container: one-card-nav / inline-size; display: flex; align-items: center; gap: 4px; flex: none; padding-bottom: 8px; }
 .one-card-pos { min-width: 48px; text-align: center; font-size: var(--font-size-sm); font-variant-numeric: tabular-nums; }
 .one-card-of { color: var(--fg-muted); font-size: var(--font-size-sm); margin-inline-start: -6px; }
 .one-card-way { margin-inline-start: auto; }
+/* No room for what it counts beside the switch: the row would be wider than the list, which then scrolls sideways. */
+@container one-card-nav (max-width: 340px) {
+  .one-card-of { display: none; }
+}
 /* The size container stands round the scroller, never on it: WebKit loses the place of one that is both. */
 .one-card-frame { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; container: one-card / size; }
 .one-card-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; outline: none; }

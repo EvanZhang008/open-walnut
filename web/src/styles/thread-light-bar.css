@@ -11,6 +11,9 @@
 .thread-light-key[data-up] > .thread-sweep-go { transform: rotate(180deg); }
 .thread-light-key[data-seat], .thread-light-clear[data-seat] { visibility: hidden; }
 .thread-light-keys-line { position: relative; }
+/* A narrow row (the one with the line that says where he is) has its "New" under it: the list starts below that, from the start, so "New"
+   lies over no key of a card or of the row over one card, and nothing moves as it comes. It scrolls away with the cards. */
+.thread-light-bar[data-bar-line] { margin-bottom: 22px; }
 /* "New", with the red dot of what is not read: its seat is kept, so nothing beside it moves as it comes. */
 .thread-light-new { display: inline-flex; flex: none; }
 .thread-light-new > .thread-light-key { flex: none; --btn-under: var(--bg); }
@@ -102,7 +105,19 @@
   .thread-light-where { padding-right: 76px; }
   .thread-light-where-request { font-weight: 500; }
 }
+@container thread-list-bar (max-width: 400px) {
+  /* By time the switch of the two ways is a key among these, read whole: Filter is its icon then, and beside four views that key goes under them. */
+  .has-line.thread-light-bar > .thread-sweep ~ .thread-list-bar-keys { flex-wrap: wrap; }
+  .has-line.thread-light-bar .thread-light-way { flex: none; order: 1; margin-left: auto; }
+  .has-line.thread-light-bar .thread-places-word { display: none; }
+  .has-line.thread-light-bar .thread-places-key, .has-line.thread-light-bar .thread-places-key > [data-testid='thread-places-key'] { flex: none; }
+  /* Two counts of two digits and "Hide all" fill the line: a little less round their words, or it ends past the list, which then scrolls sideways. */
+  .thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key:not(.is-lost) { padding-inline: 8px; }
+}
 @container thread-list-bar (max-width: 350px) {
+  .thread-light-bar .thread-places-word { display: none; }
+  /* No room for it beside the counts: it is the first row of the Organize menu here (OrganizeClear.tsx). */
+  .thread-light-keys-line > .thread-light-clear { display: none; }
   .thread-light-bar > .thread-sweep > .thread-light-keys-line { column-gap: 4px; }
 }
 .thread-light-way > .btn { max-width: 100%; }

@@ -13,12 +13,13 @@ import { seenFrom } from '@open-walnut/thread-view';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { serverNow } from '@/hooks/useHostStatus';
 import { viewOf } from '@/utils/clip-ancestors';
+import { scrollBoxOf } from '@/utils/open-at-newest';
 import type { LiveFor } from './card-stream';
 import { NO_LONGER_ASKED } from './decision-ended';
 import { pinEnd, pinnedOf } from './keys-below';
 import { useCame } from './long-answer';
 import { ANY, POST, drawnOf, knownOf, readOn, showWaits, type Known, type Waits } from './news-later';
-import { bringUnderBar, headRoomOf, listBarOf, shownUnderBar } from './thread-focus';
+import { HEAD_GAP, bringUnderBar, headRoomOf, listBarOf, shownUnderBar } from './thread-focus';
 import { boxesIn, type Conversation } from './thread-time-model';
 
 /** Where one drawn card stands. `ids`: the messages of his it draws; none: it is the whole card. */
@@ -167,15 +168,17 @@ export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement 
   return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? decisions.at(-1) ?? null;
 }
 
+/** `card` scrolls in a box of its own (the Card view), which the list's bar does not lie over. */
+const inOwnBox = (card: HTMLElement): boolean => { const bar = listBarOf(listOf(card)); return !!bar && scrollBoxOf(card)?.contains(bar) === false; };
+/** What stays pinned over the answer `el` of `card`, in px from the top of the list, or of that box. */
+const pinnedOver = (card: HTMLElement, el: HTMLElement): number => Math.max(inOwnBox(card) ? HEAD_GAP : headRoomOf(listOf(card)), pinnedOf(card).under + 6, pinEnd(el.closest('.is-request')?.querySelector<HTMLElement>('.org-request-title')) + 6);
 /** `el` of `card` to where he reads, clear of the names pinned there; `focus`: the key he pressed is gone, so the next Tab goes on from it. */
 function bring(card: HTMLElement, el: HTMLElement, focus: boolean, over?: number): void {
   const root = listOf(card);
-  if (!shownUnderBar(root, el).top || over) bringUnderBar(root, el, over);
+  if (!shownUnderBar(root, el).top || over) bringUnderBar(root, el, over ?? (inOwnBox(card) ? pinnedOver(card, el) : undefined));
   el.style.scrollMarginTop = '';
   if (focus) { el.tabIndex = -1; el.focus({ preventScroll: true }); }
 }
-/** What stays pinned over the answer `el` of `card`, in px from the top of the list. */
-const pinnedOver = (card: HTMLElement, el: HTMLElement): number => Math.max(headRoomOf(listOf(card)), pinnedOf(card).under + 6, pinEnd(el.closest('.is-request')?.querySelector<HTMLElement>('.org-request-title')) + 6);
 
 /** The key's own: what waits undrawn, and what is drawn and has not been on his screen (long-answer.ts useCame). `at`, on what stands where the key does, tells the place of the card round it. A press goes to the first; each is counted till he has had it. */
 export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at: RefObject<HTMLElement | null>): CardNews {

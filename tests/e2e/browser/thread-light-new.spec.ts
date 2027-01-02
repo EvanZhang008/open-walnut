@@ -8,7 +8,7 @@
  *  5. Out of his sight nothing waits: scrolled away and back, or the page drawn anew, all of it is there. The bar's key shows it, then goes to it.
  *  6. By conversation the same, for the one item it came to.
  *  7. A press on an option reads what is drawn: what waits is unread on the server after it, and on the page drawn anew.
- *  8. At 390 and 320 every key over the cards takes its press: "One thread" in Card, where nothing is new and its seat is empty, and those of the List with a "New".
+ *  8. At 390 and 320, in every view, no key over the cards meets another or a card's, with "New" and without; a press on the middle of "New" opens what came.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -24,7 +24,7 @@ import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.LIGHT_NEW_OUT ?? 'test-results/thread-light-new'
-const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_light_card'])]
+const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_card_view', 'threads_light_card'])]
 const WIDTHS = [1510, 390] as const
 type Width = (typeof WIDTHS)[number]
 const WALKS = { answer: 1, two: 2, decide: 3, away: 4, time: 5, press: 6, both: 7, bothTime: 8, beside: 9 } as const
@@ -88,38 +88,71 @@ const goNew = async (page: Page) => { await at(page, 'thread-light-new').click()
 /** Every card and answer on the page, for what must not move. */
 const all = async (page: Page, card: Locator) => [card, card.getByTestId('org-thread-title').first(), card.getByTestId('org-thread-menu-btn'), ...await card.getByTestId('org-request-response').all(), ...await card.locator('xpath=following-sibling::*[1]').all(), ...await card.locator('xpath=preceding-sibling::*[1]').all()]
 
-for (const width of [390, 320]) test(`${width}: every key over the cards takes its press, in Card with no "New" in its seat and in the List with one`, async ({ page }) => {
-  const card = await open(page, 390, width === 390 ? 'answer' : 'two', ['threads_card_view'])
+/** What stands wrong around the keys over the cards (the bar's own, and the row over one card): two that meet, one cut by another or by a card's, and one whose middle something else takes. */
+const met = (page: Page) => page.evaluate(() => {
+  const root = [...document.querySelectorAll<HTMLElement>('.org-threads')].find((x) => x.getBoundingClientRect().width > 0)!, bar = root.querySelector('.thread-list-bar')!
+  const line = root.querySelector('.thread-light-where[data-on]'), ground = Math.max(bar.getBoundingClientRect().bottom, line ? line.getBoundingClientRect().bottom : 0), counts = bar.querySelector('.thread-light-keys-line')!
+  const name = (b: Element) => b.getAttribute('data-testid') || b.textContent?.trim() || b.className
+  /** What of `b` is in sight: less what its scrollers cut, and what lies under the bar. */
+  const box = (b: Element) => {
+    const r = b.getBoundingClientRect(), is = { left: r.left, right: r.right, top: r.top, bottom: r.bottom }
+    for (let el = b.parentElement; el; el = el.parentElement) if (/auto|scroll|hidden|clip/.test(getComputedStyle(el).overflowY)) { const v = el.getBoundingClientRect(); is.left = Math.max(is.left, v.left); is.right = Math.min(is.right, v.right); is.top = Math.max(is.top, v.top); is.bottom = Math.min(is.bottom, v.bottom) }
+    if (!bar.contains(b)) is.top = Math.max(is.top, ground)
+    else if (!counts.contains(b) && is.bottom > counts.getBoundingClientRect().top) is.bottom = is.top
+    return is
+  }
+  const at = (b: Element) => { const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) }
+  const all = [...root.querySelectorAll<HTMLElement>('button:not([disabled]), label')].filter((b) => box(b).right - box(b).left > 2 && box(b).bottom - box(b).top > 2 && !b.closest('[aria-hidden="true"]') && getComputedStyle(b).visibility !== 'hidden')
+  const keys = all.filter((b) => b.closest('.thread-list-bar, .one-card-nav')), cards = all.filter((b) => !keys.includes(b))
+  const over = (x: Element, y: Element) => { const a = box(x), b = box(y); return Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5 }
+  const pairs = keys.flatMap((a, i) => [...keys.slice(i + 1), ...cards].filter((b) => !a.contains(b) && !b.contains(a) && over(a, b)).map((b) => `${name(a)} meets ${name(b)}`))
+  // Wider than the list, it makes the list scroll sideways, and its keys go out at the left.
+  let list: HTMLElement | null = root
+  while (list && !/auto|scroll/.test(getComputedStyle(list).overflowY)) list = list.parentElement
+  const end = list!.getBoundingClientRect().left + list!.clientWidth - list!.scrollLeft, wide = list!.scrollWidth > list!.clientWidth ? [...list!.querySelectorAll('*')].filter((b) => b.getBoundingClientRect().right > end + 0.5).slice(0, 8).map((b) => `${name(b).slice(0, 40)} (${b.className}) ends ${Math.round(b.getBoundingClientRect().right - end)} px past the list`) : []
+  return [...pairs, ...wide, ...keys.filter((b) => !b.contains(at(b))).map((b) => `${name(b)} is under ${at(b)?.className}`)]
+})
+/** All of `el` is on the screen, under nothing. */
+const sees = (el: Locator) => el.evaluate((x) => { const r = x.getBoundingClientRect(); return [r.top + 2, r.bottom - 2].every((y) => { const hit = document.elementFromPoint(r.left + 8, y); return !!hit && (x === hit || x.contains(hit)) }) })
+const VIEWS = { 'Card, one request': 'org-threads-card-request', 'Card, one thread': 'org-threads-card-thread', List: 'list', Tree: 'tree', 'Time, by thread': 'By thread', 'Time, by conversation': 'By conversation' } as const
+type View = keyof typeof VIEWS
+async function goView(page: Page, view: View, narrow: boolean): Promise<void> {
+  const goes = VIEWS[view]
+  if (view.startsWith('Card')) { await at(page, 'org-threads-view-card').click(); await at(page, goes).click() }
+  else if (!view.startsWith('Time')) await at(page, `org-threads-view-${goes}`).click()
+  else {
+    await at(page, 'org-threads-view-time').click()
+    if (narrow) { await at(page, 'thread-time-way').click(); await page.getByTestId('thread-time-way-menu').getByText(goes).click() } else await at(page, `org-threads-time-${goes === 'By thread' ? 'thread' : 'conversation'}`).click()
+  }
+  await framesDrawn(page, 20)
+}
+
+for (const width of [390, 320]) for (const view of Object.keys(VIEWS) as View[]) test(`${width}, ${view}: "New" and every key by it stand apart, and its press opens what came`, async ({ page }) => {
+   await open(page, 390, width === 390 ? 'answer' : 'two', ['threads_card_view'])
   if (width !== 390) await page.setViewportSize({ width, height: 844 })
-  /** The keys from the top of the list's bar to the end of `last` that something else lies over, by what is at the middle of each on the screen. */
-  const covered = (last: Locator) => last.evaluate((key) => {
-    const end = key.getBoundingClientRect().bottom + 4, root = key.closest('.org-threads')!
-    return [...root.querySelectorAll<HTMLButtonElement>('button:not([disabled])')].flatMap((b) => {
-      const r = b.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2
-      if (r.width < 2 || r.height < 2 || r.bottom > end || b.closest('.org-thread') || b.closest('[aria-hidden="true"]') || getComputedStyle(b).visibility === 'hidden') return []
-      const hit = document.elementFromPoint(x, y)
-      // What is scrolled behind the panel's own head is not in the list any more.
-      return !hit || !root.contains(hit) || b.contains(hit) || hit.contains(b) ? [] : [`${b.textContent?.trim() || b.getAttribute('aria-label')}: ${hit.className}`]
-    })
-  })
-  await at(page, 'org-threads-view-card').click()
-  const one = at(page, 'org-threads-card-thread'), on = page.locator('[aria-pressed="true"], [aria-selected="true"], [aria-checked="true"]')
-  await expect(one).toBeVisible()
+  await goView(page, view, true)
+  const name = `8-${width}-${view.replace(/\W+/g, '-').toLowerCase()}`, words = `The gate is oiled, seen from ${name}.`
+  const first = page.locator('.org-threads [data-thread-id]').filter({ visible: true }).first(), bar = page.locator('.org-threads .thread-list-bar'), news = at(page, 'thread-light-new')
+  await expect(first).toBeVisible()
+  await shot(page, 390, `${name}-before`)
+  expect.soft(await met(page), 'nothing new').toEqual([])
+  const still = [bar, first, ...await bar.locator('button').filter({ visible: true }).all(), ...await page.locator('.one-card-nav button').all()], to = (await first.getAttribute('data-thread-id'))!, n = await counted(page)
+  // The Tree draws no card, so nothing waits on one: the counts say it.
+  const comes = async () => { await nodeSays(page.request, look!.lead, to, { reply: words }); if (view === 'Tree') await expect.poll(() => counted(page), { timeout: 30_000 }).toBeGreaterThan(n); else await expect(news).toBeVisible({ timeout: 30_000 }) }
+  expect.soft(await moved(page, still, comes), 'nothing moves as it comes').toEqual(still.map(() => 0))
+  await shot(page, 390, `${name}-new`)
+  expect.soft(await met(page), 'with something new').toEqual([])
+  if (view === 'Tree') return
+  const k = (await news.boundingBox())!, came = page.locator('.org-threads').getByText(words).first()
+  await page.mouse.click(k.x + k.width / 2, k.y + k.height / 2)
+  await expect(came).toBeVisible()
+  // What came to the same card in the view before this one and was never in his sight comes first: one press each.
+  for (let i = 0; i < 6 && !(await sees(came)); i++) { await framesDrawn(page, 20); if (await sees(came)) break; await news.click() }
+  expect(await sees(came), 'all its words').toBe(true)
+  expect(await page.locator('.org-threads').evaluate((el) => { let at: HTMLElement | null = el as HTMLElement; while (at && !/auto|scroll/.test(getComputedStyle(at).overflowY)) at = at.parentElement; return at!.scrollLeft }), 'never sideways').toBe(0)
   await framesDrawn(page, 20)
-  expect(await covered(one), 'its seat is empty').toEqual([])
-  await one.click()
-  await expect(one.and(on)).toBeVisible()
-  await shot(page, 390, `${width}-card`)
-  await at(page, 'org-threads-view-list').click()
-  await expect(card).toBeVisible()
-  await card.getByTestId('org-thread-menu-btn').scrollIntoViewIfNeeded()
-  await framesDrawn(page, 12)
-  await says(page, width === 390 ? 'answer' : 'two', 390, { state: 'answered', reply: NEW })
-  const news = at(page, 'thread-light-new')
-  await expect(news).toBeVisible({ timeout: 30_000 })
-  await framesDrawn(page, 20)
-  await shot(page, 390, `${width}-list-new`)
-  expect(await covered(news), 'with something new').toEqual([])
+  await shot(page, 390, `${name}-opened`)
+  expect.soft(await met(page), 'opened').toEqual([])
 })
 
 for (const w of WIDTHS) {
