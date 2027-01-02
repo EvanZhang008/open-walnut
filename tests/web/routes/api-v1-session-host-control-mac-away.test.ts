@@ -64,6 +64,19 @@ vi.mock('../../../src/core/leader/backup-leader.js', () => ({
   }),
 }))
 
+/** The session started with the Mac away, and the Mac has not heard of it. */
+const started = vi.hoisted(() => ({ away: false }))
+vi.mock('../../../src/core/companion-sessions.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/companion-sessions.js')>()
+  return { ...real, primaryNeverHeardOf: async (sid: string) => started.away || real.primaryNeverHeardOf(sid) }
+})
+/** What this companion holds for the session. */
+const banked = vi.hoisted(() => ({ rows: [] as unknown[] }))
+vi.mock('../../../src/core/send-queue.js', async (orig) => {
+  const real = await orig<typeof import('../../../src/core/send-queue.js')>()
+  return { ...real, listBankedSends: async () => (banked.rows.length ? banked.rows : real.listBankedSends()) as Awaited<ReturnType<typeof real.listBankedSends>> }
+})
+
 import express from 'express'
 import request from 'supertest'
 import { sessionLifecycleV1Router } from '../../../src/web/routes/session-lifecycle-v1.js'
@@ -122,6 +135,8 @@ beforeEach(async () => {
   macLink.up = false
   hostCaps.clear()
   hostCaps.add('leader-control-v2')
+  started.away = false
+  banked.rows = []
   leader.lastSeenAt = Date.now() - 120_000
   leader.leads.clear()
   leader.leads.set('devbox', { walnutId: 'wtest', epoch: 3 })
@@ -373,6 +388,34 @@ describe('the messages that wait in a session, while the companion leads its hos
     hostAnswers({})
     await list()
     expect(hostCalls('devbox')).toHaveLength(1)
+  })
+})
+
+describe('the messages that wait in a session the Mac has not heard of', () => {
+  const list = () => request(createApp()).get(`/api/v1/sessions/${B}/queue`)
+  const held = { messageId: 'qm-held', sessionId: B, message: 'Stake the peas', at: '2026-12-01T00:00:00.000Z' }
+  beforeEach(() => { ownMachine.on = true; started.away = true; hostCaps.add('leader-waiting-v1') })
+  afterEach(() => { ownMachine.on = false })
+
+  it('its machine does not answer in time: what is held here is said to be a part, and with nothing held the list is not called empty', async () => {
+    hostAnswers({ 'control:waiting': () => { throw new Error('timed out after 8000 ms') } })
+    banked.rows = [held]
+    const part = await list()
+    expect([part.status, part.body.messages.map((m: Record<string, unknown>) => m.id)]).toEqual([200, ['qm-held']])
+    expect(part.body).toMatchObject({ partial: true, note: expect.stringContaining('did not answer') })
+    expect(part.body.note).not.toContain('your Mac')
+    banked.rows = []
+    const none = await list()
+    expect([none.status, none.body.error?.code, none.body.error?.message]).toEqual([503, 'bridge_offline', part.body.note])
+  })
+
+  it('its machine answered, or does not read them at all: the list is whole', async () => {
+    banked.rows = [held]
+    hostAnswers({ 'control:waiting': () => ({ ok: true, lines: [], reworded: [] }) })
+    expect((await list()).body.partial).toBeUndefined()
+    hostCaps.delete('leader-waiting-v1')
+    const older = await list()
+    expect([older.status, older.body.messages.length, older.body.partial]).toEqual([200, 1, undefined])
   })
 })
 

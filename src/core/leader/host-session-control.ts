@@ -286,11 +286,12 @@ export function createHostSessionControl(deps: HostControlDeps) {
     return r.answer
   }
 
-  /** The messages the host knows to wait in the session; null: it does not read them, or did not answer. */
-  async function waiting(t: LeadHost): Promise<Record<string, unknown> | null> {
+  /** The messages the host knows to wait in the session; null: it does not read them; 'silent': it gave no answer. */
+  async function waiting(t: LeadHost): Promise<Record<string, unknown> | null | 'silent'> {
     if (deps.hasCapability?.(t.host, WAITING_CAPABILITY) !== true) return null
     const r = await control(t, 'waiting', {}, WAITING_TIMEOUT_MS)
-    return r.ok ? r.reply : null
+    if (r.ok) return r.reply
+    return (r.answer.body.error as { code?: unknown } | undefined)?.code === 'bridge_offline' ? 'silent' : null
   }
 
   return { target, permission, mode, currentMode, stop, takesActs, interrupt, queue, waiting }

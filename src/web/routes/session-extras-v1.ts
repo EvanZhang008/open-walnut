@@ -528,14 +528,18 @@ sessionExtrasV1Router.get('/sessions/:id/queue', async (req: Request, res: Respo
       const lead = operated ? null : await (await import('./session-stop-v1.js')).leadHostOf(sessionId)
       const ownMachine = !!lead && await (await import('../../core/leader/companion-own-server.js')).ownMachineSwitchOn()
       const there = lead && ownMachine ? await (await import('../../core/leader/waiting-there.js')).waitingThere(lead.target, held) : null
-      if (there) {
+      if (there && there !== 'silent') {
         res.json(there)
         return
       }
-      // A machine that does not read them (an older Walnut server, another engine). One that started with
-      // the Mac away has no message there: what this companion holds is the whole list.
+      // A machine that does not read them (an older Walnut server, another engine). A session that started with
+      // the Mac away has no message on the Mac: what this companion holds is the whole list. Where its machine
+      // reads them and gave no answer, it is a part, and with nothing held there is no list to give.
       if (lead && await (await import('../../core/companion-sessions.js')).primaryNeverHeardOf(sessionId)) {
-        res.json({ messages: held })
+        const { MACHINE_DID_NOT_ANSWER } = await import('../../core/leader/waiting-there.js')
+        if (there !== 'silent') res.json({ messages: held })
+        else if (held.length > 0) res.json({ messages: held, partial: true, note: MACHINE_DID_NOT_ANSWER })
+        else sendError(res, 503, 'bridge_offline', MACHINE_DID_NOT_ANSWER)
         return
       }
       if (ownMachine && lead?.control.takesActs(lead.target)) {
