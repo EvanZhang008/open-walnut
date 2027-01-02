@@ -268,6 +268,7 @@ const READ_ONLY_CALLS = new Map<string, string>([
   ['src/providers/claude-code-session.ts > keepPersonEnd > log.session.info', 'a log line'],
   ['src/providers/stream-epoch-core.ts > streamEpochIdentity > epoch.indexOf', 'a method of a string (streamEpochIdentity takes the epoch as a string)'],
   ['src/providers/stream-epoch-core.ts > streamEpochIdentity > epoch.slice', 'a method of a string (streamEpochIdentity)'],
+  ['src/core/sessions/session-stop.ts > confirm > saidByHost > isSnapshotCovered', 'session-snapshot-gate.ts isSnapshotCovered: a lookup in the map of the sessions a snapshot told'],
 ])
 
 /** A finding the scan made: a change, a call it cannot read through (`call: X`, with where it is written), or `not known`. */
@@ -686,7 +687,7 @@ describe('every conditional write in src/ changes only what its functions declar
       Object.fromEntries([...UNREAD_ARGS].map(([site, { args }]) => [site, args])))
     // Each kept read-only call is still made (one no longer made comes off the list); one more changes this number.
     expect([...readOnlySeen].sort(), 'READ_ONLY_CALLS: an entry no call uses any more').toEqual([...READ_ONLY_CALLS.keys()].sort())
-    expect(READ_ONLY_CALLS.size).toBe(30)
+    expect(READ_ONLY_CALLS.size).toBe(31)
     expect([...repoScan.memosMet].sort(), 'MEMO_FUNCTIONS: an entry no call reaches any more').toEqual([...MEMO_FUNCTIONS.keys()].sort())
     expect([...repoScan.callbacksMet].sort(), 'CALLBACKS: an entry no call reaches any more').toEqual([...CALLBACKS.keys()].sort())
   })
