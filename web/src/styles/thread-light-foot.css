@@ -54,6 +54,11 @@
 
 /* What the line opens: each Request of it as the open ones stand, a line between two and before what is open. */
 .org-thread.thread-light.is-keys-below .light-handled + .org-thread-boxes > .org-thread-box:first-child { --title-over: 16px; margin-top: 16px; border-top: 1px solid var(--border); }
+/* There each is a line till he opens it, its name where it was; what stands open has the room of an open one under it. */
+.org-thread.thread-light.is-keys-below .org-thread-boxes.light-handled > .org-thread-box:not(:only-child) { --title-over: 0px; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes.light-handled > .org-thread-box:not(:first-child) { margin-top: 6px; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes.light-handled > .org-thread-box:not(.is-line) + .org-thread-box { margin-top: 16px; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes.light-handled > .org-thread-box.is-line { padding-top: 6px; }
 /* A Request that is one line of its own: one he put aside. */
 .thread-light .org-request-title[data-open] > .org-request-line-key { padding-inline-end: calc(var(--request-edge, 0px) + 20px); color: var(--fg); }
 .thread-light .org-request-title[data-open] .wn-disclosure-chevron { inset-inline: auto var(--request-edge, 0px); }

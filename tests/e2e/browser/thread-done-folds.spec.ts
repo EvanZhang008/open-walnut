@@ -89,8 +89,8 @@ const written = (page: Page, run: number, light: boolean) =>
 /** Puts him in that field: the lighter card's stands there (plain till he is in it), today's comes by its Reply. */
 const writeOn = (second: Locator, light: boolean) => (light ? second.getByRole('textbox').last() : second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first()).click()
 const expandAll = async (page: Page, run: number, light: boolean) => {
-  // The lighter card's one line opens all of it at once.
-  if (light) { if (await line(page, run, light).getAttribute('aria-expanded') !== 'true') await line(page, run, light).click(); return }
+  // The lighter card's one line opens to a line for each Request, and has this key then.
+  if (light && await line(page, run, light).getAttribute('aria-expanded') !== 'true') await line(page, run, light).click()
   const all = card(page, run).getByTestId('org-request-all')
   // What he opened stays open until he folds it: with all of it open already, the key would fold it.
   if (await all.isVisible() && (await all.innerText()).trim() === 'Collapse all') return

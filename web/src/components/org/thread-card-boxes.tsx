@@ -667,7 +667,7 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
     // Named by what is its own (`leaves`): the Request it is drawn as, before words an agent has given another one since.
     const its = run.filter((x) => !leaves(x.b)), own = (its.find((x) => headOfBox(heads, x.b)?.id === runKey(b)) ?? its[0])?.b, named = own ?? { key: run[0]!.b.key, messages: [] };
     const made = [boxes, conv, chatSid, run.map((x) => (x.b.chose && !choseOf(x.b) ? 'pictured' : '')).join()];
-    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} atEnd={atEnd} run={run} heads={heads!} h={headOfBox(heads, named) ?? (own && heads!.get(runKey(run[run.length - 1]!.b))) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} laid={shown && (atFoot || (rests && !heads!.get(runKey(run[0]!.b))?.n))} comes={comes(all)} onFreed={onFreed} />;
+    return <KeptRequestRow made={made} key={runKey(b)} id={runKey(b)} fromFoot={sent} rests={rests} done={done} atEnd={atEnd} run={run} heads={heads!} h={headOfBox(heads, named) ?? (own && heads!.get(runKey(run[run.length - 1]!.b))) ?? looseHead(named)} t={t} now={now} state={state} leave={leave} tasks={tasks} status={status} asksHim={asksHim} grey={grey} readWith={readWith} words={words} onShow={showHis} reply={reply} snooze={snoozeOf(run)} inside={inside} laid={shown && ((atFoot && handled.length === 1) || (rests && !heads!.get(runKey(run[0]!.b))?.n))} comes={comes(all)} onFreed={onFreed} />;
   };
   const runsIn = (line: Line[]): Line[][] => (heads ? inAskedOrder(runsOf(joins ? withSaid(line, heads, askedAs, t) : line, runKey), (run) => (run.every((x) => !!x.b.card) ? askedFirst(t, headOfBox(heads, run[0]!.b)) : undefined), (b) => b.kind !== 'decision' && !b.card && onlyDrawnIn(t, b, () => false), lighter).map((run) => (joins ? asRequest(run, runKey(run[0]!.b)) : run)) : line.map((x) => [x]));
   // Everything but a decision by itself in a place that says what it is of, and the updates put together in one box, is drawn as a Request, in one or not.
@@ -780,10 +780,13 @@ function BoxesGround({ t, boxes, description: described, now, state, leave, task
   // Drawn alone, it is no Request, nor is a box beside it that holds only his answer to it.
   const all = inPlace && !atFoot && inLine.some((x) => (x.b.kind === 'decision' ? joins : (joins || !pictures.length || standingIn(x.b).length > 0) && !!headOfBox(heads, x.b))) ? lines.key || <></> : null;
   const main = rows(inLine), through = handled.flat();
-  lines.value.keyShown = !atFoot;
-  // What he is through with is one line at the card's top, and opens there, each Request of it whole (thread-light-foot.tsx).
+  // Open, that line has the key that turns every line, for each Request in it is one.
+  const turnsAll = handledOpen && handled.length > 1;
+  lines.value.keyShown = !atFoot || turnsAll;
+  // What he is through with is one line at the card's top, and opens there to one line for each Request of it, the only one whole (thread-light-foot.tsx).
   const handledRow = foot && !compact && handled.length > 0 ? <div className="light-handled-row">
     {<HandledKey holds={handled.length} says={requestsSay(through.flatMap((x) => didIn(t, x.b)))} open={handledOpen} onTurn={() => { turns.turns.set(HANDLED, !handledOpen); turns.open = true; drawAgain(); }} from={fromThreads(through.map((x) => x.b))} within={known(handled)} />}
+    {turnsAll && lines.key}
   </div> : null, footRow = foot && !compact ? <LightFoot {...foot} field={main.length > 1 ? 'new' : main.length || (handledOpen && handled.length === 1) ? 'none' : 'plain'} /> : null, handledList = handledRow && handledOpen && <ol className="org-thread-boxes light-handled" data-testid="org-thread-handled-list">{handled.map((run) => (isRequest(run) ? request(run, true) : row(run[0]!.b, run[0]!.earlier)))}</ol>;
   return (<CardAside.Provider value={aside}><LinesProvider value={lines.value}><HeldProvider value={turns}><ChangePickContext.Provider value={reply?.pick ?? pickHere}><UnpickContext.Provider value={(reply ? reply.unpick : unpickHere) ?? null}><ReadTogether.Provider value={foot ? together : null}><LongAnswersOf.Provider value={joins ? long : null}>
     {descriptionRow}

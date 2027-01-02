@@ -99,8 +99,10 @@ for (const width of WIDTHS) {
     expect(await moved(page, [card.getByTestId('org-thread-head'), line], async () => { await line.click(); await expect(list).toBeVisible() }), 'the line stays where he pressed it').toEqual([0, 0])
     expect((await edge(list)).top, 'it opens downwards').toBeGreaterThanOrEqual((await edge(line)).bottom - 1)
     expect((await edge(list)).bottom, 'over what is open').toBeLessThanOrEqual((await edge(answer(card, NEW[0]))).top)
+    for (const title of DONE) { await expect(list, 'a line each').toContainText(title); await expect(list).not.toContainText(`${title}: done.`) }
+    await card.getByTestId('org-request-all').click()
     for (const title of DONE) await expect(list).toContainText(`${title}: done.`)
-    await expect(card.getByTestId('org-request-all'), 'there is nothing more to open').toHaveCount(0)
+    await expect(card.getByTestId('org-request-all'), 'there is nothing more to open').toHaveText('Collapse all')
     await shot(page, card, `light-foot-${width}-open`)
     await line.click()
     await expect(list).toHaveCount(0)

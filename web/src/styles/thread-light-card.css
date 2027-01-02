@@ -77,6 +77,7 @@
 .thread-light .org-request-head { flex: 0 1 auto; max-width: 100%; line-height: 22px; }
 /* One line of what is handled: an arrow and "Acknowledged", and nothing else on it. */
 .light-handled-row { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.light-handled-row > .org-request-all { margin-block: -6px; margin-inline-start: auto; }
 .wn-disclosure.light-handled-key.light-handled-key, .thread-light .org-request-fold-key.org-request-fold-key { min-height: 28px; margin: 0 0 0 -2px; padding: 4px 10px 4px 0; gap: 6px; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
 .thread-light .org-request-fold-key.org-request-fold-key { inline-size: fit-content; }
 .thread-light .org-request-fold-key .org-request-collapse { display: none; }

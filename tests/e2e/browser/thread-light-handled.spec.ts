@@ -1,6 +1,6 @@
 /**
  * What the reader is through with on the lighter thread card (threads_light_card), at 1568 and 390 px, made-up threads:
- *  1. The line at the card's top opens each Request of it whole: its title, the user's words, each answer with its time alone, and its field.
+ *  1. The line at the card's top opens to one line for each Request of it; a press opens that one, Expand all every one: its title, the user's words, each answer with its time alone, and its field.
  *     Words begun in such a field stay with the Request as the line folds, and after a reload.
  *  2. A press on "Acknowledged" puts that answer in its Request's line now; opened, the answer says its time alone and its menu brings it back.
  *  3. A decision he picked: a check where the number stood, its last row the Request's field, and what he sends from it stands under it.
@@ -79,11 +79,12 @@ const inSight = wheelToMiddle
 
 for (const width of WIDTHS) {
   const narrow = width < 500
-  test(`${width}: the line at the top opens each Request whole, and his words in one stay with it`, async ({ page }) => {
+  test(`${width}: Expand all in the line at the top opens each Request whole, and his words in one stay with it`, async ({ page }) => {
     let card = await open(page, width, 'line')
     await inSight(line(card))
     await shot(page, card, `light-handled-${width}-shut`)
     expect(await moved(page, [card.getByTestId('org-thread-head'), line(card)], async () => { await line(card).click(); await expect(list(card)).toBeVisible() }), 'the line stays where he pressed it').toEqual([0, 0])
+    await card.getByTestId('org-request-all').click()
     for (const title of DONE) {
       const one = request(list(card), title)
       await expect(one).toContainText(`Please ${title.toLowerCase()}.`)
@@ -92,7 +93,7 @@ for (const width of WIDTHS) {
     }
     await expect(list(card), 'the time alone').not.toContainText('Acknowledged')
     await expect(key(list(card), 'Undo')).toHaveCount(0)
-    await expect(card.getByTestId('org-request-all')).toHaveCount(0)
+    await expect(card.getByTestId('org-request-all')).toHaveText('Collapse all')
     await shot(page, card, `light-handled-${width}-open`)
     // What he writes there moves nothing over it, and nothing of its Request folds.
     const mow = request(list(card), DONE[0]), still = [line(card), mow, answer(mow, `${DONE[0]}: done.`), request(list(card), DONE[1])]
@@ -108,6 +109,52 @@ for (const width of WIDTHS) {
     await expect(answer(card, `${DONE[0]}: done.`), 'the answer over his words').toHaveCount(1)
     await expect(answer(card, `${DONE[1]}: done.`), 'the rest is in the line').toHaveCount(0)
     await shot(page, card, `light-handled-${width}-words`)
+  })
+
+  for (const view of ['list', 'thread'] as const) test(`${width}, ${view === 'list' ? 'List' : 'By thread'}: the line at the top opens to one line for each Request, and a press opens that one`, async ({ page }) => {
+    let card = await open(page, width, 'line')
+    if (view === 'thread') {
+      // A narrow list has the two orders of Time in a menu: chosen while it is wide.
+      await page.setViewportSize({ width: 1568, height: 1100 })
+      await page.getByTestId('org-threads-view-time').click()
+      const by = page.getByTestId('org-threads-time-thread').filter({ visible: true }), menu = page.getByText(/^By (thread|conversat)/).filter({ visible: true }).first()
+      await expect(by.or(menu).first()).toBeVisible()
+      if (await by.count()) await by.click()
+      else { await menu.click(); await page.getByRole('menuitemradio', { name: 'By thread' }).or(page.getByRole('option', { name: 'By thread' })).or(page.getByRole('menuitem', { name: 'By thread' })).first().click() }
+      if (width < 500) await page.setViewportSize({ width, height: 844 })
+      card = page.locator(`[data-thread-id="${ID('line', width)}"]:not([data-copy])`).filter({ has: page.getByTestId('org-thread-handled') }).first()
+      await framesDrawn(page, 20)
+      await shot(page, page.locator('body'), `light-lines-thread-${width}-before`)
+    }
+    await expect(line(card)).toBeVisible()
+    await inSight(line(card))
+    const head = card.getByTestId('org-thread-head').first(), over = [...(await head.count() ? [head] : []), line(card)], still = over.map(() => 0), names = list(card).getByTestId('org-thread-box-line'), one = (i: number) => request(list(card), DONE[i]!)
+    expect(await moved(page, over, async () => { await line(card).click(); await expect(list(card)).toBeVisible() }), 'nothing over it moves').toEqual(still)
+    await shot(page, card, `light-lines-${view}-${width}-open`)
+    await expect(names, 'a line each').toHaveCount(DONE.length)
+    for (const [i, title] of DONE.entries()) { await expect(names.nth(i)).toContainText(title); expect((await one(i).boundingBox())!.height, 'one line').toBeLessThanOrEqual(56); await expect(one(i)).not.toContainText(`${title}: done.`) }
+    // A press opens that one, where it stands.
+    const nameAt = async (k: number) => (await one(k).getByText(DONE[k]!, { exact: true }).first().boundingBox())!.y
+    for (const k of [1, 0]) {
+      const was = await nameAt(k)
+      expect(await moved(page, over, async () => { await one(k).getByTestId('org-thread-box-line').click(); await expect(one(k)).toContainText(`${DONE[k]}: done.`) }), 'it opens downwards').toEqual(still)
+      expect(Math.abs(await nameAt(k) - was), 'its name where he pressed it').toBeLessThanOrEqual(2)
+      if (k) { await one(k).getByTestId('org-thread-box-less').click(); await expect(names, 'its name folds it again').toHaveCount(DONE.length) }
+    }
+    await expect(one(1), 'the other is a line still').not.toContainText(`${DONE[1]}: done.`)
+    await shot(page, card, `light-lines-${view}-${width}-one`)
+    // The line shut and opened again: what he had opened is open.
+    await line(card).click()
+    await expect(list(card)).toHaveCount(0)
+    await line(card).click()
+    await expect(one(0), 'what he opened stands').toContainText(`${DONE[0]}: done.`)
+    await expect(names).toHaveCount(1)
+    const all = card.getByTestId('org-request-all')
+    expect(await moved(page, over, async () => { await all.click(); await expect(one(1)).toContainText(`${DONE[1]}: done.`) }), 'Expand all moves nothing over it').toEqual(still)
+    await expect(all).toHaveText('Collapse all')
+    await shot(page, card, `light-lines-${view}-${width}-all`)
+    await all.click()
+    await expect(names, 'and each is a line again').toHaveCount(DONE.length)
   })
 
   test(`${width}: a press on Acknowledged folds that answer, and its menu brings it back`, async ({ page }) => {
@@ -200,6 +247,7 @@ for (const width of WIDTHS) {
     await inSight(line(none))
     await shot(page, none, `light-handled-${width}-only`)
     expect(await moved(page, [none.getByTestId('org-thread-head'), line(none)], async () => { await line(none).click(); await expect(list(none)).toBeVisible() }), 'the line stays where he pressed it').toEqual([0, 0])
+    await none.getByTestId('org-request-all').click()
     for (const title of DONE) await expect(list(none)).toContainText(`${title}: done.`)
     await shot(page, none, `light-handled-${width}-only-open`)
     await at(page, 'org-threads-view-time').click()

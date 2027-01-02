@@ -860,7 +860,8 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
 - **All handled**, a card keeps its close key, and its head says no status. Folded, a card is one line (`thread-fold.tsx`): its name and its latest first, then what it asks and when
   ("Needs you · 5h ago"); the whole line opens it. The Tree keeps its own rows. `thread-light-gaps.spec.ts` presses all of these.
 - **What he is through with** is one line at the card's top (`HandledKey`, `thread-light-foot.tsx`): an arrow and "Acknowledged", no
-  number. It opens downwards, each Request of it whole with its own field, and there is nothing more to open in it. A Request he handles
+  number. It opens downwards to one line for each Request (`RequestRow`, `RequestCard.tsx`), and a press opens that one, whole with its own
+  field; "Expand all", at the end of the line's row, opens every one. What he opened stands till he leaves. With one Request alone there, it opens whole at once. A Request he handles
   while he looks stays where it stands and is in that line the next time the card is drawn (`drawn-open.ts` HANDLED). Requests stand by
   the earliest of their messages (`request-runs.ts` `runAt`), so no press makes two of them change places.
 - **Its foot** (drawn by `thread-card-boxes.tsx` under its Requests) is a field and "Acknowledge all N", N by the bar's own count of
