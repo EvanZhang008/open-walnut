@@ -30,6 +30,8 @@ import { readOwnerHome } from './daemon-dir-owner.js'
 import { LEAVING_DUTIES, type LeavingDutyId } from './daemon-leave.js'
 import { parseServes, SERVES_FILE, walnutKeyOf } from './daemon-serves.js'
 import { netStateDir } from './net-config-core.js'
+import { readSetOwner } from './service-set-choice.js'
+import { serviceModeOwner } from '../binary/service-mode.js'
 import { isServiceSetId, serviceSet, SERVICE_SETS_SUBDIR, type ServicePlatform } from './service-set.js'
 import { SHARED_DAEMON_DIR, USER_DAEMON_SUBDIR } from '../lib/daemon-dir.js'
 import { tunnelDaemonDirs } from '../lib/tunnel-daemon-dir.js'
@@ -80,6 +82,9 @@ export function managerPlaces(o: { home: string; uid: number; platform: ServiceP
     ...tunnelDaemonDirs(o.env ?? {}, o.home).map((dir) => at(dir, 'tunnel')),
   ]
 }
+
+/** How long the served record keeps a Walnut it has not seen (served-walnuts-core.ts KEEP_MS). */
+const SERVES_KEEP_MS = 7 * 24 * 3600_000
 
 export interface ProcessLine { pid: number; args: string; startedAt: number | null }
 
@@ -217,14 +222,29 @@ export function createOldPrograms(deps: OldProgramsDeps) {
     return { all: [...byPid.values()], elsewhere }
   }
 
-  /** A Walnut other than `ours` uses the dir, by its records. */
-  async function servesAnother(dir: string, ours: ReadonlySet<string>): Promise<boolean> {
+  /**
+   * A Walnut other than `ours` uses the dir, by its records. Seen over a week ago counts as no more (the served
+   * record's own rule; a program nobody uses never rewrites its file, so the age is judged here).
+   */
+  async function servesAnother(dir: string, ours: ReadonlySet<string>, keepMs = SERVES_KEEP_MS): Promise<boolean> {
     const owner = readOwnerHome(dir)
     // A host's service records its follower's own data dir there, which names no Walnut: the served ones then say.
     const follower = !!owner && path.resolve(owner.home).startsWith(path.join(deps.home, path.dirname(SERVICE_SETS_SUBDIR)) + path.sep)
     if (owner && !follower && !ours.has(walnutKeyOf(owner.home))) return true
     const serves = parseServes(await fsp.readFile(path.join(dir, SERVES_FILE), 'utf8').catch(() => ''))
-    return Object.keys(serves?.walnuts ?? {}).some((k) => !ours.has(k))
+    return Object.entries(serves?.walnuts ?? {}).some(([k, seen]) => !ours.has(k) && seen > now() - keepMs)
+  }
+
+  /**
+   * The machine's own server is another Walnut's, seen from one that also has a set here. Its install's record says
+   * whose it is; with none, a Walnut it ever served does, however long ago: a set is made only for a Walnut that came
+   * later (service-set-choice.ts), so the one that was there first may just be away.
+   */
+  async function defaultIsAnothers(dir: string, walnutId: string | null | undefined, ours: ReadonlySet<string>): Promise<boolean> {
+    const root = serviceSet(deps.platform, deps.home).installRoot
+    const mode = serviceModeOwner(root)
+    const owner = await readSetOwner(root) ?? (mode === 'none' ? null : mode.owner)
+    return owner !== null ? owner !== walnutId : servesAnother(dir, ours, Infinity)
   }
 
   /** What `m`, another Walnut's, still does for the Walnut of `keys`. */
@@ -270,10 +290,10 @@ export function createOldPrograms(deps: OldProgramsDeps) {
       if (m.pid === deps.self.pid) continue
       const place = m.places[0]!
       if (here.kind === 'tunnel' || place.kind === 'tunnel') {
-        // A companion's server holds the runtime its paired Walnut drives; one that keeps its own runtime in its
-        // process keeps that one there too, so a program in the tunnel's dir is from before it did.
-        if (here.kind === 'tunnel' && place.kind === 'machine' && !deps.self.inServer && !m.program) program(m, true)
-        else if (here.kind === 'machine' && place.kind === 'tunnel' && deps.self.inServer && m.program) program(m, false)
+        // Only a companion has a tunnel dir, and its one server runs both the runtime of its own sessions and that of
+        // each paired Walnut, all in its process or all as programs: once one is in the server, a program is left over.
+        if (deps.self.inServer && m.program) program(m, false)
+        else if (!deps.self.inServer && !m.program) program(m, true)
         continue
       }
       const theirs = here.setId
@@ -282,7 +302,7 @@ export function createOldPrograms(deps: OldProgramsDeps) {
       if (theirs) {
         others.push({ pid: m.pid, dir: place.dir })
         for (const duty of await duties(m, asker.keys)) found.push({ kind: 'duty', duty, pid: m.pid, startedAt: m.startedAt, dir: place.dir, togetherMs: together(m) })
-      } else if (!here.setId && place.setId && await servesAnother(here.dir, ours)) {
+      } else if (!here.setId && place.setId && await defaultIsAnothers(here.dir, asker.walnutId, ours)) {
         // This Walnut has a set of its own here, and this link (a second name of the machine) reached the server it
         // moved off, another Walnut's: that one is never an old program of ours, only what it still does for us is.
         const self: Manager = { pid: deps.self.pid, program: !deps.self.inServer, service: deps.self.service === true, startedAt: deps.self.startedAt, places: [here] }

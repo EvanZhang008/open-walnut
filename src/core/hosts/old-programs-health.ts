@@ -75,7 +75,8 @@ function take(hostKey: string, seen: Seen, answer: OldProgramsAnswer, now: numbe
   seen.answer = answer
   delete seen.failed
   seen.nextAt = now + LOOK_EVERY_MS
-  if (!answer.checked) return
+  // Asked before the link was told whose it is, say: no look yet, so it is asked again soon.
+  if (!answer.checked) { seen.nextAt = now + RETRY_MS; return }
   const young = answer.found.filter((f) => f.togetherMs < SETTLED_MS)
   if (young.length) seen.nextAt = now + Math.max(60_000, Math.min(...young.map((f) => SETTLED_MS - f.togetherMs)))
   const old = settled(answer)
@@ -85,18 +86,34 @@ function take(hostKey: string, seen: Seen, answer: OldProgramsAnswer, now: numbe
     if (seen.raised === tag) return
     seen.raised = tag
     log.session.warn('a machine still runs what an earlier setup left on it', { host: hostKey, found: old })
-    void conditions.raise(oldProgramsKey(hostKey), async () => oldProgramsItem(hostKey, await hostLabel(hostKey), old))
+    const key = oldProgramsKey(hostKey)
+    void conditions.raise(key, async () => oldProgramsItem(hostKey, await hostLabel(hostKey), old))
+      // Not written: the next look raises it again.
+      .then(() => { if (conditions.toldOf(key) !== 'raised' && seen.raised === tag) delete seen.raised })
   } else if (!young.length) {
     delete seen.raised
     void conditions.recover(oldProgramsKey(hostKey))
   }
 }
 
-/** Look at every connected machine whose look is due. `listed`: the configured hosts; one gone recovers its item. */
+let leftChecked = false
+/** Once per process: an item an earlier one raised for a host no longer listed recovers. */
+async function recoverUnlisted(listed: ReadonlySet<string>): Promise<void> {
+  if (leftChecked) return
+  const { listNotifications } = await import('../notifications/store.js')
+  const { feed } = await listNotifications()
+  leftChecked = true
+  for (const { dedupKey, host } of feed) {
+    if (host && dedupKey === oldProgramsKey(host) && host !== '__local__' && !listed.has(host)) void conditions.recover(dedupKey)
+  }
+}
+
+/** Look at every connected machine whose look is due. `listed`: the configured hosts, each machine once; one gone recovers its item. */
 export async function sweepOldPrograms(listed: ReadonlySet<string>, o: { now?: number; connections?: () => Promise<Map<string, AskedHost[]>> } = {}): Promise<void> {
   const now = o.now ?? Date.now()
   try {
     const conns = await (o.connections ?? (async () => (await import('./fleet.js')).fleetConnections()))()
+    await recoverUnlisted(listed)
     for (const key of hosts.keys()) {
       if (key === '__local__' || listed.has(key)) continue
       hosts.delete(key)
@@ -106,7 +123,8 @@ export async function sweepOldPrograms(listed: ReadonlySet<string>, o: { now?: n
       const conn = conns.get(key)?.find((c) => c.connected)
       if (!conn?.hasCapability(OLD_PROGRAMS_CAPABILITY)) return
       let seen = hosts.get(key)
-      if (!seen || seen.instance !== conn.daemonInstanceId) hosts.set(key, seen = { ...seen, instance: conn.daemonInstanceId, nextAt: 0 })
+      if (!seen) hosts.set(key, seen = { instance: conn.daemonInstanceId, nextAt: 0 })
+      else if (seen.instance !== conn.daemonInstanceId) { seen.instance = conn.daemonInstanceId; seen.nextAt = 0 }
       if (seen.looking || now < seen.nextAt) return
       const s = seen
       s.looking = conn.send('host.oldPrograms', {}, ASK_TIMEOUT_MS).then((reply) => {
@@ -141,4 +159,4 @@ export function oldProgramsView(hostKey: string, conn: Pick<AskedHost, 'connecte
 /** Tests only: every Health write started so far has ended. */
 export const oldProgramsHealthSettled = (): Promise<void> => conditions.settled()
 /** Tests only. */
-export function _resetOldProgramsForTesting(): void { hosts.clear(); conditions.reset() }
+export function _resetOldProgramsForTesting(): void { hosts.clear(); conditions.reset(); leftChecked = false }

@@ -225,6 +225,7 @@ export async function reportHostDownGauges(): Promise<string[]> {
   if (isFollower()) return []
   const { getConfig } = await import('../config-manager.js')
   const { buildHostStatus, listStatusHosts } = await import('./host-status.js')
+  const { fleetEntries } = await import('./fleet.js')
   const { getDaemonConnectState } = await import('../../providers/daemon-connection.js')
   const next = new Map<string, HostStatus>()
   const down: string[] = []
@@ -233,7 +234,8 @@ export async function reportHostDownGauges(): Promise<string[]> {
   lastSweepAt = sweptAt
   const listed = new Set<string>()
   const watching = new Set<string>()
-  for (const { key, def } of listStatusHosts(await getConfig())) {
+  const config = await getConfig()
+  for (const { key, def } of listStatusHosts(config)) {
     listed.add(key)
     const state = getDaemonConnectState(key)
     const status = buildHostStatus(key, def, state)
@@ -265,8 +267,8 @@ export async function reportHostDownGauges(): Promise<string[]> {
   // A host removed from the config: its update wait's item recovers and its clocks go, and its
   // gauge (sticky: it rides every row until set again) says it is not down any more.
   forgetDaemonUpdateWaits(listed)
-  // The same sweep has each connected machine say what an earlier setup left running on it; never waited for here.
-  void sweepOldPrograms(listed)
+  // The same sweep has each connected machine (once, whatever names reach it) say what an earlier setup left running on it; never waited for here.
+  void sweepOldPrograms(new Set(fleetEntries(config).map((e) => e.host)))
   for (const key of swept) if (!listed.has(key)) { reportGauge(`${HOST_DOWN_METRIC}{host=${key}}`, 0); linkedAt.delete(key) }
   swept = listed
   watched = watching

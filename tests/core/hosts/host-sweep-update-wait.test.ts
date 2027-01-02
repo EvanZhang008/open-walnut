@@ -19,6 +19,7 @@ vi.mock('../../../src/core/notifications/store.js', () => ({
 vi.mock('../../../src/core/server-role.js', () => ({ isFollower: () => false }))
 vi.mock('../../../src/core/config-manager.js', () => ({ getConfig: async () => ({ hosts: hosts.list }) }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({
+  listConnectedDaemonsByHost: () => new Map(),
   getDaemonConnectState: (host: string) => ({ host, connected: conn.connected, phase: conn.phase ?? (conn.connected ? 'connected' : 'reconnecting'), phaseElapsedMs: 0, connectElapsedMs: 0, ...(conn.error ? { error: conn.error } : {}), ...(conn.wait ? { daemonUpdateWait: conn.wait } : {}), ...(conn.connectedAt ? { connectedAt: conn.connectedAt } : {}) }),
 }))
 // The machine's kind, as its profile says (only the kind is read here).

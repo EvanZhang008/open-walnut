@@ -5,9 +5,10 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { raised, recovered, conns } = vi.hoisted(() => ({ raised: [] as Array<Record<string, unknown>>, recovered: [] as string[][], conns: new Map<string, unknown[]>() }))
+const { raised, recovered, conns, store } = vi.hoisted(() => ({ store: { fails: false, feed: [] as Array<Record<string, unknown>> }, raised: [] as Array<Record<string, unknown>>, recovered: [] as string[][], conns: new Map<string, unknown[]>() }))
 vi.mock('../../../src/core/notifications/store.js', () => ({
-  upsertNotification: async (item: Record<string, unknown>) => { raised.push(item); return { record: item, outcome: 'inserted' } },
+  listNotifications: async () => ({ feed: store.feed, unreadCount: 0 }),
+  upsertNotification: async (item: Record<string, unknown>) => { if (store.fails) throw new Error('disk full'); raised.push(item); return { record: item, outcome: 'inserted' } },
   recoverNotifications: async (keys: string[]) => { recovered.push(keys); return { recovered: [] } },
 }))
 vi.mock('../../../src/core/server-role.js', async (orig) => ({ ...await orig<Record<string, unknown>>(), isFollower: () => false }))
@@ -33,7 +34,7 @@ const sweep = async (now: number, c = conn(), listed = ['devbox']) => {
   await sweepOldPrograms(new Set(listed), { now, connections: async () => new Map([['devbox', [c]]]) })
   await oldProgramsHealthSettled()
 }
-beforeEach(() => { raised.length = 0; recovered.length = 0; asks = 0; conns.clear(); _resetOldProgramsForTesting(); stopHostDownWatch(); answer = { ok: true, checked: true, found: [find], others: [], elsewhere: 0 } })
+beforeEach(() => { store.fails = false; store.feed = []; raised.length = 0; recovered.length = 0; asks = 0; conns.clear(); _resetOldProgramsForTesting(); stopHostDownWatch(); answer = { ok: true, checked: true, found: [find], others: [], elsewhere: 0 } })
 
 describe('a machine that still runs an old program', () => {
   it('the minute sweep finds it with nobody asking, this machine included', async () => {
@@ -87,6 +88,41 @@ describe('a machine that still runs an old program', () => {
     expect(oldProgramsView('devbox', conn())).toEqual({ notLooked: 'the last look failed: no answer in time' })
     expect(oldProgramsView('other', conn({ hasCapability: () => false }))).toEqual({ notLooked: 'its Walnut server is older than this look' })
     expect(oldProgramsView('other', conn({ connected: false }))).toEqual({ notLooked: 'the machine is not connected' })
+  })
+
+  it('an item that could not be written is raised at the next look', async () => {
+    store.fails = true
+    await sweep(T0)
+    store.fails = false
+    await sweep(T0 + LOOK_EVERY_MS)
+    expect(raised).toHaveLength(1)
+  })
+
+  it('a look asked before the link was told whose it is, is asked again soon, not half an hour later', async () => {
+    const found = answer
+    answer = { ok: true, checked: false, why: 'no Walnut is named on this link' }
+    await sweep(T0)
+    expect(oldProgramsView('devbox', conn())).toEqual({ notLooked: 'no Walnut is named on this link' })
+    answer = found
+    await sweep(T0 + 5 * 60_000)
+    expect(raised).toHaveLength(1)
+  })
+
+  it('a machine whose server restarts while it is asked is asked again', async () => {
+    let end = (_: Record<string, unknown>): void => {}
+    const first = sweep(T0, conn({ send: () => new Promise((resolve) => { end = resolve }) }))
+    await vi.waitFor(() => expect(oldProgramsView('devbox', conn())).toEqual({ notLooked: 'the first look has not run yet' }))
+    await sweep(T0 + 60_000, conn({ daemonInstanceId: 'i2' }))
+    end({ ok: true, checked: true, found: [], others: [], elsewhere: 0 })
+    await first
+    await sweep(T0 + LOOK_EVERY_MS + 60_000, conn({ daemonInstanceId: 'i2' }))
+    expect(raised).toHaveLength(1)
+  })
+
+  it('an item of an earlier run, for a machine no longer in the config, recovers', async () => {
+    store.feed = [{ dedupKey: 'old-programs:gonebox', host: 'gonebox' }, { dedupKey: 'old-programs:devbox', host: 'devbox' }]
+    await sweep(T0)
+    expect(recovered).toEqual([['old-programs:gonebox']])
   })
 
   it('a machine taken out of the config recovers its item', async () => {

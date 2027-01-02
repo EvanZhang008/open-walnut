@@ -39,7 +39,8 @@ const put = (file: string, body: unknown) => { fs.mkdirSync(path.dirname(file), 
 const cache = () => path.join(home, '.cache/open-walnut')
 const tunnel = () => path.join(home, '.local/state/open-walnut/primary-daemon')
 const setDir = (id = SET) => serviceSetRuntimeDir(home, id, 501)
-const serves = (dir: string, ...homes: string[]) => put(path.join(dir, 'daemon.serves.json'), { v: 1, version: 'b', twin: 'binary', capabilities: [], walnuts: Object.fromEntries(homes.map((h) => [walnutKeyOf(h), NOW])) })
+const serves = (dir: string, ...homes: string[]) => put(path.join(dir, 'daemon.serves.json'), { v: 1, version: 'b', twin: 'binary', capabilities: [], walnuts: Object.fromEntries(homes.map((h) => [walnutKeyOf(h), servedAt])) })
+let servedAt = NOW
 
 interface Runs { pid: number; dir: string; inServer?: boolean; service?: boolean; args?: string; age?: number; mute?: boolean }
 /** The look of the server `self`, on a machine that runs `runs` too. */
@@ -71,6 +72,14 @@ describe('the two real misses', () => {
     expect(b).toMatchObject({ checked: true, found: [{ kind: 'program', pid: 20, dir: tunnel() }] })
   })
 
+  it('a companion whose runtimes are in its server: a program in any of its dirs is left over', async () => {
+    const server = { pid: 10, dir: tunnel(), inServer: true }
+    expect(await machine(server, [{ pid: 20, dir: cache() }]).look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 20, dir: cache() }] })
+    const other = tunnelDaemonDir({}, home, 'mac-1')
+    fs.mkdirSync(other, { recursive: true })
+    expect(await machine(server, [{ pid: 21, dir: other }]).look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 21, dir: other }] })
+  })
+
   it('a shared computer: the other Walnut\'s server is no leftover, and what it still does for this one is', async () => {
     const at = { pid: 30, dir: setDir(), setId: SET, inServer: true, service: true }
     const theirs = { pid: 40, dir: cache() }
@@ -96,6 +105,13 @@ describe('a shared computer reached under a second name, on the server this Waln
     expect(await machine(theirs, [set]).look(ask)).toMatchObject({ checked: true, found: [] })
     put(path.join(cache(), 'walnuts', keys[0]!, 'bridge.json'), { home: OURS, enabled: true })
     expect(await machine(theirs, [set]).look(ask)).toMatchObject({ found: [{ kind: 'duty', duty: 'bridge', pid: 40 }] })
+    // The other Walnut not seen for months (its person away) changes nothing of that.
+    servedAt = NOW - 90 * 86_400_000
+    try { serves(cache(), THEIRS) } finally { servedAt = NOW }
+    expect(await machine(theirs, [set]).look(ask)).toMatchObject({ found: [{ kind: 'duty', pid: 40 }] })
+    // The machine's own server is this Walnut's by its install record: the set is the one left over.
+    put(path.join(serviceSet('linux', home).installRoot, 'set-owner.json'), { v: 1, walnutId: OUR_ID })
+    expect(await machine({ ...theirs, inServer: true }, [{ ...set, inServer: false }]).look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 30 }] })
   })
 })
 
@@ -141,6 +157,13 @@ describe('a second one of this Walnut', () => {
       holder: async (dir) => (dir === shared ? { uid: 501, dir, pid: 9, instanceId: 'i', wsPort: 1, inProcess: true } : dir === cache() ? { uid: 501, dir, pid: 2, instanceId: 'j', wsPort: 2 } : null),
     })
     expect(await m.look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 2, dir: cache() }] })
+    // Another data dir it served months ago does not hide it; one served now makes it that Walnut's.
+    fs.rmSync(path.join(cache(), 'daemon.home'))
+    servedAt = NOW - 90 * 86_400_000
+    try { serves(cache(), THEIRS) } finally { servedAt = NOW }
+    expect(await m.look(ask)).toMatchObject({ found: [{ pid: 2 }] })
+    serves(cache(), THEIRS)
+    expect(await m.look(ask)).toMatchObject({ found: [], others: [{ pid: 2 }] })
   })
   it('the process list that cannot be read is an error, never a clean machine', async () => {
     await expect(machine({ pid: 1, dir: cache() }, [], { processes: async () => { throw new Error('ps: denied') } }).look(ask)).rejects.toThrow('denied')
