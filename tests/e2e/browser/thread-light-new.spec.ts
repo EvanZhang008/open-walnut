@@ -8,7 +8,8 @@
  *  5. Out of his sight nothing waits: scrolled away and back, or the page drawn anew, all of it is there. The bar's key shows it, then goes to it.
  *  6. By conversation the same, for the one item it came to.
  *  7. A press on an option reads what is drawn: what waits is unread on the server after it, and on the page drawn anew.
- *  8. At 390 and 320, in every view, no key over the cards meets another or a card's, with "New" and without; a press on the middle of "New" opens what came.
+ *  8. At 390 and 320, in every view, no key over the cards meets another or a card's, with "New" and without; a press on the middle of "New" opens what came. In a wide row the same,
+ *     with the eye, the switch of the two ways and "Hide all acknowledged" in it.
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
@@ -24,7 +25,7 @@ import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.LIGHT_NEW_OUT ?? 'test-results/thread-light-new'
-const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_card_view', 'threads_light_card'])]
+const FLAGS = [...new Set([...TIME_FLAGS, 'threads_sweep', 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_card_view', 'threads_watch_bar', 'threads_light_card'])]
 const WIDTHS = [1510, 390] as const
 type Width = (typeof WIDTHS)[number]
 const WALKS = { answer: 1, two: 2, decide: 3, away: 4, time: 5, press: 6, both: 7, bothTime: 8, beside: 9 } as const
@@ -153,6 +154,41 @@ for (const width of [390, 320]) for (const view of Object.keys(VIEWS) as View[])
   await framesDrawn(page, 20)
   await shot(page, 390, `${name}-opened`)
   expect.soft(await met(page), 'opened').toEqual([])
+})
+
+test('a wide row: no key lies on another, with watched threads and without, and the name of the card he is on has the room that is free', async ({ page }) => {
+  test.setTimeout(300_000)
+  await open(page, 1510, 'answer')
+  let cleared = false
+  const wrong: string[] = []
+  for (const watched of [[], ['time', 'press', 'decide', 'away']] as Walk[][]) {
+    for (const walk of watched) expect((await page.request.patch(`/api/v1/tasks/${look!.lead}/threads/${ID(walk, 1510)}`, { data: { watch: true } })).ok()).toBe(true)
+    for (const column of [true, false]) {
+      await page.setViewportSize({ width: 1568, height: 995 })
+      if (column && !await at(page, 'thread-places-away').count()) { await at(page, 'thread-places-key').click(); await page.getByTestId('thread-places-column-on').click() }
+      if (!column) await at(page, 'thread-places-away').click()
+      for (const view of ['List', 'Time, by thread', 'Time, by conversation'] as View[]) {
+        await goView(page, view, false)
+        // What he pressed away brings "Hide all acknowledged", the widest the row is.
+        if (!cleared) { await page.locator('.org-threads').getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click(); cleared = true }
+        const list = (await at(page, 'thread-list-bar').boundingBox())!
+        await page.mouse.move(list.x + 300, 700)
+        await page.mouse.wheel(0, 420)
+        for (const width of [1568, 1280]) {
+          await page.setViewportSize({ width, height: 995 })
+          await framesDrawn(page, 30)
+          const when = `${width}, ${view}, ${column ? 'the column of places' : 'no column'}, ${watched.length} watched`
+          await shot(page, 1510, `9-${when.replace(/\W+/g, '-').toLowerCase()}`)
+          // "Hide all acknowledged" as it stands once he has something to hide, wherever this row has it.
+          await at(page, 'thread-light-clear').evaluateAll((all) => all.forEach((x) => { (x as HTMLButtonElement).disabled = false; x.removeAttribute('data-seat'); x.removeAttribute('aria-hidden') }))
+          wrong.push(...(await met(page)).map((x) => `${when}: ${x}`))
+          const room = await at(page, 'thread-light-where').evaluate((el) => el.clientWidth), name = await at(page, 'thread-light-where').locator('.thread-light-where-name').evaluate((el) => (getComputedStyle(el).visibility === 'hidden' ? 999 : el.clientWidth))
+          if (room < 76 || (width === 1568 && !watched.length && name < 60)) wrong.push(`${when}: ${room} px for where he is, ${name} for the name`)
+        }
+      }
+    }
+  }
+  expect(wrong).toEqual([])
 })
 
 for (const w of WIDTHS) {
