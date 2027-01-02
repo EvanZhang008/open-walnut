@@ -5,10 +5,11 @@
  *
  *  - A card comes back as its last version has it, closed, its times its own, so it is in no list and no count: it is found by its
  *    id and by the search (threads-named.ts). A message of it that stands on another card now is left out, and a card with none left is not written.
- *  - One that would show or count while it stays closed (an agent closed it over an answer he had not read: threads-model.ts closedKept) is
- *    not written but named (`would_show`). One that holds words he had not read, or a question he never answered, comes back closed like the
+ *  - One that would show while it stays closed, for a card in sight hangs under it (threads-week.ts), and one with something no mark ends, which would
+ *    be unread again at a reopen, is not written but named (`would_show`, with the `why`): only when asked for by its id. One that holds words he had not read, or a question he never answered, comes back closed like the
  *    others with those over by this (thread-put-back.ts): nothing is unread or asked when he reopens it, and it says it was put back. It is named (`unread`). What every
  *    older card got by itself at a start (thread-old-reads.ts throughSteps) is made of these too.
+ *  - Nothing on it goes to a task: what had not reached one then says so, and stays so after a reopen (`never_sent` names those with words of his).
  *  - Its T number is its own unless another card of the node has it now: then it has none. No other card is changed.
  *  - Written through rewriteThreads, so nobody is told, woken or pushed. Each node is copied first (BACKUP), is checked in memory (what is
  *    in sight is the same), and is read back before anyone else can write on it: where a card is not as written, or another one changed, nothing of
@@ -28,7 +29,7 @@ import { yieldLoopTurn } from '../task-store-load.js';
 import { writeCopy } from './thread-copies-file.js';
 import { advanceNumberMarks, keepNumberMarks, loadNumberMarks, numberMarksNow } from './thread-numbers.js';
 import { throughSteps } from './thread-old-reads.js';
-import { added, countThread, headsOf, isRaw, NO_COUNTS, repliesIn, same, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
+import { added, COUNTED, countThread, headsOf, isRaw, NO_COUNTS, repliesIn, same, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ShapeCounts } from './thread-one-shape.js';
 import { alone, BEFORE_DIR, dryRunFirst, follows, notStopping, ShapeRefused } from './thread-one-shape-run.js';
 import { hisOwnWait, putBackOver, showsReopened, type PutBackMarks } from './thread-put-back.js';
@@ -44,18 +45,21 @@ import { inSight } from './threads-week.js';
 const BACKUP = `${BEFORE_DIR}/swept-back`, LOOK_MS = 15 * 60_000, LISTED = 300, TRIES = 5;
 const dir = (): string => path.join(WALNUT_HOME, BACKUP), named = (at: string, what: string): string => path.join(dir(), `${what}.${at.replace(/[:.]/g, '-')}.json`);
 
-/** Why a card is not written. `would_show`: it would be in a list, closed as it is. */
+/** Why a card is not written. `would_show`: it would be in a list, closed as it is, or unread at a reopen (WouldShow). */
 const LEFT = ['would_show', 'nothing_left', 'unreadable'] as const;
 type Left = (typeof LEFT)[number];
 /** `asked`: when he wrote the newest of its `messages` with no answer. `by`: the user (`human`), a task, or Walnut. */
 interface Unanswered { thread: string; node: string; messages: number; asked: string; closed: string; by: string; how: string }
-interface Unread { thread: string; node: string; closed: string; replies: number; questions: number }
+interface Unread { thread: string; node: string; closed: string; replies: number; questions: number; why?: WouldShow }
+/** `card_under_it`: a card in sight hangs under it, so it would be in sight too. `not_ended`: something on it no mark ends. */
+type WouldShow = 'card_under_it' | 'not_ended';
+type LeftOut = { swept: Swept; why: Left; open?: ShapeCounts; shows?: WouldShow };
 /** Cards with what he had not read or chosen on them, and how much that is on all. */
 type WithUnread = Listed<Unread> & { replies: number; questions: number };
 interface Listed<T> { count: number; first: T[]; more: number }
 const listed = <T>(all: readonly T[]): Listed<T> => ({ count: all.length, first: all.slice(0, LISTED), more: Math.max(0, all.length - LISTED) });
-function withUnread(all: ReadonlyArray<{ swept: Swept; open?: ShapeCounts }>): WithUnread {
-  const rows = all.map(({ swept: { id, node, closed }, open }) => ({ thread: id, node, closed, replies: open?.unread ?? 0, questions: open?.decisions ?? 0 }));
+function withUnread(all: ReadonlyArray<{ swept: Swept; open?: ShapeCounts; shows?: unknown }>): WithUnread {
+  const rows = all.map(({ swept: { id, node, closed }, open, shows }): Unread => ({ thread: id, node, closed, replies: open?.unread ?? 0, questions: open?.decisions ?? 0, ...(typeof shows === 'string' ? { why: shows as WouldShow } : {}) }));
   return { ...listed(rows), replies: rows.reduce((n, r) => n + r.replies, 0), questions: rows.reduce((n, r) => n + r.questions, 0) };
 }
 
@@ -63,7 +67,7 @@ export interface SweptReport {
   step: 'swept_back'; dry_run: boolean; at: string; ms: number; backup: string;
   /** Cards put back, or to be; on how many nodes, the most on one, and how many of those nodes have no threads now. */
   cards: { back: number; nodes: number; most_on_one: number; nodes_new: number; /** Of those found, gone before their week was over. */ within_week: Listed<string>; first: string[] };
-  left: Record<Exclude<Left, 'would_show'>, Listed<string>> & { would_show: WithUnread }; /** Of those put back: they hold something he never read or chose. */ unread: WithUnread; /** What of it this ended, so that it is not new when he reopens the card: replies, questions, and first posts or summaries. */ put_back: PutBackMarks; /** Cards with a message he marked unread again, or put aside, himself: it stays so, and may show when he reopens the card. */ his_marks: string[]; /** Cards put back that would show him something unread or ask him anything after his own reopen, beside those marks of his: none, or it is a fault. */ shows_at_reopen: string[];
+  left: Record<Exclude<Left, 'would_show'>, Listed<string>> & { would_show: WithUnread }; /** Of those put back: they hold something he never read or chose. */ unread: WithUnread; /** What of it this ended, so that it is not new when he reopens the card: replies, questions, and first posts or summaries. */ put_back: PutBackMarks; /** Cards with a message he marked unread again, or put aside, himself: it stays so, and may show when he reopens the card. */ his_marks: string[]; /** Cards put back that would show him something unread or ask him anything after his own reopen, beside those marks of his: none, or it is a fault. */ shows_at_reopen: string[]; /** Cards put back with words of his that never reached the task, and how many: they say so, and do not go now. */ never_sent: Array<{ thread: string; node: string; messages: number }>;
   /** On the cards put back. `elsewhere`: messages left out, for they stand on another card; `number_taken`: a T number another card has now; `parent_gone`: the card it hung under is nowhere. */
   on_them: { messages: number; characters: number; elsewhere: number; /** A message that stands elsewhere too, kept for an answer that does not. */ kept_for_its_answer: string[]; number_taken: string[]; /** A Request number of theirs is on another card of the task too; both keep it. */ number_on_two: string[]; parent_gone: string[]; waiting_for_an_answer: number };
   /** Cards put back with a message of his nobody answered (`waiting_for_an_answer`, all such messages): who closed each, with how many there are of each, and the day of the newest such message. */
@@ -75,7 +79,7 @@ export interface SweptReport {
   /** Found, and the version after the one taken cannot be read, so a newer one may hold more: written only when asked for by its id. */ unsure: Listed<string>;
   git: SweptFound['git']; nodes_looked_at: number; not_reached: string[]; /** The node where a write stopped, for it would not hold or something could not be read: nothing is written there, and what was before is taken back by this `at`. */ failed: string[];
 }
-export interface SweptTaken { step: 'swept_back'; dry_run: boolean; at: string; written: string; taken_back: number; /** Written on since, or another card hangs on it: they stay. */ stay: Listed<string>; gone_since: number; before: ShapeCounts; after: ShapeCounts }
+export interface SweptTaken { step: 'swept_back'; dry_run: boolean; at: string; written: string; taken_back: number; /** Written on since, or another card was hung on it since: they stay. */ stay: Listed<string>; gone_since: number; before: ShapeCounts; after: ShapeCounts }
 
 const sorted = (_k: string, v: unknown): unknown => (isRaw(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v);
 const hashOf = (x: unknown): string => crypto.createHash('sha256').update(JSON.stringify(x, sorted) ?? 'null').digest('hex');
@@ -122,7 +126,7 @@ function withoutStanding(t: Raw, on: Standing): { card: Raw; out: number; kept: 
   return { card: out ? card : t, out, kept };
 }
 
-interface Made { card: Raw; swept: Swept; marks: PutBackMarks; his: number; shows: boolean; elsewhere: number; kept: boolean; sharesNumber: boolean; numberTaken: boolean; counts: ShapeCounts; open: ShapeCounts; waits?: Unanswered }
+interface Made { card: Raw; swept: Swept; marks: PutBackMarks; his: number; unsent: number; /** The cards it has in sight with it: itself, and what it hangs under. */ brings: string[]; shows: boolean; elsewhere: number; kept: boolean; sharesNumber: boolean; numberTaken: boolean; counts: ShapeCounts; open: ShapeCounts; waits?: Unanswered }
 const howOf = (acted: unknown): string | undefined => (isRaw(acted) && typeof acted.how === 'string' ? acted.how : undefined);
 /** `r` with the later mark `acted` another side of its history has. An act of his own stays, and only one of his own takes the place of a mark there. What he marked unread again, or put aside, stays so unless he acted on it after that. */
 function withMark(r: Raw, acted: Raw): Raw {
@@ -141,7 +145,7 @@ function withMarks(t: Raw, marks: Swept['marks']): Raw {
 /** Every time and name a card is stored by is there, in the database too: one without would stop the write of its whole task. */
 const storable = (t: OrgThread): boolean => [t.id, t.state, t.createdAt, t.updatedAt, ...t.messages.flatMap((m) => [m.id, m.at])].every((x) => typeof x === 'string' && !!x);
 /** The cards of one node as they are to stand, or why one is not written. Each is taken in as any threads file is, old forms made today's (threads-model.ts normalizeThreads). `on`: what stands now and what comes back with them. */
-async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<string, Raw>, on: Standing, steps: (t: OrgThread, now: number) => OrgThread, now: number, at: string): Promise<{ made: Made[]; left: Array<{ swept: Swept; why: Left; open?: ShapeCounts }> }> {
+async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<string, Raw>, on: Standing, steps: (t: OrgThread, now: number) => OrgThread, now: number, at: string, asked: ReadonlySet<string>): Promise<{ made: Made[]; left: LeftOut[] }> {
   const lang = await walnutLetterLanguage(), { stored, read: asStored } = await storedThreads(node), here = threadsOf(stored), numbers = new Set<unknown>(here.map((t) => t.tno).filter((n) => n !== undefined));
   const read: Read = (t) => asStored(normalizeThreads({ version: 1, taskId: node, threads: [structuredClone(t)] }, node, lang).threads[0]);
   const requests = new Set<unknown>(here.flatMap((t) => headsOf(t).map((h) => h as Raw).filter((h) => !h.reqNode || h.reqNode === node).map((h) => h.req)).filter((n) => n !== undefined));
@@ -150,7 +154,7 @@ async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<stri
   let marks = numberMarksNow(node);
   const past = (cards: readonly Raw[]): void => { const { max, tno } = highest(cards, node); marks = { req: Math.max(marks.req, max + 1), thread: Math.max(marks.thread, tno + 1) }; };
   past([...here, ...its.flatMap((s): Raw[] => { const t = texts.get(s.id); return t ? [t] : []; })]);
-  const made: Made[] = [], left: Array<{ swept: Swept; why: Left; open?: ShapeCounts }> = [];
+  const made: Made[] = [], left: LeftOut[] = [], inView = new Set(sightOf(here));
   for (const swept of its) {
     const text = texts.get(swept.id);
     await yieldLoopTurn();
@@ -160,16 +164,19 @@ async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<stri
     const shared = (t2: Raw): unknown[] => headsOf(t2).map((h) => h as Raw).filter((h) => !h.reqNode || h.reqNode === node).map((h) => h.req).filter((n) => n !== undefined), t = readBy(read, rest);
     // What no reader would get is not written as if it stood: one that lost a message or its first post on the way in, or has no time at all.
     if (!t || !storable(t) || (isRaw(rest.opener) && !!saidKey(rest.opener.text) && !t.opener) || new Set(messageIds(rest)).size > new Set(messageIds(t as unknown as Raw)).size) { left.push({ swept, why: 'unreadable' }); continue; }
-    const after = steps(t, now), asOpen = opened(readBy(read, after) ?? after), open = countThread(after, asOpen, now), { made: over, marks: ends, stuck, his } = putBackOver(after, at, now, node, marks), marked = JSON.parse(JSON.stringify(over)) as Raw;
+    const after = steps(t, now), asOpen = opened(readBy(read, after) ?? after), open = countThread(after, asOpen, now), { made: over, marks: ends, stuck, his, unsent } = putBackOver(after, at, now, node, marks), marked = JSON.parse(JSON.stringify(over)) as Raw;
     const numberTaken = marked.tno !== undefined && numbers.has(marked.tno), { tno: _tno, ...unnumbered } = marked, card = numberTaken ? unnumbered : marked;
     const is = readBy(read, card);
     if (!is) { left.push({ swept, why: 'unreadable' }); continue; }
-    if (stuck || sightOf([...here, card]).length !== sightOf(here).length) { left.push({ swept, why: 'would_show', open }); continue; }
+    const brings = sightOf([...here, card]).filter((x) => !inView.has(x)).map(String);
+    if ((stuck || brings.length) && !asked.has(swept.id)) { left.push({ swept, why: 'would_show', open, shows: brings.length ? 'card_under_it' : 'not_ended' }); continue; }
+    // In sight for what hangs under it: marked as every write marks such a card (thread-layers.ts parentsKept), or the database would not list it.
+    if (brings.includes(swept.id)) card.holds = true;
     numbers.add(card.tno);
     standsToo(on, card);
     const reopened = showsReopened(is, now, node, marks);
     past([card]);
-    made.push({ card, swept, marks: ends, his, shows: !!(reopened.rest.length || reopened.asked.length), elsewhere, kept, sharesNumber: shared(card).some((n) => requests.has(n)), numberTaken, counts: countThread(card, is, now), open, ...waitsOn(asOpen, swept, node, t.closed) });
+    made.push({ card, swept, marks: ends, his, unsent, brings, shows: !!(reopened.rest.length || reopened.asked.length), elsewhere, kept, sharesNumber: shared(card).some((n) => requests.has(n)), numberTaken, counts: countThread(card, is, now), open, ...waitsOn(asOpen, swept, node, t.closed) });
   }
   return { made, left };
 }
@@ -198,18 +205,19 @@ async function run(o: SweptAsk): Promise<SweptReport> {
   const unsure = cards.filter((c) => c.unsure).map((c) => c.id);
   const out: SweptReport = {
     step: 'swept_back', dry_run: !!o.dryRun, at, ms: 0, backup: BACKUP, cards: { back: 0, nodes: 0, most_on_one: 0, nodes_new: 0, within_week: listed(found?.within_week ?? []), first: [] },
-    left: { would_show: withUnread([]), nothing_left: listed([]), unreadable: listed([]) }, unread: withUnread([]), put_back: { replies: 0, questions: 0, posts: 0 }, his_marks: [], shows_at_reopen: [], on_them: { messages: 0, characters: 0, elsewhere: 0, kept_for_its_answer: [], number_taken: [], number_on_two: [], parent_gone: [], waiting_for_an_answer: 0 }, unanswered: { cards: [], closed_by: {}, newest: null },
+    left: { would_show: withUnread([]), nothing_left: listed([]), unreadable: listed([]) }, unread: withUnread([]), put_back: { replies: 0, questions: 0, posts: 0 }, his_marks: [], shows_at_reopen: [], never_sent: [], on_them: { messages: 0, characters: 0, elsewhere: 0, kept_for_its_answer: [], number_taken: [], number_on_two: [], parent_gone: [], waiting_for_an_answer: 0 }, unanswered: { cards: [], closed_by: {}, newest: null },
     others: Object.fromEntries(Object.entries(found?.others ?? {}).map(([k, ids]) => [k, listed(ids)])) as SweptReport['others'], messages_missing: listed(found?.messages_missing ?? []), missing_by_kind: missingByKind(found?.messages_missing ?? []), open_gone: found?.open_gone ?? [], unsure: listed(unsure),
     before: is.counts, after: is.counts, in_sight: { before: is.inSight, after: is.inSight }, git: found?.git ?? { here: true, logs: 0, versions: 0, failed: 0, looks: 0 }, nodes_looked_at: found?.nodes ?? 0, not_reached: found?.not_reached ?? [], failed: [],
   };
-  const wrote: Written = { version: 1, at, dry: plan?.at ?? at, nodes: {} }, left: Array<{ swept: Swept; why: Left; open?: ShapeCounts }> = [], done: Made[] = [];
+  const asked = new Set(plan ? o.threads : []);
+  const wrote: Written = { version: 1, at, dry: plan?.at ?? at, nodes: {} }, left: LeftOut[] = [], done: Made[] = [];
   for (const [node, all] of byNode(cards.filter((c) => plan || !c.unsure))) {
     try {
       notStopping();
       if (plan) { await beforeWrite?.(node); await lookAgain(is.on, is.versions); }
       const its = plan ? all.filter((c) => !is.on.cards.has(c.id)) : all;
       if (!its.length) continue;
-      const texts = await readSwept(its, plan ? plan.history : o.history), m = await make(node, its, texts, is.on, steps, t0, at);
+      const texts = await readSwept(its, plan ? plan.history : o.history), m = await make(node, its, texts, is.on, steps, t0, at, asked);
       left.push(...m.left);
       if (!m.made.length) continue;
       if (plan && !(await writeNode(node, m.made, wrote))) { out.failed.push(node); break; }
@@ -230,6 +238,7 @@ async function run(o: SweptAsk): Promise<SweptReport> {
   out.unread = withUnread(done.filter(({ open }) => open.unread || open.decisions));
   for (const k of ['replies', 'questions', 'posts'] as const) out.put_back[k] = done.reduce((n, m) => n + m.marks[k], 0);
   out.shows_at_reopen = done.filter((m) => m.shows).map((m) => m.swept.id);
+  out.never_sent = done.filter((m) => m.unsent).map((m) => ({ thread: m.swept.id, node: m.swept.node, messages: m.unsent }));
   out.his_marks = done.filter((m) => m.his).map((m) => m.swept.id);
   const sum = done.reduce((n, m) => added(n, m.counts), NO_COUNTS);
   out.on_them = { messages: sum.messages, characters: sum.characters, elsewhere: done.reduce((n, m) => n + m.elsewhere, 0), kept_for_its_answer: done.filter((m) => m.kept).map((m) => m.swept.id), number_taken: done.filter((m) => m.numberTaken).map((m) => m.swept.id), number_on_two: done.filter((m) => m.sharesNumber).map((m) => m.swept.id), parent_gone: done.filter((m) => isRaw(m.card.branchOf) && !is.on.cards.has(String(m.card.branchOf.id)) && !done.some((d) => d.swept.id === (m.card.branchOf as Raw).id)).map((m) => m.swept.id), waiting_for_an_answer: done.reduce((n, m) => n + m.open.unanswered, 0) };
@@ -238,7 +247,7 @@ async function run(o: SweptAsk): Promise<SweptReport> {
   for (const { by } of waits) { const who = by.replace(/:.*/, ''); out.unanswered.closed_by[who] = (out.unanswered.closed_by[who] ?? 0) + 1; }
   // A write is counted from the store again, a dry run from what it would put.
   const now = plan ? await threadTaskIds().then((ns) => look(ns.sort())).catch(() => null) : null;
-  out.after = now?.counts ?? added(is.counts, sum); out.in_sight.after = now?.inSight ?? is.inSight;
+  out.after = now?.counts ?? added(is.counts, sum); out.in_sight.after = now?.inSight ?? is.inSight + new Set(done.flatMap((m) => m.brings)).size;
   if (!plan) await writeJsonFile(named(at, 'dry'), { version: 1, at, ...(o.history ? { history: o.history } : {}), cards } satisfies Plan, { durable: true });
   out.ms = Date.now() - t0;
   log.task.info('org threads: cards an older release deleted, put back', { by: o.by, dryRun: out.dry_run, cards: out.cards.back, nodes: out.cards.nodes, unread: out.unread.count, failed: out.failed.length, notReached: out.not_reached.length, looks: out.git.looks, ms: out.ms });
@@ -260,7 +269,7 @@ export const _beforeSweptWriteForTesting = (fn: typeof beforeWrite): void => { b
 
 /** One node copied, written and read back under its own lock. False: it did not hold, and is as it was. */
 async function writeNode(node: string, made: readonly Made[], wrote: Written): Promise<boolean> {
-  const cards = made.map((m) => m.card), ids = new Set(cards.map((c) => String(c.id)));
+  const cards = made.map((m) => m.card), ids = new Set(cards.map((c) => String(c.id))), brings = new Set(made.flatMap((m) => m.brings));
   for (let i = 0; i < TRIES; i++) {
     const { stored, read } = await storedThreads(node), was = hashOf(stored), copy = `${node}.${wrote.at.replace(/[:.]/g, '-')}.json`;
     await writeCopy(path.join(dir(), copy), JSON.stringify(stored ?? null));
@@ -275,7 +284,7 @@ async function writeNode(node: string, made: readonly Made[], wrote: Written): P
         moved = hashOf(cur) !== was;
         if (moved) return null;
         const threads = threadsOf(cur), all = [...threads, ...cards], others = new Map(threads.map((t) => [t.id, hashOf(t)]));
-        if (threads.some((t) => ids.has(String(t.id))) || !same(sightOf(all), sightOf(threads))) throw notHeld;
+        if (threads.some((t) => ids.has(String(t.id))) || !same(sightOf(all).filter((x) => !brings.has(String(x))), sightOf(threads))) throw notHeld;
         return { file: { version: 1, taskId: node, ...(cur as object | null), threads: [...(Array.isArray((cur as Raw | null)?.threads) ? (cur as Raw).threads as unknown[] : []), ...cards] }, ids, holds: (is) => {
           const now = new Map(threadsOf(is).map((t) => [t.id, hashOf(t)]));
           if (now.size !== others.size + cards.length || ![...others].every(([id, h]) => now.get(id) === h) || !cards.every((c) => now.get(c.id) === hashOf(c))) throw notHeld;
@@ -310,23 +319,23 @@ export const takeSweptBack = (written: string, o: { dryRun?: boolean; by?: strin
   const file = named(written, 'written'), wrote = await readJsonFile<Written | null>(file, null, { readErrors: 'throw' });
   if (wrote?.at !== written || wrote.undone) throw new ShapeRefused(404, 'unknown_write', `No write of swept_back at ${written} stands: never made, or taken back already.`);
   const at = new Date().toISOString(), before = (await look((await threadTaskIds()).sort())).counts, stay: string[] = [];
-  let back = 0, gone = 0;
+  let back = 0, gone = 0, out = NO_COUNTS;
   for (const [node, { cards }] of Object.entries(wrote.nodes)) {
     notStopping();
     const { stored, read } = await storedThreads(node), asPut = (t: Raw): boolean => readHash(t, read) === cards[String(t.id)];
-    const take = (cur: unknown): { threads: unknown[]; ids: Set<string>; stays: string[]; gone: number } => {
+    const take = (cur: unknown): { threads: unknown[]; ids: Set<string>; stays: string[]; gone: number; counts: ShapeCounts } => {
       const threads = threadsOf(cur), its = threads.filter((t) => cards[String(t.id)] !== undefined), rest = threads.filter((t) => !asPut(t));
-      const held = new Set(rest.flatMap((t) => [isRaw(t.branchOf) ? String(t.branchOf.id) : '', isRaw(t.mergedInto) ? String(t.mergedInto.id) : '']));
+      const held = new Set(rest.flatMap((t) => [isRaw(t.branchOf) && String(t.branchOf.at) > written ? String(t.branchOf.id) : '', isRaw(t.mergedInto) ? String(t.mergedInto.id) : '']));
       const ids = new Set(its.filter((t) => asPut(t) && !held.has(String(t.id))).map((t) => String(t.id)));
-      return { threads: ((cur as Raw | null)?.threads as unknown[] ?? []).filter((t) => !isRaw(t) || !ids.has(String(t.id))), ids, stays: its.map((t) => String(t.id)).filter((id) => !ids.has(id)), gone: Object.keys(cards).length - its.length };
+      return { threads: ((cur as Raw | null)?.threads as unknown[] ?? []).filter((t) => !isRaw(t) || !ids.has(String(t.id))), ids, stays: its.map((t) => String(t.id)).filter((id) => !ids.has(id)), gone: Object.keys(cards).length - its.length, counts: its.filter((t) => ids.has(String(t.id))).reduce<ShapeCounts>((n, t) => added(n, countOf(t, read, Date.now())), NO_COUNTS) };
     };
     let did = take(stored);
     if (!o.dryRun) await rewriteThreads(node, (cur) => { did = take(cur); return did.ids.size ? { file: { ...(cur as object), threads: did.threads }, ids: did.ids } : null; });
-    back += did.ids.size; gone += did.gone; stay.push(...did.stays);
+    back += did.ids.size; gone += did.gone; out = added(out, did.counts); stay.push(...did.stays);
     await yieldLoopTurn();
   }
   if (!o.dryRun) await writeJsonFile(file, { ...wrote, undone: at }, { durable: true });
-  const after = o.dryRun ? { ...before, threads: before.threads - back } : (await look((await threadTaskIds()).sort())).counts;
+  const after = o.dryRun ? Object.fromEntries(COUNTED.map((k) => [k, before[k] - out[k]])) as unknown as ShapeCounts : (await look((await threadTaskIds()).sort())).counts;
   log.task.info('org threads: cards put back were taken out again', { by: o.by, dryRun: !!o.dryRun, written, back, stay: stay.length, gone });
   return { step: 'swept_back', dry_run: !!o.dryRun, at, written, taken_back: back, stay: listed(stay), gone_since: gone, before, after };
 });

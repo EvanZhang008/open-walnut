@@ -198,10 +198,13 @@ export function holdsHisWords(t: Pick<OrgThread, 'messages'>): boolean {
  * has not read (hasUnseenAnswer, hasThreadNews: a summary that covers the answer is his to read too),
  * or one an agent's close counted as handled (closed.unread): nothing he never read goes out of sight. Once he read it, it goes as any closed thread. Known limit: opening a
  * closed card records no read of his yet, so one he never reads stays in sight for good (a later change
- * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). Pure.
+ * records it). It still shows Done for a day, then Archived (thread-groups.ts archivedNow). One a repair put back with its old close on it
+ * is not kept for what is unread there: he marked that so himself, and it is not new. Something said on it since (`heldUntil`) is. Pure.
  */
 export function closedKept(t: OrgThread): boolean {
-  return holdsHisWords(t) || (!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.closed?.unread?.length || !!t.holds;
+  if (holdsHisWords(t) || t.holds) return true;
+  const back = t.putBack, asPutBack = !!back?.closed && back.closed === t.closed?.at && !(t.heldUntil && t.heldUntil > back.at[back.at.length - 1]!);
+  return !asPutBack && ((!!t.closed?.why && t.closed.by !== 'human' && (hasUnseenAnswer(t) || hasThreadNews(t))) || !!t.closed?.unread?.length);
 }
 
 /**

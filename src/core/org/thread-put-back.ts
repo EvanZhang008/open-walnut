@@ -15,7 +15,7 @@ import { messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Served5, ty
 import { asStored } from './thread-step-check.js';
 import { hasThreadNews, hasUnseenAnswer, summaryAt } from './thread-view.js';
 import { questionsOn } from './undecided.js';
-import { knownAsReceipts, updateThread, type OrgThread, type ThreadsFile } from './threads-model.js';
+import { deliveryOpen, knownAsReceipts, personsReply, updateThread, type OrgThread, type ThreadsFile } from './threads-model.js';
 
 export interface PutBackMarks { replies: number; questions: number; posts: number }
 type Post = 'opener' | 'description';
@@ -43,6 +43,22 @@ function asBeforeItsClose(t: OrgThread): OrgThread {
   return { ...withHeads(t as unknown as Raw, (h) => (repliesIn(h).some(its) ? { ...h, replies: (h.replies as Raw[]).map((r) => { const { acted: _acted, ...rest } = r; return its(r) ? rest : r; }) } : h)) as unknown as OrgThread, closed };
 }
 
+/**
+ * `t` with nothing of it on its way any more: a message that had not reached the task then would go to it at the next sweep (thread-reply.ts), for the
+ * user's while the card is closed too, for an agent's once it is reopened; and one that had would be told to the tasks above, late. It was read where
+ * the task answered it, or opened the card whole; else it says it was not delivered, its words whole. `unsent`: those of the user's.
+ */
+function nothingOnItsWay(t: OrgThread, at: string): { made: OrgThread; unsent: number } {
+  let unsent = 0;
+  const messages = t.messages.map((m) => {
+    if (!m.delivery || (!deliveryOpen(m) && (m.delivery.state !== 'delivered' || m.delivery.told))) return m;
+    if (!deliveryOpen(m) || m.answer || m.delivery.seen || m.replies?.length) return { ...m, delivery: { ...m.delivery, ...(deliveryOpen(m) ? { state: 'delivered' as const, at } : {}), told: true } };
+    if (personsReply(m)) unsent++;
+    return { ...m, delivery: { ...m.delivery, state: 'dropped' as const, at } };
+  });
+  return { made: messages.some((m, i) => m !== t.messages[i]) ? { ...t, messages } : t, unsent };
+}
+
 /** `t`, a closed card, after the user's own reopen of it, as the store writes that (threads-store.ts patchThread). `marks`: the next numbers of its node, where they matter. */
 function afterHisReopen(t: OrgThread, now: number, node = String(t.by ?? '').replace(/^task:/, ''), marks?: NumberMarks): OrgThread {
   const at = new Date(now).toISOString(), before: ThreadsFile = { version: 1, taskId: node, threads: [t] };
@@ -64,7 +80,7 @@ export function showsReopened(t: OrgThread, now: number, node?: string, marks?: 
 const unreadOfOld = (t: OrgThread): boolean => hasUnseenAnswer(t) || hasThreadNews(t);
 /** Closed while it asked: a reopen asks it anew, also one his close had ended (the store gives it a new id then). Not one he put aside himself. */
 const stillAsks = (made: OrgThread, s: Shows): boolean => made.state === 'needs' && !s.his.some((x) => x.item.decision);
-/** What of `s` is the put-back's to end, or `made` would stay in sight by its older marks (threads-model.ts closedKept). */
+/** What of `s` is the put-back's to end, and whether `made` is unread by its older marks still. */
 const left = (made: OrgThread, s: Shows): number => s.rest.length + s.asked.length + (stillAsks(made, s) ? 1 : 0) + (unreadOfOld(made) && !s.his.length ? 1 : 0);
 
 /** `made` with what `s` found over; `made` itself when nothing more can be ended. `seen`: what was ended so far, each once. */
@@ -114,16 +130,18 @@ function read(t: OrgThread, at: string, readAt: ReadonlyMap<string, string>, pos
 /**
  * `t`, a closed card of `node` that comes back at `at`, with all over that would be unread or asked once he reopened it, but for what he left so himself. What that is, is
  * told one way: his own reopen is run on the card in memory (afterHisReopen), what it then shows him is ended on the closed card, and it is run again until it shows
- * nothing more. `numbers`: the next numbers of the node, for a card that has none yet; without them such a card keeps what only the reopen would file. `stuck`: what no mark ends; `his`: what he marked unread again or put aside.
+ * nothing more. `numbers`: the next numbers of the node, for a card that has none yet; without them such a card keeps what only the reopen would file. `stuck`: what no mark ends; `his`: what he marked unread again or put aside;
+ * `unsent`: messages of his that never reached the task, and do not go now.
  */
-export function putBackOver(t: OrgThread, at: string, now: number, node?: string, numbers?: NumberMarks): { made: OrgThread; marks: PutBackMarks; stuck: number; his: number } {
+export function putBackOver(t: OrgThread, at: string, now: number, node?: string, numbers?: NumberMarks): { made: OrgThread; marks: PutBackMarks; stuck: number; his: number; unsent: number } {
   const seen = new Map<string, keyof PutBackMarks>(), marks: PutBackMarks = { replies: 0, questions: 0, posts: 0 };
-  let made = withPutBack(asBeforeItsClose(t), at, t.closed ? { closed: t.closed.at } : {}), shows = showsReopened(made, now, node, numbers);
+  const { holds: _holds, ...card } = t, { made: still, unsent } = nothingOnItsWay(asBeforeItsClose(card), at);
+  let made = withPutBack(still, at, t.closed ? { closed: t.closed.at } : {}), shows = showsReopened(made, now, node, numbers);
   for (let turn = 0; left(made, shows) && turn < 8; turn++) {
     const next = ended(made, shows, at, seen, !!numbers);
     if (next === made) break;
     made = next; shows = showsReopened(made, now, node, numbers);
   }
   for (const k of seen.values()) marks[k]++;
-  return { made, marks, his: shows.his.length, stuck: left(made, shows) };
+  return { made, marks, his: shows.his.length, unsent, stuck: left(made, shows) };
 }

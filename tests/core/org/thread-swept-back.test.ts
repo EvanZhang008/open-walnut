@@ -67,11 +67,9 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     _setThreadsExportEveryForTesting(0)
     _resetThreadsBackendForTesting(onDb)
     git(40, 'init', '-q')
-    const here = [card(OPEN), card(INTO, undefined, { was: [id(MERGED)] })], record = { ...card(RECORD, 30), messages: [], mergedInto: { id: id(INTO), title: 'Bed 2', at: ago(30), by: 'human' } }
+    const here = [card(OPEN, undefined, { branchOf: { id: id(SHOWS), title: 'Bed', by: 'human', at: ago(45), via: 'move' } }), card(INTO, undefined, { was: [id(MERGED)] })], record = { ...card(RECORD, 30), messages: [], mergedInto: { id: id(INTO), title: 'Bed 2', at: ago(30), by: 'human' } }
     const shared = card(SHARED, 30), shows = card(SHOWS, 30, { closed: { how: 'dropped', at: ago(30), by: 'task:bed-a', why: 'Done' } }, { acted: undefined })
     delete (shows.messages as Any[])[0]!.readAt
-    // His words on their way keep a closed card in sight.
-    ;(shows.messages as Any[]).push({ id: tm(0x46), at: ago(31), text: 'And the far end?', via: 'ui', readAt: ago(31), delivery: { state: 'pending', at: ago(31) } })
     await put('bed-a', [...here, card(SWEPT, 30), card(LAST, 30), card(UNREAD, 30, {}, { acted: undefined }), shows, record, card(MERGED, 30), { ...shared, messages: [...shared.messages as Any[], ...card(ELSE).messages as Any[]] }, { ...card(EMPTY, 30), messages: card(ELSE).messages }, card(CHILD, 30, { branchOf: { id: id(0xee), title: 'The long border', by: 'human', at: ago(40), via: 'move' } })])
     await put('bed-gone', [card(LOST, 30)])
     commit(29)
@@ -97,7 +95,8 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect([r.cards.back, [...r.cards.first].sort(), r.cards.nodes, r.cards.most_on_one, r.cards.nodes_new]).toEqual([6, ids(SWEPT, LAST, UNREAD, LOST, SHARED, CHILD), 2, 5, 1])
     expect(r.unread).toMatchObject({ count: 1, first: [{ thread: id(UNREAD), node: 'bed-a', replies: 1, questions: 0 }] })
     expect([r.others.merge_record.first, r.others.merged_into_another.first, r.left.nothing_left.first, r.left.would_show.first.map((x) => x.thread)]).toEqual([ids(RECORD), ids(MERGED), ids(EMPTY), ids(SHOWS)])
-    expect([r.unread.replies, r.left.would_show.replies]).toEqual([1, 1])
+    // A card in sight hangs under it.
+    expect([r.unread.replies, r.left.would_show.replies, r.left.would_show.first[0]!.why]).toEqual([1, 1, 'card_under_it'])
     expect([r.on_them.elsewhere, r.on_them.parent_gone, r.on_them.number_taken, r.messages_missing.first, r.failed, r.not_reached]).toEqual([2, ids(CHILD), [], [], [], []])
     expect([r.after.threads - r.before.threads, r.after.unread, r.after.decisions, r.after.unanswered, r.in_sight.after]).toEqual([6, r.before.unread, r.before.decisions, r.before.unanswered, r.in_sight.before])
     const last = { thread: id(LAST), node: 'bed-a', messages: 1, asked: ago(31), closed: ago(30), by: 'human', how: 'acked' }
@@ -202,6 +201,49 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect(snoozeDueAt((await reads('bed-b', aside)).t)).toBeNull()
     const was = (await reads('bed-b', old)).t
     expect([was.putBack, was.messages[0]!.readAt]).toEqual([{ at: [w.at], boxes: [tm(old)], closed: ago(30), read: { [tm(old)]: ago(45) } }, w.at])
+  })
+
+  it('one a card in sight hangs under is written when asked for by its id: it is in sight with it, closed, and taken back too', async () => {
+    const dry = await sweptBack({ dryRun: true }), list = await seen('bed-a'), all = await sweptBack({ dryRunAt: dry.at })
+    expect([all.left.would_show.first.map((x) => x.thread), all.failed, await seen('bed-a')]).toEqual([ids(SHOWS), [], list])
+    const w = await sweptBack({ dryRunAt: dry.at, threads: ids(SHOWS) }), { threads: _t, messages: _m, characters: _c, ...rest } = w.before
+    expect([w.cards.first, w.failed, w.in_sight.after - w.in_sight.before, w.shows_at_reopen, w.after]).toEqual([ids(SHOWS), [], 1, [], expect.objectContaining(rest)])
+    // Read from the store, in the database too.
+    closeThreadsDb(); _forgetThreadsSyncForTesting()
+    const t = (await store.readThreads('bed-a')).threads.find((x) => x.id === id(SHOWS))!
+    expect([t.closed?.at, (await reads('bed-a', SHOWS)).asks]).toEqual([ago(30), []])
+    // It hung there before, so its card does not keep it: the numbers are those of before, its messages gone with it.
+    for (const at of [w.at, all.at]) {
+      const look = await takeSweptBack(at, { dryRun: true }), r = await takeSweptBack(at)
+      expect([look.stay.count, r.stay.count, look.taken_back, look.after]).toEqual([0, 0, r.taken_back, r.after])
+      expect(r.after).toEqual(at === w.at ? w.before : all.before)
+    }
+    expect(await seen('bed-a')).toEqual(list)
+    if (onDb) expect(threadsDb().prepare('SELECT count(*) FROM thread_messages WHERE thread_id NOT IN (SELECT id FROM threads)').pluck().get()).toBe(0)
+  })
+
+  it('one he marked unread again before an agent closed it comes back too, out of sight, as he left it', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], n = 0x59, unread = { at: ago(32), by: 'human', was: { acted: { at: ago(40), how: 'ack' } } }
+    const c = card(n, 30, { closed: { how: 'dropped', at: ago(30), by: 'task:bed-b', why: 'Done' } }, { acted: undefined, unread }); delete (c.messages as Any[])[0]!.readAt
+    await put('bed-b', [...a, c]); commit(22.5); await put('bed-b', a); commit(22)
+    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), w = await sweptBack({ dryRunAt: dry.at, threads: ids(n) })
+    expect([dry.his_marks, w.cards.back, w.his_marks, w.after.unread - w.before.unread, await seen('bed-b')]).toEqual([ids(n), 1, ids(n), 0, before])
+    expect((await reads('bed-b', n)).t.messages[0]!.replies![0]).toEqual(expect.objectContaining({ unread }))
+  })
+
+  it('no old words go to a task: what had not reached it says so, whole, and nothing is on its way after a reopen', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold] = [0x5a, 0x5b, 0x5c, 0x5d]
+    const says = (n: number, delivery: Any, more: Any = {}) => { const c = card(n, 30); return { ...c, messages: [...c.messages as Any[], { id: tm(n + 0x80), at: ago(31), text: `And the far end of bed ${n}?`, via: 'follow-up', req: n, n: 3, in: tm(n), round: 'B', delivery: { at: ago(31), ...delivery }, ...more }] } }
+    const cards = [says(his, { state: 'pending', whole: 'And the far end, all of it?' }, { clipped: true }), says(answered, { state: 'claimed', queued: 'qm-1' }, { answer: { text: 'Straw there too.', at: ago(30.5) }, readAt: ago(30.2) }),
+      says(agents, { state: 'pending', by: 'task:bed-a' }), says(untold, { state: 'delivered' })]
+    await put('bed-b', [...a, ...cards]); commit(22.5); await put('bed-b', a); commit(22)
+    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), ns = [his, answered, agents, untold], w = await sweptBack({ dryRunAt: dry.at, threads: ids(...ns) })
+    const never = [{ thread: id(his), node: 'bed-b', messages: 1 }]
+    expect([dry.never_sent, w.never_sent, w.cards.back, w.failed, await seen('bed-b'), await store.hasOpenDeliveries('bed-b')]).toEqual([never, never, 4, [], before, false])
+    for (const n of ns) await namingThreads(ids(n), () => store.patchThread('bed-b', id(n), { reopen: true }, 'human'))
+    const now = async (n: number) => (await reads('bed-b', n)).t.messages.find((m) => m.id === tm(n + 0x80))!.delivery
+    expect(await Promise.all(ns.map(now))).toEqual([{ state: 'dropped', at: w.at, whole: 'And the far end, all of it?' }, { state: 'delivered', at: w.at, queued: 'qm-1', told: true }, { state: 'dropped', at: w.at, by: 'task:bed-a' }, { state: 'delivered', at: ago(31), told: true }])
+    expect(await store.hasOpenDeliveries('bed-b')).toBe(false)
   })
 
   it('what every older card got by itself at a start, one that comes back later gets too: the mark of an answer his later words read', async () => {
