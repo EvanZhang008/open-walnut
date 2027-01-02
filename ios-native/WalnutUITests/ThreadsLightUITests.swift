@@ -80,12 +80,38 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(2)
         shot("112-largest-text-the-next-one")
         roomy("at the next one")
-        XCUIDevice.shared.appearance = .dark
-        defer { XCUIDevice.shared.appearance = .light }
-        rest(2)
         press("org.threads.toDecide")
         rest(2)
-        shot("113-largest-text-dark")
+        shot("113-largest-text-a-question")
+        roomy("at a question")
+    }
+
+    /// The page in dark, a picture of each kind of thing it draws: what waits, a long answer, one he handled, a question and his pick.
+    func testThePageInDark() throws {
+        let dark = ["-walnut.debug.dark", "YES"]
+        try launch(WalkData(light: true), dark)
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(4)
+        shot("121-dark-where-it-opens")
+        goes(to: D.essayTitle)
+        shot("122-dark-a-long-answer")
+        let ack = el(D.essay, "org.thread.box.ack")
+        reach(ack)
+        ack.tap()
+        XCTAssertTrue(el(D.essay, "org.thread.ackUndo").waitForExistence(timeout: 5), "the press did nothing")
+        rest(1)
+        shot("123-dark-handled")
+        UITestLaunch.terminate()
+
+        try launch(WalkData(light: true, acks: true, threes: true), push: D.three, dark)
+        XCTAssertTrue(el("org.threads.count").isThere(within: 30), "the page did not open")
+        rest(4)
+        shot("124-dark-three-questions")
+        let three = element(D.three).buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'org.thread.option.' AND label BEGINSWITH 'Three'")).firstMatch
+        reach(three)
+        three.tap()
+        rest(2)
+        shot("125-dark-one-chosen")
     }
 
     // MARK: - A press and its Undo, what comes in, and the chat
