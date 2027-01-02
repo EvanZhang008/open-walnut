@@ -18672,7 +18672,7 @@ export class SessionRunner {
       for (const id of ids) this.acpAbortInProgress.delete(id)
     }
     // No turn ran, so none ends to hand out what waits behind: held until the person's word, sent after anyone else's Stop.
-    if (aside.length > 0) void this.drainAcpQueue(acp, acp.sessionId ?? sessionId).catch((err) => log.session.warn('acp: the queue was not looked at after a Stop', { sessionId, error: String(err) }))
+    if (aside.length > 0 && !this.acpDestroyed) void keepRunning(runnerWork, this.drainAcpQueue(acp, acp.sessionId ?? sessionId)).catch((err) => log.session.warn('acp: the queue was not looked at after a Stop', { sessionId, error: String(err) }))
   }
 
   /**
