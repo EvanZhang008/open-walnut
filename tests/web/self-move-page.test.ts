@@ -396,6 +396,11 @@ describe('what counts as having come back', () => {
     it('a card that lay over the chat is there no more: its box begins higher, and his line stands where it stood', () => {
       expect(movedFrom(lookAt(chat({ box: 160 }), '/'), chat(), '/')).toBeNull()
     })
+
+    it('a notice came over the chat while nobody saw the page: it did not move in its box; held where that put it as the notice goes, it did', () => {
+      expect(movedFrom(was, chat({ box: 160, from: -240, lineAt: 400 }), '/')).toBeNull()
+      expect(movedFrom(was, chat({ from: -240, lineAt: 400 }), '/')).toMatchObject({ part: 'chat row', lost: true, px: 160 })
+    })
   })
 
   it('the sheet that fills the page is as wide as it was, or the column beside its text is lost; a wider one is not known', () => {

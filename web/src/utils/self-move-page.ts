@@ -122,8 +122,10 @@ function shifted(box: HTMLElement, by: number, part: string): Moved | null {
 function chatMoved(was: ReadingPlace, box: HTMLElement): Moved | null {
   // At its end before and now, whatever came meanwhile.
   if (was.atBottom && placeDrift(box, was)! <= PLACE_BOTTOM_PX) return null;
-  const row = placeDrift(box, { ...was, atBottom: false }, CHAT_BOX);
-  return row === null ? unknown('chat row') : shifted(box, row, 'chat row');
+  const place = { ...was, atBottom: false }, row = placeDrift(box, place, CHAT_BOX);
+  if (row === null) return unknown('chat row');
+  // A notice that came over the chat meanwhile begins its box lower: the chat in it did not move.
+  return Math.abs(placeDrift(box, place) ?? row) <= SAME_PX ? null : shifted(box, row, 'chat row');
 }
 
 function listMoved(was: ListPlace, list: HTMLElement): Moved | null {
