@@ -195,11 +195,11 @@ describe('a write made on the host after a start alone', () => {
 })
 
 describe('the live state of a session started here', () => {
-  function asks(sessions: Array<Record<string, unknown>>) {
+  function asks(sessions: Array<Record<string, unknown>>, now: () => number = () => T0) {
     const request = vi.fn(async () => ({ sessions }))
     const deps: AskLaunchDeps = {
       port: {} as never, actorOf: () => null, hostKey: 'devbox', persona: async () => null, capabilities: () => [],
-      request, broadcast: () => {}, sessionContext: async () => '', now: () => T0, log: () => {},
+      request, broadcast: () => {}, sessionContext: async () => '', now, log: () => {},
     }
     return { launch: createAskLaunch(deps), request }
   }
@@ -275,10 +275,14 @@ describe('the live state of a session started here', () => {
     expect(launch.rows()[0]).toMatchObject({ process_status: 'idle' })
   })
 
-  it('nothing started here: a reader asks the daemon nothing', async () => {
-    const { launch, request } = asks([])
+  it('a session the leader started here is known as it runs now too, for some seconds after the look', async () => {
+    let at = T0
+    const { launch } = asks([{ sid: 'sid-leaders', state: 'idle', lastTurn: 'completed' }], () => at)
+    expect(launch.liveSession('sid-leaders')).toBeUndefined()
     await launch.fresh(0)
-    expect(request).not.toHaveBeenCalled()
+    expect(launch.liveSession('sid-leaders')).toEqual({ state: 'idle', lastTurn: 'completed' })
+    at += 60_000
+    expect(launch.liveSession('sid-leaders')).toBeUndefined()
   })
 
   it('task_get\'s execution reads the Mac\'s words off the enriched row', () => {
@@ -375,21 +379,21 @@ describe('the reads of a task made here', () => {
     expect(other).toEqual({ status: 404, body: { error: 'Task not found' } })
   })
 
-  it('only a session this replica started alone (or a task with one) waits for its live state; every other session read answers at once', async () => {
-    const ours = (kind: 'session' | 'task', id: string) => (kind === 'session' ? id === SID : id === TASK)
+  it('a read of a session, or of a task\'s sessions, takes the live state of this host\'s sessions first', async () => {
     const run = async (path: string) => {
       const order: string[] = []
-      const handler = awayReads({ overlay, answeredAway: () => true, awayHere: ours, fresh: async () => { order.push('fresh') } })
+      const handler = awayReads({ overlay, answeredAway: () => true, fresh: async () => { order.push('fresh') } })
       await new Promise<void>((resolve) => handler({ method: 'GET', path, query: {} } as unknown as Request, {} as Response, () => { order.push('route'); resolve() }))
       return order
     }
     for (const path of [`/sessions/task/${TASK}`, `/sessions/${SID}`, `/v1/sessions/${SID}`]) expect(await run(path), path).toEqual(['fresh', 'route'])
-    for (const path of ['/sessions/task/mtask-other', '/sessions/ffffffff-0000-4000-8000-000000000000', '/v1/sessions/recent', '/sessions/recent']) expect(await run(path), path).toEqual(['route'])
+    // A session's own data (its transcript, its files) is read where it is: nothing of its state is asked first.
+    for (const path of [`/sessions/${SID}/history`, `/v1/sessions/${SID}/transcript`]) expect(await run(path), path).toEqual(['route'])
   })
 
   it('a live state that never answers lets a read answer within its deadline', async () => {
     // The live state never answers: only the read's deadline lets it reach its route.
-    const handler = awayReads({ overlay, answeredAway: () => true, refreshWaitMs: 100, awayHere: () => true, fresh: () => new Promise<void>(() => {}) })
+    const handler = awayReads({ overlay, answeredAway: () => true, refreshWaitMs: 100, fresh: () => new Promise<void>(() => {}) })
     await new Promise<void>((resolve) => handler({ method: 'GET', path: `/sessions/${SID}`, query: {} } as unknown as Request, {} as Response, () => resolve()))
     const r = await read(`/tasks/${TASK}`, 404, { error: 'No task found matching' }, { refreshWaitMs: 100, fresh: () => new Promise<void>(() => {}) })
     expect(r).toMatchObject({ status: 200, body: { task: { id: TASK } } })

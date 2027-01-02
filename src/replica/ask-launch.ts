@@ -37,6 +37,7 @@
  */
 
 import crypto from 'node:crypto'
+import { hostSessionStatus, liveSessionOf, type LiveSession } from './away-live-rows.js'
 import type { NextFunction, Request, RequestHandler, Response } from 'express'
 import type { SessionRecord, Task } from '../core/types.js'
 import { askProjectFor } from '../core/sessions/ask-list.js'
@@ -72,6 +73,8 @@ const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]
 /** How long a session started here stays watched after its last write (its turns reach the console). */
 const WATCH_IDLE_MS = 10 * 60_000
 const POLL_MS = 1_000
+/** A look's answer is shown in a row this long: a read asks for a newer one first (fresh). */
+const LIVE_FOR_MS = 10_000
 const POLL_TIMEOUT_MS = 3_000
 
 export interface PersonaCopy {
@@ -130,6 +133,8 @@ export interface AskLaunch {
   fresh(maxAgeMs?: number): Promise<void>
   /** One more look, begun now: what an act on a session here left (away-stops.ts). */
   again(): Promise<void>
+  /** A session here as it is now, for the row a reader gets (away-live-rows.ts); undefined: not known. Reads nothing itself. */
+  liveSession(sid: string): LiveSession | undefined
   /**
    * Every session of this host as its daemon read it at a look no older than `maxAgeMs` (the
    * same `follower.sessions` read as `fresh`, shared with it and the poll): its state and last
@@ -141,16 +146,9 @@ export interface AskLaunch {
 }
 
 /** This host's sessions as its daemon reads them now (`follower.sessions`), by session id. */
-export type HostSessionsNow = ReadonlyMap<string, { state: string; lastActiveAt?: string }>
+export type HostSessionsNow = ReadonlyMap<string, LiveSession>
 
-/**
- * A session's process status from the state this host's daemon reports for it
- * (`follower.sessions`: working, idle, stopped), in the words the Mac's session record uses.
- * The one mapping: every row this replica shows for a session it started is set by it.
- */
-export function hostSessionStatus(state: unknown): SessionRecord['process_status'] {
-  return state === 'working' ? 'running' : state === 'idle' ? 'idle' : 'stopped'
-}
+export { hostSessionStatus }
 
 function bodyOf(req: Request): Record<string, unknown> {
   const b = (req as Request & { body?: unknown }).body
@@ -234,7 +232,8 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
   /** The last look failed (its warn is said once per outage). */
   let lookFailing = false
   /** Every session the last answered look listed (hostSessions). */
-  let live: Map<string, { state: string; lastActiveAt?: string }> = new Map()
+  let live: Map<string, LiveSession> = new Map()
+  let liveAt = 0
   /**
    * Each started session's turns, for its message count (the Mac counts one per turn result kept):
    *   seen     the state the last look saw (only a look sets it: a message does not make it working)
@@ -289,12 +288,9 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
     try {
       const r = await deps.request('follower.sessions', {}, POLL_TIMEOUT_MS)
       lookFailing = false
-      const list = Array.isArray(r.sessions) ? r.sessions as Array<{ sid?: unknown; state?: unknown; lastActiveAt?: unknown; prompt?: unknown }> : []
-      const all = new Map<string, { state: string; lastActiveAt?: string }>()
-      for (const x of list) {
-        if (typeof x.sid === 'string') all.set(x.sid, { state: typeof x.state === 'string' ? x.state : 'stopped', ...(typeof x.lastActiveAt === 'string' ? { lastActiveAt: x.lastActiveAt } : {}) })
-      }
-      live = all
+      const list = Array.isArray(r.sessions) ? r.sessions as Array<Record<string, unknown>> : []
+      live = new Map(list.flatMap((x) => (typeof x.sid === 'string' ? [[x.sid, liveSessionOf(x)] as const] : [])))
+      liveAt = now()
       for (const s of list) {
         const sid = typeof s.sid === 'string' ? s.sid : ''
         const row = sid ? started.get(sid) : undefined
@@ -338,7 +334,6 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
   }
 
   async function fresh(maxAgeMs = POLL_MS): Promise<void> {
-    if (!rows().length) return
     // A look under way is the newest there is: a second reader waits for it, never reads the
     // state from before it.
     if (looking) return looking
@@ -350,6 +345,10 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
   async function again(): Promise<void> {
     if (looking) await looking
     await look()
+  }
+
+  function liveSession(sid: string): LiveSession | undefined {
+    return now() - liveAt < LIVE_FOR_MS ? live.get(sid) : undefined
   }
 
   async function hostSessions(maxAgeMs = POLL_MS): Promise<HostSessionsNow | null> {
@@ -488,7 +487,7 @@ export function createAskLaunch(deps: AskLaunchDeps): AskLaunch {
   }
 
   return {
-    handler, rows, watch, noteStarted, fresh, again, hostSessions,
+    handler, rows, watch, noteStarted, fresh, again, hostSessions, liveSession,
     stop() { if (timer) clearInterval(timer); timer = null; watched.clear() },
   }
 }

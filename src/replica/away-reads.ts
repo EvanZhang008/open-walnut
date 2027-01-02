@@ -20,8 +20,8 @@
  *   GET /tasks/bulk                                 each projected row folded; a task
  *                                                   made here projected, not "not found"
  *   GET /v1/tasks/:id/sessions                      a task made here: its sessions here
- *   GET /sessions/:id, /v1/sessions/:id,            the live state of the sessions started
- *       /sessions/task/:taskId                      here is read first; the route answers
+ *   GET /sessions/:id, /v1/sessions/:id,            the live state of the sessions here is read
+ *       /sessions/task/:taskId                      first (away-live-rows.ts); the route answers
  *   GET /tasks/:id/<any other>, /v1/...             a task made here that the route cannot
  *                                                   find: 503 needs_leader, never "not found"
  *   any read of one task, or a bulk read naming it,  while the cloud companion leads, a task
@@ -72,10 +72,8 @@ export interface AwayReadsDeps {
   answeredAway(res: Response): boolean
   /** How long a read waits for the daemon's pending records at most. */
   refreshWaitMs?: number
-  /** The live state of the sessions this host started alone (ask-launch.ts fresh); absent: as last known. */
+  /** The live state of this host's sessions, read for the rows a route takes (ask-launch.ts fresh); absent: as last known. */
   fresh?(): Promise<void>
-  /** Whether a session (by id), or a task (by id) through one of its sessions, is one this replica started alone and the copy does not hold. */
-  awayHere?(kind: 'session' | 'task', id: string): boolean
   /** The Mac's session enrichment of task rows (tasks.ts enrichTasksWithSessionStatus); absent: rows as folded. */
   enrich?(rows: Row[]): Promise<Row[]>
   /** The sessions a task held, as the Mac's route answers them (engine-switch-v1.ts taskSessionsAnswer). */
@@ -303,6 +301,18 @@ export function overlayBulk(body: Record<string, unknown>, overlay: Overlay, pro
   return { ...body, tasks, ...(typeof body.errors === 'number' ? { errors } : {}) }
 }
 
+const NOT_KNOWN = { state: 'unknown', error: 'the Mac is away: its sessions\' state is not known here' }
+
+/** A bulk answer whose tasks made here say what their sessions do, by the reading the route gives the others (tasks.ts, task-execution.ts). */
+async function withExecutions(body: Record<string, unknown>, overlay: Overlay, enrich: (rows: Row[]) => Promise<Row[]>): Promise<Record<string, unknown>> {
+  const rows = (Array.isArray(body.tasks) ? body.tasks : []) as Row[]
+  const made = rows.flatMap((t) => ((t?.execution as { state?: unknown } | undefined)?.state === NOT_KNOWN.state ? [overlay.taskForReaders(t.id, null) as Row | null] : [])).filter((t): t is Row => !!t)
+  if (!made.length) return body
+  const { taskExecution } = await import('../ops/task-execution.js')
+  const now = new Map((await enrich(made)).map((t) => [t.id, taskExecution(t)]))
+  return { ...body, tasks: rows.map((t) => (now.has(t?.id) ? { ...t, execution: now.get(t.id) } : t)) }
+}
+
 const STATUS_PATH = '/v1/status'
 const SESSIONS_LIST_PATH = '/v1/sessions'
 const SEARCH_PATH = '/v1/search'
@@ -319,7 +329,6 @@ const SUB_RE = /^\/(?:v1\/)?tasks\/([^/]+)\/(?!board(?:\/|$)).+$/
 /** A session's record, by id (not a session's own data: away-session-reads.ts), and a task's session list. */
 const SESSION_RECORD_RE = /^\/(?:v1\/)?sessions\/([^/]+)$/
 const TASK_SESSIONS_RE = /^\/sessions\/task\/([^/]+)$/
-const decodeOr = (s: string) => { try { return decodeURIComponent(s) } catch { return s } }
 /** Collection paths the one-task patterns would take for an id. */
 const NOT_IDS = new Set(['enriched', 'bulk', 'groups', 'board-counts', 'meta', 'suggest-accuracy', 'reorder'])
 /** The reads whose Mac route enriches its rows with their sessions' status (tasks.ts). */
@@ -334,8 +343,8 @@ async function loadBulkProject(): Promise<(row: Row, fields: string[]) => Record
     const { bulkGetFromTasks } = await import('../core/task-bulk-get.js')
     bulkProject = (row, fields) => {
       const item = bulkGetFromTasks([row.id], [row as never], fields.length ? fields : undefined).items[0] as Record<string, unknown>
-      // A session's state is the Mac's to read: away from it, `execution` says it is not known, never left out.
-      if (fields.includes('execution') && !item.error && item.execution === undefined) item.execution = { state: 'unknown', error: 'the Mac is away: its sessions\' state is not known here' }
+      // Read from its session's row below (withExecutions); until then it says that it is not known, never left out.
+      if (fields.includes('execution') && !item.error && item.execution === undefined) item.execution = NOT_KNOWN
       return item
     }
   }
@@ -347,15 +356,10 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
   return (req: Request, res: Response, next: NextFunction): void => {
     if (req.method !== 'GET' || !deps.answeredAway(res)) { next(); return }
     const path = req.path
-    // The record of a session this replica started alone, or the sessions of a task with one
-    // (sessions.ts, session-lifecycle-v1.ts): its live state first, then the route answers as it
-    // does. Any other session read answers at once.
-    const taskSessions = TASK_SESSIONS_RE.exec(path)
-    const record = taskSessions ? null : SESSION_RECORD_RE.exec(path)
-    if (taskSessions || record) {
-      const id = (taskSessions ?? record)![1]!
-      const ours = taskSessions ? deps.awayHere?.('task', decodeOr(id)) : deps.awayHere?.('session', decodeOr(id))
-      if (!ours || !deps.fresh) { next(); return }
+    // A session's record, or the sessions of a task (sessions.ts, session-lifecycle-v1.ts): the live
+    // state of this host's sessions first, then the route answers as it does.
+    if (TASK_SESSIONS_RE.test(path) || SESSION_RECORD_RE.test(path)) {
+      if (!deps.fresh) { next(); return }
       const t = new Promise<void>((r) => { const h = setTimeout(r, waitMs); h.unref?.() })
       void Promise.race([deps.fresh().catch(() => {}), t]).then(() => next(), () => next())
       return
@@ -450,7 +454,7 @@ export function awayReads(deps: AwayReadsDeps): RequestHandler {
             // answers the whole read. Some held: those rows stay, and each missing row says why it may be.
             const rows = Array.isArray(folded.tasks) ? folded.tasks as Array<Record<string, unknown>> : []
             const missing = rows.filter((t) => t?.error === 'not found')
-            if (!missing.length || deps.mayLackTasks?.() !== true) return json(folded)
+            if (!missing.length || deps.mayLackTasks?.() !== true) return deps.enrich ? later(() => withExecutions(folded, deps.overlay, deps.enrich!), folded) : json(folded)
             if (missing.length === rows.length) return companionHolds()
             return json({ ...folded, tasks: rows.map((t) => (t?.error === 'not found' ? { ...t, note: MADE_WHILE_AWAY_ROW_NOTE } : t)) })
           }

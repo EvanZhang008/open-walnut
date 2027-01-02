@@ -15,7 +15,7 @@ import { addTask, getTask, listTasks, queryTasks, _resetForTesting } from '../..
 import { closeDb } from '../../src/core/task-db.js'
 import { WALNUT_HOME } from '../../src/constants.js'
 import { getBoard, getBoardView } from '../../src/core/boards/board-store.js'
-import { awaySessionsOfTask, getSessionByClaudeId, isAwaySession, listSessions } from '../../src/core/session-tracker.js'
+import { awaySessionsOfTask, getSessionByClaudeId, listSessions } from '../../src/core/session-tracker.js'
 import { getSessionRequest } from '../../src/core/session-requests.js'
 import { createSliceSource, rowsOfSlice, type SliceAnswer } from '../../src/replica/slice-source.js'
 import { hasUnstoredRows } from '../../src/core/unstored-rows.js'
@@ -90,7 +90,6 @@ describe('the slice beneath the stores (copyless service)', () => {
     expect((await listSessions()).map((s) => s.claudeSessionId)).toContain('sid-work-1')
     // never an away start: the reader fold must not link it to its task as one this host started alone
     expect(awaySessionsOfTask('task-work-0002')).toEqual([])
-    expect(isAwaySession('sid-work-1')).toBe(false)
     expect(await getSessionRequest('rq-abcdef01')).toMatchObject({ fromSessionId: 'sid-work-1' })
 
     // the leader pushes a new slice: a renamed task, the worker gone

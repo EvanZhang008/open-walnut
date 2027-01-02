@@ -1241,13 +1241,24 @@ let awaySessionRows: (() => SessionRecord[]) | null = null;
 export function installAwaySessions(fn: (() => SessionRecord[]) | null): void {
   awaySessionRows = fn;
 }
+// What a host replica knows now of the sessions that run on it, laid over the rows it reads while its
+// leader is away (replica/away-live-rows.ts): the same object where it knows nothing. Never installed
+// on the Mac or the companion.
+let liveSessionRow: ((row: SessionRecord) => SessionRecord) | null = null;
+export function installLiveSessionRows(fn: ((row: SessionRecord) => SessionRecord) | null): void {
+  liveSessionRow = fn;
+}
+function liveRow(row: SessionRecord): SessionRecord {
+  if (!liveSessionRow) return row;
+  try { return liveSessionRow(row); } catch { return row; }
+}
 function awayRows(): SessionRecord[] {
   if (!awaySessionRows) return [];
-  try { return awaySessionRows(); } catch { return []; }
+  try { return awaySessionRows().map(liveRow); } catch { return []; }
 }
 // Sessions a host's Walnut service with no copy reads from its slice (core/unstored-rows.ts): its
-// stored rows, as a sessions copy would hold them. Never an away start: awaySessionsOfTask and
-// isAwaySession read only the rows above.
+// stored rows, as a sessions copy would hold them. Never an away start: awaySessionsOfTask reads
+// only the rows above.
 /** Rows beyond the store are installed: started here, or read from the slice. */
 function extraInstalled(): boolean {
   return awaySessionRows !== null || hasUnstoredRows();
@@ -1259,7 +1270,8 @@ function extraRows(): SessionRecord[] {
   const have = new Set(away.map((r) => r.claudeSessionId));
   return away.concat(slice.filter((r) => !have.has(r.claudeSessionId)));
 }
-function withAway(rows: SessionRecord[], keep: (s: SessionRecord) => boolean = () => true): SessionRecord[] {
+function withAway(stored: SessionRecord[], keep: (s: SessionRecord) => boolean = () => true): SessionRecord[] {
+  const rows = liveSessionRow ? stored.map(liveRow) : stored;
   const extra = extraRows();
   if (!extra.length) return rows;
   const have = new Set(rows.map((r) => r.claudeSessionId));
@@ -1278,13 +1290,6 @@ export function awaySessionsOfTask(taskId: string): SessionRecord[] {
   const db = getDb();
   const held = db ? db.prepare('SELECT 1 FROM sessions WHERE claude_session_id = ?') : null;
   return mine.filter((r) => !held?.get(r.claudeSessionId)).map((r) => ({ ...r }));
-}
-
-/** Whether `sid` is a session a host replica started alone that its sessions copy does not hold yet. */
-export function isAwaySession(sid: string): boolean {
-  if (!awaySessionRows || !sid) return false;
-  if (!awayRows().some((r) => r.claudeSessionId === sid)) return false;
-  return !getDb()?.prepare('SELECT 1 FROM sessions WHERE claude_session_id = ?').get(sid);
 }
 
 /** The session store's masked title, for credential-originals.ts to redo when the rule changes. */
@@ -1338,7 +1343,7 @@ export async function listSessionsWhere(keep: (s: Readonly<SessionRecord>) => bo
 export async function sessionRowsWhere(keep: (s: Readonly<SessionRecord>) => boolean): Promise<ReadonlyArray<Readonly<SessionRecord>>> {
   const view = await readStoreView();
   const out: SessionRecord[] = [];
-  for (const s of view) if (keep(s)) out.push(s);
+  for (const stored of view) { const s = liveRow(stored); if (keep(s)) out.push(s); }
   return extraInstalled() ? withAway(out, keep) : out;
 }
 
@@ -2073,12 +2078,12 @@ export function getSessionByClaudeIdSync(claudeSessionId: string): SessionRecord
   const version = wholeReadVersion(db);
   if (version !== null) {
     const held = heldWholeRecord(claudeSessionId, version);
-    if (held) return held;
+    if (held) return liveRow(held);
   }
   const row = db.prepare('SELECT * FROM sessions WHERE claude_session_id = ?').get(claudeSessionId) as
     | Record<string, any>
     | undefined;
-  if (row) return version !== null ? holdWholeRecord(rowToSession(row), version) : rowToSession(row);
+  if (row) return liveRow(version !== null ? holdWholeRecord(rowToSession(row), version) : rowToSession(row));
   const away = extraInstalled() ? extraRows().find((r) => r.claudeSessionId === claudeSessionId) : undefined;
   return away ? { ...away } : null;
 }

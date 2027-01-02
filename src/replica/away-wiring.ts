@@ -103,7 +103,7 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
   const created = new Map<string, string>()
 
   // The sessions this host started alone, as the overlay folds them into their tasks' rows.
-  const { awaySessionsOfTask, isAwaySession } = await import('../core/session-tracker.js')
+  const { awaySessionsOfTask } = await import('../core/session-tracker.js')
   /** What a look at the sessions here brings, waited for a second at most. */
   const soon = (look?: Promise<void>) => Promise.race([look?.catch(() => {}), new Promise<void>((r) => { const t = setTimeout(r, 1_000); t.unref?.() })])
   let looks: Pick<AskLaunch, 'fresh' | 'again' | 'hostSessions'> | null = null
@@ -244,7 +244,6 @@ export async function wireAwayWrites(opts: AwayWiringOptions): Promise<AwayWirin
   const reads = awayReads({
     overlay, answeredAway: (res: Response) => res.getHeader(ANSWERED_VIA_HEADER) === 'replica', hostKey: opts.hostKey, hostSessions,
     fresh: () => looks?.fresh() ?? Promise.resolve(),
-    awayHere: (kind, id) => (kind === 'session' ? isAwaySession(id) : awaySessionsOfTask(id).length > 0),
     enrich: async (rows) => {
       const { enrichTasksWithSessionStatus } = await import('../web/routes/tasks.js')
       return await enrichTasksWithSessionStatus(rows as never) as unknown as typeof rows

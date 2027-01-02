@@ -2831,9 +2831,10 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // A new Ask Walnut while the Mac is away (WP12): a session on this host, started by its
     // daemon from the Mac's template. Before away.writes, which answers only its own rows.
     {
-      const [{ createAskLaunch }, { readPersonaCopy }, { installAwaySessions }, { buildSessionContext }, { replicaStartCaller }] = await Promise.all([
+      const [{ createAskLaunch }, { readPersonaCopy }, { installAwaySessions, installLiveSessionRows }, { buildSessionContext }, { replicaStartCaller }, { withLiveSession }, { leaderPresence }] = await Promise.all([
         import('../replica/ask-launch.js'), import('../core/replication/kinds/personas.js'),
         import('../core/session-tracker.js'), import('../core/sessions/session-context.js'), import('../replica/start-ceiling.js'),
+        import('../replica/away-live-rows.js'), import('../core/server-role.js'),
       ])
       const asks = createAskLaunch({
         port: away.port,
@@ -2849,6 +2850,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
         log: (level, msg, data) => log.web[level](msg, data),
       })
       installAwaySessions(() => asks.rows())
+      // While the leader is away, every row of a session here says what runs now (away-live-rows.ts).
+      installLiveSessionRows((row) => (leaderPresence().answers || (row.host ?? null) !== hostKey ? row : withLiveSession(row, asks.liveSession(row.claudeSessionId))))
       // A read of a task or a session started here sees its live state (away-reads.ts).
       away.setSessionLooks(asks)
       app.use('/api', asks.handler)
