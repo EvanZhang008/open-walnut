@@ -32,7 +32,7 @@ import { throughSteps } from './thread-old-reads.js';
 import { added, COUNTED, countThread, headsOf, isRaw, NO_COUNTS, repliesIn, same, storedReplies, withHeads, type Raw } from './thread-one-shape.js';
 import type { ShapeCounts } from './thread-one-shape.js';
 import { alone, BEFORE_DIR, dryRunFirst, follows, notStopping, ShapeRefused } from './thread-one-shape-run.js';
-import { hisOwnWait, putBackOver, showsReopened, type OnItsWay, type PutBackMarks } from './thread-put-back.js';
+import { hisOwnWait, putBackOver, showsReopened, type OnItsWay, type PutBackMarks, type Unended } from './thread-put-back.js';
 import { unansweredOf, type Status5Thread } from './thread-status5.js';
 import { hisOwnAct } from './thread-requests.js';
 import { opened } from './thread-step-check.js';
@@ -50,17 +50,17 @@ const LEFT = ['would_show', 'nothing_left', 'unreadable'] as const;
 type Left = (typeof LEFT)[number];
 /** `asked`: when he wrote the newest of its `messages` with no answer. `by`: the user (`human`), a task, or Walnut. */
 interface Unanswered { thread: string; node: string; messages: number; asked: string; closed: string; by: string; how: string }
-interface Unread { thread: string; node: string; closed: string; replies: number; questions: number; why?: WouldShow }
+interface Unread { thread: string; node: string; closed: string; replies: number; questions: number; why?: WouldShow; /** With `not_ended`: what no mark ends. */ marks?: Unended[] }
 /** `card_under_it`: a card in sight hangs under it, or under one that comes back with it, so it would be in sight too. `card_above_it`: the same, and it hangs under a card that is there, out of sight, which would come in sight with it: not written. `not_ended`: something on it no mark ends. */
 type WouldShow = 'card_under_it' | 'card_above_it' | 'not_ended';
 type Words = { thread: string; node: string; messages: number };
-type LeftOut = { swept: Swept; why: Left; open?: ShapeCounts; shows?: WouldShow };
+type LeftOut = { swept: Swept; why: Left; open?: ShapeCounts; shows?: WouldShow; stuck?: Unended[] };
 /** Cards with what he had not read or chosen on them, and how much that is on all. */
 type WithUnread = Listed<Unread> & { replies: number; questions: number };
 interface Listed<T> { count: number; first: T[]; more: number }
 const listed = <T>(all: readonly T[]): Listed<T> => ({ count: all.length, first: all.slice(0, LISTED), more: Math.max(0, all.length - LISTED) });
-function withUnread(all: ReadonlyArray<{ swept: Swept; open?: ShapeCounts; shows?: unknown }>): WithUnread {
-  const rows = all.map(({ swept: { id, node, closed }, open, shows }): Unread => ({ thread: id, node, closed, replies: open?.unread ?? 0, questions: open?.decisions ?? 0, ...(typeof shows === 'string' ? { why: shows as WouldShow } : {}) }));
+function withUnread(all: ReadonlyArray<{ swept: Swept; open?: ShapeCounts; shows?: unknown; stuck?: Unended[] }>): WithUnread {
+  const rows = all.map(({ swept: { id, node, closed }, open, shows, stuck }): Unread => ({ thread: id, node, closed, replies: open?.unread ?? 0, questions: open?.decisions ?? 0, ...(typeof shows === 'string' ? { why: shows as WouldShow } : {}), ...(stuck?.length ? { marks: stuck } : {}) }));
   return { ...listed(rows), replies: rows.reduce((n, r) => n + r.replies, 0), questions: rows.reduce((n, r) => n + r.questions, 0) };
 }
 
@@ -169,8 +169,8 @@ async function make(node: string, its: readonly Swept[], texts: ReadonlyMap<stri
     const numberTaken = marked.tno !== undefined && numbers.has(marked.tno), { tno: _tno, ...unnumbered } = marked, card = numberTaken ? unnumbered : marked;
     const is = readBy(read, card);
     if (!is) { left.push({ swept, why: 'unreadable' }); continue; }
-    const shows = shown.get(swept.id) ?? (stuck ? 'not_ended' : undefined);
-    if (shows && (!asked.has(swept.id) || shows === 'card_above_it')) { left.push({ swept, why: 'would_show', open, shows }); continue; }
+    const shows = shown.get(swept.id) ?? (stuck.length ? 'not_ended' : undefined);
+    if (shows && (!asked.has(swept.id) || shows === 'card_above_it')) { left.push({ swept, why: 'would_show', open, shows, stuck }); continue; }
     numbers.add(card.tno);
     standsToo(on, card);
     const reopened = showsReopened(is, now, node, marks);

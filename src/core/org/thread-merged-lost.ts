@@ -25,7 +25,7 @@ const LISTED = 300;
 
 export type LostSource = 'record' | 'copy' | 'git';
 /** Why no place holds a thread that went. `never kept`: a version of the ten minutes before the merge lacks it, so it was opened after that one. */
-const NO_SOURCE = ['no time of the merge', 'no version before the merge', 'never kept', 'the last version before the merge lacks it'] as const;
+const NO_SOURCE = ['no time of the merge', 'no version before the merge', 'never kept', 'the last version before the merge lacks it', 'the last version before the merge cannot be read'] as const;
 const CLOSE_MS = 10 * 60_000;
 /** Where the words of a reply stand now, of all places on the kept thread. */
 export const STANDS = ['a message', 'only the summary, an older answer or a first post', 'nowhere'] as const;
@@ -125,21 +125,23 @@ export async function mergedLost(o: LostInput): Promise<{ report: LostReport; lo
     if (isRaw(from)) return { source: 'record', at: m.at, thread: from };
     const upTo = ms(m.at), places = [...new Set([m.node, ...(homes.get(m.id) ?? [])])];
     if (!Number.isFinite(upTo)) return NO_SOURCE[0];
-    let best: Version | null = null, nearest = -Infinity;
+    let best: Version | null = null, nearest = -Infinity, cut = false;
+    // The one that decided, of all places: the newest.
+    const ruledBy = (at: number, unreadable: boolean): void => { if (at >= nearest) { nearest = at; cut = unreadable; } };
     for (const node of places) {
       // The last of them before the merge decides, a copy or a version (threads-history.ts versionsOfMerge).
       const c = [...o.copies(node)].filter((x) => ms(x.at) <= upTo).sort((a, b) => ms(b.at) - ms(a.at))[0];
       let here: Version | null = null, ruled = false;
       for (const v of versionsOfMerge(await history.versionsOf(node), upTo)) {
         if (c && v.at <= ms(c.at)) break;
-        if (v.at <= upTo) { nearest = Math.max(nearest, v.at); ruled = true; }
         const t = (await history.threadsAt(node, v.sha)).get(m.id);
+        if (v.at <= upTo) { ruledBy(v.at, history.unreadable(node, v.sha)); ruled = true; }
         if (t && isLive(t)) { here = { source: 'git', at: new Date(v.at).toISOString(), thread: t }; break; }
       }
-      if (c && !here && !ruled) { const t = (await history.threadsIn(c.file)).get(m.id); if (t && isLive(t)) here = { source: 'copy', at: c.at, thread: t }; }
+      if (c && !here && !ruled) { const t = (await history.threadsIn(c.file)).get(m.id); ruledBy(ms(c.at), history.unreadableCopy(c.file)); if (t && isLive(t)) here = { source: 'copy', at: c.at, thread: t }; }
       if (here && (!best || ms(here.at) > ms(best.at))) best = here;
     }
-    return best ?? NO_SOURCE[nearest === -Infinity ? 1 : upTo - nearest <= CLOSE_MS ? 2 : 3];
+    return best ?? NO_SOURCE[nearest === -Infinity ? 1 : cut ? 4 : upTo - nearest <= CLOSE_MS ? 2 : 3];
   };
 
   for (const [i, node] of due.entries()) {

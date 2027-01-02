@@ -73,6 +73,8 @@ export interface ThreadsHistory {
   cameBefore(a: string, b: string): boolean;
   /** Whether that version was asked for and could not be read: what it gave is none, which says nothing of what it holds. */
   unreadable(node: string, sha: string): boolean;
+  /** A copy `threadsIn` could not read. */
+  unreadableCopy(file: string): boolean;
   /** The node's threads by id, as in its version `sha`. */
   threadsAt(node: string, sha: string): Promise<ById>;
   /** The same of a copy on the disk. */
@@ -104,6 +106,7 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
   };
   return {
     counts,
+    unreadableCopy: (file) => failed.has(file),
     unreadable: (node, sha) => failed.has(`${node}@${sha}`),
     async nodes() {
       if (!counts.here) return [];

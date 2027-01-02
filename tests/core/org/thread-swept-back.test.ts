@@ -263,6 +263,20 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect((await reads('bed-b', n)).asks).toEqual([])
   })
 
+  it('a card of the first days, its summary with no time of its own, comes back with that over, and stays so when he reopens it', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [told, asked] = [0x63, 0x64]
+    const old = (n: number, by: string): Any => ({ id: id(n), title: 'Hedge', state: 'answered', createdAt: ago(40), updatedAt: ago(30), by, reply: 'The hedge is cut.', messages: [{ id: tm(n), at: ago(40), text: 'When is the hedge cut?', via: 'chat', sid: 's-1', answer: { text: 'Next week.', at: ago(39.9) } }], closed: { how: 'dropped', at: ago(30), by: 'task:bed-b', told: true } })
+    await put('bed-b', [...a, old(told, 'task:bed-b'), old(asked, 'human')]); commit(22.5); await put('bed-b', a); commit(22)
+    await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads-old-reads.json'), JSON.stringify({ since: ago(1), left: [] }))
+    const dry = await sweptBack({ dryRun: true }), before = await seen('bed-b'), w = await sweptBack({ dryRunAt: dry.at, threads: ids(told, asked) })
+    expect([dry.left.would_show.first.map((x) => x.why), w.cards.back, w.shows_at_reopen, await seen('bed-b')]).toEqual([['card_under_it'], 2, [], before])
+    for (const n of [told, asked]) {
+      await namingThreads(ids(n), () => store.patchThread('bed-b', id(n), { reopen: true }, 'human'))
+      const is = await reads('bed-b', n)
+      expect([is.closed, is.asks, is.t.reply, is.t.messages[0]!.answer?.text], `card ${n}`).toEqual([false, [], 'The hedge is cut.', 'Next week.'])
+    }
+  })
+
   it('no old words go to a task: what had not reached it says so, whole, and nothing is on its way after a reopen', async () => {
     const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold, queued] = [0x5a, 0x5b, 0x5c, 0x5d, 0x5e]
     const says = (n: number, delivery: Any, more: Any = {}) => { const c = card(n, 30); return { ...c, messages: [...c.messages as Any[], { id: tm(n + 0x80), at: ago(31), text: `And the far end of bed ${n}?`, via: 'follow-up', req: n, n: 3, in: tm(n), round: 'B', delivery: { at: ago(31), ...delivery }, ...more }] } }

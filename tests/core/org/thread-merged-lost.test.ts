@@ -56,6 +56,10 @@ it('the last version before the merge decides: where the thread is not in it, no
   await put('bed-a', [kept([id]), record(id)]); git(70, 'add', '-A'); git(70, 'commit', '-qm', 'x')
   const out = await look()
   expect([out.merges.read, out.merges.no_source.why, out.lost.count]).toEqual([{ record: 0, copy: 0, git: 0 }, { 'the last version before the merge lacks it': 1 }, 0])
+  // The same with that version cut short: it says nothing of what it lacks.
+  await fsp.writeFile(path.join(dir, 'bed-a.json'), '{ cut'); git(50, 'add', '-A'); git(50, 'commit', '-qm', 'x')
+  await put('bed-a', [kept([id]), record(id)]); git(71, 'add', '-A'); git(71, 'commit', '-qm', 'x')
+  expect((await look()).merges.no_source.why).toEqual({ 'the last version before the merge cannot be read': 1 })
 })
 
 it('from its record, whole, and from the node\'s copies; one no place holds is named, one he opened lost nothing', async () => {
@@ -66,7 +70,7 @@ it('from its record, whole, and from the node\'s copies; one no place holds is n
   await fsp.writeFile(path.join(WALNUT_HOME, BEFORE_DIR, 'bed-a.json'), JSON.stringify({ version: 1, taskId: 'bed-a', threads: [copied] }))
   await fsp.writeFile(path.join(WALNUT_HOME, BEFORE_DIR, 'run.json'), JSON.stringify({ version: 1, nodes: { 'bed-a': { at: at(30), steps: ['told'], copies: ['bed-a.json'], made: { 'bed-a.json': { steps: ['told'], at: at(30) } } } } }))
   const out = await look()
-  expect(out.merges).toMatchObject({ all: 4, opened_by_him: 1, read: { record: 1, copy: 1, git: 0 }, far: 1, no_source: { count: 1, why: { 'no version before the merge': 1 }, by_day: { '2026-12-20': 1 }, node_opened: 1, first: [{ merged: none }] } })
+  expect(out.merges).toMatchObject({ all: 4, opened_by_him: 1, read: { record: 1, copy: 1, git: 0 }, far: 1, no_source: { count: 1, why: { 'the last version before the merge lacks it': 1 }, by_day: { '2026-12-20': 1 }, node_opened: 1, first: [{ merged: none }] } })
   expect([out.git.here, out.replies['a message'].unread, out.replies.nowhere.unread]).toEqual([false, 1, 1])
   expect(out.lost.first.map((x) => [x.merged, x.source, x.version_at])).toEqual([[cop, 'copy', at(30)]])
 })
