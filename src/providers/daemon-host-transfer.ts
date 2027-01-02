@@ -44,6 +44,7 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
   machineWideOurs: () => Promise<boolean>
   /** The service set this runtime is, '' for the default one. */
   SET_ID: string
+  SERVICE_MODE: boolean
   /** A Walnut server holds this runtime in its own process (experiment in_process_daemon, a host's one service). */
   IN_SERVER: boolean
   DAEMON_INSTANCE_ID: string
@@ -71,7 +72,7 @@ export interface DaemonHostTransferDeps<W extends object> extends DaemonReplies<
 }
 
 export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTransferDeps<W>) {
-  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs, SET_ID, IN_SERVER, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
+  const { daemonEnv, DAEMON_DIR, HOME_DIR, DAEMON_STATE_DIR, IS_PROD_DAEMON_DIR, machineWideOurs, SET_ID, SERVICE_MODE, IN_SERVER, DAEMON_INSTANCE_ID, DAEMON_START_TS, TASK_DIR_ROOT, spawn, execFile, cliArgvFiles, sessions, hostResume, wsClients, isServerClient, daemonCommands, sendEvent, logMsg, sendOk, sendError } = deps
 
   // ── One-shot claude runs (host-local, capability 'oneshot-v1') ──
   // PARITY: The logic is oneshot-core.ts
@@ -137,7 +138,7 @@ export function createDaemonHostTransfer<W extends object>(deps: DaemonHostTrans
   // ── What an earlier setup left running here (old-programs-core.ts, 'old-programs-v1') ──
   const oldPrograms = createOldPrograms({
     home: HOME_DIR, uid: process.getuid?.() ?? -1, platform: process.platform === 'darwin' ? 'darwin' : 'linux', env: daemonEnv as NodeJS.ProcessEnv,
-    self: { pid: process.pid, dir: DAEMON_DIR, setId: SET_ID, startedAt: DAEMON_START_TS, inServer: IN_SERVER },
+    self: { pid: process.pid, dir: DAEMON_DIR, setId: SET_ID, startedAt: DAEMON_START_TS, inServer: IN_SERVER, service: SERVICE_MODE },
     shared: machineWideOurs, execFile: execFile as unknown as OldProgramsDeps['execFile'],
   })
 

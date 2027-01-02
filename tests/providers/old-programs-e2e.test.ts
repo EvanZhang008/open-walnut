@@ -17,6 +17,8 @@ import { serviceSetRuntimeDir } from '../../src/providers/service-set.js'
 const BUN: string | undefined = testBun()
 const STANDALONE = path.resolve(__dirname, '../../src/providers/daemon-standalone.ts')
 const WALNUT_ID = 'aaaabbbbccccdddd0000111122223333'
+/** The uptime and start ticks are read in hundredths of a second, each on its own. */
+const TICK_SLACK = 1_000
 const procs: ChildProcess[] = []
 const dirs: string[] = []
 
@@ -52,6 +54,7 @@ describe.skipIf(!BUN)('host.oldPrograms on real daemons', () => {
     const old = serviceSetRuntimeDir(home, WALNUT_ID.slice(0, 16), process.getuid!())
     if (!old.startsWith(root)) dirs.push(old)
     fs.mkdirSync(path.join(home, '.open-walnut-host/walnuts', WALNUT_ID.slice(0, 16)), { recursive: true })
+    const before = Date.now()
     const [main, second] = await Promise.all([boot(home, path.join(home, '.cache/open-walnut')), boot(home, old)])
     const ws = new WebSocket(`ws://127.0.0.1:${main.port}`)
     await new Promise((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
@@ -64,12 +67,14 @@ describe.skipIf(!BUN)('host.oldPrograms on real daemons', () => {
     })
     expect((await call({ cmd: 'hello' })).capabilities).toContain('old-programs-v1')
     expect(await call({ cmd: 'host.oldPrograms' })).toMatchObject({ ok: true, checked: false })
-    expect((await call({ cmd: 'leader.configure', home: '/home/robin/.open-walnut', walnutId: WALNUT_ID })).ok).toBe(true)
+    expect((await call({ cmd: 'leader.configure', home: path.join(home, '.open-walnut'), walnutId: WALNUT_ID })).ok).toBe(true)
     const found = await call({ cmd: 'host.oldPrograms' })
     expect(found).toMatchObject({ ok: true, checked: true, found: [{ kind: 'program', pid: second.proc.pid, dir: old }] })
     const f = (found.found as Array<{ startedAt: number; togetherMs: number }>)[0]!
-    expect(Math.abs(Date.now() - f.startedAt)).toBeLessThan(5 * 60_000)
-    expect(f.togetherMs).toBeLessThan(5 * 60_000)
+    // Read from the kernel's ticks since boot: inside this test's own run, not at boot or the epoch.
+    expect(f.startedAt).toBeGreaterThanOrEqual(before - TICK_SLACK)
+    expect(f.startedAt).toBeLessThanOrEqual(Date.now() + TICK_SLACK)
+    expect(f.togetherMs).toBeLessThanOrEqual(Date.now() - before + TICK_SLACK)
     await gone(second.proc)
     expect(await call({ cmd: 'host.oldPrograms' })).toMatchObject({ ok: true, checked: true, found: [] })
     ws.close()

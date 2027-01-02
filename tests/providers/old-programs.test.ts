@@ -88,6 +88,17 @@ describe('the two real misses', () => {
   })
 })
 
+describe('a shared computer reached under a second name, on the server this Walnut moved off', () => {
+  it('the other Walnut\'s program is never called ours; what it still does for us is told', async () => {
+    const theirs = { pid: 40, dir: cache() }
+    const set = { pid: 30, dir: setDir(), inServer: true, service: true }
+    serves(cache(), THEIRS)
+    expect(await machine(theirs, [set]).look(ask)).toMatchObject({ checked: true, found: [] })
+    put(path.join(cache(), 'walnuts', keys[0]!, 'bridge.json'), { home: OURS, enabled: true })
+    expect(await machine(theirs, [set]).look(ask)).toMatchObject({ found: [{ kind: 'duty', duty: 'bridge', pid: 40 }] })
+  })
+})
+
 describe('what is no leftover', () => {
   it('a machine on two programs, never changed over: its one session program is the one in use', async () => {
     expect(await machine({ pid: 1, dir: cache() }, []).look(ask)).toEqual({ checked: true, found: [], others: [], elsewhere: 0 })
@@ -115,6 +126,21 @@ describe('a second one of this Walnut', () => {
     expect(await machine({ pid: 1, dir: cache() }, [{ ...mute, args: `${mute.dir}/daemon-linux-x64 --start` }]).look(ask)).toMatchObject({ found: [{ pid: 2 }] })
     fs.writeFileSync(path.join(mute.dir, 'daemon.pid'), '2\n')
     expect(await machine({ pid: 1, dir: cache() }, [mute]).look(ask)).toMatchObject({ found: [{ pid: 2 }], elsewhere: 0 })
+  })
+  it('is found beside a service too, whose owner record names its follower\'s data dir, not the Walnut', async () => {
+    const at = { pid: 1, dir: cache(), inServer: true, service: true }
+    put(path.join(cache(), 'daemon.home'), { home: path.join(home, '.open-walnut-host/data'), service: true })
+    serves(cache(), OURS)
+    expect(await machine(at, [twoDirs()]).look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 2 }] })
+    // The same where the old one holds the machine's other dir.
+    const shared = '/tmp/open-walnut'
+    const m = createOldPrograms({
+      home, uid: 501, platform: 'linux', env: {}, now: () => NOW, shared: async () => true, execFile: () => { throw new Error('no ps') },
+      self: { pid: 9, dir: shared, setId: '', startedAt: NOW - 60 * MIN, inServer: true },
+      processes: async () => [{ pid: 2, args: '/opt/walnut/walnut __daemon --start', startedAt: NOW - 60 * MIN }],
+      holder: async (dir) => (dir === shared ? { uid: 501, dir, pid: 9, instanceId: 'i', wsPort: 1, inProcess: true } : dir === cache() ? { uid: 501, dir, pid: 2, instanceId: 'j', wsPort: 2 } : null),
+    })
+    expect(await m.look(ask)).toMatchObject({ found: [{ kind: 'program', pid: 2, dir: cache() }] })
   })
   it('the process list that cannot be read is an error, never a clean machine', async () => {
     await expect(machine({ pid: 1, dir: cache() }, [], { processes: async () => { throw new Error('ps: denied') } }).look(ask)).rejects.toThrow('denied')

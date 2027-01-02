@@ -103,7 +103,7 @@ export interface OldProgramsDeps {
   platform: ServicePlatform
   env: NodeJS.ProcessEnv
   /** This runtime: its dir, its set ('' the default), when it started, whether a Walnut server holds it. */
-  self: { pid: number; dir: string; setId: string; startedAt: number; inServer: boolean }
+  self: { pid: number; dir: string; setId: string; startedAt: number; inServer: boolean; service?: boolean }
   /** Whether the machine-wide dir is this account's own process's (daemon-shared-places.ts). */
   shared: () => Promise<boolean>
   /** child_process.execFile (ps, where there is no /proc). */
@@ -220,7 +220,9 @@ export function createOldPrograms(deps: OldProgramsDeps) {
   /** A Walnut other than `ours` uses the dir, by its records. */
   async function servesAnother(dir: string, ours: ReadonlySet<string>): Promise<boolean> {
     const owner = readOwnerHome(dir)
-    if (owner && !ours.has(walnutKeyOf(owner.home))) return true
+    // A host's service records its follower's own data dir there, which names no Walnut: the served ones then say.
+    const follower = !!owner && path.resolve(owner.home).startsWith(path.join(deps.home, path.dirname(SERVICE_SETS_SUBDIR)) + path.sep)
+    if (owner && !follower && !ours.has(walnutKeyOf(owner.home))) return true
     const serves = parseServes(await fsp.readFile(path.join(dir, SERVES_FILE), 'utf8').catch(() => ''))
     return Object.keys(serves?.walnuts ?? {}).some((k) => !ours.has(k))
   }
@@ -280,6 +282,11 @@ export function createOldPrograms(deps: OldProgramsDeps) {
       if (theirs) {
         others.push({ pid: m.pid, dir: place.dir })
         for (const duty of await duties(m, asker.keys)) found.push({ kind: 'duty', duty, pid: m.pid, startedAt: m.startedAt, dir: place.dir, togetherMs: together(m) })
+      } else if (!here.setId && place.setId && await servesAnother(here.dir, ours)) {
+        // This Walnut has a set of its own here, and this link (a second name of the machine) reached the server it
+        // moved off, another Walnut's: that one is never an old program of ours, only what it still does for us is.
+        const self: Manager = { pid: deps.self.pid, program: !deps.self.inServer, service: deps.self.service === true, startedAt: deps.self.startedAt, places: [here] }
+        for (const duty of await duties(self, asker.keys)) found.push({ kind: 'duty', duty, pid: self.pid, startedAt: self.startedAt, dir: here.dir, togetherMs: together(m) })
       // Two for one Walnut: the one on its own is the old one; of two alike, the one this Walnut is not linked to.
       } else program(m, !deps.self.inServer && !m.program)
     }
