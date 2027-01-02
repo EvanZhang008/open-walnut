@@ -25,9 +25,9 @@ let heardAt = Date.now()
 let lastLongBreak: { from: number; to: number } | null = null
 
 /** What the process manager answered to one frame for the companion. */
-export function noteCompanionHeard(reply: { relayed?: unknown; heardMsAgo?: unknown } | null | undefined, now = Date.now()): void {
-  const ago = reply?.heardMsAgo
-  const at = typeof ago === 'number' && ago >= 0 ? now - ago : reply?.relayed === true ? now : 0
+export function noteCompanionHeard(reply: object | null | undefined, now = Date.now()): void {
+  const { relayed, heardMsAgo: ago } = (reply ?? {}) as { relayed?: unknown; heardMsAgo?: unknown }
+  const at = typeof ago === 'number' && ago >= 0 ? now - ago : relayed === true ? now : 0
   if (at <= heardAt) return
   if (at - heardAt >= SHORT_BREAK_MS) lastLongBreak = { from: heardAt, to: at }
   heardAt = at
