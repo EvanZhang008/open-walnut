@@ -30,8 +30,14 @@ export function KebabGroup({ label, hint, icon, badge, testId, openWhen, childre
   const keptClosed = () => { try { return !!testId && localStorage.getItem(`${CLOSED_KEY}${testId}`) === '1'; } catch { return false; } };
   const [open, setOpen] = useState(() => !!openWhen && !keptClosed());
   const touched = useRef(false);
-  // eslint-disable-next-line react-hooks/exhaustive-deps -- re-decided when openWhen turns true only
-  useEffect(() => { if (openWhen && !touched.current && !keptClosed()) setOpen(true); }, [openWhen]);
+  /** When it opened by itself, for a press already on its way: that press meant to open it. */
+  const openedItself = useRef(-Infinity);
+  useEffect(() => {
+    if (!openWhen || touched.current || open || keptClosed()) return;
+    openedItself.current = performance.now();
+    setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- re-decided when openWhen turns true only
+  }, [openWhen]);
   const bodyRef = useRef<HTMLDivElement>(null);
   // In a menu short enough to scroll, a group near the foot opens below the fold:
   // bring its rows into view so the click visibly did something.
@@ -49,7 +55,7 @@ export function KebabGroup({ label, hint, icon, badge, testId, openWhen, childre
         onClick={(e) => {
           e.stopPropagation();
           touched.current = true;
-          const next = !open;
+          const next = !open || performance.now() - openedItself.current < 400;
           setOpen(next);
           // Closed while it would open by itself: remembered; opened again: forgotten.
           if (openWhen !== undefined && testId) {

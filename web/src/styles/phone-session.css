@@ -34,8 +34,10 @@
     pointer-events: auto;
   }
 
+  /* 10 px: the first answer's "Message actions" key stands 4 px up and takes a finger 6 px past its
+     box (phone-fixes.css), so at 8 px the top bar took the first 2 px of it. */
   .app-shell-navigation .session-panel.is-phone-layer .session-panel-body .session-history {
-    padding-top: calc(8px + var(--sp-top-room, 0px));
+    padding-top: calc(10px + var(--sp-top-room, 0px));
   }
 
   /* The kebab in the top bar: a 44 px target, its rows finger sized. */

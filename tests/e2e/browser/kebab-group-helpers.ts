@@ -25,8 +25,12 @@ const IN_SESSION: ReadonlySet<KebabGroupId> = new Set(['session-kebab-copy-open'
 
 async function expand(group: Locator): Promise<Locator> {
   const toggle = group.locator('> .task-kebab-group-toggle')
-  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click()
-  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  // A group may open by itself once its facts arrive (KebabGroup openWhen): a press read off the closed
+  // state then closes it, and the next one opens it for good (a pressed group stays as it was pressed).
+  await expect(async () => {
+    if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click({ timeout: 5_000 })
+    await expect(toggle).toHaveAttribute('aria-expanded', 'true', { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
   return group.locator('> .task-kebab-group-body')
 }
 

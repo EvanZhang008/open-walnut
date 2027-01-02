@@ -945,6 +945,16 @@ test('Ask Walnut from the drawer is its own layer: back closes only it (C23)', a
   expect(errors).toEqual([])
 })
 
+/** The sweep below meets this only when an earlier spec left such a chat in Ask Walnut. */
+test('a chat whose first row is an answer: its Message actions key takes a whole finger under the top bar', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 667 })
+  await stubSession(page, { history: [{ role: 'assistant', text: 'A short first answer about the garden plan.', timestamp: iso(1000), msgId: 'a-only' }] })
+  await openByDeepLink(page)
+  const column = '.main-page-session-column.is-mobile-active'
+  await expect(page.locator(`${column} .session-history`).getByRole('button', { name: 'Message actions' })).toBeVisible()
+  expect(await findSmallTargets(page, `${column} .session-history`)).toEqual([])
+})
+
 /**
  * C18 / C19 for this package's surfaces (the session overlay and its bar, the
  * kebab, Files, Changed, Ask Walnut) at the three phone widths: no sideways
