@@ -302,11 +302,13 @@ renamed since its start carries its first id, so it is not proven this way).
 A CLI that proves nothing is not signalled; the start's refusal then names its pid as
 an earlier process of the session, not a terminal. Test: `tests/providers/daemon-launcher-exit-e2e.test.ts`.
 
-The other engines' group holds the worker, the engine and what the engine started. Their stop ended the
-first two alone until 2027-01-02, and a tool's background program stayed for good: with the worker gone
-nobody can prove the group is still that session's. So the worker ends the rest of its own group as its
-last act (`acp-worker/own-group.ts`, asked with `endGroup`): SIGTERM, 2 s, SIGKILL. Not ended: a program
-that left the group on purpose, and what is left when the worker itself dies. A strict stop judges the
+The other engines' group holds the worker, the engine and what the engine started in it. Their stop ended the
+first two alone until 2027-01-02, and the rest stayed for good: with the worker gone nobody can prove the
+group is still that session's. So the worker ends the rest of its own group as its last act
+(`acp-worker/own-group.ts`, asked with `endGroup`): SIGTERM, 2 s, SIGKILL. Not ended: what is left when the
+worker itself dies, and a program in a group of its own. OpenCode gives its shell tool's commands one, so a
+server an agent put in the background there outlives the stop (seen with a real OpenCode, whose MCP servers
+OpenCode ends itself). A strict stop judges the
 group itself, as before. A surviving worker outlives its process manager on purpose; it ends itself, group
 included, within about 5 s once both its pipe and its journal are deleted (a trial server's folder, a
 test's), else after 25 h in which nobody wrote to it. Tests: `tests/providers/acp-survive.test.ts`; every e2e

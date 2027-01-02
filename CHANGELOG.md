@@ -40,8 +40,9 @@ breaking changes).
 
 ### Fixed
 
-- Stopping a session on Codex, OpenCode or any engine but Claude Code also ends the programs it had left running
-  (a tool's background server, an MCP server), as a stop of Claude Code already did
+- Stopping a session on Codex, OpenCode or any engine but Claude Code also ends what the engine left in its own
+  process group, such as an MCP server that ignores the end of its input. A program the engine gave a process group of
+  its own (OpenCode does so for what its shell tool starts) keeps running, as before
 - Stop works while Codex, OpenCode, Gemini, Pi and the other engines beside Claude Code still start: the message
   does not run, and your words are back in the box. Stop is shown from the moment the message is sent. When an
   engine does not confirm the Stop, the page says so

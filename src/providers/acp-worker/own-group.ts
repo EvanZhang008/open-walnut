@@ -1,10 +1,11 @@
 /**
- * What an engine started and left: a tool's background program, an MCP server that does not end with its stdin.
+ * What an engine started in its own group and left: an MCP server that does not end with its stdin, a helper of it.
  * They run in the worker's process group, and once the worker is gone nobody can tell that group from a later one
  * with the same id, so nothing ever ended them: a stopped session left them for good, while Claude Code's stop ends
  * its whole group (daemon-session-stop.ts). So the worker ends them itself, as its last act: while it lives, the
  * group of its own pid can only be its own. A terminal service of the person's in the group is left alone, as
- * everywhere (daemon-process-groups.ts keptMembers), and so is a program that left the group on purpose.
+ * everywhere (daemon-process-groups.ts keptMembers), and so is a program in a
+ * group of its own (OpenCode's shell tool starts each command in one).
  */
 import { execFile } from 'node:child_process'
 import { keptMembers, readProcessTable } from '../daemon-process-groups.js'
