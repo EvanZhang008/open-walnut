@@ -246,6 +246,14 @@ test('at every width of the list no key of the bar lies on another: 320 to 1400 
             wrong.push(...(await met(page)).map((x) => `${when}${fresh ? ', New' : ''}: ${x}`))
           }
           if (await on()) named += 1
+          // A count of one digit more (9, then 10) changes no height of the row, and nothing meets then either.
+          const tall = () => bar.evaluate((el) => (el as HTMLElement).offsetHeight), was = await tall()
+          const counts = (more: boolean) => bar.evaluate((el, more) => { for (const key of el.querySelectorAll<HTMLElement>('.thread-light-key > .btn-reserve')) { const says = key.firstElementChild!; if (more) { key.dataset.was = key.dataset.r1; key.dataset.said = says.textContent!; key.dataset.r1 = `1${key.dataset.r1}`; says.textContent = `1${says.textContent}` } else { key.dataset.r1 = key.dataset.was; says.textContent = key.dataset.said! } } }, more)
+          await counts(true)
+          await framesDrawn(page, 4)
+          if (await tall() !== was) wrong.push(`${when}: ${was} px tall, ${await tall()} with a digit more`)
+          wrong.push(...(await met(page)).map((x) => `${when}, a digit more: ${x}`))
+          await counts(false)
           const gives = `${view}, ${column}, ${watched}: ${await bar.getAttribute('data-gives') || 'nothing'}`
           if (!gave.has(gives)) gave.set(gives, is)
           if ([1400, 1180, 1000, 860, 700, 500].includes(px)) await shot(page, 1510, `11-${when.replace(/\W+/g, '-').toLowerCase()}`)
@@ -257,34 +265,6 @@ test('at every width of the list no key of the bar lies on another: 320 to 1400 
   }
   fs.writeFileSync(`${OUT}/11-gives.txt`, [...gave].map(([k, v]) => `${k} from ${v} px down`).join('\n'))
   expect(wrong).toEqual([])
-})
-
-for (const width of [1568, 1280]) test(`${width}, Card, one thread: "1 new on this" opens what came, and goes once it has been on his screen, by either key`, async ({ page }) => {
-  await open(page, 1510, 'answer')
-  await page.setViewportSize({ width, height: 995 })
-  await goView(page, 'Card, one thread', false)
-  const shown = () => page.locator('.one-card [data-thread-id]').first().getAttribute('data-thread-id'), fresh = at(page, 'one-card-fresh')
-  // A short card, on which an answer is in his sight as it is drawn, and one with two decisions.
-  for (const walk of ['both', width === 1568 ? 'answer' : 'two'] as Walk[]) {
-    for (let i = 0; i < 62 && await shown() !== ID(walk, 1510); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 3) }
-    expect(await shown()).toBe(ID(walk, 1510))
-    for (const by of ['thread-light-new', 'one-card-fresh'] as const) {
-      const words = `The path is swept, seen by ${by} at ${width}.`
-      await says(page, walk, 1510, { reply: words })
-      await expect(at(page, 'thread-light-new')).toBeVisible({ timeout: 30_000 })
-      // An answer of another case over what he sees is said first, in the same place.
-      for (let i = 0; i < 6 && await at(page, 'one-card-above').count(); i++) { await at(page, 'one-card-above').click(); await framesDrawn(page, 30) }
-      await expect(fresh).toContainText('1 new on this')
-      await framesDrawn(page, 10)
-      await at(page, by).click()
-      // The answer itself: the head of the card says its words too.
-      const came = page.locator('.one-card .org-request-response').getByText(words)
-      await expect.poll(async () => await came.count() > 0 && sees(came.first())).toBe(true)
-      await expect(fresh, `${walk}, ${by}: he has had it`).toHaveCount(0)
-      await expect(at(page, 'thread-light-new')).toBeHidden()
-      await shot(page, 1510, `10-${width}-${walk}-${by}`)
-    }
-  }
 })
 
 for (const w of WIDTHS) {
@@ -475,3 +455,32 @@ for (const w of WIDTHS) {
     await shot(page, w, '10-conversation-shown')
   })
 }
+
+// (Last: it puts more answers on the cards of the cases above.)
+for (const width of [1568, 1280]) test(`${width}, Card, one thread: "1 new on this" opens what came, and goes once it has been on his screen, by either key`, async ({ page }) => {
+  await open(page, 1510, 'answer')
+  await page.setViewportSize({ width, height: 995 })
+  await goView(page, 'Card, one thread', false)
+  const shown = () => page.locator('.one-card [data-thread-id]').first().getAttribute('data-thread-id'), fresh = at(page, 'one-card-fresh')
+  // A short card, on which an answer is in his sight as it is drawn, and one with two decisions.
+  for (const walk of ['both', width === 1568 ? 'answer' : 'two'] as Walk[]) {
+    for (let i = 0; i < 62 && await shown() !== ID(walk, 1510); i++) { await at(page, 'one-card-next').click(); await framesDrawn(page, 3) }
+    expect(await shown()).toBe(ID(walk, 1510))
+    for (const by of ['thread-light-new', 'one-card-fresh'] as const) {
+      const words = `The path is swept, seen by ${by} at ${width}.`
+      await says(page, walk, 1510, { reply: words })
+      await expect(at(page, 'thread-light-new')).toBeVisible({ timeout: 30_000 })
+      // An answer of another case over what he sees is said first, in the same place.
+      for (let i = 0; i < 6 && await at(page, 'one-card-above').count(); i++) { await at(page, 'one-card-above').click(); await framesDrawn(page, 30) }
+      await expect(fresh).toContainText('1 new on this')
+      await framesDrawn(page, 10)
+      await at(page, by).click()
+      // The answer itself: the head of the card says its words too.
+      const came = page.locator('.one-card .org-request-response').getByText(words)
+      await expect.poll(async () => await came.count() > 0 && sees(came.first())).toBe(true)
+      await expect(fresh, `${walk}, ${by}: he has had it`).toHaveCount(0)
+      await expect(at(page, 'thread-light-new')).toBeHidden()
+      await shot(page, 1510, `10-${width}-${walk}-${by}`)
+    }
+  }
+})

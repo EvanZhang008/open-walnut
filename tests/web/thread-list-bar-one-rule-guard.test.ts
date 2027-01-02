@@ -111,6 +111,8 @@ describe('the bar row of a Threads list: its height depends on its width and its
       expect(code.includes(gone), `${gone} in the row's modules`).toBe(false)
       expect((BAR + SWEEP).includes(gone), `${gone} in the row's sheets`).toBe(false)
     }
+    // The bar over the lighter cards measures what gives way in its line (never the row's height); the older bar has no part of it.
+    expect(code.includes('light-bar-gives') || code.includes('data-gives') || (BAR + SWEEP).includes('data-gives')).toBe(false)
   })
 
   it('on a phone every line of the row is a finger tall by one rule, and so are the two keys of the older cards\' confirm', () => {

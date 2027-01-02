@@ -24,6 +24,7 @@ import { useListClear } from './stay-clear-all';
 import { CLEAR_ALL_PARTS, UNDO_WORD } from './stay-words';
 import { SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { LightWhere } from './ThreadLightWhere';
+import { useLightBarGives } from './light-bar-gives';
 import { useLightBar } from './useLightBar';
 import { NEWS_BAR_KEY } from './useNewsLater';
 import type { ThreadSweep } from './useThreadSweep';
@@ -51,13 +52,15 @@ function useMost(n: number, visit: number): number {
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
   const { count, up, turn, fresh, nextFresh, lost, nextLost, next, land, look } = useLightBar(sweep.light), visit = useVisit();
+  const line = useRef<HTMLDivElement>(null);
+  useLightBarGives(line);
   // Escape on a card goes back to the key that led to it (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
   const most = { decide: useMost(count.decide, visit), read: useMost(count.read, visit) };
   const none = !!sweep.light && !count.decide && !count.read && !lost;
   return (
-    <div className="thread-sweep-top thread-light-keys-line" data-lost={lost > 0 ? '' : undefined}>
+    <div ref={line} className="thread-sweep-top thread-light-keys-line" data-lost={lost > 0 ? '' : undefined}>
       {KEYS.map(({ kind, words, testId, next: goes }) => {
         const n = count[kind], live = n > 0, at = live && turn?.kind === kind ? Math.min(turn.n, n) : 0;
         const says = at ? sweepTurnWords(at, words(n)) : words(n || most[kind]);

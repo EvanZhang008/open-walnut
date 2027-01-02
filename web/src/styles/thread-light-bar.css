@@ -50,7 +50,7 @@
 
 /* ONE ROW AT EVERY WIDTH over 640 px: the counts' line, the watched threads, the switch of the two ways and the list's keys, each in a column of its
    own. The last two keep their width and the counts' line has what is left, so nothing stands over anything else; what gives way in that
-   line while it has no room for all is said by the row's data-gives, in one order (useBarFit.ts). */
+   line while it has no room for all is said by the row's data-gives, in one order (light-bar-gives.ts). */
 .thread-list-bar.thread-light-bar { grid-template-columns: minmax(0, 1fr) 0 max-content max-content; column-gap: 0; }
 .thread-list-bar.thread-light-bar.is-watching { grid-template-columns: minmax(0, auto) minmax(36px, 1fr) max-content max-content; }
 .thread-list-bar.thread-light-bar > .thread-list-bar-keys { grid-column: 4; }
