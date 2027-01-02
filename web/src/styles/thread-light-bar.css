@@ -111,14 +111,13 @@
   .has-line.thread-light-bar .thread-light-way { flex: none; order: 1; margin-left: auto; }
   .has-line.thread-light-bar .thread-places-word { display: none; }
   .has-line.thread-light-bar .thread-places-key, .has-line.thread-light-bar .thread-places-key > [data-testid='thread-places-key'] { flex: none; }
-  /* Two counts of two digits and "Hide all" fill the line: a little less round their words, or it ends past the list, which then scrolls sideways. */
-  .thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key:not(.is-lost) { padding-inline: 8px; }
+  /* Two counts of two digits and "Hide all" fill the line: a little less between them, or it ends past the list, which then scrolls sideways. */
+  .thread-light-bar > .thread-sweep > .thread-light-keys-line { column-gap: 4px; }
 }
 @container thread-list-bar (max-width: 350px) {
   .thread-light-bar .thread-places-word { display: none; }
   /* No room for it beside the counts: it is the first row of the Organize menu here (OrganizeClear.tsx). */
   .thread-light-keys-line > .thread-light-clear { display: none; }
-  .thread-light-bar > .thread-sweep > .thread-light-keys-line { column-gap: 4px; }
 }
 .thread-light-way > .btn { max-width: 100%; }
 .thread-light-way-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
