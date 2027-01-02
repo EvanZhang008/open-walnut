@@ -149,6 +149,9 @@ export const deliveries = (c: ReplicaCluster, sid: string, text: string) => host
 export const delivered = (c: ReplicaCluster, sid: string, text: string) => deliveries(c, sid, text) > 0
 /** How many turns of `sid` answered `text` (the mock echoes the words it got). */
 export const turnsWith = (c: ReplicaCluster, sid: string, text: string) => hostStream(c, sid).filter((l) => l.type === 'result' && String(l.result).includes(text)).length
+/** Every session of the host that was given `text` (the mark a start or a delivery leaves, or its turn), by its stream file. */
+export const sessionsThatHeard = (c: ReplicaCluster, text: string): string[] => fs.readdirSync(path.join(c.base, 'hd', 'streams'))
+  .filter((n) => n.endsWith('.jsonl')).map((n) => n.slice(0, -'.jsonl'.length)).filter((sid) => deliveries(c, sid, text) + turnsWith(c, sid, text) > 0)
 /** The outermost user rows under `v` whose text holds `needle` (a transcript's messages holding it). */
 export function userRowsWith(v: unknown, needle: string): number {
   if (Array.isArray(v)) return v.reduce((n, x) => n + userRowsWith(x, needle), 0)

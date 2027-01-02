@@ -89,6 +89,7 @@ import { ASK_AGAIN_CAPABILITY, createFollowerGateway, holdOptionsOf, PASSING_REF
 import { requestIdOfMessage } from '../lib/op-call-id.js'
 import { createOpenedRequests } from './opened-requests-core.js'
 import { createLeaderHad } from './leader-had-core.js'
+import { createOneStart } from './one-start-core.js'
 import { parseTestRunLabel } from '../lib/test-run-label.js'
 import { awayCardRecordAnswer, hostActsOf, hostActsWords, isCardRecordCall } from './away-host-answers-core.js'
 import { withCardNote } from '../core/org/card-note.js'
@@ -2199,7 +2200,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     if (row) return daemonCommands.run(() => cmdEngine(ws, id, cmd, row))
   }
   switch (cmd.cmd) {
-    case 'start': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdStart(ws, id as number, cmd))
+    case 'start': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : asOneStart(ws, id as number, cmd, () => cmdStart(ws, id as number, cmd)))
     case 'attach': return daemonCommands.run(() => cmdAttach(ws, id as number, cmd))
     case 'line.fate': return daemonCommands.run(() => cmdLineFate(ws, id as number, cmd))
     case 'send': return daemonCommands.run(() => primaryHeldByAct(ws, id as number, cmd) ? undefined : aroundWrite(ws, cmd, () => cmdSend(ws, id as number, cmd)))
@@ -2395,7 +2396,7 @@ function dispatchCommand(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
     // trusted walnut socket asks.
     case 'engine.signIn': return acp.engineSignIn.handle(cmd)
       .then((result) => sendOk(ws, id as number, { result }), (error) => sendError(ws, id as number, 'engine.signIn failed: ' + (error as Error).message))
-    case 'acpStart': return cmdAcpStart(ws, id as number, cmd)
+    case 'acpStart': return asOneStart(ws, id as number, cmd, () => cmdAcpStart(ws, id as number, cmd))
     case 'acpSend': return primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdAcpOp(ws, id as number, cmd, 'prompt')
     case 'acpSteer': return primaryHeldByAct(ws, id as number, cmd) ? undefined : cmdAcpOp(ws, id as number, cmd, 'steer')
     case 'acpCancel': return cmdAcpOp(ws, id as number, cmd, 'cancel')
@@ -3864,6 +3865,7 @@ const followerGateway = createFollowerGateway<ServerWebSocket<WsData>>({
     return ws && ws.data?.answersLocal === true ? ws : null
   },
   answersOnline: (ws) => ws.data?.answersOnline === true,
+  leaderHad,
   // One rule for "the leader is away": the test follower.op applies (followerEntry.mayWrite).
   mayWrite: (home, sid) => followerEntry.mayWrite(home, sid),
   kept: (home) => followerHere(home).kept,
@@ -4936,7 +4938,30 @@ const hostStartSessions = {
  * What this host's own Walnut server asks its daemon (follower-entry-core.ts): the cmdFollower* handlers check the socket speaks for the home and
  * send what it answers.
  */
+/** One first session of a task here, its leader's start or this host's own (one-start-core.ts). */
+const oneStart = createOneStart({
+  walnutOf: (home) => walnutOfHome(home),
+  startedHere: (home, taskId) => offlineHost.startedRuns(home).find((r) => r.taskId === taskId)?.sid,
+  takes: (home) => (leaderBook.drainsFor(home) ?? []).includes('one-start'),
+  ran: (sid) => sessions.has(sid) || livedHere(sid) || acpRuntimeOwner(sid) !== undefined,
+  sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms) }),
+  log: (level, msg, data) => logMsg(level, msg, data),
+})
+
+/** A start its leader sends (the host's own server for it, where that runs its sessions), by the one-start rule. */
+async function asOneStart(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>, run: () => unknown): Promise<unknown> {
+  const engine = cmd.cmd === 'acpStart'
+  const origin = (cmd.origin && typeof cmd.origin === 'object' ? cmd.origin : {}) as { home?: unknown; task?: unknown }
+  const first = oneStart.leaderStarts(engine ? cmd.ownerHome : origin.home, engine ? cmd.taskId : origin.task, cmd.sid)
+  if ('refused' in first) {
+    return sendError(ws, id, `${String(cmd.cmd)}: this host started task ${String(engine ? cmd.taskId : origin.task)} itself while it was away from your Mac: session ${first.refused}. No second one was started`, { errorKind: 'started_here', startedSid: first.refused }, 'info')
+  }
+  let up: unknown
+  try { return up = await run() } finally { first.over(engine && up === true ? 'engine' : undefined) }
+}
+
 const followerEntry = createFollowerEntry<ServerWebSocket<WsData>>({
+  oneStart,
   fs, leaderBook, offline: offlineHost, hostStart,
   primarySocketOpen: (home) => primarySocketOpen(home),
   followerLinked: (home) => followerSockets.has(home),

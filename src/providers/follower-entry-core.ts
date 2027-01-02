@@ -15,6 +15,7 @@
  * quiet window (primaryAnswers), or its server is back but still taking the journal
  * (pendingHandover), so the journal stays the one writer until the drain ends.
  */
+import type { OneStart } from './one-start-core.js'
 import type { LeaderBook } from './leader-core.js'
 import type { OfflineHost } from './offline-host-core.js'
 import type { HostStart, HostStartAnswer, HostStartPlan, TaskStartFields } from './host-start-core.js'
@@ -82,6 +83,8 @@ export interface FollowerEntryDeps<L> {
   /** Ends a session's process group with SIGTERM (clock-host-start-core.ts `stop`, the same function). */
   stop(sid: string): void
   randomHex(bytes: number): string
+  /** One first session of a task here, the leader's start or this host's (one-start-core.ts). Absent: no start of a leader's is known. */
+  oneStart?: Pick<OneStart, 'hostStarts' | 'leaderComing' | 'engineStarted'>
   /** Tests only: right after an ask's CLI is spawned, before its record. */
   afterAskSpawn?: () => void
   log: Log
@@ -343,7 +346,15 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     if (taskRun) {
       // The leader's own start of it, made here just before it went away: its session, or told it may have run.
       // Before any limit: it takes no place. `check` with `started`: only this is asked, nothing starts (start-core.ts).
-      const ran = !check || cmd.started === true ? offline.taskStarted(home, String(cmd.taskId ?? ''), cmd.opId, typeof cmd.title === 'string' ? cmd.title : undefined) : null
+      const taskId = String(cmd.taskId ?? '')
+      const coming = check ? null : deps.oneStart?.leaderComing(home, taskId)
+      if (coming) {
+        const still = await coming
+        // It is over: everything is asked again from the top, in one step.
+        if (!still) return start(home, cmd, by)
+        return no(`follower.start: your Mac's start of task ${taskId} is still coming up here: session ${still}. Nothing was started now; read it with task_history.`, { errorKind: 'start_unconfirmed', detail: { sessionId: still, taskId }, ran: true })
+      }
+      const ran = !check || cmd.started === true ? offline.taskStarted(home, taskId, cmd.opId, typeof cmd.title === 'string' ? cmd.title : undefined, { placed: cmd.placed === true, engine: deps.oneStart?.engineStarted(home, taskId) }) : null
       if (ran?.ok) return ok({ ...ran.result as Record<string, unknown>, duplicate: true })
       if (ran) { const r = startRefusal(ran.error); return startAnswer(r.ok ? r : { ...r, extra: { ...r.extra, ran: true } }) }
       const room = offline.checkTaskStart(home, sid, cmd.actor, by.person, check ? cmd.unmade === true ? 2 : 1 : undefined)
@@ -372,6 +383,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
   /** One ask's start: refusals before the CLI, the record after it runs (a failed start leaves none). */
   async function startHostAsk(home: string, p: HostStartPlan, cmd: Record<string, unknown>, person?: boolean): Promise<HostStartAnswer> {
     const release = hostStart.begin(home, p.sid, pressed(cmd, { person }))
+    const over = cmd.run === 'task' ? deps.oneStart?.hostStarts(home, p.taskId, p.sid) : undefined
     try {
       const room = cmd.run === 'task' ? offline.checkTaskStart(home, p.sid, cmd.actor, person) : offline.checkSession(home, p.sid, cmd.actor)
       if (!room.ok) return startRefusal(room.error)
@@ -410,6 +422,7 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       return { ok: false, error: 'follower.start: ' + errorText(err), extra: { errorKind: 'internal' } }
     } finally {
       release()
+      over?.()
     }
   }
 

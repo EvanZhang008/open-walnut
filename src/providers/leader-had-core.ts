@@ -10,9 +10,14 @@
  * resend of one relay too: the call is forgotten only when every one of them was refused with nothing done
  * (one the leader slept on, gateway-core.ts relayCameLateMs, answers for that one alone).
  *
+ * A caller that gives its create a key (`idempotency_key`) asks it again as a new call as often as the same
+ * one (a plugin job's call gets a new id each time), so a keyed create is known by its key too.
+ *
  * In memory, the last `max` calls: a daemon restarted in between knows none, and goes by what it finds alone.
  */
-import { messageIdOfCall } from '../lib/op-call-id.js'
+import { CALL_ID_ARG, CALL_ID_RE, messageIdOfCall } from '../lib/op-call-id.js'
+import { createPayloadOf, KEY_CONFLICT_WORDS, stableJson } from '../core/task-create-key.js'
+import { CREATE_START_ONLY } from '../replica/away-create-fields.js'
 
 /** The ops whose second run makes a second thing. */
 const MAKES = ['task_create', 'task_send', 'session_send', 'task_start', 'session_start']
@@ -38,16 +43,40 @@ export function didNothing(name: unknown, r: { error?: unknown; errorCode?: unkn
   return !(name === 'task_create' && idIn(r.detail))
 }
 
+/** What a call is run under: the id its caller named to run it again (`_call_id`, which the server takes first), else its own. */
+function callIdOf(payload: Record<string, unknown>): string {
+  const args = payload.args as Record<string, unknown> | null | undefined
+  const again = args && typeof args === 'object' ? args[CALL_ID_ARG] : undefined
+  return [again, payload.callId].find((id): id is string => typeof id === 'string' && CALL_ID_RE.test(id)) ?? ''
+}
+
+/**
+ * A keyed create's key, and what it asks of the task as one text: what the primary's route compares for the same
+ * key (task-create-key.ts createPayloadOf). How its session starts is no part of it; where is, and the message
+ * only as the description of a task that has none of its own, as the op sends them.
+ */
+function keyedCreateOf(payload: Record<string, unknown>): { key: string; asks: string } | null {
+  const args = payload.args as Record<string, unknown> | null | undefined
+  if (payload.name !== 'task_create' || !args || typeof args !== 'object' || typeof args.idempotency_key !== 'string') return null
+  const { _call_id: _id, _full: _whole, full: _alias, ...given } = args
+  const fields = Object.fromEntries(Object.entries(given).filter(([k]) => !Object.hasOwn(CREATE_START_ONLY, k)))
+  const asks = { ...fields, description: args.description || args.message || args.start_message, launch_cwd: args.cwd, launch_host: args.host }
+  return { key: args.idempotency_key, asks: stableJson(createPayloadOf(asks)) }
+}
+
+interface HadCall { name: string; open: Map<number, number>; did: boolean; keyed: { key: string; asks: string } | null }
+
 export function createLeaderHad(max = 500) {
-  /** By the message id each call names: its op, the forwards of each relay not refused yet, and whether one of them did it (or may have). */
-  const calls = new Map<string, { name: string; open: Map<number, number>; did: boolean }>()
+  /** By the message id each call names: its op, the forwards of each relay not refused yet, whether one of them did it (or may have), and a keyed create's key. */
+  const calls = new Map<string, HadCall>()
+  const underKey = (key: unknown): HadCall | undefined => [...calls.values()].find((c) => !!c.keyed && c.keyed.key === key)
   return {
     /** One forward of relay `relayId` goes to the leader: its first, or a resend. */
     sent(relayId: number, capability: string, payload: Record<string, unknown>): void {
-      const callId = typeof payload.callId === 'string' && /^oc-[A-Za-z0-9_-]{8,48}$/.test(payload.callId) ? payload.callId : ''
+      const callId = callIdOf(payload)
       if (!callId || capability !== 'tools.call' || MAKES.indexOf(String(payload.name)) === -1) return
       const key = messageIdOfCall(callId)
-      const call = calls.get(key) ?? { name: String(payload.name), open: new Map<number, number>(), did: false }
+      const call = calls.get(key) ?? { name: String(payload.name), open: new Map<number, number>(), did: false, keyed: keyedCreateOf(payload) }
       call.open.set(relayId, (call.open.get(relayId) ?? 0) + 1)
       calls.delete(key)
       calls.set(key, call)
@@ -67,6 +96,18 @@ export function createLeaderHad(max = 500) {
     },
     /** By the message id its call names (op-call-id.ts messageIdOfCall). */
     message: (messageId: string): boolean => calls.has(messageId),
+    /** Whether the leader had a create of this key, whatever call it came in. */
+    key: (key: unknown): boolean => underKey(key) !== undefined,
+    /**
+     * The answer to a keyed create this host is about to answer itself, when the leader had that key with other
+     * words for the task: refused as the leader refuses it, before this host makes a second task of it. Null: go on.
+     */
+    conflict(capability: string, payload: Record<string, unknown>): { ok: false; error: { code: string; message: string } } | null {
+      const asked = capability === 'tools.call' ? keyedCreateOf(payload) : null
+      const had = asked ? underKey(asked.key)?.keyed : null
+      if (!asked || !had || had.asks === asked.asks) return null
+      return { ok: false, error: { code: 'idempotency_conflict', message: `${KEY_CONFLICT_WORDS}: your Mac had it with other fields before it went away. Nothing was made here. Send the same fields again, or use a new key for a new task.` } }
+    },
     /** Whether two writes are one call's (a create, and the start it makes). */
     sameCall: (a: unknown, b: unknown): boolean => callOfOpId(a) !== '' && callOfOpId(a) === callOfOpId(b),
     /** By the op id of a write the call makes. */

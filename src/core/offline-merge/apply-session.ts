@@ -75,6 +75,7 @@ import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
 import { folderRecord } from '../sessions/folder-record.js';
 import { isCreatedByKey } from '../task-create-key.js';
+import { startIsTheHosts, yieldOwnStart } from './own-start-cut.js';
 
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -292,6 +293,8 @@ async function adoptRun(
   const { createSessionRecord } = await import('../session-tracker.js');
   const { updateTaskRaw } = await import('../task-manager.js');
   const taskId = task.id;
+  // A start of this Mac's own that its absence cut before it came up gives way to this one.
+  if (!routine) await yieldOwnStart(task, sid);
   const cwd = typeof record.cwd === 'string' && record.cwd.startsWith('/') ? record.cwd : undefined;
   const mode = await allowedRoutineMode(ctx.hostKey, record.mode, sid);
   const effort = typeof record.effort === 'string' && VALID_SESSION_EFFORT_IDS.has(record.effort) ? record.effort as SessionEffort : undefined;
@@ -334,6 +337,7 @@ async function adoptRun(
   rescueAfterBatch(ctx.hostKey, sid);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
   await noteStandInEngine(taskId, record, ctx);
+  if (!routine) await startIsTheHosts(taskId, sid, ctx.hostKey, Number.isFinite(ctx.at) ? ctx.at : Date.now());
   ctx.result.replayed++;
   if (routine) log.session.info('offline handover: adopted a routine run the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, jobId: routine.id, slotMs: routine.slotMs, mode, model });
   else log.session.info('offline handover: adopted the session of a task a plugin job created while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, mode, model });

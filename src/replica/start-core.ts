@@ -42,7 +42,7 @@ const START_TIMEOUT_MS = 45_000
 const SESSIONS_TIMEOUT_MS = 3_000
 /** The start inputs a start here takes; any other needs the Mac. */
 // `create_thread`: the create's thread for a start kept for the Mac (ops/tasks.ts); a start here hands no thread.
-const START_KEYS = new Set(['message', 'cwd', 'cwd_chosen', 'host', 'mode', 'model', 'effort', 'engine', 'no_workspace', 'create_thread'])
+const START_KEYS = new Set(['message', 'cwd', 'cwd_chosen', 'host', 'mode', 'model', 'effort', 'engine', 'no_workspace', 'create_thread', 'with_create'])
 
 /** What a start here waits on, in the words both a start and the start check (start-ceiling.ts) say. */
 const NO_START_CAP = 'This host\'s Walnut server cannot start a task\'s session yet; it updates on your Mac\'s next connect.'
@@ -418,6 +418,8 @@ export function awayStartCore<W extends StartWrite>(deps: StartCoreDeps<W>): Sta
       ...(fresh.insteadOf ? { insteadOf: fresh.insteadOf } : {}),
       context: fresh.context, taskToken: START_TASK_TOKEN, firstMessage: await deps.frame(first, actor, at.job),
       host, actor, ...(at.primaryTask ? { primaryTask: true } : {}), ...(at.check ? { check: true } : {}),
+      // It names its machine or folder, so the primary would start it there too, whatever its load (start-placement.ts).
+      ...(str(b.host) || str(b.cwd) ? { placed: true } : {}),
     }, { timeoutMs: START_TIMEOUT_MS })
     if (r.kind === 'answered') return { answered: true }
     if (at.check) return r.kind === 'refused' ? refusalAnswer(r.code, r.message, r.detail, r.retryAfterMs) : { answered: false, status: 200, body: { checked: true } }

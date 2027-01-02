@@ -20,6 +20,7 @@
 import { createHash } from 'node:crypto'
 import type { OpOutcome } from './executor.js'
 import { ANSWER_SECRET_KEYS } from '../lib/secret-keys.js'
+import { ownRefusal } from './own-refusal.js'
 import { jsonCellCount } from '../core/observability/memory-shape.js'
 
 /** How long a finished call is kept for a retry or a read. */
@@ -158,8 +159,9 @@ export function runsAgain(outcome: OpOutcome): boolean {
   return answerLost(outcome) || outcome.retry === true
 }
 
+/** A call id that names another call: the caller's to put right, under the code a write's own op id is refused with. */
 function refused(message: string): OpOutcome {
-  return { ok: false, message: `Refused, nothing ran: ${message}` }
+  return ownRefusal('op_id_reused', `Refused, nothing ran: ${message}`, { invalidArgs: true as const })
 }
 
 /**

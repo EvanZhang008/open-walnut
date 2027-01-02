@@ -204,6 +204,7 @@ import { resumesEndedCall } from './bg-task-resume.js'
 import { outlivingOf, type OutlivingSource } from '../core/sessions/outliving-work.js'
 import { getSnapshotStatusMode, isSnapshotCovered, noteSuppressedErrorReason } from '../core/session-snapshot-gate.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, CopyRefusedError, classifyDeliveryFailure, EngineSignInRequiredError, isDaemonCommandOutcomeUnknown, isHostLinkFailure, isPermanentDeliveryFailure, isSlowHostFailure, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError } from './delivery-failure.js'
+import { yieldedTo } from '../core/sessions/yielded-starts.js'
 import { linkFailureKind } from './link-failure.js'
 import { trialDialsClosed } from './daemon-dial-gate.js'
 import { describeClaudeLaunchFailure } from './host-runtime-core.js'
@@ -4710,7 +4711,9 @@ export class ClaudeCodeSession {
       // A copy that may not be made (assertCopySource: an untouched fork forked again): a rule's
       // answer before anything was spawned, never a fault and nothing a recovery could send again.
       const copyRefused = err instanceof CopyRefusedError
-      const quietRefusal = folderGone || runtimeMissing || copyRefused
+      // The host made the task's session while this server was away: this one gave way, which is no failure.
+      const gaveWay = yieldedTo(this.claudeSessionId) !== undefined
+      const quietRefusal = folderGone || runtimeMissing || copyRefused || gaveWay
       const startRecovering = this.offerFailedStart(err, !onSpawnSettled && !quietRefusal, startSent)
       // A fresh start that never reached its host ran no CLI, so no conversation exists under its
       // id: the mark makes its next delivery start it under the same id, wherever that delivery
@@ -4747,7 +4750,7 @@ export class ClaudeCodeSession {
         void this.keepUnreadStartLine('unreached')
         if (this.claudeSessionId) void keepStoreWork(this.nameOnTask(this.claudeSessionId))
       }
-      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused || stoppedFirst
+      const quiet = (folderGone && !!onSpawnSettled) || startRecovering || runtimeMissing || copyRefused || stoppedFirst || gaveWay
       log.session[quiet ? 'warn' : 'error']('transport start failed', {
         taskId: this.taskId, host: host ?? 'local', cwd, isRemote: !!sshTarget,
         error: err instanceof Error ? err.message : String(err),
@@ -4763,6 +4766,8 @@ export class ClaudeCodeSession {
       // we got here, silently losing it.
       const e = err instanceof Error ? err : new Error(String(err))
       try { onSpawnSettled?.(false, e) } catch { /* callback must never break error handling */ }
+      // Nobody hears of it: the start that waits for it answers with the task's session (task-start.ts startedElsewhere).
+      if (gaveWay && !onSpawnSettled) { this.resultEmitted = true; this._active = false; return }
       if (!this.resultEmitted) {
         // Always stop bookkeeping so this dead spawn emits no spurious events.
         this.resultEmitted = true

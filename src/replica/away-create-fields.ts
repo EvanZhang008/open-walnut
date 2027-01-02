@@ -16,6 +16,11 @@ import type { TASK_START_INPUT } from '../ops/task-execution.js'
 
 /** The op's own keys that never reach the create route: the start's, the message and how it is to start. */
 type StartOnly = Exclude<keyof typeof TASK_START_INPUT, 'thread'> | 'record_only' | 'start_session' | 'start_message'
+/** Those keys, one by one: a start input the op gains does not compile until it is here (leader-had-core.ts reads them). */
+export const CREATE_START_ONLY: { readonly [K in StartOnly]: true } = {
+  message: true, cwd: true, host: true, model: true, mode: true, engine: true, effort: true, fixes_host: true, user_request: true, create_cwd: true, workspace: true,
+  expect_reply: true, reply_timeout: true, hands_on: true, start_attempt_id: true, record_only: true, start_session: true, start_message: true,
+}
 export type CreateBodyField = Exclude<keyof typeof TASK_CREATE.input, StartOnly> | 'launch_cwd' | 'launch_host' | 'launch_host_asked'
 
 export type AwayCreateRule =

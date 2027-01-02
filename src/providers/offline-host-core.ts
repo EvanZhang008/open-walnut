@@ -543,7 +543,7 @@ export interface OfflineHostDeps {
    */
   reached?: (sid: string, messageId: string) => Promise<boolean>
   /** The calls this host relayed to the leader that make something (leader-had-core.ts). Absent: none known. */
-  leaderHad?: Pick<LeaderHadBook, 'message' | 'write' | 'sameCall'>
+  leaderHad?: Pick<LeaderHadBook, 'message' | 'write' | 'sameCall'> & Partial<Pick<LeaderHadBook, 'key'>>
   /** The sessions the leader started here for a task of `home` and when, by the spawn journal (daemon-spawn-journal.ts), the newest last. Absent: not known. */
   startedForTask?: (home: string, taskId: string) => Array<{ sid: string; at: number }>
   /** How many live sessions this host's memory allows (lib/memory-live-limit.ts), for a message that would start one more. Absent: no limit. */
@@ -1590,28 +1590,47 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * it went away, and no list names it yet: this Walnut's from now on. The very create that made the task,
    * asked again: that session is its start (`ok`). Any other start may be the one that made it, or bring
    * words of its own: nobody here can tell, so it is told the session (`detail.sessionId`), which takes its
-   * words as the task's own from then on. One the leader had and no session shows is told that too; only
-   * that very call waits for the leader. Null: nothing of it ran, so it starts here.
+   * words as the task's own from then on. Null: nothing of it ran here, so it starts here.
+   *
+   * One the leader had and no session shows, by the call or by the key of the create it is the start of: the
+   * leader may be in the middle of it. It starts here all the same where that stays one session: the leader
+   * takes this host's for its own (`one-start`), and it would start it here (`placed`: the start names a machine
+   * or a folder, so no load moves it). Else it is told that, and waits for the leader.
    *
    * A session from before the leader's last copy, which names it for no task, is none of this task's now.
    */
-  function taskStarted(home: string, taskId: string, opId: unknown, title?: string): GatewayResult | null {
+  function taskStarted(home: string, taskId: string, opId: unknown, title?: string, o: { placed?: boolean; engine?: boolean } = {}): GatewayResult | null {
     const copy = slices.get(home)
     const last = (deps.startedForTask?.(home, taskId) ?? [])
       .filter((s) => s.at >= (copy?.asOf ?? 0) - STARTED_BEFORE_COPY_MS || copy?.sessions.some((x) => x.sid === s.sid && x.taskId === taskId)).slice(-1)[0]?.sid
-    const made = last ? recordsOf(home).find((r) => r.kind === 'task-create' && (r as { taskId?: unknown }).taskId === taskId) as { opId?: unknown } | undefined : undefined
+    const made = recordsOf(home).find((r) => r.kind === 'task-create' && (r as { taskId?: unknown }).taskId === taskId) as { opId?: unknown; createKey?: unknown } | undefined
+    /** This start is the one of the very create that made the task here. */
+    const first = !!made && deps.leaderHad?.sameCall(made.opId, opId) === true
     if (last) noteStarted(home, { sid: last, taskId, ...(title ? { title } : {}) })
-    if (last && made && deps.leaderHad?.sameCall(made.opId, opId)) {
+    if (last && first) {
       deps.log('info', 'offline host: the leader started this task here before it went away; no second session', { home, taskId, sid: last })
       return ok({ sid: last, taskId })
     }
-    if (!last && !deps.leaderHad?.write(opId)) return null
-    deps.log('info', 'offline host: a start the leader may have made is not made again', { home, taskId, sid: last })
-    return last
-      ? fail('start_unconfirmed', `Your Mac started task ${taskId} here before it went away, and this may be that start: session ${last}. Nothing was started now. `
+    if (last) {
+      deps.log('info', 'offline host: a start the leader may have made is not made again', { home, taskId, sid: last })
+      return fail('start_unconfirmed', `Your Mac started task ${taskId} here before it went away, and this may be that start: session ${last}. Nothing was started now. `
         + 'Read it with task_history. If it does not have your words, send them to the task with task_send, or start the task again as a new call with a message: it goes on in that session.', { detail: { sessionId: last, taskId } })
-      : fail('start_unconfirmed', `Your Mac had this start of task ${taskId} before it went away, and no session of it shows here: it may still start it. Nothing was started now. `
-        + 'Once your Mac answers, send the very same call again (it runs at most once). If that cannot wait, start the task as a new call; your Mac may then start a second session of it.')
+    }
+    const leaderHad = deps.leaderHad?.write(opId) || (first && made?.createKey !== undefined && deps.leaderHad?.key?.(made.createKey) === true)
+    if (!leaderHad) return null
+    if (o.engine) {
+      return fail('start_unconfirmed', `Your Mac started task ${taskId} here on another engine before it went away. Nothing was started now; once your Mac answers, read it with task_get.`, { detail: { taskId } })
+    }
+    const yields = drainsKind(home, 'one-start')
+    if (yields && o.placed) {
+      deps.log('info', 'offline host: a start the leader had is made here; the leader takes this session for its own', { home, taskId })
+      return null
+    }
+    deps.log('info', 'offline host: a start the leader may have made is not made again', { home, taskId })
+    return fail('start_unconfirmed', `Your Mac had this start of task ${taskId} before it went away, and no session of it shows here: it may still start it. Nothing was started now. `
+      + 'Once your Mac answers, send the very same call again (it runs at most once). '
+      + (yields ? `If that cannot wait, start the task as a new call that names its machine: task_start {"id":"${taskId}","host":"<this machine>"}.`
+        : 'If that cannot wait, start the task as a new call; your Mac may then start a second session of it.'))
   }
 
   /** The sessions of a task on this host: the copy's, and the ones started here that it does not list yet. */

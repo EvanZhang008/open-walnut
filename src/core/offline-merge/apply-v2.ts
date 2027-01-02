@@ -73,7 +73,9 @@ export const LEGACY_HOST_DRAINS_CAP = 32;
  * Kinds only a host made after that cap rose writes: no host that keeps the first LEGACY_HOST_DRAINS_CAP
  * knows them, so they go after every kind such a host may write, and it loses nothing by dropping them.
  */
-export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed', START_PRIMARY_KIND] as const;
+export const NEWER_HOST_KINDS = ['held-thread-id', 'session-act', 'task-start-companion', 'task-create-keyed', START_PRIMARY_KIND, 'one-start'] as const;
+// 'one-start' is no record: a host that started a task itself refuses this server's own start of it (one-start-core.ts), and
+// starts one this server was cut in, because this server takes that session for the task's (own-start-cut.ts).
 /** The one of them a host's drain names too, beside the kinds (drainedV2Kinds). */
 const KEYED_CREATES: (typeof NEWER_HOST_KINDS)[number] = 'task-create-keyed';
 

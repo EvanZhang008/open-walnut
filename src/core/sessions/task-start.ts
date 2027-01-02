@@ -82,6 +82,9 @@ export interface SessionStartParams {
   startAttemptId?: string;
   /** The id this start's words go into the task's running conversation under, once ever (continueTaskConversation). */
   messageId?: string;
+  /** This start is the one of the keyed create that just made the task (ops/tasks.ts): a session the task has by now was
+   *  made by that very create, by its host while this server was cut in it, and has these words already. */
+  withCreate?: boolean;
   source: string;
   /** Answer only once the session really started or failed (an engine switch must know the new id). */
   awaitStart?: boolean;
@@ -752,6 +755,10 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
     const conversation = recovery ? undefined : await taskConversation(task.id, { retire: true });
     if (conversation) {
       if (params.startAttemptId) throw new QuickStartError('This task changed. Review the action again.', 409);
+      if (params.withCreate) {
+        log.session.info('task start: the create this start belongs to started the task already', { taskId: task.id, sessionId: conversation.claudeSessionId });
+        return { taskId: task.id, title: task.title, sessionId: conversation.claudeSessionId, started: true, applied: [] };
+      }
       refuseDifferentPlace(task, conversation, params);
       // A conversation with no live session resumes into a new process: an automatic one takes a
       // slot on its host like a first start, and fails when that host is full.
@@ -1033,6 +1040,8 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
           return { ...result, sessionId: ready.claudeSessionId, started: true };
         }, async (error) => {
           appState?.release();
+          const instead = await startedElsewhere(task, sid, params, requestId);
+          if (instead) return { ...result, ...instead };
           await settle({ state: isDaemonCommandOutcomeUnknown(error) ? 'unconfirmed' : 'failed', error: String(error) });
           throw error;
         });
@@ -1205,6 +1214,32 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
     ...(sent.waits ? { waits: sent.waits } : {}),
     ...(sent.personStoppedAt ? { personStoppedAt: sent.personStoppedAt } : {}), ...(sent.handedOn ? { handedOn: sent.handedOn } : {}), ...(sent.handOnRefused ? { handOnRefused: sent.handOnRefused } : {}),
   };
+}
+/**
+ * The answer of a start that gave way to the session its host made of the task while this server was away
+ * (offline-merge/own-start-cut.ts): that session, which has the words of a create's own start and is given any
+ * others. Null: it failed for a reason of its own.
+ */
+async function startedElsewhere(task: Task, sid: string | undefined, params: SessionStartParams, requestId: string | undefined): Promise<Partial<SessionStartResult> | null> {
+  const { gaveWay, startIsTheHosts, takenOver } = await import('../offline-merge/own-start-cut.js');
+  const to = await gaveWay(task.id, sid);
+  if (!to) return null;
+  // Its reply request names a session that never ran; the words that go on below ask under one of their own.
+  if (requestId) await (await import('../session-requests.js')).deletePendingRequest(requestId);
+  const row = await takenOver(task.id, to);
+  log.session.info('task start: the host started the task while this server was away; that session is the task\'s', { taskId: task.id, sessionId: to, own: sid, taken: !!row });
+  if (!params.withCreate) {
+    if (!row) throw new QuickStartError(`Task ${task.id} was started on its host while this server was away (session ${to}), and that session is not taken over here yet. Nothing was sent. Start it again in a minute: the words go into that session.`, 409, { code: 'session_exists' });
+    const sent = await continueTaskConversation(row, {
+      text: params.message?.trim() || task.description || `Working on task: ${task.title}`, ...(params.messageId ? { messageId: params.messageId } : {}),
+      callerSid: params.callerSid, ...(params.callerJob ? { callerJob: params.callerJob } : {}), ...(params.callerProgram ? { callerProgram: params.callerProgram } : {}),
+      source: keptStartSource(params), startSource: params.source, expectReply: params.expectReply, replyTimeoutSecs: params.replyTimeoutSecs,
+      ...(params.handsOn ? { handsOn: params.handsOn } : {}),
+    });
+    return { sessionId: to, requestId: sent.requestId, started: true, continued: true };
+  }
+  if (!row) await startIsTheHosts(task.id, to, task.last_start?.host ?? '', Date.now());
+  return { sessionId: to, requestId: undefined, started: true };
 }
 const sameHost = (a?: string, b?: string) => (LOCAL_ALIASES.has(a ?? '') && LOCAL_ALIASES.has(b ?? '')) || a === b;
 

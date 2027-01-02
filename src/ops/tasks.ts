@@ -763,10 +763,13 @@ export const TASK_CREATE = defineOp({
     if (typeof launch.cwd === 'string') fields.launch_cwd = launch.cwd
     // A selector still waiting is no host's name: the create records no cwd for the default host from it.
     if (typeof launch.host === 'string') fields.launch_host = launch.host
+    // The start that follows is this create's own: a task of that key that has a session by then was started by
+    // this very create on another machine, while this one was cut in it (core/sessions/task-start.ts withCreate).
+    if (typeof fields.idempotency_key === 'string') launch.with_create = true
     const instruction = message ?? start_message ?? args.description
     if (instruction) launch.message = instruction
     if (!fields.description && instruction) fields.description = instruction
-    if (recordOnly && (message !== undefined || start_message !== undefined || Object.keys(launch).some((k) => k !== 'message'))) {
+    if (recordOnly && (message !== undefined || start_message !== undefined || Object.keys(launch).some((k) => k !== 'message' && k !== 'with_create'))) {
       throw badInput('record_only does not accept execution options. Omit record_only to start work.')
     }
     const created = await call('POST', '/tasks', fields) as

@@ -20,7 +20,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { startReplicaCluster, waitFor, WINDOWS, type ReplicaCluster } from '../helpers/replica-cluster.js'
 import { jobCaller, jobDir, jobPlugin, macConflicts, stepCallId } from '../helpers/plugin-job-rig.js'
-import { deliveries, gatewayCall, hostStream, keepLogsOnFailure, macSessions, macTasks, replicaKnowsDefaultHost, replicaRows, sessionCliPid, turnsWith } from '../helpers/replica-cluster-reads.js'
+import { deliveries, gatewayCall, hostStream, keepLogsOnFailure, macSessions, macTasks, replicaKnowsDefaultHost, replicaRows, sessionCliPid, sessionsThatHeard as heardBy, turnsWith } from '../helpers/replica-cluster-reads.js'
 import { cmd, connectWs } from '../helpers/follower-twin-rig.js'
 
 const PLUGIN = jobPlugin({ id: 'garden', name: 'Garden' })
@@ -79,9 +79,7 @@ describe('a call the primary did, asked again of the host once the primary is aw
     await waitFor(() => sessionCliPid(c, sid) === 0 || null, 30_000, `the CLI of ${sid} to end`)
   }
   const copyHolds = (id: string) => replicaRows(c, 'SELECT id FROM tasks WHERE id = ?', path.join('tasks', 'tasks.sqlite'), id).length > 0
-  /** Every session of this host that was given `text` (the mark this host's start or a delivery leaves, or its turn), by its stream file. */
-  const sessionsThatHeard = (text: string): string[] => fs.readdirSync(path.join(c.base, 'hd', 'streams'))
-    .filter((n) => n.endsWith('.jsonl')).map((n) => n.slice(0, -'.jsonl'.length)).filter((sid) => deliveries(c, sid, text) + turnsWith(c, sid, text) > 0)
+  const sessionsThatHeard = (text: string): string[] => heardBy(c, text)
 
   beforeAll(async () => {
     // Room for every session here at once, whatever the size of the machine this runs on.

@@ -304,6 +304,14 @@ export function engineSignInOf(err: unknown): EngineSignInRequiredError | null {
   return null;
 }
 
+/** The host started the task itself while this server was away, and refused this server's own start of it (one-start-core.ts). */
+export class StartedHereError extends Error {
+  constructor(readonly startedSid: string) {
+    super(`the host started this task while this server was away: session ${startedSid}`);
+    this.name = 'StartedHereError';
+  }
+}
+
 /**
  * A copy of a conversation that may not be made (claude-code-session.ts assertCopySource): the
  * source is a router's (`scoped`), which keeps to itself, or this server could not read whether

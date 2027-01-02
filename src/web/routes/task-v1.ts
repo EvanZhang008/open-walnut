@@ -626,6 +626,7 @@ taskV1Router.post('/tasks/:id/start', async (req: Request, res: Response, next: 
         userRequest: str('user_request'),
         fixesHost: str('fixes_host'),
         ...(b.create_cwd === true ? { createCwd: true } : {}),
+        ...(b.with_create === true ? { withCreate: true } : {}),
         ...(workspace ? { workspace } : {}),
         ...(noWorkspace ? { noWorkspace: true } : {}),
         engine: b.engine,

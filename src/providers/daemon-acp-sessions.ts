@@ -124,8 +124,12 @@ export function createDaemonAcpSessions<W extends object>(deps: DaemonAcpSession
     const params = cmd as unknown as AcpStartParams
     if (!params.sid || !params.cwd) return sendError(ws, id, 'acpStart: missing sid/cwd')
     const resp = await startWorker(ws, cmd)
-    if (resp.ok) sendOk(ws, id, resp.result ?? {})
-    else sendFrame(ws, { ...resp.refusal, id, ok: false, error: resp.error, errorKind: resp.errorKind, ...(resp.errorKind === 'budget_checking' ? { code: 'BUDGET_CHECKING' } : {}) })
+    if (resp.ok) {
+      sendOk(ws, id, resp.result ?? {})
+      // True: its worker runs (daemon-standalone.ts asOneStart).
+      return true
+    }
+    sendFrame(ws, { ...resp.refusal, id, ok: false, error: resp.error, errorKind: resp.errorKind, ...(resp.errorKind === 'budget_checking' ? { code: 'BUDGET_CHECKING' } : {}) })
   }
 
   /** `ws` null: started by this process manager itself, the session's gate held by its caller. */

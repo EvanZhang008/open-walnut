@@ -596,6 +596,10 @@ export const DAEMON_SOURCE_FILES = [
   'src/providers/opened-requests-core.ts',
   // The calls that make something this host relayed to its leader (leader-had-core.ts).
   'src/providers/leader-had-core.ts',
+  'src/core/task-create-key.ts',
+  'src/replica/away-create-fields.ts',
+  // One first session of a task here, the leader's start or this host's own (one-start-core.ts).
+  'src/providers/one-start-core.ts',
   // Which calls close which task, read as the op executor reads them (offline-host-core.ts holdOwnClose).
   'src/ops/close-call.ts',
   'src/ops/arg-hints.ts',

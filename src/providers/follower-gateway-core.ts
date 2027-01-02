@@ -66,6 +66,7 @@
  * (none configured, below the floors, turned off) answers as before and counts nothing.
  */
 
+import type { LeaderHadBook } from './leader-had-core.js'
 import { isNotTakenWhy, NOT_TAKEN_WHY, type RefusalPasses } from '../core/leader/not-taken-why.js'
 import { HOST_ACTS_WHY, hostActsOf, hostActsWords } from './away-host-answers-core.js'
 
@@ -248,6 +249,8 @@ export interface FollowerGatewayDeps<S> {
   holdForLeader?(call: HandOff, about?: HoldAbout): FollowerGatewayResponse | null
   /** Whether that follower takes a same-host send while the leader answers (its hello's `answersOnline`). */
   answersOnline?(ws: S): boolean
+  /** What this host's leader had before it went away (leader-had-core.ts). Absent: not known. */
+  leaderHad?: Pick<LeaderHadBook, 'conflict'>
   /**
    * This host keeps a follower of `home` that answers its calls, linked now or not (the twins'
    * followerHere(home).kept: a spec the leader configured for a program that answers them). Counts an own
@@ -346,6 +349,9 @@ export function createFollowerGateway<S>(deps: FollowerGatewayDeps<S>) {
     const ws = deps.follower(call.home)
     if (!ws) return false
     if (call.online ? deps.answersOnline?.(ws) !== true : !deps.mayWrite(call.home, call.callerSid)) return false
+    // A call this host is about to answer alone that its leader had in other words: answered here (leader-had-core.ts).
+    const had = call.online ? null : deps.leaderHad?.conflict(call.capability, call.payload)
+    if (had) { respond(had); return true }
     const relayId = again ? again.relayId : deps.nextRelayId()
     const entry: Pending = { ws, call, respond, timer: null, ...(again ? { lagSince: again.lagSince } : {}) }
     pending.set(relayId, entry)
