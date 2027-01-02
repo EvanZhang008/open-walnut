@@ -221,7 +221,7 @@ describe('each reader of his messages on a thread says which "he reacted" it mea
     'web/src/components/org/sent-in-place.ts > asSaid': 'the words he sent from a Request\'s Reply, drawn as a message of his in it from his press on: that send names the card\'s own thread (useBoxReply), and the copy is only drawn, never put in the thread',
     'web/src/components/org/thread-drawn-now.ts > repliedOn': 'only asks what the words he just sent from a Reply read, until the server holds them: that send names the card\'s own thread and a message of it, and no message is added',
     'web/src/components/org/thread-drawn-now.ts > heardOn': 'the web\'s own copy of the Follow up he just sent from a card, until the server answers',
-    'web/src/components/sessions/chat-card-reply.tsx > useCardReply': 'the words of the Reply on its way from a chat card, handed to the key that goes to them in the chat (chat-card-to-said.tsx): only looked up there, never put on the thread',
+    'web/src/components/sessions/chat-card-reply.tsx > MineUnder': 'his words sent from a chat card, drawn in his bubble on it and looked up among the rows of the chat: never put on the thread',
     'web/src/components/sessions/chat-card-reply.tsx > SentReplies': 'the bubble of his Reply on its way from a chat card, drawn under that card until the stored thread holds it: the card\'s field sends it on the card\'s own thread, and the copy is never put on the thread',
   }
   it('every writer of the Follow up mark is listed, and each knows the send named its thread', () => {

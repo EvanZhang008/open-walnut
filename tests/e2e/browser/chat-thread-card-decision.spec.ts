@@ -7,6 +7,7 @@
  * garden data; the chat's rows are mocked over a real lead task's threads.
  */
 import { expect, test } from '@playwright/test'
+import { choseOn, LIGHT_RUN } from './card-look-run'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -25,32 +26,32 @@ const made: string[] = []
 const lead = { task: '' }
 let releaseServer: RestoreServerFlags | null = null
 // OLD was merged into ROOF, which waits on the user; the reply's card names OLD.
-const PRICE = 'th-00000000ce01', FENCE = 'th-00000000ce02', OLD = 'th-00000000ce03', ROOF = 'th-00000000ce04'
+const PAINT = 'th-00000000ce01', FENCE = 'th-00000000ce02', OLD = 'th-00000000ce03', ROOF = 'th-00000000ce04'
 const at = (minAgo: number) => new Date(Date.now() - minAgo * 60_000).toISOString()
 const REPLY_AT = at(20)
 const FILED_AT = new Date(Date.parse(REPLY_AT) + 1_300).toISOString()
-const QUESTION = 'CD_Q From which day is the new paint used?'
+const QUESTION = 'CD_Q Which paint does the garden bench get?'
 // The ask written again since the reply: the card says it once, as it stands now.
-const PRICE_NOW = 'CD_PNOW Last year it started on the first of November; two guests found that early, and one left.'
-const PRICE_WORDS = 'CD_PRICE Last year it started on the first of November, and two guests asked why so early.'
+const PAINT_NOW = 'CD_PNOW The old paint on the garden bench has gone; the brush and the sandpaper are ready.'
+const PAINT_WORDS = 'CD_PAINT The old paint on the garden bench is going, and the brush is ready.'
 const FENCE_WORDS = 'CD_FENCE The fence is painted; both gates close.'
 const ROOF_WORDS = 'CD_ROOF The roof leaks over the shed door.'
 const ROOF_NOW = 'CD_NOW The gutter hangs loose; a roofer can come on Monday.'
 const ROOF_Q = 'CD_ROOFQ Do we mend the roof or cover it?'
 const OLD0 = 'th-00000000ce05'
 const GUTTER_WORDS = 'CD_GUTTER The gutter drips by the gate.'
-const LIGHT = 'CD_LIGHT The price list is still being checked.'
-const CHOICES = ['1 November', '15 November', '1 December']
-const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : `needs" ask="${QUESTION}" options="1 November; 15 November`}" latest="Filed"/>`
-const PARTS: Array<[string, string]> = [[PRICE, PRICE_WORDS], [FENCE, FENCE_WORDS], [OLD0, GUTTER_WORDS], [OLD, ROOF_WORDS]]
+const LIGHT = 'CD_LIGHT The paint tins are still being counted.'
+const CHOICES = ['Moss green', 'Straw yellow', 'Brick red']
+const endOf = (id: string) => `<walnut-card thread="${id}" state="${id === FENCE ? 'answered' : `needs" ask="${QUESTION}" options="Moss green; Straw yellow`}" latest="Filed"/>`
+const PARTS: Array<[string, string]> = [[PAINT, PAINT_WORDS], [FENCE, FENCE_WORDS], [OLD0, GUTTER_WORDS], [OLD, ROOF_WORDS]]
 const RAW = PARTS.map(([id, words]) => [cardOpenLine(id), words, endOf(id)].join('\n')).join('\n\n')
-// A newer row of the price's thread that only says the work goes on, and that it asks nothing: one light line, which takes no decision off the card above it.
-const LIGHT_RAW = [cardOpenLine(PRICE), LIGHT, `<walnut-card thread="${PRICE}" state="working" needs="nothing" latest="Checking"/>`].join('\n')
+// A newer row of the bench's thread that only says the work goes on, and that it asks nothing: one light line, which takes no decision off the card above it.
+const LIGHT_RAW = [cardOpenLine(PAINT), LIGHT, `<walnut-card thread="${PAINT}" state="working" needs="nothing" latest="Checking"/>`].join('\n')
 const ROWS = [
-  { role: 'user', msgId: 'cd-1', timestamp: at(21), text: 'CD_ASK how do the price and the fence stand?' },
-  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n'), wrote: [{ id: PRICE, title: 'Paint colour', turnAt: FILED_AT }, { id: FENCE, title: 'Fence', turnAt: FILED_AT }, { id: ROOF, title: 'Roof', turnAt: FILED_AT }] },
+  { role: 'user', msgId: 'cd-1', timestamp: at(21), text: 'CD_ASK how do the bench and the fence stand?' },
+  { role: 'assistant', msgId: 'cd-2', timestamp: REPLY_AT, text: PARTS.map(([, w]) => w).join('\n\n'), hidden: PARTS.map(([id]) => `${cardOpenLine(id)}\n${endOf(id)}`).join('\n'), wrote: [{ id: PAINT, title: 'Paint colour', turnAt: FILED_AT }, { id: FENCE, title: 'Fence', turnAt: FILED_AT }, { id: ROOF, title: 'Roof', turnAt: FILED_AT }] },
   { role: 'user', msgId: 'cd-2b', timestamp: at(16), text: 'CD_MORE is the list checked?' },
-  { role: 'assistant', msgId: 'cd-3', timestamp: at(15), text: LIGHT, hidden: `${cardOpenLine(PRICE)}\n<walnut-card thread="${PRICE}" state="working" needs="nothing" latest="Checking"/>` },
+  { role: 'assistant', msgId: 'cd-3', timestamp: at(15), text: LIGHT, hidden: `${cardOpenLine(PAINT)}\n<walnut-card thread="${PAINT}" state="working" needs="nothing" latest="Checking"/>` },
 ]
 
 test.setTimeout(240_000)
@@ -65,11 +66,11 @@ test.beforeAll(async ({ request }) => {
   made.push(lead.task)
   const thread = (id: string, title: string, words: string, more: object) => ({ id, title: `${title} ${STAMP}`, titled: true, state: 'answered', reply: words, replyAt: FILED_AT, createdAt: at(60), updatedAt: FILED_AT, messages: [{ id: `tm-${id.slice(3, -2)}${id.slice(-2)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID } }], ...more })
   // The question as the thread stored it: the reply `cd-2` put it, by the id the thread waits with.
-  const asked = { id: `tm-${PRICE.slice(3)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, req: 1, round: 'A', readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID },
+  const asked = { id: `tm-${PAINT.slice(3)}`, at: at(60), text: 'CD_OLD a question from before', via: 'chat', sid: MOCK_SESSION_ID, req: 1, round: 'A', readAt: at(50), answer: { text: 'CD_OLD an answer from before', at: at(59), sid: MOCK_SESSION_ID },
     replies: [{ name: 'A1', id: 'rp-00000000ce01', at: at(59), filedAt: at(59), kind: 'answer', text: 'CD_OLD an answer from before', from: 'answer', acted: { how: 'ack', at: at(50) } },
-      { name: 'A2', id: 'rp-00000000ce02', at: FILED_AT, filedAt: FILED_AT, kind: 'ask', text: PRICE_NOW, ask: QUESTION, askId: 'ak-00000000ce01', options: CHOICES, from: 'summary', write: 'cd-2' }] }
+      { name: 'A2', id: 'rp-00000000ce02', at: FILED_AT, filedAt: FILED_AT, kind: 'ask', text: PAINT_NOW, ask: QUESTION, askId: 'ak-00000000ce01', options: CHOICES, from: 'summary', write: 'cd-2' }] }
   writeLeadThreads(walnutHome, lead.task, [
-    thread(PRICE, 'Paint colour', PRICE_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, messages: [asked], options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
+    thread(PAINT, 'Paint colour', PAINT_NOW, { state: 'needs', ask: QUESTION, askId: 'ak-00000000ce01', needsAt: FILED_AT, messages: [asked], options: CHOICES.map((label, k) => ({ id: `o-${k}`, label, ...(k === 1 ? { recommended: true } : {}) })) }),
     thread(FENCE, 'Fence', FENCE_WORDS, {}),
     thread(OLD0, 'Old gutter', GUTTER_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
     thread(OLD, 'Old roof', ROOF_WORDS, { closed: { how: 'dropped', at: at(8), by: 'agent' }, mergedInto: { id: ROOF, title: `Roof ${STAMP}`, at: at(8), by: 'agent' } }),
@@ -99,25 +100,26 @@ test('a card that waits on a decision asks it with its choices, and never an Ack
   await expect(hist).toContainText('CD_ASK', { timeout: 60_000 })
   await pickCards(page, page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`))
   const card = (id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`)
-  const price = card(PRICE).first(), fence = card(FENCE), roof = card(OLD)
+  const paint = card(PAINT).first(), fence = card(FENCE), roof = card(OLD)
 
-  await expect(price.getByTestId('org-thread-decision-question')).toBeVisible({ timeout: 30_000 })
-  await expect(price.getByTestId('org-thread-decision-question')).toContainText(QUESTION)
-  await expect(price.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(CHOICES.length)
+  await expect(paint.getByTestId('org-thread-decision-question')).toBeVisible({ timeout: 30_000 })
+  await expect(paint.getByTestId('org-thread-decision-question')).toContainText(QUESTION)
+  await expect(paint.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(CHOICES.length)
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/1-asks.png` })
-  // Its words once, its title once, and no key that would put the question away unanswered.
-  await expect(price.getByText(PRICE_NOW).filter({ visible: true })).toHaveCount(1)
-  await expect(price.getByText(PRICE_WORDS)).toHaveCount(0)
-  await expect(price.getByText(QUESTION).filter({ visible: true })).toHaveCount(1)
-  await expect(price.getByTestId('org-thread-description-add').filter({ visible: true })).toHaveCount(1)
-  await expect(price.getByText(`Paint colour ${STAMP}`).filter({ visible: true })).toHaveCount(1)
-  await expect(price.getByRole('button', { name: /Acknowledge/ }).filter({ visible: true })).toHaveCount(0)
-  await expect(price.getByTestId('chat-thread-card-reply')).toHaveCount(0)
-  await expect(card(PRICE), 'the light row is there, under it').toHaveCount(2)
-  await expect(card(PRICE).last()).toContainText(LIGHT)
-  await expect(card(PRICE).last().getByTestId('org-answer-option')).toHaveCount(0)
-  await expect(card(PRICE).last(), 'the thread waits on him').not.toContainText('No action needed')
+  // Its words once, its title once.
+  await expect(paint.getByText(PAINT_NOW).filter({ visible: true })).toHaveCount(1)
+  await expect(paint.getByText(PAINT_WORDS)).toHaveCount(0)
+  await expect(paint.getByText(QUESTION).filter({ visible: true })).toHaveCount(1)
+  await expect(paint.getByTestId('org-thread-description-add').filter({ visible: true }), 'the lighter card has none').toHaveCount(LIGHT_RUN ? 0 : 1)
+  await expect(paint.getByText(`Paint colour ${STAMP}`).filter({ visible: true })).toHaveCount(1)
+  // With the daily switches it has one, as on its Threads card: it closes the question with nothing chosen (src/core/org/decision-ack.ts).
+  await expect(paint.getByRole('button', { name: /Acknowledge/ }).filter({ visible: true })).toHaveCount(LIGHT_RUN ? 1 : 0)
+  await expect(paint.getByTestId('chat-thread-card-reply')).toHaveCount(0)
+  await expect(card(PAINT), 'the light row is there, under it').toHaveCount(2)
+  await expect(card(PAINT).last()).toContainText(LIGHT)
+  await expect(card(PAINT).last().getByTestId('org-answer-option')).toHaveCount(0)
+  await expect(card(PAINT).last(), 'the thread waits on him').not.toContainText('No action needed')
   // A card whose thread was merged asks what the thread it went into asks.
   await expect(roof.getByTestId('org-thread-decision-question')).toContainText(ROOF_Q)
   await expect(roof.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
@@ -137,15 +139,15 @@ test('a card that waits on a decision asks it with its choices, and never an Ack
     w.__sent = []
     w.__capturedWs.send = (d) => { w.__sent.push(String(d)); send(d) }
   })
-  await price.getByTestId('org-answer-option').filter({ hasText: '1 December' }).click()
-  await expect(price).toContainText('Chose 1 December', { timeout: 20_000 })
-  await expect(price.getByTestId('chat-thread-card-chose'), 'the head says it too').toHaveText('Chose')
+  await paint.getByTestId('org-answer-option').filter({ hasText: 'Brick red' }).click()
+  await choseOn(paint, 'Brick red')
+  if (!LIGHT_RUN) await expect(paint.getByTestId('chat-thread-card-chose'), 'the head says it too').toHaveText('Chose')
   // Chosen: the card's words are there again, or the thread's; never neither.
-  await expect.poll(() => price.getByText(/CD_PRICE|CD_PNOW/).filter({ visible: true }).count()).toBe(1)
+  await expect.poll(() => paint.getByText(/CD_PAINT|CD_PNOW/).filter({ visible: true }).count()).toBe(1)
   await page.evaluate(() => document.fonts.ready)
   await page.screenshot({ path: `${SHOTS}/2-chose.png` })
   // One message went into this chat's session, on this thread, saying the choice.
   const sends = (await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).map((d) => JSON.parse(d) as { method?: string; payload?: { sessionId?: string; threadId?: string; message?: string } }).filter((f) => f.method === 'session:send')
-  expect(sends.map((f) => [f.payload?.sessionId, f.payload?.threadId, f.payload?.message])).toEqual([[MOCK_SESSION_ID, PRICE, '1 December']])
+  expect(sends.map((f) => [f.payload?.sessionId, f.payload?.threadId, f.payload?.message])).toEqual([[MOCK_SESSION_ID, PAINT, 'Brick red']])
   expect(errors).toEqual([])
 })

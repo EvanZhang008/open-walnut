@@ -117,12 +117,17 @@ describe('a card drawn twice: a send from one copy reads what goes with his word
     expect(went[0]).toMatchObject({ text: 'After the rain, half of it', press: { ask: 'ask-mulch-1' }, begun: expect.anything() })
   })
 
-  it('the lighter card\'s "Reply to thread" while his decision is waited for: his words answer the decision', async () => {
+  /** A card with one Request open has no field at its foot: its menu opens one. */
+  const openField = async () => {
+    await say(copy(1).querySelector('[data-testid="org-thread-menu-btn"]')!, 'click')
+    await say([...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent!.includes('New request'))!, 'click')
+  }
+  it('the lighter card\'s field for the thread while his decision is waited for: his words answer the decision', async () => {
     Object.assign(flags, { threads_light_card: true, threads_keys_below: true, threads_request_response: true })
     draft = cardDraftKey(ID)
     const field: Field = (n) => copy(n).querySelector('.light-foot-field textarea')
     await draw(STATUSES.decide)
-    await say(copy(1).querySelector('[data-testid="org-thread-reply-key"]')!, 'click')
+    await openField()
     await begin(field, 'After the rain, half of it')
     await send(field)
     expect(went[0]).toMatchObject({ text: 'After the rain, half of it', press: { ask: 'ask-mulch-1' } })
@@ -134,7 +139,7 @@ describe('a card drawn twice: a send from one copy reads what goes with his word
     draft = cardDraftKey(ID)
     const field: Field = (n) => copy(n).querySelector('.light-foot-field textarea')
     await draw(STATUSES.decide, [1])
-    await say(copy(1).querySelector('[data-testid="org-thread-reply-key"]')!, 'click')
+    await openField()
     page.type(field(1)!, 'After the rain, half of it')
     await say(field(1)!, 'input')
     expect([readDraft(draft), document.activeElement === field(1)]).toEqual(['', false])

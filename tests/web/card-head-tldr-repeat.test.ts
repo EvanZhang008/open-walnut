@@ -159,7 +159,7 @@ describe('every card kind hands its head the words it draws', () => {
     const chat = read('web/src/components/sessions/chat-thread-card.tsx')
     expect(chat).toContain('<CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />')
     // Its words while drawn (none while its fold is shut).
-    expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });')
+    expect(chat).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: asking && decides ? questionsDrawn(asking, !asking.heldAsk, asking.heldAsk?.ask) : [] });')
   })
   it('no CardHeadName anywhere without its card\'s drawn words, made by its kind\'s helper', () => {
     const dirs = ['web/src/components/org', 'web/src/components/sessions']

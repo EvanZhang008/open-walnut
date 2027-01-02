@@ -284,7 +284,7 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
   const one = (when: string, said: string[]) => {
     const boxes = Array.from(host.querySelectorAll('[data-testid="org-thread-entry"]')).filter((x) => !x.parentElement!.closest('[data-testid="org-thread-entry"]'))
     expect(boxes.map(words), when).toHaveLength(1)
-    expect(host.querySelectorAll('.org-request-name').length, `${when}: its name once`).toBe(1)
+    expect(words(host).split('Plant the three beds').length - 1, `${when}: its name once`).toBe(1)
     for (const w of said) expect(words(boxes[0]!), when).toContain(w)
   }
   // The page forgets how a card was drawn one turn after it left.
@@ -323,6 +323,9 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     const picked = { asked: 'What goes in the first bed?', askId: 'ask-bed-1', label: 'Leeks', at: at(210), options: BEDS.map((label, i) => ({ id: `o${i}`, label })) }
     await load(row(150, [done], { decided: [picked], picks: [picked] }))
     expect([options(), times('The first bed is dug.'), times('The first bed is planted.')], words(host)).toEqual([0, 0, 0])
+    if (!light) return
+    await act(async () => { host.querySelector<HTMLElement>('[data-testid="org-thread-handled"]')!.click() })
+    expect(host.querySelector('[data-testid="org-thread-handled-list"]')?.querySelectorAll('[data-request]').length, 'whole, in that line').toBe(1)
   })
   it('it folds as the card is next drawn, never under his eyes; his words stay while what is right after them is not handled', async () => {
     const mine = () => Array.from(host.querySelectorAll('.org-request-said')).map(words).filter((x) => x.includes('same')).length

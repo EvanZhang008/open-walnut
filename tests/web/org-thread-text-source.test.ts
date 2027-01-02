@@ -113,8 +113,9 @@ describe('guard: every text block of a card drawn as boxes (thread-card-boxes.ts
     // here with its writer.
     // A box's answer goes through RowWords (card-live-words.tsx), which draws the words being written with their session's answer as writer.
     const desc = [...elements('ThreadReplyDescription'), ...elements('RowWords')]
-    // Five: the decision's words, a box's (its own, or the later copy that holds it: `own`), its other stored answers beside it (`otherWords`, request-more-answers.ts moreBox: each by the session that wrote it), a combined box's, and a Request's Response (RequestCard.tsx `words`).
-    expect(desc).toHaveLength(5)
+    // Six: the words a question was put again with, while the card stands from his press (named by the session that wrote them), and five more: the decision's words, a box's (its own, or the later copy that holds it: `own`), its other stored answers beside it (`otherWords`, request-more-answers.ts moreBox: each by the session that wrote it), a combined box's, and a Request's Response (RequestCard.tsx `words`).
+    expect(desc).toHaveLength(6)
+    expect(desc.filter((a) => /source=\{threadAnswerSource\(\{ text: since\.text/.test(a))).toHaveLength(1)
     expect(desc.filter((a) => /source=\{sourceOfBox\(b, t\)\}/.test(a))).toHaveLength(1)
     expect(desc.filter((a) => /source=\{sourceOfBox\(own, t\)\}/.test(a))).toHaveLength(1)
     // A box's other stored answers, each by the box it stands for; and the combined box (threads_compact, ThreadCompactBox.tsx) draws its combined words and each reply behind its fold through the same RowWords, each with the writer of the box it stands for.

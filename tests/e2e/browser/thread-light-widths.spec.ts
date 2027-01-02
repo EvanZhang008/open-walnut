@@ -23,7 +23,7 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const FLAGS = { ...LIVE_THREADS_FLAGS, threads_request_response: true, threads_conversation_status: true, threads_chat_cards: true, threads_time_view: true, threads_light_card: true }
 const WIDTHS = [240, 280, 320, 360, 420, 560] as const
 const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISOString()
-const OPTIONS = [['A new wheel', '220, forty minutes'], ['Mend the old one', '80, ready on Friday afternoon']] as const, QUESTION = 'A new wheel or the old one?'
+const OPTIONS = [['A new slat', '220, forty minutes'], ['Mend the old one', '80, ready on Friday afternoon']] as const, QUESTION = 'A new slat or the old one?'
 /** Each test has threads of its own: one may run after the other on the same server. */
 let set = 'a', project = ''
 const id = (kind: string, n: number) => `${kind}-0f5${set}${String(n).padStart(8, '0')}`
@@ -31,9 +31,9 @@ const id = (kind: string, n: number) => `${kind}-0f5${set}${String(n).padStart(8
 const STATES = {
   needs: { n: 1, title: 'Garden gate at the back', said: ['The hinges are worn, so new ones come on Friday.', 'New hinges are on and the gate closes.'] },
   acknowledged: { n: 2, title: 'Shelf in the hall', said: ['The boards came this morning.'] },
-  replied: { n: 3, title: 'Winter tyres', said: ['The tyres are on.'] },
-  open: { n: 4, title: 'Which wheel for the bicycle', said: ['The old one is bent.'], asks: true },
-  chosen: { n: 5, title: 'The other bicycle', said: ['Its wheel is bent too.'], asks: true },
+  replied: { n: 3, title: 'Winter covers', said: ['The covers are on.'] },
+  open: { n: 4, title: 'Which slat for the example bench', said: ['The old one is bent.'], asks: true },
+  chosen: { n: 5, title: 'The other example bench', said: ['Its slat is bent too.'], asks: true },
   merged: { n: 6, title: 'The cellar smells', said: ['The drain was dry.'] },
 } as const
 type State = keyof typeof STATES
@@ -73,9 +73,10 @@ async function wide(page: Page, w: number): Promise<void> {
   }, w)
   await framesDrawn(page, 6)
 }
-/** All that is wrong with `cards`, at each width. */
+/** All that is wrong with `cards`, at each width, with each clock as wide as one gets: at nine in the morning a row fits that is cut at noon. */
 async function walk(page: Page, cards: Partial<Record<string, Locator>>): Promise<string[]> {
   const out: string[] = []
+  await page.locator('.org-request-when').evaluateAll((all) => { for (const e of all) for (const t of e.childNodes) if (t.nodeType === Node.TEXT_NODE && /^\d{1,2}:\d{2} [AP]M$/.test(t.nodeValue!.trim())) t.nodeValue = '12:58 PM' })
   for (const w of WIDTHS) { await wide(page, w); for (const [k, card] of Object.entries(cards)) out.push(...(await crowded(card!)).map((x) => `${w} ${k}: ${x}`)) }
   return out
 }
@@ -89,7 +90,7 @@ async function press(page: Page, of: (k: State) => Locator): Promise<void> {
   expect(await heights(page, of('acknowledged')), 'as tall as before his press, at every width').toEqual(before)
   const asked = await heights(page, of('chosen'))
   await of('chosen').getByRole('button', { name: /Mend the old one/ }).click()
-  await expect(of('chosen').locator('.org-thread-entry-meta')).toContainText('Replied')
+  await expect(of('chosen').locator('.org-thread-entry-meta')).toContainText('Acknowledged')
   expect(await heights(page, of('chosen')), 'as tall as before his pick, at every width').toEqual(asked)
 }
 
@@ -123,7 +124,7 @@ test('in the chat', async ({ page }) => {
   // sweep-keys: words in a field, and its Enter.
   expect(await walk(page, { replied: of('replied') }), 'as he writes').toEqual([])
   await page.keyboard.press('Enter')
-  await expect(of('replied').getByTestId('chat-thread-card-says')).toHaveText(/^Replied: Thank you/)
+  await expect(of('replied').getByTestId('chat-thread-card-sent')).toContainText('Thank you, and please put the old ones in the cellar')
   expect(await walk(page, cards), 'after he acted').toEqual([])
 })
 
@@ -141,11 +142,11 @@ test('on the Threads page', async ({ page }) => {
   await expect(of('merged').getByText(/merged in/i)).toHaveCount(0)
   expect(await walk(page, cards), 'before he acts').toEqual([])
   await press(page, of)
-  await key(of('replied'), 'Reply').first().click()
+  await of('replied').locator('li.is-request .reply-open-plain').first().click()
   // sweep-keys: words in a field, and its Enter.
   await page.keyboard.type('Thank you, and please put the old ones in the cellar')
   await page.keyboard.press('Enter')
-  await expect(of('replied')).toContainText('Replied')
+  await expect(of('replied')).toContainText('Thank you, and please put the old ones in the cellar')
   expect(await walk(page, cards), 'after he acted').toEqual([])
   await pane.getByTestId('org-threads-view-time').first().click()
   await pane.getByTestId('org-threads-time-conversation').first().click()

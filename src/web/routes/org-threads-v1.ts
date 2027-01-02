@@ -1467,8 +1467,18 @@ orgThreadsV1Router.post('/tasks/:id/threads/:thread/undo', leaderOnly, route(asy
   // The thread as the card names it, never followed through a merge: a merged thread's own record has an Undo too.
   const id = threadIdOf(req)
   const named = await namedPlace(task.id, id, ownerOf(req, b))
+  // His own choice on a decision, named by the decision's id: taken back while another option could still be pressed (core/org/thread-pick-back.ts).
+  if (b.kind === 'pick') {
+    const askId = str(b, 'ask_id')
+    if (!askId) throw new RouteError(400, 'bad_request', 'ask_id must be the id of the decision whose choice is taken back.')
+    const node = named?.node ?? (await threadWhereItLives(task.id, id, false))?.node ?? task.id
+    const { takePickBack } = await import('../../core/org/thread-pick-back.js')
+    const { undone, sent } = await takePickBack(node, id, askId)
+    const now = (await readThreads(node)).threads.find((t) => t.id === id)
+    return void res.json({ task_id: node, undone, sent, thread: now ? await inItsTree(node, now) : null })
+  }
   const kind = CHANGE_KINDS.find((k) => k === b.kind)
-  if (!kind) throw new RouteError(400, 'bad_request', `kind must be one of ${CHANGE_KINDS.join(', ')}.`)
+  if (!kind) throw new RouteError(400, 'bad_request', `kind must be one of ${CHANGE_KINDS.join(', ')}, pick.`)
   const at = str(b, 'at') ?? ''
   if (!Number.isFinite(Date.parse(at))) throw new RouteError(400, 'bad_request', 'at must be the time of the change, as the thread list gives it (undoable).')
   const other = str(b, 'thread')

@@ -7,6 +7,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { LIGHT_RUN } from './card-look-run'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -96,11 +97,12 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     await expect(cards.nth(1)).toContainText('AS_SECOND')
     await expect(cards.first()).not.toHaveAttribute('data-folded', /.+/)
     await expect(cards.first().getByTestId('chat-thread-card-words')).toContainText('AS_FIRST')
-    await expect(cards.first().getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
+    // The lighter card says no word of newer ones and has no way to them: they stand under it.
+    if (!LIGHT_RUN) await expect(cards.first().getByTestId('chat-thread-card-line-link')).toHaveText(LATEST_WORDS)
     await expect(cards.nth(3)).toContainText('AS_THIRD')
     // An older card's head says what it said then: no state of the thread now over older words.
     await expect(cards.first().getByTestId('org-thread-state')).toHaveCount(0)
-    await expect(cards.nth(3).getByTestId('org-thread-state').first()).toBeVisible()
+    if (!LIGHT_RUN) await expect(cards.nth(3).getByTestId('org-thread-state').first()).toBeVisible()
     // His own wheel to the top, so the chat stops following its end.
     await hist.hover()
     await page.mouse.wheel(0, -4_000)
@@ -108,8 +110,10 @@ for (const [width, height] of [[1440, 900], [390, 844]] as const) {
     fs.mkdirSync(SHOTS, { recursive: true })
     await page.screenshot({ path: `${SHOTS}/answer-stays-${width}.png` })
     // Its Latest reply still goes to the newest card.
-    await cards.first().getByTestId('chat-thread-card-line-link').click()
-    await expect(cards.nth(3).getByTestId('chat-thread-card-title')).toBeFocused()
+    if (!LIGHT_RUN) {
+      await cards.first().getByTestId('chat-thread-card-line-link').click()
+      await expect(cards.nth(3).getByTestId('chat-thread-card-title')).toBeFocused()
+    }
     expect(errors).toEqual([])
   })
 }

@@ -25,6 +25,7 @@
  * written before its first read, so the threads are the server's.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN } from './card-look-run'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -224,7 +225,7 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
   // The full cards: their head, their words drawn by the chat's renderer, their foot.
   await expect(hedge.getByTestId('chat-thread-card-head')).toBeVisible()
   await expect(hedge.getByTestId('chat-thread-card-words').locator('p')).toHaveCount(2)
-  await expect(hedge.locator('.chat-thread-card-foot')).toBeVisible()
+  await expect(hedge.locator(LIGHT_RUN ? '.chat-lighter-foot' : '.chat-thread-card-foot')).toBeVisible()
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
   // His read of the mulch box, as the store records it: greyed as every light card, no label, no Acknowledge.
   await expect(mulch).toHaveAttribute('data-foot', 'read')
@@ -240,9 +241,12 @@ test('bare working and waiting parts are one light row with no Acknowledge; a lo
     badge: el.querySelector('[data-testid="org-thread-state"]')!.getBoundingClientRect().left,
     key: Math.max(...['reply', 'ack'].map((k) => el.querySelector(`[data-testid="chat-thread-card-${k}"]`)?.getBoundingClientRect().right ?? 0)),
   }))
-  const [full, lightEdges] = await Promise.all([edges(hedge), edges(compost)])
-  expect(Math.abs(lightEdges.badge - full.badge)).toBeLessThanOrEqual(0.5)
-  expect(Math.abs(lightEdges.key - full.key)).toBeLessThanOrEqual(0.5)
+  // The lighter look's full card has no badge and its keys at the card's own edge.
+  if (!LIGHT_RUN) {
+    const [full, lightEdges] = await Promise.all([edges(hedge), edges(compost)])
+    expect(Math.abs(lightEdges.badge - full.badge)).toBeLessThanOrEqual(0.5)
+    expect(Math.abs(lightEdges.key - full.key)).toBeLessThanOrEqual(0.5)
+  }
   // Latest reply is the quiet link the title is, no darker, and 10 px or more before the Reply key.
   const latest = await seed.evaluate((el) => {
     const link = el.querySelector<HTMLElement>('[data-testid="chat-thread-card-line-link"]')!

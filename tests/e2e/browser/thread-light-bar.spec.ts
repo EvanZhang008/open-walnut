@@ -62,13 +62,16 @@ test.afterAll(async ({ request }) => { for (const id of made) await removeTask(r
 const decide = (p: Page) => at(p, 'thread-sweep-decide'), ack = (p: Page) => at(p, 'thread-sweep-ack'), clear = (p: Page) => at(p, 'thread-light-clear')
 /** What the key says to a reader: "2 to decide". */
 const says = (key: Locator, words: string) => expect(key).toHaveAttribute('aria-label', new RegExp(`^${words}:`))
+/** The answer marked now is the one before the press: on its way to the next the list passes other cards, and none of them is where it lands. */
+const WAS = 'data-spec-was'
+const markWas = (p: Page) => p.evaluate((was) => { document.querySelector(`[${was}]`)?.removeAttribute(was); document.querySelector('[data-testid="org-rail"] [data-light-here]')?.setAttribute(was, '') }, WAS)
 /** The answer the last press brought him to, and how far under the bar it stands with its card's first line over it. */
-const landed = (p: Page) => p.evaluate(() => {
-  const el = document.querySelector('[data-testid="org-rail"] [data-light-here]') ?? document.querySelector('[data-testid="org-rail"] [data-sweep-at]'), bar = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect(), box = el?.closest('.org-rail-body')?.getBoundingClientRect()
+const landed = (p: Page) => p.evaluate((was) => {
+  const el = document.querySelector(`[data-testid="org-rail"] [data-light-here]:not([${was}])`), bar = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect(), box = el?.closest('.org-rail-body')?.getBoundingClientRect()
   if (!el || !box) return null
   const r = el.getBoundingClientRect(), card = el.closest('.org-thread:not(.thread-decision-only), .thread-time-item')!
   return { id: (card as HTMLElement).dataset.threadId ?? '', under: r.top >= bar.bottom - 0.5, seen: Math.min(r.bottom, r.top + 60) <= box.bottom + 0.5 }
-})
+}, WAS)
 /** Where every card, key and group head stands. */
 const places = (p: Page) => p.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('[data-testid="org-rail"] :is(.org-thread, .thread-list-bar, .thread-light-key, .thread-list-bar-keys, .thread-light-group)')].map((el, i) => { const r = el.getBoundingClientRect(); return [`${i} ${el.dataset.threadId ?? el.className}`, [r.left, r.top, r.width].map((x) => Math.round(x * 10) / 10).join(' ')] })))
 
@@ -95,7 +98,7 @@ for (const w of WIDTHS) {
     await page.screenshot({ path: `${OUT}/${w}-top.png` })
 
     // 2. To each answer, right under the bar, and round again.
-    const goes = async (key: Locator): Promise<string> => { await key.click(); await expect.poll(async () => { const at = await landed(page); return !!at?.under && at.seen }, { timeout: 15_000, message: 'the answer is in sight under the bar' }).toBe(true); await framesDrawn(page, 4); return (await landed(page))!.id }
+    const goes = async (key: Locator): Promise<string> => { await markWas(page); await key.click(); await expect.poll(async () => { const at = await landed(page); return !!at?.under && at.seen }, { timeout: 15_000, message: 'the answer is in sight under the bar' }).toBe(true); await framesDrawn(page, 4); return (await landed(page))!.id }
     expect([await goes(decide(page)), await goes(decide(page))], 'in the list\'s own order, the newest first').toEqual([t.heater, t.stakes])
     await expect(decide(page), 'the next one is above').toHaveAttribute('data-up', '')
     expect(await goes(decide(page)), 'round again').toBe(t.heater)

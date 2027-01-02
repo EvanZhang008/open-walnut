@@ -216,7 +216,7 @@ describe('every decision is one box: its question, description, choices and own 
     expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/\{over\}<DecisionBox /)
     // Its foot's time is when the decision was asked; `asked` is the time of the reader's own message, which would misstate the decision's age.
     // A snoozed one on the lighter card says until when in its status, the one time in that row.
-    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{!\(b\.saidAt \?\? b\.at\) \|\| \(light && !answered && snooze\?\.waits\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
+    expect(fnBody(boxesSrc, 'DecisionRow')).toMatch(/when=\{light && !answered && snooze\?\.waits \? status : !\(b\.saidAt \?\? b\.at\) \? undefined : light \? <LightTime at=\{b\.saidAt \?\? b\.at\} now=\{now\} \/> : clock\(b\.saidAt \?\? b\.at, now\)\}/)
     expect(fnBody(boxesSrc, 'DecisionRow')).not.toMatch(/\bb\.asked\b/)
     // The words the box says, or the summary when its parts say nothing (C4): the model decides (boxesWithDecision).
     expect(body).toMatch(/boxes=\{parts \? boxesWithDecision\(boxes, parts, said\) : boxes\}/)
@@ -254,7 +254,10 @@ describe('every decision is one box: its question, description, choices and own 
     // Held: the card hands its decision the thread's tools without their Snooze, and the held foot
     // draws them after the ask's own tools.
     expect([...raw.matchAll(/threadTools=\{<ThreadTools ([^>]*)\/>\}/g)].map((m) => m[1]!.trim())).toEqual(['t={t} snoozed={snoozed} state={state} watched={watched} snooze={false}'])
-    expect(decision).toMatch(/data-testid="org-thread-held-foot"><span className="ask-card-tools">\{ask\.tools\}\{threadTools\}<\/span>/)
+    // The lighter card has them in its head's menu (thread-light-head.tsx), and only what the list gives the card in this row.
+    expect(decision).toMatch(/data-testid="org-thread-held-foot"><span className="ask-card-tools">\{light \? askSlot\?\.tools : <>\{ask\.tools\}\{threadTools\}<\/>\}<\/span>/)
+    const menu = read(`${ORG_DIR}/thread-light-head.tsx`)
+    for (const key of ['snooze', 'watch']) expect(menu, key).toMatch(new RegExp(`key: '${key}'`))
   })
   it('every decision body kind draws its answer as the others do: options one per row, its field on its own row (review P6)', () => {
     // 2026-12-08: a Board choice's wrapper was not flattened into the answer row, so its options sat

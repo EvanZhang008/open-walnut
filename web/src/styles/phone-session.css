@@ -160,7 +160,7 @@
 
   /* Message text 16 px; code blocks scroll inside themselves. */
   .app-shell-navigation .session-panel .session-history .markdown {
-    font-size: 16px;
+    font-size: var(--chat-text-phone);
     line-height: 1.45;
   }
 

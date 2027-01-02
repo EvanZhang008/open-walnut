@@ -5,7 +5,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { act, createElement } from '../../web/node_modules/react/index.js'
+import { act, createElement, useLayoutEffect } from '../../web/node_modules/react/index.js'
 
 vi.hoisted(() => {
   const m = new Map<string, string>()
@@ -58,7 +58,7 @@ describe('a long answer he has not read', () => {
   })
   it('drawn on a page out of sight, it is cut as that page comes in: the blocks and the room of the key before the paint, the key after', async () => {
     const g = globalThis as unknown as { ResizeObserver?: unknown }, seen: Array<() => void> = []
-    g.ResizeObserver = class { constructor(fn: () => void) { seen.push(fn) } observe() {} disconnect() { seen.length = 0 } }
+    g.ResizeObserver = class { constructor(fn: () => void) { seen.push(fn) } observe() {} unobserve() {} disconnect() { seen.length = 0 } }
     try {
       wide = 0
       await draw({})
@@ -171,12 +171,43 @@ describe('what they ask of the page', () => {
       await list({})
       expect(cards.filter((c) => c.unopened.size).length).toBe(100)
       // Three blocks each: its own width, its top and each block's end; its line; its blocks, twice, and what each one holds.
-      expect(asked).toEqual({ box: 100 * 5, style: 100, query: 100 * 11 })
+      expect(asked).toEqual({ box: 100 * 5, style: 100, query: 100 * 5 })
       const first = { ...asked }
       await list({ updatedAt: 'y' })
       line = 5
       await act(async () => { window.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('resize')) })
       expect(asked).toEqual(first)
     } finally { names.forEach((n, i) => { El[n] = real[i]! }); globalThis.getComputedStyle = style; await act(async () => { root.render(null) }) }
+  })
+  it('those that come in together are all read before any is written, beside parts that write as they come in, and so on a page that comes in', async () => {
+    // Every place read (R) and every block put out of sight or mark set (W), in their order. A turn from W to R lays the page out again.
+    const El = HTMLElement.prototype as unknown as Record<string, (...a: unknown[]) => unknown>, box = El.getBoundingClientRect!, mark = El.toggleAttribute!
+    const hidden = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'hidden') ?? Object.getOwnPropertyDescriptor(Object.getPrototypeOf(HTMLElement.prototype), 'hidden')!
+    let did = ''
+    El.getBoundingClientRect = function (this: unknown) { did += 'R'; return box.call(this) }
+    El.toggleAttribute = function (this: unknown, ...a: unknown[]) { did += 'W'; return mark.apply(this, a) }
+    Object.defineProperty(HTMLElement.prototype, 'hidden', { configurable: true, get() { return hidden.get!.call(this) }, set(v: boolean) { did += 'W'; hidden.set!.call(this, v) } })
+    const turns = () => (did.match(/WR/g) ?? []).length
+    const Writes = () => { useLayoutEffect(() => { did += 'W' }, []); return null }
+    const g = globalThis as unknown as { ResizeObserver?: unknown }, came: Array<() => void> = []
+    g.ResizeObserver = class { constructor(fn: () => void) { came.push(fn) } observe() {} unobserve() {} disconnect() {} }
+    const cards = Array.from({ length: 20 }, (_, i) => new LongAnswers(`th-${i}`))
+    const list = () => act(async () => {
+      root.render(cards.map((card, i) => createElement(LongAnswersOf.Provider, { key: i, value: card }, createElement(LightOpening as never, { t: { id: card.thread }, box: 'tm-1', each: { ...read, reply: { id: `rp-${i}`, at: 'x' } }, p: { text: TEXT, at: 'x' }, live: false }, words), createElement(Writes))))
+    })
+    try {
+      await list()
+      expect(cards.filter((c) => c.unopened.size).length).toBe(20)
+      expect(turns(), 'one layout for all, after what came in with them wrote').toBe(1)
+      await act(async () => { root.render(null) })
+      await vi.waitFor(() => { expect(cutKnown('th-0\nrp-0\nx')).toBeUndefined() })
+      wide = 0
+      await list()
+      expect(cards.filter((c) => c.unopened.size).length).toBe(0)
+      wide = 600
+      did = ''
+      await act(async () => { expect(came, 'one watch for all of them').toHaveLength(1); came[0]!(); expect(out()).toHaveLength(40) })
+      expect(turns()).toBe(0)
+    } finally { El.getBoundingClientRect = box; El.toggleAttribute = mark; Object.defineProperty(HTMLElement.prototype, 'hidden', hidden); delete g.ResizeObserver; await act(async () => { root.render(null) }) }
   })
 })

@@ -13,7 +13,7 @@ export interface BoxSays { says: boolean; chose?: string; there?: boolean; /** T
 
 /** What the chat card around a decision drawn alone says already: its words, `asked` where they asked for a decision (`row`: its message), and `onSays`, told what the decision's box says. */
 /** `keep`: what his choice's grey is kept under while the page lives (AckStayOpts.keep): the card's row is drawn anew as its turn ends. */
-export interface DecisionOnly { said: string; keep?: string; past?: boolean; asked?: { row?: string }; onSays?: (box: BoxSays) => void }
+export interface DecisionOnly { said: string; /** The one question it asks, by its name (questionNameOf); none: what the thread asks first. */ of?: string; keep?: string; past?: boolean; asked?: { row?: string }; onSays?: (box: BoxSays) => void }
 
 /** One thread's whole card drawn away from its own list (org/ThreadRefCard.tsx). */
 export interface ThreadRefCardProps {

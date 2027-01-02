@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { LIGHT_RUN, bringNew } from './card-look-run'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -98,7 +99,7 @@ for (const { w, between, key: run } of RUNS) {
       if (between !== 'words of the task') await page.reload()
       else {
         await agent('patch', older, { reply: `Noted number ${i + 1}.` })
-        if (i < 2) await expect(c).toContainText(`Noted number ${i + 1}.`, { timeout: 20_000 })
+        if (i < 2) { await bringNew(page); await expect(c).toContainText(`Noted number ${i + 1}.`, { timeout: 20_000 }) }
       }
     }
     await page.reload()
@@ -138,17 +139,19 @@ for (const w of [1568, 390] as const) test(`${w}: three questions with one expla
   await page.reload()
   const card = saidCards(pane, id, 'list')
   await expect(card).toHaveCount(1, { timeout: 30_000 })
-  /** Each question `root` draws, every fold of it opened: the options and the chosen one between its words and the next question's. */
+  /** Each question `root` draws, every fold of it opened: the options and the chosen one between its words and the next question's. Its explanation is under it, on the lighter card right over it. */
   const drawn = async (root: Locator) => {
     await unfold(root)
-    return root.evaluateAll((all, [asks, why]) => {
+    return root.evaluateAll((all, [asks, why, over]) => {
+      let whys = 0
       const out: Array<{ ask: string; why: number; options: string[]; chosen: string[]; says: string[] }> = [], seen = (e: Element) => e.getClientRects().length > 0
       for (const r of all) {
         const walk = document.createTreeWalker(r, NodeFilter.SHOW_TEXT)
         for (let n = walk.nextNode(); n; n = walk.nextNode()) {
           const text = (n.nodeValue ?? '').trim(), el = n.parentElement!, ask = asks.find((a) => text.includes(a)), option = el.closest<HTMLElement>('[data-testid="org-answer-option"]')
           if (!text || !seen(el)) continue
-          if (ask && !option) out.push({ ask, why: 0, options: [], chosen: [], says: [] })
+          if (over && text.includes(why)) { whys += 1; continue }
+          if (ask && !option) { out.push({ ask, why: whys, options: [], chosen: [], says: [] }); whys = 0 }
           const on = out.at(-1)
           if (!on) continue
           if (text.includes(why)) on.why += 1
@@ -157,7 +160,7 @@ for (const w of [1568, 390] as const) test(`${w}: three questions with one expla
         }
       }
       return out
-    }, [FARM.map(([q]) => q.ask), WHY] as const)
+    }, [FARM.map(([q]) => q.ask), WHY, LIGHT_RUN] as const)
   }
   // The middle one first: an earlier question and a later one wait with the very same explanation.
   const done = new Set<number>()
@@ -177,7 +180,7 @@ for (const w of [1568, 390] as const) test(`${w}: three questions with one expla
     if (view === 'card') await pane.getByTestId('org-threads-view-card').click(); else await toView(pane, view)
     const root = view === 'card' ? page.getByTestId('one-card').filter({ visible: true }) : saidCards(pane, id, view)
     await expect(root.first()).toBeVisible({ timeout: 30_000 })
-    const want = FARM.map(([q, x]) => ({ ask: q.ask, why: 1, options: q.picks.map((l) => expect.stringContaining(l)), chosen: [expect.stringContaining(x)], says: [expect.stringContaining(x)] }))
+    const want = FARM.map(([q, x]) => ({ ask: q.ask, why: 1, options: q.picks.map((l) => expect.stringContaining(l)), chosen: [expect.stringContaining(x)], says: LIGHT_RUN ? [] : [expect.stringContaining(x)] })) // the check on his option says it there
     await expect.poll(() => drawn(root), { timeout: 30_000, message: `${view}: each question, its options and his answer` }).toEqual(want).finally(() => page.screenshot({ path: `${SHOTS}/farm-${w}-${view}.png` }))
   }
 })

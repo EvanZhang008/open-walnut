@@ -9,6 +9,7 @@
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
+import { choseOn } from './card-look-run'
 import { chatsOf, part, wheelTo } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { pinPageFlags } from './page-flags'
@@ -75,10 +76,10 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
 
     if (then === 'picks') {
       await options(asked).filter({ hasText: 'A wood lid' }).click()
-      await expect(asked).toContainText('Chose A wood lid')
+      await choseOn(asked, 'A wood lid', look === 'lighter')
       await expect.poll(async () => (await acts()).map((r) => [r.acted?.how, r.acted?.pick?.label]), { timeout: 30_000, message: 'answered once' }).toEqual([['choice', 'A wood lid']])
       await shot('3-picked')
-      await expect(asked).toContainText('Chose A wood lid')
+      await choseOn(asked, 'A wood lid', look === 'lighter')
       await wheelTo(page, hist, lower, 14)
       await expect(lower, 'it asks no more').not.toContainText('Needs you to decide')
       await expect(lower.locator('[data-testid="org-answer-option"]:not([disabled]):not([aria-disabled="true"])').filter({ visible: true })).toHaveCount(0)

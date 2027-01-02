@@ -28,6 +28,7 @@ import { answersIn } from './decision-answer';
 import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
 import { openerBoxOf, questionSaid } from './request-more-answers';
 import { besideBox, gaveTo, questionNameOf } from './kept-question';
+import { pickStands } from './pick-change';
 import { ownPart } from './request-runs';
 import { flat, type CardBox, type CardBoxes } from './thread-card-boxes-model';
 import { waitsOn } from './waits-on';
@@ -64,8 +65,8 @@ function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, u
     return options.find((c) => keyOf(c) === key);
   };
   const pick = kept ? options.find((c) => !!c.id && c.id === kept.id) ?? options.find((c) => c.label === kept.label) ?? (kept.each ? { label: kept.label } : undefined) : item || messages.some((m) => m.quoted && m.at === act?.at) ? undefined : byWords();
-  const change = pick && same.map((x) => repickAt(t as RepickThread, x, under)).find(Boolean);
-  return { options, ...(pick ? { pick: pick.label } : {}), ...(change ? { change } : {}) };
+  const change = pick && !pickStands(t, r.askId) && same.map((x) => repickAt(t as RepickThread, x, under)).find(Boolean);
+  return { options, ...(pick ? { pick: pick.label } : {}), ...(change ? { change, ...(r.askId ? { askId: r.askId } : {}) } : {}) };
 }
 
 /** His messages that answered the question `r`, or the same one put otherwise beside it (decision-answer.ts). */
@@ -87,7 +88,14 @@ export interface Decided { ask: string; ended: Ended; chose?: Chose; said?: OrgT
  * card asked it itself (`asked`: else the card after the one that asked would draw the choice a second time). Undefined
  * while it waits on him, when he answered nothing (it was withdrawn or replaced), and with none kept. Pure.
  */
-export function decidedOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY, asked = [] }: { from: number; until?: number | undefined; asked?: readonly string[] }): Decided | undefined {
+export const decidedOn = (t: OrgThread, ask: string | undefined, span: AskedSpan): Decided | undefined => putOn(t, ask, span)?.decided;
+/** The name (questionNameOf) of the question `ask` that the message of a card put, found as decidedOn finds it, whether it waits or is over; none: the thread keeps none so. Pure. */
+export const askPutBy = (t: OrgThread, ask: string, until?: number): string | undefined => putOn(t, ask, { from: 0, until })?.name;
+
+/** When the message that asked was its thread's newest, and the questions the cards beside it asked themselves. */
+interface AskedSpan { from: number; until?: number | undefined; asked?: readonly string[] }
+/** The stored question that message put, by its name, and what he decided on it. */
+function putOn(t: OrgThread, ask: string | undefined, { from, until = Number.POSITIVE_INFINITY, asked = [] }: AskedSpan): { name: string; decided?: Decided } | undefined {
   const words = flat(ask ?? '');
   // The question of the next card can be on the thread a little before that card's reply (a thread_update asks first).
   const to = words ? until : until - ASKS_BEFORE_MS;
@@ -96,14 +104,16 @@ export function decidedOn(t: OrgThread, ask: string | undefined, { from, until =
     .filter((r) => { const at = Date.parse(r.at); return r.kind === 'ask' && !!r.ask?.trim() && at < to && (words ? flat(r.ask) === words : at >= from && !others.has(flat(r.ask))); })
     .map((r) => ({ r, m: m!, beside: m!.replies! })));
   const last = put.reduce<(typeof put)[number] | undefined>((a, b) => (!a || b.r.at >= a.r.at ? b : a), undefined);
-  if (!last || asksNow(last.r, last.beside, t)) return undefined;
-  const { r, m, beside } = last, end = endedOf(t, r.id ?? (r.from === 'opener' ? m.id : undefined), r);
+  if (!last) return undefined;
+  const { r, m, beside } = last, name = questionNameOf(r);
+  if (asksNow(r, beside, t)) return { name };
+  const end = endedOf(t, r.id ?? (r.from === 'opener' ? m.id : undefined), r);
   const chose = choseOn(r, beside, t, m === t.opener ? 'opener' : m.id!, end?.how);
   // A server from before says no end: what the question keeps of his act does.
-  if (end ? end.how !== 'replied' : !chose) return undefined;
+  if (end ? end.how !== 'replied' : !chose) return { name };
   const pick = chose?.pick ?? end?.pick;
   const said = answeredWith(t, r, beside)?.[0];
-  return { ask: flat(r.ask ?? ''), ended: { how: 'replied', ...(pick ? { pick } : {}) }, ...(chose ? { chose } : {}), ...(said && flat(said.text) !== flat(pick ?? '') ? { said } : {}) };
+  return { name, decided: { ask: flat(r.ask ?? ''), ended: { how: 'replied', ...(pick ? { pick } : {}) }, ...(chose ? { chose } : {}), ...(said && flat(said.text) !== flat(pick ?? '') ? { said } : {}) } };
 }
 
 /** What the question `r` was put as since: its choices stand under the words it is asked in last. */

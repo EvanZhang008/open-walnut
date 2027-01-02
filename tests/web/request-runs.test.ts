@@ -90,6 +90,14 @@ describe('the order of a card\'s runs', () => {
     expect(draw(t)).toEqual([['m1', 'm2', 'm3']])
     expect(draw(titled)).toEqual([['m2'], ['m1', 'm3']])
   })
+  it('on the lighter card goes by the earliest of its messages, so boxes filed in another order by a press change no places', () => {
+    const x = (id: string, asked: string[], at: string) => ({ b: { key: id, at, messages: asked.map((a, i) => ({ id: `${id}.${i}`, at: a })) } })
+    const pump = [x('m2', ['02'], '03')], newer = x('m5', ['05'], '06'), older = x('m1', ['01'], '09')
+    const order = (heater: typeof pump) => inAskedOrder([pump, heater], undefined, undefined, true).map((r) => r.map((y) => y.b.key).sort().join())
+    expect(order([older, newer])).toEqual(['m1,m5', 'm2'])
+    expect(order([newer, older])).toEqual(['m1,m5', 'm2'])
+    expect(order([x('m1', ['05', '01'], '09')])).toEqual(['m1', 'm2'])
+  })
 })
 
 describe('what he has in front of him keeps its place', () => {

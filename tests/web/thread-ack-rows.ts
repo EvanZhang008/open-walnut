@@ -45,6 +45,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     ThreadParentLine: card('the thread it hangs under (threads_layers): by its stored parent'),
     'org-thread-head': card('its head, today\'s or the lighter one (threads_light_card): by the switch, never by an acknowledge'),
     LightDetails: card('what the lighter head\'s latest line opens: by his press on that line'),
+    LightWordsAbove: card('above a chat, his words for a question that is over and the field for his next sentence on the lighter card (thread-light-reply.tsx): by what he wrote, never by an acknowledge'),
     LateLine: card('the line that it sat too long with nothing from the node (card-late.tsx): by the clock and what the node writes, never by an acknowledge'),
     ThreadIdMark: card('its id (a developer\'s switch), in the lighter card behind the latest line: by the switches'),
     ThreadUndoLine: card('who merged, split or moved the thread, with its Undo: by what the server says can be undone, never by an acknowledge'),
@@ -76,7 +77,6 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     FoldStayHead: card('where the x was while his x greys the card (stay-label.tsx): drawn by his x, out of the flow, never by an acknowledge'),
     'org-thread-back': card('in the head: news since he acknowledged, or since the card was closed'),
     'org-thread-time': card('in the head: when, or when he acknowledged'),
-    Ago: card('in the head\'s time: how long ago, moved by the list\'s clock (card-clock.tsx)'),
     'org-thread-writer': card('in the head: the other task that wrote last'),
     ThreadLatest: card('in the head: the latest line'),
     SnoozedUntil: card('when it comes back from a snooze'),
@@ -181,7 +181,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   // The boxed card's body (threads_card_boxes): one box per follow-up of his, each with its own Acknowledge.
   'web/src/components/org/thread-card-boxes.tsx': {
     LightFoot: card('the lighter card\'s foot (threads_light_card): by the switch, never by an acknowledge'),
-    HandledKey: card('its line of what he is through with: counted as the card is drawn, so a Request he handles while he looks joins it the next time'),
+    'div.light-handled-row': card('its line of what he is through with: counted as the card is drawn, so a Request he handles while he looks joins it the next time'),
     'org-thread-handled-list': card('what that line opens, under the foot: by his press on it'),
     LightTime: card('when a decision was asked, on the lighter card: by the switch'),
     MoreResponses: card('what he was answered before the decision asked him, over its question: by his message\'s stored replies, never by an acknowledge'),
@@ -227,7 +227,9 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
     BoxLast: card('the mark at the end of its words: never on the lighter card, whose Requests have no last row'),
     'div.org-thread-entry-meta': card('its last row: never on the lighter card, but for an older server\'s'),
     LightTitle: card('its name on the lighter card, in the place of today\'s'),
-    'div.org-request-said': card('his words, drawn one way or the other'),
+    LightSaid: card('his words on the lighter card: by the switch'),
+    SaidBubble: card('his words on today\'s card: by the switch'),
+    'OwnRowContext.Provider': card('draws nothing: a question that stands in the Request finds its own row by it'),
     'div.org-request-words': card('an answer\'s words, drawn one way or the other'),
     LeftReplies: card('words he began here before each answer had a Reply: by his draft'),
     'span.org-request-shared': card('that one reply goes to this and another thread: by the stored box'),
@@ -276,7 +278,7 @@ export const ACK_ROWS: Record<string, Record<string, { kind: AckRowKind; why: st
   // Several unread replies drawn as one box (threads_compact): a box of the boxed card, in the place of the newest of its replies.
   'web/src/components/org/ThreadCompactBox.tsx': {
     BoxLast: card('the mark at the end of its words (threads_keys_below): with the switch, never by an acknowledge'),
-    Bubble: card('his messages those replies answered, once above the combined words, and a later reply\'s own question inside the opened fold: by the replies drawn in the box'),
+    CardSaid: card('his messages those replies answered, once above the combined words, and a later reply\'s own question inside the opened fold: by the replies drawn in the box'),
     'org-thread-entry-head': card('its own status word in the head row every box has (threads_conversation_status): drawn when the server serves the five-status, by the box, never by an acknowledge; its word is held through his stay (useConversations)'),
     'org-thread-compact-parts': card('the replies inside the fold, opened by his click: never drawn by an acknowledge'),
     'org-thread-compact-part': card('one reply inside the opened fold: a reply he read leaves it for Earlier, in his answer\'s card, held'),

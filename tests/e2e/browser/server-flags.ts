@@ -14,6 +14,7 @@ import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { expect, test, type APIRequestContext } from '@playwright/test'
 import { withoutRunMark } from '../../../src/core/experimental'
+import { LIGHT_RUN_FLAGS } from './light-run'
 import { holderId, holdWhenFree, longestHolder, releaseHolds, waitBound, withServerHolds, type Hold } from './server-holds'
 
 /**
@@ -89,7 +90,8 @@ export async function setServerFlags(request: APIRequestContext, flags: Record<s
  * its own. Only a file's FIRST hold waits: a worker that already holds flags fails at once on a conflict,
  * as before, so take all of a file's flags in one call.
  */
-export async function holdServerFlags(request: APIRequestContext, walnutHome: string, flags: Record<string, boolean>): Promise<RestoreServerFlags> {
+export async function holdServerFlags(request: APIRequestContext, walnutHome: string, its: Record<string, boolean>): Promise<RestoreServerFlags> {
+  const flags = { ...LIGHT_RUN_FLAGS, ...its }
   const me = holderId(Math.random().toString(36).slice(2, 10))
   // Each write happens under the lock, so a holder arriving meanwhile never records a value on its way.
   await holdWhenFree<boolean>('flag', walnutHome, me, flags, {

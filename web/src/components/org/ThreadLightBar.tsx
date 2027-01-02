@@ -6,6 +6,9 @@
  *
  * After a press the key says which one the user is at, "3 of 8 to acknowledge", for as long as the black mark stands on it.
  *
+ * "New" stands after them while something came that he has not had on his screen, on any card of the list (thread-light-news.tsx): no
+ * head says it. Its seat is there from the start.
+ *
  * A message from the user that did not go has a red key of its own, "1 not sent", for as long as it is so (light-bar-lost.ts).
  *
  * Nothing here moves while the page is shown: a key with none left leaves its seat empty until the next visit, a count that gets shorter
@@ -22,6 +25,7 @@ import { CLEAR_ALL_PARTS, UNDO_WORD } from './stay-words';
 import { SWEEP_RUN_KEY } from './thread-sweep-frame';
 import { LightWhere } from './ThreadLightWhere';
 import { useLightBar } from './useLightBar';
+import { NEWS_BAR_KEY } from './useNewsLater';
 import type { ThreadSweep } from './useThreadSweep';
 
 const KEYS: ReadonlyArray<{ kind: AskKind; words: (n: number) => string; testId: string; next: string }> = [
@@ -46,7 +50,7 @@ function useMost(n: number, visit: number): number {
 }
 
 export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: ReactNode }) {
-  const { count, up, turn, lost, nextLost, next, land, look } = useLightBar(sweep.light), visit = useVisit();
+  const { count, up, turn, fresh, nextFresh, lost, nextLost, next, land, look } = useLightBar(sweep.light), visit = useVisit();
   // Escape on a card goes back to the key that led to it (thread-sweep-frame.tsx sweepRunKeyOf).
   const [by, setBy] = useState<AskKind>('decide');
   const run: AskKind = count[by] ? by : by === 'read' ? 'decide' : 'read';
@@ -67,6 +71,12 @@ export function LightSweepTop({ sweep, note }: { sweep: ThreadSweep; note: React
           </button>
         );
       })}
+      <span className="thread-light-new" aria-live="polite" data-on={fresh ? '' : undefined}>
+        <button type="button" className="btn btn-sm btn-outline thread-light-key" data-testid={NEWS_BAR_KEY} {...(fresh ? { 'aria-label': 'New: go to it', title: 'What came since you looked: go to it' } : { 'data-seat': '', disabled: true, 'aria-hidden': true })} data-up={fresh === 'up' ? '' : undefined} onClick={nextFresh}>
+          <i className="task-unread-dot" aria-hidden="true" /><span className="thread-light-key-words">New</span>
+          <span className="thread-sweep-go">{ICON_ARROW_DOWN}</span>
+        </button>
+      </span>
       {/* After the two, so it moves neither as it comes. */}
       {lost > 0 && (
         <button type="button" className="btn btn-sm btn-danger thread-light-key is-lost" data-testid="thread-sweep-not-sent" aria-label={`${sweepLostWords(lost)}: go to it`} title={`${sweepLostWords(lost)}: go to it`} data-up={up.lost ? '' : undefined} onClick={nextLost}>

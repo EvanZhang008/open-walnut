@@ -114,9 +114,9 @@
 
 /* The field that stands open in a row of small keys (components/org/open-reply.tsx): as tall as those keys at every width, so
    it makes no row taller. A plain box of the same look stands there until it is used. */
-.reply-open .wn-input { --input-line: 28px; --input-key: 22px; }
+.reply-open .wn-input { --input-line: var(--reply-line); --input-key: 22px; }
 .reply-open .chat-input-container { padding: 0; }
-.reply-open-plain.wn-input { --input-edge: var(--input-edge-shown); box-sizing: border-box; height: var(--input-line); line-height: 26px; color: var(--input-placeholder); cursor: text; overflow: clip; }
+.reply-open-plain.wn-input { --input-edge: var(--input-edge-shown); box-sizing: border-box; height: var(--input-line); line-height: calc(var(--input-line) - 2px); color: var(--input-placeholder); cursor: text; overflow: clip; }
 /* Its word stands where the first letter will. */
 .reply-open > .reply-open-plain.wn-input.is-line { padding-left: 12px; }
 

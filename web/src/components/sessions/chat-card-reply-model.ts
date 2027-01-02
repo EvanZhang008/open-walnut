@@ -157,25 +157,48 @@ const linesOf = (s: string | undefined): string => `\n${(s ?? '').split('\n').ma
 
 /**
  * A row of the chat as his words are placed in it: a saved row (`hidden`: the lines Walnut left out of it, a card line among
- * them draws a card), or a send the page holds until its row comes (`threadId`: the thread it named).
+ * them draws a card), or a send the page holds until its row comes (`threadId`: the thread it named; `queueId`: its id in the chat till then).
  */
-interface PlacedRow { role?: string | undefined; text?: string | undefined; timestamp?: string | undefined; msgId?: string | undefined; hidden?: string | undefined; thread?: { id: string } | undefined; threadId?: string | undefined }
+interface PlacedRow {
+  role?: string | undefined; text?: string | undefined; timestamp?: string | undefined; msgId?: string | undefined; queueId?: string | undefined; hidden?: string | undefined; thread?: { id: string } | undefined; threadId?: string | undefined
+  /** What says which of his sends it is (sendsOf), and how far a send not in the history yet is on its way. */
+  walnutMessageId?: string | undefined; sourceUuid?: string | undefined; userUuid?: string | undefined; mergedUuids?: readonly string[] | undefined; status?: string | undefined
+}
 /** An item of the chat's live end, in its order (SessionChatHistory buildTimeline): a block still streaming, or a send of his. */
 interface LiveItem { kind: string; msg?: PlacedRow; block?: { type: string; content?: unknown; msgId?: string | undefined; parentToolUseId?: string | undefined } }
 
 /** The row a card is in, by its reply's id (the same while it streams and once it is saved), else by its time. */
 export const cardRowOf = (msgId: string | undefined, at: string | undefined): string => msgId ?? at ?? '';
 
-/** What he said in a row of this chat, as one line, and when; the thread it is filed on (null: none yet), and the nearest row above it that draws a card (`under`, cardRowOf; null: none). `lines`: a row filed on none yet, line by line (linesOf). */
-export interface OwnWords { thread: string | null; words: string; at: number; under: string | null; lines?: string }
+/** What he said in a row of this chat, as one line, and when; the thread it is filed on (null: none yet), and the nearest row above it that draws a card (`under`, cardRowOf; null: none). `lines`: a row filed on none yet, line by line (linesOf). `row`: the row they are (cardRowOf), and `over` the next row that draws a card, once it stands. `sends`, `batch`: which send they are (sendsOf). `keys`: the row has keys of its own: queued (Edit, Delete) or failed (Retry, Discard). */
+export interface OwnWords { thread: string | null; words: string; at: number; under: string | null; lines?: string; row: string; over?: string; sends: string; batch?: string; keys?: 'received' | 'failed' }
 /** His words in the rows of this chat, each with its place among the cards, and the last row that draws a card. */
 export interface ChatSaid { said: readonly OwnWords[]; last: string | null }
 
+/** One id of a list of them, each between two line breaks. */
+const among = (ids: string, id: string): boolean => ids.includes(`\n${id}\n`);
+/**
+ * Which send of his a row is, by ids: the one the chat has it under till it is saved, and its line's own uuid, which a send on a
+ * thread takes its id from (src/web/routes/session-chat.ts ownId), so a restart and a reload keep it. None for a line Claude Code made
+ * of several sends. `batch`: the first of the sends Walnut may have put in it (src/core/echo-claims.ts): it may say more than that one.
+ */
+function sendsOf(r: PlacedRow): Pick<OwnWords, 'sends' | 'batch'> {
+  if (r.mergedUuids?.length) return { sends: '' };
+  const ids = [r.queueId, ...[r.msgId, r.sourceUuid, r.userUuid].map((u) => u && `qm-u-${u}`)].filter(Boolean);
+  return { sends: ids.length ? `\n${ids.join('\n')}\n` : '', ...(r.walnutMessageId ? { batch: r.walnutMessageId } : {}) };
+}
+
+/** A card comes after what `into` holds: it stands right under his words since the card before. */
+function cardComes(into: { said: OwnWords[]; last: string | null }, row: string): void {
+  for (let i = into.said.length - 1; i >= 0 && into.said[i]!.over === undefined; i--) into.said[i] = { ...into.said[i]!, over: row };
+  into.last = row;
+}
+
 /** `into` with `r` read after it: a row that draws a card, or words of his under the last one. */
 function readRow(into: { said: OwnWords[]; last: string | null }, r: PlacedRow): void {
-  if (r.role === 'assistant') { if (r.hidden && hasCardLine(r.hidden)) into.last = cardRowOf(r.msgId, r.timestamp); return; }
+  if (r.role === 'assistant') { if (r.hidden && hasCardLine(r.hidden)) cardComes(into, cardRowOf(r.msgId, r.timestamp)); return; }
   const words = r.role === 'user' || r.role === undefined ? flatWords(r.text) : '', thread = r.threadId ?? r.thread?.id ?? null;
-  if (words) into.said.push({ thread, words, at: ms(r.timestamp), under: into.last, ...(thread === null ? { lines: linesOf(r.text) } : {}) });
+  if (words) into.said.push({ thread, words, at: ms(r.timestamp), under: into.last, row: cardRowOf(r.msgId ?? r.queueId, r.timestamp), ...(thread === null ? { lines: linesOf(r.text) } : {}), ...sendsOf(r), ...(r.queueId && (r.status === 'received' || r.status === 'failed') ? { keys: r.status } : {}) });
 }
 
 /**
@@ -210,10 +233,10 @@ export function chatSaidKept(prev: ChatSaid | null, saved: ChatSaid, live: reado
   // review: his words showed on a card still streaming, and went as his row came right under it).
   for (const x of live) {
     if (x.msg) readRow(next, x.msg);
-    else if (x.block && blockDrawsCard(x.block)) next.last = cardRowOf(x.block.msgId, undefined);
+    else if (x.block && blockDrawsCard(x.block)) cardComes(next, cardRowOf(x.block.msgId, undefined));
   }
   return prev && prev.last === next.last && prev.said.length === next.said.length
-    && next.said.every((n, i) => { const p = prev.said[i]!; return p.thread === n.thread && p.words === n.words && p.lines === n.lines && p.under === n.under && Object.is(p.at, n.at); }) ? prev : next;
+    && next.said.every((n, i) => { const p = prev.said[i]!; return p.thread === n.thread && p.words === n.words && p.lines === n.lines && p.under === n.under && p.row === n.row && p.over === n.over && p.sends === n.sends && p.batch === n.batch && p.keys === n.keys && Object.is(p.at, n.at); }) ? prev : next;
 }
 
 /** The store keeps a long message's start only: what of it a row is asked for. */
@@ -253,6 +276,21 @@ function rowSaying(chat: ChatSaid | null, threads: readonly (string | undefined)
 export function saidUnder(chat: ChatSaid | null, card: string, threads: readonly (string | undefined)[], text: string, at: string): boolean {
   const row = rowSaying(chat, threads, text, at);
   return !!row && (row.under === null || row.under === card);
+}
+
+/**
+ * The row of this chat that is the send `key` of his (ThreadMessage.key, or the id the chat has it under), which says `text`: by
+ * an id both keep, never by its words, for a short reply's letters stand in many a longer sentence of his. None known: undefined. Pure.
+ */
+export const rowOfSend = (chat: ChatSaid | null, key: string | undefined, text: string): OwnWords | undefined => (key ? chat?.said.find((o) => among(o.sends, key) || (o.batch === key && o.words === flatWords(text))) : undefined);
+
+/** Whether row `row` says `text` and nothing more. Pure. */
+export const saysOnly = (chat: ChatSaid | null, row: string, text: string): boolean => !!chat?.said.some((o) => o.row === row && o.words === flatWords(text));
+
+/** The row of this chat that says `text` right over the card in row `card`, with no other card between: then the card does not say it. Pure. */
+export function rowOver(chat: ChatSaid | null, card: string, threads: readonly (string | undefined)[], text: string, at: string): string | undefined {
+  const row = rowSaying(chat, threads, text, at);
+  return row?.over === card ? row.row : undefined;
 }
 
 /** Whether a card stands below the card in row `card`: his next send, the chat's last row, is then not right under it. Pure. */
@@ -311,9 +349,10 @@ function replySpanOf(t: OrgThread, row: ReplyRow): { from: number; to: number } 
 /**
  * His words typed on a card of their thread (a Follow up), not his pick on a decision: the decision card shows that itself.
  * The page's guess of words on their way (heardOn) says neither which card they came from nor that they are a pick: a pick
- * stood under an older card of its thread, greyed as replied on, until the server answered (2026-12-24, QA). Pure.
+ * stood under an older card of its thread, greyed as replied on, until the server answered (2026-12-24, QA). One on a question the
+ * thread kept open beside its own is marked there alone (`onQuestion`): it stood under the newest card, which asked another (2027-01-01). Pure.
  */
-const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose && !isLocalWords(m);
+const typedOnCard = (m: OrgThreadMessage): boolean => m.via === 'follow-up' && !m.chose && m.onQuestion?.pick === undefined && !isLocalWords(m);
 
 /**
  * Whether words he typed on a card of `t` stand on the one that is reply `reply`, written at `at` (ms): they name that reply, or,
@@ -339,9 +378,10 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
     const at = ms(m.at);
     // Naming the reply it answers, it is that card's, never the newest one's by its time.
     const to = row.replies && m.replyTo?.id;
+    // His answer to a question stands with that question (chat-card-decided.tsx), never by its time under the card of a later one.
     // Said on words the thread does not hold as they stand: under no card that is an answer of it.
     const elsewhere = !!row.replies?.length && !!m.reReplies?.includes(NO_REPLY);
-    const mine = to ? row.replies!.some((r) => r.id === to) : m.fromCard ? ms(m.fromCard) === ms(row.at) : !elsewhere && !!span && at > span.from && at < span.to;
+    const mine = to ? row.replies!.some((r) => r.id === to) : m.fromCard ? ms(m.fromCard) === ms(row.at) : !elsewhere && !m.onQuestion && !!span && at > span.from && at < span.to;
     const inSpan = typedOnCard(m) && mine;
     // Sent from a card on this page: under that card, whichever span it falls in.
     if (from !== undefined ? from === cardKey : inSpan) out.push({ m, t: on, waits: toldWaits(on, m), undelivered: m.delivery?.state === 'dropped' });
@@ -357,9 +397,9 @@ export function sentRepliesOf(t: OrgThread, row: ReplyRow, cardKey: string, send
  * own (hooks/chat-row-sends.ts); the card says "Sending" (stay-words-sent.ts) until the server took them (`id`, its
  * answer: then they wait for an answer as any Reply). A send that failed takes them away: the field
  * has them back with its "Not sent" line (2026-12-13: while the session's answer to the send was slow,
- * his words were nowhere for 20 s). `left`: the chat was told of its row, and has drawn it if it shows that session.
+ * his words were nowhere for 20 s). `row`: the id the chat has its row under till then. `left`: the chat was told of that row, and has drawn it if it shows that session.
  */
-export interface PendingReply { text: string; at: string; id?: string; left?: true }
+export interface PendingReply { text: string; at: string; id?: string; row?: string; left?: true }
 
 /**
  * How long a Reply the server has not answered holds its card's next one back. A send whose answer
@@ -407,6 +447,8 @@ export const chatReplies = {
   pendingAll(): ReadonlyMap<string, PendingReply> { return pending; },
   /** His Enter on card `key`: his words, on their way. */
   sending(key: string, text: string, at: string): void { pending = new Map([...pending, [key, { text, at }]]); tell(); },
+  /** The chat has the words on their way from card `key` in a row of its own, under this id. */
+  inRow(key: string, row: string): void { const p = pending.get(key); if (p && p.row !== row) { pending = new Map([...pending, [key, { ...p, row }]]); tell(); } },
   /** The chat was told of the row of the words on their way from card `key`, and has drawn since: showing none now, it has none coming. */
   left(key: string): void { const p = pending.get(key); if (p && !p.left) { pending = new Map([...pending, [key, { ...p, left: true as const }]]); tell(); } },
   /** The send from card `key` (the one `sending` took at `at`, when named) did not go: its words are back in the field. */

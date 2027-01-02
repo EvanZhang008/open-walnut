@@ -20,6 +20,7 @@
  * (tests/providers/mock-claude.mjs), so the Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { heightBesideHis, LIGHT_RUN, throughSaid, wholeAgain } from './card-look-run'
 import { beforeAnySend, sentRowTime, sentRowTimeFrom } from './sent-row-time'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, setMockRpc, waitForWs } from './mock-session-harness'
@@ -137,6 +138,10 @@ async function openChat(page: Page, rows: Array<Record<string, unknown>> = ROWS,
   await expect(hist).toContainText(shows, { timeout: 60_000 })
   const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
   await pickCards(page, panel)
+  const first = cardOf(hist, T.drip).first()
+  if (await first.count()) await wholeAgain(first)
+  // Opening the rows of the lighter look took the chat off its end: back to it by his wheel.
+  if (LIGHT_RUN) { await hist.hover(); await page.mouse.wheel(0, 1_000_000); await page.mouse.move(1, 1) }
   return { hist, errors, panel }
 }
 
@@ -262,7 +267,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await shot(page, drip, 'reply-key-ack')
   await shot(page, drip, 'replied-before-1280')
   // The card's height before his Reply, its row closed: after it, it grows by his words alone.
-  const heightBefore = (await drip.boundingBox())!.height
+  const heightBefore = await heightBesideHis(drip)
   // Opening the row never moves the card's top (read as his press lands), the chat at its live end,
   // through the 1.5 s after the click in which the chat's follow of its end would act.
   await expect.poll(() => toLiveEnd(hist), { timeout: 10_000 }).toBeLessThanOrEqual(2)
@@ -293,7 +298,7 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   // place with the list's word, its Acknowledge gone, its top where it was.
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1, { timeout: 20_000 })
   await expect(drip).toHaveAttribute('data-ack-stay-box', '', { timeout: 1_000 })
-  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await throughSaid(drip, REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   expect(Math.abs((await settledTop(drip)) - topBefore)).toBeLessThanOrEqual(1)
   await expect(drip.getByTestId('chat-thread-card-reply-row')).toHaveAttribute('data-ready', '', { timeout: 20_000 })
@@ -306,25 +311,22 @@ test('Reply: a key first; Enter files his words on the thread and reads the answ
   await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1)
   // Nothing is said of whether they are answered: the card grew by nothing but what its Reply
   // takes from the chat (his own words, when this chat has no row of them).
-  await expect(drip.locator('.chat-thread-card-foot').getByTestId('chat-thread-card-waits')).toHaveCount(1)
-  await expect.poll(() => drip.evaluate((el, before) => {
-    const s = el.querySelector('[data-testid="chat-thread-card-sent"]')
-    const gap = s ? parseFloat(getComputedStyle(el).rowGap) || 0 : 0
-    return Math.abs(el.getBoundingClientRect().height - before - (s?.getBoundingClientRect().height ?? 0) - gap)
-  }, heightBefore), { timeout: 5_000 }).toBeLessThanOrEqual(1)
+  if (!LIGHT_RUN) await expect(drip.locator('.chat-thread-card-foot').getByTestId('chat-thread-card-waits')).toHaveCount(1)
+  await expect.poll(async () => Math.abs(await heightBesideHis(drip) - heightBefore), { timeout: 5_000 }).toBeLessThanOrEqual(1)
   await expect(drip).toHaveAttribute('data-foot', 'read')
   expect((await stored(request, T.drip))?.entriesRead?.description).toBeTruthy()
   await shot(page, drip, 'reply-sent')
   await shot(page, drip, 'replied-greyed-1280')
   // After a reload: the same, read from the stored thread.
   await page.reload()
+  await wholeAgain(drip)
   await expect(hist).toContainText('CR_DRIP', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_REPLY', { timeout: 30_000 })
   // Still waiting while the session holds its answer (its gate holds HOLD_S at most).
   if (!(await dripAnswered(request))) await expect(drip.getByTestId('chat-thread-card-waits')).toHaveCount(1)
   // Greyed after the reload too, from the stored thread alone.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
-  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await throughSaid(drip, REPLIED_WORD)
   // A second Reply from the greyed card: its key is live and the words go as the first did.
   await key.click()
   await expect(fieldOf(drip)).toBeFocused()
@@ -373,6 +375,7 @@ test('a greyed card keeps its grey through a Reply; at a 420 px column the key a
   // words and the wait are read from the stored thread alone, under this card only.
   await expect.poll(async () => (await stored(request, T.seed))?.messages.find((m) => m.text.includes('CR_SEEDREPLY'))?.re ?? '', { timeout: 20_000 }).toBe('tm-00000000ce21')
   await page.reload()
+  await wholeAgain(seed)
   await expect(hist).toContainText('CR_SEED', { timeout: 60_000 })
   expect(await seedAnswered(request)).toBe(false)
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_SEEDREPLY', { timeout: 30_000 })
@@ -460,6 +463,7 @@ test('a Reply on a card of an earlier page: the chat stays where he reads, that 
   }
   await expect(card).toHaveCount(1, { timeout: 15_000 })
   await expect(card).toHaveAttribute('data-foot', 'read', { timeout: 30_000 })
+  await wholeAgain(card)
   await card.getByTestId('chat-thread-card-reply').scrollIntoViewIfNeeded()
   const words = 'CR_EARLY can the tray wait a week?'
   await markTopAtPress(card)
@@ -543,6 +547,7 @@ test('a Reply on a card he acknowledged long before opens that same card again, 
   await shot(page, fern, 'reply-sent-closed')
   // After a reload the page holds no send of its own: his words are read from the card's thread.
   await page.reload()
+  await wholeAgain(fern)
   await expect(hist).toContainText('CR_FERN', { timeout: 60_000 })
   await expect(sent.getByTestId('org-thread-bubble')).toContainText('CR_FERNREPLY', { timeout: 30_000 })
   expect(errors).toEqual([])

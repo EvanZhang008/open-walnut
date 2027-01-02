@@ -18,3 +18,6 @@ export function sameAsk(t: OrgThread, row: string | undefined): boolean {
   const heads = [...(t.opener ? [t.opener] : []), ...t.messages] as ReadonlyArray<{ replies?: readonly ThreadReply[] }>;
   return heads.some((m) => m.replies?.some((r) => r.kind === 'ask' && replyAsksDecision(r, id) && (r.write === from || r.msgId === from)));
 }
+
+/** One and the same question: by its id, or by its words where one of them was stored before questions had ids. */
+export const sameAsked = (a: { askId?: string; ask?: string }, b: { askId?: string; ask?: string }): boolean => (a.askId && b.askId ? a.askId === b.askId : !!a.ask && a.ask === b.ask);

@@ -56,9 +56,8 @@ describe('truncated rows rely on the in-place peek, not a native title', () => {
 const NOT_A_ROW: Record<string, string> = {
   'components/org/thread-light-conversation.tsx thread-time-line-name': 'the same one line in the lighter list (threads_light_card): a press opens it whole in place',
   'components/org/thread-light-conversation.tsx thread-time-line-words': 'the thread that same line is of: a press opens it whole in place',
-  'components/org/time-handled.tsx thread-time-line-words': 'the thread the line "3 handled Requests" is of, not a task row: a press opens a line for each in place',
-  'components/org/thread-light-conversation.tsx light-from-name': 'the thread a conversation of the lighter list is of, over its Request: not a task row; a press goes to its card, which says the name whole',
-  'components/org/thread-light-conversation.tsx light-from-title': 'that same name as a key: cut where its place ends, and its card says it whole',
+  'components/org/time-handled.tsx thread-time-line-words': 'the thread the line "Acknowledged" is of, not a task row: a press opens a line for each in place',
+  'components/org/thread-light-conversation.tsx light-from-title': 'the thread a conversation of the lighter list is of, over its Request: not a task row; a press goes to its card, which says the name whole',
   'components/org/ThreadTimeList.tsx thread-time-line-name': 'a read conversation of the Threads list\'s Time view drawn as one line, not a task row: it has no task id and no peek zone around it; a press opens it whole in place',
   // Task titles that wrap (`.wn-title`, 2026-11-21) cut nothing and need no entry: the list row's
   // drag copy, the pinned card's drag copy, a Board card's title, the Adopt and Release headings,

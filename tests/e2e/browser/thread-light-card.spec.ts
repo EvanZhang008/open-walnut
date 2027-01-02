@@ -3,10 +3,10 @@
  * moves nothing.
  *
  *  1. The head names the thread and its latest line, which opens the rest; no status, no "updated". Its menu has what the foot had.
- *  2. A Request is its number, title and plain line; what he is through with opens in place from "1 handled"; his words say who
- *     and when in front of them, two lines of them, then "... More".
+ *  2. A Request is its title, with no number; what he is through with opens in place from "Acknowledged", its time alone under it. His
+ *     words stand in a bubble at the right, one line of them over an answer he has not read, and a press shows them all.
  *  3. Acknowledge turns to Undo in its own seat and back; on no frame does an answer, a key or the card under it move.
- *  4. A Reply is one answer's own: what he began there is there after a reload, and what he sent stands under that answer.
+ *  4. He writes in the one field of the Request: what he began is there after a reload, and what he sent stands in it as his words.
  *
  * Made-up threads only.
  */
@@ -14,7 +14,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { answer, key, moved } from './thread-light-helpers'
+import { answer, asksHim, expectInItsRow, key, moved, ownField } from './thread-light-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
@@ -29,7 +29,7 @@ const WALKS = { look: 1, press: 2, reply: 3 } as const
 type Walk = keyof typeof WALKS
 const code = (walk: Walk, w: Width) => `${WALKS[walk]}${w === 390 ? 2 : 1}`
 const ID = (walk: Walk, w: Width) => `th-0f7${code(walk, w)}0000000`
-const LONG = 'The gate at the back of the yard does not close again, it was fine on Sunday and now it hits the post every time, so please look at the hinges, the latch and the post, and tell me which one of them moved and what it takes to set it right for good.'
+const LONG = 'Example of a long message. Bed 1 holds peas, bed 2 holds beans, bed 3 holds leeks, bed 4 holds carrots, bed 5 holds beets, bed 6 holds onions, bed 7 holds kale and bed 8 holds chard. List every bed with its crop, its rows and its water day. End of the example.'
 const LATEST = 'New hinges are on; look at it again when it rains', ABOUT = 'The cat gets out through the gap.'
 const SAID = ['The hinges are worn.', 'New hinges are on, it closes.', 'The latch catches too.'] as const
 let look: Look | undefined
@@ -77,71 +77,85 @@ for (const width of WIDTHS) {
     await head.getByTestId('org-thread-details-key').click()
     await expect(details).toHaveCount(0)
     await head.getByTestId('org-thread-menu-btn').click()
-    await expect(page.getByTestId('org-thread-menu').getByRole('menuitem')).toHaveText(['Snooze\u2026', 'Keep in Watching', 'Rename', 'Copy link', 'Mark unread'])
+    await expect(page.getByTestId('org-thread-menu').getByRole('menuitem')).toHaveText(['New request\u2026', 'Snooze\u2026', 'Keep in Watching', 'Rename', 'Copy link', 'Mark unread', 'Fold to one line'])
     await page.keyboard.press('Escape')
 
     const request = card.locator('[data-request]').first(), title = request.locator('.org-request-title')
-    await expect(title).toContainText(`Request 1 Find where the gate sticks ${ABOUT}`)
+    await expect(title).toHaveText('Find where the gate sticks')
     await expect(request).not.toContainText(/no reply/i)
     await expect(answer(card, SAID[0])).toHaveCount(0)
     await request.getByTestId('org-request-read').click()
-    await expect(answer(card, SAID[0])).toContainText('Acknowledged')
-    await expect(key(answer(card, SAID[0]), 'Undo')).toBeVisible()
+    await expect(answer(card, SAID[0])).toBeVisible()
+    await expect(answer(card, SAID[0]), 'its time alone').not.toContainText('Acknowledged')
+    await expect(key(answer(card, SAID[0]), 'Undo')).toHaveCount(0)
     await request.getByTestId('org-request-read').click()
     await expect(answer(card, SAID[0])).toHaveCount(0)
 
     const mine = request.locator('.org-request-mine'), bubble = mine.getByTestId('org-thread-bubble')
-    await expect(mine.locator('.org-request-lead')).toContainText('You \u00b7')
-    const tall = (await bubble.boundingBox())!.height
-    expect(tall, 'two lines of his words at most').toBeLessThanOrEqual(53)
-    if (width === 390) {
-      await mine.getByTestId('org-request-more').click()
-      expect((await bubble.boundingBox())!.height).toBeGreaterThan(100)
-    }
-    // One row under each answer: what it is at the left, his keys at the right, Acknowledge last.
-    const row = answer(card, SAID[1]).locator('.org-request-foot'), edge = (l: Locator) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, mid: (r.top + r.bottom) / 2 } })
-    const [r, says, more, reply, ack] = await Promise.all([edge(row), edge(row.locator('.org-request-says')), edge(row.getByTestId('org-thread-box-more')), edge(key(row, 'Reply')), edge(key(row, 'Acknowledge'))])
-    expect([says.right < more.left, more.right < reply.left, reply.right <= ack.left, Math.abs(ack.right - r.right) < 1]).toEqual([true, true, true, true])
-    for (const x of [says, more, reply, ack]) expect(Math.abs(x.mid - (says.mid))).toBeLessThan(2)
+    const edge = (l: Locator) => l.evaluate((e) => { const r = e.getBoundingClientRect(); return { left: r.left, right: r.right, mid: (r.top + r.bottom) / 2 } })
+    const box = (await request.boundingBox())!, said = (await bubble.boundingBox())!
+    expect(said.height, 'one line of his words, and the time').toBeLessThanOrEqual(62)
+    expect([said.x > box.x + 20, box.x + box.width - said.x - said.width < 24], 'at the right').toEqual([true, true])
+    await mine.click()
+    expect((await bubble.boundingBox())!.height, 'all of them').toBeGreaterThan(50)
+    await expect(mine).toContainText('End of the example.')
+    // One row under each answer: when at the left, Acknowledge at the right; its menu is there as he points at it.
+    const row = answer(card, SAID[1]).locator('.org-request-foot')
+    await answer(card, SAID[1]).hover()
+    const [r, says, more, ack] = await Promise.all([edge(row), edge(row.locator('.org-request-when')), edge(row.getByTestId('org-thread-box-more')), edge(key(row, 'Acknowledge'))])
+    expect([says.left - r.left < 1, says.right <= more.left, more.right < ack.left, Math.abs(ack.right - r.right) < 1]).toEqual([true, true, true, true])
+    for (const x of [says, more, ack]) expect(Math.abs(x.mid - says.mid)).toBeLessThan(2)
+    await expect(key(card, 'Reply'), 'no answer has one of its own').toHaveCount(0)
     await shot(page, card, `light-card-${width}`)
+
+    // Put aside, its label stood over the time and its Undo past the card's edge.
+    await head.getByTestId('org-thread-menu-btn').click()
+    await page.getByTestId('org-thread-menu').getByRole('menuitem', { name: 'Snooze' }).click()
+    await page.getByTestId('org-thread-snooze-menu').getByRole('button', { name: '30m', exact: true }).click()
+    const label = head.getByTestId('thread-ack-stay-slot')
+    await expect(label.getByRole('button', { name: 'Undo' })).toBeVisible()
+    const [says2, menu, whole] = await Promise.all([edge(label), edge(head.getByTestId('org-thread-menu-btn')), edge(card)])
+    // Before the menu, or at 390 on the line under it.
+    expect([says2.left > whole.left, says2.right <= whole.right, width === 390 ? says2.mid > menu.mid + 10 : says2.right <= menu.left + 1]).toEqual([true, true, true])
+    await shot(page, card, `light-card-${width}-snoozed`)
   })
 
   test(`${width}: Acknowledge and Undo in one seat, nothing moves`, async ({ page }) => {
     const card = await open(page, width, 'press'), one = answer(card, SAID[1]), two = answer(card, SAID[2])
     const seat = (await key(one, 'Acknowledge').boundingBox())!
-    const watched = [card.getByTestId('org-thread-head'), one, two, key(one, 'Reply'), key(two, 'Reply'), one.locator('.org-request-words'), card.locator('xpath=following-sibling::*[1]')]
+    const watched = [card.getByTestId('org-thread-head'), one, two, ownField(card, SAID[1]), one.locator('.org-request-words'), card.locator('xpath=following-sibling::*[1]')]
     const still = watched.map(() => 0)
     expect(await moved(page, watched, async () => { await key(one, 'Acknowledge').click(); await expect(key(one, 'Undo')).toBeVisible(); await expect(one).toContainText('Acknowledged') })).toEqual(still)
-    expect(await key(one, 'Undo').boundingBox()).toEqual(seat)
+    expectInItsRow(await key(one, 'Undo').boundingBox(), seat)
     await shot(page, card, `light-card-${width}-pressed`)
     expect(await moved(page, watched, async () => { await key(two, 'Acknowledge').click(); await expect(key(two, 'Undo')).toBeVisible() })).toEqual(still)
-    // What it says when it is drawn anew. On a phone the name has the whole line: its grey says it.
-    await expect(card.getByTestId('org-thread-state-word').filter({ visible: true })).toHaveText(['Done'])
+    await expect(card.getByTestId('org-thread-head'), 'the head says no status').not.toContainText(/Done|WIP|Needs you/)
     await expect(key(one, 'Undo'), 'each keeps its own Undo').toBeVisible()
     await shot(page, card, `light-card-${width}-handled`)
     expect(await moved(page, watched, async () => { await key(one, 'Undo').click(); await expect(key(one, 'Acknowledge')).toBeVisible() })).toEqual(still)
-    await expect(one).toContainText('Needs you')
+    await asksHim(card, SAID[1])
     await expect(two).toContainText('Acknowledged')
   })
 
-  test(`${width}: a Reply is its answer's own`, async ({ page }) => {
-    const card = await open(page, width, 'reply'), one = answer(card, SAID[1]), two = answer(card, SAID[2])
-    await key(one, 'Reply').click()
-    await expect(one.getByTestId('org-thread-box-reply-field')).toBeVisible()
-    await page.keyboard.type('Does it hold in the wind?')
-    await expect(two.getByTestId('org-thread-box-reply-field')).toHaveCount(0)
-    await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage)), { message: 'his words are kept' }).toContain('Does it hold in the wind?')
+  test(`${width}: he writes in the one field of the Request`, async ({ page }) => {
+    const WORDS = 'Does it hold in the wind?', card = await open(page, width, 'reply'), field = ownField(card, SAID[1])
+    await expect(card.getByTestId('org-thread-box-reply')).toHaveCount(1)
+    await field.scrollIntoViewIfNeeded()
+    await framesDrawn(page, 10)
+    expect(await moved(page, [answer(card, SAID[1]), answer(card, SAID[2])], async () => { await field.click(); await page.keyboard.type(WORDS) }), 'his words move nothing').toEqual([0, 0])
+    await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage)), { message: 'his words are kept' }).toContain(WORDS)
     if (width > 500) await page.getByTestId('org-rail-fullscreen').click()
-    const again = await open(page, width, 'reply'), here = answer(again, SAID[1])
-    await expect(here.locator('textarea')).toHaveValue('Does it hold in the wind?')
+    const again = await open(page, width, 'reply'), here = again.locator('li.is-request')
+    await expect(here.locator('textarea')).toHaveValue(WORDS)
     await here.locator('textarea').click()
-    const rest = [answer(again, SAID[2]), again.locator('xpath=following-sibling::*[1]')]
-    expect(await moved(page, rest, async () => { await page.keyboard.press('Enter'); await expect(here.getByTestId('org-thread-box-reply-sent')).toContainText(/You \u00b7 .*Does it hold in the wind\?/) })).toEqual([0, 0])
-    await expect(here).toContainText('Replied', { timeout: 15_000 })
-    expect((await again.innerText()).split('Does it hold in the wind?').length - 1, 'his words once').toBe(1)
-    // His words stand under the answer he wrote to; they are about the whole Request, and read each answer of it he had before him (request-replied.ts).
-    await expect(answer(again, SAID[2]), 'the other answer of the Request').toContainText('Replied')
-    await expect(answer(again, SAID[2]).getByText('Does it hold in the wind?'), 'his words are not under it').toHaveCount(0)
+    // His sentence comes in over the field he types in: that stays where it is, and the list goes up.
+    // A message he has not read never goes off the screen for it: in a phone's short list the field comes down by what is missing (foot-sent.ts).
+    const [down] = await moved(page, [here.locator('textarea')], async () => { await page.keyboard.press('Enter'); await expect(here.locator('.org-request-said').filter({ hasText: WORDS })).toHaveCount(1) })
+    expect(down).toBeLessThanOrEqual(width > 500 ? 1 : (await here.locator('.org-request-said').filter({ hasText: WORDS }).boundingBox())!.height + 24)
+    // They are about the whole Request, and read each answer of it he had before him (request-replied.ts).
+    for (const words of SAID.slice(1)) await expect(answer(again, words)).toHaveAttribute('data-read', '', { timeout: 15_000 })
+    expect((await again.innerText()).split(WORDS).length - 1, 'his words once').toBe(1)
+    expect((await here.locator('.org-request-said').filter({ hasText: WORDS }).boundingBox())!.y, 'under what they answer').toBeGreaterThan((await answer(again, SAID[2]).boundingBox())!.y)
     await expect(key(again.locator('xpath=following-sibling::*[1]'), 'Acknowledge').first(), 'another thread is his to read').toBeVisible()
     await shot(page, again, `light-card-${width}-replied`)
   })

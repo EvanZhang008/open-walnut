@@ -47,6 +47,7 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/sent-from-e2e.test.ts', name: 'queued', why: OWN_ROW },
   { file: 'tests/e2e/session-undelivered-e2e.test.ts', name: 'subtaskNoticesTo', why: 'already reads what the CLI was given (the daemon\'s send and start history) beside what still waits in the queue' },
   { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeIntoChat', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
+  { file: 'tests/e2e/thread-pick-back.test.ts', name: 'rows', why: 'the queue as it is now is the subject: a pick taken back before it was read must leave it' },
   { file: 'tests/e2e/thread-ack-owed-unanswered.test.ts', name: 'typeQueued', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/thread-box-follow-up.test.ts', name: 'taken', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/thread-decision-box-follow-up.test.ts', name: 'send', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },

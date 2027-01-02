@@ -168,23 +168,17 @@
 }
 .btn-round:hover:not(:disabled):not([aria-disabled='true']) { color: var(--fg); }
 
-/* ── Outlined: the one key a row of quiet ones ends with, where the same key stands many times in a view (each answer of a
-   lighter thread card: Acknowledge, then Undo in its seat; threads_light_card).
-   Filled, a column of them outweighed the words they stand under. ── */
-.btn-outline { border: 1px solid var(--border-strong); background: transparent; }
+/* ── Outlined: a key beside quiet ones that a fill would make the loudest thing on the line (Retry under words that did not go,
+   "New" in the bar over the lighter thread cards). Over content it is solid, as every key with --btn-under. ── */
+.btn-outline { border: 1px solid var(--border-strong); background: var(--btn-under, transparent); }
 
-/* ── Under a message, in its one row (a lighter thread card's Reply and Acknowledge): as tall as a small key, its words the size
-   of the message's; small again where the card is narrow. ── */
-.btn-sm.btn-message { padding: 4px 12px; font-size: var(--font-size-md); line-height: 18px; }
-@container thread-cards (max-width: 640px) {
-  .btn-sm.btn-message { padding-inline: 8px; font-size: var(--font-size-sm); }
-}
-/* At the foot of the whole card ("Reply to thread...", "Acknowledge all 3"): a step taller than those under one message. */
-.btn-sm.btn-foot { min-height: 34px; padding: 4px 12px; font-size: var(--font-size-md); }
-.btn-ghost.btn-foot { color: var(--fg-secondary); }
-@container thread-cards (max-width: 640px) {
-  .btn-sm.btn-foot { min-height: 36px; padding-inline: 8px; font-size: var(--font-size-sm); }
-}
+/* ── Under a message, in its one row, and at the foot of the whole card (a lighter thread card's Acknowledge, its Undo in the same seat,
+   "Acknowledge all 3"): a small key with words of the body's size on a fill a step quieter than the plain key's in the dark, since the
+   same key stands under every answer. Where the card is narrow it is a finger's. ── */
+.btn-sm.btn-message { --btn-fill: var(--bg-tertiary); padding: 4px 14px; font-size: var(--font-size-md); line-height: 18px; }
+.btn-ghost.btn-message { padding-inline: 10px; }
+@container thread-cards (max-width: 640px) { .btn-sm.btn-message { min-height: 36px; } }
+@container thread-cards (max-width: 260px) { .btn-ghost.btn-message { padding-inline: 4px; } }
 
 /* ── Main action: at most one per view or card ── */
 .btn-primary {
@@ -290,6 +284,8 @@
   overflow-wrap: anywhere;
   text-underline-offset: 2px;
 }
+/* No corner at rest: a title that cuts itself would be cut by a round clip, dear on every frame of a scroll. */
+.btn-link.btn-link-title:not(:focus-visible) { border-radius: 0; }
 /* A quiet link (.btn-link.btn-link-quiet): a link that sits among quiet words and must not stand out
    from them, a light chat card's title and its Latest reply (chat-thread-card-light.tsx). It rests at
    the quiet key's grey (--fg-secondary, never the off grey: standard.md, the off key), one colour for

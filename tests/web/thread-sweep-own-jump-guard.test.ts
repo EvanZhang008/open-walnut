@@ -53,8 +53,8 @@ describe('the numbers beside the options', () => {
   const row = readFileSync(join(ORG, 'ask-options.tsx'), 'utf8')
 
   it('are the places of the options the number keys press', () => {
-    // `.light-option`: the same keys on the lighter card (light-options.tsx).
-    expect(SWEEP_OPTION).toBe('.org-answer-options > :is(.btn, .light-option)')
+    // `.light-option`: the same keys on the lighter card (light-options.tsx); a row of a tick list has a box, no number, and no number presses it.
+    expect(SWEEP_OPTION).toBe('.org-answer-options > :is(.btn, .light-option:not(.is-tick))')
     expect(css).toContain(':is(.org-thread, .thread-time-item)[data-sweep-room] .org-answer-options .org-answer-option-n::before { content: attr(data-n); }')
     // The options AskOptions draws are exactly that selector's, each with one room for its number, only with the switch on.
     expect(row).toMatch(/<div className=\{`org-answer-options[^>]*>\s*\{ordered\.map\(\(o, i\) => \(\s*<button[\s\S]*?className=\{light \? `light-option[^\n]*? : `btn btn-sm/)

@@ -147,14 +147,19 @@ export function sameRequests(heads: ReadonlyMap<string, RequestHead>, runs: Read
   return out;
 }
 
+type Placed = { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } };
+const earliest = (all: readonly string[]): string => all.reduce((a, b) => (b < a ? b : a));
 /**
  * When a run stands on the card's time line: its question's asking, else when its words came; his answer to a decision there (`card`), or a
  * decision, said before that, when that was. Pure.
  */
-const runAt = <X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(run: readonly X[]): string => {
-  const said = (b: X['b']): string => b.messages[0]?.at ?? b.asked ?? b.at, first = run.find(({ b }) => b.kind !== 'decision');
-  return run.flatMap((x) => (x.b.kind === 'decision' ? [x.b.at] : x === first || x.b.card ? [said(x.b)] : [])).reduce((a, b) => (b < a ? b : a));
+const runAt = (run: readonly Placed[]): string => {
+  const said = (b: Placed['b']): string => b.messages[0]?.at ?? b.asked ?? b.at, first = run.find(({ b }) => b.kind !== 'decision');
+  return earliest(run.flatMap((x) => (x.b.kind === 'decision' ? [x.b.at] : x === first || x.b.card ? [said(x.b)] : [])));
 };
+/** The same on the lighter card: the earliest of its messages, whatever box each is in now. By its first box, a Request changed places with another as a press filed its boxes in another order. Pure. */
+const firstWordsAt = (run: readonly Placed[]): string =>
+  earliest(run.flatMap(({ b }) => (b.kind === 'decision' ? [b.at] : b.messages.length ? b.messages.map((m) => m.at) : [b.asked ?? b.at])));
 /** When Request `h` was first asked: where a run stands whose every box was put in it (`card`), for those came later than it. Pure. */
 export const askedFirst = (t: OrgThread, h: RequestHead | undefined): string | undefined => (h?.n ? (h.first ? t.opener?.at : (t.messages.find((m) => m.id === h.id) ?? holdersOf(t).flatMap((m) => m.replies ?? []).find((r) => r.id === h.id))?.at) : undefined);
 
@@ -162,10 +167,10 @@ export const askedFirst = (t: OrgThread, h: RequestHead | undefined): string | u
  * A card's runs in the order they read, "Request 1" before "Request 2": a Request by when it was first asked, words of the
  * node and a decision by when they came. By the answer's time (the boxes' own order) an older question answered late stood under a newer
  * one, and moved as its answer came; neither of these times ever changes. Older words with no title (`guest`, onlyDrawnIn) only stand in the run
- * and place none that has a box of its own: a title that came for a question between the two put that Request 1 under Request 2. Pure.
+ * and place none that has a box of its own: a title that came for a question between the two put that Request 1 under Request 2. `light`: on the lighter card. Pure.
  */
-export function inAskedOrder<X extends { b: { kind?: string; card?: string; at: string; asked?: string; messages: ReadonlyArray<{ at: string }> } }>(runs: readonly X[][], asked: (run: readonly X[]) => string | undefined = () => undefined, guest: (b: X['b']) => boolean = () => false): X[][] {
-  const at = (run: readonly X[]): string => { const own = run.filter((x) => !guest(x.b)), said = runAt(own.some((x) => x.b.kind !== 'decision' && !x.b.card) ? own : run), first = asked(run); return first && first < said ? first : said; };
+export function inAskedOrder<X extends Placed>(runs: readonly X[][], asked: (run: readonly X[]) => string | undefined = () => undefined, guest: (b: X['b']) => boolean = () => false, light = false): X[][] {
+  const at = (run: readonly X[]): string => { const own = run.filter((x) => !guest(x.b)), said = (light ? firstWordsAt : runAt)(own.some((x) => x.b.kind !== 'decision' && !x.b.card) ? own : run), first = asked(run); return first && first < said ? first : said; };
   return runs.map((run, i) => ({ run, i, at: at(run) })).sort((a, b) => a.at.localeCompare(b.at) || a.i - b.i).map((x) => x.run);
 }
 

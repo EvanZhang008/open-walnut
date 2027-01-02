@@ -30,6 +30,7 @@ const KEEPS: Record<string, string> = {
   updateReplyDeliveries: 'the delivery state of his message to the session',
   noteSentToSession: 'the session his message was sent to',
   noteWordsTakenBack: 'his own words taken back unread: his act on them, never the node tracking the thread',
+  notePickTakenBack: 'his own pick taken back: his act on it, never the node tracking the thread',
   noteClosesTold: 'the mark that a close was told',
   noteThreadsRechecked: 'the status check\'s recheck marks',
   noteSnoozesEnded: 'the mark that a snooze\'s time came and was dealt with',

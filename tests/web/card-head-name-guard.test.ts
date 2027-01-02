@@ -90,8 +90,8 @@ describe('every card kind names its thread in its head', () => {
     // Once he answered, the line that asked him leaves its room, empty (2026-12-26).
     expect(line?.trim()).toBe('{t && !askedBelow && <CardIdWordsOf id={t.id}>{lineOver ? <LineRoom of={over ? headLine : null} /> : <CardHeadName t={t} drawn={headDrawn} desc={headDesc} line={headLine} />}</CardIdWordsOf>}')
     // No line only where it is, word for word, the question the card's decision box asks right below.
-    expect(src).toContain('const askedBelow = decided && asksIt && sameWords(ownLine, t?.heldAsk?.ask ?? t?.ask);')
-    expect(src).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: t && decides ? questionsDrawn(t, !t.heldAsk, t.heldAsk?.ask) : [] });')
+    expect(src).toContain('const askedBelow = decided && asksIt && sameWords(ownLine, asking?.heldAsk?.ask ?? asking?.ask);')
+    expect(src).toContain('const headDrawn = drawnOnChatCard({ words: wordsDrawn, description: !folded && !light ? description?.text : null, questions: asking && decides ? questionsDrawn(asking, !asking.heldAsk, asking.heldAsk?.ask) : [] });')
     // Outside the light branch and the folded row's branch before it (chat-card-fold.ts): drawn before both.
     const branch = src.search(/[{:] light \? reply\.sent/)
     expect(branch, 'the light branch is found').toBeGreaterThan(-1)

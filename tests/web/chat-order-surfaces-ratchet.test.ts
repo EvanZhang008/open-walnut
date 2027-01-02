@@ -62,7 +62,6 @@ const SURFACES: Record<string, string> = {
   // Draws nothing: reads the rows SessionChatHistory already placed, in screen order, as text for the side panel's snapshot.
   'web/src/popout/ext-snapshot.ts': 'reads drawn rows',
   // Draws a key: finds the row SessionChatHistory already placed, by its words, to go to it.
-  'web/src/components/sessions/chat-card-to-said.tsx': 'reads drawn rows',
   'web/src/utils/session-open-latency.ts': 'reads drawn rows for click-to-content timing; never draws or reorders them',
 };
 

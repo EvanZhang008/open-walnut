@@ -386,7 +386,7 @@ test('answered in the Threads view: nothing above the chat asks it again, and wh
   const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('session-threads-pane')
   await expect(panel).toBeVisible({ timeout: 30_000 })
   await panel.getByTestId('session-threads-chip').click()
-  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`), field = card.getByPlaceholder(/Reply to this decision/), typed = `The first one, for a week ${STAMP}`
+  const card = pane.locator(`[data-testid="org-thread"][data-thread-id="${threadId}"]`), field = card.getByPlaceholder(/Reply to this decision|Write my own answer/), typed = `The first one, for a week ${STAMP}`
   await expect(field).toBeVisible({ timeout: 30_000 })
   const above = panel.getByTestId('session-top').locator(`[data-testid="action-item"][data-item-id="${askId}"]`)
   await expect(above).toHaveCount(0)

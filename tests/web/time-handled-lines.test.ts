@@ -142,14 +142,14 @@ it('three handled Requests of a thread are one line, which opens to a line each,
   await draw([orchard([4])])
   expect(all('thread-time-item').map((el) => el.querySelector('[data-testid="org-request-asks"]')!.textContent)).toEqual(['Oil the ladder'])
   await click(all('thread-time-rest-done')[0]!)
-  expect(lines()).toEqual(['3 handled Requests'])
+  expect(lines()).toEqual(['Acknowledged'])
   expect(text(all('thread-time-handled')[0]!)).toContain('Orchard')
   expect(all('thread-time-line')).toEqual([])
   await click(all('thread-time-handled-key')[0]!)
   expect(all('thread-time-line').map((el) => text(el.querySelector('.wn-disclosure-label')!))).toEqual(['Request 3 Turn the compost', 'Request 2 Tie the wires', 'Request 1 Prune the pears'])
   await click(all('thread-time-line')[1]!)
   expect(host.textContent).toContain('The wires are tied.')
-  expect(lines()).toEqual(['3 handled Requests'])
+  expect(lines()).toEqual(['Acknowledged'])
   await click(all('thread-time-handled-key')[0]!)
   expect([all('thread-time-line').length, host.textContent!.includes('The wires are tied.')]).toEqual([0, false])
 })
@@ -163,7 +163,7 @@ it('those he handles while he looks stay whole where they are, and are one line 
   await act(async () => { shows!(false) })
   await act(async () => { shows!(true) })
   expect(all('thread-time-item').map((el) => el.querySelector('[data-testid="org-request-asks"]')!.textContent)).toEqual(['Oil the ladder'])
-  expect(lines()).toEqual(['2 handled Requests'])
+  expect(lines()).toEqual(['Acknowledged'])
   expect(host.querySelector('[data-testid="thread-time-list"] > li:last-child')!.getAttribute('data-testid'), 'where they stood').toBe('thread-time-handled')
   expect(all('thread-time-rest-done').map(text)).toEqual(['Done\u00b71'])
 })
@@ -175,25 +175,26 @@ it('on the card of before each keeps a line of its own', async () => {
   expect([all('thread-time-handled').length, all('thread-time-line').length]).toEqual([0, 3])
 })
 
-it('a line of handled ones says "Requests" where each behind it is one, however it was answered, the first post among them, and "handled" alone where they are none', async () => {
+it('a line of handled ones says "Acknowledged" and no number, whatever stands behind it', async () => {
   const ask = 'Larch or oak?', chosen = (n: number) => asked(n, 'Choose the wood', 'Larch is cheaper.', { kind: 'ask', from: 'ask', ask, askId: 'wood', options: ['Larch', 'Oak'], acted: { how: 'choice', at: at(3), pick: { id: 'a', label: 'Larch' } } })
   const words = (n: number, text: string, more: Row) => { const { asks: _asks, ...m } = asked(n, 'x', 'Good to hear.', { acted: ACK, ...more }); return { ...m, text } }
   const plain = (n: number) => asked(n, `Job ${n}`, `Job ${n} is done.`, { acted: ACK })
   const thread = (more: Row, ...messages: Row[]) => serve({ id: 'th-0a1b2c3d6e21', title: 'Orchard', titled: true, state: 'answered', createdAt: at(200), updatedAt: at(2), messages, ...more })
   const post = { opener: { id: 'rp-0a1b2c3d4ef1', text: 'The beds are dug.', at: at(150), from: 'node', by: 'agent', req: 9, round: 'A', replies: [{ name: 'A1', at: at(150), filedAt: at(150), kind: 'update', text: 'The beds are dug.', from: 'opener', acted: ACK }] } }
-  const SHAPES: Array<[string, any, string]> = [
-    ['two answers', thread({}, plain(1), plain(2)), '2 handled Requests'],
-    ['a choice he made', thread({}, plain(1), chosen(2)), '2 handled Requests'],
-    ['a Request that begins with words that ask nothing', thread({}, plain(1), { ...words(2, 'Thanks for that.', {}), req: 2, asksNothing: true }, { ...asked(3, 'Mix the mortar', 'It is mixed.', { acted: ACK }), req: 2 }), '2 handled Requests'],
-    ['the first post beside a Request', thread(post, plain(1)), '2 handled Requests'],
-    ['words of his on a card with no Request', thread({}, words(1, 'The frost is over.', {}), words(2, 'It rained at last.', {})), '2 handled'],
+  const SHAPES: Array<[string, any]> = [
+    ['two answers', thread({}, plain(1), plain(2))],
+    ['a choice he made', thread({}, plain(1), chosen(2))],
+    ['a Request that begins with words that ask nothing', thread({}, plain(1), { ...words(2, 'Thanks for that.', {}), req: 2, asksNothing: true }, { ...asked(3, 'Mix the mortar', 'It is mixed.', { acted: ACK }), req: 2 })],
+    ['the first post beside a Request', thread(post, plain(1))],
+    ['words of his on a card with no Request', thread({}, words(1, 'The frost is over.', {}), words(2, 'It rained at last.', {}))],
   ]
-  for (const [name, t, says] of SHAPES) {
+  for (const [name, t] of SHAPES) {
     await draw([t])
     await click(all('thread-time-rest-done')[0]!)
-    expect(lines(), name).toEqual([says])
+    expect(lines(), name).toEqual(['Acknowledged'])
+    expect(all('thread-time-handled')[0]!.textContent, name).not.toMatch(/handled|Request/)
     await click(all('thread-time-handled-key')[0]!)
-    expect(all('thread-time-line').filter((el) => /^Request \d/.test(text(el))).length, `${name}: its lines say so too`).toBe(says.endsWith('Requests') ? 2 : 0)
+    expect(all('thread-time-line').length, `${name}: a line each`).toBe(2)
   }
 })
 
@@ -227,7 +228,7 @@ it('By conversation an item greyed whole is its line as its minute is over, and 
   await greys([2, 3, 4], stayAcked(NO_STAYS, orchard([2, 3, 4]), NOW))
   expect(drawnAs()).toEqual({ 'Oil the ladder': false, 'Turn the compost': false, 'Tie the wires': false })
   await minuteOver([orchard([])], [ORCHARD])
-  expect([drawnAs(), lines()]).toEqual([{}, ['3 handled Requests']])
+  expect([drawnAs(), lines()]).toEqual([{}, ['Acknowledged']])
   expect(ACK_STAY_MS).toBe(60_000)
 })
 

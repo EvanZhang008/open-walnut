@@ -1,48 +1,50 @@
 /**
- * The foot of the lighter card (threads_light_card): one row for what no answer's own row can
- * do. "Reply to thread..." (thread-light-reply.tsx), then one line for every Request he is through with, which opens downwards, under
- * the row, with Expand all only while it is open; at the right one Acknowledge for every answer of the card. A Request he handles
- * while he looks stays greyed where it stands, and is counted in that line the next time the card is drawn (drawn-open.ts).
+ * The foot of the lighter card (threads_light_card): a field for a new Request (thread-light-reply.tsx), with no Request open a plain one for the thread, and, at the right, one Acknowledge
+ * for every answer of the card. And the one line of every Request he is through with, at the card's top. A Request he handles while he
+ * looks stays greyed where it stands, and is in that line the next time the card is drawn (drawn-open.ts).
  */
-import { useContext, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from 'react';
+import { useContext, useEffect, useMemo, useRef, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage, OrgThreadPatch } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls/Disclosure';
 import { STAY_LIVE } from '@/utils/stay-live';
-import { boxGreyed, cardGreyed, undoOf } from './ack-stay';
-import { COLLAPSE, doneOpen, useStandsDone } from './request-folds';
+import { answersOf, boxGreyed, cardGreyed, undoOf, type AckStays } from './ack-stay';
+import { doneOpen, DONE_WORD, useStandsDone } from './request-folds';
 import { useKeptByPress } from './kept-by-press';
 import { useCardKey } from './CardAckAll';
-import { holdsOf, leftIn } from './request-pieces';
+import { FootFieldContext, type FootField } from './card-field-slot';
+import { holdsOf, leftIn, namesIn } from './request-pieces';
 import { LongAnswersOf, notSeenWords, staysUnread, useUnopened } from './long-answer';
 import { boxesAckAll } from './thread-card-ack';
-import type { CardBoxes } from './thread-card-boxes-model';
+import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { ReadTogether } from './thread-light-answer';
 import { Seat } from './message-seat';
 import { waitsUnread } from './news-later';
 import { useAsksOn } from './thread-light-count';
 import { useWaiting } from './useNewsLater';
-import { footSeats, namesOut, stillOut, undoable, type FootPress } from './thread-light-presses';
+import { footSeats, madeElsewhere, namesOut, stillOut, undoable, type FootPress } from './thread-light-presses';
 import { AckUndoContext } from './useAckStay';
 
 /** What a card gives its foot; its boxes draw it, for they know what he is through with. */
 export interface LightFootParts { reply: ReactNode; ack: ReactNode }
 
-export function LightFoot({ reply, ack, handled, all }: LightFootParts & { /** The line of what is handled; none: nothing is. */ handled: ReactNode; /** Expand all. */ all: ReactNode }) {
-  return <div className="light-foot" data-testid="org-thread-light-foot">{reply}{handled}<span className="light-foot-end">{all}{ack}</span></div>;
+export function LightFoot({ reply, ack, field }: LightFootParts & { field: FootField }) {
+  return <FootFieldContext.Provider value={field}><div className="light-foot" data-testid="org-thread-light-foot">{reply}<span className="light-foot-end">{ack}</span></div></FootFieldContext.Provider>;
 }
 
-/** "9 handled Requests", on a card's foot and By conversation: `only` Requests among them, else "9 handled". */
-export const handledWords = (n: number, only: boolean): readonly [string, string] => [`${n} handled`, only ? ` ${n > 1 ? 'Requests' : 'Request'}` : ''];
-
-/** `n` Requests he is through with, `only` Requests among them (no update of the agent's own). `from`: the merged threads they came from, for a jump to one (thread-merged-show.ts). */
-export function HandledKey({ n, only, says, open, onTurn, from, within }: { /** The Requests behind it (request-folds.tsx RunLine). */ within?: readonly string[] | undefined; n: number; only: boolean; says: string; open: boolean; onTurn: () => void; from: string | undefined }) {
-  const [count, what] = handledWords(n, only);
+/** The one line of all he is through with on the card: an arrow and "Acknowledged", no number, as every such line (request-folds.tsx DONE_WORD). `says`: that and what he chose. `from`: the merged threads they came from, for a jump to one (thread-merged-show.ts). */
+export function HandledKey({ holds, says, open, onTurn, from, within }: { /** How many stand behind it. */ holds: number; says: string; open: boolean; onTurn: () => void; from: string | undefined; /** Those Requests by name (request-folds.tsx RunLine). */ within?: readonly string[] | undefined }) {
   useStandsDone(open);
   return (
-    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-within={open ? undefined : within?.join('\n')} data-merged-from={open ? undefined : from} title={says} aria-label={`${count}${what}: ${says}`} {...STAY_LIVE} {...doneOpen(open)} onClick={onTurn}>
-      {count}{what && <span className="light-handled-what">{what}</span>}{open && COLLAPSE}
+    <DisclosureButton expanded={open} inline className="light-handled-key" data-testid="org-thread-handled" data-within={open ? undefined : within?.join('\n')} data-holds={holds} data-merged-from={open ? undefined : from} title={says === DONE_WORD ? undefined : says} {...STAY_LIVE} {...doneOpen(open)} onClick={onTurn}>
+      {DONE_WORD}
     </DisclosureButton>
   );
+}
+
+/** His presses on several of the answers in `boxes` that no foot here knows of (thread-light-presses.ts madeElsewhere). */
+export function pressesOn(m: AckStays, t: OrgThread, boxes: readonly CardBox<OrgThreadMessage>[], known: readonly FootPress[] = []): FootPress[] {
+  const taken = (m.stays.get(t.id)?.taken ?? []).map((p) => answersOf(p.boxes)).filter((names) => names.length > 1);
+  return taken.length ? madeElsewhere(taken, known, boxes.flatMap((b) => namesIn(t, b))) : [];
 }
 
 /**
@@ -61,6 +63,8 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   const at0 = unread === undefined ? 'foot' : `foot ${boxes.open[0]?.key ?? boxes.decision?.key ?? ''}`;
   const most = useKeptByPress(t.id, `${at0} most`, 0), presses = useKeptByPress<readonly FootPress[]>(t.id, `${at0} presses`, []), twice = useRef(false);
   if (all0 > 1) most.current = Math.max(most.current, all0);
+  const elsewhere = pressesOn(m, t, [...(card.decision ? [card.decision] : []), ...card.open, ...card.earlier], presses.current);
+  if (elsewhere.length) { presses.current = [...elsewhere, ...presses.current]; most.current = Math.max(most.current, ...elsewhere.map((p) => p.n)); }
   const whole = cardGreyed(m, t.id), pending = !!m.stays.get(t.id)?.pending;
   // The press as the server filed it, and a name its Undo is asked by. A name may be in a later press too: then that is not this one.
   const filed = (p: FootPress) => { for (const by of p.names) { const press = undoOf(m, t.id, by, true); if (press && p.names.every((x) => press.boxes.includes(x))) return { press, by }; } return undefined; };
@@ -70,9 +74,6 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
   if (beside) twice.current = true;
   // Taken back from anywhere else (the keyboard), each answer has its own key again.
   useEffect(() => { if (together) together.current = namesOut(presses.current); });
-  // On a narrow card the row then has no room for the line of what is handled (thread-light-foot.css).
-  const at = useRef<HTMLSpanElement>(null), two = twice.current;
-  useLayoutEffect(() => { if (two) at.current?.closest('.light-foot')?.toggleAttribute('data-two-keys', true); }, [two]);
   if (!most.current) return null;
   const all = asks ? boxesAckAll(t, boxes, { min: 1, left: (b) => holdsOf(t, b, greyed, unopened).left }) : null;
   const word = (k: number) => (kept || late ? `Acknowledge ${k}` : `Acknowledge all ${k}`);
@@ -93,9 +94,9 @@ export function LightAckAll({ t, boxes: card, unread, onAck }: { /** How many of
     } : undefined;
   };
   return (
-    <span className="light-foot-ack" ref={at}>
-      {(beside || twice.current) && <Seat size="btn-foot" ask={undefined} undo={back(beside)} waiting={!!beside && !filed(beside)} keep words={{ press: '', undo: `Undo ${beside?.n}`, room: `Undo ${most.current}` }} />}
-      <Seat size="btn-foot" ask={ask} undo={back(seat)} waiting={!!seat && !filed(seat)} keep testId="org-thread-ack-all" title={[long && staysUnread(long), under && notSeenWords(under), late && waitsUnread(late)].filter(Boolean).join('; ') || undefined} words={{ press: word(n), undo: `Undo ${seat?.n}`, room: `Acknowledge all ${most.current}` }} />
+    <span className="light-foot-ack">
+      {(beside || twice.current) && <Seat ask={undefined} undo={back(beside)} waiting={!!beside && !filed(beside)} keep words={{ press: '', undo: `Undo ${beside?.n}`, room: `Undo ${most.current}` }} />}
+      <Seat ask={ask} undo={back(seat)} waiting={!!seat && !filed(seat)} keep testId="org-thread-ack-all" title={[long && staysUnread(long), under && notSeenWords(under), late && waitsUnread(late)].filter(Boolean).join('; ') || undefined} words={{ press: word(n), undo: `Undo ${seat?.n}`, room: `Acknowledge all ${most.current}` }} />
     </span>
   );
 }

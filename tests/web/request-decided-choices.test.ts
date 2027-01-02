@@ -24,7 +24,7 @@ const drawn = (reply: object, said: Array<{ text: string; at?: string; answers?:
 
 describe('the choices of a decision he made', () => {
   it('his pick on the page: each choice whole, the one he picked named', () => {
-    expect(drawn({ options: LABELS, choices: CHOICES, acted: { at: LATER, how: 'choice' } }, [{ text: 'Wait', answers: { ask_id: 'ask-1' } }])).toEqual({ options: CHOICES, pick: 'Wait', change: { re: 'tm-1', replies: ['A1'] } })
+    expect(drawn({ options: LABELS, choices: CHOICES, acted: { at: LATER, how: 'choice' } }, [{ text: 'Wait', answers: { ask_id: 'ask-1' } }])).toEqual({ options: CHOICES, pick: 'Wait', change: { re: 'tm-1', replies: ['A1'] }, askId: 'ask-1' })
   })
 
   it('another option is his to pick until the agent wrote after it', () => {
@@ -67,7 +67,7 @@ describe('the choices of a decision he made', () => {
   })
 
   it('a message from before the choices were kept: the names alone', () => {
-    expect(drawn({ options: LABELS, acted: { at: LATER, how: 'choice' } }, [{ text: 'Sow now', answers: { ask_id: 'ask-1' } }])).toEqual({ options: [{ label: 'Sow now' }, { label: 'Wait' }], pick: 'Sow now', change: { re: 'tm-1', replies: ['A1'] } })
+    expect(drawn({ options: LABELS, acted: { at: LATER, how: 'choice' } }, [{ text: 'Sow now', answers: { ask_id: 'ask-1' } }])).toEqual({ options: [{ label: 'Sow now' }, { label: 'Wait' }], pick: 'Sow now', change: { re: 'tm-1', replies: ['A1'] }, askId: 'ask-1' })
   })
 
   it('one that still waits on him, and one with no choices, draw none', () => {

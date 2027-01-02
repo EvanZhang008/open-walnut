@@ -112,11 +112,21 @@ export function waitsInLine(held: Held, names: readonly string[]): boolean {
   if (is) { held.open = true; held.waits ??= { since: Date.now() }; }
   return is;
 }
+/**
+ * Words of his this drawing never had as his, taken back while he looks: the option he picked, which its question said till he pressed Undo. They come in with
+ * the next drawing, in the line of what is handled: a line over the question he just opened again moved it under his finger. Words drawn as his stay where they are.
+ */
+export function takenBackHere(held: Held, t: OrgThread): (m: OrgThreadMessage) => boolean {
+  const met = held.met ??= new Set(t.messages.flatMap((m) => (m.delivery?.withdrawn ? [m.id] : [])));
+  return (m) => { if (met.has(m.id)) return false; if (m.delivery?.withdrawn) return true; met.add(m.id); return false; };
+}
 /** A Request is drawn as its line: every word of his in `boxes` of it is. */
 export const linedWhole = (held: Held, boxes: readonly Box[]): void => { for (const b of boxes) noteLined(held, saidWith(b).map((m) => m.id), true); };
 
 /** One of `names` stands open in this drawing for more than the rule. */
 export const standsHere = (held: Held, names: readonly string[]): boolean => still(recordOf(held, names));
+/** When the minute of one of `names` is over, which stands for that alone; null: it has none. */
+export const standsUntil = (held: Held, names: readonly string[]): number | null => { const s = recordOf(held, names); return s && s.since !== null && !s.freed ? s.since + STANDS_MS : null; };
 
 /**
  * What of his stands over `x`, an answer or a decision, which is a message of its Request like any other: every sentence it is stored under, wherever in the Request, for as long as `x` stands (Stood.over: read, it
@@ -211,6 +221,10 @@ function goesWith(li: HTMLElement, held: Held, things: readonly Thing[], x: Thin
   return [...(own.length ? own : [li]), ...field, ...overIt(held, things, x).flatMap((y) => elementsOf(li, y))];
 }
 
+const folds = new Set<(threadId: string, names: readonly string[]) => void>();
+/** His press on "Acknowledged" of what `names` know on thread `threadId`: it goes in its line now, though he looks at it. */
+export const foldStood = (threadId: string, names: readonly string[]): void => { for (const f of [...folds]) f(threadId, names); };
+
 /**
  * Ends the minute of each of `things` drawn in Request `li`: at the list's word for what he pressed, by the clock for the rest. One he
  * reads or types in waits till he has gone on. This Request draws again by itself; `freed` tells its card, with the pictures that are over.
@@ -233,12 +247,12 @@ export function useStandsEnd(threadId: string, held: Held, things: readonly Thin
     // Where he is now is read a frame later: the focus is nowhere yet as it leaves a field.
     let frame = 0;
     const moved = (): void => { frame ||= requestAnimationFrame(() => { frame = 0; end(); }); };
-    function end(): void {
+    function end(asked?: ReadonlySet<Stood>): void {
       const el = li.current, now = Date.now(), all = kept();
       const due = all.filter(({ x, s }) => s.due || (now - s.since! >= STANDS_MS && !pressed(x)));
       // With nothing else open in it, all of the Request goes with them.
       const stays = at.current.things.some((x) => x.wants || x.holds) || due.length < all.length;
-      const go = !el ? due : due.filter(({ x }) => !(stays ? goesWith(el, at.current.held, at.current.things, x) : [el]).some((part) => readsIn(part) || holdsWords(part)));
+      const go = !el ? due : due.filter(({ x, s }) => asked?.has(s) || !(stays ? goesWith(el, at.current.held, at.current.things, x) : [el]).some((part) => readsIn(part) || holdsWords(part)));
       for (const { s } of due) s.due = true;
       listen(go.length < due.length);
       if (go.length) {
@@ -256,8 +270,15 @@ export function useStandsEnd(threadId: string, held: Held, things: readonly Thin
       for (const { x, s } of kept()) if (whole || namesOf(x).some((n) => named.has(n)) || x.acks?.some((a) => named.has(a.id)) || (x.picture && named.has(DECISION_BOX))) s.due = true;
       end();
     });
+    const fold = (id: string, names: readonly string[]): void => {
+      if (id !== threadId) return;
+      const its = kept().filter(({ x }) => namesOf(x).some((n) => names.includes(n)) || (x.picture && names.includes(DECISION_BOX)));
+      for (const { s } of its) s.due = true;
+      if (its.length) end(new Set(its.map(({ s }) => s)));
+    };
+    folds.add(fold);
     end();
-    return () => { unheard(); clearTimeout(timer); listen(false); if (frame) cancelAnimationFrame(frame); };
+    return () => { folds.delete(fold); unheard(); clearTimeout(timer); listen(false); if (frame) cancelAnimationFrame(frame); };
   }, [waiting, threadId, list, li]);
 }
 

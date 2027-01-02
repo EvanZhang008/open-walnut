@@ -139,7 +139,8 @@ export function seatNews(seat: HTMLElement, head: HTMLElement): void {
   let at = place();
   if (!at) { seat.setAttribute(SHORT, ''); at = place(); }
   if (!at) {
-    const { taken, own, words } = read(), line = (pinned ? null : main.querySelector<HTMLElement>(CUT_LINE)) ?? (own.length === 1 ? name : null);
+    // A low room above a chat leaves the latest line out (top-thread-light.css): one that is not drawn has no room to give.
+    const cut = pinned ? null : main.querySelector<HTMLElement>(CUT_LINE), { taken, own, words } = read(), line = cut?.getClientRects().length ? cut : own.length === 1 ? name : null;
     if (line) { endSooner(line, sized().wide + 2 * GAP); at = place(); }
     if (!at && words.length) { unseat(head); seat.setAttribute(OVER, ''); at = seatIn(area, own.slice(-1), taken.filter((x) => !words.includes(x)), sized()); }
   }

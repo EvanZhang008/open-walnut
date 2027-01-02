@@ -4,6 +4,18 @@ import { framesDrawn } from './thread-close-motion-helpers'
 
 export const answer = (card: Locator, words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
 export const key = (el: Locator, name: string) => el.getByRole('button', { name, exact: true }).filter({ visible: true })
+/** An answer that waits for him says so by its red dot alone. */
+export const asksHim = (card: Locator, words: string) => expect(answer(card, words)).toHaveAttribute('data-needs-him', '')
+/** The closed field at the card's foot: for a new Request, or with no Request open for the thread. */
+export const footKey = (card: Locator) => card.getByTestId('org-thread-reply-key')
+/** Opens the field at the card's foot: by its key, or from the card's menu while one Request is open, whose own field is where he writes. */
+export async function openFoot(card: Locator): Promise<void> {
+  if (await footKey(card).count()) await footKey(card).click()
+  else { await card.getByTestId('org-thread-menu-btn').click(); await card.page().getByTestId('org-thread-menu').getByRole('menuitem', { name: 'New request\u2026' }).click() }
+  await expect(card.getByTestId('org-thread-light-foot').locator('textarea')).toBeFocused()
+}
+/** The one field of the Request an answer is in, shut or open. */
+export const ownField = (card: Locator, words: string) => card.locator('li.is-request').filter({ has: card.page().getByTestId('org-request-response').filter({ hasText: words }) }).getByTestId('org-thread-box-reply').first()
 
 /** He scrolls through `card`: an answer that was never on his screen is read by no key for several, nor counted by one (web/src/components/org/had-on-screen.ts). */
 export async function looksThrough(card: Locator): Promise<void> {
@@ -29,6 +41,12 @@ export async function looksThrough(card: Locator): Promise<void> {
   }).toPass({ timeout: 20_000, intervals: [50] })
 }
 
+/** Undo in the row of the key he pressed: as high, as tall, and no further right; it is as wide as its one word. */
+export function expectInItsRow(undo: { x: number; y: number; width: number; height: number } | null, seat: { x: number; y: number; width: number; height: number } | null): void {
+  expect([undo!.y, undo!.height]).toEqual([seat!.y, seat!.height])
+  expect(undo!.x + undo!.width).toBeLessThanOrEqual(seat!.x + seat!.width + 0.5)
+}
+
 /** `el` to the middle of its list by his wheel: the list holds the place he had against a scroll that is none of his, after a new width of the window too. */
 export async function wheelToMiddle(el: Locator): Promise<void> {
   const page = el.page()
@@ -43,11 +61,11 @@ export async function wheelToMiddle(el: Locator): Promise<void> {
   await framesDrawn(page, 20)
 }
 
-/** Where each of `els` stands on every frame while `during` runs: the most any edge of it was off. */
-export async function moved(page: Page, els: Locator[], during: () => Promise<void>): Promise<number[]> {
-  const hs = await Promise.all(els.map((x) => x.elementHandle()))
-  await page.evaluate((list) => {
-    const w = window as Window & { offs?: number[] | null }, edges = (x: Element) => { const r = x.getBoundingClientRect(); return [r.top, r.left, r.width, r.height] }
+/** Where each of `els` stands on every frame while `during` runs: the most any edge of it was off; in `within`, where what comes over the chat (a banner) moves no card. */
+export async function moved(page: Page, els: Locator[], during: () => Promise<void>, within?: Locator): Promise<number[]> {
+  const hs = { from: within ? await within.elementHandle() : null, list: await Promise.all(els.map((x) => x.elementHandle())) }
+  await page.evaluate(({ from, list }) => {
+    const w = window as Window & { offs?: number[] | null }, edges = (x: Element) => { const r = x.getBoundingClientRect(); return [r.top - (from?.getBoundingClientRect().top ?? 0), r.left, r.width, r.height] }
     const was = list.map((x) => edges(x!))
     w.offs = list.map(() => 0)
     const read = () => { if (!w.offs) return; list.forEach((x, i) => { w.offs![i] = Math.max(w.offs![i]!, x!.isConnected ? Math.max(...edges(x!).map((v, j) => Math.abs(v - was[i]![j]!))) : 1e4) }); requestAnimationFrame(read) }

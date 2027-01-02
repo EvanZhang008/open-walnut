@@ -11,6 +11,10 @@
 .thread-light-key[data-up] > .thread-sweep-go { transform: rotate(180deg); }
 .thread-light-key[data-seat], .thread-light-clear[data-seat] { visibility: hidden; }
 .thread-light-keys-line { position: relative; }
+/* "New", with the red dot of what is not read: its seat is kept, so nothing beside it moves as it comes. */
+.thread-light-new { display: inline-flex; flex: none; }
+.thread-light-new > .thread-light-key { flex: none; --btn-under: var(--bg); }
+.thread-light-new > .thread-light-key > .task-unread-dot { flex: none; margin: 0; }
 .thread-light-none { flex: 0 1 auto; }
 /* Over the empty seats, so nothing beside them moves as the last one goes. */
 .thread-light-none.is-over { position: absolute; inset-block: 0; left: 0; margin: auto 0; height: fit-content; }
@@ -20,7 +24,7 @@
 
 /* Where he is, once his card's name has left the top (ThreadLightWhere.tsx): the thread, then the Request, each on one line. Its seat
    is there from the start, so what stands beside it never moves for it. */
-.thread-light-where { display: flex; align-items: center; flex: 1 1 0; min-width: 0; visibility: hidden; }
+.thread-light-where { display: flex; align-items: center; flex: 1 1 0; min-width: 0; margin-inline-start: 8px; visibility: hidden; }
 .thread-light-where[data-on] { visibility: visible; }
 /* What Enter could not do ("Nothing here to acknowledge") is read whole at every width: under the bar, over the list, which does not move for it. */
 .thread-light-keys-line > .thread-sweep-note { flex: none; }
@@ -28,11 +32,11 @@
 .thread-light-where-key { display: flex; }
 .thread-light-where-key, .thread-light-where-key > .btn { flex: 0 1 auto; min-width: 0; }
 .thread-light-where-name, .thread-light-where-request { flex: 0 1 auto; min-width: 0; font-size: var(--font-size-md); line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-light-where-name { font-weight: 400; color: var(--fg-muted); }
-.thread-light-where-request { margin-inline-start: 4px; font-weight: 600; color: var(--fg); }
+/* The thread's name gives way first: shrunk alike, a short Request beside a long name was one letter. A short one (18em) takes
+   all the name can give; a longer one leaves the name its share. */
+.thread-light-where-name { flex-shrink: 1000; min-width: 2em; font-weight: 400; color: var(--fg-muted); }
+.thread-light-where-request { max-width: max(72%, 18em); margin-inline-start: 4px; font-weight: 600; color: var(--fg); }
 .thread-light-where-request[data-none] { display: none; }
-/* What came on that card is read whole; the names give way. */
-.thread-light-where > .light-news-face { flex: none; }
 .thread-light-where-row { display: flex; align-items: baseline; justify-content: space-between; gap: 24px; }
 .thread-light-where-row > .thread-light-where-card { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .thread-light-where-row > small { flex: none; font-size: var(--font-size-sm); color: var(--fg-muted); }
@@ -56,8 +60,13 @@
   .thread-light-bar .thread-light-clear { flex-direction: column; align-items: flex-end; gap: 0; margin-block: -4px; }
   .thread-light-clear > .thread-light-clear-words { line-height: 15px; }
   .thread-light-clear > small { font-size: var(--font-size-xs); line-height: 13px; }
-  .thread-light-where-name { min-width: 3em; }
-  .thread-light-where-request { flex: 0 0 auto; max-width: 72%; }
+  .thread-light-where-request { flex: 0 0 auto; max-width: max(77%, min(12em, 100% - 2em - 20px)); }
+  /* The counts give their arrows, as in a narrow row: with them "Clear all" went under the keys of the views, and the Request he reads was "Choo...". */
+  .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
+  /* Nor is there room for a seat of its own for "New": it stands in the seat of where he is, which waits while there is something new. */
+  .thread-light-keys-line:not([data-lost]) > .thread-light-new { width: 0; margin-inline-end: -8px; }
+  .thread-light-where { margin-inline-start: 0; }
+  .thread-light-new[data-on] ~ .thread-light-where { visibility: hidden; }
 }
 @container thread-list-bar (max-width: 820px) {
   /* Nor is there room for it beside "1 not sent": that comes first, and the Organize menu has Clear all meanwhile (OrganizeClear.tsx). */
@@ -77,8 +86,6 @@
   .thread-light-bar .org-organize-key:not([aria-busy]) > .org-organize-mark { display: none; }
   .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .btn-reserve { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
   .thread-light-bar > .thread-sweep ~ .thread-list-bar-keys .org-organize-key > .org-organize-icon { display: inline-flex; }
-  /* No arrows in a narrow row: the words of a count ("3 of 12 to acknowledge") need their room. */
-  .thread-list-bar.thread-light-bar > .thread-sweep > .thread-light-keys-line > .thread-light-key > .thread-sweep-go { display: none; }
   /* Its words end where the cards do. */
   .thread-light-bar .thread-light-clear { margin-right: -10px; }
   .thread-light-key > .btn-reserve > .thread-light-key-words { text-align: center; }
@@ -86,6 +93,13 @@
   .thread-light-where { isolation: isolate; position: absolute; left: 0; right: 0; top: calc(100% + 2px); height: 30px; background: var(--bg); }
   .thread-light-where::after { content: ''; position: absolute; left: 0; right: 0; top: 100%; height: 14px; background: linear-gradient(var(--bg), transparent); pointer-events: none; }
   .thread-light-where-name, .thread-light-where-request { font-size: var(--font-size-sm); }
+  /* "New" has no room in the row: it lies under the bar at its end, on the line that says where he is, which ends before it. */
+  .thread-light-keys-line > .thread-light-new.thread-light-new { position: absolute; z-index: 1; right: 0; top: calc(100% + 2px); width: auto; margin: 0; }
+  /* Nothing new, it stands there for its words alone (aria-live): Card's "One thread" is under it, and took no press. */
+  .thread-light-new:not([data-on]) { pointer-events: none; }
+  .thread-light-new[data-on] ~ .thread-light-where[data-on] { visibility: visible; }
+  .thread-light-new[data-on] { border-radius: var(--radius-full); box-shadow: var(--shadow-sm); }
+  .thread-light-where { padding-right: 76px; }
   .thread-light-where-request { font-weight: 500; }
 }
 @container thread-list-bar (max-width: 350px) {

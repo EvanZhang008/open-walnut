@@ -1,6 +1,6 @@
 /**
- * "Reply to thread..." at the foot of the lighter card (threads_light_card): a key until he presses it, then a field in the foot's own
- * row, so nothing over it moves. Words he began stand in it, however the page is drawn again: they are kept under the card's own
+ * "New request" at the foot of the lighter card (threads_light_card): the closed field (open-reply.tsx) until he presses it, then the field itself in
+ * its place, so nothing over it moves. Words he began stand in it, however the page is drawn again: they are kept under the card's own
  * draft key, where the older look keeps them too.
  *
  * What he writes here is about the thread, about no answer of it: it names none (box-ref.ts WHOLE_THREAD), so nothing he has not read is
@@ -10,7 +10,7 @@
  * stood there as he began to write, it is a Reply to the Request that decision is in: it names no decision, so it answers each one waiting
  * there that he had before him, and it stands as his own message, never in the field of one of them.
  */
-import { useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
+import { useContext, useEffect, useLayoutEffect, useReducer, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import type { Task } from '@open-walnut/core';
 import type { ImageAttachment } from '@/api/chat';
@@ -22,12 +22,13 @@ import { WHOLE_THREAD, type PressRef } from '../../../../src/core/org/box-ref';
 import { standingQuestions } from '../../../../src/core/org/kept-served';
 import { useFieldLock } from './card-field-lock';
 import { hadTo } from './words-begun';
-import type { useCardFieldSlot } from './card-field-slot';
+import { FootFieldContext, type useCardFieldSlot } from './card-field-slot';
 import { decisionOf, lockOf, type OpenDecision } from './card-field-target';
 import { asAsked } from './kept-question';
 import { sentNow, settle } from './sent-in-place';
 import { useSeenAtPress } from './stay-seen';
 import { useChoiceHeld } from './useAckStay';
+import { OpenReply } from './open-reply';
 import { FollowUp } from './thread-card-answer';
 import { replyBoxOf, type CardBoxes } from './thread-card-boxes-model';
 import { cardDraftKey } from './thread-box-draft';
@@ -46,24 +47,37 @@ export interface LightReplyProps {
   reply: BoxReplyTo | null;
   /** Sends his words to the thread; `box`: what they are about; `press`: the question they answer. */
   post: (text: string, images: ImageAttachment[] | undefined, box: ThreadBox | undefined, press: PressRef | undefined) => Promise<boolean>;
-  /** He opened the field: from its key, or from the card's menu on a card of one answer, which has no key (`one`). */
+  /** He opened the field: from its key, or from the card's menu where the foot has none. */
   open: boolean; onOpen: (open: boolean) => void;
-  one: boolean;
+  /** In By conversation the item says whether its foot has a key; a card, by the Requests open on it (FootFieldContext). */
+  one?: boolean;
   /** By conversation one of a thread's items shows the words he began (`true`), and the list draws what is left of older ones; left out: a card, which does both. */
   begins?: boolean;
 }
 
+/** What the field at the card's foot says while it is empty. */
+const NEW_REQUEST = 'New request';
+const NAMES = { new: 'New request in this thread', plain: 'Write in this thread' };
+
 export function LightReply(p: LightReplyProps) {
   const { t, open, onOpen } = p, draft = cardDraftKey(t.id);
   const began = useSyncExternalStore(onDraftKeys, () => draftHolds(draft)) && p.begins !== false, stands = p.slot.sent.some((s) => s.from === 'thread');
+  const at = useContext(FootFieldContext), place = p.one === undefined ? at : p.one ? 'none' : 'new', field = open || began || stands, { footed } = p.slot.slot;
   useDecisionWordsBack(t.id, p.boxes.decision);
+  useLayoutEffect(() => { footed.current = field || place !== 'none'; return () => { footed.current = false; }; }, [footed, field, place]);
   // Emptied, it stays till he shuts it: nothing beside it moves under his hand.
   useEffect(() => { if (began && !open) onOpen(true); }, [began, open, onOpen]);
   return <>
-    {(open || began || stands) ? <Field {...p} />
-      : p.one ? null : <button type="button" className="btn btn-sm btn-ghost btn-foot light-foot-reply" data-testid="org-thread-reply-key" {...STAY_LIVE} onClick={() => onOpen(true)}>Reply to thread{'\u2026'}</button>}
+    {field ? <Field {...p} />
+      : place === 'none' ? null : <OpenReply className="light-foot-reply" testId="org-thread-reply-key" name={NAMES[place]} word={place === 'new' ? NEW_REQUEST : ''} onOpen={() => onOpen(true)} onLeave={() => {}}>{null}</OpenReply>}
     {p.begins === undefined && <WordsAtEnd t={t} asks={p.asks} boxes={p.boxes} to={p.reply} />}
   </>;
+}
+
+/** Above a chat, where the card has no foot: words he began for a question another one took the place of, or for one that waits beside the one on show (WordsAtEnd). */
+export function LightWordsAbove({ t, asks, boxes, reply }: Pick<LightReplyProps, 't' | 'asks' | 'boxes' | 'reply'>) {
+  useDecisionWordsBack(t.id, boxes.decision);
+  return <WordsAtEnd t={t} asks={asks} one boxes={boxes} to={reply} />;
 }
 
 /** A phone's keyboard comes up over the field he is in: the field comes into sight with it, not at his first letter. */
@@ -92,7 +106,7 @@ const askedUnder = (t: OrgThread): string | undefined => { const { askId } = asA
 
 function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onOpen }: LightReplyProps) {
   // One he answered stands as it asked him while the card holds his press: these words are no second answer to it (2026-12-29: they took his pick away).
-  const answered = useChoiceHeld(t.id), root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks && !answered ? decisionOf(asAsked(t)) : null;
+  const plain = useContext(FootFieldContext) === 'plain', answered = useChoiceHeld(t.id), root = useRef<HTMLDivElement>(null), draft = cardDraftKey(t.id), asked = asks && !answered ? decisionOf(asAsked(t)) : null;
   const drawn = () => ({ open: slot.slot.drawn.current ?? boxes.open }), seen = useSeenAtPress(t.id);
   const field = useFieldLock(t.id, null, () => ({ box: replyBoxOf(drawn()), card: seen(), drewTo: hadTo(t) }), lockOf(null));
   const sent = slot.sent.filter((s) => s.from === 'thread'), [, taller] = useReducer((n: number) => n + 1, 0);
@@ -115,7 +129,7 @@ function Field({ t, owner, leave, boxes, asks, slot, reply, now, post, open, onO
         </div>
       ))}
       <div className="light-foot-next" {...(unseen ? { 'data-stays': '' } : {})}>
-      <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive filesUnder="thread" placeholder="Reply to thread"
+      <FollowUp threadId={t.id} title={t.title} owner={owner} cardOwner={t.owner} failure={leave.failure} stayLive filesUnder="thread" placeholder={plain ? '' : NEW_REQUEST}
         onWords={(value) => {
           field.onWords(value);
           const now = value.trim();

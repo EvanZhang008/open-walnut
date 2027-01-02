@@ -41,8 +41,11 @@ const WORDS = '.org-request-words, .org-thread-decision-question, .org-thread-co
 const LINE = 20;
 /** At most so many places of a view are looked at. */
 const LOOKS = 24;
-/** And for so long, in ms: what a list draws on its way to his place, or goes by in one turn of the wheel, he has not had. */
-export const SIGHT = { ms: 250 };
+/**
+ * And for `ms`: what a list draws on its way to his place, or goes by in one turn of the wheel, he has not had. While he scrolls it is looked at once in
+ * `every` ms, and once after the last turn: each look asks the browser what is drawn at a place, dear on every frame, and none counts before `ms`.
+ */
+export const SIGHT = { ms: 250, every: 100 };
 
 /** Where the page can tell what is in sight. */
 const canTell = (): boolean => typeof document !== 'undefined' && typeof document.elementsFromPoint === 'function' && typeof IntersectionObserver !== 'undefined';
@@ -113,6 +116,15 @@ function look(): void {
   for (const el of [...near]) if (watched.has(el) && onScreen(el)) sighted.add(el); else { sighted.delete(el); watched.get(el)?.missed(); }
   stays();
 }
+let lookedAt = -Infinity, later: ReturnType<typeof setTimeout> | undefined;
+function lookNow(): void { clearTimeout(later); later = undefined; lookedAt = performance.now(); look(); }
+/** A look now, or the one that is due; whether it was now. */
+function lookSoon(): boolean {
+  const left = SIGHT.every - (performance.now() - lookedAt);
+  if (left <= 0) { lookNow(); return true; }
+  later ??= setTimeout(lookNow, left);
+  return false;
+}
 function stays(): void {
   if (timer !== undefined || !sighted.size) return;
   const those = [...sighted];
@@ -125,8 +137,8 @@ function stays(): void {
 }
 function hears(on: boolean): void {
   const turn = on ? document.addEventListener : document.removeEventListener;
-  turn.call(document, 'scroll', look, { capture: true, passive: true } as AddEventListenerOptions);
-  turn.call(document, 'visibilitychange', look);
+  turn.call(document, 'scroll', lookSoon, { capture: true, passive: true } as AddEventListenerOptions);
+  turn.call(document, 'visibilitychange', lookNow);
 }
 function setNear(el: HTMLElement, is: boolean): void {
   const was = near.size;
@@ -146,8 +158,9 @@ function watch(el: HTMLElement, w: Watch): () => void {
   io ??= new IntersectionObserver((all) => {
     const here = all.map((x) => x.target as HTMLElement).filter((el) => watched.has(el));
     for (const x of all) if (watched.has(x.target as HTMLElement)) setNear(x.target as HTMLElement, x.isIntersecting);
-    look();
-    for (const el of here) if (!sighted.has(el)) watched.get(el)?.missed();
+    const looked = lookSoon();
+    // One in the view that is not looked at yet is left to the look that is due.
+    for (const el of here) if (!sighted.has(el) && (looked || !near.has(el))) watched.get(el)?.missed();
   }, { threshold: [0, 0.5, 1] });
   watched.set(el, w);
   io.observe(el);

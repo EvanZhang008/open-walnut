@@ -72,6 +72,7 @@ import { ThreadOriginFilter, useThreadOrigin } from './ThreadOriginFilter';
 import { PlacesColumn, whereWords, PlacesFoot, PlacesKey, usePlacesSeat, type OnPlaces } from './ThreadPlaces';
 import { pickOf, placeViewer, useThreadPlaces } from './useThreadPlaces';
 import { ThreadState } from './ThreadState';
+import { useLastAnswer } from './last-answer';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld, useStayLive } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { bodyWithoutHead, bodyWithoutTitle, drawnOnNodeCard, entryWords, everyBoxText, sameWords } from './thread-tldr';
@@ -127,19 +128,18 @@ import { KEYS_BELOW_CARD, KeysBelowPlace, useKeysBelow } from './keys-below';
 import { LIGHT_CARD, ToolsInHead, useLightCard } from './light-card';
 import { bringBack } from './request-pieces';
 import { LightDetails } from './thread-light-details';
-import { useOneAnswer } from './thread-light-count';
 import { NewsLaterOf, useLiveLater, useNewsLater } from './useNewsLater';
 import { LongAnswersOf, useLongAnswers } from './long-answer';
 import { NewsKey } from './thread-light-news';
 import { LightAckAll } from './thread-light-foot';
 import { LightHead } from './thread-light-head';
-import { LightReply } from './thread-light-reply';
+import { LightReply, LightWordsAbove } from './thread-light-reply';
 import { useRowDisclosure } from '@/components/sessions/row-disclosure';
 import { takesBoxInput } from '../../../../src/core/org/thread-box-follow-up';
 import { heldDecisionOf, saidBeforeHeld, wholeQuestion } from './thread-decision-words';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { backingNode, type WorkingTasks, THREAD_GROUPS, ackCardLine, backFromKnown, doneKind, drawnGroups, groupThreads, inAcknowledged, isKnown, resultOver } from '@open-walnut/thread-groups';
-import { ThreadParentLine, useParentLine } from './ThreadParentLine';
+import { ThreadParentLine, useParentLine, useParentTool } from './ThreadParentLine';
 import './done-kind-switch';
 import { changeOnLine, ThreadUndoLine } from './ThreadUndoLine';
 import { NO_CHIPS, TaskChips, useTasksNamed } from './ThreadTaskChips';
@@ -267,8 +267,8 @@ const closedWords = (t: OrgThread, w: Writers, now: number): ReactNode => <>{`${
 /** A held ask drawn outside the Threads view (ThreadAskCard): its answer predicted on the click, and the list's own tools left of its Snooze. */
 export interface HeldAskSlot { onAnswer?: (id: string, said?: string) => AnswerSettle; tools?: ReactNode; /** thread-card-decision.tsx */ alone?: ActionItem }
 
-/** A card drawn compact, its newest entry alone. `keysBelow`: with the list's own look (threads_keys_below), as a card under a chat reply is. */
-interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
+/** A card drawn compact, its newest entry alone. `keysBelow`: with the list's own look (threads_keys_below), as a card under a chat reply is, and the lighter one above a chat (light-card.ts useLightAbove). */
+export interface CompactCard { onShowAll: () => void; keysBelow?: boolean }
 
 /** Between two parts of a card's meta line; a part of its own, so a phone's head, which shows the writer alone, drops it. */
 const META_DOT = <span className="org-thread-meta-dot">{' \u00b7 '}</span>;
@@ -342,6 +342,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const replyTag = useExperimental('threads_reply_tag');
   // A stack of boxes, one per follow-up of his (experiment threads_card_boxes, thread-card-boxes.tsx), with the reply as the card.
   const boxed = useExperimental('threads_card_boxes') && replyCard;
+  // Drawn lighter (threads_light_card, light-card.ts), compact above a chat too.
+  const light = useLightCard() && boxed;
   // In a Threads list with the sweep on (threads_sweep, thread-sweep-frame.tsx): its frame takes the sweep's focus, its foot says what Enter does.
   const sweepOn = useExperimental('threads_sweep') && inList && !copy;
   // Its head names it, its title and its line (threads_conversation_status, amendment 1): its decision box says neither again.
@@ -434,7 +436,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const drawnBoxes = useCardBoxes(boxThread, boxCard, shared, decisionKind ? (decisionKind === 'needs' ? true : 'after') : false, now);
   // A formal thread's Description (thread-description.ts), decided once here for its head and its boxes (review r1 of 2026-12-18, P3).
   // Held as before his press while his stay holds (useStayHeld): a summary his press read never comes in as a new row under his hand.
-  const description = useStayHeld(t.id, useMemo(() => (names && boxed && !compact ? cardDescriptionOf(t) : null), [names, boxed, compact, t]));
+  const description = useStayHeld(t.id, useMemo(() => (names && boxed && (!compact || light) ? cardDescriptionOf(t) : null), [names, boxed, compact, light, t]));
   // Each box is its message's row (thread-message-rows.ts); threads_ack_every_card: every unread word for him has its own Acknowledge (a closed card's too).
   const everyOn = useExperimental('threads_ack_every_card');
   const rowWords = useRowWords(t, description?.text);
@@ -442,10 +444,10 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const ownKey = boxed && cardAck && showsAcknowledge(t) && !!ackPatch && saysToHim(drawnBoxes, rowWords);
   // threads_request_response: an answer filed under several of his messages is whole in one of them and read once (request-one-answer.ts).
   const requestsOn = useExperimental('threads_request_response');
-  const once = useKeysBelow() && requestsOn && !compact;
+  const once = useKeysBelow() && requestsOn && (!compact || light);
   const rowsNow = useMemo(() => messageRowsOf(everyOn ? everyBoxAck(drawnBoxes) : drawnBoxes, rowWords, ownKey), [everyOn, drawnBoxes, rowWords, ownKey]);
   // Compact, it draws one message, one he has not read while there is one, and its key names that one (drawn-keys.ts).
-  const one = requestsOn && boxed && !!compact;
+  const one = requestsOn && boxed && !!compact && !light;
   const conv = useConversations(once || one ? t : undefined);
   const boxes = useMemo(() => (once ? requestBoxes(rowsNow, readThread, conv) : one ? withUnreadDrawn(rowsNow, t, conv) : rowsNow), [once, one, rowsNow, t, readThread, conv]);
   // It waits on his decision: said once, to its own "Acknowledge n replies" and to its boxes (a combined box asks whether that key is drawn).
@@ -471,8 +473,6 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   const boxInputOn = useExperimental('threads_box_input') && boxed && !!onFollowUp;
   // Its messages' keys at their bottom, its name pinned, its field then its Acknowledge at the end (keys-below.ts); never in the bounded card above a chat (KeysBelowPlace).
   const below = useKeysBelow() && boxed;
-  // Drawn lighter (threads_light_card, light-card.ts).
-  const light = useLightCard() && boxed && !compact;
   const boxInput = boxInputOn && takesBoxInput(t);
   // What he just sent from a Reply is said there, or by its box: never both (sent-in-place.ts).
   const beside = useMemo(() => boxesBesideSent(boxes, fieldSlot.sent), [boxes, fieldSlot.sent]);
@@ -486,9 +486,9 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // The boxes' own props, the decision's aside (thread-card-decision.tsx gives those).
   // `holds`: in a Threads list his press on its decision holds the boxes above the box he pressed in (thread-box-held-above.ts).
   // The lighter card's foot (thread-light-foot.tsx): a reply to the thread, and one Acknowledge for every answer.
-  const [replies, setReplies] = useKeptOpen(cardName, 'replies'), oneAnswer = useOneAnswer(t, boxes);
+  const [replies, setReplies] = useKeptOpen(cardName, 'replies'), parentTool = useParentTool(t, all, owner?.id);
   const lightFoot = light ? {
-    reply: boxInput ? <LightReply t={asks} owner={owner} leave={leave} boxes={boxes} asks={asksIn} slot={fieldSlot} now={now} reply={boxReply} post={(text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)} open={replies} onOpen={setReplies} one={oneAnswer} /> : null,
+    reply: boxInput ? <LightReply t={asks} owner={owner} leave={leave} boxes={boxes} asks={asksIn} slot={fieldSlot} now={now} reply={boxReply} post={(text, images, box, press) => onFollowUp!(t.id, text, images, box, undefined, undefined, press)} open={replies} onOpen={setReplies} /> : null,
     ack: closed ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
   } : undefined;
   const boxProps = { t: readThread, sent: fieldSlot.sent, now, state, leave, tasks, decides: decides && !below, description, ...(light ? { describedAbove: true as const, foot: lightFoot } : {}), ...(owner ? { node: owner.id } : {}), chatSid: owner ? resolveTaskSessionId(owner) : null, holds: inList, reply: boxReply, ...(compact ? { compact } : {}) };
@@ -561,7 +561,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // Folded, its row skips the same box sentences its open head does (thread-tldr.ts everyBoxText): one line both ways.
   const headBoxWords = useMemo(() => everyBoxText(boxed ? boxes : null), [boxed, boxes]);
   // The line its head draws (useHeadLine, held as CardHeadName holds it), the one its replies read: its latest line is not drawn again under it.
-  const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });
+  const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld, answer: useLastAnswer(t) });
   useCardOpen(t.id, fold.seen && !folded);
   // The lighter head, and what its latest line opens (thread-light-head.tsx).
   const lightHead = light && !folded, [details, setDetails] = useRowDisclosure(`thread-details\n${t.id}`, false), detailsId = `${domId}-details`;
@@ -573,6 +573,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
   // threads_keys_below: a card moved here says from where, whole, on a line of its own under its name; beside the name it was cut.
   const movedLine = below && !folded && !closed && !!t.movedFrom;
   const movedSaid = changeOnLine(t, hasParent)?.kind === 'move'; // a move he can take back is said by the Undo's own line
+  const wordsAbove = light && compact ? { field: <LightWordsAbove t={asks} asks={asksIn} boxes={boxes} reply={boxReply} /> } : null;
   const close = (copy ? (copyOpen ? () => setCopyOpen(false) : undefined) : foldable ? fold.fold : undefined);
   // Its head's line, handed to every reply and answer drawn in it (CardHeadLine), around the card so its rows stay its own children.
   return (
@@ -585,7 +586,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       <AtPressRoot scope={CARD_ROWS}>
       {below && inList && <KeepReading t={t} head={headRef} says={[t, headLine, writer, badge.label]} stay={stayNow} />}
       {copy && <WatchGrip title={t.title} copy={copy} />}
-      {close && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" live={light} />}
+      {close && !lightHead && <NoticeClose onClose={() => pressKeepingFocus(close)} label={THREAD_CLOSE_LABEL} testId="org-thread-close" className="org-thread-close" live={light} />}
       {close && !copy && <FoldStayHead threadId={t.id} />}
       {!lightHead && (
       <div ref={headRef} {...pressProps(onHead)} onClick={onHeadPress} className="org-thread-head" data-peek-row="" aria-expanded={copy ? copyOpen : open} aria-controls={copy ? undefined : `${domId}-conversation`} data-testid="org-thread-head">
@@ -618,8 +619,8 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {lightHead && (
         // Its keys are its own; read whole elsewhere, a press on the rest of it opens that (threads_light_card).
         <div ref={headRef} {...(onReadWhole ? pressProps(onReadWhole) : { tabIndex: -1 })} className="org-thread-head" data-peek-row="" data-testid="org-thread-head">
-          <LightHead t={t} state={onReadWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTimeView ? <>updated <Ago at={lastAt} now={now} /></> : null} open={details} onOpen={setDetails} controls={detailsId}
-            tools={{ snooze: { current: snoozed ? t.snoozed?.until : undefined, to: (until) => void leave.patch({ snooze: until }) }, watch: { on: watched, turn: () => void state.update(t.id, { watch: !watched }) }, ...(boxInput && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => bringBack(leave, readThread, boxes) }} />
+          <LightHead t={t} state={onReadWhole ? undefined : state} line={headLine} open={details} onOpen={compact ? compact.onShowAll : setDetails} controls={detailsId}
+            tools={{ snooze: { current: snoozed ? t.snoozed?.until : undefined, to: (until) => void leave.patch({ snooze: until }) }, watch: { on: watched, turn: () => void state.update(t.id, { watch: !watched }) }, ...(boxInput && !compact ? { reply: () => (fieldSlot.slot.footed.current ? null : () => setReplies(true)) } : {}), parent: parentTool, ...(close ? { fold: () => pressKeepingFocus(close) } : {}), unread: () => bringBack(leave, readThread, boxes) }} />
         </div>
       )}
       {/* Its id (developer switch), beside the head, never inside it: the jump is its own control. */}
@@ -661,7 +662,7 @@ function ThreadCard({ t, all, shared, tasks, state, onFollowUp, name, now, snooz
       {boxed ? (
         // Its follow-ups as boxes (boxes above), with its decision or without, in one tree so each box and its field stay as its kind changes.
         <CardDecisionBoxes kind={decisionKind} t={t} owner={owner} boxes={beside.boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} {...(askSlot ? { askSlot } : {})} box={boxProps} {...(names ? { head: true } : {})} threadTools={<ThreadTools t={t} snoozed={snoozed} state={state} watched={watched} snooze={false} />}
-          {...(boxInput && light ? { slot: fieldSlot.slot } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={asksIn} slot={fieldSlot} reply={boxReply} asMessages={once} one={!!compact} /> } : {})} />
+          {...(boxInput && light ? { slot: fieldSlot.slot, ...wordsAbove } : boxInput ? { slot: fieldSlot.slot, field: <CardField t={asks} owner={owner} leave={leave} onFollowUp={onFollowUp!} boxes={boxes} asks={asksIn} slot={fieldSlot} reply={boxReply} asMessages={once} one={!!compact} /> } : {})} />
       ) : replyCard && (drawn || (bodyDesc && !asked && !held && !known)) ? (
         // The body every card draws the same (thread-reply-body.tsx): its entries (the live words the newest), or its description.
         <ThreadReplyBody t={t} entries={entries} holding={holding} desc={bodyDesc} name={name} {...(owner ? { node: owner.id } : {})} now={now} leave={leave} ackEach={entryAcks(t, { entries: entries.length, holding: holding.length, needs })} cardAck={cardAck} decision={needs} tasks={tasks} {...(compact ? { compact } : {})} />
@@ -789,7 +790,7 @@ function ThreadSoon({ t, listed, now, owner, shared }: { t: OrgThread; listed: b
 /** One thread of his list as every surface draws it: a thread of a task below is the ask card
  *  (PoppedThreadCard), the node's own the thread card. The Threads view and the top of the chat
  *  (TopThread) both draw through this, so one thread reads the same in both. */
-export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, foldPlace, inList = false, working }: {
+export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, name, now, snoozed, owner, focused = false, listed = true, onReadWhole, copy, foldable = true, askSlot, compact, stands = false, foldPlace, inList = false, working }: {
   t: OrgThread; all: readonly OrgThread[]; shared: ReadonlySet<string>; tasks: readonly Task[];
   owner: Task | undefined; state: OrgThreadsState; onFollowUp: Props['onFollowUp']; name: string; now: number; snoozed: boolean;
   /** A chat message's thread line just opened it (thread-focus.ts). */
@@ -806,6 +807,8 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   askSlot?: HeldAskSlot;
   /** Drawn compact above a chat (TopThread): the newest entry alone, and a line that opens the card whole. */
   compact?: CompactCard;
+  /** Above a chat: its rows come as they stand before him (top-stays.ts), so nothing of them waits behind a key of its head too. */
+  stands?: boolean;
   /** Where the list draws it (Pending triage, an approval waiting on it): its fold's start (thread-fold-default.ts). */
   foldPlace?: FoldPlace;
   /** The tasks of its own at work now, from the list that draws it (at-work-hooks.ts workingOf); null: the list reads none. Left out, what stands above it says. */
@@ -814,7 +817,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
   inList?: boolean;
 }) {
   // An answer that comes while he has the lighter card in sight waits behind its head's key (useNewsLater.ts).
-  const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard()), answers = useLongAnswers(t, false);
+  const { t, news } = useNewsLater(useReplacedLater(useLostMarked(given)), useLightCard() && !stands), answers = useLongAnswers(t, false);
   // The card he just took away himself (useLeaveCard.ts) goes in this frame; its other cards with the lists, a frame later.
   const cardId = useId(), below = useContext(KeysBelowPlace);
   // Past the list's first cards: its title now, the card a frame or two after (cards-soon.tsx). A
@@ -827,7 +830,7 @@ export function ThreadItem({ t: given, all, shared, tasks, state, onFollowUp, na
     <NewsLaterOf.Provider value={news}><LongAnswersOf.Provider value={answers}><CardIdWordsOf id={t.id}>{t.closed && t.mergedInto ? <MergedThreadRow t={t} state={state} node={owner?.id} backing={backingNode(owner)} name={name} tasks={tasks} now={now} listed={listed} foldable={foldable} /> : (
     <ThreadCardId.Provider value={cardId}><KeysBelowPlace.Provider value={below && (!compact || !!compact.keysBelow)}>
       {t.owner && owner
-        ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
+        ? <PoppedThreadCard {...(onReadWhole ? { readWhole: true } : {})} {...(compact ? { compact } : {})} node={owner.id} backing={backingNode(owner)} name={name} t={t} state={state} tasks={tasks} now={now} snoozed={snoozed} listed={listed} foldable={foldable} focused={focused} {...(foldPlace ? { foldPlace } : {})} approvals={<ThreadApprovals t={t} all={all} tasks={tasks} state={state} />} />
         : <ThreadCard t={t} all={all} shared={shared} tasks={tasks} state={state} onFollowUp={onFollowUp} name={name} now={now} snoozed={snoozed} owner={owner} focused={focused} listed={listed} foldable={foldable} inList={inList} {...(onReadWhole ? { onReadWhole } : {})} {...(copy ? { copy } : {})} {...(askSlot ? { askSlot } : {})} {...(compact ? { compact } : {})} {...(foldPlace ? { foldPlace } : {})} />}
     </KeysBelowPlace.Provider></ThreadCardId.Provider>)}</CardIdWordsOf></LongAnswersOf.Provider></NewsLaterOf.Provider>
   );

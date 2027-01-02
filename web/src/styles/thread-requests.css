@@ -139,7 +139,6 @@
 /* An open line of what he is done with says in a word that it closes. */
 .org-request-collapse { flex: none; margin-inline-start: 12px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 400; color: var(--accent); white-space: nowrap; }
 .org-request-fold-key > .org-request-collapse { margin-inline-start: auto; }
-.light-handled-key .org-request-collapse { margin-inline-start: 8px; line-height: inherit; }
 .org-request-fold { min-width: 0; }
 .org-request-fold-key { width: 100%; margin: 0; min-height: 32px; padding: 6px var(--request-edge); font-size: var(--font-size-md); line-height: 20px; font-weight: 500; color: var(--fg-muted); text-align: start; border-radius: var(--radius-sm); } /* shape: a whole row that folds, not a key */
 /* One line at every width, however long the replies or choices in it, so a folded row stays short: its name first, then what stands at its end, cut where the row ends. */

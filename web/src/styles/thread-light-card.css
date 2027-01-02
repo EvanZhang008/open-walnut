@@ -1,61 +1,49 @@
-/* The lighter card's head, a Request's head, his words and the row under each answer
-   (experiment threads_light_card, components/org/light-card.ts). Every rule here is under .thread-light.
+/* The lighter card (experiment threads_light_card, components/org/light-card.ts): it reads like a chat. Every rule here is under .thread-light.
 
-     Fix the garden gate   New hinges are on; check it when it rains >                    ... x
-     ------------------------------------------------------------------------------------------
-     Request 1  Find where it sticks   The cat gets out through the gap.   1 earlier >
-     [ You . yesterday 6:31 PM  his own words, on pale blue, as wide as they are ]
-     what was answered
-     7:19 PM  * Needs you  ...                                      Reply  ( Acknowledge )
+     Fix the garden gate                                                          ...
+     New hinges are on; check it when it rains v
+     > Acknowledged
+     Find where it sticks
+                                                  ( his own words, grey, at the right )
+                                                  ( 7:02 PM                           )
+   . what was answered, the card's whole width
+     7:19 PM  ...                                                      ( Acknowledge )
+     [ his field                                                                  mic ]
+     ------------------------------------------------------------------------------
 
    One white card; its Requests are parted by a line. Nothing in it is pinned: only the list's bar is. */
 .thread-light {
-  --light-edge: 24px;
-  --light-seat: 104px;
-  /* The blue itself: a chat's own --accent is a grey (chat-palette.css). */
-  --light-said: color-mix(in srgb, var(--chat-hue-accent, var(--accent)) 8%, var(--card-bg));
-  --light-said-grey: color-mix(in srgb, var(--chat-hue-accent, var(--accent)) 9%, color-mix(in srgb, var(--fg) 7%, var(--card-bg)));
-  --light-read: color-mix(in srgb, var(--fg) 5%, var(--card-bg));
-  --ack-stay-mix: 6%;
+  --light-edge: 26px;
+  --light-end: 22px;
+  --light-read: transparent;
+  --ack-stay-mix: 0%;
 }
-/* The whole card grey, an answer in it needs no ground of its own. */
-.thread-light[data-ack-stay] { --light-read: transparent; }
 .org-thread.thread-light.is-keys-below:not([data-ack-stay]) { --thread-ground: var(--card-bg); }
 .org-thread.thread-light.is-keys-below {
-  --request-edge: var(--light-edge);
-  padding: 0; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--thread-ground); box-shadow: none;
+  --request-edge: 0px;
+  padding: 0; border: 1px solid var(--border); border-radius: var(--ask-card-radius); background: var(--thread-ground); box-shadow: none;
 }
 
 /* --- the head */
 .org-thread.thread-light.is-keys-below > .org-thread-head,
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-question {
-  display: block; position: static; clip-path: none; margin: 0; width: auto; padding: 12px 0; background: none; font-weight: 400; cursor: auto;
+  display: block; position: static; clip-path: none; margin: 0; width: auto; padding: 16px 0 0; background: none; font-weight: 400; cursor: auto;
 }
 .org-thread.thread-light.is-keys-below :is(.org-thread-head, .ask-card-question)[data-kept-tall] { min-height: 0; }
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card { padding: 0; border: 0; border-radius: inherit; background: var(--thread-ground); }
-.thread-light-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; align-items: start; padding-inline: var(--light-edge) 42px; }
-.thread-light:not(.has-close, .is-popped) .thread-light-head { padding-inline-end: 12px; }
-.thread-light-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 16px; min-width: 0; }
-.thread-light.is-keys-below .thread-light-name > .org-thread-title { flex: 0 1 auto; min-width: 0; max-width: 100%; padding: 0; font-size: var(--font-size-xl); line-height: 24px; font-weight: 650; overflow-wrap: anywhere; }
-.thread-light-name > .is-renamed-here { flex: 1 0 100%; }
-.btn.thread-light-wait { flex: none; line-height: 20px; }
-.org-thread.thread-light .wn-disclosure.thread-light-latest { flex: 0 1 auto; min-width: 0; max-width: 100%; min-height: 20px; margin: 0 -4px; padding: 0 4px; flex-direction: row-reverse; gap: 4px; justify-content: flex-end; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-secondary); text-align: start; }
-.thread-light-latest > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.thread-light-latest[aria-expanded='true'] > .wn-disclosure-label { white-space: normal; overflow-wrap: anywhere; }
+/* On a wide list the card is as wide as a line is easy to read. */
+.org-threads .org-thread.thread-light.is-keys-below { box-sizing: border-box; width: 100%; max-width: 860px; margin-inline: auto; }
+.thread-light-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 8px; align-items: start; padding-inline: var(--light-edge) var(--light-end); }
+.thread-light-name { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; }
+.thread-light.is-keys-below .thread-light-name > .org-thread-title { min-width: 0; max-width: 100%; padding: 0; font-size: var(--font-size-lg); line-height: 24px; font-weight: 650; overflow-wrap: anywhere; }
+.org-thread.thread-light .wn-disclosure.thread-light-latest { min-width: 0; max-width: 100%; min-height: 20px; margin: 0 -4px; padding: 0 4px; flex-direction: row-reverse; gap: 4px; justify-content: flex-end; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-muted); text-align: start; }
+.org-thread.thread-light .wn-disclosure.thread-light-latest:hover { color: var(--fg); }
+.thread-light-latest > .wn-disclosure-label { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
 .thread-light-keys { display: flex; align-items: center; gap: 4px; min-height: 24px; }
-.thread-light-ago, .thread-light-word { font-size: var(--font-size-sm); color: var(--fg-muted); white-space: nowrap; }
-.thread-light-ago { margin-inline-end: 8px; }
-/* Its word comes under his press ("Watching · Done" the longest): its room is there before it. */
-.thread-light-word { min-width: 96px; text-align: end; }
-.thread-light-just { display: none; font-size: var(--font-size-sm); line-height: 20px; color: var(--fg-muted); }
 .thread-light-menu { display: inline-flex; margin-block: -2px; }
-.org-thread.thread-light.is-keys-below > .org-thread-close,
-.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-close { position: relative; top: 0; margin: 12px 10px 0 0; }
-/* All handled, it stays while he looks, and so does the key that folds it. Not one another's write took: that one's own key takes it back. */
-.org-thread.thread-light[data-ack-stay]:not([data-ack-gone]) :is(.org-thread-close, .ask-card-close) { visibility: visible; }
 
 /* What its latest line opens: in the head's own edge, under it. */
-.thread-light-details { display: flex; flex-direction: column; gap: 6px; padding: 0 var(--light-edge) 12px; color: var(--fg-secondary); font-weight: 400; }
+.thread-light-details { display: flex; flex-direction: column; gap: 6px; padding: 6px var(--light-end) 0 var(--light-edge); color: var(--fg-muted); font-weight: 400; }
 .ask-card-question > .thread-light-details { padding-block: 8px 0; }
 .thread-light-line { margin: 0; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
 .thread-light:is(.org-thread.is-keys-below, .thread-time-item) .thread-light-details > :is(.org-thread-parent-line, .org-thread-tasks, .org-thread-id) { margin-inline: 0; padding-inline: 0; }
@@ -68,134 +56,134 @@
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > :is(.org-thread-parent-line, .org-thread-follows, .org-thread-snoozed, .org-thread-stand-in-note, .org-thread-error, .thread-approvals) { margin: 0 var(--light-edge) 8px; }
 .org-thread.thread-light.is-popped > .ask-card > .ask-card-question > [data-testid="org-thread-popped-ask"] { display: block; margin: 4px var(--light-edge) 0; font-size: var(--font-size-md); line-height: 20px; }
 /* Its last row with nothing in it is no row, and what it lays over the page at the card's sides stays off the card's own edge. */
-.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer { box-shadow: none; }
+.org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer { box-shadow: none; min-height: 0; padding-block: 0; }
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .ask-card-answer:empty { display: none; }
 .org-thread.thread-light.is-keys-below.is-popped > .ask-card > .org-thread-stand-in-note { padding: 0; }
-/* What a wide card alone says, and what a narrow one does (the container rules at the end). */
-.light-narrow { display: none; }
-
 /* --- its Requests, a line between two */
-.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests { margin: 0 0 calc(var(--land-room, 0px) - var(--pin-room, 0px)); padding: 0 0 8px; border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests { margin: 0 0 calc(var(--land-room, 0px) - var(--pin-room, 0px)); padding: 0 var(--light-end) 16px var(--light-edge); border: 0; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests { gap: 0; }
 .org-thread.thread-light.is-keys-below .org-thread-boxes-ground.is-requests > .org-thread-boxes { gap: 0; }
-.org-thread.thread-light.is-keys-below .org-thread-box.is-request { --foot-under: 0px; padding: 0 0 4px; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box:not(.is-line, :first-child) { border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .org-thread-box.is-request { --foot-under: 0px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
+.org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box:not(:first-child) { margin-top: 16px; border-top: 1px solid var(--border); }
+.org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box:not(:first-child) { --title-over: 16px; }
 .thread-light .org-request-title {
   position: static; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-height: 0; margin: 0; padding: var(--title-over) var(--request-edge, 0px) 0; background: none; clip-path: none;
 }
 .thread-light { --title-over: 12px; }
 .thread-light .org-thread-box > .org-request-title:not(:last-child) { margin-bottom: 0; }
-.thread-light .org-thread-box > .org-request-title + :is(.org-request-asked, .org-request-decision) { margin-top: 0; }
+.thread-light .org-thread-box > .org-request-title + .org-request-asked { margin-top: 0; }
+.thread-light .org-thread-box > .org-request-decision.org-request-decision { margin-top: 12px; }
 .thread-light .is-line > .org-request-title { --title-over: 0px; display: block; padding: 0; }
 .thread-light .org-request-head { flex: 0 1 auto; max-width: 100%; line-height: 22px; }
-.thread-light .org-request-name { margin-inline-end: 6px; }
-.thread-light .org-request-about { display: inline; margin-inline-start: 8px; padding: 0; font-size: var(--font-size-md); font-weight: 400; color: var(--fg-muted); white-space: normal; overflow: visible; }
+/* One line of what is handled: an arrow and "Acknowledged", and nothing else on it. */
+.light-handled-row { display: flex; align-items: center; gap: 12px; margin-top: 4px; }
+.wn-disclosure.light-handled-key.light-handled-key, .thread-light .org-request-fold-key.org-request-fold-key { min-height: 28px; margin: 0 0 0 -2px; padding: 4px 10px 4px 0; gap: 6px; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
+.thread-light .org-request-fold-key.org-request-fold-key { inline-size: fit-content; }
+.thread-light .org-request-fold-key .org-request-collapse { display: none; }
+.thread-light .org-request-title, .thread-light .org-request-head, .thread-light .org-request-asks { color: var(--fg); font-size: var(--chat-text); font-weight: 600; }
 
-/* --- his words. The smaller "You" in front takes no height of its own: two lines are 40px. */
-.thread-light .org-request-asked { gap: 0; padding: 0 var(--request-edge, 0px); }
+/* A Request opened from the line of what is handled is told by its name alone. */
+.thread-light .org-request-line-key .org-request-name { display: none; }
+/* Lower than the name beside it: as tall a line in its smaller letters made the title a pixel taller as the agent began. */
+.thread-light .org-request-title > .org-request-state { min-width: 0; line-height: 18px; }
+
+/* --- his words: at the right, the time in them. Over an answer he has not read they are one line; a press opens them. */
+.thread-light .org-request-asked { gap: 0; padding: 0; }
 .thread-light .org-request-asked.goes-on { margin-top: 0; }
-.thread-light .org-request-asked:has(+ :is(.org-thread-box-last, .org-request-sent)) { padding-bottom: 0; }
-.org-request-mine { position: relative; width: fit-content; max-width: 100%; margin: 8px 0 6px; }
-.thread-light .org-request-mine .org-thread-q { margin: 0; }
-.thread-light:is(.org-thread, .thread-time-item) .org-thread-boxes-ground.is-stacked .org-thread-box .org-request-mine .session-msg-user,
-.thread-light .org-request-mine .session-msg-user { width: auto; max-width: 100%; margin: 0; padding: 6px 12px; border-radius: var(--radius-md); background: var(--light-said); } /* shape: his words as one block, not a key */
-.org-request-mine-words { font-size: var(--font-size-md); line-height: 20px; }
-.org-request-mine:not([data-whole]) .org-request-mine-words { max-height: 40px; overflow: clip; }
-.org-request-mine-words :is(.org-thread-words-fold, .org-thread-words) { display: contents; }
-.org-request-mine-words .org-thread-words > p:first-child { display: inline; }
-.org-request-lead { margin-inline-end: 6px; font-size: var(--font-size-sm); line-height: 1; color: var(--fg-muted); white-space: nowrap; }
-.thread-light .org-request-mine .org-thread-words { font-size: var(--font-size-md); line-height: 20px; }
-.org-request-more { display: none; position: absolute; right: 12px; bottom: 6px; height: 20px; align-items: center; padding-inline-start: 28px; background: linear-gradient(90deg, transparent, var(--light-said) 22px); pointer-events: none; }
-.org-request-more > .btn { pointer-events: auto; }
-.org-request-mine:is([data-cut], [data-pictures]) > .org-request-more { display: flex; }
-/* Open, the key is there for the keyboard alone, over the end of his words while it has the focus. */
-.org-request-mine[data-whole] > .org-request-more { display: flex; background: none !important; }
-.org-request-mine[data-whole] > .org-request-more > .org-request-more-key:not(:focus-visible) { opacity: 0; pointer-events: none; }
-/* Only words that go on are a key. */
-.thread-light .org-request-mine:not([data-cut], [data-whole], [data-pictures], [data-to-chat]) .session-msg-user { cursor: auto; }
-.btn.org-request-to-chat { margin-inline-start: 8px; line-height: 20px; }
-/* Shut, his pictures are counted, not drawn; the key and the count have room of their own beside words that end before them. */
-.org-request-mine[data-pictures]:not([data-whole]) :is(.inline-image-block, .picture-strip, [src]) { display: none; }
-/* Room for the count after his last word, or his words lay under it. Kept while they are cut too, so what is cut never turns on it. */
-.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:first-child::after { content: ''; display: inline-block; width: 136px; }
-.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:not(:first-child) { padding-inline-end: 136px; }
-.org-request-mine[data-pictures]:not([data-whole]) .org-thread-words > p:has(> .inline-image-block) { margin: 0; }
-.org-request-mine[data-pictures]:not([data-cut]) .org-request-more-dots { display: none; }
-.org-request-more > .org-request-more-dots { margin-inline-end: 6px; font-weight: 600; }
-.org-request-pictures { margin-inline-end: 8px; font-size: var(--font-size-sm); color: var(--fg-secondary); white-space: nowrap; }
-.org-thread.thread-light[data-ack-stay] .org-request-more { background: linear-gradient(90deg, transparent, var(--light-said-grey) 22px) !important; }
+.org-request-mine { display: flex; justify-content: flex-end; margin: 12px 0 6px; }
+.org-request-mine > .org-thread-q { display: flex; justify-content: flex-end; width: 100%; min-width: 0; margin: 0; }
+.thread-light .org-request-mine .session-msg-user.session-msg-user.org-thread-bubble { width: auto; max-width: 86%; margin: 0; padding: 8px 16px; border-radius: var(--chat-bubble-radius); font-size: var(--chat-text); line-height: 1.55; overflow-wrap: anywhere; /* shape: a chat message bubble, his own words */ }
+.thread-light .org-request-mine .org-thread-words { font-size: var(--chat-text); line-height: 1.55; }
+/* Cut by its own box, it needs no second clip (.wn-model-html): the two together were a third of each frame of a scroll. */
+.org-request-mine.is-short .org-thread-words { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; clip-path: none; }
+.org-request-mine.is-short { cursor: pointer; }
+.org-request-mine.is-short:focus-visible { outline: none; }
+.org-request-mine.is-short:focus-visible .org-thread-bubble { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-/* --- an answer, and the one row under it */
-.thread-light .org-request-response { position: relative; gap: 0; padding: 8px 0 0; border: 0; isolation: isolate; }
-.thread-light .org-request-response[data-follows] { padding-top: 10px; border-top: 1px solid var(--border); }
-.thread-light .org-request-words { line-height: 20px; }
-/* It wraps where the card has no room for it: what it says and its menu, then its keys at the right. */
-.thread-light .org-request-foot { flex-wrap: wrap; gap: 0 6px; min-height: 44px; }
-.thread-light .org-request-when { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
-.thread-light .org-request-says[data-needs]::before { margin-inline: 0 4px; vertical-align: 1px; }
-.thread-light .org-request-foot-end { gap: 4px; }
-.thread-light .btn.btn-sm.org-request-seat { flex: none; min-width: var(--light-seat); }
-.org-request-seat[aria-hidden] { pointer-events: none; }
-.org-request-shared { padding-inline: var(--request-edge, 0px); font-size: var(--font-size-sm); color: var(--fg-muted); }
-/* "Snoozed until tomorrow 8:00 AM" is longer than the time it stands for: on a narrow card it takes two lines in the row, never a second row. */
-.thread-light .org-request-response[data-each='wait'] > .org-request-foot { flex-wrap: nowrap; }
-.thread-light .org-request-response[data-each='wait'] .org-request-when { min-width: 0; white-space: normal; line-height: 16px; }
-.thread-light .org-request-response[data-each='wait'] .org-request-foot-end:not(:has(> .reply-open:not(.is-key))) { flex: none; }
-/* His press: the answer greys where it stands, on a ground a little wider than its words. */
+/* --- an answer: plain words as wide as the card, a red dot before its first line while he has not read it, and one row under it */
+.thread-light .org-request-response { position: relative; gap: 0; margin-top: 12px; padding: 0; border: 0; }
+.thread-light .org-thread-box.is-decision { position: relative; }
+.thread-light :is(.org-request-response, .org-thread-box.is-decision)[data-needs-him]::before, .thread-light .chat-lighter-dot { content: ''; position: absolute; top: 8px; left: -15px; width: 7px; height: 7px; border-radius: 50%; background: var(--error); }
+.thread-light :is(.org-request-words, .org-thread-decision-words), .thread-light :is(.org-request-words, .org-thread-decision-words) :is(.org-thread-words, .agent-text, .markdown-body, [data-agent-text]) { font-size: var(--chat-text); line-height: 1.55; overflow-wrap: anywhere; }
+.thread-light .org-request-foot { flex-wrap: wrap; gap: 0 4px; min-height: 32px; margin-top: 4px; padding: 0; }
+.thread-light .org-request-when { white-space: nowrap; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+.thread-light .org-request-foot-end { gap: 4px; margin-inline-start: auto; }
+/* How it ended, at the end of its row, in the size and the grey of a quiet word; where a press on it folds the answer it is a link (buttons.css). */
+.org-request-did { display: inline-flex; align-items: center; gap: 6px; margin-inline: 2px; white-space: nowrap; }
+.org-request-did-word { font-size: var(--font-size-md); font-weight: 400; line-height: 20px; color: var(--fg-muted); }
+button.org-request-did:hover > .org-request-did-word { color: var(--fg); }
+/* No line under it: it comes where his press was, so the pointer is on it from the start. */
+.thread-light .btn.btn-link.org-request-did:hover { text-decoration: none; }
+/* The one key of an answer, then its Undo (buttons.css .btn-message): on a greyed answer the Undo's word keeps its colour. */
+.org-request-seat[aria-hidden] { visibility: hidden; }
+.thread-light.thread-light .org-request-seat.thread-ack-stay-key.thread-ack-stay-key > .btn-reserve > .org-request-seat-word { color: var(--fg-secondary) !important; }
+.thread-light .org-request-seat.thread-ack-stay-key > .btn-reserve::before, .thread-light .org-request-seat.thread-ack-stay-key > .btn-reserve::after { content: none; }
+/* The minute he has to take it back: a thin ring that runs out, after the word. */
+.thread-light .org-request-did > .thread-ack-stay-time { flex: none; margin: 0; max-width: none; padding: 0; vertical-align: 0; }
+.thread-light .org-request-did .thread-ack-stay-ring { width: 14px; height: 14px; flex: none; }
+.thread-light .org-request-did .thread-ack-stay-ring circle { r: 5.7px; stroke-width: 2.5; }
+.thread-light .org-request-did .thread-ack-stay-ring-track { stroke: var(--border-strong); }
+.thread-light .org-request-did .thread-ack-stay-ring-left { stroke: var(--fg-muted); }
+.org-request-shared { font-size: var(--font-size-sm); color: var(--fg-muted); }
+/* Its menu shows on a pointer, on the focus, and after a press on the answer. */
+:is(.thread-light .org-request-foot, .thread-light .is-decision > .org-thread-entry-meta) .org-thread-box-menu > .org-thread-box-more { opacity: 0; }
+.thread-light .org-request-response:hover .org-request-foot .org-thread-box-menu > .org-thread-box-more,
+.thread-light .org-request-response:focus-within .org-request-foot .org-thread-box-menu > .org-thread-box-more,
+.thread-light .org-request-response[data-menu-on] .org-request-foot .org-thread-box-menu > .org-thread-box-more,
+.thread-light .is-decision:hover > .org-thread-entry-meta .org-thread-box-menu > .org-thread-box-more,
+.thread-light .is-decision:focus-within > .org-thread-entry-meta .org-thread-box-menu > .org-thread-box-more,
+.thread-light .is-decision[data-menu-on] > .org-thread-entry-meta .org-thread-box-menu > .org-thread-box-more, .thread-light :is(.org-request-foot, .org-thread-entry-meta) .org-thread-box-menu > .org-thread-box-more[aria-expanded='true'] { opacity: 1; }
+/* His press: its words grey where they stand, on no ground of their own. */
+.org-thread.thread-light.is-keys-below.is-keys-below .org-thread-box > :is(.org-thread-entry-meta, .org-request-title) { background-color: transparent !important; }
+.org-thread.thread-light.is-keys-below.is-keys-below .org-thread-box > .org-thread-entry-meta::before { background: none !important; }
 .thread-light .org-request-response[data-ack-stay-box] { background: transparent !important; border-color: transparent !important; }
-.thread-light .org-request-response[data-read]::after { content: ''; position: absolute; inset: 3px -12px 2px; z-index: -1; border-radius: var(--radius-md); background: var(--light-read); }
-.thread-light .org-request-response[data-read] { border-top-color: transparent; }
+.thread-light .org-request-response[data-read] > .org-request-words, .thread-light .org-request-response[data-read] > .org-request-words :is(b, strong, p, li) { color: var(--fg-muted); }
 .thread-light [data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
 .org-thread.thread-light[data-ack-stay] .btn-ghost,
 .thread-light [data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
-.org-thread.thread-light[data-ack-stay] .org-request-mine .org-thread-bubble.org-thread-bubble { background-color: var(--light-said-grey) !important; }
-/* What he sent from an answer's Reply: his words like the others, in the room their field had. */
-:is(.org-thread.is-keys-below, .thread-time-item).thread-light :is(.org-thread-box-reply, .org-thread-box-sent) { margin: 0 0 12px; }
-:is(.org-thread.is-keys-below, .thread-time-item).thread-light .org-thread-box-sent { padding: 0; background: none; }
-.thread-light .org-thread-box-sent-words { width: fit-content; max-width: 100%; box-sizing: border-box; padding: 6px 12px; border-radius: var(--radius-md); background: var(--light-said); font-size: var(--font-size-md); line-height: 20px; }
-.thread-light .org-request-response[data-read] .org-thread-box-sent-words { background-color: var(--light-said-grey) !important; }
+/* In a line he opened his own words are grey too. */
+.thread-light .org-request-mine.is-past .org-thread-words { color: var(--fg-muted); }
+/* The field of a Request, under all that was said in it: white, one line, its word said to a screen reader alone. Pressed, the composer
+   stands in its very place: as tall, as round, as white, its words where the caret was. */
+.thread-light { --light-line: 36px; }
+.thread-light .reply-open:not(.is-key) { --reply-line: var(--light-line); }
+.thread-light :is(.reply-open, .light-foot-field) .wn-input.is-line { --input-line: var(--reply-line, var(--light-line)); --input-key: 28px; --input-fill: var(--card-bg); --input-edge: var(--border-strong); }
+.thread-light .reply-open > .reply-open-plain.wn-input.is-line { padding-block: 0; padding-inline-start: 14px; }
+.thread-light .org-request-foot.is-own .wn-input.is-line { --input-placeholder: transparent; }
+.thread-light .reply-open-send { display: none; }
+.thread-light .org-request-foot.is-own { min-height: 0; margin-top: 8px; }
+/* A touch phone draws the words of every field at 16 px (phone-layout.css): the box before a press too, or its word grew as he pressed. */
+@media (max-width: 768px) and (pointer: coarse), (pointer: coarse) and (max-height: 500px) { .thread-light .reply-open-plain.wn-input.is-line { font-size: var(--input-phone-text); } }
+@property --ready-left { syntax: '*'; inherits: false; }
+@property --ready-top { syntax: '*'; inherits: false; }
+@property --ready-width { syntax: '*'; inherits: false; }
+@property --ready-mid { syntax: '*'; inherits: false; }
+/* Ready for his next words after an answer in his own: in the line under that answer, which takes no room of its own (light-ready-seat.ts). */
+.thread-light .org-request-foot.is-own[data-ready] { position: absolute; z-index: 1; inset: auto 0 0; height: 1px; margin: 0; overflow: clip; opacity: 0; pointer-events: none; }
+.thread-light :is(.org-request-foot.is-own, .org-thread-box-reply)[data-ready][data-seated][data-seated] { z-index: 1; inset: var(--ready-top) auto auto var(--ready-left); width: var(--ready-width); height: auto; transform: translateY(calc(-1 * var(--ready-mid, 50%))); overflow: visible; visibility: visible; opacity: 1; pointer-events: auto; }
+/* The line it stands in is no layer over it: a press went to the line. */
+.org-thread.thread-light .org-thread-box > .org-thread-entry-meta[data-seats-field][data-seats-field] { z-index: 1; }
+.thread-light [data-ready][data-seated] .wn-input.is-line { --input-placeholder: transparent; }
+.thread-light .org-request-asked.ends-his + .org-request-foot.is-own { margin-top: 20px; }
+.thread-light .org-request-foot.is-own > .org-request-foot-end { flex: 1 1 100%; margin: 0; }
+.thread-light .org-request-foot.is-own .reply-open:not(.is-key) { flex: 1 1 auto; max-width: none; width: 100%; margin: 0; }
+
+/* On the narrowest card "Undo" and "Acknowledged" are a row of their own under the time: its room is there before his press. */
+@container thread-cards (max-width: 260px) { .thread-light .org-request-response > .org-request-foot { min-height: 62px; align-content: flex-start; } }
+
+/* The line that it waits long is one line at every width: a phone's leaves out whom it waits for (card-late.tsx), which the card's details say whole. */
+.light-narrow { display: none; }
 
 @container thread-cards (max-width: 640px) {
-  .thread-light { --light-edge: 16px; --light-seat: 84px; }
-  /* The name beside the keys; how many to decide and the latest line under both, as wide as the card. */
-  .thread-light-head { padding-inline-end: 16px; column-gap: 4px; }
-  .thread-light-name { display: contents; }
-  .thread-light-name > :is(.org-thread-title, .is-renamed-here) { grid-area: 1 / 1; }
-  .thread-light-keys { grid-area: 1 / 2; margin-inline-end: 28px; }
-  .thread-light:not(.has-close, .is-popped) .thread-light-keys { margin-inline-end: 0; }
-  .thread-light.is-keys-below .thread-light-name > .org-thread-title { font-size: var(--font-size-lg); line-height: 22px; }
-  .thread-light-head .thread-light-wait, .thread-light-just { grid-area: 2 / 1 / auto / -1; justify-self: start; }
-  .thread-light-just { display: block; }
-  /* One line of small words; a finger has the room round it too. */
-  .thread-light-latest { grid-column: 1 / -1; justify-self: start; position: relative; }
-  .thread-light-latest::before { content: ''; position: absolute; inset: 0 0 -12px; }
-  /* What the card is now comes under his press and the name must not wrap anew for it: it stands where "1 to decide" was, else at the
-     end of the latest line, which is one line whatever it says, and which keeps that end free while it is open. */
-  .thread-light-word { min-width: 0; }
-  /* Out of the row while it says nothing, as when it says it after his press: neither gives nor takes a gap there. */
-  .thread-light-word:empty { display: none; }
-  .thread-light-head:has(> .thread-light-keys > .is-just:not([hidden])) { --just-room: 78px; }
-  .thread-light-head.thread-light-head:has(> .thread-light-name > .thread-light-just) { --just-room: 0px; --just-seat: none; }
-  .thread-light-word.is-just { display: var(--just-seat, inline); position: absolute; inset-block-end: 0; inset-inline-end: 16px; line-height: 20px; }
-  .thread-light-latest { max-width: calc(100% - var(--just-room, 0px)); }
-  .thread-light-latest[aria-expanded='true'] { max-width: calc(100% - 78px); }
-  .thread-light-ago { display: none; }
-  .thread-light-menu { margin-block: -6px; }
-  .thread-light .org-request-title { position: relative; top: 0; display: block; }
-  .thread-light .org-request-head { line-height: 22px; }
-  .thread-light .org-request-about { display: block; margin: 0; line-height: 20px; }
-  /* Its one word, WIP, stands at the end of its name's first line. */
-  .thread-light .org-request-title > .org-request-state { position: absolute; top: var(--title-over); right: var(--request-edge, 0px); min-width: 0; }
-  .thread-light .org-request-title:has(> .org-request-state) > .org-request-head { padding-inline-end: 48px; }
-  .org-request-clock, .light-wide { display: none; }
+  .thread-light { --light-edge: 20px; --light-end: 14px; --light-line: 42px; }
+  .light-wide { display: none; }
   .light-narrow { display: inline; }
   p.light-narrow { display: block; }
-  .thread-light .org-request-foot { gap: 0 4px; }
-  .thread-light .org-request-response[data-read]::after { inset-inline: -8px; }
-}
-/* Two rows from the start, whatever it says, here and in a chat: its keys always have the second, so no press and no late word makes one. */
-@container thread-cards (max-width: 320px) {
-  .thread-light .org-request-foot.org-request-foot { min-height: 72px; align-content: center; }
-  .thread-light .org-request-foot > .org-request-when { min-height: 32px; }
-  .thread-light .org-request-foot.org-request-foot > .org-request-foot-end { flex: 1 0 100%; justify-content: flex-end; min-height: 36px; }
-  .thread-light .org-request-foot .btn.btn-sm.org-request-seat { margin-inline-start: 0; }
+  .org-thread.thread-light.is-keys-below > .org-thread-head { padding-top: 14px; }
+  .thread-light.is-keys-below .thread-light-name > .org-thread-title { font-size: var(--font-size-xl); }
+  .thread-light :is(.org-request-words, .org-thread-decision-words), .thread-light :is(.org-request-words, .org-thread-decision-words) :is(.org-thread-words, .agent-text, .markdown-body, [data-agent-text]),
+  .thread-light :is(.org-request-title, .org-request-head, .org-request-asks),
+  .thread-light .org-request-mine .session-msg-user.session-msg-user.org-thread-bubble, .thread-light .org-request-mine .org-thread-words { font-size: var(--chat-text-phone); line-height: 1.5; }
+  .thread-light :is(.org-request-response, .org-thread-box.is-decision)[data-needs-him]::before, .thread-light .chat-lighter-dot { left: -13px; top: 9px; }
+  .thread-light .org-request-foot { min-height: 38px; }
 }

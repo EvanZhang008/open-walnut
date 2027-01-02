@@ -152,20 +152,40 @@ export async function takeBackReply(owner: string, key: string, byHim = true): P
     read = { card: t.id, words: m.text };
     if (deliveryOpen(m)) waits.push(m.delivery!);
     else if (m.delivery!.state === 'delivered') heard = true;
-    return { ...m.delivery!, state: 'dropped', at, withdrawn: true };
+    return { ...m.delivery!, state: 'dropped', at, withdrawn: true, ...(m.delivery!.state === 'delivered' ? { wasRead: true as const } : {}) };
   });
   if (!back.length) return;
+  if (await outOfQueue(owner, waits, at)) heard = true;
+  await store.noteWordsTakenBack(owner, key);
+  if (byHim && heard && read) await (await import('../sessions/answer-taken-back.js')).tellTakenBack(owner, read.card, read.words);
+}
+
+/** The rows of replies he took back leave the queue, the other replies of each sent again. True: one was read by then, or is being read now. */
+async function outOfQueue(owner: string, waits: readonly ThreadDelivery[], at: string): Promise<boolean> {
+  const store = await import('./threads-store.js');
+  let heard = false;
   for (const { state, queued: qm } of waits) {
     if (state !== 'claimed' || !qm) continue;
     queuedRows.delete(qm);
-    const { row, taken } = await takeBackRow(qm, (await sessionOf(owner).catch(() => null))?.claudeSessionId);
+    const { row, taken, asked } = await takeBackRow(qm, (await sessionOf(owner).catch(() => null))?.claudeSessionId);
     const others = taken ? await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery!.state === 'claimed' && m.delivery!.queued === qm ? backToPending(m.delivery!, at) : undefined)) : [];
     if (others.length) wakeOwner(owner);
     else if (row && !taken) queuedRows.set(qm, owner);
-    if (!taken) heard = true;
+    if (taken) continue;
+    heard = true;
+    if (asked) await store.updateReplyDeliveries(owner, (_t, m) => (m.delivery!.withdrawn && !m.delivery!.wasRead && carries(m.delivery, qm) ? { ...m.delivery!, wasRead: true } : undefined));
   }
-  await store.noteWordsTakenBack(owner, key);
-  if (byHim && heard && read) await (await import('../sessions/answer-taken-back.js')).tellTakenBack(owner, read.card, read.words);
+  return heard;
+}
+
+/**
+ * The messages of a pick he took back (thread-pick-back.ts), as they stood before it, leave the queue: one typed on a card above by its
+ * delivery, one sent in the task's own chat by its key, which is its row. True: the task read one, or is reading it now.
+ */
+export async function pickOutOfQueue(owner: string, messages: readonly ThreadMessage[]): Promise<boolean> {
+  const rows = messages.map((m): ThreadDelivery => m.delivery ?? { state: 'claimed', at: m.at, ...(m.key ? { queued: m.key } : {}) });
+  const left = await outOfQueue(owner, rows, new Date().toISOString());
+  return left || rows.some((d) => d.state === 'delivered' || (d.state === 'claimed' && !d.queued));
 }
 
 /** The user's words in the viewer's line, at most this many characters. */

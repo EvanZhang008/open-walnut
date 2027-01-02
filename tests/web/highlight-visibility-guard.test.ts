@@ -178,7 +178,9 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The seat of a key of the lighter list's bar with nothing left to say, its room kept (ThreadLightBar.tsx).
   'web/src/styles/thread-light-bar.css :: .thread-light-key[data-seat], .thread-light-clear[data-seat]': CONTROL,
   'web/src/styles/thread-requests.css :: .org-request-all[data-seat]': CONTROL,
+  'web/src/styles/thread-light-bar.css :: .thread-light-new[data-on] ~ .thread-light-where': 'the line that says where he is, a name of the bar and no words of a card, while New stands in its seat',
   'web/src/styles/thread-light-bar.css :: .thread-light-where': 'the seat of the line that says where he is, empty while hidden',
+  'web/src/styles/thread-light-card.css :: .org-request-seat[aria-hidden]': 'the empty room of an Acknowledge, no words in it',
   // The status in the head of a card greyed whole, the same.
   // A card greyed in place after his Acknowledge (threads_ack_stays): its own controls, hidden with their room kept.
   'web/src/styles/thread-ack-stay.css :: .org-thread[data-ack-stay] :is(.org-thread-actions, .ask-card-answer, .org-thread-box-end, .org-thread-follow, .org-thread-close, .ask-card-close)': CONTROL,
@@ -189,11 +191,13 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The seat of a chat card's quiet-line Acknowledge: a hidden copy of the stay's label and Undo, kept only for its width (chat-thread-card-foot.tsx SeatRoom).
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-seat-room': CONTROL,
   // The room of "Needs you" under "Acknowledged" on the lighter card.
-  'web/src/styles/thread-light-chat.css :: .chat-lighter-room::after': CONTROL,
+  // "Acknowledged" on a narrow card, open: its key says "Collapse" in that room.
   // The dot of "Needs you" once he answered that decision: no words, its room kept behind "Replied".
   'web/src/styles/thread-light-decision.css :: .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status > .wn-notice-status[data-tone=\'muted\'] > .wn-dot': CONTROL,
   'web/src/styles/thread-light-foot.css :: .light-foot-again[data-unseen]': CONTROL,
+  'web/src/styles/thread-light-foot.css :: [data-news-in-bar] .light-news[data-shown]': CONTROL,
   'web/src/styles/thread-light-foot.css :: .light-foot-next[data-stays]': CONTROL,
+  // "updated 5h ago" while the label of his press stands over it: the time alone, no words of the thread.
   // The foot of a chat card as it stood before his Acknowledge, kept under the keys drawn since (chat-thread-card-foot.tsx FootRoom).
   'web/src/styles/chat-thread-card.css :: .chat-thread-card-foot-room': CONTROL,
   // A decision held greyed by his reply (stay-said.tsx HeldField): the field under his words, its room kept; his words are drawn over it.
@@ -230,7 +234,6 @@ const NO_PAINTED_WORDS: Record<string, string> = {
   // The room of a box's menu key before its replies have ids (thread-card-box-menu.tsx): an icon key, no words.
   'web/src/components/org/thread-card-box-menu.tsx :: inline (1)': CONTROL,
   // The room of "1 to decide" in the lighter head once he answered it: a key, no words of the thread.
-  'web/src/components/org/thread-light-head.tsx :: inline (1)': CONTROL,
   // The session history's hidden 2049 px line that keeps its WebKit layer tiled (utils/webkit-layer-tiling.ts): empty content, no words.
   'web/src/styles/globals.css :: .session-history[data-keep-tiled]::after': 'an empty 1 px line that only widens the layer: no words a painter marks',
   // The Settings pane's hidden 2049 px line, the same device (settings-nav.css).

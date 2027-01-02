@@ -4,7 +4,7 @@
  */
 import './reads-nothing-switch';
 import { useCallback, useEffect, useMemo, useSyncExternalStore } from 'react';
-import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, undoOrgThreadChange, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
+import { fetchOrgThreads, forgetHeldThreads, patchOrgThread, undoOrgThreadChange, undoOrgThreadPick, type OrgThread, type OrgThreadPatch } from '@/api/org-threads';
 import { onlyRowOwner, ownerField } from '@/api/thread-owner';
 import { useEvent } from '@/hooks/useWebSocket';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
@@ -32,6 +32,7 @@ import { whenMotionReports, type MotionReport } from './leave-motion-report';
 import { FADE_MS, SETTLE_MAX_MS } from './close-motion';
 import { threadsWorkBegin } from './threads-work';
 import type { UndoableChange } from '../../../../src/core/org/thread-undoable';
+import { fieldOfAsk, PICK_NOT_UNDONE, PICK_STANDS, wordsBackWith } from './pick-undo';
 import { CHANGED_WORDS, ELSEWHERE_WORDS, failureOfPatch, failureWords, KEPT_WORDS, takeBackWords, UNDO_LINE, wroteElsewhere } from './thread-write-failure';
 import { actedOn, onRefusedLate, refusedLate } from './kept-press';
 import { UNDONE } from './ack-grace';
@@ -655,6 +656,23 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
     }
   }, [taskId, load]);
 
+  // His pick taken back (pick-undo.tsx): the list is read first, so the question is there again before his words go into its field.
+  const unpick = useLeanCallback(async (threadId: string, askId: string, owner?: string, draft?: string): Promise<string | null> => {
+    if (!taskId) return PICK_NOT_UNDONE;
+    try {
+      const sent = await undoOrgThreadPick(taskId, threadId, askId, owner);
+      await load('write');
+      if (!sent) return PICK_STANDS;
+      const row = drawnOf(taskId, true)?.find((t) => t.id === threadId), field = draft ?? (row && fieldOfAsk(row, askId));
+      await paintedBeforeWrite();
+      if (field) wordsBackWith(sent, field);
+      return null;
+    } catch (err) {
+      log.warn('org-threads', 'undo of a pick failed', { taskId, threadId, askId, error: err instanceof Error ? err.message : String(err) });
+      return PICK_NOT_UNDONE;
+    }
+  }, [taskId, load]);
+
   const answers = useLeanCallback((threadId: string, words?: string, box?: HeardBox): ((ok: boolean) => void) => {
     const row = () => (taskId ? drawnOf(taskId, true)?.find((t) => t.id === threadId) : undefined), was = row(), at = new Date().toISOString();
     const here = was && answeredHere(tasks?.get(was.owner?.task_id ?? taskId!), was, box ? repliedOn(was, words ?? '', at, box) : heardOn(was, undefined, words, at), words);
@@ -732,5 +750,5 @@ export function useOrgThreads(taskId: string | undefined, enabled: boolean): Org
 
   const catchUp = useThreadsCatchUp(enabled ? taskId : undefined);
   // Kept while nothing in it changed: the Threads list is drawn again only when it does (OrgThreads is memo).
-  return useMemo(() => ({ threads, error, update, takeBack, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp]);
+  return useMemo(() => ({ threads, error, update, takeBack, unpick, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp }), [threads, error, update, takeBack, unpick, answers, heard, answering, leave, failureOf, isLeft, subscribeLeft, catchUp]);
 }

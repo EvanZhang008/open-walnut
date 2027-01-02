@@ -26,6 +26,7 @@ import { STAY_GREYED, STAY_LIVE_SELECTOR, STAY_QUIET_SELECTOR } from '@/utils/st
 import { outOfView, placeAtPress, type StayPresses } from './stay-press-place';
 import { LIVE_FIELD, clearOfFields } from './stay-label-clear';
 import { useKeysBelow } from './keys-below';
+import { useLightCard } from './light-card';
 import { useExperimental } from '@/hooks/useExperimental';
 import { focusLabel, ownLabelIn } from './ack-stay-focus';
 
@@ -347,7 +348,7 @@ const DECISION_ROOTS = [DECISION_ROWS, CARD_ROWS] as const;
  */
 export function StayLabel({ threadId, on, scope, within, roots, place, word = ACK_WORD, short, undo, act, went = false, clear, final = false }: { /** The card whose stay it says; none: a label of no list, whose grey no minute ends. */ threadId?: string; on: boolean; scope: string; /** The one part of `scope` the label quiets, when it greys that part alone and stands outside it (a decision's box, its word in the card's tools row): the rest of the card stays live. */ within?: string; roots?: readonly string[]; place: 'start' | 'end' | 'tools' | 'head'; word?: string; /** `went`: the one word drawn in its place where a row has no room for the sentence (thread-keys-below.css); the sentence stays the label's name. */ short?: string; undo?: () => void; act?: { word: string; press: (from: HTMLElement) => void }; went?: boolean; clear: StayClear | null | undefined; final?: boolean }) {
   const ref = useRef<HTMLSpanElement>(null);
-  const presses = useContext(StayKeysInViewContext);
+  const presses = useContext(StayKeysInViewContext), light = useLightCard();
   useLayoutEffect(() => {
     // A decision drawn with no card around it (the chat's, a conversation's): its own box.
     const around = boxAround(ref.current, scope);
@@ -426,6 +427,8 @@ export function StayLabel({ threadId, on, scope, within, roots, place, word = AC
   // What he did ("Chose <option>", "Replied") on a narrow card stands where its row's hidden status was (thread-keys-below.css), before the
   // row's time: whether it ends before that time. It does for a short name, and the time stays; else the time gives way.
   useLayoutEffect(() => { if (ref.current?.matches('[data-stay-chose], [data-stay-replied]')) placeByTime(ref.current); });
+  // On the lighter card its Undo is the quiet key every message there has.
+  const quiet = light && place === 'end' ? ' btn-ghost btn-message' : '';
   const note = noted ? <span className="thread-ack-stay-final" data-testid="thread-ack-stay-final">{NO_UNDO_WORDS}</span> : null;
   const rootless = on && !!presses && !slot, ring = threadId && <StayRing threadId={threadId} />;
   const draw = (r: Ref<HTMLSpanElement>, held: boolean): ReactNode => {
@@ -443,8 +446,8 @@ export function StayLabel({ threadId, on, scope, within, roots, place, word = AC
     // His Undo of the press that greyed it (or the key of a card another's write took: GoneLabel), beside the word, then his
     // Clear all, on the side away from the row's edge: the keys in it that work (quietControls lets the label's own through).
     const key = act
-      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-stay-gone-key" onClick={(e) => act.press(e.currentTarget)}>{act.word}</button>
-      : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className="btn btn-sm thread-ack-stay-key" data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
+      ? <button ref={presses ? takeLabelFocus : undefined} type="button" className={`btn btn-sm${quiet} thread-ack-stay-key`} data-testid="thread-stay-gone-key" onClick={(e) => act.press(e.currentTarget)}>{act.word}</button>
+      : undo ? <button ref={presses ? takeLabelFocus : undefined} type="button" className={`btn btn-sm${quiet} thread-ack-stay-key`} data-testid="thread-ack-stay-undo" onClick={undo}>{UNDO_WORD}</button> : note;
     const all = clear ? <ClearKey clear={clear} /> : null;
     return <span ref={r} {...marks} className={`thread-ack-stay-label is-slot is-${place}${went ? ' is-went' : ''}${act || undo ? ' is-keyed' : ''}`} data-testid="thread-ack-stay-slot">{place === 'end' ? <>{all}{key}{label}{ring}</> : place === 'head' ? <>{all}{label}{ring}{key}</> : <>{label}{ring}{key}{all}</>}</span>;
   };

@@ -29,5 +29,11 @@ describe('which one the user is at', () => {
     expect(stopsOf(page, ['d', 'e', 'f'], new Map([['e', 1]]), 'decide').map((s) => s.el?.id)).toEqual(['e1'])
     expect(stopsOf(page, ['d', 'e', 'f'], new Map([['d', 1]]), 'read').map((s) => s.el?.id), 'what is left to read there stays').toEqual(['d2'])
   })
+  // A waiting decision has the red dot of an unread answer, by the same mark: the key that says "6 to acknowledge" has no seventh stop for it.
+  it('goes to no decision for what is to acknowledge', () => {
+    const page = parseHTML(`<section>${card('g', `<li class="org-thread-box is-decision" data-kind="decision" data-needs-him="" id="g1"></li>${read('g2')}`)}</section>`).document.querySelector('section') as unknown as HTMLElement
+    expect(stopsOf(page, ['g'], new Map([['g', 1]]), 'read').map((s) => s.el?.id)).toEqual(['g2'])
+    expect(stopsOf(page, ['g'], new Map([['g', 1]]), 'decide').map((s) => s.el?.id)).toEqual(['g1'])
+  })
   it('says it before the count', () => expect([sweepTurnWords(3, sweepReadWords(8)), sweepTurnWords(2, sweepDecideWords(2))]).toEqual(['3 of 8 to acknowledge', '2 of 2 to decide']))
 })

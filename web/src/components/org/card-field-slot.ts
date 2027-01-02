@@ -3,7 +3,7 @@
  * options, in its own box, on every surface (since 2026-12-26); the card's one field at its end
  * (thread-card-field.tsx) is for a card that asks him nothing (card-foot-field.ts).
  */
-import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import type { OrgThreadMessage } from '@/api/org-threads';
 import type { SentInPlace } from './sent-in-place';
 import type { StaySent } from './stay-sent';
@@ -25,7 +25,16 @@ export interface CardFieldSlot {
   ground: { current: Element | null };
   /** The card's open boxes as drawn now (thread-card-boxes.tsx, after holdAbove): a send's reply goes under the box he sees. */
   drawn: { current: CardBox<OrgThreadMessage>[] | null };
+  /** A field for the thread stands at the lighter card's foot: with none there the card's menu has the way to write one (thread-light-head.tsx). */
+  footed: { current: boolean };
 }
+
+/**
+ * What stands at the lighter card's foot to write in, by the Requests open on it as it is drawn: a field for a `new` Request with several,
+ * a `plain` field for the thread with none, and `none` with one, whose own field is where he writes.
+ */
+export type FootField = 'new' | 'plain' | 'none';
+export const FootFieldContext = createContext<FootField>('new');
 
 /** Provided by a card that has a field at its end. */
 export const CardFieldSlotContext = createContext<CardFieldSlot | null>(null);
@@ -41,6 +50,14 @@ export const DecidedTyped = createContext<StaySent | undefined>(undefined);
 
 /** Of the box a question stands in: its Reply stands ready for what he types on with after his answer, sent `from` the question's own field (null: no more; thread-box-reply.tsx). */
 export const StandReadyContext = createContext<((from: HTMLTextAreaElement | null) => void) | undefined>(undefined);
+
+/**
+ * Around a decision in a Request of the lighter card: the Request's own field, which is the decision's last row once he picked or
+ * acknowledged it, till he has written under it (RequestCard.tsx). `key` null: it stands elsewhere, or the decision waits and has a field
+ * of its own. `draft`: where its words are kept. `onTyped`: his answer was words of his own, which stand in that row.
+ */
+export interface OwnRow { key: ReactNode; draft: string; onTyped: (on: boolean) => void; /** Puts the decision he answered in the line of what is handled now; null: it stands for no minute. */ fold: (() => void) | null; /** He opened the line it is in: its time alone, as every answer there. */ past: boolean }
+export const OwnRowContext = createContext<OwnRow | null>(null);
 
 /** A thread's decision drawn as an item of its own beside the List (the Time view by conversation). */
 export const DecisionAloneContext = createContext(false);
@@ -91,6 +108,7 @@ const makeSlot = (setSent: (f: (p: readonly SentInPlace[]) => readonly SentInPla
   onEnd: (tell) => { told.add(tell); return () => { told.delete(tell); }; },
   sent: (s, on) => setSent((p) => (on ? [...p, s] : p.filter((x) => x !== s))),
   drawn: { current: null },
+  footed: { current: false },
   ground: { current: null },
 });
 

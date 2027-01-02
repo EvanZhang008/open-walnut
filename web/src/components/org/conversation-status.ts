@@ -132,7 +132,7 @@ export function conversationsOf(t: OrgThread & ServedStatus5): ThreadConversatio
 }
 
 /** What names a box of a card: its key (its first message's id, `opener`, `decision`), its kind, his messages, its words, whether they ask him to read them, whether the open decision has a box or an item of its own (`question`: a box of this very card of Requests, and whether he answered it in this visit), whether it draws a key to read it with (`readKey`, threads_keys_below: a box asks to be read exactly when it has one; not given, by its `ack`), and the other messages of his its one answer is filed under (`also`, request-one-answer.ts). */
-export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; question?: 'waits' | 'made' | 'acked'; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string; asks?: true }>; asks?: true }
+export interface BoxRef { key: string; kind?: string; messages?: ReadonlyArray<{ id: string; asksNothing?: unknown }>; text?: string; ack?: unknown; unread?: true; waits?: boolean; live?: true; decisionApart?: true; question?: 'waits' | 'made' | 'acked'; readKey?: boolean; also?: ReadonlyArray<{ id: string; at: string }>; filed?: string; fromUpdate?: true; more?: ReadonlyArray<{ text: string; asks?: true }>; asks?: true }
 
 const flat = (s: string): string => s.replace(/\s+/g, ' ').trim();
 /** The requests a box draws: his messages', or the first post's for the opener box. */
@@ -453,8 +453,8 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // Whether he is through with his message is the server's one word (thread-status5.ts coveredIn): he acted on what was said
   // under it, or on the answer elsewhere that covers it. One covered by an answer he has not read is not over, and one whose
   // decision stands is asked by that decision's box. One he just sent has no word yet; on a finished thread the word is the
-  // thread's, so one nobody has said anything to still waits there.
-  const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false;
+  // thread's, so one nobody has said anything to still waits there, but one that asks for nothing more: an emoji was its whole answer.
+  const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false && !b.messages?.every((m) => m.asksNothing);
   const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
   if (over) return { status: 'acknowledged' };
   // The server says nobody answered it (Status5.unanswered; a box's own word goes first: a snoozed one has both).

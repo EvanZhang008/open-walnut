@@ -14,10 +14,12 @@
 import { storedOptions } from '../ask-options.js';
 import { THREAD_STATES } from './threads-model-facts.js';
 import type { OnQuestion, ThreadMessage, TookDecision } from './thread-message-types.js';
-import { wentAs } from './thread-answer-facts.js';
+import { personsReply, wentAs } from './thread-answer-facts.js';
 import { closedByWalnut } from './ask-threads.js';
 import { reopened } from './thread-closed-by.js';
 import { pickBefore } from './thread-picked.js';
+import { optionOf, pickNow, repickHeld, type RepickThread } from './thread-repick.js';
+import { answeredAsk } from './same-question.js';
 import { answerTakenBack } from './undecided-write.js';
 import { isDecisionAck } from './decision-ack.js';
 import type { ThreadReply } from './thread-requests.js';
@@ -85,21 +87,46 @@ export function decisionBack(t: OrgThread): OrgThread | null {
  * The node's file once he took back the words sent as queue row `row`: they say so, and the decision they
  * ended is open again (decisionBack). `cur` itself when no such words are here, or something read them. Pure.
  */
-export function wordsTakenBack(cur: ThreadsFile, row: string, at: string): ThreadsFile {
+export const wordsTakenBack = (cur: ThreadsFile, row: string, at: string): ThreadsFile => messagesTakenBack(cur, (m) => wentAs(m, row), at);
+
+/** The same for the messages `its` names. Pure. */
+function messagesTakenBack(cur: ThreadsFile, its: (m: ThreadMessage) => boolean, at: string): ThreadsFile {
   let threads = cur.threads;
   for (const t of cur.threads) {
     // A reply a card above sent is settled first (thread-reply.ts settleByRow): one that is not taken back there went.
-    if (!t.messages.some((m) => wentAs(m, row) && !m.answer && (!m.delivery || m.delivery.withdrawn))) continue;
-    const marked: OrgThread = t.messages.some((m) => wentAs(m, row) && !m.delivery && !m.answer)
-      ? { ...t, messages: t.messages.map((m) => (wentAs(m, row) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
+    if (!t.messages.some((m) => its(m) && !m.answer && (!m.delivery || m.delivery.withdrawn))) continue;
+    const marked: OrgThread = t.messages.some((m) => its(m) && !m.delivery && !m.answer)
+      ? { ...t, messages: t.messages.map((m) => (its(m) && !m.delivery && !m.answer ? { ...m, delivery: { state: 'dropped' as const, at, withdrawn: true as const } } : m)) } : t;
     // Walnut closed the card it had opened for the question, as he had answered it: open again with that answer gone, or the question waits on him nowhere.
     const card = closedByWalnut(marked) ? { ...reopened(marked, at), by: 'human' as const } : marked;
     // Another pick he took back leaves the decision made, with the pick before it.
     const back = decisionBack(card) ?? pickBefore(card);
     let next = threads.map((x) => (x.id === t.id ? back : x));
     // What they ended anywhere else, or on a question left open here, waits again too.
-    for (const m of marked.messages) if (wentAs(m, row) && m.delivery?.withdrawn && !m.answer) next = answerTakenBack(next, t, next.find((x) => x.id === t.id)!, m, at);
+    for (const m of marked.messages) if (its(m) && m.delivery?.withdrawn && !m.answer) next = answerTakenBack(next, t, next.find((x) => x.id === t.id)!, m, at);
     threads = next.map((x, i) => (x === threads[i] ? x : { ...x, updatedAt: at }));
   }
   return threads.some((x, i) => x !== cur.threads[i]) ? { ...cur, threads } : cur;
+}
+
+/** His pick taken back: the file, his messages as they stood before it (the one that stood last), and what it was. */
+export interface PickTakenBack { file: ThreadsFile; messages: ThreadMessage[]; pick: string; ask?: string; /** The same messages as he sent them, each with the option it picked: words and pictures with it go back into his field. */ sent: SentWithPick[] }
+export interface SentWithPick { pick: string; text: string; images?: string[] }
+
+/**
+ * His Undo of the option he picked on the decision `askId` of thread `id`: every pick of his on it is taken back, one he had
+ * changed too, so the question waits on him and no earlier pick stands. Null while no other option could be pressed either
+ * (thread-repick.ts repickHeld: the agent wrote since, a letter holds it, the thread is over). Pure.
+ */
+export function pickTakenBack(cur: ThreadsFile, id: string, askId: string, at: string): PickTakenBack | null {
+  const t = cur.threads.find((x) => x.id === id), view = t as unknown as RepickThread | undefined;
+  const now = view && repickHeld(view, { askId }) ? pickNow(view, askId) : undefined;
+  if (!t || !now) return null;
+  const messages = t.messages.filter((m) => m.id === now.by.id || (!m.delivery?.withdrawn && !m.answer && m.at <= now.by.at && personsReply(m)
+    && [answeredAsk(m), m.repick?.askId].includes(askId) && optionOf(m, now.options, undefined) !== undefined));
+  const ids = new Set(messages.map((m) => m.id));
+  const marked = { ...cur, threads: cur.threads.map((x) => (x.id === id ? { ...x, messages: x.messages.map((m) => (ids.has(m.id) ? { ...m, delivery: { ...m.delivery, state: 'dropped' as const, at, withdrawn: true as const, ...(m.delivery?.state === 'delivered' ? { wasRead: true as const } : {}) } } : m)) } : x)) };
+  const ask = t.messages.find((m) => m.id === now.by.id)?.took?.ask;
+  const sent = messages.map((m): SentWithPick => ({ pick: optionOf(m, now.options, undefined) ?? now.label, text: m.text, ...(m.images?.length ? { images: m.images } : {}) }));
+  return { file: messagesTakenBack(marked, (m) => ids.has(m.id), at), messages, pick: now.label, ...(ask ? { ask } : {}), sent };
 }

@@ -96,8 +96,8 @@ const asks = (request: APIRequestContext, task: string, n: string, q: Asks) => n
 const PLACES = [['list', 1568, 995], ['list', 390, 844], ['conversation', 1568, 995], ['lighter', 1568, 995], ['lighter', 390, 844], ['card', 1568, 995], ['card', 390, 844]] as const
 for (const [i, [view, w, h]] of PLACES.entries()) {
   const where = `${NAMES[view]}, ${w}`
-  // On the lighter card what comes waits behind its "1 new" till he presses that.
-  const waits = view === 'lighter', news = (card: Locator) => card.getByTestId('thread-light-news').first()
+  // On the lighter card what comes waits behind "New" in the list's bar till he presses that.
+  const waits = view === 'lighter', news = (card: Locator) => card.page().getByTestId('thread-light-new').filter({ visible: true })
   const comes = async (request: APIRequestContext, task: string, n: string, card: Locator) => {
     await asks(request, task, n, SECOND)
     if (waits) await expect(news(card)).toBeVisible({ timeout: 30_000 }); else await expect(card).toContainText(SECOND.ask, { timeout: 30_000 })

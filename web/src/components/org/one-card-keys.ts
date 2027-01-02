@@ -31,7 +31,7 @@ const takes = (el: HTMLElement): boolean => drawn(el) && !(el as HTMLTextAreaEle
 /** `seeks`: what he chose is not in his sight yet, so the numbers are nobody's, and words go to a Request's Reply; `fixed`: it is, and takes no other choice, so they go to the Reply of its own Request. `decided`: the options of the question he is on by his own act (one-card-question.ts). `out`: an answer of his on the thread is on its way still, so that pick takes no other one yet. */
 export function cardKeysOf(body: Element, decided: readonly HTMLButtonElement[], out = false, seeks: boolean | 'fixed' = false): CardKeys {
   // One he came back to whose pick can be changed no more leaves the numbers to a question that waits beside it; while it cannot be changed yet they are nobody's, or his next press would answer that one.
-  const all = decided.length > 0 && (out || seeks === 'fixed' || decided.some(pressable)) ? decided : sweepOptionsOf(body, true);
+  const all = decided.length > 0 && (out || seeks === 'fixed' || decided.some(pressable)) ? decided : sweepOptionsOf(body, false, true);
   // Several questions on one thread: the numbers are those of the one he looks at.
   const near = all.find((b) => inView(body, b)) ?? all[0], row = near?.closest(OPTIONS);
   const of1 = row ? all.filter((b) => b.closest(OPTIONS) === row) : [], options = !seeks && of1.some(pressable) ? of1 : [];

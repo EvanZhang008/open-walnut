@@ -23,6 +23,7 @@ import fs from 'node:fs'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { LIGHT_RUN, bringNew, timeBy } from './card-look-run'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -128,6 +129,8 @@ async function openCard(page: Page, s: { w: number; h: number; tag: string }): P
   await card.evaluate((el) => el.scrollIntoView({ block: 'start' }))
   return card
 }
+/** The last row of a Request, with its Reply: on the lighter card the field alone. */
+const lastRow = (box: Locator) => box.locator(LIGHT_RUN ? '[data-testid="org-request-own-row"]' : '.org-thread-entry-meta')
 const cardN = (card: Locator, n: number) => card.locator(`[data-request][data-n="${n}"]`)
 const still = async (page: Page, name: string, s: { w: number }) => { fs.mkdirSync(STILLS, { recursive: true }); await page.screenshot({ path: `${STILLS}/${name}-${s.w}.png`, animations: 'disabled' }) }
 const top = (el: Locator) => el.evaluate((x) => x.getBoundingClientRect().top)
@@ -138,7 +141,7 @@ for (const s of SIZES) {
   test(`his Reply is a message of the Request he typed it in, then and after a reload (${s.w})`, async ({ page }) => {
     let card = await openCard(page, s)
     await expect(card.locator('[data-request]')).toHaveCount(3)
-    const box = cardN(card, 2), row = box.locator('.org-thread-entry-meta')
+    const box = cardN(card, 2), row = lastRow(box)
     await row.getByTestId('org-thread-box-reply').click()
     const field = box.getByTestId('org-thread-box-reply-field')
     await expect(field).toBeVisible()
@@ -179,7 +182,7 @@ for (const s of SIZES) {
     // A short word on it is words like any (no list says what a thanks is): his message in that Request, no act on it.
     const thanks = 'ok, thanks'
     const filed = async () => (((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string; reactsTo?: unknown }> }> }).threads.find((t) => t.id === threadId(s))?.messages.filter((m) => m.text === thanks).map((m) => !!m.reactsTo))
-    await cardN(card, 2).locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').click()
+    await lastRow(cardN(card, 2)).getByTestId('org-thread-box-reply').click()
     await page.keyboard.type(thanks)
     await page.keyboard.press('Enter')
     await expect(cardN(card, 2).locator('.org-request-said').filter({ hasText: thanks })).toHaveCount(1)
@@ -202,7 +205,7 @@ for (const s of PICTURED) {
     let card = await openCard(page, s)
     const requests = await card.locator('[data-request]').count()
     const box = cardN(card, 1)
-    await box.locator('.org-thread-entry-meta').getByTestId('org-thread-box-reply').last().click()
+    await lastRow(box).getByTestId('org-thread-box-reply').last().click()
     const field = box.getByTestId('org-thread-box-reply-field')
     const words = `Like the one at this gate ${s.w}`
     await pastePicture(field.locator('textarea'))
@@ -271,7 +274,9 @@ for (const s of FOOTED) {
         const list = (() => { let x: Element | null = el.parentElement; while (x && !/auto|scroll/.test(getComputedStyle(x).overflowY)) x = x.parentElement; return x! })()
         // Where words begin for him: under the card's pinned name, and the Request's under that, each pinned below the list's bar.
         const pinned = (x: Element | null | undefined) => (x && getComputedStyle(x).position === 'sticky' ? (parseFloat(getComputedStyle(x).top) || 0) + (x as HTMLElement).offsetHeight : 0)
-        const edge = (x: Element) => list.getBoundingClientRect().top + Math.max(parseFloat(getComputedStyle(list).scrollPaddingTop) || 0, pinned(el.querySelector(':scope > .org-thread-head')), pinned(x.closest('[data-request]')?.querySelector('.org-request-title')))
+        // And under the list's own bar, which alone is pinned over the lighter card.
+        const bar = el.closest('.org-threads')?.querySelector(':scope > [data-thread-list-bar]')
+        const edge = (x: Element) => list.getBoundingClientRect().top + Math.max(bar ? bar.getBoundingClientRect().bottom - list.getBoundingClientRect().top : 0, parseFloat(getComputedStyle(list).scrollPaddingTop) || 0, pinned(el.querySelector(':scope > .org-thread-head')), pinned(x.closest('[data-request]')?.querySelector('.org-request-title')))
         // In sight by the page itself, not by that sum: a tap on its first line meets the message, nothing drawn over it.
         const bare = (x: Element) => { const r = x.getBoundingClientRect(), at = document.elementFromPoint(r.left + r.width / 2, r.top + 6); return !!at && x.contains(at) }
         const waits = Array.from(el.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]')).map((x) => x.closest('.org-request-response') ?? x.closest('[data-request]')!)
@@ -333,7 +338,9 @@ for (const s of FOOTED) {
     await page.keyboard.type(half)
     await nodeSays(page.request, lead.task, threadId(s), { state: 'needs', reply: 'The last row has no net yet, and frost is due.', ask: 'Net the last row tonight?', user_kind: 'user_own', user_kind_why: 'It is his own orchard.', options: [{ label: 'Net it' }, { label: 'Leave it' }] })
     const choices = card.getByTestId('org-answer-option')
-    await expect(choices).toHaveCount(2, { timeout: 30_000 })
+    // On the lighter card the question waits behind "New" while he writes.
+    if (!LIGHT_RUN) await expect(choices).toHaveCount(2, { timeout: 30_000 })
+    else await expect(page.getByTestId('thread-light-new').filter({ visible: true })).toBeVisible({ timeout: 30_000 })
     await expect(field2).toHaveValue(half)
     await page.keyboard.type(' too')
     await page.keyboard.press('Enter')
@@ -341,6 +348,8 @@ for (const s of FOOTED) {
     const nowOf = async () => ((await (await page.request.get(`/api/v1/tasks/${lead.task}/threads?rows=whole&limit=100`)).json()) as { threads: Now[] }).threads.find((t) => t.id === threadId(s))!
     await expect.poll(async () => !!(await nowOf()).messages.find((m) => m.text === `${half} too`)?.re, { timeout: 30_000 }).toBe(true)
     expect((await nowOf()).state, 'the question still waits on him').toBe('needs')
+    await bringNew(page)
+    await expect(choices).toHaveCount(2)
     await expect(choices.first()).toBeEnabled()
     await expect(card.locator('.org-request-said').filter({ hasText: `${half} too` })).toHaveCount(1)
     await still(page, '7-question-came', s)
@@ -362,6 +371,7 @@ for (const s of FOOTED) {
 for (const s of FAR) {
   // 2026-12-25: the newest message was in the first Request, one line far up: he sent from the foot and nothing in sight said so.
   test(`a sentence from the foot that goes into a Request out of sight stands in it, and the line under the field says it till he is there (${s.w})`, async ({ page }) => {
+    test.skip(LIGHT_RUN, 'with several Requests open the foot of the lighter card writes a new one, never into one out of sight')
     let card = await openCard(page, s)
     // Nobody answered its newest message, so that one stands; the rest of it is one line.
     await expect(cardN(card, 1)).toContainText('and the stump there')
@@ -397,7 +407,7 @@ for (const s of IN_A_ROW) {
       await openCard(page, s)
       if (s.view === 'list') return
       await view.getByTestId('org-threads-view-time').click()
-      await view.getByTestId('org-threads-time-thread').click()
+      await timeBy(view, 'thread')
       await expect(drawn.first()).toBeVisible()
     }
     // His words anywhere in the view, top to bottom, each as often as it is drawn.
@@ -441,6 +451,7 @@ for (const s of IN_A_ROW) {
     expect((await stored()).state, 'the first of them answered the decision').not.toBe('needs')
     await expect.poll(inSight, 'filed').toEqual(SAID)
     await nodeSays(page.request, lead.task, threadId(s), { state: 'answered', reply: 'Friday it is, and the nest stays.' })
+    await bringNew(page)
     await expect(view.getByText('Friday it is, and the nest stays.').filter({ visible: true }).first()).toBeAttached({ timeout: 30_000 })
     expect(await inSight(), 'answered').toEqual(SAID)
     await still(page, `11-${s.view}-answered`, s)

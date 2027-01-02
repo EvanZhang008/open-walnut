@@ -3,7 +3,7 @@
  * the bar shows both: the thread's name once its card's head has left the top, and the Request once its title has too
  * (light-where.ts). In a wide row it stands between the counts and Clear all; in a narrow one it is a line of its own right under
  * the bar, whose room every jump keeps (thread-list-bar-model.ts BAR_LINE). It comes and goes over the list, never in it, so
- * nothing he reads moves for it. What came on that card ("1 new", thread-light-news.tsx) stands beside its name here too.
+ * nothing he reads moves for it.
  *
  * A press opens what of that card still waits for the user: its top, and each Request with something waiting, gone to as the bar's own
  * keys go. Drawn anew by itself alone: the bar's one look a frame (useLightBar.ts) tells it, and the list hears nothing.
@@ -18,27 +18,30 @@ import { sweepDecideWords, sweepReadWords } from '../../../../src/core/org/threa
 import { landOn } from './light-bar-land';
 import { requestWords, waitsByRequest, whereIn, type Where } from './light-where';
 import { listBarOf } from './thread-focus';
-import { NewsFace, newsIn } from './thread-light-news';
 import { BAR_LINE_ON } from './thread-list-bar-model';
 import type { LightBar } from './useLightBar';
 
-interface Said extends Pick<Where, 'thread' | 'name' | 'request'> { /** "1 new", which its head says over the view; a red dot with it. */ news?: string; dot?: boolean }
-const same = (a: Said | null, b: Said | null): boolean => a === b || (!!a && !!b && a.thread === b.thread && a.name === b.name && a.request === b.request && a.news === b.news && a.dot === b.dot);
+type Said = Pick<Where, 'thread' | 'name' | 'request'>;
+const same = (a: Said | null, b: Said | null): boolean => a === b || (!!a && !!b && a.thread === b.thread && a.name === b.name && a.request === b.request);
 
 /** `look` and `land` stay the same ones, so a press in the list draws nothing here (tests/web/threads-pane-press-draws.test.ts). */
 export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar, 'look' | 'land'>) {
   const card = useRef<HTMLElement | null>(null), list = useRef<HTMLElement | null>(null), last = useRef<Said | null>(null);
   const [said, setSaid] = useState<Said | null>(null), kept = useRef<Said>({ thread: '', name: '\u00a0', request: '\u00a0' });
+  const anchor = useRef<HTMLSpanElement>(null), button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
+  const { menu, buttonProps, close } = useMenuButton(button), opened = useRef(false);
+  opened.current = !!menu;
   useEffect(() => {
-    look.current = (root, landed) => {
-      let at = root ? whereIn(root) : null;
-      if (at === undefined) return;
+    look.current = (root, landed, column) => {
+      // While its menu is open it says what the menu is of.
+      if (root && opened.current) return;
+      let at = root ? whereIn(root, column) : null;
       // The answer a press just landed on, near the list's end, stands on another card than the one at the top: that one is not where the reader is.
       if (at && landed && landed !== at.card) at = null;
       card.current = at?.card ?? null;
       list.current = root;
       if (root) listBarOf(root)?.toggleAttribute(BAR_LINE_ON, !!at);
-      const came = at && newsIn(at.card), next = at && { thread: at.thread, name: at.name, request: at.request, ...(came ? { news: came.words, dot: came.dot } : {}) };
+      const next = at && { thread: at.thread, name: at.name, request: at.request };
       if (same(last.current, next)) return;
       last.current = next;
       setSaid(next);
@@ -46,9 +49,6 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
     return () => { look.current = null; if (list.current) listBarOf(list.current)?.removeAttribute(BAR_LINE_ON); };
   }, [look]);
 
-  const anchor = useRef<HTMLSpanElement>(null);
-  const button = useLeanCallback(() => anchor.current?.querySelector<HTMLButtonElement>('button') ?? null, []);
-  const { menu, buttonProps, close } = useMenuButton(button);
   const items = (): ContextMenuItem[] => {
     const at = card.current, root = list.current;
     if (!at?.isConnected || !root) return [];
@@ -79,8 +79,6 @@ export const LightWhere = memo(function LightWhere({ look, land }: Pick<LightBar
           <MenuCaret />
         </button>
       </span>
-      {/* The head's own key, while that is over the view: a press is a press on it. */}
-      {said?.news && <NewsFace words={said.news} dot={!!said.dot} onShow={() => { if (card.current) newsIn(card.current)?.show(); button()?.focus({ preventScroll: true }); }} testId="thread-light-where-news" />}
       {menu && <ContextMenu point={menu} anchorRef={anchor} ariaLabel="What waits for you in this card" testId="thread-light-where-menu" returnFocus={button()} highlightFirst={menu.keys} onClose={close} items={items()} />}
     </span>
   );

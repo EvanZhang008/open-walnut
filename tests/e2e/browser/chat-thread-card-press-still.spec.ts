@@ -5,6 +5,7 @@
  * press closes its thread. Real writes on a lead's threads; the chat's rows are mocked. Invented garden data.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN } from './card-look-run'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -103,7 +104,7 @@ const lines = (card: Locator) => card.evaluate((el) => {
     const text = (n.textContent ?? '').trim()
     const r = document.createRange(); r.selectNodeContents(n)
     const box = r.getBoundingClientRect()
-    if (!text || text === '\u00a0' || !box.width || getComputedStyle(n.parentElement!).visibility === 'hidden' || n.parentElement!.closest('.chat-thread-card-foot, .org-thread-state')) continue
+    if (!text || text === '\u00a0' || !box.width || getComputedStyle(n.parentElement!).visibility === 'hidden' || n.parentElement!.closest('.chat-thread-card-foot, .chat-lighter-foot, .org-thread-state')) continue
     out.push(`${Math.round(box.top - top)} ${text}`)
   }
   return { height: Math.round(el.getBoundingClientRect().height), lines: out }
@@ -111,7 +112,7 @@ const lines = (card: Locator) => card.evaluate((el) => {
 
 /** The room each part of the head takes on one line, and the head's height at every width a card has in a narrow or a wide column: where its title wraps. */
 const headHeights = (card: Locator) => card.evaluate((el: HTMLElement) => {
-  const head = el.querySelector<HTMLElement>('.chat-thread-card-head')!, out: Record<string, number> = {}
+  const head = el.querySelector<HTMLElement>('[data-testid="chat-thread-card-head"]')!, out: Record<string, number> = {}
   head.style.width = '900px'
   for (const c of head.children) out[(c as HTMLElement).className] = c.getBoundingClientRect().width
   for (let w = 220; w <= 640; w += 10) { head.style.width = `${w}px`; out[w] = Math.round(head.getBoundingClientRect().height) }
@@ -135,12 +136,14 @@ for (const kind of (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'before'))
       await page.waitForTimeout(120)
     }
     await card.screenshot({ path: `${SHOTS}/${kind}-before.png` })
-    await expectCardLines(card, card.locator('xpath=..'), { least: 2, blank: null })
+    // Its rows are today's: what stands where on the lighter card, thread-light-chat.spec.ts says.
+    const ownRows = async () => { if (!LIGHT_RUN) await expectCardLines(card, card.locator('xpath=..'), { least: 2, blank: null }) }
+    await ownRows()
     const heads = await headHeights(card)
     const was = await lines(card), at0 = (await card.boundingBox())!.y
     await ack.click()
     await expect(card).toHaveAttribute('data-ack-stay-box', '')
-    await expect(card.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
+    await expect(LIGHT_RUN ? card.getByRole('button', { name: 'Undo', exact: true }) : card.getByTestId('thread-ack-stay-undo')).toBeVisible({ timeout: 15_000 })
     // While the store's answer and its reads settle, nothing moves.
     await holdsStill(page, async () => {
       expect(await lines(card)).toEqual(was)
@@ -150,11 +153,11 @@ for (const kind of (Object.keys(KINDS) as Kind[]).filter((k) => k !== 'before'))
     await card.screenshot({ path: `${SHOTS}/${kind}-after.png` })
     expect(await headHeights(card), 'the title wraps where it did, whatever word the state has now').toEqual(heads)
     // The thread's line stands right under its title, above the row that adds a description.
-    if (kind === 'latest') expect(now.lines.findIndex((l) => l.endsWith('The hedge is cut'))).toBeLessThan(now.lines.findIndex((l) => l.endsWith('Add description')))
+    if (kind === 'latest' && !LIGHT_RUN) expect(now.lines.findIndex((l) => l.endsWith('The hedge is cut'))).toBeLessThan(now.lines.findIndex((l) => l.endsWith('Add description')))
     // Greyed, at a desk's and a phone's width: still as wide as its message (on a phone a message keeps room at its right for its own menu), its rows on one line.
     for (const width of [1568, 390]) {
       await page.setViewportSize({ width, height: 900 })
-      await expectCardLines(card, card.locator('xpath=..'), { least: 2, blank: null })
+      await ownRows()
     }
     expect(errors).toEqual([])
   })

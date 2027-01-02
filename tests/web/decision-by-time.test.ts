@@ -100,7 +100,8 @@ describe.each(['the card', 'the lighter card'] as const)('%s, his typed answer b
   /** How often his words, the reply and the question stand in the open, no line of what he handled among them. */
   const inOpen = () => {
     const own = host.querySelector('[data-testid="org-thread-boxes"]')!.cloneNode(true) as Element
-    for (const line of [...own.querySelectorAll('[data-testid="org-request-read"]')]) line.remove()
+    // A lighter card with nothing else on it opens its top line by itself: what stands in that is handled.
+    for (const line of [...own.querySelectorAll('[data-testid="org-request-read"], [data-testid="org-thread-handled-list"]')]) line.remove()
     return [HIS, REPLY, 'Which bench goes, w10?'].map((words) => (own.textContent ?? '').split(words).length - 1)
   }
   it('stands while the reply is unread, the question in its line; read as he looks, nothing moves; the next drawing folds it', async () => {

@@ -13,6 +13,18 @@ export const stillOut = (list: readonly FootPress[], greyed: (name: string) => b
 /** Its Undo is there to press: the server took it and can take it back (`filed`), or it is still on its way. */
 export const undoable = (p: FootPress, filed: boolean, pending: boolean): boolean => filed || (!!p.greyed && (pending || !p.filed));
 
+/**
+ * Those of his presses (`taken`, by the names each read) that read several answers of this foot and that it does not know (`known`): made at
+ * another foot of the thread. By conversation each Request has one, the List's card has one for them all, and he goes from one to the other
+ *. `of`: the answers this foot is for, each by its
+ * names. One that read an answer this foot has not is none of them.
+ */
+export const madeElsewhere = (taken: ReadonlyArray<readonly string[]>, known: readonly FootPress[], of: ReadonlyArray<readonly string[]>): FootPress[] =>
+  taken.flatMap((names) => {
+    const read = new Set(names.map((name) => of.findIndex((x) => x.includes(name))));
+    return read.size > 1 && !read.has(-1) && !known.some((p) => names.every((name) => p.names.includes(name))) ? [{ n: read.size, names }] : [];
+  });
+
 /** The answers whose Undo is at the foot: none of them has another in its own row. */
 export const namesOut = (list: readonly FootPress[]): ReadonlySet<string> => new Set(list.flatMap((p) => (p.n > 1 ? p.names : [])));
 

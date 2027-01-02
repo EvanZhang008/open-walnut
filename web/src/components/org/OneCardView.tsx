@@ -490,7 +490,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     else if (came) takeFocus();
   }, [at, way]); // eslint-disable-line react-hooks/exhaustive-deps -- as another one comes, never as he acts on this one
   // Something of his further down: his press brings it in sight, so he never looks for it. What he pressed, and what stands around it: the key itself may go with the press.
-  const pressedOn = useRef<readonly Element[]>([]), /** When he last did something on it: what he has left comes in sight for that alone. */ actedAt = useRef(-Infinity);
+  const pressedOn = useRef<readonly Element[]>([]), undid = useRef(false), /** When he last did something on it: what he has left comes in sight for that alone. */ actedAt = useRef(-Infinity);
   const pickNow = cur && staysNow().stays.get(cur.t.id)?.word, pickWas = useRef<{ at: string | null; word?: string; n?: number }>({ at: null }), did1 = useAckStaysOf((m) => (cur ? m.stays.get(cur.t.id)?.boxes.size ?? 0 : 0));
   const left = cur && now1?.needs ? greys + (staysNow().stays.get(cur.t.id) ? `${pickNow ?? ''} ${did1} pressed` : '') : '';
   useEffect(() => {
@@ -500,9 +500,10 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     pickWas.current = { at, word: pickNow || undefined, n: did1 };
     // He came back to it for what he chose: that is what he sees.
     // Nor is what the server answers of it later: his pick goes out ten seconds on, and he reads somewhere else by then.
-    if (!left.endsWith('pressed') || fewer || !body || forPick.current === at || performance.now() - actedAt.current > ACTED_MS) return;
+    // Nor for his Undo: what he took back is his again where he pressed it, and nothing leads him on.
+    if (!left.endsWith('pressed') || fewer || undid.current || !body || forPick.current === at || performance.now() - actedAt.current > ACTED_MS) return;
     // The next one down from where he pressed, as he reads, a question among them. Only with none left there, one above it, the unseen first.
-    const shown = (el: Element) => el.getClientRects().length > 0, answers = [...body.querySelectorAll<HTMLElement>('[data-needs-him]')].filter(shown), asks = sweepOptionsOf(body, true).filter((b, i, all) => b.closest('.org-answer-options') !== all[i - 1]?.closest('.org-answer-options'));
+    const shown = (el: Element) => el.getClientRects().length > 0, answers = [...body.querySelectorAll<HTMLElement>('[data-needs-him]')].filter(shown), asks = sweepOptionsOf(body, false, true).filter((b, i, all) => b.closest('.org-answer-options') !== all[i - 1]?.closest('.org-answer-options'));
     const from = pressedOn.current.find((el) => el.isConnected), after = (el: Element) => (from ? !!(from.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) : el.getBoundingClientRect().top >= body.getBoundingClientRect().top + pinnedOver(body, el) - 4);
     const down = changed ? undefined : [...answers, ...asks].filter(after).sort((a, b) => (a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING ? -1 : 1))[0];
     pressedOn.current = [];
@@ -564,7 +565,8 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     const keys = keysNow()!;
     if (e.key.toLowerCase() === 'v') { if (!elsewhere || mic.now === 'open' || mic.now === 'said') { e.preventDefault(); mic.press(); } return; }
     if (enter && mic.sendKey()) { e.preventDefault(); const { key, target, timeStamp } = e; mic.send(() => onKeyDown({ key, target, timeStamp, defaultPrevented: false, repeat: false, metaKey: false, ctrlKey: false, altKey: false, preventDefault: NOTHING, stopPropagation: NOTHING })); return; }
-    if (e.key === '0') {
+    // Its own row of the options has the number after theirs on the lighter card, and 0 everywhere.
+    if (e.key === '0' || (light && keys.options.length > 0 && Number(e.key) === keys.options.length + 1 && !!keys.words)) {
       if (!keys.words) return;
       e.preventDefault();
       if (!keys.words.matches('textarea')) { keys.words.click(); return; }
@@ -687,6 +689,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
     // An option is his answer to that one question, whatever else came: it counts, and the new words, unread still, come in sight after it.
     pressedOn.current = ancestorsOf(e.target as Element, bodyRef.current);
     if (row || (e.target as Element).closest(ANSWERS_IT)) actedAt.current = performance.now();
+    undid.current = !!(e.target as Element).closest('.thread-ack-stay-key');
   };
   // A key held down is one press: it does not answer the next card.
   const onKeyDownCapture = (e: KeyboardEvent<HTMLElement>) => { leaves.current = false; if (!(e.target as Element).closest('textarea, input, [contenteditable="true"]')) byHand(e.key); if (e.key === 'Enter') { press.current = { of: questionAt(e.target as Element), at: Date.now() }; hitAt.current = inputPressedAt(e); if ((e.target as Element).matches('.org-thread-box-choices textarea')) actedAt.current = performance.now(); } if (e.key === 'Enter' && !e.repeat && elsewhere && outOfUse(e)) { enterAt.current = inputPressedAt(e); e.preventDefault(); e.stopPropagation(); if (news1.length) showFresh(); else { step(1); dealtAt.current = inputPressedAt(e); } } else if ((e.key === 'Enter' || e.key === ' ') && !(e.target as HTMLElement).closest('textarea, input, select, [contenteditable="true"]') && (e.repeat || outOfUse(e) || early(e))) { e.preventDefault(); e.stopPropagation(); } else if (e.key === 'Enter') pressedAt.current = inputPressedAt(e); };
@@ -734,7 +737,7 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   // How much of the pane his words have over what stays at its foot.
   const room = useRef(0);
   // Its first option: the row that holds them has no box of its own (display: contents).
-  const choices = (): Element | null => { const body = bodyRef.current; return (body && (sweepOptionsOf(body, true)[0] ?? (backTo?.id === at ? decidedOptionsOf(body)[0] : undefined))) || null; };
+  const choices = (): Element | null => { const body = bodyRef.current; return (body && (sweepOptionsOf(body, false, true)[0] ?? (backTo?.id === at ? decidedOptionsOf(body)[0] : undefined))) || null; };
   const toChoices = (of?: Element) => {
     const body = bodyRef.current, row = of ?? choices();
     if (body && !of && below === 'More') body.scrollBy(0, Math.max(80, room.current - 48));

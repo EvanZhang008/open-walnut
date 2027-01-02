@@ -25,6 +25,7 @@ import { FollowUp } from './thread-card-answer';
 import { decisionDraftKey } from './thread-box-draft';
 import type { BoxReplyTo } from './thread-box-reply';
 import { pickPlaceOn, usePickChange } from './pick-change';
+import { PickUndo } from './pick-undo';
 import { flat, type CardBox } from './thread-card-boxes-model';
 import { LIGHT_CHOICES, LightOptionsPlace, useOwnAnswerField } from './light-options';
 import { useLightCard } from './light-card';
@@ -123,6 +124,7 @@ function KeptAnswer({ t, live, to, here, onGave }: { t: OrgThread; live: OrgThre
         <StayInRow.Provider value><div className="org-thread-box-field"><HeldField t={t} draft={draft} kept={{ held: !!gave, words: gave?.typed }} field={
           <FollowUp threadId={t.id} title={t.title} owner={to.owner} cardOwner={t.owner} placeholder={ownField} draft={draft} held={!!gave} answers={ALWAYS} onWords={(v) => { if (!gave) { noteBegun(draft, v, null, undefined, hadTo(t)); noteAsks(draft, v.trim() ? id : undefined); } }} onSend={typed} />
         } /></div></StayInRow.Provider>
+        {gave && <PickUndo askId={place ? id : undefined} draft={draft} />}
         <DecisionAckKey waits={ackKey} acked={!!gave?.acked} onAck={gave ? null : () => { setWhy(''); send(DECISION_ACK_TEXT).catch((e: unknown) => setWhy(e instanceof FollowUpRefused ? e.message : 'Not sent. Try again.')); }} />
         {why && <div className="org-answer-error" role="alert">{why}</div>}
       </div>

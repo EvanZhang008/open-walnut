@@ -184,7 +184,7 @@ describe('the cards use the rule', () => {
     expect(src).toContain('!sameWords(headLatest.text, headLine) && !sameWords(headLatest.text, t.title)')
     expect(src).toContain('<CardHeadName t={t} drawn={headDrawn} desc={desc} hold={fold.nameHeld} line={headLine} />')
     // The line the head draws, held as it holds it (useHeadLine, review r1 of 2026-12-19), the one the latest line is compared with.
-    expect(src).toContain('const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld });')
+    expect(src).toContain('const headLine = useHeadLine(t, { drawn: headDrawn, desc, hold: fold.nameHeld, answer: useLastAnswer(t) });')
     const dec = read('web/src/components/org/thread-card-decision.tsx')
     expect(dec).toContain('const repeats = (q: string | null | undefined): boolean => !!head && questionSaysTitle(q, t.title);')
     expect(dec).toContain('const ownQuestion = asked && !repeats(asked) ? words(asked) : undefined;')

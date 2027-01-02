@@ -4,6 +4,7 @@
  * His Acknowledge on one of them reads that one alone, at his press and after a reload: the other two still ask him, each with
  * its key. A real mock session writes every reply. Invented garden data.
  */
+import { wholeAgain } from './card-look-run'
 import { expect, test } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { chatsOf } from './chat-card-news-helpers'
@@ -51,6 +52,8 @@ for (const [width, height] of [[1568, 900], [390, 844]] as const) test(`${width}
     }
   }
   const settled = async (when: string) => {
+    await expect(cards, when).toHaveCount(3, { timeout: 60_000 })
+    await wholeAgain(cards.nth(1))
     await drawn(when)
     await expect(cards.nth(1), when).toContainText('Acknowledged')
     // The words he can see: what is kept for its room alone is not said.

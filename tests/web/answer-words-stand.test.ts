@@ -138,16 +138,18 @@ describe('words he sends on the lighter card stand once and plain, from his pres
     await draw({ state: 'needs', needsAt: iso(-1), ask: ASK, askId: 'ask-0d3', options: ACTIONS, reply: 'The net is in the shed.', replyIs: 'reply', replyAt: iso(-1), messages: [READ] })
     await click('[data-testid="org-answer-option"]')
     await sent()
-    await click('[data-testid="org-thread-reply-key"]')
+    // With one Request open the card's menu opens the field for the thread.
+    await click('[data-testid="org-thread-menu-btn"]')
+    await act(async () => { const item = [...document.querySelectorAll('[role="menuitem"]')].find((x) => x.textContent!.includes('New request')); expect(item, document.body.textContent!).toBeTruthy(); item!.dispatchEvent(new (window as unknown as { Event: typeof Event }).Event('click', { bubbles: true })) })
     await say(host.querySelector('.light-foot-field [data-draft-key]'), WORDS)
     expect(said(WORDS), host.textContent!).toEqual([1, 0])
     expect(host.querySelector('.light-foot-sent')?.textContent).toContain(WORDS)
     expect(host.querySelector('[data-decision-box] [data-chosen]')?.textContent).toContain('Net it')
     expect(went.map((x) => [x[1], !!x[6]]), 'the pick alone answers').toEqual([['Net it', true], [WORDS, false]])
   })
-  it('sent under one answer', async () => {
+  it('sent from the field of its Request', async () => {
     await draw({ state: 'answered', messages: [READ] })
-    await click('[data-testid="org-request-response"] [data-testid="org-thread-box-reply"]')
+    await click('[data-request] [data-testid="org-thread-box-reply"]')
     await say(host.querySelector('[data-testid="org-thread-box-reply-field"] [data-draft-key]'), WORDS)
     expect(said(WORDS), host.textContent!).toEqual([1, 0])
   })

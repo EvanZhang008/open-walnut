@@ -10,6 +10,7 @@ import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { DisclosureButton } from '@/components/controls';
 import { fullTime, timeAgo } from '@/utils/time';
 import { boxGreyed } from './ack-stay';
+import { useLastAnswer } from './last-answer';
 import { useKeptByPress } from './kept-by-press';
 import { useAckStaysOf } from './ack-stay-store';
 import { ackEachBox } from './CardAckAll';
@@ -21,8 +22,8 @@ import { bringBack, leftIn } from './request-pieces';
 import type { BoxReplyTo } from './thread-box-reply';
 import type { CardBoxes } from './thread-card-boxes-model';
 import type { OnFollowUp } from './thread-follow-up-send';
-import { LightAckAll, type LightFootParts } from './thread-light-foot';
-import { LightMenu, ToDecide } from './thread-light-head';
+import { LightAckAll, pressesOn, type LightFootParts } from './thread-light-foot';
+import { LightMenu } from './thread-light-head';
 import { NewsKey } from './thread-light-news';
 import { useItemDetails } from './thread-light-item-details';
 import { LightReply } from './thread-light-reply';
@@ -33,17 +34,20 @@ import { ThreadTitle } from './thread-words-edit';
 import { CardWriteFailure } from './thread-write-failure';
 import type { CardLeave } from './useLeaveCard';
 import { useMinuteNow } from '@/utils/minute-clock';
-import { newsPlaceOf, useWaiting } from './useNewsLater';
+import { newsPlaceOf } from './useNewsLater';
+import { useParentTool } from './ThreadParentLine';
 import type { OrgThreadsState } from './useOrgThreads';
 import '@/styles/thread-light-foot.css';
 
-/** Its thread and that thread's latest line; `reply` opens "Reply to thread" where its foot has no key for it. */
+const NO_THREADS: readonly OrgThread[] = [];
+/** Its thread and that thread's latest line; `reply` opens the field for the thread where its foot has no key for it. */
 export function LightFrom({ c, state, owner, now, leave, greyed, onCard, onFold, reply }: { c: Conversation; state: OrgThreadsState; /** The task that keeps the thread. */ owner: Task | undefined; now: number; leave: CardLeave; greyed: boolean; onCard: (key: Element) => void; /** Makes a read one its line again. */ onFold: (() => void) | null; reply: (() => void) | undefined }) {
   const { t } = c, boxes = boxesIn(c), [rename, setRename] = useState(0);
   // The messages of its Request: what comes under one of them waits for this item, and for no other of the thread.
-  const asked = useMemo(() => newsPlaceOf(c), [c]), late = useWaiting(t.id, asked);
-  const line = useHeadLine(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: boxes } }) }), says = useCardIds()(line ?? '').trim();
+  const asked = useMemo(() => newsPlaceOf(c), [c]);
+  const line = useHeadLine(t, { drawn: drawnOnNodeCard({ boxes: { decision: null, open: boxes } }), answer: useLastAnswer(t) }), says = useCardIds()(line ?? '').trim();
   const details = useItemDetails(c, state, owner, now);
+  const parent = useParentTool(t, state.threads ?? NO_THREADS, owner?.id);
   const minute = useMinuteNow(!!t.snoozed), snoozed = snoozedNow(t, minute) ? t.snoozed?.until : undefined;
   return (<>
     <div className="light-from" data-testid="thread-light-from">
@@ -52,15 +56,13 @@ export function LightFrom({ c, state, owner, now, leave, greyed, onCard, onFold,
           {rename ? <ThreadTitle t={t} state={state} rename={rename} onEnd={() => setRename(0)} />
             : <button type="button" className="btn btn-link btn-link-title light-from-title" data-testid="thread-time-card" title="Go to its card in the list" onClick={(e) => onCard(e.currentTarget)}>{t.title}</button>}
         </span>
-        <ToDecide n={c.b?.kind === 'decision' && !c.read && !c.rests && !c.past && !greyed && !late.over ? 1 : 0} keep={greyed || late.n > 0} of=".thread-time-item" />
       </span>
       {says && <span className="light-from-latest"><span className="light-from-dot">{'\u00a0\u00b7'} </span>{says}</span>}
       <NewsKey thread={t.id} ids={asked} />
       <span className="light-from-keys">
-        {t.watched && <span className="thread-light-word">Watching</span>}
         {onFold && <DisclosureButton expanded className="light-from-fold" data-testid="thread-time-fold" aria-label="Show less" title="Show less" onClick={onFold} />}
         <LightMenu t={t} onRename={t.closed ? null : () => setRename((n) => n + 1)}
-          tools={{ snooze: { current: snoozed, to: (until) => void leave.patch({ snooze: until }) }, details: details.tool, watch: { on: !!t.watched, turn: () => void state.update(t.id, { watch: !t.watched }) }, ...(reply ? { reply } : {}), unread: () => bringBack(leave, t, { open: boxes, earlier: [] }) }} />
+          tools={{ snooze: { current: snoozed, to: (until) => void leave.patch({ snooze: until }) }, details: details.tool, watch: { on: !!t.watched, turn: () => void state.update(t.id, { watch: !t.watched }) }, ...(reply ? { reply: () => reply } : {}), parent, unread: () => bringBack(leave, t, { open: boxes, earlier: [] }) }} />
       </span>
     </div>
     {details.shown}
@@ -88,11 +90,13 @@ export function useLightConversation({ c, boxes, owner, leave, now, onFollowUp, 
   const n = useAckStaysOf((m) => boxes.open.reduce((sum, b) => sum + leftIn(t, b, (a) => boxGreyed(m, t.id, a.id, a.at)), 0));
   // As he came to it: his press on one of two takes no row away.
   const many = useKeptByPress(t.id, `many ${c.id}`, false);
-  if (n + (decides ? 1 : 0) > 1) many.current = true;
+  // His press on several of them from the thread's card has its Undo here too.
+  const pressed = useAckStaysOf((m) => pressesOn(m, t, boxes.open).length > 0);
+  if (n + (decides ? 1 : 0) > 1 || pressed) many.current = true;
   // Read by his own press while he looks, it keeps its foot, where its Undo is.
   const live = useKeptByPress(t.id, `live ${c.id}`, false);
   // Words he began have their field here, read or not, or they would stand nowhere.
-  if (!c.read || (field.begins && field.wrote)) live.current = true;
+  if (!c.read || pressed || (field.begins && field.wrote)) live.current = true;
   if (!live.current) return { foot: undefined, openReply: undefined };
   return {
     foot: {

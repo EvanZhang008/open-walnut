@@ -20,6 +20,7 @@ import { sameWords } from '../../../../src/core/org/title-said';
 import { freshLatest } from './thread-reply-card-model';
 import { lastDecided, lineOver } from '../../../../src/core/org/thread-line-over';
 import { pickLabelOf } from '../../../../src/core/org/thread-repick';
+import type { LastAnswer } from './last-answer';
 import { choseWord } from './stay-words';
 import { ownDescriptionOf } from './thread-description';
 import type { WentWords } from '../../../../src/core/org/thread-went-words';
@@ -155,7 +156,7 @@ const wholeOf = (line: string, drawn: readonly Drawn[]): boolean => drawn.some((
  * of the thread it went into (core/org/thread-went-words.ts).
  */
 export type HeadThread = Described & {
-  title: string; ask?: string; state?: string; latest?: string; latest_at?: string; latestSaid?: string; replyIs?: string; description?: string;
+  title: string; ask?: string; state?: string; latest?: string; latest_at?: string; latestSaid?: string; replyAt?: string; replyIs?: string; description?: string;
   opener?: { text?: string }; messages?: readonly { text?: string; answer?: { text?: string } }[];
   went?: WentWords;
 };
@@ -206,17 +207,23 @@ export function headTldrOf(given: HeadThread, o: HeadLineFrom = {}): string | nu
   return line && inQuestion(line, o.drawn) ? null : line;
 }
 
-interface HeadLineFrom { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null }
+interface HeadLineFrom { ask?: string; drawn?: readonly Drawn[]; desc?: { at?: string } | null; /** What he answered last (last-answer.ts useLastAnswer), on a card whose line says it until the agent writes anew. */ answer?: LastAnswer | undefined }
 
 /** `line` stands in a question the card draws whole: its first line, or a sentence of it. */
 const inQuestion = (line: string, drawn: readonly Drawn[] = []): boolean =>
   ((drawn as Partial<CardDrawn>).questionWords ?? []).some((q) => !!q && (sameWords(line, askLine(q)) || lineSentences(q).some((s) => sameWords(s, line))));
 
 /** The first line of the chain headTldrOf reads, a question the card draws or not. */
-function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: HeadLineFrom): string | null {
+function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc, answer }: HeadLineFrom): string | null {
   const went = wentThread(given);
   const t = went?.t ?? given;
   const desc = went ? went.desc : drawnDesc;
+  const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
+  // What the agent wrote before his answer explains what it asked,
+  // which says nothing to one who answered: until it writes the next, or asks him again, the line says his answer.
+  const wrote = [t.latest && (t.latest_at ?? t.latestSaid), desc?.at ?? t.replyAt].some((at) => !!answer && !!at && at > answer.at);
+  const answered = answer && (lineOver(t) || (!own && !wrote)) ? said(withoutCredentials(answer.says)) : null;
+  if (answered) return answered;
   // The replies, answers and summary the card draws, as drawn under its title.
   const replies = ((drawn as Partial<CardDrawn>).replyWords ?? []).map((d) => bodyWithoutTitle(d ?? '', t.title));
   const latest = said(withoutCredentials(freshLatest(t, desc) ?? '').replace(/\s+/g, ' ').trim());
@@ -227,7 +234,6 @@ function chainLine(given: HeadThread, { ask, drawn = [], desc: drawnDesc }: Head
   // He has decided what that line asked: until the node writes the next, it says what he chose.
   const decided = lastDecided(t), pick = decided && pickLabelOf(decided, t), chose = pick ? said(withoutCredentials(choseWord(pick))) : null;
   if (chose && lineOver(t)) return chose;
-  const own = withoutCredentials((ask ?? (t.state === 'needs' ? t.ask : undefined)) ?? '').trim();
   const asked = own ? said(askLine(own)) : null;
   const words = (drawn as Partial<CardDrawn>).decisionWords;
   // The Description row under the head holds these whole: the head never says one of them again.

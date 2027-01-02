@@ -17,7 +17,7 @@
  * The rule of which line a card gets is core/org/thread-layers-view.ts `parentLines`; every surface
  * that draws a thread's card reads it here (the lists, the top of a chat).
  */
-import { useContext, useRef, type MouseEvent } from 'react';
+import { useContext, useRef } from 'react';
 import { parentLines, parentTarget, type ParentLine } from '@open-walnut/thread-groups';
 import { PARENT_LABEL } from '../../../../src/core/org/thread-card-words';
 import { useExperimental } from '@/hooks/useExperimental';
@@ -45,6 +45,30 @@ export function useParentLine(t: OrgThread, all: readonly OrgThread[]): ParentLi
   return on && !t.owner ? linesOf(all).get(t.id) : undefined;
 }
 
+/** The way from `t` to the thread it hangs under, as the line and the menu of the lighter card go there. */
+export function useToParent(t: OrgThread, all: readonly OrgThread[], node: string | undefined): { line: ParentLine | undefined; aim: ReturnType<typeof parentTarget> | null; go: (at: HTMLElement) => void } {
+  const line = useParentLine(t, all), host = useContext(ReplyThreadContext), elsewhere = useContext(SeenElsewhere);
+  // How many times it was pressed: a named parent goes to the next other card on each (parentTarget).
+  const clicks = useRef(0);
+  const go = (at: HTMLElement) => {
+    if (!node || !line) return;
+    const { to } = parentTarget(line, clicks.current++);
+    if (!to) return;
+    // Read away from its task: that task's list may not be on screen, so it opens here.
+    if (elsewhere && openThreadHere(to, at)) return;
+    askThreadFocus(node, to, { open: true });
+    // The card on top of a chat: the Threads pane may be closed, and only it can show the card.
+    if (host && host.chat === node && !topShows(node, to)) host.showOwn();
+  };
+  return { line, aim: line ? parentTarget(line, clicks.current) : null, go };
+}
+
+/** What the lighter card's menu says of it; none where there is nowhere to go. */
+export function useParentTool(t: OrgThread, all: readonly OrgThread[], node: string | undefined): { title: string; go: (at: HTMLElement) => void } | undefined {
+  const { line, aim, go } = useToParent(t, all, node);
+  return line && node && aim && !('why' in aim) ? { title: line.title, go } : undefined;
+}
+
 export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   t: OrgThread; all: readonly OrgThread[]; state: OrgThreadsState | undefined;
   /** The node's task id: where the link goes. */
@@ -52,33 +76,18 @@ export function ThreadParentLine({ t, all, state, node, liveLink = false }: {
   /** The link stays live on a greyed card (stay-label.tsx [data-stay-live]): it only goes somewhere (a chat's card). */
   liveLink?: boolean;
 }) {
-  const line = useParentLine(t, all);
+  const { line, aim, go } = useToParent(t, all, node);
   const on = useExperimental('threads_layers');
   const { held, press, line: still } = useTakeBack(t, state);
-  const host = useContext(ReplyThreadContext);
-  const elsewhere = useContext(SeenElsewhere);
-  // How many times the title was clicked: a named parent goes to the next other card on each (parentTarget).
-  const clicks = useRef(0);
   // Taken back, and it hangs under nothing now: the pressed line says so in its place.
-  if (!line) return on && held?.done ? <p {...still} className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
+  if (!line || !aim) return on && held?.done ? <p {...still} className="org-thread-parent-line" data-testid="org-thread-parent-line" data-undone="">{changeWords(held.c).undone}</p> : null;
   const c = held?.done ? undefined : held?.c ?? splitOfParent(t) ?? t.undoable?.find((x) => x.kind === 'group');
-  const aim = parentTarget(line, clicks.current);
-  const show = (e: MouseEvent<HTMLElement>) => {
-    if (!node) return;
-    const { to } = parentTarget(line, clicks.current++);
-    if (!to) return;
-    // Read away from its task: that task's list may not be on screen, so it opens here.
-    if (elsewhere && openThreadHere(to, e.currentTarget)) return;
-    askThreadFocus(node, to, { open: true });
-    // The card on top of a chat: the Threads pane may be closed, and only it can show the card.
-    if (host && host.chat === node && !topShows(node, to)) host.showOwn();
-  };
   return (
     <p {...still} className="org-thread-parent-line" data-testid="org-thread-parent-line" data-parent-id={line.id}>
       {PARENT_LABEL}:{' '}
       <button
         type="button" className="btn btn-sm btn-link btn-link-inline org-thread-parent-title" data-testid="org-thread-parent-link" {...(liveLink ? { 'data-stay-live': '' } : {})} data-goes={'why' in aim ? 'nowhere' : aim.goes}
-        disabled={!node || 'why' in aim} {...('why' in aim ? { title: aim.why } : {})} onClick={show}
+        disabled={!node || 'why' in aim} {...('why' in aim ? { title: aim.why } : {})} onClick={(e) => go(e.currentTarget)}
       >{line.title}</button>
       {c && state && (
         <span className="org-thread-parent-by">

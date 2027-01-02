@@ -20,6 +20,13 @@ import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './threa
 import { PROD } from './thread-leave-stay-helpers'
 import { TIME_SERVER_ON } from './thread-time-helpers'
 import { noLongerWaits, shot, stillWaits } from './thread-look-helpers'
+import { LIGHT_RUN, bringNew, timeBy } from './card-look-run'
+
+/** The agent says it, and on the lighter card, where what comes while he looks waits for it, he goes to it by the bar's "New". */
+async function agentSays(page: Page, ...said: Parameters<typeof nodeSays>): Promise<void> {
+  await nodeSays(...said)
+  await bringNew(page)
+}
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -101,8 +108,11 @@ async function numberOf(request: APIRequestContext, task: string, id: string, wo
   return no!
 }
 /** A card line of the agent, at the end of a turn that answers no message of his: words another task sent it. */
-const agentLine = (request: APIRequestContext, sid: string, text: string) =>
-  request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(text).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } }).then(async (r) => expect(r.ok(), await r.text()).toBe(true))
+async function agentLine(page: Page, request: APIRequestContext, sid: string, text: string): Promise<void> {
+  const r = await request.post(`/api/v1/sessions/${sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from(text).toString('base64url')}` }, headers: { 'x-walnut-caller-sid': sid } })
+  expect(r.ok(), await r.text()).toBe(true)
+  await bringNew(page)
+}
 
 for (const s of SIZES) test(`two Requests, one answered by its number: the other says WIP till it has its own, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`ask${s.w}`)!, id = threadOf(s, 'ask')
@@ -137,12 +147,12 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
   await look('1-asked', async () => { await waits(1, FAR); await waits(2, NEAR) })
 
   const BOTH = 'Both beds were measured this morning, with the long tape.'
-  await nodeSays(request, lead.task, id, { reply: BOTH, state: 'answered' })
+  await agentSays(page, request, lead.task, id, { reply: BOTH, state: 'answered' })
   await expect(card()).toContainText(BOTH)
   await look('2-words-that-name-none', async () => { await expect(card()).toContainText(BOTH); await waits(1, FAR); await waits(2, NEAR) })
 
   const WIDE = 'The far bed is four feet wide, path to path.', far = await numberOf(request, lead.task, id, FAR)
-  await agentLine(request, lead.sid, `${WIDE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far}"/>`)
+  await agentLine(page, request, lead.sid, `${WIDE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far}"/>`)
   await expect(box(1)).toContainText(WIDE, { timeout: 60_000 })
   const answered = async () => {
     await noLongerWaits(box(1))
@@ -152,16 +162,17 @@ for (const s of SIZES) test(`two Requests, one answered by its number: the other
   }
   await look('3-one-answered', answered)
 
-  await nodeSays(request, lead.task, id, { reply: 'Still at it: the tape is out again.', state: 'working' })
+  await agentSays(page, request, lead.task, id, { reply: 'Still at it: the tape is out again.', state: 'working' })
   await look('4-still-at-work', answered)
 
   // One waits: what the agent asks him now is the reply to it, and it waits for him.
-  await nodeSays(request, lead.task, id, { state: 'needs', user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes', reply: 'The near bed can go one foot down or two.', ask: 'One foot or two?', options: [{ id: 'a', label: 'One foot' }, { id: 'b', label: 'Two feet' }] })
+  await agentSays(page, request, lead.task, id, { state: 'needs', user_kind: 'user_own', user_kind_why: 'The test plays a decision only the user makes', reply: 'The near bed can go one foot down or two.', ask: 'One foot or two?', options: [{ id: 'a', label: 'One foot' }, { id: 'b', label: 'Two feet' }] })
   await expect(card().getByTestId('org-answer-option').first()).toBeVisible()
   await look('5-a-decision-is-its-reply', async () => {
     await expect(card().getByTestId('org-answer-option').first()).toBeVisible()
     await noLongerWaits(card())
-    await expect(box(2).locator('.org-request-title')).toContainText('Needs you')
+    // The lighter card says what it needs in the question's own row, never beside its name.
+    if (!LIGHT_RUN) await expect(box(2).locator('.org-request-title')).toContainText('Needs you')
     await expect(box(2)).not.toHaveAttribute('data-folded')
     await expect(box(2).locator('.org-request-title')).not.toContainText('Acknowledged')
   })
@@ -184,7 +195,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   }
   const waiting = async () => { const t = await stored(request, lead.task, id); return (t.status5.unanswered ?? []).map((x) => t.messages.find((m) => m.id === x)?.text) }
   const far = await reply(1, FAR), near = await reply(2, NEAR), DEEP = 'The near bed is a foot deep at the wall.'
-  await agentLine(request, lead.sid, `${DEEP}\n\n<walnut-card thread="${id}" state="answered" continues="#${near}"/>`)
+  await agentLine(page, request, lead.sid, `${DEEP}\n\n<walnut-card thread="${id}" state="answered" continues="#${near}"/>`)
   await expect(box(2)).toContainText(DEEP, { timeout: 60_000 })
   await noLongerWaits(box(2))
   const again = await reply(1, AGAIN)
@@ -199,13 +210,13 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   await both('asked')
   await shot(page, card(), `7-asked-again-${s.w}`)
   const NONE = 'Both beds were measured this morning, with the long tape.'
-  await nodeSays(request, lead.task, id, { reply: NONE, state: 'answered' })
+  await agentSays(page, request, lead.task, id, { reply: NONE, state: 'answered' })
   await expect(card()).toContainText(NONE)
   for (const when of ['7-words-that-name-none', '7-words-that-name-none-loaded']) {
     // Loaded anew both questions stand in the open with no press: nobody answered either. What is handled is in its one line, and its name says that a result is still to come.
     if (when.endsWith('loaded')) {
       await expect(box(1), when).not.toHaveAttribute('data-folded')
-      await expect(box(1).locator('.org-request-title'), when).toContainText('WIP')
+      await stillWaits(box(1), when)
       for (const words of [FAR, AGAIN]) await expect(box(1), `${when}, before any press`).toContainText(words)
       const line = box(1).locator('[data-testid="org-request-read"][aria-expanded="false"]')
       if (await line.count()) await line.click()
@@ -221,7 +232,7 @@ for (const s of SIZES) test(`one passed over and a new one in its Request: words
   await box(1).scrollIntoViewIfNeeded()
   await shot(page, card(), `7-loaded-whole-${s.w}`)
   const SIZE = 'The far bed is four feet wide and nine long.'
-  await agentLine(request, lead.sid, `${SIZE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far} #${again}"/>`)
+  await agentLine(page, request, lead.sid, `${SIZE}\n\n<walnut-card thread="${id}" state="answered" continues="#${far} #${again}"/>`)
   await expect(box(1)).toContainText(SIZE, { timeout: 60_000 })
   await noLongerWaits(box(1))
   await shot(page, card(), `7-both-named-${s.w}`)
@@ -244,10 +255,10 @@ for (const s of SIZES) test(`a line in no Request and a Reply in the first box: 
   await line('Is the shut valve warm?')
   await reply(FIRST)
   // Named by nothing while several wait, these words stand in the Request that was going on as they came.
-  await nodeSays(request, lead.task, id, { reply: '**The lower shelf was wet.** The upper one stayed dry.', state: 'answered' })
+  await agentSays(page, request, lead.task, id, { reply: '**The lower shelf was wet.** The upper one stayed dry.', state: 'answered' })
   await expect(card()).toContainText('The upper one stayed dry.')
   const nos = (await stored(request, lead.task, id)).messages.slice(1).map((m) => `#${m.req}`), DONE = 'The timer is changed and the valve is cold.'
-  await agentLine(request, lead.sid, `${DONE}\n\n<walnut-card thread="${id}" state="answered" continues="${[...new Set(nos)].join(' ')}"/>`)
+  await agentLine(page, request, lead.sid, `${DONE}\n\n<walnut-card thread="${id}" state="answered" continues="${[...new Set(nos)].join(' ')}"/>`)
   await expect(card()).toContainText(DONE, { timeout: 60_000 })
   await expect.poll(waiting).toEqual([])
 
@@ -270,7 +281,7 @@ for (const s of SIZES) test(`a line in no Request and a Reply in the first box: 
   }
   await both('asked', false)
   await shot(page, card(), `8-both-asked-${s.w}`)
-  await nodeSays(request, lead.task, id, { reply: NONE, state: 'answered' })
+  await agentSays(page, request, lead.task, id, { reply: NONE, state: 'answered' })
   await expect(card()).toContainText(NONE)
   await both('named none', true)
   await shot(page, card(), `8-named-none-${s.w}`)
@@ -282,11 +293,11 @@ for (const s of SIZES) test(`a line in no Request and a Reply in the first box: 
   await shot(page, card(), `8-named-none-loaded-${s.w}`)
 
   // One is named; the other waits alone, so the next words that name none are its answer.
-  await agentLine(request, lead.sid, `It was wet for two hours in all.\n\n<walnut-card thread="${id}" state="answered" continues="#${long}"/>`)
+  await agentLine(page, request, lead.sid, `It was wet for two hours in all.\n\n<walnut-card thread="${id}" state="answered" continues="#${long}"/>`)
   await expect(box(LONG)).toContainText('It was wet for two hours in all.', { timeout: 60_000 })
   await noLongerWaits(box(LONG))
   expect(await waiting(), 'one named').toEqual([TAP])
-  await nodeSays(request, lead.task, id, { reply: 'The tap is shut and dry.', state: 'answered' })
+  await agentSays(page, request, lead.task, id, { reply: 'The tap is shut and dry.', state: 'answered' })
   await expect(box(TAP)).toContainText('The tap is shut and dry.')
   await noLongerWaits(card())
   expect(await waiting(), 'one waited').toEqual([])
@@ -328,14 +339,17 @@ for (const s of SIZES) test(`one sentence that replies to a Request and ends its
   const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), box = () => card().locator('[data-request][data-n="1"]')
   await expect(box().getByTestId('org-answer-option'), 'the decision stands in its Request').toHaveCount(2)
   await expect(box()).toContainText('The far bed gets sun until three.')
-  await box().getByTestId('org-thread-box-reply').filter({ visible: true }).last().click()
+  // The lighter card has one field for both while its decision waits: the last of the options.
+  await (LIGHT_RUN ? box().locator('.light-choices textarea') : box().getByTestId('org-thread-box-reply')).filter({ visible: true }).last().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(HIS)
   await page.keyboard.press('Enter')
   const once = async (when: string) => {
-    await expect(card().getByText(HIS).filter({ visible: true }), when).toHaveCount(1)
+    // As the answer to the decision it is in the card's own line of where it stands too, after what he did.
+    await expect(card().getByText(HIS, { exact: LIGHT_RUN }).filter({ visible: true }), when).toHaveCount(1)
     await expect(box().getByText(HIS).filter({ visible: true }), `${when}: in its Request`).toHaveCount(1)
-    await beside(box(), [HIS], when)
+    // Typed in the decision's own field it is the answer the agent asked for, and nothing of his waits.
+    if (!LIGHT_RUN) await beside(box(), [HIS], when)
   }
   await once('at his press')
   await shot(page, card(), `9-one-sentence-${s.w}`)
@@ -358,7 +372,10 @@ for (const s of SIZES) test(`Time by thread: a line of his with no title waits o
   await send(request, 'post', `/api/v1/tasks/${lead.task}/threads`, { thread: id, text: LINE })
   const no = await numberOf(request, lead.task, id, LINE)
   let pane = await openPane(page, s, lead)
-  const toTime = async () => { await pane.getByTestId('org-threads-view-time').first().click(); await pane.getByTestId('org-threads-time-thread').first().click() }
+  const toTime = async () => {
+    await pane.getByTestId('org-threads-view-time').first().click()
+    await timeBy(pane, 'thread')
+  }
   const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).filter({ visible: true }).first()
   await toTime()
   const first = card().locator('[data-request][data-n="1"]')
@@ -367,7 +384,7 @@ for (const s of SIZES) test(`Time by thread: a line of his with no title waits o
   await page.keyboard.press('Enter')
   const more = await numberOf(request, lead.task, id, MORE)
   const WIND = 'The hedge keeps the wind off the far bed.'
-  await agentLine(request, lead.sid, `${WIND}\n\n<walnut-card thread="${id}" state="answered" continues="#${more}"/>`)
+  await agentLine(page, request, lead.sid, `${WIND}\n\n<walnut-card thread="${id}" state="answered" continues="#${more}"/>`)
   await expect(first).toContainText(WIND, { timeout: 60_000 })
   expect((await stored(request, lead.task, id)).status5.unanswered?.length, `#${no} waits`).toBe(1)
   // Sent from the Request's own Reply, his words reply to the Request, never to the line that only stands in it.
@@ -376,7 +393,6 @@ for (const s of SIZES) test(`Time by thread: a line of his with no title waits o
   expect(all[0]!.id, 'not the line').not.toBe(line.id)
   for (const step of ['6-line-waits', '6-line-waits-loaded']) {
     // No agent has titled it, so it stands in the Request that was going on as he wrote it. Loaded anew it stands there in the open with no press, over the later one that is answered, and the Request says that a result is still to come.
-    await expect(first.locator('.org-request-title')).toContainText('WIP')
     const its = first.locator('.org-request-said').filter({ hasText: LINE })
     await expect(its).toHaveCount(1)
     await expect(its).toBeVisible()

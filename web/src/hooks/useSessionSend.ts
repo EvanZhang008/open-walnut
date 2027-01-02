@@ -77,8 +77,8 @@ export interface SessionSendOptions {
    * message's `key`: core/hints/hint-send.ts rowId). A card's Branch out finds what this send made by it.
    */
   onAnswer?: (messageId: string) => void;
-  /** Sent outside the composer, yet a message of this session's chat: the panels drawing it show it from now on (chat-row-sends.ts). Called once they were told. */
-  chatRow?: () => void;
+  /** Sent outside the composer, yet a message of this session's chat: the panels drawing it show it from now on (chat-row-sends.ts). Called once they were told, with the id its row has there till the server took it. */
+  chatRow?: (row: string) => void;
   /** The composer draft the words came from. Kept on the bubble: a Retry accepted after a failed
    *  send settles that draft (utils/drafts.ts settleRetriedDraft). Only its `dictation` (ids and box text) is sent. */
   draftOrigin?: DraftOrigin;
@@ -593,7 +593,7 @@ export function useSessionSend(activeSessionId: string | null, options?: {
     // a card's reply is told to, which sets its row in this same step, so one commit holds both. A caller
     // that names no option may take `send` alone, so the dock's and the search follow-up's chats go untimed too.
     if (acked && (autoResend || inChat)) ownWords.current.set(tempId, acked);
-    opts?.chatRow?.();
+    opts?.chatRow?.(tempId);
     // A saved message's send that failed leaves no bubble: nothing may resend it by itself or offer
     // a second copy, and the saved one stays (useSavedMessages releases it).
     const dropFailedSaved = (savedId: string, err: Error): false => {

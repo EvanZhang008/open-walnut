@@ -19,6 +19,8 @@ export interface OrgThreadsState {
   update: (threadId: string, patch: OrgThreadPatch, card?: string, opts?: WriteOpts) => Promise<boolean>;
   /** Takes back one change an agent or Walnut made to a thread (`undoable` on its row); false: refused, said on the card (failureOf, `box` UNDO_LINE). */
   takeBack: (threadId: string, change: UndoableChange, owner?: string) => Promise<boolean>;
+  /** His pick on a decision taken back (pick-undo.tsx): what to say when it did not go; null: it went. */
+  unpick?: (threadId: string, askId: string, owner?: string, draft?: string) => Promise<string | null>;
   /**
    * His reply on a thread went (a card's box, a choice, a Follow up): the thread is drawn as the
    * server files it at once (his message makes it working, out of Needs you), `saved` when the

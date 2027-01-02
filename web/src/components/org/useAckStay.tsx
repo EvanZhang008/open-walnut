@@ -147,12 +147,13 @@ export interface AckStayList {
  * `keep`: a name the greyed set is kept under while the page lives, for a card drawn anew under his eyes (a chat's row as its turn ends).
  * `rests`: the card is one message, no list's row: once this holds for the row as read, what comes on the thread later is not its news,
  * and its grey stays as he left it.
+ * `single`: the card draws one question and nothing else of its thread, so his answer to it greys it whole, whatever waits elsewhere on the thread.
  * `answeredAs`: holds the cards he answered in a place no press here tells of (answered-in-chat-stay.ts), before the list's own ways. One function for the page's life.
  * `noClock`: no minute runs and no ring is drawn: a card inside a chat stays greyed till he leaves the chat, as the words round it do.
  * `answersHeld`: the rows come with the question he answers held already (top-stays.ts).
  * `onward`: where the focus goes on past what he greyed (ack-stay-focus.ts focusOnward), the Threads list's rule when none.
  */
-export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; answersHeld?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; noClock?: boolean; onward?: FocusOnward }
+export interface AckStayOpts { every?: boolean; folds?: boolean; drawnOnly?: boolean; answersHeld?: boolean; writers?: Writers; node?: string; placeTillInput?: boolean; liveUndo?: boolean; keep?: string; single?: boolean; rests?: (row: OrgThread) => boolean; answeredAs?: (m: AckStays, was: readonly OrgThread[] | null, now: readonly OrgThread[] | null) => AckStays; noClock?: boolean; onward?: FocusOnward }
 
 /** The most times one render judges its greyed set again (useAckStay `m`): it rests after one, and a set that never did would hold the page. */
 const SETTLE_ROUNDS = 8;
@@ -165,7 +166,7 @@ const keepUnder = (name: { readonly current: string | undefined }) => (m: AckSta
 
 /** `key`: what the list shows (a node); another one shown starts with none greyed. */
 export function useAckStay(served: OrgThreadsState, key: string, opts?: AckStayOpts): AckStayList {
-  const every = !!opts?.every;
+  const every = !!opts?.every, single = !!opts?.single;
   const tillInput = !!opts?.placeTillInput;
   const folds = !!opts?.folds;
   const liveUndo = every && !!opts?.liveUndo;
@@ -450,7 +451,7 @@ export function useAckStay(served: OrgThreadsState, key: string, opts?: AckStayO
     // His Follow up that names no box comes from a card with none that takes his words (closed, or drawn without boxes):
     // the server reads the whole card with it, so it greys whole. The field at the end of a card of boxes names the box it
     // answers (thread-card-field.tsx, PoppedThreadCard.tsx) and greys that one alone (heard).
-    const owed = !followUp && elseWaits(latest.current, threadId, acks, row, [{ id: DECISION_BOX, ...(setAside ? { there: true as const, ack: true as const } : {}), ...(drewTo ? { drewTo } : {}) }, ...asked]);
+    const owed = !followUp && !single && elseWaits(latest.current, threadId, acks, row, [{ id: DECISION_BOX, ...(setAside ? { there: true as const, ack: true as const } : {}), ...(drewTo ? { drewTo } : {}) }, ...asked]);
     // His words from the card's field keep the focus in a text field (he goes on typing in the card he writes in); a key goes on as his Acknowledge's does.
     const typed = how === 'follow-up' || how === 'reply' ? wordsPressOf(threadId) : null;
     if (typed) focusAfterWords(threadId, typed); else focusOnward(threadId, owed ? ENTRY_ROWS : CARD_ROWS, onward, owed);
@@ -477,7 +478,7 @@ export function useAckStay(served: OrgThreadsState, key: string, opts?: AckStayO
       if (!ok) { setHeld((h) => ({ key: h.key, m: refuseChoice(h.m, threadId, mine.was, owed) })); if (why !== UNDONE) setRefused((r) => [...r, threadId]); }
       else if (sent) setHeld((h) => ({ key: h.key, m: sentAccepted(h.m, threadId) }));
     };
-  }, [live, every, onward]);
+  }, [live, every, single, onward]);
 
   // His answer to an approval on a card of a list that holds every press (ack-stay.ts stayApproved), one
   // rule on both lists (the lead, 2026-12-10 15:00Z): with anything else on it still his (`others`: another

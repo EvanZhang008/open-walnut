@@ -13,10 +13,12 @@ import { frameLater } from '@/utils/frame-later';
 import type { SweepAsks } from '../../../../src/core/org/thread-sweep';
 import { needsHim5 } from '../../../../src/core/org/thread-status5';
 import type { ServedStatus5 } from './conversation-status';
-import { GONE_ON, asksIn, cardOf, isNews, keepWalks, nextStop, offOf, turnOf, waits, type AskKind, type Here, type KeptWalks, type LightSweep, type Stop } from './light-bar-land';
+import { GONE_ON, asksIn, cardOf, isNews, keepWalks, lineOf, nextStop, offOf, turnOf, waits, type AskKind, type Column, type Here, type KeptWalks, type LightSweep, type Stop } from './light-bar-land';
 import { goToLost, lostIsUp, nextLost, rowOfLost } from './light-bar-lost';
+import { SIGHT } from './had-on-screen';
 import { useNotSentIn } from './not-sent';
 import { asksLeft } from './thread-pressed';
+import { NEWS_IN_BAR, nextNews } from './thread-light-news';
 import { NEWS_SHOWN, newsHeard } from './useNewsLater';
 import { heldBy } from './thread-sweep-page-model';
 import { LIGHT_HERE as HERE, stopIdOf, sweepFrameOf } from './thread-sweep-frame';
@@ -59,13 +61,15 @@ type BarKey = AskKind | 'lost';
 export interface LightBar { count: LightCount; /** The next one of each kind is over what he sees. */ up: Record<BarKey, boolean>;
   /** How many of his messages in this list were not sent (not-sent.ts), and to the next of them. */
   lost: number; nextLost: () => void;
+  /** Something came that he has not had on his screen, and whether the next of it is over what he sees; null: nothing. And to it. */
+  fresh: 'up' | 'down' | null; nextFresh: () => void;
   /** Which one of its kind the mark stands on: "3 of 8 to acknowledge". Null while none is marked. */
   turn: { kind: AskKind; n: number } | null;
   next: (kind: AskKind) => void;
   /** To the answer `el` of `card`, as a press of its kind's key goes. */
   land: (card: HTMLElement, el: HTMLElement, kind: AskKind) => void;
-  /** What else reads the list in the bar's one look a frame (ThreadLightWhere.tsx): told its root, and the card of the answer a press just brought him to. */
-  look: MutableRefObject<((root: HTMLElement | null, landed: HTMLElement | null) => void) | null> }
+  /** What else reads the list in the bar's one look a frame (ThreadLightWhere.tsx): told its root, the card of the answer a press just brought him to, and the list's cards. Last in it, for it writes. */
+  look: MutableRefObject<((root: HTMLElement | null, landed: HTMLElement | null, column?: () => Column) => void) | null> }
 
 export function useLightBar(light: LightSweep | null): LightBar {
   const { sweep, rows, stays, now } = light ?? {};
@@ -78,6 +82,7 @@ export function useLightBar(light: LightSweep | null): LightBar {
   const said = useRef(up);
   const [turn, setTurn] = useState<LightBar['turn']>(null), turned = useRef(turn);
   const look: LightBar['look'] = useRef(null);
+  const [fresh, setFresh] = useState<LightBar['fresh']>(null), freshWas = useRef(fresh);
   const drop = useLeanCallback(() => {
     const el = here.current?.el;
     here.current = null;
@@ -94,14 +99,16 @@ export function useLightBar(light: LightSweep | null): LightBar {
   const read = useLeanCallback(() => {
     const { light: l, count: c } = at.current, root = l?.root.current;
     if (!root) return;
-    const h = here.current;
-    look.current?.(root, h?.el.isConnected && Math.abs(offOf(root, h.el) - h.off) < 4 ? cardOf(h.el) : null);
+    const h = here.current, landed = h?.el.isConnected && Math.abs(offOf(root, h.el) - h.off) < 4 ? cardOf(h.el) : null;
     if (h && (!h.el.isConnected || Math.abs(offOf(root, h.el) - h.off) > GONE_ON)) drop();
     else if (h?.el.hasAttribute(HERE) && h.el.closest('.org-thread, .thread-time-item') !== h.el && !waits(h.el, h.kind)) h.el.removeAttribute(HERE);
     const all = walks(root);
     const on = here.current?.el.hasAttribute(HERE) ? here.current : null, n = on ? turnOf(all[on.kind].stops, on.el, c.have[on.kind]) : 0, now = on && n ? { kind: on.kind, n } : null;
     if (now?.kind !== turned.current?.kind || now?.n !== turned.current?.n) { turned.current = now; setTurn(now); }
     const of = (kind: AskKind) => !!nextStop(root, all[kind], kind, here.current)?.up, is = { decide: of('decide'), read: of('read'), lost: lostIsUp(root, at.current.lost, lostAt.current) };
+    const came = nextNews(root, lineOf(root)), to1 = came && (came.up ? 'up' : 'down');
+    if (to1 !== freshWas.current) { freshWas.current = to1; setFresh(to1); }
+    look.current?.(root, landed, kept.current!.column);
     if (is.decide === said.current.decide && is.read === said.current.read && is.lost === said.current.lost) return;
     said.current = is;
     setUp(is);
@@ -112,12 +119,17 @@ export function useLightBar(light: LightSweep | null): LightBar {
     if (!root || !box) return undefined;
     const go = frameLater(read);
     later.current = go;
-    box.addEventListener('scroll', go, { passive: true });
+    // While he scrolls the bar looks as often as what is in sight is looked at (had-on-screen.ts), and once more at the end: what it says changes far less often than a frame.
+    let lookedAt = -Infinity, due: ReturnType<typeof setTimeout> | undefined;
+    const looks = () => { due = undefined; lookedAt = performance.now(); go(); };
+    const scrolled = () => { const left = SIGHT.every - (performance.now() - lookedAt); if (left <= 0) { clearTimeout(due); looks(); } else due ??= setTimeout(looks, left); };
+    box.addEventListener('scroll', scrolled, { passive: true });
     // Cards drawn since, or his answer opened: what is under the bar moved with no scroll.
     const ro = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(() => go());
     ro?.observe(root, { box: 'border-box' }); // the keeper's room is a padding of it
     newsHeard.add(go);
-    return () => { box.removeEventListener('scroll', go); newsHeard.delete(go); ro?.disconnect(); go.cancel(); drop(); kept.current?.stop(); kept.current = null; look.current?.(null, null); };
+    root.setAttribute(NEWS_IN_BAR, '');
+    return () => { root.removeAttribute(NEWS_IN_BAR); clearTimeout(due); box.removeEventListener('scroll', scrolled); newsHeard.delete(go); ro?.disconnect(); go.cancel(); drop(); kept.current?.stop(); kept.current = null; look.current?.(null, null); };
   }, [light?.root, !light, read, drop]); // eslint-disable-line react-hooks/exhaustive-deps -- once the list has a sweep
   useEffect(() => { later.current?.(); }, [count, lost.length]);
 
@@ -178,5 +190,6 @@ export function useLightBar(light: LightSweep | null): LightBar {
     lostAt.current = to.lost.draft;
     goToLost(l, root, to);
   }, [drop]);
-  return { count, up, turn, lost: lost.length, nextLost: nextOfLost, next, land: landAt, look };
+  const nextFresh = useLeanCallback(() => { const root = at.current.light?.root.current; if (root) nextNews(root, lineOf(root))?.show(); }, []);
+  return { count, up, turn, fresh, nextFresh, lost: lost.length, nextLost: nextOfLost, next, land: landAt, look };
 }

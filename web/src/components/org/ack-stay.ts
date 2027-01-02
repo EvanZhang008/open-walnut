@@ -192,7 +192,7 @@ export function lastPress(m: Pick<AckStays, 'stays' | 'presses'>): { id: string;
 }
 
 /** The answers among what a press named: a Request's key names the box around its answers too, which is no answer more. Pure. */
-const answersOf = (boxes: readonly string[]): string[] => boxes.filter((b) => !!replyOfBox(b));
+export const answersOf = (boxes: readonly string[]): string[] => boxes.filter((b) => !!replyOfBox(b));
 /** How many messages a press of `boxes` read, as its keys count them. Pure. */
 export const readBy = (boxes: readonly string[]): number => answersOf(boxes).length || boxes.length;
 

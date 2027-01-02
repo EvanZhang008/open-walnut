@@ -85,7 +85,8 @@ export function optionalRowsHeight(top: HTMLElement): number {
   for (const row of flowRows(ground)) if (!row.matches('.org-thread-boxes')) extra += rowHeight(row, groundGap);
   const head = card.querySelector<HTMLElement>(':scope > .org-thread-head');
   const title = head?.querySelector<HTMLElement>('.org-thread-title');
-  if (head && title) {
+  // A tight room draws no name, only what is new of the card in its place (top-thread-light.css).
+  if (head && title?.getClientRects().length) {
     const cs = getComputedStyle(title);
     const line = parseFloat(cs.lineHeight) || (parseFloat(cs.fontSize) || 13) * 1.45;
     const pad = parseFloat(getComputedStyle(head).paddingBottom) || 0;
@@ -110,10 +111,12 @@ export function newestBoxShown(top: HTMLElement): number | null {
   return Math.max(0, Math.min(b.bottom, g.top + ground.clientHeight) - Math.max(b.top, g.top));
 }
 
-/** The words of the newest box in the boxes' block (its answer, or the words being written), and their line. */
+/** The words of the newest box in the boxes' block (its answer, or the words being written), and their line. A Request holds several
+ *  (RequestCard.tsx, the lighter card): the first that waits for him, else its last. */
 export function newestAnswer(ground: HTMLElement): { el: HTMLElement; line: number } | null {
   const boxes = ground.querySelectorAll<HTMLElement>(':scope > ol.org-thread-boxes:not(.is-earlier) > li');
-  const el = boxes[boxes.length - 1]?.querySelector<HTMLElement>('[data-testid="org-thread-desc"], [data-testid="org-thread-live"]');
+  const all = [...(boxes[boxes.length - 1]?.querySelectorAll<HTMLElement>('[data-testid="org-thread-desc"], [data-testid="org-thread-live"]') ?? [])];
+  const el = boxes[boxes.length - 1]?.matches('.is-request') ? all.find((words) => words.closest('[data-needs-him]')) ?? all.at(-1) : all[0];
   if (!el) return null;
   const text = el.querySelector<HTMLElement>('p, li') ?? el;
   const cs = getComputedStyle(text);

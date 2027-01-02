@@ -76,6 +76,8 @@ const OWN_WORDS: Record<string, string> = {
 /** Elements, beyond text, a toggle's label may hold, by `file#tag`, and why. */
 const OWN_PARTS: Record<string, string> = {
   'components/sessions/SessionCommitRepo.tsx#OwnerBadge': 'a picker of changes to commit: whose change it is; taken only by Commit',
+  'components/org/OrgInlineAnswer.tsx#LightWords': 'an answer option the user picks, on the lighter card: its text, its own second line and "Recommended"; taken only by Send',
+  'components/org/OrgInlineAnswer.tsx#LightMark': 'the check in the tick\'s place once he answered',
   'components/settings/sections/CalendarSection.tsx#SettingsTag': 'a calendar the checklist shows: its Read only tag',
 };
 

@@ -19,6 +19,7 @@
  * before its first read. Invented garden data only. Stills go to test-results/chat-card-one-live-shots/.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN } from './card-look-run'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -79,6 +80,8 @@ const TWO = {
 }
 
 test.describe.configure({ mode: 'serial' })
+// With the daily switches a thread that needs him asks it on its card in the chat, in either look: no Acknowledge of its own to press twice.
+test.skip(LIGHT_RUN, 'its cards are drawn with these few switches alone')
 test.setTimeout(240_000)
 
 test.beforeAll(async ({ request }) => {

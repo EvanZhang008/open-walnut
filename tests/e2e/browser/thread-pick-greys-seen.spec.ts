@@ -12,6 +12,7 @@
 import { expect, test, type Locator } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
+import { LIGHT_RUN } from './light-run'
 import { pinPageFlags } from './page-flags'
 import { pickCards } from './chat-cards-mode-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -123,8 +124,10 @@ for (const look of Object.keys(LOOKS) as Array<keyof typeof LOOKS>) for (const w
       // In the decision's last row, and it takes his press though the decision is grey.
       await expect(card(OTHER).getByTestId('chat-thread-card-ack')).toBeInViewport()
       await card(OTHER).getByTestId('chat-thread-card-ack').click({ trial: true })
-      const [reply, key] = await Promise.all([card(OTHER).locator('.org-thread-box-card-key .reply-open').boundingBox(), card(OTHER).getByTestId('chat-thread-card-ack').boundingBox()])
-      expect(key!.x - (reply!.x + reply!.width), 'its room beside the Reply').toBeGreaterThanOrEqual(4)
+      // On the lighter card the field is the row of its own over the key.
+      const lighter = look === 'lighter' || LIGHT_RUN
+      const [reply, key] = await Promise.all([card(OTHER).locator(lighter ? '.chat-lighter-own .reply-open' : '.org-thread-box-card-key .reply-open').boundingBox(), card(OTHER).getByTestId('chat-thread-card-ack').boundingBox()])
+      expect(lighter ? key!.y - (reply!.y + reply!.height) : key!.x - (reply!.x + reply!.width), 'its room beside the Reply').toBeGreaterThanOrEqual(4)
     }
     const sent = (await page.evaluate(() => (window as unknown as { __sent: string[] }).__sent)).map((d) => JSON.parse(d) as { method?: string; payload?: { message?: string; threadDrewTo?: string } }).filter((f) => f.method === 'session:send')
     expect(sent.map((f) => f.payload?.message)).toEqual(['Larch'])

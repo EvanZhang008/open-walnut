@@ -3,8 +3,10 @@
 .thread-light .light-opening [hidden] { display: none !important; }
 .thread-light .light-opening [data-opening-end] { margin-bottom: 0; }
 /* 28 px at every width: on a narrow card a finger's room stands round it (below), and the row keeps its height. */
-.thread-light .light-opening > .wn-disclosure.light-opening-key { min-height: 28px; margin: 6px 0 2px; padding: 4px 6px 4px 0; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-sm); line-height: 20px; font-weight: 500; color: var(--fg-secondary); }
-.light-opening[data-key-room]::after { content: ''; display: block; height: 28px; margin: 6px 0 2px; }
+.thread-light .light-opening > .wn-disclosure.light-opening-key { min-height: 28px; margin: 0; padding: 4px 6px 4px 0; flex-direction: row-reverse; gap: 4px; font-size: var(--font-size-md); line-height: 20px; font-weight: 400; color: var(--fg-muted); }
+.light-opening[data-key-room]::after { content: ''; display: block; height: 28px; margin: 0; }
+/* "18 more lines" is never cut, so it asks for no clip. */
+.light-opening-key > .wn-disclosure-label { overflow: visible; }
 .light-opening-key > .wn-disclosure-chevron { transform: rotate(90deg); }
 .light-opening-key[aria-expanded='true'] > .wn-disclosure-chevron { transform: rotate(-90deg); }
 @container thread-cards (max-width: 640px) {

@@ -33,7 +33,7 @@ import { STAY_LIVE } from '@/utils/stay-live';
 import { boxGreyed } from './ack-stay';
 import { useBoxStay } from './stay-label';
 import { ACK_WORD } from './stay-words';
-import { Bubble } from './thread-bubble';
+import { CardSaid } from './thread-said-bubble';
 import { ackAllNow, ackAnswersPatch, ackRepliesLabel, boxesAckAll } from './thread-card-ack';
 import type { CardBox, CardBoxes } from './thread-card-boxes-model';
 import { clock } from './thread-card-text';
@@ -89,7 +89,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
   return (
     <li ref={root} className={`org-thread-box is-${newest.kind} is-combined`} data-testid="org-thread-entry" data-kind={newest.kind} data-combined={n} data-entry={fold.key} data-ack-id={newest.ackId} {...stay.attrs}>
       {status && !below && <div className="org-thread-box-label" data-testid="org-thread-entry-head">{status}</div>}
-      {view.above.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
+      {view.above.map((m) => <CardSaid key={m.id} m={m} t={t} onShow={onShow} />)}
       <div className="org-thread-compact-words" data-testid="org-thread-compact-words">{words(newest, view.words)}</div>
       {/* The box is the newest reply itself: the tasks it handed to are drawn with it, not behind the fold. */}
       {view.handedTo.length > 0 && <div className="org-thread-box-handed"><HandedTo ids={view.handedTo} tasks={tasks} /></div>}
@@ -105,7 +105,7 @@ export function ThreadCompactBox({ status, fold, t, now, leave, tasks, card, wor
                 {/* His Acknowledge read it and the card stays greyed for him: said per reply, quietly, in the head's own words. */}
                 {p.ack && partAcked(stays, t.id, p.ack) && <span className="org-thread-compact-part-acked" data-testid="org-thread-compact-part-acked">{` · ${ACK_WORD}`}</span>}
               </div>
-              {asked.map((m) => <Bubble key={m.id} m={m} t={t} onShow={onShow} />)}
+              {asked.map((m) => <CardSaid key={m.id} m={m} t={t} onShow={onShow} />)}
               {words(p, text)}
               {p.handedTo && <div className="org-thread-box-handed"><HandedTo ids={p.handedTo} tasks={tasks} /></div>}
             </li>

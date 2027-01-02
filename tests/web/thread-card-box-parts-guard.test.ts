@@ -106,6 +106,8 @@ const FIELDS = ['key', 'ackId', 'kind', 'messages', 'text', 'at', 'saidAt', 'ask
   'asks',
   // Which question of the thread that is (request-each.ts standsIn).
   'askOf',
+  // On the decision's box: the question it asks, so one put again stays in the Request he reads it in (thread-card-boxes.tsx homeOn). Nothing of it is drawn.
+  'asking',
   // News on the way to an answer that he acknowledged; a long run of them takes one row (request-more-answers.ts, request-updates.tsx).
   'note']
 

@@ -44,7 +44,7 @@ function note(m: OrgThreadMessage, owner: string): string {
   const sent = d?.by && d.by !== 'human' ? 'Sent for you by another task' : 'Sent';
   switch (d?.state) {
     case 'delivered': return `${sent}: ${owner} has read it.`;
-    case 'dropped': return d.withdrawn ? `Taken back before ${owner} read it.` : `Not delivered: this thread settled before ${owner} read it.`;
+    case 'dropped': return d.wasRead ? `Taken back. ${owner} had read it, and was told.` : d.withdrawn ? `Taken back before ${owner} read it.` : `Not delivered: this thread settled before ${owner} read it.`;
     case 'pending':
     case 'claimed': return `${sent}: ${owner} has not read it yet.`;
     default: return `${sent} to ${owner}.`;

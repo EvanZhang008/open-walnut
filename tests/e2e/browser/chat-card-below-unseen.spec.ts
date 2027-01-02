@@ -8,6 +8,7 @@
  * A real mock session writes every reply and the server files them. Invented garden data.
  */
 import { expect, test, type Locator } from '@playwright/test'
+import { asksHim, throughWord, wholeAgain } from './card-look-run'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { chatsOf, part, wheelTo } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -35,6 +36,7 @@ test.afterAll(async ({ request }) => {
 
 for (const look of ['today', 'lighter'] as const) for (const [width, height] of [[1568, 900], [390, 844]] as const) for (const act of ['Acknowledge', 'Reply'] as const) {
   test(`${look}, ${width}: his ${act} on a card leaves the one under it, never on his screen, to be read`, async ({ page }, info) => {
+    const lighter = look === 'lighter'
     test.setTimeout(300_000)
     page.setDefaultTimeout(20_000)
     await pinPageFlags(page, { threads_light_card: look === 'lighter' })
@@ -61,7 +63,7 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
       await expect(upper, `${when}: what he acted on`).toHaveAttribute('data-ack-stay-box', '')
       await expect(lower, `${when}: the one below is not grey`).not.toHaveAttribute('data-ack-stay-box')
       await expect(keyOf(lower), `${when}: it keeps its key`).toHaveCount(1)
-      await expect(lower, when).toContainText('Needs you')
+      await asksHim(lower, true, lighter)
       await expect(lower, when).not.toContainText(/Acknowledged|Replied|Undo/)
       await expect(field, `${when}: the box goes on saying it`).toHaveAttribute('placeholder', LINE)
       expect(await c.unread(), `${when}: the server holds it unread`).toContain(NEXT)
@@ -73,7 +75,7 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
       await upper.locator('textarea:visible').first().fill('and mend the third stake')
       await page.keyboard.press('Enter')
     }
-    await expect(upper).toContainText(act === 'Reply' ? 'Replied' : 'Acknowledged')
+    await expect(upper).toContainText(act === 'Reply' ? throughWord('Replied', lighter) : 'Acknowledged')
     await expect.poll(async () => (await c.unread()).filter((x) => x.startsWith(TOP)), { message: 'filed' }).toEqual([])
     await stands('at once')
     if (act === 'Acknowledge') expect(await top(), 'his press moves nothing').toBe(at)
@@ -90,10 +92,10 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
         await (body ? r.fulfill({ response: res, json: body }) : r.fulfill({ response: res }))
       })
       await page.reload()
-      await expect(upper).toBeVisible({ timeout: 60_000 })
+      await wholeAgain(upper, lighter)
       await expect(keyOf(lower)).toHaveCount(1, { timeout: 60_000 })
       await expect(upper, 'after a reload: what he replied on').toHaveAttribute('data-ack-stay-box', '')
-      await expect(upper).toContainText('Replied')
+      await expect(upper).toContainText(throughWord('Replied', lighter))
       await expect(upper).not.toContainText('Not on the card')
       await expect(lower, 'after a reload: the one below').not.toHaveAttribute('data-ack-stay-box')
       await shot('4-loaded-again')
@@ -105,6 +107,7 @@ for (const look of ['today', 'lighter'] as const) for (const [width, height] of 
     await expect(field).not.toHaveAttribute('placeholder', LINE)
     await expect.poll(async () => (await c.unread()).filter((x) => x === NEXT), { message: 'read on the server too' }).toEqual([])
     await page.reload()
+    for (const card of [upper, lower]) await wholeAgain(card, lighter)
     for (const card of [upper, lower]) await expect(card, 'after a reload the same').toHaveAttribute('data-ack-stay-box', '', { timeout: 60_000 })
   })
 }

@@ -6,6 +6,7 @@
 import { describe, expect, it } from 'vitest'
 import { updateThread, type OrgThread } from '../../src/core/org/threads-model'
 import { planThreadWrites } from '../../src/core/sessions/status-threads'
+import { lastAnswerOf } from '../../web/src/components/org/last-answer'
 import { endedOf, endedWord } from '../../web/src/components/org/decision-ended'
 import { headTldrOf, type CardDrawn, type HeadThread } from '../../web/src/components/org/thread-tldr'
 
@@ -67,6 +68,29 @@ describe('the line under a card\'s title', () => {
     expect(says(chose)).toBe('Replied (Chose On Monday)')
     expect(says(chose, lost)).toBe('Not delivered')
     expect(says({ how: 'reply', at: at(9), ended: true }, lost), 'words of his own too').toBe('Not delivered')
+  })
+  it('on a lighter card says it over the question\'s explanation too, in the words of every line his answer folds to, until the node writes anew', () => {
+    const WHY = 'Monday is dry, and Tuesday costs less.', none = { latest: undefined, latest_at: undefined, reply: WHY, replyAt: at(8) }
+    const his = (text: string, more: object = {}) => ({ id: 'm2', at: at(9), text, via: 'thread', ...more })
+    const folded = (acted: object | null, said: object[] = [], more: object = {}, when = at(8)) => {
+      const t = thread(acted, { ...none, ...more }) as never as OrgThread
+      t.messages.push(...said as never[])
+      return headTldrOf(t as never, { drawn: NOTHING, desc: { at: when }, answer: lastAnswerOf(t as never) })
+    }
+    const chose = { how: 'choice', at: at(9), pick: { label: 'On Monday' } }, words = { how: 'reply', at: at(9), ended: true }
+    expect(folded(null)).toBe('Which day does the cart come?')
+    expect(folded(chose)).toBe('Chose On Monday')
+    expect(folded(chose, [his('On Monday')])).toBe('Chose On Monday')
+    expect(folded(chose, [his('On Monday. Before noon please')])).toBe('Chose On Monday: Before noon please')
+    expect(folded(words, [his('Ask the gardener first')]), 'his own words').toBe('Replied: Ask the gardener first')
+    expect(folded(chose, [], { latest: 'Pick a day for the van', latest_at: at(8) })).toBe('Chose On Monday')
+    expect(folded(chose, [], { latest: 'Monday is dry' }), 'nor over a line whose time is not known').toBe('Chose On Monday')
+    expect(folded(chose, [], { latest: 'Two vans, 40 plants', latest_at: at(7) }), 'nor one from before the question').toBe('Chose On Monday')
+    expect(folded(chose, [], { state: 'needs', ask: 'Who opens the gate?' }), 'it asks him again').toBe('Who opens the gate?')
+    expect(folded(chose, [], { reply: 'The van is booked.', replyAt: at(10) }, at(10)), 'words of now').toBe('The van is booked.')
+    expect(folded(chose, [], { latest: 'The van comes on Monday', latest_at: at(10) }), 'a line of now').toBe('The van comes on Monday')
+    expect(folded(chose, [], { lost: { at: at(9), word: 'Not delivered' } }), 'it did not reach the agent').toBe(WHY)
+    expect(headTldrOf(thread(chose, none), { drawn: NOTHING, desc: { at: at(8) } }), 'today\'s card as it was').toBe(WHY)
   })
   it('is the node\'s own again once it writes one after his decision', () => {
     expect(line(thread({ how: 'choice', at: at(9) }, { latest: 'The cart comes on Monday', latest_at: at(10) }))).toBe('The cart comes on Monday')

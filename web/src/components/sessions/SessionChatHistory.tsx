@@ -140,6 +140,7 @@ import { noteGrowthDrawn, noteGrowthStep, noteSessionRowsSettled } from '@/utils
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { followGrowth, type FollowLook } from './follow-growth';
 import { ChatCardHoldContext, ChatCardTimesContext, ChatOwnWordsContext } from './chat-card-reply';
+import { wordsOnCard } from './chat-card-handled';
 import { cardTimesKept, chatSaidKept, chatSaidOf, type ChatSaid } from './chat-card-reply-model';
 import { DrawnCardsContext, TurnRunningContext, drawnCardsStore } from './chat-card-fold';
 import { useChatCardsOn } from './chat-cards-mode';
@@ -2647,8 +2648,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
     onceRowsDrawn(() => {
       // Identity first (`data-message-id`), index second: merged tool runs carry only the index of their first member.
       // `anew`: the rows were read again meanwhile, and none held has this id.
+      // A row a thread's card has in its place is his bubble on that card (chat-card-handled.tsx wordsOnCard).
+      const rowNow = (): Element | null => { const onCard = wordsOnCard(msgId, el); return onCard === undefined ? el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`) : onCard; };
       const look = (): Element | 'anew' | null => {
-        const row = el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
+        const onCard = wordsOnCard(msgId, el);
+        // That card opens first.
+        if (onCard === null) return null;
+        const row = rowNow();
         const now = row ? null : find(findState.current.messages);
         return row ?? (now === null ? 'anew' : el.querySelector(`[data-msg-index="${now}"]`));
       };
@@ -2702,14 +2708,13 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
         // still landing lets go (its hold would take the box back). The message itself, not its
         // row: the hidden lines drawn beside it land above its words, inside the row, so holding
         // the row would let the message move down.
-        const drawnNow = () => el.querySelector(`[data-message-id="${CSS.escape(msgId)}"]`);
         adoptPlace();
         readerAnchor.at(messageIn(target), () => {
-          const row = drawnNow();
+          const row = rowNow();
           return row && messageIn(row);
         });
         jump.go(() => {
-          const row = target.isConnected ? target : drawnNow();
+          const row = target.isConnected ? target : rowNow();
           return row && rowBy(el, row);
         }, behavior);
         landed();

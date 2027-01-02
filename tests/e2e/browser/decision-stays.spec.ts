@@ -10,6 +10,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
+import { LIGHT_RUN, bringNew, timeBy } from './card-look-run'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { PROD } from './thread-leave-stay-helpers'
@@ -197,9 +198,11 @@ for (const w of WIDTHS) {
     await expect(choices(c)).toHaveCount(2, { timeout: 30_000 })
     await waits(); await shot('1-asked')
     await agentWrites(request, w, 'pick', { state: 'answered', reply: 'The soil came today, and it is dug in.' })
+    await bringNew(page)
     await expect(c).toContainText('The soil came today', { timeout: 30_000 })
     await waits(); await shot('2-after-answered')
     await agentWrites(request, w, 'pick', { state: 'done', reply: 'The path beside the bed is swept.' })
+    await bringNew(page)
     await expect(c).toContainText('The path beside the bed', { timeout: 30_000 })
     await waits(); await shot('3-after-done')
     await loadHome(page)
@@ -236,6 +239,7 @@ for (const w of WIDTHS) {
     const next = await shown(page, w, 'next')
     await expect(choices(next)).toHaveCount(2, { timeout: 30_000 })
     await asks(request, w, 'next', 'Red or white irises?', ['Red', 'White'])
+    await bringNew(page)
     // Said to replace none, it stands beside the first, and each has its choices to press.
     await expect(pressable(next)).toHaveCount(4, { timeout: 30_000 })
     await shot(next, '7-both-questions')
@@ -277,6 +281,7 @@ for (const w of WIDTHS) {
     await shot('11-one-waits')
     const WORDS = 'The watering can leaks at the seam.', NEXT = 'Mend the can or buy a new one?'
     await send(request, 'post', `/api/v1/sessions/${sid}/messages`, { text: `snapshot-clean-turn:${WORDS}\n\n<walnut-card thread="${idOf(w, 'line')}" needs="you" ask="${NEXT}" options="Mend it; Buy one" kind="${KIND.user_kind}" why="${KIND.user_kind_why}" latest="The can leaks"/>` })
+    await bringNew(page)
     const asked = async (labels: string[]) => {
       await expect(pressable(c)).toHaveCount(labels.length, { timeout: 30_000 })
       expect((await pressable(c).allInnerTexts()).map((x) => labels.find((l) => x.includes(l))).sort()).toEqual([...labels].sort())
@@ -299,7 +304,7 @@ for (const w of WIDTHS) {
     if (await over.count()) await over.first().click()
     await expect(c).toContainText(qOf(w, 'line'))
     // "Replaced" where the second was asked under the same words of his, else only over (decision-ended.ts endedOf).
-    await expect(c).toContainText(/Replaced by a newer question|No longer asked/)
+    await expect(c).toContainText(/Replaced by a newer question|No longer asked|A newer question on this card replaces it/)
     await expect(pressable(c)).toHaveText([/Mend it/, /Buy one/])
     await c.getByText(qOf(w, 'line')).first().scrollIntoViewIfNeeded()
     await shot('14-the-first-replaced')
@@ -317,7 +322,7 @@ for (const w of WIDTHS) for (const v of VIEWS) for (const k of CHANGES) {
     let c: Locator
     if (v === 'conversation') {
       await pane.getByTestId('org-threads-view-time').click()
-      await pane.getByTestId('org-threads-time-conversation').click()
+      await timeBy(pane, 'conversation')
       c = pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`).filter({ has: page.getByText(q) }).first()
       // The older ones are drawn as the end of the list comes near.
       await expect(async () => { if (!(await c.count())) await pane.getByTestId('thread-time-item').last().scrollIntoViewIfNeeded(); expect(await c.count()).toBe(1) }).toPass({ timeout: 60_000 })
@@ -411,7 +416,9 @@ for (const w of WIDTHS) for (const way of WAYS) {
     await expect(option(c, 'In the shed')).toHaveAttribute('data-chosen', 'true')
     await expect.poll(() => served(bothId(w, way)), { timeout: 20_000 }).toEqual({ [q.newest]: 'Clay', [q.older]: 'In the shed' })
     // The page has read that too: the card asks him nothing any more.
-    await expect(c.getByTestId('org-thread-state').first()).not.toContainText('Needs you', { timeout: 20_000 })
+    // The lighter card says it nowhere but at a question that waits.
+    if (LIGHT_RUN) await expect(c.getByText('Needs you').filter({ visible: true })).toHaveCount(0, { timeout: 20_000 })
+    else await expect(c.getByTestId('org-thread-state').first()).not.toContainText('Needs you', { timeout: 20_000 })
     // Nor does the Request the older one stands in (2026-12-27: it said "Needs you" over his pick).
     await expect(c.getByTestId('org-conversation-status').filter({ hasText: 'Needs you', visible: true })).toHaveCount(0)
     await shot('2-both')
@@ -434,7 +441,7 @@ for (const w of WIDTHS) for (const [i, { k, v, how }] of ONE_OF_TWO.entries()) {
     const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
     if (v !== 'list') {
       await pane.getByTestId('org-threads-view-time').click()
-      await pane.getByTestId(`org-threads-time-${v === 'time' ? 'thread' : 'conversation'}`).click()
+      await timeBy(pane, v === 'time' ? 'thread' : 'conversation')
     }
     const c = v === 'conversation' ? pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`).filter({ has: page.getByText(q.his) }).first() : pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
     // The older ones are drawn as the end of the list comes near.
@@ -457,8 +464,8 @@ for (const w of WIDTHS) for (const [i, { k, v, how }] of ONE_OF_TWO.entries()) {
       return threads.find((x) => x.id === id)?.messages.flatMap((m) => m.replies ?? []).filter((r) => r.acted).map((r) => r.ask)
     }
     await expect.poll(served, { timeout: 20_000 }).toEqual([q.his])
-    // What the page draws once it has read that: the older one's row says how he answered; the decision's own box, that his words went, or that another option can be his pick.
-    if (k === 'older') await expect(c.getByText(/Replied/).first()).toBeVisible({ timeout: 15_000 })
+    // What the page draws once it has read that: the older one's row says how he answered; the decision's own box (on the lighter card the older one's too), that his words went, or that another option can be his pick.
+    if (k === 'older' && !LIGHT_RUN) await expect(c.getByText(/Replied/).first()).toBeVisible({ timeout: 15_000 })
     else if (how === 'words') await expect(c.getByTestId('thread-stay-sent').first()).toHaveText('Sent', { timeout: 15_000 })
     else await expect(c.getByTestId('org-answer-option').filter({ hasText: 'Clay' })).toBeEnabled({ timeout: 15_000 })
     await page.screenshot({ path: `${SHOTS}/one-${w}-${v}-${k}-${how}-1.png` })

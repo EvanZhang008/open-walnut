@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { LIGHT_HERE, markSweepFrame, markedIn, sweepAckOf, sweepOptionsOf, unmarkedMany, unopenedLeft } from '../../web/src/components/org/thread-sweep-frame'
+import { LIGHT_HERE, keysAt, markFirst, markSweepFrame, markedIn, sweepAckOf, sweepOptionsOf, unopenedLeft } from '../../web/src/components/org/thread-sweep-frame'
 import { UNOPENED } from '../../web/src/components/org/long-answer'
 
 const HERE = `${LIGHT_HERE}=""`
@@ -64,9 +64,24 @@ it('with no mark and one that waits, the keys act on that one', () => {
 it('with no mark and several that wait, no key acts', () => {
   for (const c of [card(answer('a') + question('q') + FOOT), card(answer('a') + answer('b') + FOOT), card(question('p') + question('q'))]) {
     expect(markedIn(c)).toBeNull()
-    expect(unmarkedMany(c)).toBe(true)
+    expect(keysAt(c)).toBeNull()
+    expect(markFirst(c)).toBe(true)
     expect(sweepAckOf(c)).toBeNull()
     expect(numbers(c)).toEqual([])
   }
+})
+// He scrolled the mark off a card's one decision; Enter did nothing there, and "1" picked, card after card.
+describe('brought to an answer whose mark is gone', () => {
+  it.each([['one answer', answer('a') + FOOT], ['one question', question('q')], ['one decision', decision('q')], ['several', answer('a') + question('q')], ['a box of an older server', older('a')]])('no key acts on %s, and that is said', (_, inner) => {
+    const c = card(inner)
+    expect(sweepAckOf(c, true)).toBeNull()
+    expect(of(sweepOptionsOf(c, true))).toEqual([])
+    expect(markFirst(c, true)).toBe(true)
+    markSweepFrame(c, true)
+    expect(c.getAttribute('data-sweep-at'), 'the foot names no key').toBe('')
+  })
+  it('with nothing left on the card there is nothing to go to', () => expect(markFirst(card('<p></p>'), true)).toBe(false))
+  it('marked again, the keys act on it', () => expect(of(sweepOptionsOf(card(decision('q', HERE)), true))).toEqual(['q1', 'q2', 'q3']))
+  it('today\'s card is as it was', () => expect(enter(card(answer('a') + older('b'), false))).toEqual(of(sweepAckOf(card(answer('a') + older('b'), false), true)?.keys)))
 })
 it('a card that is not drawn lighter has no mark', () => expect(markedIn(card(answer('a', { mark: HERE }), false))).toBeNull())

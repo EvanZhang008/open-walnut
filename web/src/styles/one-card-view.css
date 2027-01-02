@@ -134,6 +134,5 @@
   /* On the lighter card his own answer is a numbered row. */
   .one-card .thread-light .light-choices .org-answer-words[data-cap]:not(:focus-within)::after { display: none; }
 }
-.one-card .thread-light .light-options ~ .org-answer-words.org-answer-words::before, .one-card .thread-light .light-options ~ * .org-answer-words.org-answer-words::before { content: '0'; }
 /* A question that came at an Enter, as the next Enter of the row lands on it. */
 .one-card [data-lit]:not(.org-answer-options), .one-card .org-answer-options[data-lit] > :is(.btn, .light-option) { outline: 2px solid var(--accent); outline-offset: 1px; }

@@ -162,7 +162,7 @@ function sameRow(a: OrgThread, b: OrgThread): boolean {
 /** Each prop's rule: a prop added to ThreadItem without one fails to compile here. */
 export const ITEM_PROPS: { [K in keyof Required<ItemProps>]: Same<K> } = {
   t: sameRow, all: sameReads, shared: sameSet, tasks: sameTasks, working: (a, b) => a === b || (!!a && !!b && sameSet(a, b)), state: same, onFollowUp: same, name: same, now: sameClock,
-  snoozed: same, owner: sameOwner, focused: same, listed: same, onReadWhole: same, copy: same, foldable: same,
+  snoozed: same, owner: sameOwner, focused: same, listed: same, onReadWhole: same, copy: same, foldable: same, stands: same,
   askSlot: same, compact: same, foldPlace: sameFold, inList: same,
 };
 

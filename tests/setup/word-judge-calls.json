@@ -264,7 +264,6 @@
     "web/src/components/org/thread-tldr.ts#wholeOf sameWords",
     "web/src/components/sessions/chat-card-decided.tsx#DecidedOnCard sameWords",
     "web/src/components/sessions/chat-card-fold.ts#foldsUnder sameWords",
-    "web/src/components/sessions/chat-card-request.ts#requestOfCard sameWords",
     "web/src/components/sessions/chat-card-request.ts#requestTitle sameWords",
     "web/src/components/sessions/chat-cards.tsx#useChatCardPieces writtenIsShown",
     "web/src/components/sessions/chat-thread-card-model.ts#lightPartOf bareHold",

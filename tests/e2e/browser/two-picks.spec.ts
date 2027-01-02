@@ -7,6 +7,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
+import { LIGHT_RUN } from './light-run'
 import { pinPageFlags } from './page-flags'
 import { saidCards, toView } from './said-once-helpers'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -73,6 +74,9 @@ async function start(page: Page, request: APIRequestContext, w: number, h: numbe
   return { id, pane, stored }
 }
 
+/** What says his answer on the card. On the lighter one a decision of the thread has no word for it: the option he chose is marked, or his own words stand under it. */
+const said = (x: (typeof CASES)[keyof typeof CASES]): string => (!LIGHT_RUN || !x.own ? x.word : x.marked.length ? x.marked[0]! : x.words.split('\n')[1]!)
+
 for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const) for (const how of Object.keys(CASES) as Array<keyof typeof CASES>) {
   test(`${how} in ${from}: the card says and marks the same at his press and drawn anew: ${w}`, async ({ page, request }) => {
     test.setTimeout(300_000)
@@ -89,7 +93,8 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
     } else { const field = box.locator('textarea').first(); await field.fill(x.words); await field.press('Enter') }
     const then = 'then' in x ? x.then : how === 'noted' ? x.words : ''
     if ('then' in x) {
-      await expect(card, 'his choice first').toContainText(x.word, { timeout: 30_000 })
+      await expect(card, 'his choice first').toContainText(said(x), { timeout: 30_000 })
+      await expect(card.locator('[data-chosen="true"]'), 'and marked').toHaveCount(x.marked.length)
       const foot = card.locator('textarea:not([aria-disabled="true"]):not([disabled])').filter({ visible: true })
       if (!await foot.count()) await card.getByText('Reply', { exact: true }).filter({ visible: true }).last().click()
       await foot.last().fill(x.then); await foot.last().press('Enter')
@@ -102,8 +107,8 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
         const cards = saidCards(c.pane, c.id, view).filter({ visible: true }), at = cards.filter({ hasText: x.ask }).first()
         // Drawn anew what he answered is folded, step by step: its group, the card, the Request, and the one line of what is handled in it.
         const shut = [
-          c.pane.getByRole('button', { name: /^WIP( \d+)?$|WIP and Done$/, expanded: false }), cards.getByText(/^Show$/),
-          cards.getByTestId('org-request-read'), cards.getByTestId('org-thread-handled'), cards.getByText('Expand all'), cards.locator('button[aria-expanded="false"]:not([aria-haspopup])').filter({ hasText: x.ask }),
+          c.pane.getByRole('button', { name: /^WIP( ?\d+)?$|WIP and Done$|^Done/, expanded: false }), cards.getByText(/^Show$/),
+          cards.getByTestId('org-request-read'), cards.getByTestId('org-thread-handled'), cards.getByTestId('thread-time-line'), cards.getByTestId('thread-time-handled-key'), cards.getByText('Expand all'), cards.locator('button[aria-expanded="false"]:not([aria-haspopup])').filter({ hasText: x.ask }),
           // In the list the title is his to rename; here it opens the card.
           ...(view === 'conversation' ? [cards.getByRole('button', { name: new RegExp(`^Soil ${how}`), expanded: false })] : []),
         ]
@@ -113,7 +118,7 @@ for (const [w, h] of SIZES) for (const from of ['list', 'conversation'] as const
           for (const key of shut) { const k = key.first(); if (await k.isVisible() && await k.getAttribute('aria-expanded') !== 'true') { await k.click(); break } }
           await expect(option).toBeVisible({ timeout: 2_000 })
         }).toPass({ timeout: 60_000 })
-        await expect(at, `${view}, ${when}`).toContainText(x.word, { timeout: 30_000 })
+        await expect(at, `${view}, ${when}`).toContainText(said(x), { timeout: 30_000 })
         await at.scrollIntoViewIfNeeded()
         for (const theme of ['light', 'dark'] as const) {
           await page.emulateMedia({ colorScheme: theme })

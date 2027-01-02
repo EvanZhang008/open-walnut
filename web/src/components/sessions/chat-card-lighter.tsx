@@ -1,21 +1,23 @@
 /**
- * A thread's part of a reply in the chat, drawn as the lighter card (experiment threads_light_card, org/light-card.ts).
- * chat-thread-card.tsx says all of what the card is and what each press does; here is only what stands where:
+ * A thread's part of a reply in the chat, drawn as the card that reads like a chat (experiment threads_light_card,
+ * org/light-card.ts). chat-thread-card.tsx says all of what the card is and what each press does; here is only what stands where:
  *
- *   Fix the garden gate   Request 2 Find where it sticks                      Newer reply (down)
- *   what was said, whole
- *   [ a decision's question, its options, his own answer: straight in the card, no box ]
- *   3:31 PM  * Needs you  ...                                        Reply  ( Acknowledge )
+ *   Find where it sticks   Fix the garden gate          the Request in bold, its thread in grey: a press opens it
+ *                             ( Why does it stick... )  the words it answers, where the chat has them not right over it
+ * * what was said, whole                                a dot while it is his to read
+ *   [ a decision's question, its options, his own answer ]
+ *   3:31 PM  ...                          ( Acknowledge )
+ *                                 ( what he wrote here )
+ *   [ the field                                       ]
  *
- * One line of head, the same before its thread is read and after: the thread's name alone, then the Request beside it (on a
- * narrow card under it, its room kept from the start). The row at the foot is there from the start too, and under a decision
- * it is that decision's own. His press puts Undo in the seat of Acknowledge and greys the card where it stands. The
- * thread's line, Description, tasks and parent are on its own page, which the name opens; Rename is in the menu.
+ * His press greys the card where it stands. Once he is through with it and it is out of sight, it is one row, "Acknowledged"
+ * (chat-card-handled.tsx). The thread's line, Description, tasks and parent are on its own page; Rename is in the menu.
  */
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useRef, useState, type ReactNode } from 'react';
 import type { OrgThread } from '@/api/org-threads';
 import type { ContextMenuItem } from '@/components/common/ContextMenu';
 import { ICON_COPY, ICON_PENCIL } from '@/components/common/Icons';
+import { DisclosureButton } from '@/components/controls/Disclosure';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useMinuteNow } from '@/utils/minute-clock';
 import { copyTextRobust } from '@/utils/clipboard';
@@ -24,20 +26,24 @@ import { THREAD_GONE_HINT } from '@/utils/thread-link-facts';
 import { fullTime } from '@/utils/time';
 import { CardBoxMenu, CardMenuRows } from '@/components/org/thread-card-box-menu';
 import { clock } from '@/components/org/thread-card-text';
-import { RepliedChose, boxWord } from '@/components/org/ConversationStatus';
-import { STATUS_LOOK, type ServedStatus5, type boxStatusOf } from '@/components/org/conversation-status';
+import { boxWord } from '@/components/org/ConversationStatus';
+import { type ServedStatus5, type boxStatusOf } from '@/components/org/conversation-status';
 import type { ReplyRef } from '@/components/org/drawn-keys';
-import { REPLY_ROOM } from '@/components/org/card-live-words';
-import { ACK_WORD, REPLIED_WORD } from '@/components/org/stay-words';
+import { ACK_STAY_MS } from '@/components/org/ack-stay';
+import { StandsRing } from '@/components/org/stay-ring';
+import { ACK_WORD } from '@/components/org/stay-words';
+import { showsMenu } from '@/components/org/light-menu-on';
+import { useReadySeat } from '@/components/org/light-ready-seat';
 import { answerSnooze } from '@/components/org/thread-light-snooze';
+import { LightSaid } from '@/components/org/thread-light-words';
 import { LightSeat } from '@/components/org/thread-light-seat';
 import { CardWriteFailure } from '@/components/org/thread-write-failure';
 import { useLeaveCard } from '@/components/org/useLeaveCard';
 import { useWordsEdit, WordsField } from '@/components/org/thread-words-edit';
 import type { OrgThreadsState } from '@/components/org/useOrgThreads';
 import { requestOfCard, requestTitle, type CardWords } from './chat-card-request';
-import { LatestLink } from './chat-thread-card-foot';
 import '@/styles/thread-requests.css';
+import '@/styles/thread-light-card.css';
 import '@/styles/thread-light-chat.css';
 
 /** What the card says and does, as chat-thread-card.tsx has it. */
@@ -46,13 +52,13 @@ export interface LighterCard {
   t: OrgThread | undefined;
   /** Where a rename and a Snooze go; none: a thread of another task, which its own card changes. */
   state: OrgThreadsState | null;
-  title: string; threadId: string;
-  /** The name opens the thread; none: nothing opens it. */
+  title: string;
+  /** The thread's name opens it; none: nothing opens it. */
   onOpen: (() => void) | null;
-  /** A newer card of its thread stands below, or newer words on the thread's card. */
-  newer: boolean;
   /** Where its Request is read from. */
   of: CardWords & { /** Its words, and its row's time. */ words: string; at: string; replies?: readonly ReplyRef[] | undefined };
+  /** His words it answers, by their id in the thread, where the chat says them nowhere right over it. */
+  asked: string | undefined;
   /** Its words are still being written. */
   writing: boolean;
   merged: boolean;
@@ -60,17 +66,21 @@ export interface LighterCard {
   /** The decision it asks, whose own last row is the card's; none: the foot below. */
   decision: ReactNode;
   foot: LighterFoot;
+  /** What he wrote from it, and the field under that; none: a decision that waits has its own. */
+  sent: ReactNode; field: ReactNode;
+  /** It stands ready in the line under his answer (useFieldWaits). */
+  fieldWaits: boolean;
 }
 export interface LighterFoot {
-  /** What it says of itself: his to act on (a red dot), or a plain word. */
-  needs: boolean; says: ReactNode;
-  /** What his press on it left ("Acknowledged"): it and what it said before stand in one room, as wide as the wider of the two, so the menu beside it stays where it is. */
-  did: boolean;
+  /** His to act on: a red dot before its first line, and no word. */
+  needs: boolean;
+  /** Its quiet line: until when he put it aside, whose thread it is, that its turn goes on. */
+  says: ReactNode;
   /** He put it aside: it says until when, in the place of its time. */
   aside?: true;
-  /** That his words sent from it are on their way, where the row has room beside what it says. */
-  standing: ReactNode;
-  failure: ReactNode; replyKey: ReactNode;
+  /** He is through with it: its row says so, in `word` where it ended with no act of his; `at`: since when, here on this page, for the ring of its minute. */
+  done: { at: number | undefined; fold: () => void; word?: string | undefined } | null;
+  standing: ReactNode; failure: ReactNode;
   ask: (() => void) | undefined; mark: boolean; undo: (() => void) | undefined; waiting: boolean;
   /** Words with nothing to press beside them ("Still working on this reply..."): they may take two lines. */
   alone: boolean;
@@ -80,77 +90,91 @@ type Said = NonNullable<ReturnType<typeof boxStatusOf>>;
 /** What is his to act on. */
 const HIS: ReadonlySet<Said['status']> = new Set(['read', 'decide']);
 
-/** The word of a card he is through with: what he picked on its question (`kept`, "Chose ..."), as every other card says it, else `word`. */
-export const lighterGreyOf = (kept: string | undefined, word: ReactNode): ReactNode => (kept === ACK_WORD ? kept : !kept || kept === REPLIED_WORD ? word : <RepliedChose kept={kept} />);
-
-/**
- * What the row says of the card, one thing: what he did on it, else that it is his to act on, else its quiet line (newer
- * words, whose thread it is). `greyed`: the word of a card he is through with. Pure but for the clock.
- */
-export function lighterSaysOf(c: { greyed: ReactNode; said: Said | null; line: string | null | undefined; asks: boolean; now: number }): Pick<LighterFoot, 'needs' | 'says' | 'did' | 'aside'> {
-  if (c.greyed) return { needs: false, says: c.greyed, did: typeof c.greyed === 'string' && c.greyed.length <= ACK_WORD.length };
-  if (c.asks && (!c.said || HIS.has(c.said.status))) return { needs: true, says: STATUS_LOOK.read.word, did: false };
-  return { needs: false, says: (c.said?.until ? boxWord(c.said, c.now, true) : c.line) || (c.said && boxWord(c.said, c.now)), did: false, ...(c.said?.until ? { aside: true as const } : {}) };
+/** What the card says of itself, one thing: nothing once he is through with it (its row does), else that it is his to act on, else its quiet line. Pure but for the clock. */
+export function lighterSaysOf(c: { greyed: boolean; said: Said | null; line: string | null | undefined; asks: boolean; now: number }): Pick<LighterFoot, 'needs' | 'says' | 'aside'> {
+  if (c.greyed) return { needs: false, says: null };
+  if (c.asks && (!c.said || HIS.has(c.said.status))) return { needs: true, says: null };
+  return { needs: false, says: (c.said?.until ? boxWord(c.said, c.now, true) : c.line) || (c.said && !HIS.has(c.said.status) && boxWord(c.said, c.now)) || null, ...(c.said?.until ? { aside: true as const } : {}) };
 }
 
-export function LighterChatCard({ t, state, title, threadId, onOpen, newer, of, writing, merged, body, decision, foot }: LighterCard) {
-  const rename = useWordsEdit<HTMLButtonElement>();
-  const { words, at, replies, reply, box, ask, asks } = of;
-  const request = useMemo(() => (t ? requestOfCard(t, { reply, box, ask, asks }) : undefined), [t, reply, box, ask, asks]);
-  // Drawn before its Request could be known: the line it takes on a narrow card is kept for it from here on.
-  const [late] = useState(!!onOpen && (!t || writing) && !request);
-  const about = request && requestTitle(request, title);
+/**
+ * After words of his own in the decision's field, the card's field for his next sentence has no row yet: one coming in there moved the card below it
+ * down. It stands in the line under his answer till he writes in it (light-ready-seat.ts). `answered`: he answered the decision; `used`: he writes in the field.
+ */
+export function useFieldWaits(answered: boolean, used: boolean): boolean {
+  const [seen, setSeen] = useState(answered), waits = answered && !seen && !used;
+  if (seen !== (answered && !waits)) setSeen(answered && !waits);
+  return waits;
+}
+
+export function LighterChatCard({ t, state, title, onOpen, of, asked, writing, merged, body, decision, foot, sent, field, fieldWaits }: LighterCard) {
+  const rename = useWordsEdit<HTMLButtonElement>(), now = useMinuteNow(), write = useRef<HTMLDivElement>(null);
+  useReadySeat(write, !!field && fieldWaits);
+  const { words, at, replies, reply, box, asks } = of;
+  const request = useMemo(() => (t ? requestOfCard(t, { reply, box, asks }) : undefined), [t, reply, box, asks]);
+  const name = request && requestTitle(request, title), over = asked && t?.messages.find((m) => m.id === asked);
   const rows = useLeanCallback((): ContextMenuItem[] => [
     ...(words.trim() ? [{ key: 'copy', label: 'Copy', icon: ICON_COPY, title: 'Copy the words of this message', onSelect: () => { void copyTextRobust(words); } }] : []),
-    ...(t && state && !t.closed ? [{ key: 'rename', label: 'Rename', icon: ICON_PENCIL, title: 'Give this thread another name', onSelect: rename.start }] : []),
+    ...(t && state && !t.closed ? [{ key: 'rename', label: 'Rename thread', icon: ICON_PENCIL, title: 'Give this thread another name', onSelect: rename.start }] : []),
   ], [words, t, state]);
   return (
     <CardMenuRows.Provider value={rows}>
       <div className="chat-lighter">
-        <div className="chat-lighter-head" data-testid="chat-thread-card-head" data-late={late && !request ? '' : undefined}>
-          <span className="chat-lighter-name">
+        <div className="chat-lighter-head" data-testid="chat-thread-card-head">
+          {name && <span className="chat-lighter-request" data-testid="chat-thread-card-request">{name}</span>}{' '}
+          <span className="chat-lighter-name" data-alone={name ? undefined : ''}>
             {rename.editing && t && state
               ? <WordsField t={t} state={state} what="title" onDone={rename.done}>{title}</WordsField>
-              : <button ref={rename.opener} type="button" className="btn btn-link btn-link-title" data-testid="chat-thread-card-title" {...STAY_LIVE} disabled={!onOpen} title={onOpen ? 'Open this thread' : THREAD_GONE_HINT} onClick={(e) => { e.stopPropagation(); onOpen?.(); }}>{title}</button>}
-          </span>{' '}
-          {request && <span className="chat-lighter-request" data-testid="chat-thread-card-request"><span className="chat-lighter-n">Request {request.n}</span>{about ? ` ${about}` : ''}</span>}
-          {newer && onOpen && <span className="chat-lighter-newer"><LatestLink newer threadId={threadId} onOpen={onOpen} /></span>}
+              : <button ref={rename.opener} type="button" className={`btn btn-link btn-link-title${name ? ' btn-link-quiet' : ''}`} data-testid="chat-thread-card-title" {...STAY_LIVE} disabled={!onOpen} title={onOpen ? 'Open this thread' : THREAD_GONE_HINT} onClick={(e) => { e.stopPropagation(); onOpen?.(); }}>{title}</button>}
+          </span>
         </div>
         {merged && <p className="chat-lighter-note" data-testid="chat-thread-card-merged">Merged into this thread</p>}
-        {body}
-        {decision ?? <Foot t={t} state={state} at={writing ? '' : at} foot={foot} answer={replies?.[0]} />}
+        {over && t && <div data-testid="chat-thread-card-asked" {...STAY_LIVE}><LightSaid m={over} t={t} now={now} onShow={null} short /></div>}
+        {/* A decision shows its own menu (thread-decision-box.tsx). */}
+        <div className="chat-lighter-answer" onClick={decision ? undefined : showsMenu}>
+          {foot.needs && <span className="chat-lighter-dot" role="img" aria-label="Not read" data-testid="chat-thread-card-dot" />}
+          {body}
+          {decision ?? <Foot t={t} state={state} at={writing ? '' : at} foot={foot} answer={replies?.[0]} now={now} />}
+        </div>
+        {sent}
+        {field ? <div ref={write} className="org-request-foot is-own chat-lighter-write" data-ready={fieldWaits ? '' : undefined}><span className="org-request-foot-end">{field}</span></div> : !t && onOpen && <div className="org-request-foot is-own chat-lighter-write" aria-hidden="true" />}
       </div>
     </CardMenuRows.Provider>
   );
 }
 
-function Foot({ t, state, at, foot, answer: ref }: { t: OrgThread | undefined; state: OrgThreadsState | null; at: string; foot: LighterFoot; answer: ReplyRef | undefined }) {
-  const now = useMinuteNow();
-  const { needs, says, did, aside, standing, failure, replyKey, ask, mark, undo, waiting, alone } = foot;
-  // Its keys come with its thread and the end of the reply: their room is there before, so the row wraps from the start as it will.
-  const soon = !t || !at;
+function Foot({ t, state, at, foot, answer: ref, now }: { t: OrgThread | undefined; state: OrgThreadsState | null; at: string; foot: LighterFoot; answer: ReplyRef | undefined; now: number }) {
+  const { says, aside, done, standing, failure, ask, mark, undo, waiting, alone } = foot;
   return (
     <div className="org-request-foot chat-lighter-foot" data-testid="chat-thread-card-foot">
-      <span className="org-request-when">
-        {at && !aside && <span className="chat-lighter-when" title={fullTime(at)}><When at={at} now={now} /></span>}
-        {says && <span className="org-request-says chat-lighter-says" data-testid="chat-thread-card-says" aria-live="polite" data-needs={needs ? '' : undefined}>{needs || did ? <span className="chat-lighter-room" data-room={needs ? ACK_WORD : STATUS_LOOK.read.word}>{says}</span> : says}</span>}
-      </span>
-      {/* Its room from the start: the keys come with the end of the reply. */}
+      {at && !aside && <span className="org-request-when" title={fullTime(at)}>{clock(at, now)}</span>}
+      {says && <span className="chat-lighter-says" data-testid="chat-thread-card-says" aria-live="polite">{says}</span>}
       {t && !alone && (state && ref ? <SnoozeMenu t={t} state={state} id={ref.id} /> : <CardBoxMenu live label={MORE} onShow={null} />)}
-      {standing && <span className="chat-lighter-standing">{standing}</span>}
+      {standing}
       {failure}
       {!alone && <span className="org-request-foot-end">
-        {replyKey ?? (soon && REPLY_ROOM)}
-        <LightSeat ask={ask} undo={undo} waiting={waiting} keep={!!replyKey || soon} testId="chat-thread-card-ack" mark={mark} />
+        <LightSeat ask={ask} undo={undo} waiting={waiting} keep={false} testId="chat-thread-card-ack" mark={mark} />
+        {done && <DoneKey {...done} />}
       </span>}
     </div>
   );
 }
 
-/** When it was said: of a day before today, the day alone on a narrow card (`org-request-clock`), as in the list. */
-function When({ at, now }: { at: string; now: number }) {
-  const words = clock(at, now), cut = /^(.*[^\s,])(,? \d{1,2}:\d{2}.*)$/.exec(words);
-  return cut ? <>{cut[1]}<span className="org-request-clock">{cut[2]}</span></> : <>{words}</>;
+/** "Acknowledged" (`word`: how it ended with no act of his), with the minute it still stands greyed as a ring; a press folds it now. */
+export function DoneKey({ at, fold, word = ACK_WORD }: { at: number | undefined; fold: () => void; word?: string | undefined }) {
+  const until = at === undefined ? null : at + ACK_STAY_MS;
+  return (
+    // The second of two quick presses on Acknowledge lands here: it is none of this key's.
+    <button type="button" className="btn btn-link btn-link-quiet org-request-did" data-testid="chat-thread-card-says" title="Hide now" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); if (e.detail < 2) fold(); }}>
+      <span className="org-request-did-word">{word}</span>
+      {until !== null && Date.now() < until && <StandsRing until={until} />}
+    </button>
+  );
+}
+
+/** A card he is through with: one row, which a press opens and shuts. */
+export function HandledRow({ open, onToggle, word = ACK_WORD }: { open: boolean; onToggle: () => void; word?: string | undefined }) {
+  return <div className="chat-lighter-handled"><DisclosureButton expanded={open} inline data-testid="chat-thread-card-fold-key" {...STAY_LIVE} onClick={(e) => { e.stopPropagation(); onToggle(); }}>{word}</DisclosureButton></div>;
 }
 
 const MORE = 'More for this answer';

@@ -73,6 +73,7 @@ Object.defineProperties(proto, { scrollHeight: { configurable: true, get(this: E
 
 const { createRoot } = await import('../../web/node_modules/react-dom/client.js')
 const { useLightBar } = await import('../../web/src/components/org/useLightBar')
+const { SIGHT } = await import('@/components/org/had-on-screen')
 type Bar = ReturnType<typeof useLightBar>
 type Light = NonNullable<Parameters<typeof useLightBar>[0]>
 type Kind = 'read' | 'decide'
@@ -111,6 +112,7 @@ beforeEach(() => {
   document.body.innerHTML = '<div id="box"><section id="list" data-sweep-list=""><div id="bar" class="thread-list-bar" data-testid="thread-list-bar" data-thread-list-bar="" data-h="40"></div></section></div><div id="app"></div>'
   laid = null; listRef.current = list(); lands = false; frames.clear()
   box().scrollTop = 0
+  SIGHT.every = 0 // each scroll here is looked at; the pace has its own test
   root = createRoot(document.getElementById('app') as never) as never
 })
 afterEach(async () => { await act(async () => { root.unmount() }) })
@@ -144,6 +146,22 @@ describe('a scroll does as much for many cards as for few', () => {
     expect({ top: sum(many.top), end: sum(many.end) }).toEqual({ top: sum(few.top), end: sum(few.end) })
     expect(many.jump.finds, 'the whole list in one scroll').toBe(few.jump.finds)
     expect(many.jump.places, 'the whole list in one scroll: a few places on the way, not each card').toBeLessThan(105)
+  })
+})
+
+describe('how often a scroll is looked at', () => {
+  it('once at its start, then no more often than its pace, and where it ended', async () => {
+    const few = ['a', 'b', 'c', 'd']
+    await show(few.map((id) => card(id, 'r', 400)), lightOf(few))
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] })
+    try {
+      SIGHT.every = 100
+      await scroll(1)
+      for (let y = 400; y <= 1700; y += 100) await scroll(y)
+      expect(bar.up.read, 'frames of a scroll are not looked at one by one').toBe(false)
+      vi.advanceTimersByTime(100); await frame()
+      expect(bar.up.read, 'its last place is').toBe(true)
+    } finally { vi.useRealTimers() }
   })
 })
 

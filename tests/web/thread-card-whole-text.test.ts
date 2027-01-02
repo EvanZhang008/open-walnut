@@ -79,6 +79,8 @@ const FOLD_SCOPE = /\[data-text-fold\]|\.org-thread-fold\b|\.is-folded\b|\.is-wh
 const FIELD_UNSEEN = ['.org-thread-box-reply[data-ready][data-stays]']
 /** The words he just sent, standing in the field he wrote them in, at its height, so nothing under his Send moves: longer ones end in "Show all", which draws them whole there (components/org/sent-whole.tsx). */
 const SENT_IN_FIELD = ['.org-thread.is-keys-below .org-thread-box-sent', '.org-thread.is-keys-below .org-thread-box-sent > .org-thread-box-sent-words', '.is-by-time .org-thread-box-sent > .org-thread-box-sent-words']
+/** His own words over an answer he has not read, on the lighter card: one line, and a press on them opens them (components/org/thread-light-words.tsx LightSaid). */
+const HIS_OVER_UNREAD = ['.org-request-mine.is-short .org-thread-words']
 /** On a narrow list the name of a card, which stays pinned while he scrolls: two lines, then an ellipsis (2026-12-26: a name of three lines took a phone's page). A name, never his or the node's words. */
 const NAME_ON_NARROW = ['.org-thread.is-keys-below :is(.org-thread-head, .ask-card-question) > .org-thread-title:not(.is-renamed-here)',
   // The same pinned name on the card that floats over a chat in a low window: half of what he sees holds its choices and his field too (land-on-decision.ts data-tight).
@@ -118,7 +120,7 @@ describe('an open thread card shows its words whole', () => {
         if (!sel || !cuts(body)) continue
         for (const one of selectors(sel)) {
           // The words' own box: its last compound names a word class.
-          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && ![...SENT_IN_FIELD, ...FIELD_UNSEEN].includes(one)) bad.push(`${f}: ${one}`)
+          if (WORDS.test(lastCompound(one)) && !FOLD_SCOPE.test(one) && ![...SENT_IN_FIELD, ...FIELD_UNSEEN, ...HIS_OVER_UNREAD].includes(one)) bad.push(`${f}: ${one}`)
         }
       }
     }

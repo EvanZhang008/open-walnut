@@ -37,6 +37,7 @@ import { LeftToo } from '@/components/actions/AskCard';
 import { AnswerThread } from './answer-card';
 import type { AnswerSettle } from './OrgInlineAnswer';
 import type { CardLeave } from './useLeaveCard';
+import { useLightCard } from './light-card';
 import type { OrgThreadsState } from './useOrgThreads';
 import { DecisionChoices, type OnFollowUp } from './thread-card-answer';
 import { ThreadCardBoxes } from './thread-card-boxes';
@@ -96,7 +97,7 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   // A question it keeps open while the agent is at work again is asked as any other (kept-question.ts).
   const t = asAsked(given);
   // Its letter waits for nothing any more: the question is answered in the card's own field, like any other.
-  const byLetter = useAnswersLetter(given), kind = put === 'letter' && !byLetter ? 'needs' : put;
+  const light = useLightCard(), byLetter = useAnswersLetter(given), kind = put === 'letter' && !byLetter ? 'needs' : put;
   const fields = useAnswerFields(true);
   const boxKey = boxes.decision?.key, asks = useMemo(() => (kind ? { id: t.id, asked: decisionOf(t), box: boxKey, ask: t.heldAsk?.id ?? t.askId } : null), [kind, t, boxKey]);
   const source = threadSummarySource(t);
@@ -152,7 +153,8 @@ export function CardDecisionBoxes({ kind: put, t: given, owner, boxes, heldItem,
   if (ask && held) {
     return draw(
       { question: !heldAbove && whole && whole !== shown ? words(whole) : ask.question, ...(heldDesc ? { description: heldDesc } : {}), controls: ask.controls, ...(ask.stayInField ? { stayInField: true as const } : {}), status: ask.status, whileWaits: ask.whileWaits, data: { ...ask.data, 'data-ask-id': held.id } },
-      ask.tools || threadTools ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{ask.tools}{threadTools}</span></div> : null,
+      // The lighter card's menu puts the thread aside, and its ask with it (core/org/ask-threads.ts): only what the list gives the card stands here.
+      (light ? askSlot?.tools : ask.tools || threadTools) ? <div className="ask-card-answer org-thread-actions org-thread-held-foot" data-testid="org-thread-held-foot"><span className="ask-card-tools">{light ? askSlot?.tools : <>{ask.tools}{threadTools}</>}</span></div> : null,
     );
   }
   if (kind === 'behind' && held) {

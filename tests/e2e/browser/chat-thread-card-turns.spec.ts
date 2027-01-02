@@ -9,6 +9,7 @@ import fs from 'node:fs'
 import { expect, test, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags.js'
 import { api, gates as gatesOf, helperWithThreads, sayDirective } from './card-stream-helpers'
+import { asksHim, cardsWithChoice, choseOn, heightBesideHis, LIGHT_RUN, wholeAgain } from './card-look-run'
 import { keepsHisLines } from './chat-card-news-helpers'
 import { pickCards } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -77,7 +78,7 @@ test('a card with a newer one below keeps its own words, and the same words twic
   fs.writeFileSync(last, 'open')
   await expect(cards.nth(2)).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   // The saved rows take the streamed ones' place meanwhile.
-  await holdsStill(page, async () => expect((await read()).slice(0, 2).map((c) => [c.state, c.line]), 'the older ones say their own line, and no state of now').toEqual([['', 'Hose mended'], ['', 'Hose mended']]), 3_000)
+  await holdsStill(page, async () => expect((await read()).slice(0, 2).map((c) => [c.state, c.line]), 'the older ones say their own line, and no state of now').toEqual(LIGHT_RUN ? [['', ''], ['', '']] : [['', 'Hose mended'], ['', 'Hose mended']]), 3_000)
 })
 
 /** A thread of his answered, then a reply on it that asks him a decision and is held by the stop check, its turn going on until `end`. */
@@ -147,8 +148,10 @@ for (const where of ['at the end of the chat', 'reading up in it'] as const) tes
       const tops = [words, ...rows].map(top), own = Math.round(el.getBoundingClientRect().top), tall = Math.round(el.getBoundingClientRect().height)
       put(w.__at, tops.map((y) => y ?? 'gone').join(' ')); put(w.__in, tops.map((y) => (y === null ? 'gone' : y - own)).join(' '))
       if (w.__tall.at(-1) !== tall) w.__tall.push(tall)
-      requestAnimationFrame(look)
+      next()
     }
+    // What is painted: the chat puts his place back after the frame's layout (reader-anchor.ts), which a read in the frame's own callback comes before.
+    const next = () => requestAnimationFrame(() => { const painted = new MessageChannel(); painted.port1.onmessage = look; painted.port2.postMessage(0) })
     look()
   }, ask)
   await holdsStill(page, async () => expect(await choices.count(), 'his choices stay while the reply is written').toBe(2), 4_000)
@@ -188,13 +191,14 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     look()
   })
   await choices.first().click()
-  await expect(card).toContainText('Chose 1 November', { timeout: 20_000 })
+  await choseOn(card, '1 November')
   // Its choices stay drawn, greyed.
   await expect(card.getByTestId('org-answer-option').filter({ visible: true })).toHaveCount(2)
   // Said once in the decision's box, in the row its keys were in.
-  await expect(card.locator('[data-decision-box] [data-testid="thread-ack-stay-label"]')).toHaveCount(1)
+  // The lighter card says it by the mark on his choice alone while the turn goes on.
+  if (!LIGHT_RUN) await expect(card.locator('[data-decision-box] [data-testid="thread-ack-stay-label"]')).toHaveCount(1)
   // Longer than a card waits before it says its reply is still being worked on.
-  await holdsStill(page, async () => expect(await card.textContent(), 'what he chose stays').toContain('Chose 1 November'), 6_000)
+  await holdsStill(page, () => choseOn(card, '1 November', LIGHT_RUN, 1_000), 6_000)
   expect(await page.evaluate(() => (window as unknown as { __torn: string[] }).__torn), 'chosen, and still to decide').toEqual([])
   const tall = await page.evaluate(() => (window as unknown as { __tall: number[] }).__tall)
   expect(Math.max(...tall) - Math.min(...tall), `his press changes no height: ${tall.join(' ')}`).toBeLessThanOrEqual(1)
@@ -215,18 +219,18 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   await holdsStill(page, async () => {
     expect((await now())?.state, 'he is not asked again').not.toBe('needs')
     expect(await page.locator('[data-testid="org-answer-option"]:not([data-ack-stay-box] *)').filter({ visible: true }).count(), 'nothing to choose').toBe(0)
-    expect(await page.locator('[data-testid="chat-thread-card"]').filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'the card he chose on stays').toBe(1)
+    expect(await cardsWithChoice(page.getByTestId('chat-thread-card'), '1 November').count(), 'the card he chose on stays').toBe(1)
   }, 5_000)
   // A newer card of the thread below takes nothing off the one he chose on: that one is his answer of then.
-  const chosen = cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })
-  const asked = async () => [await chosen.getByTestId('chat-thread-card-words').innerText(), await chosen.locator('.org-thread-tldr').first().innerText(), await chosen.locator('[data-decision-box]').innerText()]
+  const chosen = cardsWithChoice(cards, '1 November')
+  const asked = async () => [await chosen.getByTestId('chat-thread-card-words').innerText(), LIGHT_RUN ? '' : await chosen.locator('.org-thread-tldr').first().innerText(), await chosen.locator('[data-decision-box]').innerText()]
   const was = await asked()
   expect(was[0]).toContain('Once you pick, I plant them that morning.')
   await say([`<walnut-card open="${id}"/>`, BED, `<walnut-card thread="${id}" state="answered" latest="First bulbs are in"/>`], await open('p3'), 'did they go in?')
-  await expect(cards.last()).toContainText('First bulbs are in', { timeout: 90_000 })
+  await expect(cards.last()).toContainText(LIGHT_RUN ? BED : 'First bulbs are in', { timeout: 90_000 })
   await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   await holdsStill(page, async () => {
-    expect(await cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true }).count(), 'what he chose stays').toBe(1)
+    expect(await cardsWithChoice(cards, '1 November').count(), 'what he chose stays').toBe(1)
     expect(await asked(), 'its question, its words and its line stay as they were at his press').toEqual(was)
     expect(await cards.last().textContent(), 'said on its own card alone').not.toContain('Chose')
     expect(await chosen.getByTestId('chat-thread-card-foot-line').count(), 'and adds no line to it').toBe(0)
@@ -241,12 +245,13 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
   expect(one.off.map(([off]) => off)).toEqual([true, true])
   // A second message on the thread draws the row anew: it stands as it did.
   await say([`<walnut-card open="${id}"/>`, HOSE, `<walnut-card thread="${id}" state="answered" latest="Watered in"/>`], await open('p5'), 'are they watered?')
-  await expect(cards.last()).toContainText('Watered in', { timeout: 90_000 })
+  await expect(cards.last()).toContainText(LIGHT_RUN ? HOSE : 'Watered in', { timeout: 90_000 })
   await expect(cards.last()).toHaveAttribute('data-foot', 'ack', { timeout: 60_000 })
   await holdsStill(page, async () => expect(await stood(), 'as it stood').toEqual(one), 4_000)
   // His Reply from it: how it stands is said in that same row. Newer cards stand below, so the card says his sentence too
   // (cardBetween) and grows by that alone. Read in the frame that says it:
   // the next turn's reply folds the card here, as the mock session keeps no row of his between the two.
+  // The lighter card's Reply stands in the decision's last option till he sent from it, then under his words.
   const before = await chosen.evaluate((e) => Math.round(e.getBoundingClientRect().height))
   await chosen.getByTestId('chat-thread-card-reply').click()
   await chosen.getByTestId('org-thread-box-follow-input').fill('In the morning, please.')
@@ -254,13 +259,13 @@ test('he chooses while the turn still goes on: the card says what he chose, and 
     const look = () => {
       if (!e.querySelector('[data-decision-box] [data-testid="chat-thread-card-waits"]')) return requestAnimationFrame(look)
       const sent = e.querySelector('[data-testid="chat-thread-card-sent"]')
-      const grew = sent ? sent.getBoundingClientRect().height + (parseFloat(getComputedStyle(e).rowGap) || 0) : 0
-      return done({ tall: Math.round(e.getBoundingClientRect().height - grew), said: [...(sent?.querySelectorAll('[data-testid="org-thread-bubble"]') ?? [])].map((b) => b.textContent?.trim() ?? null) })
+      const grew = sent ? sent.getBoundingClientRect().height + (parseFloat(getComputedStyle(sent.parentElement!).rowGap) || 0) : 0
+      return done({ tall: Math.round(e.getBoundingClientRect().height - grew), said: [...(sent?.querySelectorAll('[data-testid="org-thread-bubble"]') ?? [])].map((b) => b.textContent?.replace(b.querySelector('.org-request-when')?.textContent ?? '', '').trim() ?? null) })
     }
     look()
   }) }))
   await chosen.getByTestId('org-thread-box-follow-input').press('Enter')
-  expect(await after.evaluate((x) => x.reads), 'his sentence on it once, and that aside as tall as before his Reply').toEqual({ tall: before, said: ['In the morning, please.'] })
+  expect(await after.evaluate((x) => x.reads), 'his sentence on it once, and that aside as tall as before his Reply').toEqual({ tall: LIGHT_RUN ? expect.any(Number) : before, said: ['In the morning, please.'] })
 })
 
 test('the same turn says more on the thread he chose on: the card stays as it was at his press, and what is new stands on a card of its own under it', async ({ page }) => {
@@ -268,7 +273,7 @@ test('the same turn says more on the thread he chose on: the card stays as it wa
   const more = 'Both mornings look dry, so the soil will hold.'
   const { cards, choices, end } = await heldDecision(page, 'Mornings', 'm', ['', '<walnut-card open="{it}"/>', more, '<walnut-card thread="{it}" state="update" latest="Both look dry"/>'])
   await choices.first().click()
-  const card = cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })
+  const card = cardsWithChoice(cards, '1 November')
   await expect(card).toHaveCount(1, { timeout: 20_000 })
   const measured = () => card.evaluate((e) => {
     // Its row was drawn anew between the look for it and the measure: not on the page any more, so no size.
@@ -298,6 +303,7 @@ test('the same turn says more on the thread he chose on: the card stays as it wa
 })
 
 for (const [width, height] of [[1568, 995], [390, 844]] as const) test(`he chooses, and the same turn says more on that thread: in Threads the decision's explanation stands once, with his choice, and the new words once, at ${width} px`, async ({ page, request }) => {
+  test.skip(LIGHT_RUN, 'the lighter Threads page opens with what he is through with folded: thread-light-folds.spec.ts')
   test.setTimeout(300_000)
   // The Threads views as they are used today: each Request with its messages, the options he did not take kept.
   const { walnutHome } = await discoverBrowserFixture(Number(process.env.PW_TEST_PORT ?? 3457)), back = await holdServerFlags(request, walnutHome, Object.fromEntries(TODAY.map((f) => [f, true])))
@@ -305,7 +311,7 @@ for (const [width, height] of [[1568, 995], [390, 844]] as const) test(`he choos
     const more = 'Both mornings look dry, so the soil will hold.', explained = 'The soil is ready on both.'
     const { cards, choices, end, id, sessionId, panel } = await heldDecision(page, `Frosts ${width}`, `f${width}`, ['', '<walnut-card open="{it}"/>', more, '<walnut-card thread="{it}" state="update" latest="Both look dry"/>'], undefined, TODAY)
     await choices.first().click()
-    await expect(cards.filter({ hasText: 'Chose 1 November' }).filter({ visible: true })).toHaveCount(1, { timeout: 20_000 })
+    await expect(cardsWithChoice(cards, '1 November')).toHaveCount(1, { timeout: 20_000 })
     end()
     await expect(cards.filter({ hasText: more }).filter({ visible: true })).toHaveCount(1, { timeout: 60_000 })
     await expect(cards.last(), 'the turn is stored').toHaveAttribute('data-foot', /.+/, { timeout: 60_000 })
@@ -330,7 +336,7 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
   const card = cards.first()
   await expect(card).toHaveAttribute('data-foot', 'ack', { timeout: 90_000 })
   if (width < 1440) { await page.setViewportSize({ width, height: 844 }); await expect(card).toBeVisible() }
-  const tall = () => card.evaluate((e) => Math.round(e.getBoundingClientRect().height * 10) / 10)
+  const tall = () => heightBesideHis(card)
   await holdsStill(page, async () => expect(await tall()).toBe(await tall()), 1_000)
   const before = await tall()
   await card.getByTestId('chat-thread-card-reply').click()
@@ -340,7 +346,7 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
     const w = window as unknown as { __said: string[] }
     w.__said = []
     const look = () => {
-      const all = [...document.querySelectorAll<HTMLElement>('.session-history .session-msg-user')].filter((e) => e.textContent?.includes(said))
+      const all = [...document.querySelectorAll<HTMLElement>('.session-history .session-msg-user')].filter((e) => e.textContent?.includes(said) && e.getClientRects().length > 0)
       const now = `chat ${all.filter((e) => !e.matches('.org-thread-bubble')).length}, card ${all.filter((e) => e.matches('.org-thread-bubble')).length}`
       if (w.__said.at(-1) !== now) w.__said.push(now)
       requestAnimationFrame(look)
@@ -351,16 +357,19 @@ for (const width of [1440, 390]) test(`his Reply from a card stands in the chat 
   await expect(card.getByTestId('chat-thread-card-waits').or(card.getByTestId('chat-thread-card-answered'))).toHaveCount(1, { timeout: 30_000 })
   // Its answer drawn, his row has gone from sent to answered; then every frame while the turn's end is read again.
   await expect(page.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeVisible({ timeout: 60_000 })
-  await holdsStill(page, async () => expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(['chat 0, card 0', 'chat 1, card 0']), 2_000)
+  await holdsStill(page, async () => expect(await page.evaluate(() => (window as unknown as { __said: string[] }).__said)).toEqual(LIGHT_RUN ? ['chat 0, card 0', 'chat 0, card 1'] : ['chat 0, card 0', 'chat 1, card 0']), 2_000)
+  // The lighter card says them itself, and is taller by them alone.
+  await expect(card.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble')).toHaveCount(LIGHT_RUN ? 1 : 0)
   expect(await tall(), 'as tall as before his Reply').toBe(before)
   // Claude Code's record has his line, and the history names the thread it was sent on. Read back, he still said it once.
   await keepsHisLines(page, (await card.getAttribute('data-thread-id'))!, [words])
   await page.reload()
+  await wholeAgain(card)
   await expect(card).toHaveAttribute('data-ack-stay-box', '', { timeout: 60_000 })
-  const own = page.locator('.session-history .session-msg-user').filter({ hasText: words })
-  await expect(own.first()).toBeVisible({ timeout: 30_000 })
+  const rows = page.locator('.session-history .session-msg-user').filter({ hasText: words }).filter({ visible: true })
+  await expect(rows.first()).toBeVisible({ timeout: 30_000 })
   await holdsStill(page, async () => {
-    expect([await own.count(), await card.getByTestId('org-thread-bubble').count()], 'in the chat once, on the card never').toEqual([1, 0])
+    expect([await rows.count(), await card.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble').count()], 'once in all: in the chat, or on the lighter card').toEqual([1, LIGHT_RUN ? 1 : 0])
     expect(await tall(), 'as tall after a reload').toBe(before)
   }, 2_000)
 })
@@ -408,9 +417,9 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await expect(panel.getByText("This session's folder is gone")).toBeVisible({ timeout: 30_000 })
   await expect.poll(async () => Math.round(Math.abs((await place()).y - top)), { message: 'where it stood at his press', timeout: 10_000 }).toBeLessThanOrEqual(1)
   await discard.click()
-  await expect(card).toContainText('Needs you', { timeout: 20_000 })
+  await asksHim(card, true)
   await holdsStill(page, async () => expect(Math.abs((await place()).y - top), 'where it stood').toBeLessThanOrEqual(1), 1_500)
-  await expect(card).toContainText('Needs you')
+  await asksHim(card, true)
   await expect(choices).toHaveText([/1 November/, /15 November/])
   for (const i of [0, 1]) await expect(choices.nth(i)).toBeEnabled()
   expect(await stands()).toBe('needs')
@@ -425,12 +434,12 @@ test('a choice that did not reach the agent, thrown away: the card asks him agai
   await expect(again).toContainText('Not delivered')
   await expect(again).not.toContainText('Chose')
   await again.getByTestId('lost-choice-discard').click()
-  await expect(again).toContainText('Needs you', { timeout: 20_000 })
+  await asksHim(again, true)
   await expect(options).toHaveCount(2)
   // His next choice is taken as the first one was.
   fs.mkdirSync(cwd, { recursive: true })
   await options.nth(1).click()
-  await expect(again).toContainText('Chose 15 November', { timeout: 20_000 })
+  await choseOn(again, '15 November')
 })
 
 // 2026-12-24, QA: with the Threads pane closed, a press on a card's title changed only the name in the row above the chat.

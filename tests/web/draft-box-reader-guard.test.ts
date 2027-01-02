@@ -76,6 +76,8 @@ const RAW_READS: Record<string, Record<string, { calls: number; why: Why }>> = {
   // What a page that ended left on its way: the draft its words are, hidden from its box till the server answers.
   'components/org/kept-press.ts': { key: { calls: 2, why: 'claim' } },
   'components/org/not-sent.ts': { 'beside(draft)': { calls: 1, why: 'record' } },
+  // The pictures of a pick he took back, put into the kept list of that question's field before what it holds.
+  'components/org/pick-undo.tsx': { key: { calls: 1, why: 'record' } },
   // The card field's lock beside its draft (card-field-target.ts FieldLock), both kinds of card: a JSON record, never his words.
   'components/org/card-field-lock.ts': { 'cardTargetKey(id)': { calls: 2, why: 'form' }, to: { calls: 1, why: 'form' } },
   // Which question stood as he began "Reply to thread...", beside its draft: a JSON record, never his words.

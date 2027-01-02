@@ -43,6 +43,7 @@ const WRITERS: Record<string, string> = {
   putDefaultWaits: 'puts the time of a wait nobody chose on a record of the node that holds it, in place (thread-wait-time.ts)',
   noteSentToSession: 'marks records in place (the session his relayed reply went to)',
   noteWordsTakenBack: 'marks his words in place (taken back unread) and puts back the decision they ended on that thread',
+  notePickTakenBack: 'marks his pick in place (taken back) and puts back the decision it ended on that thread',
   noteThreadsRechecked: 'marks records in place',
   setThreadAnswers: 'writes answers onto messages in place',
   writeOwnThreads: 'a task\'s own writes on its own records',

@@ -1,11 +1,11 @@
 /**
  * The foot of the lighter thread card (threads_light_card), at 1510 and 390 px, made-up threads:
- *  1. At the left "Reply to thread...", then one line for every Request he is through with; at the right one Acknowledge for the
- *     card's answers, counted one by one. The line opens under the row, and Expand all comes with it; nothing over it moves.
+ *  1. At the card's top one line for every Request he is through with; at its foot the field for a new Request and, at the right, one
+ *     Acknowledge for the card's answers, counted one by one. The line opens under itself, each Request whole; what is over it stands.
  *  2. "Acknowledge all 3" greys each answer where it stands, and Undo stands in the same seat; one of them comes back alone by its
  *     own Undo. The line takes the handled one in the next time the card is drawn, and Acknowledge all goes with the last two.
- *  3. The field of "Reply to thread..." opens in the row; what he began is there after a reload; what he sends reads nothing.
- *  4. A card with one answer has no foot: "Reply to thread..." is in its menu.
+ *  3. The field for a new Request opens in the row; what he began is there after a reload; what he sends reads nothing.
+ *  4. A card with one Request that asks for him has no foot: "New request..." is in its menu.
  *  5. On a phone with the foot at the very bottom of the screen, the keyboard up or not, the field opens in the key's own seat: his
  *     press and his words scroll nothing. A keyboard that comes up over it brings it into sight then, not at his first letter.
  */
@@ -13,7 +13,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { looksThrough, answer, key, moved } from './thread-light-helpers'
+import { looksThrough, answer, asksHim, expectInItsRow, footKey, key, moved, ownField, wheelToMiddle } from './thread-light-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
 import { startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, seedLook, shot, type Look } from './thread-look-helpers'
@@ -58,7 +58,10 @@ async function open(page: Page, width: Width, walk: Walk): Promise<Locator> {
   if (width < 500) await page.setViewportSize({ width, height: 844 })
   else await page.getByTestId('org-rail-fullscreen').click()
   const card = at(page, 'org-thread').and(page.locator(`[data-thread-id="${ID(walk, width)}"]`)).first()
-  await card.getByTestId(walk === 'one' ? 'org-thread-head' : 'org-thread-light-foot').scrollIntoViewIfNeeded()
+  // A card with one Request open has nothing at its foot.
+  await expect(card.getByTestId('org-thread-head')).toBeVisible()
+  const end = card.getByTestId('org-thread-light-foot')
+  await ((await end.isVisible()) ? end : card.getByTestId('org-thread-head')).scrollIntoViewIfNeeded()
   await framesDrawn(page, 10)
   return card
 }
@@ -74,43 +77,38 @@ const acted = async (page: Page, walk: Walk, w: Width) => {
 
 for (const width of WIDTHS) {
   const narrow = width < 500
-  test(`${width}: one row at the foot, and one line for all he is through with`, async ({ page }) => {
-    const card = await open(page, width, 'look'), row = foot(card), line = row.getByTestId('org-thread-handled')
+  test(`${width}: one row at the foot, and one line at the top for all he is through with`, async ({ page }) => {
+    const card = await open(page, width, 'look'), row = foot(card), line = card.getByTestId('org-thread-handled'), list = card.getByTestId('org-thread-handled-list')
     await expect(row).toHaveCount(1)
-    await expect(line).toHaveAttribute('aria-label', new RegExp('^2 handled Requests: '))
-    await expect(row.getByTestId('org-request-all')).toHaveCount(0)
+    await expect(row.getByTestId('org-thread-handled')).toHaveCount(0)
+    await expect(line).toHaveText('Acknowledged')
+    await expect(line).toHaveAttribute('data-holds', '2')
     for (const title of DONE) await expect(card.getByText(title, { exact: true })).toHaveCount(0)
     await looksThrough(card)
-    const reply = key(row, 'Reply to thread\u2026'), ack = key(row, 'Acknowledge all 3')
+    const field = footKey(card), ack = key(row, 'Acknowledge all 3')
+    await expect(field).toHaveText('New request')
     await row.scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
-    const [r, a, b, c] = await Promise.all([edge(row), edge(reply), edge(line), edge(ack)])
-    expect([a.right <= b.left, b.right < c.left, c.right <= r.right]).toEqual([true, true, true])
-    for (const x of [b, c]) expect(Math.abs(x.mid - a.mid), 'one line').toBeLessThanOrEqual(1)
+    const [r, a, c] = await Promise.all([edge(row), edge(field), edge(ack)])
+    expect([a.right <= c.left, c.right <= r.right, Math.abs(a.mid - c.mid) <= 1], 'the field, then the key, in one row').toEqual([true, true, true])
     expect(r.top, 'under every answer').toBeGreaterThanOrEqual((await edge(answer(card, NEW[2]))).bottom)
     await shot(page, card, `light-foot-${width}`)
 
-    const shut = await edge(line)
-    expect(await moved(page, [...over(card), reply, ack], async () => { await line.click(); await expect(card.getByTestId('org-thread-handled-list')).toBeVisible() })).toEqual([0, 0, 0, 0, 0, 0])
-    // Open, the line says "Collapse" at its end: it gets wider there, and nothing else of it moves.
-    const wide = await edge(line)
-    expect([wide.left - shut.left, wide.top - shut.top, wide.bottom - shut.bottom], 'the line stays where he pressed it').toEqual([0, 0, 0])
-    expect(wide.right, 'clear of the key beside it').toBeLessThanOrEqual((await edge(ack)).left)
-    const list = card.getByTestId('org-thread-handled-list')
-    for (const title of DONE) await expect(list).toContainText(title)
-    await expect(list).not.toContainText('Mow the lawn: done.')
-    expect((await edge(list)).top, 'it opens downwards').toBeGreaterThanOrEqual(c.bottom)
-    await shot(page, card, `light-foot-${width}-open`)
-    await row.getByTestId('org-request-all').click()
+    await wheelToMiddle(line)
+    expect((await edge(line)).bottom, 'over every answer').toBeLessThanOrEqual((await edge(answer(card, NEW[0]))).top)
+    expect(await moved(page, [card.getByTestId('org-thread-head'), line], async () => { await line.click(); await expect(list).toBeVisible() }), 'the line stays where he pressed it').toEqual([0, 0])
+    expect((await edge(list)).top, 'it opens downwards').toBeGreaterThanOrEqual((await edge(line)).bottom - 1)
+    expect((await edge(list)).bottom, 'over what is open').toBeLessThanOrEqual((await edge(answer(card, NEW[0]))).top)
     for (const title of DONE) await expect(list).toContainText(`${title}: done.`)
-    await shot(page, card, `light-foot-${width}-expanded`)
+    await expect(card.getByTestId('org-request-all'), 'there is nothing more to open').toHaveCount(0)
+    await shot(page, card, `light-foot-${width}-open`)
     await line.click()
     await expect(list).toHaveCount(0)
   })
 
   test(`${width}: Acknowledge all and its Undo in one seat, nothing moves`, async ({ page }) => {
     const card = await open(page, width, 'press'), row = foot(card)
-    const still = [...over(card), row, row.getByTestId('org-thread-handled'), key(answer(card, NEW[0]), 'Reply'), card.locator('xpath=following-sibling::*[1]')], none = still.map(() => 0)
+    const still = [...over(card), row, card.getByTestId('org-thread-handled'), ownField(card, NEW[0]), card.locator('xpath=following-sibling::*[1]')], none = still.map(() => 0)
     await looksThrough(card)
     // The first answer's keys and the foot in one view: no press scrolls the list.
     await key(answer(card, NEW[0]), 'Acknowledge').scrollIntoViewIfNeeded()
@@ -118,38 +116,43 @@ for (const width of WIDTHS) {
     // One by its own key first: the number follows it, in the room it had.
     expect(await moved(page, still, async () => { await key(answer(card, NEW[0]), 'Acknowledge').click(); await expect(key(row, 'Acknowledge all 2')).toBeVisible() })).toEqual(none)
     expect(await moved(page, still, async () => { await key(answer(card, NEW[0]), 'Undo').click(); await expect(key(row, 'Acknowledge all 3')).toBeVisible() })).toEqual(none)
-    await row.scrollIntoViewIfNeeded()
+    // By the wheel, as he does: the list keeps the place of his last press till he scrolls himself.
+    await wheelToMiddle(row)
     await framesDrawn(page, 8)
     const seat = await key(row, 'Acknowledge all 3').boundingBox()
     expect(await moved(page, still, async () => { await key(row, 'Acknowledge all 3').click(); await expect(key(row, 'Undo 3')).toBeVisible() })).toEqual(none)
-    expect(await key(row, 'Undo 3').boundingBox()).toEqual(seat)
+    expectInItsRow(await key(row, 'Undo 3').boundingBox(), seat)
     for (const words of NEW) await expect(answer(card, words)).toContainText('Acknowledged')
-    await expect(row.getByTestId('org-thread-handled'), 'he is still looking').toHaveAttribute('aria-label', /^2 handled/)
+    await expect(card.getByTestId('org-thread-handled'), 'he is still looking').toHaveAttribute('data-holds', '2')
     await shot(page, card, `light-foot-${width}-acknowledged`)
+    // The picture of the whole card scrolled the list.
+    await wheelToMiddle(row)
+    await framesDrawn(page, 8)
     expect(await moved(page, still, async () => { await key(row, 'Undo 3').click(); await expect(key(row, 'Acknowledge all 3')).toBeVisible() })).toEqual(none)
-    for (const words of NEW) await expect(answer(card, words)).toContainText('Needs you')
+    for (const words of NEW) await asksHim(card, words)
     // All again, then one of them back by its own Undo: the others stay as they are.
     await key(row, 'Acknowledge all 3').click()
     await expect.poll(async () => (await acted(page, 'press', width)).read.length, { timeout: 15_000 }).toBe(3)
-    expect(await moved(page, still, async () => { await key(answer(card, NEW[2]), 'Undo').click(); await expect(answer(card, NEW[2])).toContainText('Needs you') })).toEqual(none)
+    await wheelToMiddle(answer(card, NEW[2]))
+    expect(await moved(page, still, async () => { await key(answer(card, NEW[2]), 'Undo').click(); await asksHim(card, NEW[2]) })).toEqual(none)
     for (const words of NEW.slice(0, 2)) await expect(answer(card, words)).toContainText('Acknowledged')
     await expect.poll(async () => (await acted(page, 'press', width)).read, { timeout: 15_000 }).toEqual([NEW[0], NEW[1]])
     await shot(page, card, `light-foot-${width}-one-back`)
     if (!narrow) await page.getByTestId('org-rail-fullscreen').click()
     const again = await open(page, width, 'press')
-    await expect(foot(again).getByTestId('org-thread-handled'), 'when he comes back it is one of the line').toHaveAttribute('aria-label', /^3 handled Requests/)
+    await expect(again.getByTestId('org-thread-handled'), 'when he comes back it is one of the line').toHaveAttribute('data-holds', '3')
     await expect(answer(again, NEW[0])).toHaveCount(0)
     await expect(foot(again).getByTestId('org-thread-ack-all'), 'one answer left has its own key').toHaveCount(0)
   })
 
-  test(`${width}: Reply to thread keeps what he began and reads nothing`, async ({ page }) => {
+  test(`${width}: a new Request keeps what he began and reads nothing`, async ({ page }) => {
     const card = await open(page, width, 'reply'), row = foot(card), words = 'Leave the pond for the spring.'
     const still = over(card)
-    expect(await moved(page, still, async () => { await key(row, 'Reply to thread\u2026').click(); await expect(row.locator('textarea')).toBeFocused() })).toEqual([0, 0, 0, 0])
+    expect(await moved(page, still, async () => { await footKey(row).click(); await expect(row.locator('textarea')).toBeFocused() })).toEqual([0, 0, 0, 0])
     // sweep-keys: the field's own Escape and Enter
     await page.keyboard.press('Escape')
-    await expect(key(row, 'Reply to thread\u2026'), 'an empty one shuts').toBeVisible()
-    await key(row, 'Reply to thread\u2026').click()
+    await expect(footKey(row), 'an empty one shuts').toBeVisible()
+    await footKey(row).click()
     expect(await moved(page, still, () => page.keyboard.type(words))).toEqual([0, 0, 0, 0])
     await shot(page, card, `light-foot-${width}-field`)
     await expect.poll(() => page.evaluate(() => JSON.stringify(localStorage)), { message: 'his words are kept' }).toContain(words)
@@ -160,19 +163,19 @@ for (const width of WIDTHS) {
     expect(await moved(page, over(again), async () => { await page.keyboard.press('Enter'); await expect.poll(async () => (await again.innerText()).split(words).length - 1).toBe(1) })).toEqual([0, 0, 0, 0])
     await expect.poll(async () => (await acted(page, 'reply', width)).said, { timeout: 15_000 }).toContain(words)
     expect((await acted(page, 'reply', width)).read, 'nothing he has not read is read by it').toEqual([])
-    for (const x of NEW) await expect(answer(again, x)).toContainText('Needs you')
+    for (const x of NEW) await asksHim(again, x)
     await framesDrawn(page, 20)
     expect((await again.innerText()).split(words).length - 1, 'his words once').toBe(1)
     await shot(page, again, `light-foot-${width}-sent`)
   })
 
-  test(`${width}: a card of one answer has no foot`, async ({ page }) => {
+  test(`${width}: a card of one Request that asks for him has no foot`, async ({ page }) => {
     const card = await open(page, width, 'one')
     await expect(card.getByTestId('org-thread-reply-key')).toHaveCount(0)
     await expect(card.getByTestId('org-thread-ack-all')).toHaveCount(0)
     await expect(foot(card)).toBeHidden()
     await card.getByTestId('org-thread-menu-btn').click()
-    await page.getByTestId('org-thread-menu').getByRole('menuitem', { name: 'Reply to thread\u2026' }).click()
+    await page.getByTestId('org-thread-menu').getByRole('menuitem', { name: 'New request\u2026' }).click()
     await expect(foot(card).locator('textarea')).toBeFocused()
     await shot(page, card, `light-foot-${width}-one`)
   })
@@ -189,22 +192,22 @@ const under = (l: Locator) => l.evaluate((el) => {
 })
 /** His own scroll, till the foot's row ends where the list does. */
 async function footAtTheEdge(page: Page, card: Locator): Promise<void> {
-  const off = () => under(key(foot(card), 'Reply to thread\u2026'))
+  const off = () => under(footKey(card))
   await answer(card, NEW[2]).hover()
   await expect.poll(async () => { const by = await off(); if (by) await page.mouse.wheel(0, by); await framesDrawn(page, 10); return Math.abs(await off()) }, { timeout: 15_000 }).toBeLessThanOrEqual(1)
 }
 
 for (const tall of [PHONE, PHONE - KEYBOARD]) {
-  test(`390 by ${tall}: Reply to thread at the bottom edge of the screen scrolls nothing`, async ({ page }) => {
+  test(`390 by ${tall}: the field for a new Request at the bottom edge of the screen scrolls nothing`, async ({ page }) => {
     const card = await open(page, 390, 'edge'), row = foot(card), field = row.locator('.light-foot-field'), still = over(card), none = still.map(() => 0)
     // Before a keyboard is up: under it the list is a strip that shows no answer.
     await looksThrough(card)
     await page.setViewportSize({ width: 390, height: tall })
     await framesDrawn(page, 10)
     await footAtTheEdge(page, card)
-    const seat = await edge(key(row, 'Reply to thread\u2026'))
+    const seat = await edge(footKey(row))
     await shot(page, page.locator('body'), `light-foot-390-${tall}-edge`)
-    expect(await moved(page, still, async () => { await key(row, 'Reply to thread\u2026').click(); await expect(row.locator('textarea')).toBeFocused() }), 'his press').toEqual(none)
+    expect(await moved(page, still, async () => { await footKey(row).click(); await expect(row.locator('textarea')).toBeFocused() }), 'his press').toEqual(none)
     expect(await under(field), 'all of the field is in sight before he types').toBeLessThanOrEqual(1)
     expect(Math.abs((await edge(field)).bottom - seat.bottom), 'in the seat of the key').toBeLessThanOrEqual(1)
     expect(await moved(page, [...still, field], () => page.keyboard.type('Leave the pond for spring.')), 'his words').toEqual([...none, 0])
@@ -216,7 +219,7 @@ for (const tall of [PHONE, PHONE - KEYBOARD]) {
 test('390: a keyboard that comes up over the field brings it into sight at once', async ({ page }) => {
   const card = await open(page, 390, 'edge'), row = foot(card), field = row.locator('.light-foot-field')
   await footAtTheEdge(page, card)
-  await key(row, 'Reply to thread\u2026').click()
+  await footKey(row).click()
   await expect(row.locator('textarea')).toBeFocused()
   await page.setViewportSize({ width: 390, height: PHONE - KEYBOARD })
   await expect.poll(() => under(field)).toBeLessThanOrEqual(1)

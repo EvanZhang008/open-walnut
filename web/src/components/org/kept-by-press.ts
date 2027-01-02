@@ -1,6 +1,6 @@
 /**
  * What a lighter card keeps of his presses while they can be taken back: which answers a press named, that its foot had a key for
- * several, that it had "Reply to thread...". The press itself is kept outside the card (ack-stay-store.tsx) and outlives it: he goes from
+ * several, that it had a field for the thread. The press itself is kept outside the card (ack-stay-store.tsx) and outlives it: he goes from
  * By conversation to the List and back, the answer is still grey, and what the card knew of the press had gone with the card, its Undo
  * and its foot too (2026-12-28). So it is kept here, by name, as long as a press on the thread stands; a card drawn with none starts anew.
  */

@@ -22,6 +22,7 @@
  * written before its first read.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN, saysThrough, throughSaid, wholeAgain } from './card-look-run'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -145,7 +146,7 @@ async function openChat(page: Page, cards = true) {
   await waitForWs(page)
   await expect(hist).toContainText('CD_ASK', { timeout: 60_000 })
   const panel = page.locator(`.session-panel[data-session-id="${MOCK_SESSION_ID}"]`)
-  if (cards) await pickCards(page, panel)
+  if (cards) { await pickCards(page, panel); await wholeAgain(cardOf(hist, T.herb)) }
   return { hist, errors, panel }
 }
 
@@ -191,7 +192,9 @@ async function repliedGreyed(hist: Locator): Promise<void> {
     await expect(card, `${kind}: greyed`).toHaveAttribute('data-ack-stay-box', '', { timeout: 30_000 })
     if (kind === 'light') await expect(card).toHaveAttribute('data-light', 'true')
     else await expect.soft(card, `${id} drawn as ${kind}`).toHaveAttribute('data-foot', kind, { timeout: 5_000 })
-    await expect(card.getByTestId('thread-ack-stay-label'), `${kind}: the word`).toHaveText(REPLIED_WORD)
+    // A card that only says the work goes on is one row in both looks, with today's word.
+    if (kind === 'light') await expect(card.getByTestId('thread-ack-stay-label'), `${kind}: the word`).toHaveText(REPLIED_WORD)
+    else await throughSaid(card, REPLIED_WORD)
     // No Undo: a sent reply is not taken back.
     await expect(card.getByTestId('thread-ack-stay-undo')).toHaveCount(0)
     // His words are on the card.
@@ -207,7 +210,7 @@ async function repliedGreyed(hist: Locator): Promise<void> {
     expect(await card.evaluate(greenish, 'background-color'), `${kind}: grey ground`).toBe(false)
   }
   // A quiet line keeps its words and link beside the label.
-  await expect(cardOf(hist, T.pond).getByTestId('chat-thread-card-foot-line')).toContainText('Latest reply')
+  if (!LIGHT_RUN) await expect(cardOf(hist, T.pond).getByTestId('chat-thread-card-foot-line')).toContainText('Latest reply')
 }
 
 /** The cards with nothing of his: an answered one at full strength, the working-only ones grey with no label. */
@@ -245,6 +248,7 @@ test('every kind of card he replied on is greyed with the list\'s word; the work
   await page.emulateMedia({ colorScheme: 'light' })
   // Nothing of this tab: after a reload, the same from the stored threads.
   await page.reload()
+  await wholeAgain(cardOf(hist, T.herb))
   await expect(hist).toContainText('CD_HERB', { timeout: 60_000 })
   await repliedGreyed(hist)
   await othersLive(hist)
@@ -252,8 +256,9 @@ test('every kind of card he replied on is greyed with the list\'s word; the work
   const thyme = cardOf(hist, T.thyme)
   await thyme.getByTestId('chat-thread-card-ack').click()
   await expect(thyme).toHaveAttribute('data-ack-stay-box', '', { timeout: 10_000 })
-  await expect(thyme.getByTestId('thread-ack-stay-label')).toBeVisible()
-  await expect(thyme.getByTestId('thread-ack-stay-label')).not.toHaveText(REPLIED_WORD)
+  const word = saysThrough(thyme)
+  await expect(word).toBeVisible()
+  await expect(word).not.toHaveText(REPLIED_WORD)
   await shot(thyme, 'acked-1280-light')
   expect(errors).toEqual([])
 })
@@ -268,7 +273,7 @@ test('at 390 px every replied card stays greyed with its word and its Reply insi
   for (const [id] of REPLIED) {
     const out = await cardOf(hist, id).evaluate((el) => {
       const c = el.getBoundingClientRect()
-      return Array.from(el.querySelectorAll('[data-testid="thread-ack-stay-label"], [data-testid="chat-thread-card-reply"]'))
+      return Array.from(el.querySelectorAll('[data-testid="thread-ack-stay-label"], [data-testid="chat-thread-card-says"], [data-testid="chat-thread-card-reply"]'))
         .map((x) => x.getBoundingClientRect()).filter((r) => r.width > 0 && (r.left < c.left - 0.5 || r.right > c.right + 0.5)).length
     })
     expect(out, `${id}: label or key outside the card`).toBe(0)

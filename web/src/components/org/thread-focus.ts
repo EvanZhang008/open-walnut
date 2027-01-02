@@ -279,16 +279,6 @@ function scrollToTop(root: HTMLElement, find: string | (() => HTMLElement | null
 }
 
 let toHim: (() => void) | null = null;
-/** A press on "1 to decide" in a card's head (threads_light_card): the first question on it that waits for his choice comes to the top. */
-export function goToDecision(card: HTMLElement | null | undefined): void {
-  const root = card?.parentElement, el = card?.querySelector<HTMLElement>('.org-thread-box[data-kind="decision"]:not([data-grey]), [data-each="decide"]');
-  if (!root || !el) return;
-  toHim?.();
-  let first = true;
-  toHim = whileSettling(root, (his) => {
-    if (el.isConnected && bringUnderBar(root, el, barRoomOf(root) + HEAD_GAP) && first) { first = false; his.restart(); }
-  }, () => { el.style.scrollMarginTop = ''; });
-}
 /**
  * A press on a card's "Needs you" word: the first message on it that waits for him comes up, under the names pinned over it.
  * False: it is in sight already, or the card says none by itself, so the press is the head's own.

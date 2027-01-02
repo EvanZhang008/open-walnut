@@ -16,8 +16,8 @@ function isPress(e: MouseEvent): boolean {
 }
 
 /** His words, as the chat's own bubble; with a way to the chat (`onShow`), a click shows that message there. `onTurn`: a click opens the rest of them here instead (the lighter card, whose key beside them is the keyboard's way). `children`: what stands under his words in it (the pictures he just sent). */
-export function Bubble({ m, t, onShow, onTurn, lead, children }: { onTurn?: () => void; /** Who said it and when, in front of his words on their own line (thread-light-words.tsx). */ lead?: ReactNode; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; children?: ReactNode }) {
-  const words = lead ? <div className="org-request-mine-words">{lead}<Words m={m} t={t} /></div> : <Words m={m} t={t} />;
+export function Bubble({ m, t, onShow, onTurn, children }: { onTurn?: () => void; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; children?: ReactNode }) {
+  const words = <Words m={m} t={t} />;
   if (onTurn) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble" data-testid="org-thread-bubble" data-message-id={m.id} {...STAY_LIVE} onClick={(e) => { if (isPress(e)) onTurn(); }}>{words}{children}</div></div>;
   // No way to the chat (the Org page): his words, and nothing to press (review round 2, R2-3).
   if (!onShow) return <div className="org-thread-q"><div className="session-msg session-msg-user org-thread-bubble is-static" data-testid="org-thread-bubble" data-message-id={m.id}>{words}{children}</div></div>;

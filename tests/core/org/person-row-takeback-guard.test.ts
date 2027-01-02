@@ -57,7 +57,7 @@ const SITES: Record<string, { why: Why; how: string; calls?: number }> = {
   'src/core/task-wait-until.ts wakeClaimed': { why: 'walnut-own', how: 'the clock\'s own wake, still queued, given its newest words in place of a second copy' },
   'src/core/org/thread-reply.ts settleByRow': { why: 'went-another-way', how: 'a reply that went under one row: only its newer rows are taken back' },
   'src/core/org/thread-reply.ts takeBackSpent': { why: 'primitive', how: 'the newer rows settleByRow names' },
-  'src/core/org/thread-reply.ts takeBackReply': { why: 'discard', how: 'he took back the words he wrote in the box of a held thing: the same words on the card that asks it go with them, any other reply in that row is sent again' },
+  'src/core/org/thread-reply.ts outOfQueue': { why: 'discard', how: 'he took back the words he wrote in the box of a held thing (takeBackReply), or the option he picked on a decision (thread-pick-back.ts): they stay on the card marked taken back, any other reply in that row is sent again' },
   'src/core/org/thread-reply.ts withdrawHostRows': { why: 'went-another-way', how: 'the sweep asks again for a newer row a host could not be asked about' },
   'src/core/org/thread-reply.ts noteSeenOnRows': { why: 'keeps-words', how: 'a note in front of his words that the task read them whole already' },
   'src/core/org/thread-reply-follow.ts takenBack': { why: 'went-another-way', how: 'his reply goes again to the node its thread moved to, only when its row was taken out before anything read it', calls: 2 },
@@ -206,7 +206,7 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
       }
     }
     walk(path.join(ROOT, 'src/core/org'))
-    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn', 'src/core/org/thread-reply.ts takeBackReply', 'src/core/org/thread-take-back.ts wordsTakenBack'])
+    expect(dropped.sort()).toEqual(['src/core/org/thread-reply.ts deliverPending', 'src/core/org/thread-reply.ts markWithdrawn', 'src/core/org/thread-reply.ts takeBackReply', 'src/core/org/thread-take-back.ts messagesTakenBack', 'src/core/org/thread-take-back.ts pickTakenBack'])
     // deliverPending drops only an agent's reply whose thread closed; his goes.
     expect(bodyOf(reply, 'async function deliverPending(')).toMatch(/if \(t\.closed && !personsReply\(m\)\) return \{ \.\.\.m\.delivery!, state: 'dropped'/)
     // takeBackReply runs only on his own take-back of words he wrote to a held thing, in its box or on the card of its task that asks it
@@ -217,6 +217,10 @@ describe('a reply of his on a thread is never dropped by what happens to the thr
     expect(bodyOf(holdBox, 'export async function heldTakenBack(')).toMatch(/takeBackReply\(/)
     expect(bodyOf(holdBox, 'export async function holdBoxTakenBack(')).toMatch(/heldTakenBack\(taskId, \(e\) => !!e\.row && rows\.includes\(e\.row\), byHim\)/)
     expect(bodyOf(read('src/core/sessions/decision-twins.ts'), 'async function heldMoved(')).toMatch(/e\.by === 'human' && gone\.has\(e\.at\)/)
+    // pickTakenBack runs only on his Undo of a pick, by the one store write, which only that Undo makes.
+    const users = (name: RegExp): string[] => fs.readdirSync(path.join(ROOT, 'src'), { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts') && name.test(fs.readFileSync(path.join(ROOT, 'src', f), 'utf-8'))).map((f) => f.split(path.sep).join('/'))
+    expect(users(/(?<!function )\bnotePickTakenBack\(/)).toEqual(['core/org/thread-pick-back.ts'])
+    expect(users(/(?<!function )\btakePickBack\(/)).toEqual(['web/routes/org-threads-v1.ts'])
     // wordsTakenBack marks only words with no delivery of their own, and runs only where those two do and from the chat twin in the listener.
     // Both take-backs mark the words through one function, which also tells his chat box what they were to (sessions/given-back.ts).
     expect(reply.match(/noteWordsTakenBack\(/g)).toHaveLength(2)

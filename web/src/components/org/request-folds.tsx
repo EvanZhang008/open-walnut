@@ -379,7 +379,7 @@ export function usePinnedName(ground: RefObject<HTMLElement | null>, on: boolean
     return head ? holdTall(head) : undefined;
   }, [ground, on, held]);
 }
-/** The item of By conversation a titled Request stands in is told so (`data-titled`): that title is pinned there, not the thread's name (thread-time.css). Told before usePinnedName asks, and with no `:has()` over all of the item. */
+/** The item of By conversation a titled Request stands in is told so (`data-titled`): that title is pinned there, not the thread's name (thread-time.css). Told before usePinnedName asks, and with no `:has()` over all of the item. The lighter card pins neither, so its titles tell nothing: a write between the reads of what comes with it had the page laid out again for each. */
 export function useTitledItem(title: RefObject<HTMLElement | null>, titled: boolean): void {
   useLayoutEffect(() => {
     const item = titled ? title.current?.closest(ITEM) : null;

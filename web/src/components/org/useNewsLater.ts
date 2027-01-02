@@ -9,6 +9,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { seenFrom } from '@open-walnut/thread-view';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { serverNow } from '@/hooks/useHostStatus';
 import { viewOf } from '@/utils/clip-ancestors';
@@ -128,7 +129,7 @@ export function useNewsLater(t: OrgThread, on: boolean): { t: OrgThread; news: N
   return { t: threads[0]!, news };
 }
 
-export interface CardNews { n: number; decide: number; his: number; /** What of it is drawn nowhere yet, his to read or decide (HOLDS, thread-light-news.tsx). */ behind: { decide: number; his: number }; show: () => void }
+export interface CardNews { n: number; decide: number; his: number; /** What of it is drawn nowhere yet, his to read or decide (HOLDS, thread-light-news.tsx). */ behind: { decide: number; his: number }; show: () => void; /** The first of it that is drawn. */ drawn: () => HTMLElement | null }
 const QUIET = '0 0 0 0', none = (): (() => void) => () => {};
 /** How many answers wait for the card `thread` here, how many of them ask him to decide, and how many decisions it draws those took the place of. `ids`: only those under these messages. */
 export function useWaiting(thread: string, ids: ReadonlySet<string> | null = null): { n: number; decide: number; over: number; /** Those his to read or decide: what an Acknowledge leaves unread, and what a dot says. */ his: number } {
@@ -156,12 +157,14 @@ export function newsPlaceOf(c: Conversation): ReadonlySet<string> {
   return new Set(boxes.some((b) => !b.messages.length && b.kind !== 'decision') || !ids.length ? [...ids, POST] : ids);
 }
 
-/** The first of the answers `shown` as `card` draws them: by the reply it is, else by its words; a decision by its box. */
+/** The first of the answers `shown` as `card` draws them: by the reply it is, a decision by when it was put to him (several may stand side by side), else by its words; a decision found by neither is the last one the card draws. */
 export function firstShown(card: Element, shown: readonly Waits[]): HTMLElement | null {
   const says = new Set(shown.map((w) => w.reply.id)), text = (x: Element) => x.textContent?.replace(/\s+/g, ' ') ?? '';
   const starts = shown.map((w) => w.reply.text.replace(/[*_`#]/g, '').replace(/\s+/g, ' ').trim().slice(0, 24)).filter(Boolean);
   const all = [...card.querySelectorAll<HTMLElement>('.org-request-response')];
-  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? (shown.some((w) => w.decides) ? card.querySelector<HTMLElement>('.org-thread-box[data-kind="decision"]') : null) ?? all.find((x) => starts.some((w) => text(x).includes(w))) ?? null;
+  const asks = shown.filter((w) => w.decides), put = new Set(asks.flatMap((w) => [w.reply.at, seenFrom(w.reply)]));
+  const decisions = asks.length ? [...card.querySelectorAll<HTMLElement>('.org-thread-box[data-kind="decision"]')] : [];
+  return all.find((x) => !!x.dataset.reply && says.has(x.dataset.reply)) ?? decisions.find((x) => put.has(x.dataset.saidAt ?? '')) ?? [...all, ...decisions].find((x) => starts.some((w) => text(x).includes(w))) ?? decisions.at(-1) ?? null;
 }
 
 /** `el` of `card` to where he reads, clear of the names pinned there; `focus`: the key he pressed is gone, so the next Tab goes on from it. */
@@ -191,15 +194,17 @@ export function useCardNews(thread: string, ids: ReadonlySet<string> | null, at:
     at.current?.dispatchEvent(new CustomEvent<HTMLElement>(NEWS_SHOWN, { bubbles: true, detail: el }));
   });
   const show = () => {
-    const shown = news?.waits(thread, { ids }) ?? [], drawn = came.of?.came() ?? [], focus = !!at.current?.contains(document.activeElement);
+    const shown = news?.waits(thread, { ids }) ?? [], drawn = came.of?.came() ?? [], focus = !!at.current?.contains(document.activeElement) || (document.activeElement as HTMLElement | null)?.dataset.testid === NEWS_BAR_KEY;
     if (shown.length) { was.current = { shown, focus }; news!.show(thread, { ids }); } else {
       const el = drawn[0]?.el, card = el?.closest<HTMLElement>('.org-thread, .thread-time-item');
       if (el && card) bring(card, el, focus, pinnedOver(card, el));
     }
   };
-  return { n: waits.n + came.n, decide: waits.decide + came.decide, his: waits.his + came.n, behind: waits, show };
+  return { n: waits.n + came.n, decide: waits.decide + came.decide, his: waits.his + came.n, behind: waits, show, drawn: () => came.of?.came()[0]?.el ?? null };
 }
 /** What waited is drawn: `detail` is the first of it. */
 export const NEWS_SHOWN = 'walnut:news-shown';
 /** Told as the key of some card says something else than before. */
 export const newsHeard = new Set<() => void>();
+/** The key of the bar over the list that says it for every card (ThreadLightBar.tsx). */
+export const NEWS_BAR_KEY = 'thread-light-new';

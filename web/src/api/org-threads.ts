@@ -86,6 +86,8 @@ export interface OrgThreadMessage {
     by?: string
     /** Dropped because he took it back before the task read it. */
     withdrawn?: true
+    /** With it: the task had read the words by then, and was told. */
+    wasRead?: true
   };
   /** The ask it answers; `stale`: the thread asked something else by then. */
   answers?: { ask_id: string; stale?: boolean };
@@ -445,4 +447,12 @@ export async function replyOnOrgThread(taskId: string, threadId: string, text: s
 export async function undoOrgThreadChange(taskId: string, threadId: string, change: Pick<UndoableChange, 'kind' | 'at' | 'thread'>, owner?: string): Promise<void> {
   const { kind, at, thread } = change;
   await keepWrite({ method: 'POST', path: `${base(taskId)}/${encodeURIComponent(threadId)}/undo`, body: { kind, at, ...(thread ? { thread } : {}), ...ownerField(owner, taskId) }, node: taskId, thread: threadId, how: 'take-back' });
+}
+
+/** What he sent with a pick he took back: its option, his message, and the pictures with it. */
+export interface SentWithPick { pick: string; text: string; images?: string[] }
+/** His pick on the decision `askId` taken back (src/core/org/thread-pick-back.ts): what he sent with it. Null: it stands, for the agent wrote since. */
+export async function undoOrgThreadPick(taskId: string, threadId: string, askId: string, owner?: string): Promise<SentWithPick[] | null> {
+  const res = await keepWrite<{ undone: boolean; sent: SentWithPick[] }>({ method: 'POST', path: `${base(taskId)}/${encodeURIComponent(threadId)}/undo`, body: { kind: 'pick', ask_id: askId, ...ownerField(owner, taskId) }, node: taskId, thread: threadId, how: 'take-back' });
+  return res.undone ? res.sent : null;
 }

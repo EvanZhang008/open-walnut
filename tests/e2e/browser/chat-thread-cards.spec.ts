@@ -29,6 +29,7 @@
  * pinned on the page.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN, saysThrough } from './card-look-run'
 import { expect, test, type APIRequestContext, type Locator, type Page, type Route } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -238,8 +239,10 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   // The heads: the title, the parent line, the state word.
   const tomato = cardOf(hist, T.tomato)
   await expect(tomato.getByTestId('chat-thread-card-title')).toHaveText(`Tomato seedlings ${STAMP}`)
-  await expect(tomato.getByTestId('org-thread-parent-link')).toHaveText(`Spring planting ${STAMP}`)
-  await expect(tomato.getByTestId('org-thread-state')).not.toHaveText('')
+  // The lighter card's head is its title alone: that it asks him is its dot, and its thread's parent is on the thread.
+  if (!LIGHT_RUN) await expect(tomato.getByTestId('org-thread-parent-link')).toHaveText(`Spring planting ${STAMP}`)
+  if (LIGHT_RUN) await expect(tomato.getByTestId('chat-thread-card-dot')).toBeVisible()
+  else await expect(tomato.getByTestId('org-thread-state')).not.toHaveText('')
   await expect(cardOf(hist, T.compost).getByTestId('org-thread-state')).not.toHaveText('')
   await expect(tomato.getByTestId('chat-thread-card-words')).toContainText('two feet apart')
   // The part's words are the chat's markdown (its list drawn).
@@ -248,8 +251,9 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   // compost part is a light card (it only says the work goes on): it asks nothing of him, so no Acknowledge at all.
   await expect(tomato.getByTestId('chat-thread-card-ack')).toBeVisible()
   // Its keys as a Threads card's message has them: Reply, then Acknowledge at the row's end, one look (message-keys.ts MESSAGE_KEYS).
-  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass('btn btn-sm org-thread-entry-ack')
-  expect(await tomato.evaluate((c) => { const x = (id: string) => c.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return x('chat-thread-card-reply').right <= x('chat-thread-card-ack').left })).toBe(true)
+  await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(LIGHT_RUN ? /\borg-thread-entry-ack\b/ : 'btn btn-sm org-thread-entry-ack')
+  // The lighter card's Reply is a row of its own under them.
+  if (!LIGHT_RUN) expect(await tomato.evaluate((c) => { const x = (id: string) => c.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect(); return x('chat-thread-card-reply').right <= x('chat-thread-card-ack').left })).toBe(true)
   await expect(tomato.getByTestId('chat-thread-card-ack')).toHaveClass(/\bbtn-sm\b/)
   await expect(cardOf(hist, T.compost)).toHaveAttribute('data-light', 'true')
   await expect(cardOf(hist, T.compost).getByTestId('chat-thread-card-ack')).toHaveCount(0)
@@ -265,14 +269,15 @@ test('cards: two parts, the words between, heads with title, parent and state; A
   const listPage = await context.newPage()
   const listCard = await openThreadsList(listPage)
   await expect(listCard).toBeVisible({ timeout: 30_000 })
-  const listAck = listPage.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"]`).locator('[data-testid="org-thread-entry-ack"]:visible, [data-testid="org-thread-ack"]:visible')
+  const listTomato = listPage.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"]`)
+  const listAck = LIGHT_RUN ? listTomato.getByRole('button', { name: /^Acknowledge( \d|$)/ }).filter({ visible: true }) : listTomato.locator('[data-testid="org-thread-entry-ack"]:visible, [data-testid="org-thread-ack"]:visible')
   await expect(listAck).not.toHaveCount(0)
   await page.bringToFront()
   // Acknowledge in the chat: greyed in place, the store reads the answer as read.
   const before = await tomato.boundingBox()
   await tomato.getByTestId('chat-thread-card-ack').click()
   await expect(tomato).toHaveAttribute('data-ack-stay-box', '')
-  await expect(tomato.getByTestId('thread-ack-stay-label')).toContainText('Acknowledged')
+  await expect(saysThrough(tomato)).toContainText('Acknowledged')
   await expect.poll(() => answerRead(request), { timeout: 15_000 }).toBe(true)
   const after = await tomato.boundingBox()
   expect(Math.round(after!.y)).toBe(Math.round(before!.y))
@@ -362,7 +367,7 @@ test('a press the server refuses: the grey comes off with the shared line beside
   // The title and the Parent link only go somewhere: live on the greyed card, and the title opens the
   // thread in the chat's own Threads (the lead's side bar here), its card brought into view and marked.
   // Last: the Threads opening beside the chat moves the chat's rows (Undo is checked in the first test).
-  for (const id of ['chat-thread-card-title', 'org-thread-parent-link']) await expect(tomato.getByTestId(id)).not.toHaveAttribute('aria-disabled', 'true')
+  for (const id of ['chat-thread-card-title', ...(LIGHT_RUN ? [] : ['org-thread-parent-link'])]) await expect(tomato.getByTestId(id)).not.toHaveAttribute('aria-disabled', 'true')
   await tomato.getByTestId('chat-thread-card-title').click()
   await expect(page.locator(`[data-testid="org-thread"][data-thread-id="${T.tomato}"][data-focused="true"]`).first()).toBeVisible({ timeout: 15_000 })
   await expect(tomato).toHaveAttribute('data-ack-stay-box', '')

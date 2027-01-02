@@ -341,7 +341,9 @@
     "src/core/org/which-message-words.ts#saysHead same",
     "src/core/org/which-message-words.ts#sayParts floor",
     "src/core/org/which-message-words.ts#sayParts same",
-    "src/core/org/which-message-words.ts#holdsSummary same"
+    "src/core/org/which-message-words.ts#holdsSummary same",
+    "web/src/components/sessions/chat-card-reply-model.ts#rowOfSend same",
+    "web/src/components/sessions/chat-card-reply-model.ts#saysOnly same"
   ],
   "goes": [
     "src/core/org/ask-alike.ts#offersMore same",
@@ -402,7 +404,7 @@
     "web/src/components/org/conversation-status.ts#requestBoxStatus same",
     "web/src/components/org/conversation-status.ts#servedBoxStatus same",
     "web/src/components/org/decision-answer.ts#cameOn same",
-    "web/src/components/org/request-decided.ts#decidedOn same",
+    "web/src/components/org/request-decided.ts#putOn same",
     "web/src/components/org/request-decided.ts#withAnsweredAtHome same",
     "web/src/components/org/request-pieces.ts#askedOnce same",
     "web/src/components/org/request-decided.ts#saysAsk same",

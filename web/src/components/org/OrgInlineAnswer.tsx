@@ -33,7 +33,7 @@ import { AskedNoMore, DecidedPick, DecisionDraft, useKeptKey } from './card-fiel
 import { askReplyDraftKey } from './thread-box-draft';
 import type { ImageAttachment } from '@/api/chat';
 import type { OrgThread } from '@/api/org-threads';
-import { optionWithin } from '../../../../src/core/org/thread-repick';
+import { eachOption, optionWithin } from '../../../../src/core/org/thread-repick';
 import { optionWithWords } from './option-words';
 import { HeldField } from './stay-said';
 import { getLetterSnapshot, loadLetters, patchLetter, subscribeLetters } from '@/components/inbox/letter-store';
@@ -51,6 +51,7 @@ import { askedAgain } from './thread-decided';
 import { decidesHere } from '@open-walnut/thread-view';
 import { forgetBegun, hadTo, hadToAnswer, noteBegun } from './words-begun';
 import { AskOptions } from './ask-options';
+import { LightMark, LightWords, useLightOptions } from './light-options';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
 import { DecisionAckKey } from './decision-ack-key';
@@ -366,8 +367,11 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
   const { send } = useSessionSend(sessionId);
   const ack = useAskAck({ alert, greys, ...(threadId ? { threadId } : {}) }), waitsOnHim = useAskWaits();
   const fields = useContext(AnswerFieldsContext), noMore = useContext(AskedNoMore);
-  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set()), light = useLightOptions();
   const options: AskOption[] = formOptions(alert.form);
+  // Once he answered, the ones he ticked are his pick (ask-options.tsx): they stay ticked.
+  const decided = useContext(DecidedPick), mine = decided?.pick ? eachOption(decided.pick, options.map((o) => o.label)) : [];
+  const ticked = (o: AskOption): boolean => (decided ? mine.includes(o.label) : picked.has(o.id));
   // A failed session: its probe says so, or the task's status names the failure as its ask.
   const failed = alert.kind === 'error' || alert.source === 'error';
   if (!sessionId) return <div className="org-answer-note">It has no session to answer. Open it to start one.</div>;
@@ -419,18 +423,18 @@ function SessionAnswer({ alert, failure, greys, onSend, sessionId, summary, shap
       {shape === 'multi' && options.length > 0 && (
         <div className="org-answer-multi" data-testid="org-answer-multi">
           {/* The options apart from their Send: above a chat they scroll, and Send stays in reach (top-thread.css). */}
-          <div className="org-answer-options">{options.map((o) => (
-            <label key={o.id} className={`org-answer-check${picked.has(o.id) ? ' is-on' : ''}`} data-testid="org-answer-check" data-value={o.id}>
-              <Checkbox
-                checked={picked.has(o.id)}
+          <div className={`org-answer-options${light ? ' light-options' : ''}`}>{options.map((o) => (
+            <label key={o.id} className={light ? `light-option is-tick${decided && ticked(o) ? ' is-picked' : ''}` : `org-answer-check${ticked(o) ? ' is-on' : ''}`} data-testid="org-answer-check" data-value={o.id}>
+              {light && decided ? <LightMark chosen={ticked(o)} /> : <Checkbox
+                checked={ticked(o)}
                 disabled={noMore}
                 onChange={() => setPicked((s) => { const n = new Set(s); if (n.has(o.id)) n.delete(o.id); else n.add(o.id); return n; })}
-              /><span className="option-label" {...(o.recommended || shownOptionLabel(o.label).recommended ? { 'data-recommended': 'true' } : {})}>{shownOptionLabel(o.label).text}</span>
+              />}{light ? <LightWords label={shownOptionLabel(o.label).text} detail={o.detail} recommended={!!o.recommended || shownOptionLabel(o.label).recommended} /> : <span className="option-label" {...(o.recommended || shownOptionLabel(o.label).recommended ? { 'data-recommended': 'true' } : {})}>{shownOptionLabel(o.label).text}</span>}
             </label>
           ))}</div>
           <button
             type="button"
-            className="btn btn-sm btn-primary"
+            className={light ? 'btn btn-sm btn-message light-send' : 'btn btn-sm btn-primary'}
             data-testid="org-answer-send-picked"
             disabled={!picked.size || noMore}
             onClick={() => { const on = options.filter((o) => picked.has(o.id)), said = on.map((o) => o.label).join(', '); pressOption(fields, (words, images) => reply(answerMessage(alert.form, summary, { picked: on.map((o) => o.id), words }), images, words, said)); }}

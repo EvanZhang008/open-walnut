@@ -51,6 +51,8 @@ import { CardTextFolds, hisWords } from './thread-card-text';
 import { SessionCardStream } from './card-stream-provider';
 import '@/styles/top-thread.css';
 import { COVER_LIST_PROPS } from './leave-motion-names';
+import { useLightAbove } from './light-card';
+import '@/styles/top-thread-light.css';
 
 /** The card's blocks of words that scroll inside themselves in the top (top-thread.css): the one list. */
 const WORD_BLOCKS = TOP_WORD_BLOCKS_SELECTOR;
@@ -206,7 +208,7 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, later = 0, 
   // In the row an ask names the thread, and a press on the thread in the chat opens its card under the row (2026-12-24,
   // QA: only the name changed there, so the press seemed to do nothing). Show all's own ask, taken here too, opens the Threads view.
   const focused = useFocusedThread(hidden ? undefined : task.id, list, rootRef, (x, where) => { cursor.show(x.id); if (where.open) setPopoverOpen(true); });
-  const tasks = useNamedTasks(t?.tasks);
+  const tasks = useNamedTasks(t?.tasks), light = useLightAbove();
   // The chat's host brings its own Threads into view (reply-thread-line.tsx): there the card reads whole.
   const host = useContext(ReplyThreadContext);
   const openThread = useOpenThread();
@@ -269,8 +271,8 @@ function TopThreadCard({ task, sessionId, threads, list, at, cursor, later = 0, 
   // The one card: compact under the bar, whole when it floats from the row (the Threads view's card).
   const card = (whole: boolean) => (
     <ThreadItem key={t.id} t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-      name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} {...(readWhole ? { onReadWhole: readWhole } : {})}
-      {...(whole ? {} : { compact: { onShowAll: showAll } })} />
+      name={orgDisplayTitle(task)} now={at} snoozed={false} owner={task} focused={focused === t.id} foldable={false} stands {...(readWhole ? { onReadWhole: readWhole } : {})}
+      {...(whole ? {} : { compact: { onShowAll: showAll, ...(light ? { keysBelow: true } : {}) } })} />
   );
   if (row) {
     // The card he was moved on from, said while a card is open; an answer that was not sent, open or not.

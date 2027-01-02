@@ -60,4 +60,14 @@ describe('a card and its messages stay as the page first drew them', () => {
     firstDrawn('th-q', { open: [next], earlier: [] }, quiet(), () => [], run)
     expect(drawnRun('th-q', next)).toBe('second')
   })
+  it('the same question put again under another message stays in the Request it is read in, by its id, or its words where one was stored with none', () => {
+    const ask = (askOf: string | undefined, run: string, asking: object) => ({ ...box('decision'), kind: 'decision', at: '2026-12-28T10:00:00.000Z', ...(askOf ? { askOf } : {}), asking, run })
+    const run = (b: { key: string; run?: string }) => b.run ?? b.key
+    const [A, B] = [{ ask: 'Which gate?' }, { askId: 'ak-1', ask: 'Which gate?' }]
+    for (const [id, first, next, where] of [['th-r1', ask(undefined, 'one', A), ask('rp-2', 'two', B), 'one'], ['th-r2', ask('rp-1', 'one', B), ask('rp-2', 'two', { ...B, ask: 'Which of the gates?' }), 'one'], ['th-r3', ask('rp-1', 'one', B), ask('rp-2', 'two', { askId: 'ak-2', ask: 'Which gate?' }), 'two']] as const) {
+      firstDrawn(id, { open: [first], earlier: [] }, quiet(), () => [], run)
+      firstDrawn(id, { open: [next], earlier: [] }, quiet(), () => [], run)
+      expect(drawnRun(id, next), id).toBe(where)
+    }
+  })
 })

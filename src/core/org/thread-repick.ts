@@ -22,7 +22,7 @@ import type { ThreadReply } from './thread-requests.js';
 export interface Repick { was: string; options: string[]; askId?: string }
 
 /** A decision he made, as its options are drawn, each with its detail: the one he picked, by its label, and where another goes while it can still be his (repickAt). */
-export interface Chose { options: AskChoice[]; pick?: string; change?: RepickPlace }
+export interface Chose { options: AskChoice[]; pick?: string; change?: RepickPlace; /** With `change`: the decision's id, by which the pick is taken back. */ askId?: string }
 /** Where another pick goes. `goesOut`: the thread it is on, where that pick may leave this machine as the first did (leaves-here-served.ts). */
 export interface RepickPlace { re: string; replies: string[]; goesOut?: string }
 

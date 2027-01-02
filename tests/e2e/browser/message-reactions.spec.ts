@@ -105,7 +105,7 @@ const corner = (in_: Locator, bubble: string) => in_.evaluate((el, sel) => {
 }, bubble)
 
 for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an emoji on what he said leaves nothing to answer or press, a question still waits, ${s.w}${light ? ', lighter card' : ''}`, async ({ page, request }) => {
-  const lead = leads.get(`${light ? 'light' : 'page'}${s.w}`)!, id = threadOf(s), when = light ? '.org-request-lead' : '.org-request-when'
+  const lead = leads.get(`${light ? 'light' : 'page'}${s.w}`)!, id = threadOf(s), when = '.org-request-when'
   const card = (p: Locator) => p.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
   const box = (p: Locator) => card(p).locator('[data-request][data-n="1"]')
   const open = async () => {
@@ -118,7 +118,7 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
     return p
   }
   let pane = await open()
-  const replyKey = () => (light ? box(pane).getByRole('button', { name: 'Reply', exact: true }) : box(pane).locator('.reply-open-plain')).filter({ visible: true }).last()
+  const replyKey = () => box(pane).locator('.reply-open-plain').filter({ visible: true }).last()
   const reply = async (words: string): Promise<number> => {
     await replyKey().click()
     await expect(page.locator('textarea:focus')).toBeVisible()
@@ -148,7 +148,7 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
     // The emoji stands on his own words, and on none of the others.
     await expect(said(TOLD).getByTestId('message-reactions'), at).toHaveText(UP, { timeout: 30_000 })
     await expect(card(pane).getByTestId('message-reactions'), at).toHaveCount(1)
-    if (!light) expect(await corner(said(TOLD), '.org-thread-bubble'), at).toBe('on its lower left corner')
+    expect(await corner(said(TOLD), '.org-thread-bubble'), at).toBe('on its lower left corner')
     await expect(card(pane).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }), `${at}: nothing new to press`).toHaveCount(acks)
     // Nothing is drawn for a reply that says nothing.
     for (const r of await card(pane).locator('[data-testid="org-request-response"]').filter({ visible: true }).all()) expect((await r.innerText()).trim(), at).not.toBe('')
@@ -178,11 +178,11 @@ for (const s of SIZES) for (const light of [false, true]) test(`Threads page: an
 })
 
 // 2027-01-01: the agent's emoji is its whole answer and leaves nothing to read, so the card stood in the List as it was at his send for as long as he stayed: "Replied", WIP at its
-// head, and no emoji on his words, which the chat beside it showed.
-for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed in the card's own field stands on it as it comes, and the head says what it said before, ${s.w}`, async ({ page, request }) => {
+// head, and no emoji on his words, which the chat beside it showed. The lighter card says no status at its head: with nothing for him no such word stands on it.
+for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed in the card's own field stands on it as it comes, and the card asks nothing of him, ${s.w}`, async ({ page, request }) => {
   const lead = leads.get(`foot${s.w}`)!, id = threadOf(s), words = 'the beans are ordered already'
   let pane!: Locator
-  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), key = () => card().getByText('Reply to thread\u2026', { exact: true }).or(card().getByPlaceholder('Reply to thread')).filter({ visible: true }).first()
+  const card = () => pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first(), key = () => card().locator('.reply-open-plain').filter({ visible: true }).last()
   /** A card he is through with is behind the line of its group, and a line itself. */
   const open = async () => {
     pane = (await openPanel(page, s, lead.sid, true)).getByTestId('threads-only-view')
@@ -190,19 +190,22 @@ for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed i
       if (!(await card().isVisible())) await pane.getByRole('button', { name: /\bDone\b/ }).filter({ visible: true }).first().click({ timeout: 2_000 })
       const show = card().getByTestId('org-thread-show').filter({ visible: true })
       if (await show.count()) await show.click({ timeout: 2_000 })
+      // A Request its agent is at work on is a line of its own.
+      const line = card().locator('[data-testid="org-thread-box-line"][aria-expanded="false"]').filter({ visible: true })
+      if (await line.count()) await line.first().click({ timeout: 2_000 })
       await expect(key()).toBeVisible({ timeout: 2_000 })
     }).toPass({ timeout: 60_000 })
   }
   const says = async () => {
-    const said = card().locator('.org-request-said, .org-thread-box-sent').filter({ hasText: words, visible: true })
+    const said = card().getByTestId('org-thread-bubble').filter({ hasText: words, visible: true })
     return {
       head: (await card().getByText(/^(Done|WIP|Needs you|Read)$/).filter({ visible: true }).allInnerTexts())[0], replied: await card().getByText('Replied').filter({ visible: true }).count(),
       keys: await card().getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).count(), greyed: await card().getAttribute('data-ack-stay') !== null,
-      said: await said.count(), on: await said.getByTestId('message-reactions').filter({ visible: true }).allInnerTexts(),
+      said: await said.count(), on: (await said.getByTestId('message-reactions').filter({ visible: true }).allInnerTexts()).map((x) => x.trim()),
     }
   }
   await open()
-  expect(await says(), 'before').toEqual({ head: 'Done', replied: 0, keys: 0, greyed: false, said: 0, on: [] })
+  expect(await says(), 'before').toEqual({ head: undefined, replied: 0, keys: 0, greyed: false, said: 0, on: [] })
   await key().click()
   await expect(page.locator('textarea:focus')).toBeVisible()
   await page.keyboard.type(words)
@@ -212,11 +215,11 @@ for (const s of SIZES) test(`Threads page kept open: an emoji on what he typed i
   await shot(page, card(), `reaction-foot-sent-${s.w}`)
   await agentSays(request, lead.sid, `<walnut-card thread="${id}" react="${UP}" continues="#${(await his())!.req}"/>`)
   await expect.poll(async () => (await his())?.reactions?.[0]?.emoji, { timeout: 60_000 }).toBe(UP)
-  const right = { head: 'Done', replied: 0, keys: 0, greyed: false, said: 1, on: [UP] }
+  const right = { head: undefined, replied: 0, keys: 0, greyed: false, said: 1, on: [UP] }
   await expect.poll(says, { timeout: 15_000, message: 'as the emoji comes' }).toEqual(right)
   await shot(page, card(), `reaction-foot-${s.w}`)
   await open()
-  expect(await says(), 'loaded again').toMatchObject({ head: 'Done', replied: 0, keys: 0, greyed: false })
+  expect(await says(), 'loaded again').toMatchObject({ head: undefined, replied: 0, keys: 0, greyed: false })
 })
 
 // 2027-01-01: on a card he had just acknowledged, grey in its place, the emoji on what he wrote next never came while he stayed: the grey left his words out until words answered them.
@@ -238,11 +241,11 @@ for (const s of SIZES) for (const light of [false, true]) for (const view of VIE
     else for (let left = await acks.count(); left > 0; left--) { await acks.first().click(); await expect(acks).toHaveCount(left - 1) }
     const greyed = seen(card).and(pane.locator('[data-ack-stay]'))
     if (list) await expect(greyed, 'greyed where it stands').toHaveCount(1)
-    const field = seen(card.getByText('Reply to thread\u2026', { exact: true }).or(card.getByPlaceholder('Reply to thread'))), own = seen(light ? card.getByRole('button', { name: 'Reply', exact: true }) : card.locator('.reply-open-plain'))
-    /** The Reply right under what he picked. */
+    const field = seen(card.getByText('Reply to thread\u2026', { exact: true }).or(card.getByPlaceholder('Reply to thread'))), own = seen(card.locator('.reply-open-plain'))
+    /** The Reply right under what he picked; on the lighter card the field of that row. */
     const beside = async () => {
       const chosen = (await seen(card.locator('[data-chosen="true"]')).last().boundingBox())!
-      for (const r of await seen(card.getByRole('button', { name: 'Reply', exact: true })).all()) if ((await r.boundingBox())!.y > chosen.y) return r
+      for (const r of await (light ? own : seen(card.getByRole('button', { name: 'Reply', exact: true }))).all()) if ((await r.boundingBox())!.y > chosen.y) return r
       throw new Error('no Reply under the options')
     }
     await (from === 'card' && await field.count() ? field.first() : from === 'question' ? await beside() : own.last()).click()
@@ -261,9 +264,11 @@ for (const s of SIZES) for (const light of [false, true]) for (const view of VIE
     await expect.soft(acks, 'nothing to press').toHaveCount(0)
     if (list) {
       const says = seen(card.getByText(/^(Done|WIP|Needs you|Read|Snoozed)$/))
-      await expect.soft(says.first(), 'its head').toHaveText(head)
+      // The lighter card has no status at its head: only a Request whose work goes on says so.
+      if (light && (head === 'Done' || PICKS.includes(c))) await expect.soft(says, 'nothing waits for him, and no word says it does').toHaveCount(0)
+      else await expect.soft(says.first(), 'its head').toHaveText(head)
       // No part of a card that is done goes on saying its work does.
-      if (head === 'Done') await expect.soft(says, 'said once').toHaveCount(1)
+      if (!light && head === 'Done') await expect.soft(says, 'said once').toHaveCount(1)
       await expect.soft(greyed, 'still greyed').toHaveCount(1)
     }
     if (c === 'owed') expect.soft((await stored(request, lead.task, id)).status5.unanswered, 'he is owed an answer all the same').toEqual([(await his())!.id])

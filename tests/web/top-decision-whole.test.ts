@@ -47,7 +47,7 @@ describe('a decision\'s options scroll in their own block, and only there', () =
 
   it('a tick list\'s options scroll apart from their Send', () => {
     const answer = read('web/src/components/org/OrgInlineAnswer.tsx')
-    expect(answer).toMatch(/className="org-answer-multi"[\s\S]*?<div className="org-answer-options">\{options\.map[\s\S]*?<\/label>\s*\)\)\}<\/div>\s*<button/)
+    expect(answer).toMatch(/className="org-answer-multi"[\s\S]*?<div className=\{`org-answer-options\$\{light \? ' light-options' : ''\}`\}>\{options\.map[\s\S]*?<\/label>\s*\)\)\}<\/div>\s*<button/)
   })
 
   it('the top takes at most half of what he sees, at every level but the last two', () => {

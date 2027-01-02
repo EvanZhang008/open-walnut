@@ -6,6 +6,7 @@
  *  2. as it comes and goes no card of the list moves; it is one line, a line of its own under the bar at 390;
  *  3. a press opens the card's Requests that wait for him; one of them, "Top of this card" and the bar's own keys each bring their
  *     place under the bar and the room of that line.
+ *  4. an answer that comes to that card while its head is out of sight is "1 new" there too, nothing moves, and a press goes to it.
  * With the switch off none of it is there.
  */
 import fs from 'node:fs'
@@ -14,7 +15,8 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
 import { openLead, preparePage } from './thread-leave-stay-helpers'
-import { startNode } from './thread-reply-card-helpers'
+import { moved } from './thread-light-helpers'
+import { nodeSays, startNode } from './thread-reply-card-helpers'
 import { T, cleanLook, scroller, seedLook, setScroll, type Look } from './thread-look-helpers'
 import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 
@@ -96,15 +98,14 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
   await wheelTo(page, title, (narrow ? 28 : 0) + (view === 'conversation' ? 4 : 20))
   await expect(where(page)).toBeVisible()
   await expect(where(page)).toContainText(NAME)
-  await expect(where(page), 'its title is in sight').not.toContainText('Request 1')
+  await expect(where(page), 'its title is in sight').not.toContainText(ASKS[0]!)
   for (const [r, k] of [[1, 3], [2, 4], [3, 2]] as const) {
     await wheelTo(page, part(page, r, k))
     await expect(where(page)).toContainText(NAME)
-    await expect(where(page)).toContainText(`Request ${r}`)
     await expect(where(page)).toContainText(ASKS[r - 1]!)
     const key = where(page).getByRole('button')
-    await expect(key).toHaveAttribute('title', `${NAME} \u00b7 Request ${r} ${ASKS[r - 1]}`)
-    await expect(key).toHaveAccessibleName(new RegExp(`${NAME}.*Request ${r} ${ASKS[r - 1]}`))
+    await expect(key).toHaveAttribute('title', `${NAME} \u00b7 ${ASKS[r - 1]}`)
+    await expect(key).toHaveAccessibleName(new RegExp(`${NAME}.*${ASKS[r - 1]}`))
     const l = await line(page)
     expect(l.tall, 'one line').toBeLessThan(24)
     expect(l.inside).toBe(true)
@@ -112,6 +113,13 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
     expect(await where(page).evaluate((el) => [...el.querySelectorAll('.thread-light-where-name, .thread-light-where-request')].every((s) => s.getBoundingClientRect().width > 24)), 'each has room for some of it').toBe(true)
     // Its number and a word of it at least: "R..." named no Request.
     expect(await where(page).locator('.thread-light-where-request').evaluate((el) => el.getBoundingClientRect().width), 'the Request can be told').toBeGreaterThan(90)
+    // Beside a long thread name a short Request showed one letter.
+    // At 1510 By thread and By conversation the bar holds two keys more, and 15 px of it are not to be had: the name has given all of its own (2em) first.
+    if (r === 1) {
+      const [cut, name] = await where(page).evaluate((el) => { const q = el.querySelector('.thread-light-where-request')!, n = el.querySelector('.thread-light-where-name')!; return [q.scrollWidth - q.clientWidth, n.getBoundingClientRect().width - 2 * parseFloat(getComputedStyle(n).fontSize)] as const })
+      if (view === 'list' || narrow || cut! <= 1) expect(cut, 'a short Request is whole').toBeLessThanOrEqual(1)
+      else { expect(name, 'the name gave its room first').toBeLessThanOrEqual(1); expect(cut).toBeLessThanOrEqual(16) }
+    }
     await page.screenshot({ path: `${OUT}/${width}-${view}-${r}.png` })
   }
   await wheelTo(page, part(page, 1, 1).locator('xpath=ancestor::*[contains(@class,"org-thread ") or contains(@class,"thread-time-item")][1]'), narrow ? 36 : 8)
@@ -122,7 +130,7 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
   await wheelTo(page, part(page, 2, 4))
   await where(page).getByRole('button').click()
   const menu = page.getByTestId('thread-light-where-menu'), rows = menu.getByRole('menuitem')
-  await expect(rows).toHaveText(['Top of this card', ...(view === 'conversation' ? [ASKS[1]] : ASKS).map((x) => new RegExp(`Request \\d ${x}\\s*6 to acknowledge`))])
+  await expect(rows).toHaveText(['Top of this card', ...(view === 'conversation' ? [ASKS[1]] : ASKS).map((x) => new RegExp(`^${x}\\s*6 to acknowledge`))])
   const key = (await where(page).getByRole('button').boundingBox())!, under = (await menu.boundingBox())!
   expect(under.x < key.x + key.width && under.x + under.width > key.x && under.y >= key.y + key.height - 1 && under.y < key.y + key.height + 12, 'right under the key').toBe(true)
   await expect(rows.nth(view === 'conversation' ? 1 : 2).locator('small'), 'a long title leaves the count its room').toBeInViewport({ ratio: 1 })
@@ -135,11 +143,11 @@ for (const width of WIDTHS) for (const view of VIEWS) test(`${width} ${view}: th
     const room = await page.locator('[data-testid="org-rail"] [data-thread-list-bar]').evaluate((b) => Number(b.getAttribute('data-bar-line')) || 0)
     expect(room).toBe(narrow ? 28 : 0)
     // At the list's start, its card's name in sight, that line is not there and covers nothing: the card stands clear of the bar alone.
-    const need = (await where(page).isVisible()) ? room : 0
-    await expect.poll(async () => { const ys = await el.evaluate((x) => { const end = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return [x, x.closest('.is-request'), x.closest('.org-thread:not(.thread-decision-only), .thread-time-item')].map((e) => (e ? e.getBoundingClientRect().top - end : -1e4)) }); return ys[0]! >= need - 0.5 && ys.some((y) => y >= need - 0.5 && y <= room + 24) }, { message: what }).toBe(true)
+    await expect.poll(async () => { const need = (await where(page).isVisible()) ? room : 0, ys = await el.evaluate((x) => { const end = document.querySelector('[data-testid="org-rail"] [data-thread-list-bar]')!.getBoundingClientRect().bottom; return [x, x.closest('.is-request'), x.closest('.org-thread:not(.thread-decision-only), .thread-time-item')].map((e) => (e ? e.getBoundingClientRect().top - end : -1e4)) }); return ys[0]! >= need - 0.5 && ys.some((y) => y >= need - 0.5 && y <= room + 24) }, { message: what }).toBe(true)
   }
   const request = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"is-request")][1]'), card = part(page, last, 1).locator('xpath=ancestor::*[contains(@class,"org-thread ") or contains(@class,"thread-time-item")][1]')
-  await landed(request, 'the Request it names')
+  // In the short list a phone has over the chat the title, his words and the answer are more than fits: there the answer itself comes to the top, and the bar says the Request.
+  await landed(narrow ? part(page, last, 1) : request, 'the Request it names')
   await wheelTo(page, part(page, last, 4))
   await where(page).getByRole('button').click()
   await rows.first().click()
@@ -156,4 +164,26 @@ test('with the switch off the bar has no such line', async ({ page }) => {
   await setScroll(page, 900)
   await expect(where(page)).toHaveCount(0)
   await expect(page.locator('[data-bar-line]')).toHaveCount(0)
+})
+
+for (const width of [390, 1510] as const) test(`${width}: what comes while he reads the middle of a card is told in the bar, and a press goes to it`, async ({ page }) => {
+  await open(page, width, 'list')
+  await wheelTo(page, part(page, 2, 3))
+  await expect(where(page)).toContainText(ASKS[1]!)
+  const news = page.getByTestId('thread-light-new'), said = `The netting is up, seen at ${width}.`, he = where(page).locator('button').first(), start = (await he.boundingBox())!
+  await expect(news).toBeHidden()
+  const still = [part(page, 2, 3), part(page, 2, 4), page.locator('[data-testid="org-rail"] [data-thread-list-bar]')]
+  expect(await moved(page, still, async () => { await nodeSays(page.request, look!.lead, ID, { state: 'answered', reply: said, latest: 'The netting is up' }); await expect(news).toBeVisible() })).toEqual([0, 0, 0])
+  await expect(page.getByText(said)).toHaveCount(0)
+  const name = (await he.boundingBox())!, key = (await news.boundingBox())!, bar = (await where(page).boundingBox())!
+  expect([name.x, name.y, name.height], 'the name stands where it stood').toEqual([start.x, start.y, start.height])
+  // A row with no room for both gives "New" the seat of the name, which waits; elsewhere it is beside it.
+  if (await he.isVisible()) expect(key.x >= name.x + name.width - 0.5 || key.x + key.width <= name.x + 0.5, 'beside it').toBe(true)
+  expect(key.y >= bar.y - 0.5 && key.y + key.height <= bar.y + bar.height + 0.5, 'in its line').toBe(true)
+  await news.click({ trial: true })
+  await page.screenshot({ path: `${OUT}/${width}-news.png` })
+  await news.click()
+  await expect(page.locator('[data-testid="org-rail"] [data-testid="org-request-response"]').filter({ hasText: said })).toBeInViewport()
+  await expect(news).toBeHidden()
+  await page.screenshot({ path: `${OUT}/${width}-news-shown.png` })
 })

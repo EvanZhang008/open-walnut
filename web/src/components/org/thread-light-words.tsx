@@ -1,35 +1,27 @@
 /**
- * His own words on the lighter card (threads_light_card): on pale blue, as wide as they are, who said them and when in front of
- * them on the same line, and, past two lines, "... More". What is cut is measured before the first paint (one watch for all of
- * them) and only ever told to the page's CSS, so it draws nothing anew. A picture is never cut (2026-12-28: a strip of a few pixels
- * of it stood under his words): shut they are left out and counted beside the key, "1 picture", and open they stand whole.
- *
- * A press anywhere on words that go on opens them, and a second one shuts them. The way to the chat is "Show in chat" in the menu
- * of the answer under them; words nothing answered yet have no such menu, so theirs stands at their end once they are open.
+ * His own words on the lighter card (threads_light_card): a grey bubble at the right with their time in it, as on every card. Over an
+ * answer he has not read they are one line, cut by the page's CSS and measured by nothing; a press opens them whole, and they stay so.
  */
-import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import type { OrgThread, OrgThreadMessage } from '@/api/org-threads';
 import { holdInBox, scrollerOf } from '@/hooks/scroll-jump';
-import { STAY_LIVE } from '@/utils/stay-live';
 import { fullTime } from '@/utils/time';
 import { reactionsOf } from '@/components/sessions/message-reactions';
 import { Bubble } from './thread-bubble';
+import { underWords } from './thread-said-bubble';
 import { filedAs, type SentInPlace } from './sent-in-place';
+import { picturesWord } from './stay-words-sent';
 import { clock } from './thread-card-text';
 
-/** When it was said. On a narrow card a day before today is the day alone (thread-light-card.css). `you`: said by him, in front of his words. */
-export function LightTime({ at, now, you, rest }: { at: string; now: number; you?: boolean; rest?: ReactNode }) {
-  const words = clock(at, now), cut = /^(.*[^\s,])(,? \d{1,2}:\d{2}.*)$/.exec(words);
-  const when = cut ? <>{cut[1]}<span className="org-request-clock">{cut[2]}</span></> : words;
-  return you ? <span className="org-request-lead" title={fullTime(at)}>You {'\u00b7'} {when}{rest} </span> : <span className="org-request-time">{when}</span>;
-}
+/** A day before today begins with a capital where it stands alone under a message. */
+export const sentAt = (at: string, now: number): string => { const said = clock(at, now); return said.charAt(0).toUpperCase() + said.slice(1); };
 
-let cuts: ResizeObserver | null = null;
-/** Tells each of his messages whether its words go on past what it shows: a line more, not a pixel of a taller letter. */
-const watchCuts = (): ResizeObserver => (cuts ??= new ResizeObserver((all) => {
-  const read = all.map(({ target: el }) => ({ el, cut: el.scrollHeight > el.clientHeight + 8 }));
-  for (const { el, cut } of read) el.closest('.org-request-mine')?.toggleAttribute('data-cut', cut);
-}));
+/** When it was said. On a narrow card a day before today is the day alone (thread-light-card.css). `you`: said by him, in front of his words. */
+export function LightTime({ at, now, you }: { at: string; now: number; you?: boolean }) {
+  const words = sentAt(at, now), cut = /^(.*[^\s,])(,? \d{1,2}:\d{2}.*)$/.exec(words);
+  const when = cut ? <>{cut[1]}<span className="org-request-clock">{cut[2]}</span></> : words;
+  return you ? <span className="org-request-lead" title={fullTime(at)}>You {'\u00b7'} {when} </span> : <span className="org-request-time">{when}</span>;
+}
 
 /** LightTime in front of words he sent from a field of thread `t`, where they stand in its place. */
 export function SentTime({ s, t, now }: { s: SentInPlace; t: OrgThread; now: number }) {
@@ -37,39 +29,25 @@ export function SentTime({ s, t, now }: { s: SentInPlace; t: OrgThread; now: num
   return <><LightTime at={s.at} now={now} you />{reactionsOf(m)}</>;
 }
 
-export function LightSaid({ m, t, onShow, waits, sent, lead, children }: { /** The agent said nothing since: its chat is where he follows it. */ waits?: boolean; /** He just sent it: its place has a key of its own for the rest (sent-whole.tsx). */ sent?: boolean; m: OrgThreadMessage; t: OrgThread; onShow: ((m: OrgThreadMessage) => void) | null; lead: ReactNode; children?: ReactNode }) {
-  const ref = useRef<HTMLDivElement>(null), [whole, setWhole] = useState(false), [pictures, setPictures] = useState(0);
-  // As drawn: those sent with it, those his words name by their place, and those on their way.
-  useLayoutEffect(() => { setPictures(ref.current?.querySelectorAll('.org-thread-q img').length ?? 0); }, [m, children]);
-  const says = pictures ? `${pictures} ${pictures > 1 ? 'pictures' : 'picture'}` : '';
-  // Where his words are cut: right after them, whatever stands before the key.
-  const dots = <span className="org-request-more-dots">{'\u2026'} </span>;
-  useLayoutEffect(() => {
-    const words = ref.current?.querySelector('.org-request-mine-words');
-    if (!words || typeof ResizeObserver === 'undefined') return undefined;
-    watchCuts().observe(words);
-    return () => watchCuts().unobserve(words);
-  }, []);
-  const toChat = !!waits && !!onShow;
-  // Words that are all in sight have nothing to open: a press on them changes nothing.
-  const turn = () => {
-    if (!whole && !toChat && !pictures && !ref.current?.hasAttribute('data-cut')) return;
+export function LightSaid({ m, t, now, onShow, short, past, rest, children }: { /** He opened the line they are in: grey, as what is handled. */ past?: boolean; m: OrgThreadMessage; t: OrgThread; now: number; /** Words nothing answered yet: their chat is where he follows them. */ onShow: ((m: OrgThreadMessage) => void) | null; /** An answer he has not read stands under it. */ short: boolean; /** What opens the rest of words he just sent, beside their time (sent-whole.tsx). */ rest?: ReactNode; children?: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null), [whole, setWhole] = useState(false), was = useRef(short);
+  // Once one line it stays one while the card is drawn: his press on the answer under it makes no line more over it.
+  if (short) was.current = true;
+  // One line of his words has no room for his pictures: it says how many there are.
+  const cut = was.current && !whole, pictures = m.images?.length ?? 0;
+  const open = (e?: KeyboardEvent) => {
+    e?.preventDefault();
     // What he pressed stays: the list holds these words, not the row at the middle of the view, which they push down.
     const at = ref.current, box = at && scrollerOf(at);
     if (at && box) holdInBox(box, { el: at });
-    setWhole(!whole);
+    setWhole(true);
   };
   return (
-    <div ref={ref} className="org-request-mine" data-whole={whole ? '' : undefined} data-pictures={pictures || undefined} data-to-chat={toChat ? '' : undefined}>
-      <Bubble m={m} t={t} onShow={null} {...(sent ? {} : { onTurn: turn })} lead={lead}>
+    <div ref={ref} className={`org-request-mine${cut ? ' is-short' : ''}${past ? ' is-past' : ''}`} {...(cut ? { role: 'button', tabIndex: 0, title: 'Show all of it', onKeyDown: (e: KeyboardEvent) => { if (e.key === 'Enter' || e.key === ' ') open(e); } } : {})}>
+      <Bubble m={m} t={t} onShow={cut ? null : onShow} {...(cut ? { onTurn: () => open() } : {})}>
         {children}
-        {whole && toChat && <button type="button" className="btn btn-link btn-sm btn-link-strong org-request-to-chat" data-testid="org-request-to-chat" title="Show this message in the chat" {...STAY_LIVE} onClick={() => onShow(m)}>Show in chat</button>}
+        {underWords(m, <>{cut && pictures > 0 && <>{picturesWord(pictures)} {'\u00b7'} </>}{sentAt(m.at, now)}{rest}</>)}
       </Bubble>
-      {/* Open, it is the keyboard's way back alone: a press on the words is the pointer's. */}
-      <span className="org-request-more">
-        {!whole && says && <>{dots}<span className="org-request-pictures">{says}</span></>}
-        <button type="button" className="btn btn-link btn-sm btn-link-strong org-request-more-key" data-testid="org-request-more" aria-expanded={whole} aria-label={whole ? 'Show less of what you wrote' : 'Show all of what you wrote'} {...STAY_LIVE} onClick={turn}>{whole ? 'Less' : <>{!says && dots}More</>}</button>
-      </span>
     </div>
   );
 }

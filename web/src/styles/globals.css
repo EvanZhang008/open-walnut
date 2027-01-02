@@ -93,6 +93,9 @@
      share one corner and one padding (standard.md, "Cards"). */
   --ask-card-radius: var(--radius-lg);
   --chat-bubble-radius: 18px;
+  /* The words of a chat, and of a card that reads like one (the lighter thread card): between two steps of the scale below, on purpose. */
+  --chat-text: 14px;
+  --chat-text-phone: 16px;
   --ask-card-pad: 12px 12px 8px;
   /* Type scale (standard.md, Tokens). Nothing in the UI sits between these. */
   --font-size-xs: 11px;  /* labels, badges, counts */
@@ -2201,7 +2204,7 @@ html .notification-feed-item.wn-notice:focus-visible { outline: 2px solid var(--
 .session-msg {
   padding: 10px 14px;
   border-radius: var(--chat-bubble-radius); /* shape: a chat message bubble, also where a thread card box shows his words as the key to that message (thread-card-boxes.tsx) */
-  font-size: 14px;
+  font-size: var(--chat-text);
   line-height: 1.6;
   /* NO content-visibility here (removed 2026-08-13, inc-1786603990062).
      `content-visibility:auto` + `contain-intrinsic-size: auto 120px` made

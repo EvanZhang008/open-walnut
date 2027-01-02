@@ -9,7 +9,6 @@ import { cardHeads, type RequestHead } from '@/components/org/request-runs';
 import { sameWords } from '@/components/org/thread-tldr';
 import { decisionUnder } from '../org/thread-card-boxes-model';
 
-type Kept = { id?: string; kind?: string; ask?: string };
 const heads = new WeakMap<OrgThread, ReadonlyMap<string, RequestHead>>();
 /** Read once for a thread as it stands, whichever of its cards asks. */
 function headsOf(t: OrgThread): ReadonlyMap<string, RequestHead> {
@@ -23,16 +22,19 @@ function headsOf(t: OrgThread): ReadonlyMap<string, RequestHead> {
 export interface CardWords {
   /** The reply the card is (PartStanding.of), and the box of the thread's card it is. */
   reply?: string | undefined; box?: string | undefined;
-  /** What it asks him, and whether the thread asks that now. */
-  ask?: string | undefined; asks: boolean;
+  /** Whether the thread asks him now what the card asks. */
+  asks: boolean;
+}
+
+/** The message of the thread a card's words stand under, by its id: his question, for the line over the answer. A decision he answered is known by its stored reply, as every card is, never by its words. */
+export function askedOf(t: OrgThread, c: CardWords): string | undefined {
+  return (c.asks ? decisionUnder(t, t) : undefined)
+    ?? (c.reply ? [...t.messages].reverse().find((m) => (m as { replies?: Array<{ id?: string }> }).replies?.some((r) => r.id === c.reply))?.id : undefined)
+    ?? c.box;
 }
 
 export function requestOfCard(t: OrgThread, c: CardWords): RequestHead | undefined {
-  const of = (is: (r: Kept) => boolean): string | undefined => [...t.messages].reverse().find((m) => (m as { replies?: Kept[] }).replies?.some(is))?.id;
-  const under = (c.asks ? decisionUnder(t, t) : undefined)
-    ?? (c.reply ? of((r) => r.id === c.reply) : undefined)
-    ?? (c.ask ? of((r) => r.kind === 'ask' && sameWords(r.ask, c.ask)) : undefined)
-    ?? c.box;
+  const under = askedOf(t, c);
   const h = (c.reply ? headsOf(t).get(c.reply) : undefined) ?? (under ? headsOf(t).get(under) : undefined);
   return h?.n ? h : undefined;
 }

@@ -54,6 +54,7 @@ import { threadBadge } from './thread-badge';
 import { useAtWork } from './at-work-hooks';
 import { FROM_BELOW, ownerName, threadOrigin } from './thread-origin';
 import { ThreadState } from './ThreadState';
+import { useLastAnswer } from './last-answer';
 import { CardHeadName, useCardNames, useConversations, useHeadBadge, useHeadStatus, useHeadLine, useStayHeld } from './ConversationStatus';
 import { ThreadIdMark } from './ThreadIdMark';
 import { useShowHiddenLines } from '@/hooks/useShowHiddenLines';
@@ -88,7 +89,6 @@ import { KEYS_BELOW_CARD, useKeysBelow } from './keys-below';
 import { LIGHT_CARD, useLightCard } from './light-card';
 import { bringBack } from './request-pieces';
 import { LightDetails } from './thread-light-details';
-import { useOneAnswer } from './thread-light-count';
 import { LightAckAll } from './thread-light-foot';
 import { LightHead } from './thread-light-head';
 import { useWatchBar, WatchKey } from './ThreadWatchBar';
@@ -127,7 +127,7 @@ const NO_SHARED: ReadonlySet<string> = new Set();
 /** A reply of his this card sent: `m` as the server filed it, or his words while they are on their way (`sending`). `says`: what his stay calls it (stay-sent.ts StaySent `text`): the option he picked, else his words. `box`: words to a box of the card, which says them once they are taken. */
 interface SentHere { m: OrgThreadMessage; says: string; sending?: true; whole?: boolean; box?: boolean }
 
-export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole }: {
+export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, snoozed, listed, foldable = true, approvals, foldPlace, focused = false, readWhole, compact }: {
   node: string;
   /** Drawn in a bound room (the top of a chat): its title is not renamed there, as the node's own card's. */
   readWhole?: boolean;
@@ -150,6 +150,8 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   foldPlace?: FoldPlace;
   /** A jump just landed on it (a chat's thread link, a Tree row: thread-focus.ts): a folded card opens, and it is marked a moment as the node's own card is. */
   focused?: boolean;
+  /** Drawn compact above a chat, as the node's own card is there (OrgThreads.tsx CompactCard): read by the lighter card alone. */
+  compact?: { onShowAll: () => void };
 }) {
   const openTask = useOpenTask();
   const [failed, setFailed] = useState<string | null>(null);
@@ -353,9 +355,9 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const underField = keysBelow ? <FieldLine to={{ task_id: owner.task_id, title: below.title }} note={fieldNote} /> : goesTo;
   // The lighter card's foot (thread-light-foot.tsx), as on the node's own cards.
   // Opened by hand, its reply is there again after a reload of the page, as on the node's own cards (card-opens.ts).
-  const [replies, setReplies] = useKeptOpen(t.id, 'replies'), oneAnswer = useOneAnswer(t, boxes), toThread = lightCard && !!boxReply;
+  const [replies, setReplies] = useKeptOpen(t.id, 'replies'), toThread = lightCard && !!boxReply;
   const lightFoot = lightCard ? {
-    reply: toThread ? <LightReply t={asks} owner={undefined} leave={leave} boxes={boxes} asks={decidesHere(asks)} slot={fieldSlot} now={now} reply={boxReply} open={replies} onOpen={setReplies} one={oneAnswer} post={async (text, images, box, press) => { await post(text, images, { ...(box ? { box } : {}), ...(press ? { press } : {}) }); return true; }} /> : null,
+    reply: toThread ? <LightReply t={asks} owner={undefined} leave={leave} boxes={boxes} asks={decidesHere(asks)} slot={fieldSlot} now={now} reply={boxReply} open={replies} onOpen={setReplies} post={async (text, images, box, press) => { await post(text, images, { ...(box ? { box } : {}), ...(press ? { press } : {}) }); return true; }} /> : null,
     ack: t.closed || carriedAck ? null : <LightAckAll t={t} boxes={boxes} onAck={(p, some) => (decides || some ? ackEachBox(leave, p) : void leave.patch(p))} />,
   } : undefined;
   // The card's own field, at its end while it asks him nothing (card-foot-field.ts).
@@ -392,7 +394,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
   const desc = card?.summary.whole ? card.summary : null;
   // The line its head draws (useHeadLine, the one CardHeadName below draws), the one its boxes and summary read (bodyWithoutHead).
   const headAsk = t.heldAsk?.ask;
-  const headLine = useHeadLine(t, { ...(headAsk ? { ask: headAsk } : {}), drawn: headDrawn, desc });
+  const headLine = useHeadLine(t, { ...(headAsk ? { ask: headAsk } : {}), drawn: headDrawn, desc, answer: useLastAnswer(t) });
   const detailDrawn = detailShown ? bodyWithoutHead(detailShown, headLine) : detailShown;
   // The decision box's parts: its question (the switch off, this card has no title of its own: the question stands for it; on, it is
   // dropped only when its title says it, never for the head's line), its description once, its choices and its field.
@@ -429,7 +431,7 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
       <AskCardFrame
         testId="org-thread-popped"
         data={{ 'data-can-answer': t.can_answer_now === false ? 'false' : 'true' }}
-        {...(foldable ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeLive: lightCard, closeStay: <FoldStayHead threadId={t.id} /> } : {})}
+        {...(foldable && !lightCard ? { onClose: fold.fold, closeLabel: THREAD_CLOSE_LABEL, closeTestId: 'org-thread-close', closeStay: <FoldStayHead threadId={t.id} /> } : {})}
         title={lightCard ? null : (<>
           <NewsKey thread={t.id} /><ThreadState badge={badge} threadId={t.id} />
           {/* The task below it came from, by name, which opens it (thread-origin.ts): at the right of
@@ -442,13 +444,13 @@ export function PoppedThreadCard({ node, backing, name, t, state, tasks, now, sn
         // Else its decision says its question in its own box (boxed), or the card's question line.
         {...(names ? { question: <><CardHeadName t={t} title={readWhole ? true : state} {...(t.heldAsk?.ask ? { ask: t.heldAsk.ask } : {})} {...watchKey} drawn={headDrawn} desc={desc} line={headLine} />{(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}</> } : decision ? {} : { question: <AgentText compact inline {...threadSummarySource(t)} text={askRow || t.title} shortLinks testId="org-thread-popped-ask" /> })}
         {...(lightCard ? { question: <>
-          <LightHead t={t} state={readWhole ? undefined : state} line={headLine} needs={badge.group === 'needs' || badge.group === 'read'} word={badge.label} ago={inTime ? <>updated <Ago at={t.updatedAt} now={now} /></> : null} open={details} onOpen={setDetails} controls={detailsId}
-            tools={{ snooze: { current: until, to: (at) => void leave.patch({ snooze: at }) }, ...(toThread && oneAnswer && !replies ? { reply: () => setReplies(true) } : {}), unread: () => (boxed ? bringBack(leave, t, boxes) : null) }} />
+          <LightHead t={t} state={readWhole ? undefined : state} line={headLine} open={details} onOpen={compact ? compact.onShowAll : setDetails} controls={detailsId}
+            tools={{ snooze: { current: until, to: (at) => void leave.patch({ snooze: at }) }, ...(toThread && !compact ? { reply: () => (fieldSlot.slot.footed.current ? null : () => setReplies(true)) } : {}), ...(foldable ? { fold: () => pressKeepingFocus(fold.fold) } : {}), unread: () => (boxed ? bringBack(leave, t, boxes) : null) }} />
           {details && <LightDetails id={detailsId} t={t} state={state} node={node} description={description} words={cardWords} from={fromBelow} at={t.updatedAt} now={now} />}
           {(keysBelow ? askHeld && askRow : askShown) ? <AgentText compact inline {...threadSummarySource(t)} text={askRow} shortLinks testId="org-thread-popped-ask" /> : null}
         </> } : {})}
         detail={boxed
-          ? <ThreadCardBoxes t={justSaid ? boxThread : t} sent={inPlace} boxes={beside.boxes} description={description} {...(lightCard ? { describedAbove: true as const, foot: lightFoot } : {})} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
+          ? <ThreadCardBoxes t={justSaid ? boxThread : t} sent={inPlace} boxes={beside.boxes} description={description} {...(lightCard ? { describedAbove: true as const, foot: lightFoot, ...(compact ? { compact } : {}) } : {})} decides={decides && !keysBelow} now={now} state={state} leave={leave} node={node} reply={boxReply} {...(tasks ? { tasks } : {})} {...(decision ? { decision } : {})} />
           : replyCard && replyBody && card
           ? <ThreadReplyBody t={t} entries={card.entries ?? []} holding={card.waiting.filter(isInterim)} desc={card.summary.whole ? card.summary : null} name={below.title} now={now} leave={leave} ackEach={unreadReplyAbove(t, now)} cardAck={carriedAck} decision={decidesHere(t)} tasks={tasks} />
           : detailShown?.trim() ? <AgentText compact pictures {...threadSummarySource(t)} text={detailDrawn ?? ''} shortLinks testId="org-thread-popped-summary" /> : undefined}

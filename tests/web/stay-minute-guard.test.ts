@@ -55,8 +55,8 @@ describe('a greyed card has one clock', () => {
     expect(card.slice(from, asks)).not.toMatch(/elementFromPoint\(|return (card|pressed)/)
   })
   it('runs in no card inside a chat, and draws no ring there', () => {
-    const calls = [...src].flatMap(([f, s]) => (s.match(/\buseAckStay\(use[^\n]*/g) ?? []).map((line) => [f, line] as const))
+    const calls = [...src].flatMap(([f, s]) => (s.match(/\buseAckStay\((?!served: )[^\n]*/g) ?? []).map((line) => [f, line] as const))
     expect(calls.filter(([f]) => f === 'ThreadRefCard.tsx').every(([, line]) => /\bnoClock: true\b/.test(line))).toBe(true)
-    expect(calls.filter(([, line]) => /\bnoClock\b/.test(line)).map(([f]) => f), 'only there').toEqual(['ThreadRefCard.tsx'])
+    expect([...new Set(calls.filter(([, line]) => /\bnoClock\b/.test(line)).map(([f]) => f))], 'only there').toEqual(['ThreadRefCard.tsx'])
   })
 })

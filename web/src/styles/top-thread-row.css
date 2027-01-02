@@ -81,6 +81,8 @@ html .top-row-float.wn-overlay[data-fills] { height: var(--menu-max-height, 70vh
 .session-panel-input[data-card-over] { background: var(--bg); }
 .session-panel-input[data-card-over]:not(:focus-within, :hover) > .chat-input-container { opacity: .5; }
 .top-row-float > .org-thread-list { margin: 0; padding: 0; }
+/* A card that reads like a chat has no frame of its own in it: the float is its frame, and the card's ground goes over the 6 px round it (in dark the float's own is another). */
+.top-row-float-list > .org-thread.thread-light.is-keys-below { border: 0; border-radius: 0; box-shadow: 0 0 0 6px var(--card-bg); }
 /* The card's pinned head and last rows rest on the float's own edges: no words show in its 6 px over or under them. */
 .top-row-float > .top-row-float-list { --head-top: -6px; --list-foot: 6px; }
 /* The head says it waits on him, right over the decision: its box says only when. */

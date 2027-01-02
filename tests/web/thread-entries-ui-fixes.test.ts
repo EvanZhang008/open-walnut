@@ -26,7 +26,7 @@ describe('U2: compact, the newest entry first', () => {
     const top = read('web/src/components/org/TopThread.tsx')
     // The bar's compact card; the row of the cards mode floats the same card whole (TopThreadRow.tsx).
     expect(top).toMatch(/const showAll = readWhole \?\? \(\(\) => openThread\(task\.id, t\.id\)\);/)
-    expect(top).toMatch(/\{\.\.\.\(whole \? \{\} : \{ compact: \{ onShowAll: showAll \} \}\)\}/)
+    expect(top).toMatch(/\{\.\.\.\(whole \? \{\} : \{ compact: \{ onShowAll: showAll, \.\.\.\(light \? \{ keysBelow: true \} : \{\}\) \} \}\)\}/)
     for (const f of ['web/src/components/org/OrgThreads.tsx', 'web/src/components/org/PoppedThreadCard.tsx']) {
       expect(read(f), f).not.toMatch(/compact=\{\{/)
     }

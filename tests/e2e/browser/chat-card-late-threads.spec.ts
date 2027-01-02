@@ -6,6 +6,7 @@
  * deleted after a week), which only the server can say, as a thread of another task is not in the chat's list either.
  * The chat's rows are mocked over a real lead task; its threads and where they are come from the real server.
  */
+import { LIGHT_RUN } from './card-look-run'
 import { expect, test, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { cardOpenLine } from '../../../src/lib/card-tag'
@@ -55,15 +56,16 @@ test.afterAll(async ({ request }) => {
   if (release) await release(request)
 })
 
-/** The beds whose card is out of the fold, top first: where its words start, and whether any of its row is in the chat's box. */
-const cardsOf = (page: Page) => page.locator('.session-history').first().evaluate((box) => {
+/** The beds whose card is whole and out of the fold, top first: where its words start, and whether any of its row is in the chat's box. */
+/** In the lighter look each card is by itself: whether the card is in the box, not the row it stands in. */
+const cardsOf = (page: Page) => page.locator('.session-history').first().evaluate((box, alone) => {
   const view = box.getBoundingClientRect()
-  return [...box.querySelectorAll<HTMLElement>('[data-testid="chat-thread-card"]')].filter((c) => c.offsetHeight).map((c) => {
-    const row = c.closest('[data-message-id]')!.getBoundingClientRect()
+  return [...box.querySelectorAll<HTMLElement>('[data-testid="chat-thread-card"]')].filter((c) => c.offsetHeight && !c.matches('[data-handled="shut"]')).map((c) => {
+    const row = (alone ? c : c.closest('[data-message-id]')!).getBoundingClientRect()
     const said = c.querySelector('[data-testid="chat-thread-card-words"]')!.getBoundingClientRect()
-    return { bed: Number(/Bed (\d+) is dug\. /.exec(c.textContent ?? '')?.[1]), seen: row.bottom > view.top && row.top < view.bottom, top: Math.round(said.top) }
+    return { bed: Number(/Bed (\d+) is dug\. /.exec(c.textContent ?? '')?.[1]), seen: row.bottom > view.top && row.top < view.bottom, reads: said.top > view.top && said.bottom < view.bottom, top: Math.round(said.top) }
   })
-})
+}, LIGHT_RUN)
 
 for (const [name, id] of [['he is through with them', KEPT], ['their thread is gone', GONE]] as const) test(`${name}: the cards he sees stay as the threads come, the others fold, and the line he reads does not move`, async ({ page }, info) => {
   test.setTimeout(240_000)
@@ -85,7 +87,7 @@ for (const [name, id] of [['he is through with them', KEPT], ['their thread is g
   await expect.poll(async () => (await cardsOf(page)).at(-1)!.seen, { message: 'he reads in the middle of the turn' }).toBe(false)
   let was = await cardsOf(page)
   await expect.poll(async () => { const now = await cardsOf(page), still = JSON.stringify(now) === JSON.stringify(was); was = now; return still }, { intervals: [400] }).toBe(true)
-  const seen = was.filter((c) => c.seen).map((c) => c.bed)
+  const seen = was.filter((c) => c.seen).map((c) => c.bed), inSight = was.filter((c) => c.reads).map((c) => c.bed)
   expect(seen.length).toBeGreaterThan(1)
   await page.screenshot({ path: info.outputPath('1-before.png') })
   // Every frame from here on: where the lines in the middle of the box stand, a card's title and its words each a line. The keeper
@@ -95,15 +97,20 @@ for (const [name, id] of [['he is through with them', KEPT], ['their thread is g
     const view = box.getBoundingClientRect(), middle = (view.top + view.bottom) / 2
     const lines = () => [...box.querySelectorAll('[data-testid="chat-thread-card"]')].flatMap((c) => ['title', 'words'].map((part) => ({ of: `${/Bed \d+/.exec(c.textContent ?? '')?.[0]} ${part}`, top: Math.round(c.querySelector(`[data-testid="chat-thread-card-${part}"]`)?.getBoundingClientRect().top ?? Number.NaN) })))
     w.__tops = lines().filter((l) => Math.abs(l.top - middle) < 200).map((l) => ({ of: l.of, tops: [l.top] }))
+    // After each frame is drawn: what a row over it changed is put right within the frame.
+    const drawn = new MessageChannel(), next = () => requestAnimationFrame(() => drawn.port2.postMessage(0))
+    drawn.port1.onmessage = () => look()
     const look = () => {
       const now = new Map(lines().map((l) => [l.of, l.top]))
       for (const l of w.__tops) { const top = now.get(l.of) ?? Number.NaN; if (!Object.is(l.tops.at(-1), top)) l.tops.push(top) }
-      requestAnimationFrame(look)
+      next()
     }
     look()
   })
   come()
-  await expect.poll(async () => (await cardsOf(page)).map((c) => c.bed), { timeout: 60_000, message: 'the cards he sees, and the turn\'s newest' }).toEqual([...seen, COUNT])
+  // In the lighter look a card takes the words it answers once its thread is read: one he had no more than an edge of is out of his sight by
+  // then, and is one row as the turn's newest is. Of a thread that is gone nothing says he is through with it, and the newest stays as it is.
+  await expect.poll(async () => (await cardsOf(page)).map((c) => c.bed), { timeout: 60_000, message: 'the cards he sees, and the turn\'s newest' }).toEqual(LIGHT_RUN && id === KEPT ? inSight : [...seen, COUNT])
   const tops = await page.evaluate(() => (window as unknown as { __tops: Array<{ of: string; tops: number[] }> }).__tops)
   expect(tops.length).toBeGreaterThan(1)
   expect(Math.min(...tops.map((l) => Math.max(...l.tops) - Math.min(...l.tops))), `the line he reads stays: ${JSON.stringify(tops)}`).toBeLessThanOrEqual(1)

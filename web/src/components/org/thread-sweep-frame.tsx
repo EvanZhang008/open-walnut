@@ -111,9 +111,9 @@ export function dropSweepRooms(root: Element, to: string): void {
  * writes the last number into its foot's line when its numbers choose. Called again whenever what
  * the card draws changes while it has the focus: a write is made only when it differs.
  */
-export function markSweepFrame(frame: HTMLElement): void {
-  const options = sweepOptionsOf(frame);
-  const keys = footKeys({ ack: !!sweepAckOf(frame), options: options.some(pressable) });
+export function markSweepFrame(frame: HTMLElement, brought = false): void {
+  const options = sweepOptionsOf(frame, brought);
+  const keys = footKeys({ ack: !!sweepAckOf(frame, brought), options: options.some(pressable) });
   if (frame.getAttribute(SWEEP_AT) !== keys) frame.setAttribute(SWEEP_AT, keys);
   // One line's room at most, and once given never taken while he may be looking: a key that went leaves it empty. A key that waits only
   // for its answers to have been on his screen, drawn already or not (KEY_WAITS), has it from here on, so its line comes with nothing
@@ -194,8 +194,18 @@ export const markedIn = (frame: Element): HTMLElement | null => (frame.classList
 
 /** What waits for him on a lighter card: each answer and each decision, one inside another once. */
 const waitsOn = (frame: Element): Element[] => { const all = [...frame.querySelectorAll(`[data-needs-him], ${LIGHT_DECIDES}`)]; return all.filter((el) => !all.some((x) => x !== el && x.contains(el))); };
-/** Several wait on a lighter card and none is marked: he scrolled on from the one he was brought to, and no key says which it would act on, so none acts (2026-12-28: one Enter read all five, two of them out of his sight). */
-export const unmarkedMany = (frame: Element): boolean => frame.classList.contains(LIGHT_CARD) && !markedIn(frame) && waitsOn(frame).length > 1;
+/**
+ * What a key of the card acts on, Enter and the numbers alike: the marked answer; else the card, when one thing at most waits on it and
+ * he came to the card itself; else nothing. `brought`: the jump was to one answer of it. That mark goes as he scrolls on, and then no
+ * key acts till he goes to an answer again, though one alone waits: one Enter would read
+ * answers out of his sight, and a number would answer a question with no mark on it.
+ */
+export function keysAt(frame: Element, brought = false): Element | null {
+  if (!frame.classList.contains(LIGHT_CARD)) return frame;
+  return markedIn(frame) ?? (brought || waitsOn(frame).length > 1 ? null : frame);
+}
+/** No key acts for want of a mark alone: the card has something one would act on. */
+export const markFirst = (frame: Element, brought = false): boolean => !keysAt(frame, brought) && (!keysAt(frame) || !!sweepAckOf(frame) || sweepOptionsOf(frame).some(pressable));
 
 /** The Acknowledge keys of the boxes of a card that he could press, those of an answer he has not had on his screen too. */
 const boxKeysOf = (frame: Element): HTMLButtonElement[] => [...frame.querySelectorAll<HTMLButtonElement>(SWEEP_BOX_KEYS.map((id) => `button[data-testid="${id}"]`).join(', '))].filter((b) => pressable(b) && shownKey(b));
@@ -213,13 +223,13 @@ const boxKeysOf = (frame: Element): HTMLButtonElement[] => [...frame.querySelect
  * has not been on his screen (had-on-screen.ts; `unseenLeft`). With an answer marked there, its own key and no
  * other: none on a decision. Null when the card offers none.
  */
-export function sweepAckOf(frame: Element): { keys: HTMLButtonElement[] } | null {
-  const marked = markedIn(frame);
-  if (marked) {
+export function sweepAckOf(frame: Element, brought = false): { keys: HTMLButtonElement[] } | null {
+  const marked = keysAt(frame, brought);
+  if (!marked) return null;
+  if (marked !== frame) {
     const key = marked.matches(LIGHT_DECIDES) ? undefined : [...marked.querySelectorAll<HTMLButtonElement>(MARKED_KEY)].find((b) => pressable(b) && shownKey(b) && !isUnopened(b));
     return key ? { keys: [key] } : null;
   }
-  if (unmarkedMany(frame)) return null;
   const whole = SWEEP_CARD_KEYS.flatMap((id) => keysOf(frame, id)).find(shownKey);
   if (whole) return { keys: [whole] };
   const boxes = boxKeysOf(frame).filter((b) => !isUnseen(b));
@@ -236,8 +246,8 @@ export function nextReadOf(frame: Element, pinned: (answer: Element) => number =
   const key = his.find((b) => { const el = box(b) ?? b, a = el.getBoundingClientRect(); return a.bottom > view.top + pinned(el) + 8 && a.top < view.bottom - 8; }) ?? his[0];
   return key ? { key, answer: box(key) ?? key } : null;
 }
-/** An answer of the card is left that he has not had on his screen: Enter reads it once he has been there. */
-export const unseenLeft = (frame: Element): boolean => !!frame.querySelector(`[${UNSEEN}]`);
+/** An answer of the card (the marked one, where one is) is left that he has not had on his screen: Enter reads it once he has been there. */
+export const unseenLeft = (frame: Element): boolean => { const at = markedIn(frame); return at ? isUnseen(at) || !!at.querySelector(`[${UNSEEN}]`) : !!frame.querySelector(`[${UNSEEN}]`); };
 /** An answer of the card (the marked one, where one is) is left to acknowledge, and he has not opened it. */
 export const unopenedLeft = (frame: Element): boolean => [...(markedIn(frame) ?? frame).querySelectorAll<HTMLButtonElement>(LIGHT_ANSWER_KEY)].some((b) => pressable(b) && shownKey(b) && isUnopened(b));
 
@@ -268,16 +278,16 @@ export const SWEEP_NOT_KEYS: Readonly<Record<string, string>> = {
  * holds the room of its number, and the numbers are counted over those rooms inside this same selector
  * (styles/thread-sweep.css), so the number a key shows is the number that presses it.
  */
-export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option)';
+export const SWEEP_OPTION = '.org-answer-options > :is(.btn, .light-option:not(.is-tick))';
 
 /** Options no number presses: those that take none, and those of a decision he answered, in this visit or before it. He changes that one by a click on it alone (2026-12-29: a number sent a second answer). */
 const NOT_ASKED = '[inert], [data-ack-stay-box], [data-ack-stay], .org-decided-options, .org-thread-box-choices[data-answered]';
 
-/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing, nor with several and none marked. */
-export function sweepOptionsOf(frame: Element, /** With those of a question he has not answered yet in a Request his other presses greyed (the Card view: that one is his still). */ beside = false): HTMLButtonElement[] {
-  const marked = markedIn(frame);
-  if ((marked && !marked.matches(LIGHT_DECIDES)) || unmarkedMany(frame)) return [];
-  return  [...(marked ?? frame).querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest(NOT_ASKED) || (beside && asksStill(b)));
+/** The options a card draws for its decision, in the order drawn: the number keys press them (1 is the first). With an answer marked, that one's own: none where it asks nothing, nor where no key acts (keysAt). */
+export function sweepOptionsOf(frame: Element, brought = false, /** With those of a question he has not answered yet in a Request his other presses greyed (the Card view: that one is his still). */ beside = false): HTMLButtonElement[] {
+  const at = keysAt(frame, brought);
+  if (!at || (at !== frame && !at.matches(LIGHT_DECIDES))) return [];
+  return [...at.querySelectorAll<HTMLButtonElement>(SWEEP_OPTION)].filter((b) => !b.closest(NOT_ASKED) || (beside && asksStill(b)));
 }
 /** `el` is of a question kept open beside a thread's own that he has not answered, in a box or a Request greyed by what he did to the rest of it. */
 export const asksStill = (el: Element): boolean => !!el.closest('[data-testid="org-thread-kept-answer"]:not([data-answered])') && !el.closest('[inert], [data-ack-stay]');

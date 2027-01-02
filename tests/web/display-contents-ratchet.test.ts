@@ -110,9 +110,6 @@ const KNOWN_RULES: ReadonlyArray<readonly [string, Finding]> = [
   ['web/src/styles/settings-task-providers.css :: .tp-rule-list', 'one value'],
   ['web/src/styles/sidebar-peek.css :: .rail-item-pill-body', 'one value'],
   ['web/src/styles/tasks-page.css :: .tp-toolbar .tp-chip[data-fit-button] .wn-chip-label', 'one value'],
-  ['web/src/styles/thread-light-card.css :: .org-request-mine-words :is(.org-thread-words-fold, .org-thread-words)', 'one value'],
-  // The head's name and latest line on a narrow card take cells of the head's own grid; under it are a title, its field and a line key.
-  ['web/src/styles/thread-light-card.css :: @container thread-cards (max-width: 640px) :: .thread-light-name', 'flips, no container'],
   // By conversation: the thread's name and "1 to decide" stand in the item's own row on a wide item, in a wrapping row of their own on a narrow one; under it are a key and a line key.
   ['web/src/styles/thread-light-time.css :: .light-from-main', 'flips, no container'],
   ['web/src/styles/thread-map.css :: .thread-map-list', 'one value'],

@@ -122,6 +122,8 @@ export interface CardBox<M extends ViewMessage = ViewMessage> {
   asks?: true;
   /** Which question of the thread that is: the stored message it is, for two can be put with the same words (2026-12-29: one stood over the other's options). */
   askOf?: string;
+  /** On the decision's box: the question it asks, by which the same one put again under another message is known for it. */
+  asking?: { askId?: string; ask?: string };
   /** On one of `more` as a box of its own: news on the way to an answer, read. */
   note?: true;
 }

@@ -4,11 +4,12 @@
  * in the list, an item of By conversation, a card in the chat. Its looks are the thread-light-*.css
  * sheets, each rule under that class, so a card without it is drawn as before.
  *
- * Not the bounded card above a chat (keys-below.ts KeysBelowPlace), nor the option rows of the inbox
+ * The card above a chat is drawn so too, in its bounded room (useLightAbove; top-thread-light.css). Not the option rows of the inbox
  * and the Boards: none of them has the class. A part drawn in both asks useLightCard() where it is drawn.
  */
 import { createContext } from 'react';
-import { useExperimental } from '@/hooks/useExperimental';
+import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
+import { replyIsCardIn } from '@open-walnut/thread-view';
 import { useKeysBelow } from './keys-below';
 
 /** The class of a card drawn lighter. */
@@ -19,6 +20,15 @@ export function useLightCard(): boolean {
   const on = useExperimental('threads_light_card');
   const requests = useExperimental('threads_request_response');
   return useKeysBelow() && requests && on;
+}
+
+/**
+ * Is the card above a chat drawn lighter? Asked by what draws it (TopThread.tsx, ThreadAskCard.tsx), which then gives it the place of a card
+ * in the list (keys-below.ts KeysBelowPlace). Only as boxes: a plain card there has no lighter parts.
+ */
+export function useLightAbove(): boolean {
+  const light = useLightCard(), boxes = useExperimental('threads_card_boxes');
+  return replyIsCardIn(useExperimentalFlags()) && boxes && light;
 }
 
 /** The card's head holds its tools (thread-light-head.tsx), so the row at its foot draws none of them (thread-card-answer.tsx ThreadTools). */

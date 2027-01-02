@@ -19,6 +19,8 @@ import { forgetBegun, hadTo, hadToAnswer, noteBegun } from './words-begun';
 import { UNDONE, afterGrace, undoAck } from './ack-grace';
 import { useAckUndoToast } from './ack-undo-toast';
 import { DecisionAckKey } from './decision-ack-key';
+import { asAsked } from './kept-question';
+import { PickUndo } from './pick-undo';
 import { DECISION_ACK_TEXT, isDecisionAck } from '../../../../src/core/org/decision-ack';
 import { QUESTION_ANSWERED, questionSaid } from '../../../../src/core/org/box-ref';
 import { acksAnswered } from '../../../../src/core/org/ack-of-answered';
@@ -433,6 +435,7 @@ export function DecisionChoices({ t, onFollowUp, state, field }: { t: OrgThread;
         } />
         {goesTo && <GoesTo to={goesTo} />}
       </>)}
+      <PickUndo askId={decided?.change ? asAsked(t).askId : undefined} draft={draft} />
       <DecisionAckKey waits={choiceHeld ? '' : t.id} onAck={choiceHeld || decided ? null : choice.ack} />
       {/* Another option he pressed since says on its own row that it did not go (ask-options.tsx). */}
       {!past && <ChoiceStatus c={decided?.change ? { ...choice, failed: false } : choice} />}

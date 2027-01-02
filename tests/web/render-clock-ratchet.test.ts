@@ -56,6 +56,8 @@ const PINNED: Record<string, { n: number; why: string }> = {
   'web/src/components/org/useAckStay.tsx': { n: 2, why: 'stamps when the list first read a card another\'s write took out of it, as the start of that card\'s stay (gone-stay.ts): it judges no window; and the lists\' own clock (useThreadLists.ts): a snooze over within the minute ends the grey at the re-read its end asks for, never later than the page\'s minute' },
   'web/src/components/org/TopThread.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/passwords/LockScreens.tsx': { n: 2, why: OWN_CLOCK },
+  'web/src/components/sessions/chat-card-handled.tsx': { n: 3, why: 'stamps when a card was drawn, and judges once, as its thread is first read, whether it was done before; what stands for its minute ends by a timer of its own' },
+  'web/src/components/sessions/chat-card-lighter.tsx': { n: 1, why: 'where the ring of the minute starts as it is drawn: from there its own animation goes on' },
   'web/src/components/sessions/DraftFallbackNotice.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/sessions/SessionBrowserCard.tsx': { n: 1, why: OWN_CLOCK },
   'web/src/components/sessions/SessionBrowserReplay.tsx': { n: 1, why: OWN_CLOCK },

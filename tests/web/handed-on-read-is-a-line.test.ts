@@ -100,8 +100,6 @@ const openAll = async () => { for (let i = 0; i < 8; i++) { const el = host.quer
 function folded(works: boolean, beside: Made['beside'], when: string) {
   const all = text(host)
   if (!works) expect(requests().map(text).filter((x) => x.includes('WIP')), `nobody works on it, ${when}`).toEqual([])
-  // A lighter card with nothing else on it comes with its handled ones open: he opened the card to read them.
-  if (beside === 'nothing' && host.querySelector('[data-testid="org-thread-handled"][aria-expanded="true"]')) return
   for (const words of works ? [PASSED[1]!, PASSED[3]!] : PASSED) expect(all.includes(words), `"${words}" is in the line, ${when}: ${all}`).toBe(false)
   expect(all.match(WAITING), `whom it was handed to is in the line, ${when}: ${all}`).toBeNull()
   expect(all, when).not.toMatch(/No reply yet/i)
@@ -110,12 +108,12 @@ function folded(works: boolean, beside: Made['beside'], when: string) {
   for (const words of [...FRESH, ASK]) expect(all.includes(words), `"${words}" stands open, ${when}: ${all}`).toBe(true)
   expect(host.querySelectorAll('[data-testid="org-answer-option"]').length, when).toBe(2)
 }
-/** The line opened: his two messages and their answers, each once, and in each Request that has any of them, whom the work went to once and WIP while that one works. */
+/** The line opened: his two messages and their answers, each once, and in each Request that has any of them, whom the work went to once and WIP while that one works; a lighter card says WIP only while nothing in that Request is his to read. */
 async function opened(works: boolean, when: string) {
   await openAll()
   const all = text(host), its = requests().map(text).filter((x) => PASSED.some((words) => x.includes(words)))
   for (const words of PASSED) expect(all.split(words).length - 1, `"${words}" once, ${when}: ${all}`).toBe(1)
-  expect(its.map((x) => [x.match(WAITING)?.length ?? 0, x.match(/WIP/g)?.length ?? 0]), `${when}: ${all}`).toEqual(its.map(() => [1, works ? 1 : 0]))
+  expect(its.map((x) => [x.match(WAITING)?.length ?? 0, x.match(/WIP/g)?.length ?? 0]), `${when}: ${all}`).toEqual(its.map((x) => [1, works && !(flags.threads_light_card && [...FRESH, ASK].some((words) => x.includes(words))) ? 1 : 0]))
 }
 
 /** In one Request he asks two things, and only the second is answered; `note`: under the first the agent only said how it goes. */

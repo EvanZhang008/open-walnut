@@ -61,8 +61,8 @@ for (const l of Object.keys(LOOKS) as LookName[]) for (const w of WIDTHS) for (c
     await preparePage(page, w < 500 ? { width: 1256, height: 775, theme: 'light' } : { width: w, height: 1000, theme: 'light' }, [...LOOKS[l]])
     await openLead(page, look!.project, T.beds[38]!)
     if (w < 500) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
-    const card = at(page, 'org-thread').and(page.locator(`[data-thread-id="${id}"]`)).first(), head = card.getByTestId('thread-light-news'), inBar = at(page, 'thread-light-where-news'), both = card.getByRole('button', { name: /^Acknowledge (all )?2/ }).filter({ visible: true })
-    // Where he reads: today's card keeps its head over the words, the lighter one has its name in the bar meanwhile.
+    const card = at(page, 'org-thread').and(page.locator(`[data-thread-id="${id}"]`)).first(), head = card.getByTestId('thread-light-news'), inBar = at(page, 'thread-light-new').filter({ visible: true }), both = card.getByRole('button', { name: /^Acknowledge (all )?2/ }).filter({ visible: true })
+    // Where he reads: today's card keeps its head over the words, the lighter one has one key for the whole list in the bar.
     const news = l === 'lighter' ? inBar : head
     await card.scrollIntoViewIfNeeded()
     const more = card.getByTestId('org-answer-more')
@@ -76,7 +76,7 @@ for (const l of Object.keys(LOOKS) as LookName[]) for (const w of WIDTHS) for (c
     await shot(page, `${name}-1-before`)
     // The Reply of his Request too, on today's card: no key takes its width.
     const still = [middle, card.getByTestId('org-thread-title').first(), ...(l === 'today' ? [card.locator('.reply-open-plain').first()] : [])]
-    expect(await moved(page, still, async () => { await nodeSays(page.request, look!.lead, id, { state: 'answered', reply: NEW, latest: 'The ladder is back' }); await expect(news).toHaveText('1 new') })).toEqual(still.map(() => 0))
+    expect(await moved(page, still, async () => { await nodeSays(page.request, look!.lead, id, { state: 'answered', reply: NEW, latest: 'The ladder is back' }); await expect(news).toHaveText(l === 'lighter' ? 'New' : '1 new') })).toEqual(still.map(() => 0))
     await expect(both).toHaveCount(0)
     expect(await clear(news), 'the key is clear to press').toBe(true)
     await shot(page, `${name}-2-came`)

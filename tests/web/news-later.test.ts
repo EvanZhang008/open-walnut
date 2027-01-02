@@ -7,6 +7,13 @@ import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
 import { drawnOf, knownOf, newsWords, readOn, showWaits, waitsUnread } from '../../web/src/components/org/news-later'
 import { readShown } from '../../web/src/components/org/top-stays'
+import { withGave, withQuestion } from '../../web/src/components/org/kept-question'
+import type { ThreadReply } from '../../src/core/org/thread-requests'
+import { leftOnPress } from '../../web/src/components/org/thread-pressed'
+import { hadTo } from '../../web/src/components/org/words-begun'
+import { DECISION_BOX } from '../../web/src/components/org/ack-stay'
+import { drawnTo } from '../../src/core/org/request-replied'
+import { status5Of } from '../../src/core/org/thread-status5'
 import { asksOn } from '../../web/src/components/org/thread-light-count'
 import { heldOn } from '../../src/core/org/held-ask-view'
 import { cardView } from '../../src/core/org/thread-view'
@@ -126,6 +133,37 @@ describe('an answer that comes', () => {
   })
 })
 
+// A press names how far the card he sees goes, or a message behind "1 new" is stored as read by it.
+describe('how far the card goes, said with his press and his words (drawn_to)', () => {
+  const serve = (t: OrgThread): OrgThread => ({ ...t, drawn_to: drawnTo(t as never) }) as OrgThread
+  const asks = reply(1, 'Oak lasts longer.', { kind: 'ask', from: 'ask', ask: 'Which wood?', askId: 'wood', options: ['Oak', 'Larch'] })
+  const needs = { state: 'needs', ask: 'Which wood?', askId: 'wood', needsAt: at(1), options: [{ id: 'a', label: 'Oak' }, { id: 'b', label: 'Larch' }], reply: 'Oak lasts longer.', replyAt: at(1) }
+  const open = serve(thread([his(1, [asks])], needs)), late = serve(thread([his(1, [asks, reply(5, 'The larch came.')])], needs))
+  it('is as far as what is drawn, and all of it once he pressed the key', () => {
+    const had = knownOf(open)
+    readOn(had, late, IN_SIGHT, NOW)
+    expect([open.drawn_to, late.drawn_to, drawn(had).drawn_to]).toEqual([at(1), at(5), at(1)])
+    showWaits(had)
+    expect(drawn(had).drawn_to).toBe(at(5))
+  })
+  it('stops before the first that waits, also where a later one is drawn: nothing not drawn is ever before it', () => {
+    const had = knownOf(open), two = serve(thread([his(1, [asks, reply(5, 'The larch came.')]), his(2, [reply(6, 'The gate is shut.')])], needs))
+    readOn(had, late, IN_SIGHT, NOW); readOn(had, two, (on) => on === 'tm-0000000000b1', NOW)
+    expect(texts(drawn(had))).toEqual(['Oak lasts longer.', 'The gate is shut.'])
+    expect(drawn(had).drawn_to).toBe(at(1))
+  })
+  it('with a server that says none the page says none', () => {
+    const had = knownOf(thread([his(1, [asks])], needs))
+    readOn(had, thread([his(1, [asks, reply(5, 'The larch came.')])], needs), IN_SIGHT, NOW)
+    expect('drawn_to' in drawn(had)).toBe(false)
+  })
+  it('and the page itself counts it as his after the press (what the server does with each of his ways: tests/web/light-card-waiting-acts.test.ts)', () => {
+    const had = knownOf(open)
+    readOn(had, late, IN_SIGHT, NOW)
+    expect(leftOnPress(late, [{ id: DECISION_BOX, drewTo: hadTo(drawn(had)) } as never]).his).toBe(true)
+  })
+})
+
 describe('his own part is never held', () => {
   it('a question the thread first keeps with his answer to it, read with the reply to that answer: only the reply waits', () => {
     const ask = 'Which paint does the bench get?', why = 'Two tins stand open in the shed.', askId = 'ask-000000d1'
@@ -135,6 +173,21 @@ describe('his own part is never held', () => {
     const t = drawn(had)
     expect(texts(t)).toEqual(['The hinge is on.', why])
     expect([t.reply, t.replyAt, t.state], 'nor does the card say the question again as words of its own').toEqual([undefined, undefined, 'working'])
+  })
+  it('a message of his that comes with its reply already is drawn at once, its picture too: the reply alone waits', () => {
+    // As the store keeps an answered message: with the answer beside it, and each message's own status.
+    const served = (t: OrgThread) => ({ ...t, status5: status5Of(t as never, NOW) }) as OrgThread
+    const first = served(thread([his(1, [reply(1, 'The hinge is on.')], { answer: { text: 'The hinge is on.', at: at(1) } })], { reply: 'The hinge is on.', replyAt: at(1) }))
+    const had = knownOf(first), both = served(thread([first.messages[0] as unknown as Row, his(2, [reply(12, 'It holds in the wind.')], { text: 'And this one?', images: ['/tmp/garden/hinge.png'], answer: { text: 'It holds in the wind.', at: at(12) } })], { state: 'answered', reply: 'It holds in the wind.', replyAt: at(12) }))
+    readOn(had, both, IN_SIGHT, NOW)
+    const t = drawn(had)
+    expect(t.messages.map((m) => [m.text, (m as { images?: string[] }).images])).toEqual([['Ask 1', undefined], ['And this one?', ['/tmp/garden/hinge.png']]])
+    expect([...had.waits.values()].map((w) => w.reply.text)).toEqual(['It holds in the wind.'])
+    expect([texts(t), t.reply], 'nothing of the reply is said').toEqual([['The hinge is on.'], 'The hinge is on.'])
+    expect(t.messages[1]).not.toHaveProperty('answer')
+    expect((t as unknown as { status5: { unanswered?: string[] } }).status5.unanswered, 'its answer is still to come, as far as he can see').toEqual(['tm-0000000000b2'])
+    showWaits(had)
+    expect(texts(drawn(had))).toEqual(['The hinge is on.', 'It holds in the wind.'])
   })
   it('his words, and what became of a message drawn', () => {
     const had = knownOf(FIRST)
@@ -179,8 +232,88 @@ describe('a decision that comes', () => {
     readOn(had, asking(2, 'Paint it?', both), IN_SIGHT, NOW)
     readOn(had, asking(2, 'Paint it?', [ask(1, 'Oak or larch?', { acted: { how: 'choice', at: at(3) } }), both[1]!]), IN_SIGHT, NOW)
     expect(drawn(had).state).toBe('working')
-    expect(drawn(had).ask).toBeUndefined()
+    expect(asksOn(drawn(had), undefined, NOW).decide, 'nothing to decide').toBe(0)
+    expect(drawn(had), 'no option to press').not.toHaveProperty('options')
     expect(had.waits.size).toBe(1)
+  })
+  // While he looks, a question he answered is kept on the row as it asked him, his answer beside it (kept-question.ts withGave). Read as
+  // one that waits, it was open again with an Acknowledge, till he pressed the key (2027-01-01).
+  it('is over once he answered it, kept as it asked him while he looks, and is named on as the thread names it', () => {
+    const put = ask(2, 'Paint it?'), ended = ask(2, 'Paint it?', { acted: { how: 'choice', at: at(3) } })
+    const gave = withQuestion(undefined, { asked: put as unknown as ThreadReply, ended: ended as unknown as ThreadReply })
+    const served = (late: Row[]): OrgThread => { const { options: _, ...t } = asking(2, 'Paint it?', [ended, ...late]) as unknown as Row; return withGave({ ...t, state: 'working' } as unknown as OrgThread, gave) }
+    // At his press the stay holds the card as it asked him; the answer to it comes and ends that.
+    const had = knownOf(asking(2, 'Paint it?', [put]))
+    readOn(had, withGave(asking(2, 'Paint it?', [ended]), gave), IN_SIGHT, NOW)
+    const last = served([reply(5, 'I paint it green.')]), names = (t: OrgThread) => [t.state, t.ask, t.askId, t.needsAt, t.options]
+    readOn(had, last, IN_SIGHT, NOW)
+    expect(had.waits.size).toBe(1)
+    expect(names(drawn(had))).toEqual(names(last))
+    expect(asksOn(drawn(had), undefined, NOW).decide).toBe(0)
+  })
+
+  // With "1 new" on the card, a decision that still waited said "No longer asked" and its options were dead: the card without the
+  // answer that waits named the question by its message, the thread with it by its ask. `over` is what both views ask (useNewsLater.ts useAskedAgain).
+  describe('that still waits on him stays his to answer, whatever comes', () => {
+    const kept = ask(1, 'Oak or larch?', { undecided: true, keptOpen: at(2) }), done = ask(1, 'Oak or larch?', { acted: { how: 'choice', at: at(3) } })
+    const said = (r: Row) => { const { askId: _, ...rest } = r; return rest }
+    const SHAPES: Record<string, { n: number; of: (late: Row[]) => OrgThread }> = {
+      'one decision': { n: 1, of: (late) => asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?'), ...late]) },
+      'one decision, an answer before it': { n: 1, of: (late) => asking(2, 'Paint it?', [reply(1, 'The hinge is on.'), ask(2, 'Paint it?'), ...late]) },
+      // As the store keeps it: words that come after the newer one leave that open by its own mark (undecided-write.ts).
+      'two decisions': { n: 2, of: (late) => asking(2, 'Paint it?', [kept, ask(2, 'Paint it?', late.length ? { undecided: true, keptOpen: at(5) } : {}), ...late]) },
+      'two decisions, one answered': { n: 1, of: (late) => asking(2, 'Paint it?', [done, ask(2, 'Paint it?'), ...late]) },
+      'two decisions in two Requests, one answered': { n: 1, of: (late) => ({ ...asking(2, 'Paint it?', []), messages: [his(1, [done]), his(2, [ask(2, 'Paint it?'), ...late])] }) as unknown as OrgThread },
+      'one decision kept as the ask of the thread, on no message': { n: 1, of: (late) => asking(2, 'Paint it?', [reply(1, 'The hinge is on.'), ...late]) },
+      'one decision whose message was stored without its id': { n: 1, of: (late) => asking(2, 'Paint it?', [said(ask(2, 'Paint it?')), ...late]) },
+    }
+    it.each(Object.keys(SHAPES).flatMap((s) => ['answer', 'update', 'told'].map((kind) => [s, kind] as const)))('%s, and an "%s" comes', (s, kind) => {
+      const { n, of } = SHAPES[s]!, had = knownOf(of([])), late = reply(5, 'Both are in the yard.', kind === 'told' ? { kind: 'update', told: true } : { kind })
+      readOn(had, of([late]), IN_SIGHT, NOW)
+      expect(asksOn(drawn(had), undefined, NOW).decide, 'drawn as waiting').toBe(n)
+      expect(had.waits.size, 'behind the key').toBe(1)
+      expect([...had.over], 'none of them is over').toEqual([])
+    })
+    it('and one whose own message comes later is the same question', () => {
+      const had = knownOf(asking(2, 'Paint it?', [reply(1, 'The hinge is on.')]))
+      readOn(had, asking(2, 'Paint it?', [reply(1, 'The hinge is on.'), ask(2, 'Paint it?')]), IN_SIGHT, NOW)
+      expect([...drawn(had).messages].length && [...had.over]).toEqual([])
+    })
+    it('put to him again as it stood, it is one question, no new one, and his answer to either is his answer to it', () => {
+      const had = knownOf(OLD), again = (more: Row = {}) => asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?', { acted: { how: 'legacy', at: at(4) } }), ask(4, 'Oak or larch?', { askId: 'ask-1', text: 'Both are in the yard.', ...more })])
+      readOn(had, again(), IN_SIGHT, NOW)
+      expect([asksOn(drawn(had), undefined, NOW).decide, ...had.over]).toEqual([1])
+      expect([...had.waits.values()].map((w) => [w.decides, w.his]), 'said as news, not as a second one to decide').toEqual([[false, true]])
+      readOn(had, again({ acted: { how: 'choice', at: at(5) } }), IN_SIGHT, NOW)
+      expect(asksOn(drawn(had), undefined, NOW).decide).toBe(0)
+      expect((drawn(had).messages[0] as unknown as { replies: Row[] }).replies.map((r) => (r.acted as Row).how)).toEqual(['choice'])
+    })
+    // A question put with no words of its own is given its new ones where it stands. They were behind no key, and he picked without them.
+    it.each([['nothing else waits', 0], ['an answer waits already', 1]] as const)('new words written over it wait as a message does, and it stands as it was, pressed too: %s', (_, others) => {
+      const late = others ? [reply(5, 'Both are in the yard.')] : [], bare = { text: 'Oak or larch?' }, news = 'Oak or larch? The larch is wet.'
+      const had = knownOf({ ...asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?', bare)]), drawn_to: at(1) } as OrgThread)
+      if (others) readOn(had, asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?', bare), ...late]), IN_SIGHT, NOW)
+      const put = (acted: Row = {}) => ({ ...asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?', { text: news, ...acted }), ...late]), drawn_to: at(6), updatedAt: at(6) }) as OrgThread
+      readOn(had, put(), IN_SIGHT, NOW)
+      expect([had.waits.size, [...had.waits.values()].filter((w) => w.decides).length, asksOn(drawn(had), undefined, NOW).decide, ...had.over]).toEqual([others + 1, 0, 1])
+      expect(texts(drawn(had))).toEqual(['Oak or larch?'])
+      expect(drawn(had).drawn_to, 'his press reads the question all the same').toBe(at(1))
+      readOn(had, put({ acted: { how: 'choice', at: at(7) } }), IN_SIGHT, NOW)
+      expect([texts(drawn(had)), had.waits.size]).toEqual([['Oak or larch?'], others + 1])
+      showWaits(had)
+      expect(texts(drawn(had))[0]).toBe(news)
+    })
+    it('new words over one he does not see are there as he comes to it', () => {
+      const had = knownOf(asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?')])), now = asking(1, 'Oak or larch?', [ask(1, 'Oak or larch?', { text: 'The larch is wet.' })])
+      readOn(had, now, OUT_OF_SIGHT, NOW)
+      expect(drawn(had)).toBe(now)
+    })
+    it('but one put to him anew under its old id is over: its options may be others', () => {
+      const had = knownOf(OLD), anew = ask(4, 'Oak, larch or pine?', { askId: 'ask-1' })
+      readOn(had, { ...asking(4, 'Oak, larch or pine?', [ask(1, 'Oak or larch?'), anew]), askId: 'ask-1' } as OrgThread, IN_SIGHT, NOW)
+      expect(drawn(had).ask).toBe('Oak or larch?')
+      expect(had.over.size).toBeGreaterThan(0)
+    })
   })
 })
 

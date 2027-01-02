@@ -130,9 +130,10 @@ const press = async (el: Element) => { await act(async () => { el.dispatchEvent(
 const words = (el: Element) => (el.textContent ?? '').replace(/\s+/g, ' ').trim()
 
 describe('a thread of Requests', () => {
-  // 2026-12-29: put aside whole till tomorrow, its Requests and its decision each went on saying "Needs you" in red.
-  it.each(['mixed', 'decision'])('a card he put aside whole asks him nothing till its time, and hides nothing: %s', async (name) => {
-    const whole = () => ({ red: host.querySelectorAll('[data-testid="org-thread-boxes"] :is([data-needs], [data-status="read"], [data-status="decide"])').length, asks: words(host.querySelector('[data-testid="org-thread-boxes"]')!).split('Needs you').length - 1, keys: host.querySelectorAll('[data-testid="org-thread-entry-ack"], [data-testid="org-response-ack"], [data-testid="org-answer-option"]').length, boxes: host.querySelectorAll('[data-testid="org-thread-entry"]').length })
+  // Put aside whole till tomorrow, its Requests and its decision each went on saying "Needs you" in red, on both looks of the card.
+  it.each([['mixed', false], ['decision', false], ['mixed', true], ['decision', true]] as const)('a card he put aside whole asks him nothing till its time, and hides nothing: %s, lighter card %s', async (name, light) => {
+    flags.threads_light_card = light
+    const whole = () => ({ red: host.querySelectorAll('[data-testid="org-thread-boxes"] :is([data-needs], [data-needs-him], [data-status="read"], [data-status="decide"])').length, asks: words(host.querySelector('[data-testid="org-thread-boxes"]')!).split('Needs you').length - 1, keys: host.querySelectorAll('[data-testid="org-thread-entry-ack"], [data-testid="org-response-ack"], [data-testid="org-answer-option"]').length, boxes: host.querySelectorAll('[data-testid="org-thread-entry"]').length })
     await draw(ROWS[name]!)
     const before = whole()
     expect(before.red, 'it asks').toBeGreaterThan(0)

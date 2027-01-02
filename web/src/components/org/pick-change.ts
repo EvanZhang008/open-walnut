@@ -25,6 +25,8 @@ export function withRepicks(picture: OrgThread, live: OrgThread): OrgThread {
   return repicks ? { ...drawn, repicks } as Drawn : drawn;
 }
 
+/** Whether `t` says of the question `askId` that his pick stands: what it draws is older than what the agent wrote (the words wait behind "New", news-later.ts). Pure. */
+export const pickStands = (t: OrgThread, askId: string | undefined): boolean => { const { repicks } = t as Drawn; return !!askId && !!repicks && askId in repicks && !repicks[askId]; };
 /** The row `t`, as it was read, holds his pick `label`: till it does, no other can take its place. Pure. */
 export const pickFiled = (t: OrgThread, is: (label: string) => boolean): boolean => Object.keys(repicksHeld(t as RepickThread) ?? {}).some((id) => { const p = pickNow(t as RepickThread, id); return !!p && is(p.label); });
 

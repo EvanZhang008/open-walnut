@@ -14,6 +14,7 @@
  * threads_layers and brief_off off, under thread-layers' 800-wide walk, whose rows went away mid-test).
  */
 import type { BrowserContext, Page } from '@playwright/test'
+import { LIGHT_RUN_FLAGS } from './light-run'
 import { THREADS_BY_RUN } from '../../../src/core/experimental'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 
@@ -37,7 +38,7 @@ export const dailyPageFlags = (more: readonly string[] = []): Record<string, boo
  * context, and a page's own route never answers for it.
  */
 export async function pinPageFlags(page: Page | BrowserContext, flags: readonly string[] | Record<string, boolean>, off: readonly string[] = [], ui: Record<string, unknown> = {}): Promise<PageFlags> {
-  const pinned: Record<string, boolean> = { ...(Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : flags), ...Object.fromEntries(off.map((f) => [f, false])) }
+  const pinned: Record<string, boolean> = { ...LIGHT_RUN_FLAGS, ...(Array.isArray(flags) ? Object.fromEntries(flags.map((f) => [f, true])) : flags), ...Object.fromEntries(off.map((f) => [f, false])) }
   // The page's own socket, for `set` (the app opens one at /ws).
   await page.addInitScript(() => {
     const Original = window.WebSocket

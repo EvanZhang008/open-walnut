@@ -6,6 +6,7 @@
  */
 import fs from 'node:fs'
 import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { LIGHT_RUN } from './light-run'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -170,9 +171,10 @@ export async function shot(page: Page, target: Locator, name: string, pad = 8): 
   await page.screenshot({ path: `${SHOTS}/${PHASE}-${name}.png`, clip: { x, y, width: Math.min(1280, r.x + r.width + pad - x, vp.width - x), height: Math.min(r.y + r.height + pad - y, vp.height - y) } })
 }
 
-/** The result of Request (or card) `box` is still to come: its Request says so once, WIP, or that it needs him while something in it does. No sentence of his has a word on whether it is answered. */
+/** The result of Request (or card) `box` is still to come: its Request says so once, WIP, or that it needs him while something in it does. No sentence of his has a word on whether it is answered. On the lighter card a title says it only while nothing of its Request is there to read. */
 export async function stillWaits(box: Locator, when?: string): Promise<void> {
-  await expect(box.locator('.org-request-state').filter({ visible: true }).filter({ hasText: /WIP|Needs you/ }).first(), when).toBeVisible()
+  const says = box.locator('.org-request-state').filter({ visible: true }).filter({ hasText: /WIP|Needs you/ })
+  await expect((LIGHT_RUN ? says.or(box.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })) : says).first(), when).toBeVisible()
   await expect(box.getByText(/no reply yet/i), when).toHaveCount(0)
 }
 /** Nothing in `box` waits for the agent any more. */

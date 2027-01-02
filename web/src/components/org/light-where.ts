@@ -3,14 +3,13 @@
  * once their own names have left the top, for the bar to say (ThreadLightWhere.tsx). And what of that card still waits for
  * the reader, Request by Request, for the menu that line opens.
  *
- * DOM only, and one hit test a look: no card is measured but the one that is there.
+ * DOM only, and no hit test: the card there is found by its place, outward from the last one (light-bar-land.ts heldAt).
  */
 import { viewOf } from '@/utils/clip-ancestors';
-import { asksIn, type AskKind } from './light-bar-land';
+import { CARD, REQUEST, asksIn, columnOf, heldAt, type AskKind, type Column } from './light-bar-land';
 import { listBarOf } from './thread-focus';
 import { barLinePx, barStuck } from './thread-list-bar-model';
 
-const CARD = '.org-thread:not(.thread-decision-only), .thread-time-item', REQUEST = '.org-thread-box.is-request';
 const HEAD = ':scope .thread-light-name [data-testid="org-thread-title"], :scope .light-from-name';
 /** How far under the bar the card and the Request being read are looked for (px). */
 const READS_AT = 44;
@@ -32,21 +31,21 @@ export function requestWords(request: Element): string {
   return [words(title?.querySelector('.org-request-name')), words(title?.querySelector('[data-testid="org-request-asks"]'))].filter(Boolean).join(' ');
 }
 
-/** Where the reader is in the list `root`; null: a head there says it itself, or no card fills the view. Undefined: something stands over the list (a menu), so it is as it was. */
-export function whereIn(root: HTMLElement): Where | null | undefined {
+/** Where the reader is in the list `root`; null: a head there says it itself, or no card fills the view. `column`: its cards, as a list that is looked at again and again keeps them. */
+export function whereIn(root: HTMLElement, column: () => Column = () => columnOf(root)): Where | null {
   const bar = listBarOf(root);
-  if (!bar || !barStuck(bar) || typeof document.elementFromPoint !== 'function') return null;
-  const box = root.getBoundingClientRect(), view = viewOf(bar), top = bar.getBoundingClientRect().bottom + barLinePx(bar);
-  const hit = document.elementFromPoint(box.left + box.width / 2, top + READS_AT);
-  if (!hit || !root.contains(hit)) return undefined;
-  const least = top + (view.bottom - top) * FILLS;
+  if (!bar || !barStuck(bar)) return null;
+  const top = bar.getBoundingClientRect().bottom + barLinePx(bar), held = heldAt(column(), top + READS_AT);
+  // The view is worked out only for a card that may be nearly over: it is never taller than the window.
+  const over = (bottom: number): boolean => bottom <= top + (window.innerHeight - top) * FILLS && bottom <= top + (viewOf(bar).bottom - top) * FILLS;
+  const at = held.filter((x) => x.matches(REQUEST)).pop();
   // A thread drawn inside another's card that is nearly over leaves the card around it to be named.
-  for (let card = hit.closest<HTMLElement>(CARD); card && root.contains(card); card = card.parentElement!.closest<HTMLElement>(CARD)) {
-    if (card.getBoundingClientRect().bottom <= least) continue;
+  for (const card of held.filter((x) => x.matches(CARD)).reverse()) {
+    if (over(card.getBoundingClientRect().bottom)) continue;
     const head = card.querySelector(HEAD);
     // Folded to its line, or not drawn yet: it has no head to miss. One in sight says it itself.
     if (!head || head.getBoundingClientRect().bottom >= top + 6) return null;
-    const at = hit.closest(REQUEST), request = at?.closest(CARD) === card ? at : null;
+    const request = at?.closest(CARD) === card ? at : null;
     const title = request && [...request.querySelectorAll('.org-request-title :is(.org-request-name, [data-testid="org-request-asks"])')].pop();
     return { card, thread: card.dataset.threadId ?? '', name: words(head), request: title && title.getBoundingClientRect().bottom < top + 8 ? requestWords(request!) || null : null };
   }

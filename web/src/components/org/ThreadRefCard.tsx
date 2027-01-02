@@ -29,6 +29,7 @@ import { SessionCardStream } from './card-stream-provider';
 import { ThreadItem } from './OrgThreads';
 import type { OrgThreadsState } from './org-threads-state';
 import { offersDecision } from './thread-cards-tree-model';
+import { asksNamed } from './kept-question';
 import { ThreadDecisionOnly } from './ThreadDecisionOnly';
 import { stayAnsweredInChat } from './answered-in-chat-stay';
 import { useAckStay } from './useAckStay';
@@ -57,13 +58,17 @@ const asksNothing = (t: OrgThread): boolean => !offersDecision(t);
 const isOver = (): boolean => true;
 
 function DecisionCard({ viewer, node, id, below, only }: ThreadRefCardProps & { only: DecisionOnly }) {
-  const { state, provide, greyed } = useAckStay(useOrgThreads(node, true), `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past ? isOver : asksNothing, answeredAs: stayAnsweredInChat, noClock: true });
+  const listed = useOrgThreads(node, true), of = only.of;
+  // A question of its own: the thread as it asks that one alone, so his press here answers it. Once that is over nothing else the thread asks is drawn in its place.
+  const mine = useMemo(() => (of ? (listed.threads ?? []).find((x) => x.id === id && !x.owner) : undefined), [listed.threads, id, of]), asks = useMemo(() => (mine && of ? asksNamed(mine, of) : null), [mine, of]), over = !!of && !asks;
+  const given = useMemo(() => (asks && asks !== mine ? { ...listed, threads: listed.threads!.map((x) => (x === mine ? asks : x)) } : listed), [listed, mine, asks]);
+  const { state, provide, greyed } = useAckStay(given, `ref:${node}:${id}`, { node, ...(only.keep ? { keep: only.keep } : {}), rests: only.past || over ? isOver : asksNothing, answeredAs: stayAnsweredInChat, single: true, noClock: true });
   const all = state.threads;
   const t = all?.find((x) => x.id === id && !x.owner);
   const { owner, now, shared, tasks, followUp } = useRefParts({ viewer, node, below, all, t });
   if (!t) return state.error && !all ? <UnavailableState size="row" title={THREAD_NOT_READ} /> : null;
-  if ((only.past || !offersDecision(t)) && !greyed.stays.has(t.id)) return null;
-  return provide(<ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={followUp} now={now} tasks={tasks} {...only} />);
+  if ((only.past || over || !offersDecision(t)) && !greyed.stays.has(t.id)) return null;
+  return provide(<ThreadDecisionOnly t={t} owner={owner} shared={shared} state={state} onFollowUp={followUp} now={now} tasks={tasks} {...only} {...(over ? { answered: true } : {})} />);
 }
 
 /** What a card of `node`'s thread `t` needs away from its list: its task, its tasks, and where his words go. */

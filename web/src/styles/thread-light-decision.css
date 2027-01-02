@@ -4,82 +4,101 @@
      what the agent says, whole
      The question?
      +-----------------------------------------+
-     | 1  An option  its detail   Recommended   |
+     | 1  An option  its detail · Recommended    |
      | 2  Another    its detail                 |
-     | 3  [ Write my own answer            ^ ]  |
+     | 3  Write my own answer             mic   |
      +-----------------------------------------+
-     5:56 PM · Needs you  ...
+     5:56 PM  ...                  Acknowledge
 
-   His pick is marked where "Recommended" stands and the others go grey: every row keeps its size, so nothing moves. */
+   His pick has a check where its number stood and the others go grey: every row keeps its size, so nothing moves. */
 
 /* --- the question, right over its options */
-.thread-light.thread-light .org-thread-box.is-decision > .org-thread-decision-question { margin: 4px 0 0; font-size: var(--font-size-md); line-height: 20px; font-weight: 600; }
-.thread-light .org-thread-decided-question.org-thread-decided-question { margin: 8px 0 6px; font-size: var(--font-size-md); line-height: 20px; }
-.thread-light .org-thread-decided-question + .org-decided-options { margin-top: 0; }
+.thread-light.thread-light .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 0; font-size: var(--chat-text); line-height: 1.55; font-weight: 600; }
+.thread-light.thread-light .org-thread-box.is-decision.is-decision { background: none !important; }
+.thread-light .org-thread-decided-question.org-thread-decided-question { margin: 10px 0 0; font-size: var(--chat-text); line-height: 1.55; font-weight: 600; }
 
 /* --- the group. Its class twice: it is the answer row of every card (actions/ask-card.css), here one outlined list. */
 .thread-light .light-choices.light-choices.light-choices {
-  display: flex; flex-flow: column nowrap; align-items: stretch; gap: 0; margin: 0; overflow: clip;
-  border: 1px solid var(--fg-muted); border-radius: var(--radius-md); background: var(--card-bg);
+  display: flex; flex-flow: column nowrap; align-items: stretch; gap: 0; margin: 8px 0 0;
+  border: 1px solid var(--border-strong); border-radius: var(--radius-md); background: var(--card-bg);
   container: light-choices / inline-size;
 }
 .thread-light .light-choices.light-choices.light-choices:empty { display: none; }
 /* A box of its own, and the count starts on it: the row after it goes on with its number (a count never leaves the group, which is a container). */
-.thread-light .light-options.light-options { display: flex; flex-flow: column nowrap; counter-reset: light-option; }
+.thread-light .light-options.light-options { display: flex; flex-flow: column nowrap; gap: 0; counter-reset: light-option; }
 
 /* --- a row */
 .light-option {
   appearance: none; position: relative; counter-increment: light-option;
-  display: grid; grid-template-columns: 20px auto minmax(32px, 1fr); column-gap: 8px; align-items: center;
-  box-sizing: border-box; width: 100%; min-height: 37px; margin: 0; padding: 6px 12px;
+  display: grid; grid-template-columns: 15px minmax(0, 1fr); column-gap: 10px; align-items: start;
+  box-sizing: border-box; width: 100%; min-height: 40px; margin: 0; padding: 10px 12px 8px;
   border: 0; border-bottom: 1px solid var(--border); border-radius: 0; /* shape: a row of the one group, not a key */
-  background: none; color: var(--fg); font: inherit; font-size: var(--font-size-md); line-height: 20px; text-align: start; cursor: pointer;
+  background: none; color: var(--fg); font: inherit; font-size: var(--chat-text); line-height: 1.55; text-align: start; cursor: pointer;
 }
 .light-options:last-child > .light-option:last-child { border-bottom-color: transparent; }
+/* The first and the last follow the group's corners: cut by the group itself, the round clip was drawn again on every frame of a scroll. */
+.light-option:first-child { border-start-start-radius: var(--radius-md); border-start-end-radius: var(--radius-md); /* shape: the corner of its group */ }
+.light-options:last-child > .light-option:last-child { border-end-start-radius: var(--radius-md); border-end-end-radius: var(--radius-md); /* shape: the corner of its group */ }
 .light-option:hover:not(:disabled):not(.is-picked) { background: var(--bg-hover); }
 .light-option:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.light-option[data-recommended] { grid-template-columns: 20px auto minmax(max-content, 1fr); }
 .light-option-words { min-width: 0; overflow-wrap: anywhere; }
 .light-option-label { font-weight: 600; }
 .light-option-detail { margin-inline-start: 4px; color: var(--fg-muted); }
-.light-option-n, .thread-light .light-option .light-option-n.light-option-n, .thread-light .light-options ~ .org-answer-words::before, .thread-light .light-options ~ * .org-answer-words::before, .thread-light .light-choices .thread-stay-field[data-held]:not([data-empty])::before {
-  display: grid; place-items: center; box-sizing: border-box; width: 20px; height: 20px; border-radius: var(--radius-xs);
-  background: color-mix(in srgb, var(--fg) 8%, transparent) !important; color: var(--fg-secondary); font-size: var(--font-size-sm); font-weight: 400; line-height: 1;
+.light-option-best { font-weight: 400; color: var(--fg-muted); }
+.light-option-best::before { content: '\00b7\00a0'; }
+.light-option-n, .thread-light .light-option .light-option-n.light-option-n, .thread-light .light-options ~ .org-answer-words::before, .thread-light .light-options ~ * .org-answer-words::before, .thread-light .light-choices .thread-stay-field[data-held]:not([data-empty])::before, .thread-light .light-options ~ .light-own-reply::before, .thread-light .light-options ~ * .light-own-reply::before {
+  display: grid; place-items: center; box-sizing: border-box; width: 14px; height: 20px;
+  background: none !important; color: var(--fg-muted); font-size: var(--chat-text); font-weight: 400; line-height: 1;
 }
+/* Greyed by his pick, alone or with its whole card, all of it is still there: its edge, each number, the check and the field (elsewhere a greyed box hides its choices, thread-ack-stay.css). */
+.thread-light:is([data-ack-stay], .is-greyed) .light-choices.light-choices.light-choices, .thread-light [data-ack-stay-box] .light-choices.light-choices.light-choices { visibility: visible; }
 /* Greyed, its edge is a quiet one and still there. */
 .thread-light:is([data-ack-stay], .is-greyed) .light-choices.light-choices.light-choices, .thread-light [data-ack-stay-box] .light-choices.light-choices.light-choices { border-color: var(--border) !important; background: none !important; }
+.light-option > .light-option-n.light-option-n { margin-top: 1px; }
 .light-option-n::before { content: attr(data-n); }
-.light-option-mark { position: relative; justify-self: start; margin-inline-start: 12px; min-width: 18px; font-size: var(--font-size-sm); white-space: nowrap; }
-.light-option-best { font-weight: 600; }
 
-/* --- his pick, and those he did not pick */
-.light-option:disabled:not(.is-picked) { cursor: default; color: var(--btn-off-text); }
-.light-option:not(:disabled)[aria-pressed='false'] { color: var(--fg-muted) !important; }
-.light-option[aria-pressed='false'] .light-option-best { font-weight: 400; }
-.thread-light.thread-light .light-options.light-options > .light-option.is-picked { cursor: default; border-color: var(--border) !important; box-shadow: none !important; background: color-mix(in srgb, var(--fg) 8%, transparent) !important; }
+/* --- his pick, a check where its number stood, and those he did not pick */
+.light-option:disabled:not(.is-picked) { cursor: default; }
+.light-option:disabled:not(.is-picked) > .light-option-words > :is(.light-option-label, .light-option-detail, .light-option-best) { color: var(--btn-off-text); }
+.light-option:not(:disabled)[aria-pressed='false'] > .light-option-words > :is(.light-option-label, .light-option-detail, .light-option-best) { color: var(--fg-muted) !important; }
+.thread-light.thread-light .light-options.light-options > .light-option.is-picked { cursor: default; border-color: var(--border) !important; box-shadow: none !important; background: none !important; }
 .thread-light .light-option.is-picked .light-option-label { color: var(--fg) !important; }
-.thread-light .light-option.is-picked .light-option-best { color: transparent !important; }
-.thread-light .light-option .light-option-tick {
-  position: absolute; inset: calc(50% - 9px) auto auto 0; display: grid; place-items: center; width: 18px; height: 18px; border-radius: 50%;
-  background: var(--fg) !important; color: var(--bg) !important; font-size: var(--font-size-xs); font-weight: 700; line-height: 1;
+.light-option.is-picked > .light-option-n::before { content: none; }
+.light-option-tick, .thread-light .light-options ~ .thread-stay-field[data-held]:not([data-empty])::before, .thread-light .light-options ~ * .thread-stay-field[data-held]:not([data-empty])::before {
+  width: 14px; height: 14px; -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat;
 }
-.light-option-tick::before { content: ''; width: 1em; height: 1em; background: currentColor; -webkit-mask: var(--wn-draw-check) center / contain no-repeat; mask: var(--wn-draw-check) center / contain no-repeat; }
+/* Over the greyed card's own rule that nothing in it has a ground (thread-ack-stay.css). */
+.thread-light .light-options > .light-option .light-option-tick, .thread-light .light-options ~ .thread-stay-field[data-held]:not([data-empty])::before, .thread-light .light-options ~ * .thread-stay-field[data-held]:not([data-empty])::before { background-color: var(--fg) !important; }
 /* The one he pressed that did not go says so in its row; no row moves for it. */
 .light-option-failed { position: absolute; inset: 50% 12px auto auto; transform: translateY(-50%); padding-inline: 6px; border-radius: var(--radius-sm); background: var(--card-bg); color: var(--error); font-size: var(--font-size-sm); }
 
-/* --- his own answer, the last row: the decision's own field, with its number where there are options over it */
-.thread-light .light-choices .org-answer-words.org-answer-words { position: relative; flex: none; margin: 4px; }
-.thread-light .light-options ~ .org-answer-words.org-answer-words, .thread-light .light-options ~ * .org-answer-words.org-answer-words { margin-inline-start: 40px; }
-.thread-light .light-options ~ .org-answer-words::before, .thread-light .light-options ~ * .org-answer-words::before { content: counter(light-option); counter-increment: light-option; position: absolute; inset: calc(50% - 10px) auto auto -28px; }
-.thread-light .light-choices .org-answer-words .wn-input.is-line { --input-fill: var(--card-bg); --input-edge: var(--border); --input-radius: var(--radius-sm); }
-@media (min-width: 769px) { .thread-light .light-choices .org-answer-words .wn-input.is-line { --input-line: 32px; --input-key: 24px; } .thread-light .light-options ~ .org-answer-words.org-answer-words, .thread-light .light-options ~ * .org-answer-words.org-answer-words { margin-top: 4px; margin-bottom: 6px; } }
+/* --- his own answer, the last row: the row itself is the field, with its number where there are options over it. Its send key comes with his words. */
+.thread-light .light-choices { --own-row: 36px; }
+@container thread-cards (max-width: 640px) { .thread-light .light-choices { --own-row: 46px; } } /* a phone's microphone is 44 px tall */
+.thread-light .light-choices.light-choices.light-choices > .org-thread-box-field { margin: 0; padding: 0; }
+.thread-light .light-choices .org-answer-words.org-answer-words { position: relative; flex: none; margin: 0 4px 0 0; }
+.thread-light .light-options ~ .org-answer-words.org-answer-words, .thread-light .light-options ~ * .org-answer-words.org-answer-words { margin-inline-start: 24px; }
+.thread-light .light-options ~ .org-answer-words::before, .thread-light .light-options ~ * .org-answer-words::before, .thread-light .light-options ~ .light-own-reply::before, .thread-light .light-options ~ * .light-own-reply::before { content: counter(light-option); counter-increment: light-option; position: absolute; inset: calc(50% - 10px) auto auto -12px; }
+.thread-light .light-choices :is(.org-answer-words, .light-own-reply) .wn-input.is-line { --input-fill: transparent; --input-edge: transparent; --input-focus-edge: transparent; --input-radius: 0px; --input-line: var(--own-row); }
+.thread-light .light-choices .org-answer-words .chat-send-group:has(> :disabled) { display: none; }
 /* Sent, his words stand in the field's place, his answer marked as a pick is. */
 .thread-light .light-choices .thread-stay-field.thread-stay-field { margin: 0; flex: none; }
-.thread-light .light-options ~ .thread-stay-field > .thread-stay-over, .thread-light .light-options ~ * .thread-stay-field > .thread-stay-over { inset: 4px 4px 4px 40px; }
-.thread-light .light-choices .thread-stay-field[data-held]:not([data-empty]) { background: color-mix(in srgb, var(--fg) 8%, transparent) !important; }
-.thread-light .light-options ~ .thread-stay-field[data-held]:not([data-empty])::before, .thread-light .light-options ~ * .thread-stay-field[data-held]:not([data-empty])::before { content: counter(light-option); counter-increment: light-option; position: absolute; inset: calc(50% - 10px) auto auto 12px; }
+.thread-light .light-options ~ .thread-stay-field > .thread-stay-over, .thread-light .light-options ~ * .thread-stay-field > .thread-stay-over { inset: 0 4px 0 24px; }
+.thread-light .light-choices .thread-stay-field > .thread-stay-over { border-color: transparent !important; background: none !important; }
+.thread-light .light-options ~ .thread-stay-field[data-held]:not([data-empty])::before, .thread-light .light-options ~ * .thread-stay-field[data-held]:not([data-empty])::before { content: ''; counter-increment: light-option; position: absolute; inset: calc((var(--own-row) - 14px) / 2) auto auto 12px; }
 
-/* After a pick the row says its words alone, off: no field, no keys, its room kept. */
+/* After a pick, or an Acknowledge, the row is the field of its Request (stay-said.tsx): the same size, empty, so nothing moves. */
+.thread-light .light-choices .light-own-reply { position: relative; display: flex; flex: none; margin: 0 4px 0 0; }
+.thread-light .light-options ~ .light-own-reply, .thread-light .light-options ~ * .light-own-reply { margin-inline-start: 24px; }
+.thread-light .light-own-reply > .reply-open.reply-open { flex: 1 1 auto; width: 100%; max-width: none; margin: 0; }
+.thread-light .light-choices .light-own-reply > .reply-open:not(.is-key) { --reply-line: var(--own-row); }
+.thread-light .light-choices .light-own-reply > .reply-open > .reply-open-plain.wn-input.is-line { --input-placeholder: transparent; }
+
+/* Opened, the composer in it has the row's number already. */
+.thread-light .light-choices .light-own-reply .org-answer-words.org-answer-words.org-answer-words { margin: 0; }
+.thread-light .light-choices .light-own-reply .org-answer-words.org-answer-words.org-answer-words::before { content: none; }
+
+/* Where the Request's field stands elsewhere the row says its words alone, off: no field, no keys, its room kept. */
 .thread-light .light-choices .thread-stay-field[data-empty] > .thread-stay-over.thread-stay-over { display: none; }
 .thread-light .light-choices .thread-stay-field[data-empty] { --ack-stay-line: transparent; }
 .thread-light .light-choices .thread-stay-field[data-empty] :is(.chat-input-controls, .chat-input-compact-actions) { opacity: 0; }
@@ -89,10 +108,19 @@
 .thread-light .light-choices .thread-stay-field[data-empty] > .light-not-sent { display: block; position: absolute; inset: calc(50% - 10px) 12px auto auto; visibility: visible; color: var(--fg-muted); font-size: var(--font-size-sm); line-height: 20px; white-space: nowrap; }
 
 /* Whose agent his answer goes to, in the edge the options have. */
-.thread-light .light-choices > .org-thread-goes-to { margin: 2px 12px 8px; }
+/* On a card of a task below where his words go is read out, not drawn: a line under the last row was there on no other card, and went at his pick. */
+.thread-light .light-choices .org-thread-goes-to { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: clip; clip: rect(0, 0, 0, 0); white-space: nowrap; }
+
+/* Greyed whole, a card with this one Request keeps all of it too: the edge of its options, each number, the check, the field, and what its foot says (a card of today's look hides them under its label, thread-ack-stay.css). */
+.org-thread.thread-light[data-ack-stay] :is(.light-choices.light-choices, .is-decision > .org-thread-entry-meta > .org-thread-box-end) { visibility: visible; }
+.org-thread.thread-light[data-ack-stay] .light-choices.light-choices > .light-own-reply { visibility: visible; }
+/* Its Undo stands before "Acknowledged" in the same plain words as an answer's (thread-light-card.css). */
+.thread-light.thread-light .is-decision > .org-thread-entry-meta > .org-thread-box-end { flex-direction: row; }
+.thread-light.thread-light.thread-light .is-decision > .org-thread-entry-meta > .org-thread-box-end > .thread-ack-stay-label.is-slot.is-keyed { order: -1; position: static; transform: none; }
 
 /* --- its last row: when it was asked, its status and its menu at the left, what he can do after his answer at the right */
-.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { flex-wrap: nowrap; gap: 6px; min-height: 44px; padding-block: 0; }
+.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { flex-wrap: nowrap; gap: 4px; min-height: 32px; padding-block: 0; }
+@container thread-cards (max-width: 640px) { .thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { min-height: 38px; } }
 .thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-entry-by { flex: none; font-size: var(--font-size-sm); }
 .thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status { margin: 0; font-weight: 600; }
 .thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta .wn-notice-status { color: var(--fg); font-weight: 600; }
@@ -110,7 +138,8 @@
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-entry-by { visibility: visible !important; }
 /* One row, but on the narrowest cards (the container rules below): what a narrow card of the older look has, a line of its own for the keys, is not needed. */
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-end { flex: 0 1 auto; min-height: 0; margin-inline-start: auto; }
-.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:not(:has(> .reply-open)) { flex: 0 0 auto; }
+.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key { flex: 0 0 auto; }
+.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:has(> .reply-open) { flex: 1 1 auto; }
 .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key + .org-thread-box-end { margin-inline-start: 0; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-key.is-clear { display: none !important; }
 .thread-light .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label:not(.is-went, .is-went *, .is-keyed) { position: absolute !important; width: 1px !important; min-width: 0 !important; height: 1px !important; min-height: 0 !important; margin: -1px !important; padding: 0 !important; overflow: clip !important; clip-path: inset(50%) !important; }
@@ -118,41 +147,37 @@
 .org-thread.thread-light[data-ack-stay]:not([data-ack-gone]) .org-thread-boxes-ground:not(.is-answered) .org-thread-box.is-decision > .org-thread-entry-meta .thread-ack-stay-label { display: none; }
 
 /* --- under his words in its Request: a part of that one card, no box in it */
-.thread-light .org-request-decision:not([data-follows]) > .org-thread-box.is-decision > .org-thread-decision-words:first-child { margin-top: 8px; }
 /* Its words with the question in them have the room under them its question alone has: it is said as either, and a reply under it changes which. */
 .thread-light .org-request-decision > .org-thread-box.is-decision > .org-thread-decision-words:has(+ .org-thread-box-choices) { margin-bottom: 6px; }
-.thread-light .org-request-decision[data-follows] { padding-top: 10px; border-top: 1px solid var(--border); }
 .thread-light.thread-light .org-request-decision > .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
 /* One with no Request is a part of the card as a Request is: no box of its own, its words under the card's name. */
 .org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0 var(--light-edge) 4px; border: solid var(--border); border-width: 1px 0 0; border-radius: 0; background: none; box-shadow: none; }
 .org-thread.thread-light.is-keys-below .org-thread-boxes > .org-thread-box.is-decision:first-child { border-width: 0; }
 :is(.thread-light .org-request-decision, .org-thread.thread-light .org-thread-boxes) > .org-thread-box.is-decision > .org-thread-box-last { margin: 0; }
-:is(.thread-light .org-request-decision, .org-thread.thread-light .org-thread-boxes) > .org-thread-box.is-decision > .org-thread-entry-meta { margin: 2px 0 0; padding-inline: 0; background: none; }
-:is(.thread-light .org-request-decision, .org-thread.thread-light .org-thread-boxes) > .org-thread-box.is-decision > .org-thread-decision-question { margin: 8px 0 6px; }
-.thread-light .org-request-decision .org-thread-decision-words ul { list-style-type: disc; }
+:is(.thread-light .org-request-decision, .org-thread.thread-light .org-thread-boxes) > .org-thread-box.is-decision > .org-thread-entry-meta { margin: 4px 0 0; padding-inline: 0; background: none; }
+:is(.thread-light .org-request-decision, .org-thread.thread-light .org-thread-boxes) > .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 0; }
+.thread-light :is(.org-request-words, .org-thread-decision-words) ul { list-style-type: disc; }
 
-@container light-choices (max-width: 592px) {
-  .light-option, .light-option[data-recommended] { grid-template-columns: 20px minmax(0, 1fr); min-height: 40px; }
-  .light-option-label { display: block; padding-inline-end: 92px; }
-  .light-option-detail { display: block; margin: 0; color: var(--fg-secondary); }
-  .light-option-mark { position: absolute; inset: 6px 12px auto auto; margin: 0; }
-  .thread-light .light-option .light-option-tick { inset: 1px 0 auto auto; }
-}
-/* A very narrow one: "Recommended" under the words it is of, not beside them, and the field's hint has the send key's room till he writes. */
-@container light-choices (max-width: 256px) {
-  .light-option-label { padding-inline-end: 24px; }
-  .light-option-mark { position: static; grid-column: 2; }
-  .thread-light .light-option .light-option-tick { inset: 8px 10px auto auto; }
-  .thread-light .light-choices .org-answer-words textarea::placeholder { font-size: var(--font-size-sm); }
-  .thread-light .light-choices .org-answer-words .chat-send-group:has(> :disabled) { display: none; }
-  .thread-light .light-choices .org-answer-words:focus-within .chat-send-group:has(> :disabled) { display: inline-flex; }
-}
 /* Two rows from the start, as under every other message at these widths (thread-light-card.css): its Acknowledge, and the Reply his
    choice brings, have the second. In one row they stood past the card's edge. */
 @container thread-cards (max-width: 320px) {
   .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta { flex-wrap: wrap; row-gap: 0; min-height: 72px; align-content: flex-start; padding-top: 6px; }
   .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > :is(.org-thread-box-card-key, .org-thread-box-end:not(.org-thread-box-card-key + *)) { flex: 1 0 100%; justify-content: flex-end; }
+  /* His pick's Undo stands in that second row beside the word: a whole row for each made the card taller as the Undo came. */
+  .thread-light.thread-light.thread-light .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-box-card-key:has(+ .org-thread-box-end [data-testid="thread-ack-stay-undo"]) { flex: 1 0 72%; }
 }
+/* The narrowest card has room for the whole of "Write my own answer": its microphone stands at the row's end. */
+@container thread-cards (max-width: 260px) { .thread-light .light-choices .org-answer-words.org-answer-words .wn-input.is-line > :is(.chat-input-controls, .chat-input-compact-actions) { padding-inline-end: 0; } }
 /* By conversation the item is the card: its edge is on itself. */
 .thread-light .thread-decision-only { --request-edge: 0px; }
 .thread-light.thread-light .thread-decision-only .org-thread-box.is-request { gap: 0; padding: 0; }
+
+/* --- a tick list: the same rows, each with its box where the number stands; Send is the row between them and his own answer */
+.light-option.is-tick { grid-template-columns: 17px minmax(0, 1fr); column-gap: 8px; }
+.light-option.is-tick > input { margin: 2px 0 0; }
+.thread-light .light-choices .org-answer-multi { display: flex; flex-direction: column; flex: 0 1 auto; min-height: 0; border-bottom: 1px solid var(--border); }
+.thread-light .light-choices .org-answer-multi > .light-options > .light-option:last-child { border-bottom-color: var(--border); }
+.thread-light .light-choices .light-send.light-send.light-send { align-self: flex-end; flex: none; margin: 4px; }
+.thread-light .light-choices .light-send:disabled { background: none; color: var(--btn-off-text); }
+/* His own row starts under their labels, a line over it. */
+.thread-light .org-answer-multi ~ :is(.org-answer-words.org-answer-words, .light-own-reply), .thread-light .org-answer-multi ~ * :is(.org-answer-words.org-answer-words, .light-own-reply) { margin-inline-start: 24px; }

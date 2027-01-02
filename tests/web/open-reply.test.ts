@@ -82,10 +82,12 @@ const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
+const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { status5Of } = await import('../../src/core/org/thread-status5')
 const { drewNot } = await import('../../src/core/org/box-ref')
-const { boxReplyDraftKey, cardDraftKey, chatCardDraftKey } = await import('../../web/src/components/org/thread-box-draft')
-const { draftKeysChanged, writeDraft } = await import('../../web/src/utils/drafts')
+const { boxReplyDraftKey, cardDraftKey, chatCardDraftKey, decisionDraftKey } = await import('../../web/src/components/org/thread-box-draft')
+const { draftHolds, draftKeysChanged, shownDraft, writeDraft } = await import('../../web/src/utils/drafts')
+const { KEPT_ATTACHMENTS_PREFIX } = await import('../../web/src/utils/kept-attachments-key')
 const { NOW, TASK, at, owner } = await import('./helpers/reply-place-walk')
 
 
@@ -135,10 +137,16 @@ const said = (n: number, minAgo: number, text: string, answer: string, read = fa
   replies: [{ name: 'A1', id: `rp-0a0b0c0d0e0${n}`, at: at(minAgo - 5), filedAt: at(minAgo - 5), kind: 'answer', from: 'answer', placed: true, text: answer, ...(read ? { acted: { how: 'ack', at: at(minAgo - 6) } } : {}) }],
 })
 const beds = (more: object = {}, read = false) => ({ id: ID, title: 'The beds', titled: true, state: 'answered', createdAt: at(200), updatedAt: at(20), messages: [said(1, 90, 'Is bed one dry?', 'It is dry.', read), said(2, 60, 'Is bed two weeded?', 'Weeded to the fence.')], ...more })
-async function drawThread(row: Record<string, unknown>, taken: () => Promise<boolean> = async () => true): Promise<void> {
+async function drawThread(row: Record<string, unknown>, taken: () => Promise<boolean> = async () => true, held = false): Promise<void> {
   const t = { ...row, status5: status5Of(row as never, NOW) }
   const state = { threads: [t], error: null, update: async () => true, split: async () => true, heard: () => {} }
-  await act(async () => { root!.render(createElement(MemoryRouter, null, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [owner(false)], state, onFollowUp: taken, name: 'Garden', now: NOW, snoozed: false, owner: owner(false), foldable: false } as never))) })
+  const item = (drawn: object, of: object) => createElement(ThreadItem, { t: drawn, all: [drawn], shared: new Set(), tasks: [owner(false)], state: of, onFollowUp: taken, name: 'Garden', now: NOW, snoozed: false, owner: owner(false), foldable: false } as never)
+  await act(async () => { root!.render(createElement(MemoryRouter, null, held ? createElement(HeldList, { state: { ...state, leave: () => () => {} }, item } as never) : item(t, state))) })
+}
+/** The card in a list that keeps it as he left it after his press (useAckStay). */
+function HeldList({ state, item }: { state: object; item: (t: object, state: object) => unknown }) {
+  const list = useAckStay(state as never, TASK, { every: true })
+  return list.provide(item(list.state.threads![0]!, list.state) as never)
 }
 const request = (n: number) => host.querySelector(`[data-request][data-n="${n}"]`)!
 const count = (el: Element, q: string) => el.querySelectorAll(q).length
@@ -438,12 +446,81 @@ describe('a Request with decisions in it', () => {
     const not = drewNot(got[0]?.box?.drewTo as string | undefined)
     expect([not.has('rp-0a0b0c0d0f12'), not.has('rp-0a0b0c0d0f13')], JSON.stringify(got)).toEqual([true, false])
   })
-  it('on the lighter card too, the same rule', async () => {
+  it('on the lighter card the last row of a decision that waits is the Request\'s one field: none beside it, no key', async () => {
     flags.threads_light_card = true
     await drawThread(SHAPES['two in two Requests, the older one not last']())
-    expect([row(1), count(request(1), `${PLAIN}[role="textbox"]`)], 'Request 1').toEqual(['box', 1])
-    expect(count(request(2), `${PLAIN}[role="textbox"]`), 'Request 2: the decision is its last message').toBe(0)
-    expect(row(2), 'and the quiet key in its own row').toBe('key')
+    for (const n of [1, 2]) {
+      expect([row(n), count(request(n), PLAIN)], `Request ${n}`).toEqual(['none', 0])
+      expect(count(request(n), '.light-choices .org-answer-words'), `Request ${n}: his own answer, the last of its options`).toBe(1)
+    }
+  })
+  describe('on the lighter card, what he began in the decision\'s own field as he presses an option', () => {
+    const LAST = 'two in two Requests, each the last of its own', WORDS = 'Ask me again in the morning', FOR_REQUEST = 'Keep the long can for the beans'
+    const PICTURE = JSON.stringify([{ id: 'pic-can', kind: 'image', name: 'can.png', mimeType: 'image/png', size: 9, status: 'done', sent: 9, image: { url: '/api/images/can.png', data: '', mediaType: 'image/png' } }])
+    const question = { id: 'own', ask: NOW_ASK, question: NOW_ASK }, own1 = () => decisionDraftKey(POLES, question), ofRequest = () => boxReplyDraftKey(POLES, request(2).getAttribute('data-entry')!)
+    const filesOf = (key: string) => localStorage.getItem(KEPT_ATTACHMENTS_PREFIX + key), choices = () => host.querySelector('[data-decision-box] .light-choices')!
+    const settled = async () => { for (let i = 0; i < 4; i++) await act(async () => { vi.advanceTimersByTime(400) }) }
+    const pick = async () => { await fire(host.querySelector('[data-decision-box] [data-testid="org-answer-option"]')!, 'click'); await settled() }
+/** His press did not go: the server answers a moment after it. */
+    let answer: (ok: boolean) => void = () => {}
+    const onItsWay = () => new Promise<boolean>((done) => { answer = done }), refused = async () => { await act2(() => answer(false)); await settled() }
+    const typedIn = (el: Element) => [...el.querySelectorAll<HTMLTextAreaElement>(FIELD)].filter((f) => !f.closest('[inert]')).map((f) => f.value)
+    beforeEach(() => { for (const k of ['threads_light_card', 'threads_ack_clear', 'threads_ack_every_card', 'threads_choice_reads_box']) flags[k] = true })
+
+    it('a picture goes with the words into the row\'s field, and one with no words too', async () => {
+      for (const words of [WORDS, '']) {
+        localStorage.clear()
+        if (words) writeDraft(own1(), words)
+        localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + own1(), PICTURE)
+        await drawThread(SHAPES[LAST](), onItsWay, true)
+        await pick()
+        expect([draftHolds(own1()), filesOf(ofRequest())?.includes('pic-can'), shownDraft(ofRequest())], words || 'no words').toEqual([false, true, words])
+        expect(count(choices(), '.light-own-reply .chat-attachment-list'), `${words || 'no words'}: in sight`).toBe(1)
+        await refused()
+        expect([filesOf(own1())?.includes('pic-can'), draftHolds(ofRequest()), shownDraft(own1())], `${words || 'no words'}, refused`).toEqual([true, false, words])
+        await act(async () => { root!.unmount() })
+        root = createRoot(host)
+        await act(async () => { vi.advanceTimersByTime(60_000) })
+      }
+    })
+    it('a picture there is no room for over there stays where it is, and says it did not go', async () => {
+      writeDraft(own1(), WORDS)
+      localStorage.setItem(KEPT_ATTACHMENTS_PREFIX + own1(), PICTURE)
+      await drawThread(SHAPES[LAST](), undefined, true)
+      const full = vi.spyOn(localStorage, 'setItem').mockImplementation(function (this: Storage, k: string, v: string) { if (k.startsWith(KEPT_ATTACHMENTS_PREFIX)) throw new Error('QuotaExceededError'); Object.getPrototypeOf(localStorage).setItem.call(localStorage, k, v) })
+      await pick()
+      full.mockRestore()
+      expect([shownDraft(own1()), filesOf(own1())?.includes('pic-can')]).toEqual([WORDS, true])
+      expect([choices().querySelector('[data-testid="thread-stay-not-sent"]')?.textContent, choices().querySelector<HTMLTextAreaElement>('.thread-stay-under textarea')?.value]).toEqual(['Not sent', WORDS])
+      expect(count(request(2), PLAIN), 'the Request\'s own field stands by it').toBeGreaterThan(0)
+    })
+    it('with words of his in the Request\'s field as well, each stays in its own, and these say they did not go', async () => {
+      await drawThread(SHAPES[LAST](), undefined, true)
+      await type(choices(), WORDS)
+      await act2(() => { writeDraft(ofRequest(), FOR_REQUEST); draftKeysChanged() })
+      await settled()
+      await pick()
+      expect([shownDraft(own1()), shownDraft(ofRequest())]).toEqual([WORDS, FOR_REQUEST])
+      expect(choices().querySelector('[data-testid="thread-stay-not-sent"]')?.textContent, 'said at the words that stay').toBe('Not sent')
+      expect(choices().querySelector<HTMLTextAreaElement>('.thread-stay-under textarea')?.value).toBe(WORDS)
+      expect(typedIn(request(2)), 'the Request\'s own field stays his').toEqual([FOR_REQUEST])
+    })
+    it('his press refused, they are in the decision\'s field again; what he wrote for the Request since never is', async () => {
+      await drawThread(SHAPES[LAST](), onItsWay, true)
+      await type(choices(), WORDS)
+      await settled()
+      await pick()
+      expect([shownDraft(own1()), shownDraft(ofRequest())], 'picked').toEqual(['', WORDS])
+      await refused()
+      expect([shownDraft(own1()), shownDraft(ofRequest())], 'refused').toEqual([WORDS, ''])
+      await pick()
+      await type(choices().querySelector('.light-own-reply')!, FOR_REQUEST)
+      await settled()
+      await refused()
+      expect([shownDraft(own1()), shownDraft(ofRequest())], 'his words for the Request').toEqual(['', FOR_REQUEST])
+      expect(typedIn(choices()), 'Enter here answers the decision: none of them stand in it').toEqual([''])
+      expect(typedIn(request(2)), 'in sight, in the field he wrote them in').toContain(FOR_REQUEST)
+    })
   })
   it('keeps the words he left in it, drawn again', async () => {
     await drawThread(SHAPES['two in one Request']())

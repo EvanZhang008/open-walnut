@@ -50,6 +50,10 @@
   min-height: 0;
   overflow-y: auto;
 }
+/* Under the lighter cards it paints the pane's own ground itself. With none of its own, Chromium at one pixel a point gives the
+   list no layer to scroll in, and lays every clip and icon of the page in place anew on each frame of a scroll:
+   4.7 ms a frame without this, 0.5 with it. */
+.session-threads-body.is-light { background: var(--bg); }
 /* The room around the list, and around the cards its search found, drawn in a layer over it
    (threads-view-search.css): a found card stands where its card stands in the list. A pinned row counts
    from inside this room: --list-foot is what it gives back to rest on the pane's own edge. */

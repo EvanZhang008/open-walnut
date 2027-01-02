@@ -30,6 +30,13 @@ describe('the thread on show', () => {
     // And once more, as the next reading of the same thread comes.
     expect(shows(readShown(had, drawn, { ...both, title: 'The long rose bed' }))).toEqual([bark.ask, null])
   })
+  it('in new words while an answer waits: the card says those words as the newest, so his pick after them is not older than what he read', () => {
+    const again = { ...bark, id: 'rp-bark2', name: 'bark2', at: at(7), filedAt: at(7), text: 'The oak bark is late.' }, had = knownOf(first)
+    const beside = readShown(had, first, asking(bark, [{ ...bark, ...open }, news], { reply: news.text, replyAt: news.at }))
+    const drawn = readShown(had, beside, asking(bark, [{ ...bark, acted: { how: 'legacy', at: at(7) } }, news, again], { reply: again.text, replyAt: again.at }))
+    expect([...had.waits.values()].map((w) => w.reply.name)).toEqual(['news'])
+    expect([drawn.reply, drawn.replyAt]).toEqual([again.text, again.at])
+  })
   it('stands as it stood, and says so, when another one took its place', () => {
     const now = asking(dig, [{ ...bark, acted: { how: 'legacy', at: at(5) } }, dig])
     expect(shows(read(first, now).drawn)).toEqual([bark.ask, 'Replaced by a newer question'])

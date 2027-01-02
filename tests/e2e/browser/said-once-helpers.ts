@@ -1,5 +1,6 @@
 /** How often words stand on one thread's cards in each view of the Threads pane, every folded line opened: a text written to the user shows once. */
 import type { Locator, Page } from '@playwright/test'
+import { timeBy } from './card-look-run'
 
 export const SAID_VIEWS = ['list', 'thread', 'conversation'] as const
 export type SaidView = (typeof SAID_VIEWS)[number]
@@ -17,7 +18,7 @@ export async function saysAcknowledged(card: Locator): Promise<number> {
 
 export async function toView(pane: Locator, view: SaidView): Promise<void> {
   await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
-  if (view !== 'list') await pane.getByTestId(`org-threads-time-${view}`).click()
+  if (view !== 'list') await timeBy(pane, view)
 }
 
 /** `[times each of `words` stands there, options he picked, options he can still press]`, with everything folded opened. */

@@ -80,7 +80,7 @@ const { ChatThreadCard } = await import('../../web/src/components/sessions/chat-
 const { ChatCardReplyRow } = await import('../../web/src/components/sessions/chat-card-reply-row')
 const { ReplyThreadContext } = await import('../../web/src/components/sessions/reply-thread-line')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
-const { LIGHT_HERE, sweepAckOf, unmarkedMany } = await import('../../web/src/components/org/thread-sweep-frame')
+const { LIGHT_HERE, keysAt, sweepAckOf } = await import('../../web/src/components/org/thread-sweep-frame')
 const { RouteShownSignalContext } = await import('../../web/src/contexts/RouteShownContext')
 const { KEPT_ATTACHMENTS_PREFIX } = await import('../../web/src/utils/kept-attachments-key')
 const { foldAll } = await import('../../web/src/components/org/ack-stay-release')
@@ -242,7 +242,7 @@ function Drawn({ t }: { t: Raw }) {
     return createElement(ReplyThreadContext.Provider, { value: { chat: NODE, showOwn: () => {}, replyField: ChatCardReplyRow } as never }, repliesOf(t).map(({ text, at: rowAt }, i) => createElement(ChatThreadCard, { key: i, piece: { kind: 'card', thread: ID, text, closed: true }, rowAt, rowId: `msg-bed-${i}`, nth: 0, rowStreaming: false, scope: `card-${i}`, streaming: false, md: {} } as never))) as never
   }
   if (view === 'By conversation') return list.provide(createElement(RouteShownSignalContext.Provider, { value: page } as never, createElement(ConversationList, { ...common, threads: rows, root: { current: host }, handle: null, name: 'garden', toCard: () => {}, whole: () => null, onNeeds: () => {} } as never))) as never
-  const items = createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x) => createElement(ThreadItem, { ...common, key: x.id, t: x, all: rows, name: 'Garden', snoozed: false, foldable: true, inList: true } as never)))
+  const items = createElement('ul', { className: 'org-threads is-keys-below-list' }, rows.map((x) => createElement(ThreadItem, { ...common, key: x.id, t: x, all: rows, name: 'Garden', snoozed: !!(x as Raw).snoozed, foldable: true, inList: true } as never)))
   return list.provide(createElement(RouteShownSignalContext.Provider, { value: page } as never, view === 'By thread' ? createElement(InTimeContext.Provider, { value: visit }, createElement(ByTimeContext.Provider, { value: NOW }, items)) : items)) as never
 }
 async function draw(t: Raw): Promise<void> {
@@ -317,9 +317,9 @@ const unreadOf = (t: Raw): string[] => { const all = statusItemsOf(t as never).f
 /** The decisions that stand in no Request. */
 const outside = () => [...host.querySelectorAll('.org-thread-box.is-decision')].filter((x) => !x.closest('[data-request]')).map(words)
 
-/** One half of the shapes at a time: all of them took one file past the CPU a quick test may use. */
-export function everyMessageIsDrawn(half: 0 | 1): void {
-const NAMES = Object.keys(SHAPES).filter((_name, i) => i % 2 === half)
+/** A third of the shapes at a time: all of them, and half of them on a busy host, took one file past the CPU a quick test may use. */
+export function everyMessageIsDrawn(part: 0 | 1 | 2): void {
+const NAMES = Object.keys(SHAPES).filter((_name, i) => i % 3 === part)
 
 describe.each(VIEWS)('%s', (v) => {
   it.each(NAMES)('%s: every message is drawn or in a line that opens it, and one not read is drawn', async (name) => {
@@ -399,12 +399,31 @@ describe.each(['the List', 'By conversation', 'in the chat'] as const)('%s, grey
   })
 })
 
+// Read again by the page, a card he had snoozed said "Needs you" in red inside and "1 to decide" at its head, beside "Snoozed".
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, put aside till tomorrow', (v) => {
+  const asks = () => [...host.querySelectorAll('[data-needs], [data-needs-him], [data-each="read"], [data-each="decide"], [data-status="read"], [data-status="decide"], [data-testid="org-thread-to-decide"]')].map((x) => words(x).slice(0, 60))
+  const keys = () => host.querySelectorAll('[data-testid="org-response-ack"], [data-testid="org-answer-option"]').length
+  it.each(NAMES)('%s: asks him nothing, and keeps its keys', async (name) => {
+    await show(v, name)
+    await openAll()
+    const before = asks().length, had = keys()
+    await show(v, name, (t) => ({ ...t, snoozed: { until: new Date(Math.max(NOW, Date.now()) + 86_400_000).toISOString(), at: new Date(NOW).toISOString(), by: 'human' } }))
+    // By conversation it is under the line of what he put aside.
+    const aside = host.querySelector('[data-testid="thread-time-rest-wait"]')
+    if (aside) await press(aside)
+    await openAll()
+    expect(asks(), words(host)).toEqual([])
+    expect(keys(), words(host)).toBe(had)
+    if (/a decision/.test(name) && had) expect(before, 'it asked before').toBeGreaterThan(0)
+  })
+})
+
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, Enter on the card', (v) => {
   it.each(NAMES)('%s: reads the one it is on of what is drawn to read, and none where it is on none of several', async (name) => {
     await show(v, name)
     for (const card of host.querySelectorAll(':is(.org-thread, .thread-time-item).thread-light')) {
       const left = [...card.querySelectorAll('[data-testid="org-request-response"][data-each="read"]')]
-      if (unmarkedMany(card)) expect(sweepAckOf(card), words(card)).toBeNull()
+      if (!keysAt(card)) expect(sweepAckOf(card), words(card)).toBeNull()
       else if (left.length) expect(sweepAckOf(card)?.keys, words(card)).toHaveLength(1)
       for (const one of left) {
         one.setAttribute(LIGHT_HERE, '')
@@ -462,7 +481,8 @@ describe.each(['the List', 'By conversation'] as const)('%s, his Hide all', (v) 
 
 // Whether a Request has a row of its own to write in is asked of what is drawn, never of what was.
 it.each(['a decision between two of his follow-ups', 'a question kept open while it works'].filter((name) => NAMES.includes(name)))('%s, answered in front of him: its row to write in stays till his Hide all, and then the card is as a page just opened draws it', async (name) => {
-  const rows = () => host.querySelectorAll('[data-testid="org-request-own-row"]').length
+  /** Where he can write in the Request: its own row, or the last row of a decision. */
+  const rows = () => host.querySelectorAll('[data-testid="org-request-own-row"]').length + [...host.querySelectorAll('.is-decision')].filter((x) => x.querySelector('textarea, [data-testid="org-thread-box-reply"]')).length
   const answered = (t: Raw): Raw => { const { ask: _a, askId: _i, options: _o, needsAt: _n, ...rest } = allHandled(t); return { ...rest, state: 'answered', messages: rest.messages.map((m: Raw) => ({ ...m, replies: (m.replies ?? []).map((r: Raw) => { if (r.kind !== 'ask' || r.acted) return r; const { undecided: _u, keptOpen: _k, ...q } = r; return { ...q, acted: { how: 'choice', at: at(1), ended: true, pick: { id: 'a', label: 'Larch' } } } }) })) } }
   const t = await show('the List', name)
   expect(rows(), 'a decision waits').toBe(1)
@@ -492,8 +512,20 @@ describe.each(['the List', 'By thread', 'popped out'] as const)('%s, its numbers
   })
 })
 
-// The rest goes over no list of shapes: once, with the first half.
-if (half) return
+// What waits for his decision says so by its dot alone: an item with two open ones has two.
+describe('By conversation, what waits for his decision', () => {
+  it.each(NAMES)('%s: as many have a dot as on its card in the List', async (name) => {
+    const dots = () => host.querySelectorAll(':is(.is-decision, [data-asks])[data-needs-him]').length
+    await show('the List', name)
+    const list = dots()
+    await clear()
+    await show('By conversation', name)
+    expect(dots(), words(host)).toBe(list)
+  })
+})
+
+// The rest goes over no list of shapes: once, with the first third.
+if (part) return
 
 const WROTE = 'About the boards', POST_1 = { key: 'tm-000000000001', at: at(90) }
 const answer = (id: string) => host.querySelector(`[data-testid="org-request-response"][data-reply$="${id}"]`)
@@ -504,13 +536,13 @@ const PICTURE = JSON.stringify([{ id: 'pic-1', kind: 'image', name: 'bed.png', s
 
 describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, words he began under an answer', (v) => {
   const READ_ONE = 'an answer he read, one he did not', TWINS = 'three answers of one moment, one the beginning of another'
-  it('stand with that answer, which is not put away in the line', async () => {
+  /** An older version kept words under an answer; they are the Request's now, in its one field. */
+  const inRequest = () => fields().map((x) => !!x.closest('[data-request]') && !x.closest('[data-testid="org-request-response"]'))
+  it('stand in the one field of its Request', async () => {
     await show(v, READ_ONE)
     expect(says('On Monday, at noon.'), 'read, so behind the key').toBe(0)
     await show(v, READ_ONE, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000001' })))
-    expect(says('On Monday, at noon.')).toBe(1)
-    expect(fields()).toHaveLength(1)
-    expect(answer('A1')?.contains(fields()[0]!)).toBe(true)
+    expect(inRequest(), words(host)).toEqual([true])
   })
   it('stand there still after he opened the key, wrote, and closed it', async () => {
     await show(v, READ_ONE)
@@ -521,10 +553,9 @@ describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as cons
     await press(key()!)
     expect(says('On Monday, at noon.')).toBe(1)
   })
-  it('are of that answer alone, though another was said at the same moment', async () => {
+  it('stand there once, though another was said at the same moment', async () => {
     await show(v, TWINS, undefined, () => keep(answerDraftKey(ID, POST_1, { id: 'rp-000000000003' })))
-    expect(fields()).toHaveLength(1)
-    expect(answer('A3')?.contains(fields()[0]!)).toBe(true)
+    expect(inRequest()).toEqual([true])
   })
   it('kept by the time of the answer, as an older version did, stand once and are kept by its id from then on', async () => {
     const old = () => answerDraftKey(ID, POST_1, undefined)
@@ -582,35 +613,24 @@ describe.each(VIEWS)('%s, the words of a decision', (v) => {
 })
 
 describe.each(['the List', 'By thread'] as const)('%s, the head after his act', (v) => {
-  const state = () => words(host.querySelector('[data-testid="org-thread-state-word"]')), room = () => host.querySelector<HTMLElement>('[data-testid="org-thread-to-decide"]')
+  const head = () => words(host.querySelector('.thread-light-head')), wip = () => words(host.querySelector('[data-testid="org-request-state"]'))
   const ONE = { t: () => card({ ...DECIDES, messages: [his(1, 100, 'Which wood?', [asks(1, 20)])] }) }
   /** The same card once the server wrote his choice. */
   const chosen = (t: Raw): Raw => { const { ask: _a, askId: _i, needsAt: _n, options: _o, status5: _s, ...rest } = t; return served({ ...rest, state: 'working', messages: [{ ...t.messages[0], replies: t.messages[0].replies.map((r: Raw) => ({ ...r, acted: { how: 'choice', at: at(0), pick: OPTS[0] } })) }, { id: 'tm-000000000009', at: at(0), text: 'Larch', via: 'choice', req: 1, round: 'A', replies: [] }] }) }
   const pick = async () => { SHAPES.one = ONE; try { return await show(v, 'one') } finally { delete SHAPES.one } }
-  it('says at once what the card says when it is drawn anew', async () => {
-    const t = await pick()
-    expect(state()).toBe('')
+  it('says no status: his pick changes no word of it, and its Request says that the answer is still to come', async () => {
+    const t = await pick(), was = head()
+    expect([wip(), was]).toEqual(['', expect.not.stringMatching(/decide|Needs you|WIP/)])
     await press(host.querySelector('[data-testid="org-answer-option"]')!)
-    const said = state()
+    expect(head()).toBe(was)
     await clear()
     await draw(chosen(t))
     // At work it comes as its one line.
     const line = host.querySelector('[data-testid="org-thread-show"]')
     if (line) await press(line)
-    expect(state()).toMatch(/WIP$/)
-    expect(said).toBe(state())
-    await show(v, 'an answer he read, one he did not')
-    await press(host.querySelector('[data-testid="org-response-ack"]')!)
-    expect(state()).toMatch(/Done$/)
-  })
-  it('keeps the room of "1 to decide" while he looks, and has none when he is back', async () => {
-    await pick()
-    expect(words(room())).toMatch(/^1 to decide/)
-    await press(host.querySelector('[data-testid="org-answer-option"]')!)
-    expect(room()?.style.visibility).toBe('hidden')
-    await leaveAndBack()
-    expect(room()).toBeNull()
-    expect(state()).toMatch(/WIP$/)
+    await openAll()
+    expect(head()).not.toMatch(/decide|Needs you|WIP/)
+    expect(words(host)).toMatch(/WIP/)
   })
 })
 
@@ -623,6 +643,129 @@ describe('where the keys of the bar go', () => {
     expect(stops.map((x) => x.card)).toEqual(ids)
     expect(stops.every((x) => !!x.el)).toBe(true)
     expect(asked.mock.calls.length + one.mock.calls.length).toBeLessThanOrEqual(2)
+  })
+})
+
+describe('a card he answered, folded to its line', () => {
+  const at = (min: number) => new Date(Date.UTC(2026, 11, 20, 9, min)).toISOString(), WHY = 'Oak lasts longer, and larch is cheaper.'
+  const wood = (acted: object, his: string) => ({
+    id: 'th-wood', title: 'The gate', state: 'answered', createdAt: at(0), updatedAt: at(9), reply: WHY, replyAt: at(5),
+    messages: [{ id: 'tm-w1', at: at(1), text: 'mend the gate', via: 'chat', replies: [{ id: 'rp-w1', name: 'A1', kind: 'ask', from: 'ask', at: at(5), filedAt: at(5), text: WHY, ask: 'Which wood?', askId: 'ask-w', options: ['Oak', 'Larch'], acted }] }, { id: 'tm-w2', at: at(9), text: his, via: 'follow-up' }],
+  })
+  const line = async (t: object) => {
+    const { ThreadFoldedItem } = await import('../../web/src/components/org/thread-fold')
+    const box = document.createElement('div'), r = createRoot(box as never)
+    await act(async () => { r.render(createElement(MemoryRouter, null, createElement(ThreadFoldedItem, { t, badge: { group: 'working', label: 'WIP' }, onShow: () => {}, desc: { at: at(5) } } as never)) as never) })
+    const out = words(box.querySelector('[data-testid="org-thread-latest"]'))
+    await act(async () => { r.unmount() })
+    return out
+  }
+  const PICKED = wood({ how: 'choice', at: at(9), pick: { label: 'Larch' } }, 'Larch')
+  it('says what he answered, not why he was asked', async () => {
+    expect(await line(PICKED)).toBe('Chose Larch')
+    expect(await line(wood({ how: 'reply', at: at(9), ended: true }, 'Ask the joiner first'))).toBe('Replied: Ask the joiner first')
+  })
+  it('and today\'s card says what it said', async () => {
+    flags.threads_light_card = false
+    expect(await line(PICKED)).toBe(WHY)
+  })
+})
+}
+
+/** What comes to a card he looks at: a file of its own, for its time (light-every-message-news.test.ts). */
+export function repliesComeAsHeLooks(): void {
+// Once, a reply under a decision counted as unread and stood nowhere till he left the page and came back.
+describe.each(['the List', 'By thread', 'popped out', 'By conversation'] as const)('%s, a reply that comes while he looks at a decision', (v) => {
+  const NEWS = 'The larch came in the rain.', proto = () => (window as unknown as { HTMLElement: { prototype: Record<string, unknown> } }).HTMLElement.prototype
+  const was: Record<string, unknown> = {}
+  /** Whether he has the page and its cards in sight (useNewsLater.ts inSight). */
+  const looks = (sight: boolean) => { Object.assign(document, { visibilityState: 'visible' }); Object.assign(window, { innerHeight: 900, innerWidth: 1400 }); Object.assign(document.documentElement, { clientHeight: 900, clientWidth: 1400 }); Object.assign(proto(), { getClientRects: () => (sight ? [{}] : []), getBoundingClientRect: () => ({ top: 10, bottom: 60, left: 0, right: 60, width: 60, height: 50, x: 0, y: 10 }) }) }
+  beforeAll(() => { for (const k of ['getClientRects', 'getBoundingClientRect']) was[k] = proto()[k] })
+  afterAll(() => { Object.assign(proto(), was) })
+  const DECIDING = Object.keys(SHAPES).filter((name) => !SHAPES[name]!.old && SHAPES[name]!.t().state === 'needs' && repliesOf(SHAPES[name]!.t()).some((r) => r.kind === 'ask' && !r.acted))
+  /** His pick on the open question of `t`, as the server files it. */
+  const picked = (t: Raw): Raw => {
+    const done = (r: Raw) => (r.kind === 'ask' && r.askId === t.askId && !r.acted ? { ...r, acted: { how: 'choice', at: at(-1), pick: { id: 'a', label: 'Larch' } } } : r), own = (h: Raw) => (h?.replies ? { ...h, replies: h.replies.map(done) } : h)
+    const { ask: _a, askId: _i, needsAt: _n, options: _o, ...rest } = t
+    // The letter it holds is answered with it (src/core/org/letter-thread.ts).
+    return { ...rest, state: 'working', ...(t.letter ? { letter: { ...t.letter, done: true } } : {}), ...(t.opener ? { opener: own(t.opener) } : {}), messages: t.messages.map(own) }
+  }
+  /** `t` with one more reply under the thing `i` of it (-1: the first post), filed after he came to the page however long this run takes. `note`: it says it answers none of his words, so it is no answer of that message. */
+  const come = (t: Raw, i: number, note: boolean): Raw => {
+    const add = (h: Raw) => ({ ...h, replies: [...(h.replies ?? []), reply(8, -2, NEWS, { name: 'A8', filedAt: at(-600), ...(note ? { kind: 'update', noAnswer: true } : {}) })], ...(i < 0 || note ? {} : { answer: { text: NEWS, at: at(-2), part: true } }) })
+    return { ...t, updatedAt: at(-2), ...(t.state === 'needs' || note ? {} : { reply: NEWS, replyAt: at(-2) }), ...(i < 0 ? { opener: add(t.opener) } : {}), messages: t.messages.map((m: Raw, k: number) => (k === i ? add(m) : m)) }
+  }
+  /** Each unread message of `t` that is neither drawn nor counted by a key he can press. */
+  const lost = (t: Raw): string[] => {
+    const hidden = forHim(t).filter((r) => !says(r.text)).map((r) => r.text), keys = [...host.querySelectorAll('[data-testid="thread-light-news"]')].map((k) => Number.parseInt(words(k), 10))
+    return hidden.length <= keys.reduce((a, b) => a + b, 0) ? [] : hidden
+  }
+  // The rule of all of it: nothing he looks at moves.
+  // Known gaps, each older than this: a second question kept open is drawn twice once the first is answered (in the old look too); and a reply to his own
+  // words beside a Request he is done with folds that one (By conversation, under another question: it is drawn at once; beside a question that is over: the item folds).
+  const LEFT = (name: string, mine: boolean) => name.startsWith('two decisions') || (mine && name === UNDER_ANSWER) || (name.startsWith('the agent raised with a question that is over') && (mine || v === 'By conversation'))
+  it.each(DECIDING.filter((name) => !LEFT(name, false)))('%s: changes nothing of the card in his sight but the key that says it came', async (name) => {
+    looks(true)
+    const all: string[] = [], bare = ({ status5: _s, ...rest }: Raw): Raw => rest
+    // What stands in the card under its head, whose one line says the latest; "no reply yet" goes as the reply is there, and "all" as one waits, each on the line it is on.
+    const seen = () => [...host.querySelectorAll('[data-testid="org-thread-boxes"], [data-testid="org-thread-light-foot"]')].map(words).join('\n').replaceAll(' \u00b7 no reply yet', '').replace(/Acknowledge all (?=\d)/g, 'Acknowledge ')
+      // By conversation his pick reads what stood with the decision, which the server files; the one made up here does not, and says so with the reply.
+      .replace(v === 'By conversation' ? /Needs you|Undo|Acknowledged?(?! \d)/g : /$^/g, '')
+    for (const mine of [false, true].filter((x) => !LEFT(name, x))) {
+      const t = await show(v, name)
+      await press(host.querySelector('[data-testid="org-answer-option"]')!)
+      const own = { id: 'tm-000000000009', at: at(-1), text: 'Larch, and oil it twice', via: 'follow-up', chose: true, took: { ask: ASK, askId: 'wood', options: ['Larch', 'Oak'] }, readsNothing: true }
+      const filed = (more: Raw): Raw => ({ ...picked(bare(t)), ...(mine ? { messages: [...picked(bare(t)).messages, { ...own, ...more }] } : {}) })
+      await draw(served(filed({ replies: [] }))); await draw(served({ ...filed({ replies: [] }), updatedAt: at(-2) }))
+      const was = seen()
+      const i = filed({}).messages.length - 1
+      await draw(served(mine || i >= 0 ? come(filed({ replies: [] }), i, false) : come(filed({}), -1, false))); await settle()
+      if (seen() !== was) all.push(`${mine ? 'his own words' : 'a pick'}\n was ${was}\n now ${seen()}`)
+    }
+    expect(all).toEqual([])
+  })
+  // The agent puts its question again with new words: they move nothing in the question he looks at.
+  it.each(['written over it', 'as a message of their own'])('new words for the question he looks at, %s: behind the key, his pick on it too, and the key goes once he opens them', async (how) => {
+    looks(true)
+    const bare = ({ status5: _s, ...rest }: Raw): Raw => rest, WORDS = 'The larch is wet.', name = 'a question, its answer, and a decision in its own Request'
+    const own = how !== 'written over it'
+    // A question with an explanation, asked again with another, is kept with both: the first is over, under the same id.
+    const put = (r: Raw, text: string): Raw[] => (own && text === WORDS ? [{ ...r, acted: { how: 'legacy', at: at(-1) } }, { ...r, id: 'rp-000000000009', name: 'A9', text, filedAt: at(-600) }] : [{ ...r, text }])
+    const say = (t: Raw, text: string): Raw => ({ ...t, messages: t.messages.map((m: Raw) => ({ ...m, replies: m.replies.flatMap((r: Raw) => (r.kind === 'ask' ? put(r, text) : [r])) })) })
+    const t = bare(await show(v, name, (x) => say(x, own ? WHY : ASK))), again = { ...say(come(t, 0, true), WORDS), updatedAt: at(-600) }, key = () => host.querySelector('[data-testid="thread-light-news"]')
+    await draw(served(come(t, 0, true))); await settle()
+    await draw(served(again)); await settle()
+    expect([words(key()!), says(WORDS)], 'as it came').toEqual(['2 new', 0])
+    await press(host.querySelector('[data-testid="org-answer-option"]')!)
+    await draw(served(picked(again))); await settle()
+    expect([words(key()!), says(WORDS)], 'his pick filed').toEqual(['2 new', 0])
+    // The key tells the card of its press by an event of the page's own.
+    const g = globalThis as Raw, event = g.CustomEvent; g.CustomEvent = (window as unknown as Raw).CustomEvent
+    try { await press(key()!); await settle() } finally { g.CustomEvent = event }
+    // The question he answered stands as he left it till the card is drawn anew (thread-decided.ts), so its new words are not in it yet.
+    expect([key(), says(NEWS)], 'opened').toEqual([null, 1])
+  })
+  // Known gap in both looks: By conversation, words that come under a letter he answered are in no item till the page is drawn anew (thread-time-model.ts withAnswered).
+  it.each(DECIDING.filter((name) => !(name === 'a letter' && v === 'By conversation')))('%s: is on the page or behind "1 new", the decision open, answered a moment ago or filed', async (name) => {
+    const gone: string[] = [], bare = ({ status5: _s, ...rest }: Raw): Raw => rest, made = SHAPES[name]!.t(), asksIn = (h: Raw) => !!h?.replies?.some((r: Raw) => r.kind === 'ask' && !r.acted)
+    // Under each thing that asks him.
+    const under = [...(asksIn(made.opener) ? [-1] : []), ...made.messages.flatMap((m: Raw, i: number) => (asksIn(m) ? [i] : []))] as number[]
+    for (const [when, what, sight] of [['open', 'an answer', true], ['pressed', 'an answer', true], ['pressed', 'a note', true], ['filed', 'a note', true], ['filed', 'a note', false]] as const) for (const i of under) {
+      looks(sight)
+      let t = await show(v, name)
+      if (when !== 'open') await press(host.querySelector('[data-testid="org-answer-option"]')!)
+      if (when === 'filed') { t = served(picked(bare(t))); await draw(t) }
+      t = served(come(when === 'pressed' ? picked(bare(t)) : bare(t), i, what === 'a note'))
+      await draw(t); await settle()
+      if (lost(t).length) gone.push(`${sight ? 'in' : 'out of'} his sight, ${when}, ${what} under ${i}: ${words(host)}`)
+      // Out of his sight nothing waits: the note is there, with its own key, beside the one drawing of what he answered.
+      if (!sight && v === 'By conversation') {
+        const its = [...host.querySelectorAll('[data-testid="org-request-response"], [data-testid="org-thread-entry"]')].filter((el) => words(el).includes(NEWS)).pop()
+        if (!its?.querySelector('[data-testid="org-response-ack"]')) gone.push(`no Acknowledge on the note under ${i}`)
+        if (host.querySelectorAll('[data-decision-box] [data-chosen="true"]').length > 1) gone.push(`what he answered is drawn twice, a note under ${i}`)
+      }
+    }
+    expect(gone).toEqual([])
   })
 })
 }

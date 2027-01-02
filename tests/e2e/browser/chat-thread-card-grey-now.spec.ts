@@ -20,6 +20,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN, throughSaid, throughWord } from './card-look-run'
 import { anchorSend, boundsFrom, endWithoutConclusion, installEventStart, judgeUnder, type EventStartFrom, type EventStartPage } from './event-start'
 import { beforeAnySend, sentRowTimeFrom } from './sent-row-time'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
@@ -171,7 +172,7 @@ interface Frame { t: number; top: number; height: number; foot: number | null; r
  */
 async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () => Promise<{ frames: Frame[]; enter: number; from: EventStartFrom }> }> {
   await installEventStart(card.page())
-  await card.evaluate((el, id) => {
+  await card.evaluate((el, { id, foot, says }) => {
     const w = window as unknown as EventStartPage & { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number; __gnFrom: EventStartFrom }
     w.__gnFrames = []
     w.__gnStop = false
@@ -191,12 +192,12 @@ async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () =
       const row = el.querySelector<HTMLElement>('[data-testid="chat-thread-card-reply-row"]')
       w.__gnFrames.push({
         t: performance.now(), top: r.top, height: r.height,
-        foot: h(el.querySelector('.chat-thread-card-foot')),
+        foot: h(el.querySelector(foot)),
         row: row && row.offsetParent ? row.getBoundingClientRect().height : null,
         sent: h(el.querySelector('[data-testid="chat-thread-card-sent"]')),
         next: next ? next.getBoundingClientRect().top : Number.NaN,
         greyed: el.hasAttribute('data-ack-stay-box'),
-        label: el.querySelector('[data-testid="thread-ack-stay-label"]')?.textContent ?? null,
+        label: el.querySelector(`[data-testid="${says}"]`)?.textContent ?? null,
         ackSeen: !!ack && ack.offsetParent !== null && getComputedStyle(ack).visibility === 'visible' && Number(getComputedStyle(ack).opacity) > 0.05,
         waits: !!el.querySelector('[data-testid="chat-thread-card-waits"]'),
         sending: !!el.querySelector('[data-testid="chat-thread-card-sending"]'),
@@ -204,7 +205,7 @@ async function sampleFrames(card: Locator, nextId: string): Promise<{ stop: () =
       if (!w.__gnStop) requestAnimationFrame(step)
     }
     step()
-  }, nextId)
+  }, { id: nextId, foot: LIGHT_RUN ? '.chat-lighter-foot' : '.chat-thread-card-foot', says: LIGHT_RUN ? 'chat-thread-card-says' : 'thread-ack-stay-label' })
   return {
     stop: () => card.evaluate(() => {
       const w = window as unknown as { __gnFrames: Frame[]; __gnStop: boolean; __gnEnter: number; __gnFrom: EventStartFrom }
@@ -235,7 +236,7 @@ test('a send the page refuses: grey at his Enter, then white again with its Ackn
   await fieldOf(bean).press('Enter')
   // Grey at once, while the send is on its way.
   await expect(bean).toHaveAttribute('data-ack-stay-box', '', { timeout: 300 })
-  await expect(bean.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await throughSaid(bean, REPLIED_WORD)
   // Refused: white again, its Acknowledge his to press, his words back in the field with the reason.
   await expect(bean.getByTestId('org-thread-follow-failed')).toHaveText('Not sent: the garden gate is shut.', { timeout: 10_000 })
   await expect(fieldOf(bean)).toHaveValue('GN_FAIL is the hose long enough?')
@@ -274,7 +275,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await fieldOf(drip).press('Enter')
   // Grey with the list's word and no Acknowledge, while the send is still held in the page.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '', { timeout: 300 })
-  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await throughSaid(drip, REPLIED_WORD)
   await expect(drip.getByTestId('chat-thread-card-ack')).toBeHidden()
   await expect(drip.getByTestId('chat-thread-card-sending')).toBeVisible()
   // His words stand once from his Enter: on the card, as this chat shows another session than the one they go to.
@@ -294,7 +295,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await shot(page, hist, drip, 'accepted-1280')
   const left = await page.evaluate(() => (window as unknown as { __gnHold: { left: number } }).__gnHold.left)
   const after = frames.filter((f) => f.t >= enter)
-  const greyAt = after.find((f) => f.greyed && f.label === REPLIED_WORD && !f.ackSeen)?.t ?? Number.NaN
+  const greyAt = after.find((f) => f.greyed && f.label === throughWord(REPLIED_WORD) && !f.ackSeen)?.t ?? Number.NaN
   const acceptAt = after.find((f) => f.waits)?.t ?? Number.NaN
   // The card's place once his Enter has drawn (the first frame his words show): kept from then to the end.
   const settled = after.filter((f) => f.t >= enter + 300)
@@ -333,7 +334,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   const answered = await s2.stop()
   const foot = await drip.evaluate((el) => ({
     foot: el.getAttribute('data-foot'),
-    lines: Array.from(el.querySelectorAll('[data-testid="chat-thread-card-foot-line"], .chat-thread-card-foot')).map((x) => ({ cls: x.className, h: Math.round(x.getBoundingClientRect().height), text: (x as HTMLElement).innerText.trim() })),
+    lines: Array.from(el.querySelectorAll('[data-testid="chat-thread-card-foot-line"], .chat-thread-card-foot, .chat-lighter-foot')).map((x) => ({ cls: x.className, h: Math.round(x.getBoundingClientRect().height), text: (x as HTMLElement).innerText.trim() })),
   }))
   const moved = { topSpread: round(spread(answered.frames, (f) => f.top)), heightSpread: round(spread(answered.frames, (f) => f.height)), nextSpread: round(spread(answered.frames, (f) => f.next)), foot }
   test.info().annotations.push({ type: 'answer', description: JSON.stringify(moved) })
@@ -341,7 +342,7 @@ test('his Reply greys the card at his Enter; nothing moves at the server\'s acce
   await shot(page, hist, drip, 'answered-1280')
   // The old card he replied on stays greyed, in place.
   await expect(drip).toHaveAttribute('data-ack-stay-box', '')
-  await expect(drip.getByTestId('thread-ack-stay-label')).toHaveText(REPLIED_WORD)
+  await throughSaid(drip, REPLIED_WORD)
   expect(moved.topSpread, 'the old card does not move when the answer arrives').toBeLessThanOrEqual(2)
   expect(moved.nextSpread, 'nor the card under it').toBeLessThanOrEqual(2)
   // No foot line that takes room and says nothing.

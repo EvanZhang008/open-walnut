@@ -11,6 +11,7 @@
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { cardOpenLine } from '../../../src/lib/card-tag'
 import { pickCards } from './chat-cards-mode-helpers'
+import { LIGHT_RUN, timeBy } from './card-look-run'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
@@ -105,8 +106,13 @@ async function typesOn(page: Page, pause: number, name: string, way: Way, right:
   if (pause) await page.waitForTimeout(pause) // eslint-disable-line playwright/no-wait-for-timeout -- the pause is the case
   const at = await page.evaluate((q) => [document.activeElement?.tagName, (document.activeElement as HTMLTextAreaElement | null)?.value, !!document.activeElement?.closest(q)], right)
   expect(at, `${name}: the focus before the next word, in ${right}`).toEqual(['TEXTAREA', '', true])
+  // On the lighter card he sees where to write on before he does: a field with room for words, whole on the screen.
+  if (LIGHT_RUN && !right.startsWith('.')) expect.soft(await page.evaluate(() => { const f = document.activeElement?.closest('.wn-input') ?? document.activeElement!, r = f.getBoundingClientRect(); return { wide: r.width >= 96, tall: r.height >= 28, clear: [0.25, 0.75].every((x) => { const at = document.elementFromPoint(r.left + r.width * x, r.top + r.height / 2); return !!at && (f.contains(at) || at.contains(f)) }) } }), `${name}: the field he goes on in, in sight`).toEqual({ wide: true, tall: true, clear: true })
   await before?.()
+  const top = () => page.evaluate(() => document.activeElement!.getBoundingClientRect().top), stood = await top()
   await goesOn(page, way, NEXT)
+  // Its own row comes in for what he types: the field he looks at stays, the list goes up by that row (foot-sent.ts fieldStays).
+  if (LIGHT_RUN && /own answer/.test(name)) expect.soft(Math.abs(await top() - stood), `${name}: the field stays where he began`).toBeLessThanOrEqual(1)
   const boxes = () => page.evaluate(([next, q]) => [...document.querySelectorAll('textarea')].filter((b) => b.value.includes(next!)).map((b) => { const r = b.getBoundingClientRect(); return { focused: b === document.activeElement, seen: r.height > 0 && r.bottom > 0 && r.top < innerHeight, right: !!b.closest(q!), words: b.value } }), [NEXT, right])
   await expect.poll(boxes, { message: name }).toEqual([{ focused: true, seen: true, right: true, words: wordsBy(way, NEXT) }])
 }
@@ -124,7 +130,7 @@ for (const [s, [w, h]] of SIZES.entries()) for (const pause of PAUSES) for (cons
   for (const [i, box] of BOXES.entries()) await test.step(box.name, async () => {
     const id = idOf(i, s, pause, way)
     await pane.getByTestId(box.view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
-    if (box.view !== 'list') await pane.getByTestId(`org-threads-time-${box.view === 'time' ? 'thread' : 'conversation'}`).click()
+    if (box.view !== 'list') await timeBy(pane, box.view === 'time' ? 'thread' : 'conversation')
     const it = box.view === 'conversation' ? pane.locator('[data-testid="thread-time-item"]').filter({ has: page.locator(`[data-thread-id="${id}"]`) }).or(pane.locator(`[data-testid="thread-time-item"][data-thread-id="${id}"]`)).first() : pane.locator(`[data-testid="org-thread"][data-thread-id="${id}"]:not([data-copy])`).first()
     await it.scrollIntoViewIfNeeded()
     const field = await box.open(it)

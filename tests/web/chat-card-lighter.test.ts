@@ -2,16 +2,15 @@
  * What the lighter chat card says of itself (web/src/components/sessions/chat-card-lighter.tsx, chat-card-request.ts;
  * threads_light_card): the Request its words answer, and the one word at its foot.
  */
-import { renderToStaticMarkup } from '../../web/node_modules/react-dom/server.node.js'
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { lighterGreyOf, lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
-import { drawnRow, onCard, saidStart } from '../../web/src/components/sessions/chat-card-to-said'
-import { requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
+import { lighterSaysOf } from '../../web/src/components/sessions/chat-card-lighter'
+import { foldsFromStart } from '../../web/src/components/sessions/chat-card-handled'
+import { chatSaidKept, chatSaidOf, rowOfSend, rowOver, saysOnly } from '../../web/src/components/sessions/chat-card-reply-model'
+import { askedOf, requestOfCard, requestTitle } from '../../web/src/components/sessions/chat-card-request'
 
 const at = (min: number) => new Date(Date.UTC(2026, 0, 5, 8) + min * 60_000).toISOString()
 const ASK = 'Tuesday or later?'
-const textOf = (node: unknown) => renderToStaticMarkup(node as never).replace(/<[^>]+>/g, '')
 const reply = (id: string, min: number, extra: object) => ({ id: `rp-${id}`, name: 'A1', at: at(min), filedAt: at(min), placed: true, ...extra })
 const his = (id: string, req: number, min: number, asks: string | undefined, replies: object[]) => ({ id, at: at(min), text: `words ${id}`, via: 'chat', req, round: 'A', ...(asks ? { asks } : {}), readsNothing: true, replies })
 const thread = (asking = true) => ({
@@ -30,8 +29,8 @@ describe('the Request of a chat card', () => {
     expect(requestOfCard(thread(), { asks: false })).toBeUndefined()
   })
   it('of a decision is the one it is asked under, once he answered it too', () => {
-    expect(requestOfCard(thread(), { ask: ASK, asks: true })?.n).toBe(2)
-    expect(requestOfCard(thread(false), { ask: ASK, asks: false })?.n).toBe(2)
+    expect(requestOfCard(thread(), { asks: true })?.n).toBe(2)
+    expect(requestOfCard(thread(false), { reply: 'rp-2', asks: false })?.n).toBe(2)
   })
   it('of a message with no title yet is the one it stands in on the page, none where the thread has no Request; and no title where it is the thread\'s own name', () => {
     const said = { reply: 'rp-3', asks: false }, t = thread()
@@ -43,48 +42,83 @@ describe('the Request of a chat card', () => {
   })
 })
 
-describe('what the row at its foot says', () => {
+describe('what the card says of itself', () => {
   const now = Date.parse(at(60)), none = { greyed: false, said: null, line: null, asks: false, now }
-  it('needs him while its answer is his to read, by the served status or by its key', () => {
-    expect(lighterSaysOf({ ...none, asks: true })).toEqual({ needs: true, says: 'Needs you', did: false })
-    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'read' } })).toMatchObject({ needs: true })
-    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } }), 'put aside').toMatchObject({ needs: false, aside: true, says: expect.stringMatching(/^Snoozed until \d{1,2}:\d{2} [AP]M$/) })
+  it('is a dot and no word while its answer is his to read, by the served status or by its key', () => {
+    expect(lighterSaysOf({ ...none, asks: true })).toEqual({ needs: true, says: null })
+    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'read' } })).toEqual({ needs: true, says: null })
+    expect(lighterSaysOf({ ...none, said: { status: 'read' } }), 'no word with no key either').toEqual({ needs: false, says: null })
   })
-  it('a pick is said as every other card says it', () => {
-    expect(textOf(lighterGreyOf('Chose Tuesday', 'Chose Tuesday'))).toBe('Replied (Chose Tuesday)')
-    expect(lighterGreyOf('Replied', 'Replied')).toBe('Replied')
-    expect(lighterGreyOf(undefined, 'Acknowledged')).toBe('Acknowledged')
+  it('is until when he put it aside, or its quiet line', () => {
+    expect(lighterSaysOf({ ...none, asks: true, said: { status: 'wait', until: at(70) } })).toMatchObject({ needs: false, aside: true, says: expect.stringMatching(/^Snoozed until \d{1,2}:\d{2} [AP]M$/) })
+    expect(lighterSaysOf({ ...none, line: 'Updated' })).toEqual({ needs: false, says: 'Updated' })
   })
-  it('what he did stands in the room of what it said, a long pick in its own', () => {
-    expect(lighterSaysOf({ ...none, asks: true, greyed: 'Acknowledged' })).toEqual({ needs: false, says: 'Acknowledged', did: true })
-    expect(lighterSaysOf({ ...none, greyed: 'Chose the later one of the two' })).toMatchObject({ did: false })
-  })
-  it('its quiet line where there is nothing to act on', () => {
-    expect(lighterSaysOf({ ...none, line: 'Updated' })).toEqual({ needs: false, says: 'Updated', did: false })
+  it('is nothing once he is through with it: its row has his press', () => {
+    expect(lighterSaysOf({ ...none, asks: true, greyed: true, line: 'Updated' })).toEqual({ needs: false, says: null })
   })
 })
 
-describe('the row his Reply stands in', () => {
-  const row = (data: object) => ({ dataset: data }) as unknown as HTMLElement
-  const drawn = [row({ messageId: 'tm-1' }), row({ messageId: 'tm-2' })], sent = [row({ queueId: 'qm-1' }), row({ queueId: 'qm-2' })]
-  const history = { querySelectorAll: () => sent } as unknown as Element
-  const key = { closest: () => ({ querySelectorAll: () => drawn }) } as unknown as Element
-  it('is found by its send and its id, never by its words: he may say the same twice', () => {
-    expect((drawnRow(history, 'qm-1') as HTMLElement).dataset.queueId).toBe('qm-1')
-    expect(drawnRow(history, 'qm-9')).toBeUndefined()
-    expect((onCard(key, 'tm-1') as HTMLElement).dataset.messageId).toBe('tm-1')
-    expect(onCard(key, 'tm-9')).toBeUndefined()
+describe('the words it answers', () => {
+  const card = (msgId: string, min: number) => ({ role: 'assistant', text: 'An answer.', hidden: '<walnut-card thread="th-00000000000a"/>', timestamp: at(min), msgId })
+  const said = (msgId: string, min: number, text: string) => ({ role: 'user', text, timestamp: at(min), msgId, thread: { id: 'th-1' } })
+  const chat = chatSaidOf([said('u1', 1, 'Look at the seeds'), card('a1', 5), said('u2', 10, 'And the beds'), said('u3', 11, 'And the path'), card('a2', 15), said('u4', 20, 'Thanks')])
+  it('are the message its stored reply stands under', () => {
+    expect(askedOf(thread(), { reply: 'rp-1', asks: false })).toBe('m1')
+    expect(askedOf(thread(), { reply: 'rp-9', asks: false })).toBeUndefined()
   })
-  it('one the server has not taken yet has no send id: no row is taken for it, the newest may be another\'s', () => {
-    expect(drawnRow(history, undefined)).toBeUndefined()
+  it('are those of its own question, where he was asked the very same words twice', () => {
+    const t = thread(false), again = his('m4', 4, 25, 'The pots', [reply('4', 26, { kind: 'ask', from: 'ask', text: 'The pots need an hour too.', ask: ASK, askId: 'ak-2', acted: { how: 'choice', at: at(27) } })])
+    const twice = { ...t, messages: [...t.messages, again] } as unknown as OrgThread
+    expect(askedOf(twice, { reply: 'rp-2', asks: false })).toBe('m2')
+    expect(askedOf(twice, { reply: 'rp-4', asks: false })).toBe('m4')
+    expect(askedOf(twice, { asks: false }), 'nothing says which one it is').toBeUndefined()
+  })
+  it('stand right over it in the chat with no other card between, and only then is the card silent on them', () => {
+    expect(rowOver(chat, 'a1', ['th-1'], 'Look at the seeds', at(1))).toBe('u1')
+    expect(rowOver(chat, 'a2', ['th-1'], 'And the beds', at(10)), 'two of his messages over one card').toBe('u2')
+    expect(rowOver(chat, 'a2', ['th-1'], 'Look at the seeds', at(1)), 'another card stands between').toBeUndefined()
+    expect(rowOver(chat, 'a2', ['th-1'], 'Thanks', at(20)), 'under it').toBeUndefined()
   })
 })
 
-describe('the first words of his Reply', () => {
-  it('are whole words that a narrow row holds, one long word cut', () => {
-    expect(saidStart('Yes please')).toBe('Yes please')
-    expect(saidStart('Thank you, and please put them away')).toBe('Thank you, and\u2026')
-    expect(saidStart('Thank you for the barrel')).toBe('Thank you for\u2026')
-    expect(saidStart('extraordinarily_long')).toBe('extraordinaril\u2026')
+describe('the row of the chat that is what he wrote on a card', () => {
+  const U = '0f9c0000-0000-4000-8000-000000000001', KEY = `qm-u-${U}`, LONG = 'Look at the back gate, is it okay to paint it?'
+  const row = (msgId: string, min: number, text: string, more: object = {}) => ({ role: 'user', text, timestamp: at(min), msgId, thread: { id: 'th-1' }, ...more })
+  const of = (rows: object[], key: string | undefined, text: string) => rowOfSend(chatSaidOf(rows), key, text)?.row
+  it('is that very send by an id both keep, whatever its words hold of another\'s', () => {
+    const rows = [row(U, 1, 'ok'), row('u2', 2, LONG), row('u3', 3, 'ok')]
+    expect(of(rows, KEY, 'ok')).toBe(U)
+    expect(of(rows, 'qm-other', 'ok'), 'its send is in another session').toBeUndefined()
+    expect(of(rows, undefined, 'ok'), 'kept with no id').toBeUndefined()
+    expect(of([row('queue-1', 1, 'ok', { sourceUuid: U })], KEY, 'ok'), 'taken while the agent worked').toBe('queue-1')
+  })
+  it('is none that holds more of his than that: a line made of several sends, by Claude Code or by Walnut', () => {
+    expect(of([row('u1', 1, `ok\n${LONG}`, { mergedUuids: [U] })], KEY, 'ok')).toBeUndefined()
+    expect(of([row(U, 1, `ok\n${LONG}`, { mergedUuids: ['another'] })], KEY, 'ok')).toBeUndefined()
+    expect(of([row('u1', 1, `ok\n${LONG}`, { walnutMessageId: KEY })], KEY, 'ok')).toBeUndefined()
+    expect(of([row('u1', 1, 'ok', { walnutMessageId: KEY })], KEY, 'ok'), 'the one send of its line').toBe('u1')
+  })
+  it('on its way is the row the chat has under that send\'s id, and says when that row has keys of its own', () => {
+    const going = (status: string) => ({ kind: 'user', msg: { role: 'user', text: 'One more', timestamp: at(21), queueId: 'temp-1', threadId: 'th-1', status } })
+    const said = (status: string) => rowOfSend(chatSaidKept(null, chatSaidOf([]), [going(status)]), 'temp-1', 'One more')
+    expect(said('pending')).toMatchObject({ row: 'temp-1' })
+    expect(said('pending')?.keys).toBeUndefined()
+    expect(said('received')?.keys).toBe('received')
+    expect(said('failed')?.keys).toBe('failed')
+    expect(said('delivered')?.keys).toBeUndefined()
+  })
+  it('folds with the card only where it says those words alone', () => {
+    const chat = chatSaidOf([row('u1', 1, 'Look  at it'), row('u2', 2, 'Look at it\nAnd the path')])
+    expect(saysOnly(chat, 'u1', 'Look at it')).toBe(true)
+    expect(saysOnly(chat, 'u2', 'Look at it')).toBe(false)
+  })
+})
+
+describe('a card he is through with', () => {
+  it('is folded as the page first draws it, but for one he pressed within the minute, which stands where he left it', () => {
+    const now = 1_000_000
+    expect(foldsFromStart(undefined, now)).toBe(true)
+    expect(foldsFromStart(now - 59_000, now)).toBe(false)
+    expect(foldsFromStart(now - 60_000, now)).toBe(true)
   })
 })

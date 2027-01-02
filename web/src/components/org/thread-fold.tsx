@@ -18,6 +18,7 @@ import { AskFoldLine, FOLD_WORDS, keepAskFolds, useAskFold } from '@/components/
 import { useExperimental, useExperimentalFlags } from '@/hooks/useExperimental';
 import { ThreadState, UNREAD_REPLY_WORDS } from './ThreadState';
 import { useCardNames } from './ConversationStatus';
+import { useLastAnswer } from './last-answer';
 import { drawnOnFoldedRow, headTldrOf } from './thread-tldr';
 import type { ThreadBadge } from './thread-badge';
 import { holdingAckRead } from '@open-walnut/thread-view';
@@ -357,7 +358,8 @@ export const ThreadFoldedItem = memo(function ThreadFoldedItem({ t, badge, onSho
   const names = useCardNames();
   const oneLine = useKeysBelow();
   const descAt = desc?.at;
-  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [names, t, descAt, description, boxWords]);
+  const answer = useLastAnswer(t);
+  const tldr = useMemo(() => (names ? headTldrOf(t, { drawn: drawnOnFoldedRow(description, boxWords), desc: { ...(descAt ? { at: descAt } : {}) }, answer }) : null), [names, t, descAt, description, boxWords, answer]);
   // Its ids out before the line is asked whether it says anything: a pointer-only line draws the title alone.
   const ids = useCardIds();
   const shown = ids((names ? tldr : given) ?? '');

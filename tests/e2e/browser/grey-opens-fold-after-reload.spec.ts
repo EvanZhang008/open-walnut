@@ -98,15 +98,14 @@ interface Part {
 }
 const key = (on: string, says: string, testId: string, grey: boolean): Part =>
   ({ on, says, grey, open: (page) => one(page, on).getByTestId(testId).first().click(), isOpen: (page) => expanded(one(page, on).getByTestId(testId)) })
-/** The one line of handled Requests, and each of them whole under it (Expand all). */
+/** The one line of handled Requests, and each of them whole under it (Expand all; the lighter card's line opens them whole itself). */
 const handledLine = (says: string, testId: string, light: boolean): Part => ({ ...key('a1', says, testId, true), open: async (page) => {
-  if (light) await one(page, 'a1').getByTestId(testId).click()
-  await one(page, 'a1').getByTestId('org-request-all').click()
+  await one(page, 'a1').getByTestId(light ? testId : 'org-request-all').click()
 } })
 const reply = (on: string, says: string, words: string, more: Partial<Part> = {}): Part => ({
   on, says, grey: false, ...more,
-  open: async (page) => { await one(page, on).getByTestId('org-thread-reply-key').click(); if (words) await page.keyboard.type(words) },
-  isOpen: async (page) => (await one(page, on).locator('.light-foot-field textarea').count()) > 0 && (await one(page, on).locator('.light-foot-field textarea').inputValue()) === words,
+  open: async (page) => { await one(page, on).getByTestId('org-thread-box-reply').filter({ visible: true }).last().click(); await page.keyboard.type(words) },
+  isOpen: async (page) => (await one(page, on).locator('textarea').evaluateAll((all) => all.map((e) => (e as HTMLTextAreaElement).value))).includes(words),
 })
 const watching = (on: string, says: string, grey: boolean): Part =>
   ({ on, says, grey, open: (page) => copyOf(page, on).getByTestId('org-thread-state').first().click(), isOpen: async (page) => (await copyOf(page, on).count()) > 0 && (await copyOf(page, on).getAttribute('data-folded')) !== 'true' })
@@ -114,7 +113,7 @@ const folded: Part = { on: 'a6', says: 'card folded by its state', grey: true, o
 const COPIES = [watching('a7', 'Watching row, something new', false), watching('a8', 'Watching row, all handled', true)]
 const PARTS: Record<Look, readonly Part[]> = {
   lighter: [handledLine('line of handled Requests', 'org-thread-handled', true), key('a2', 'handled line in a Request', 'org-request-read', true), folded, ...COPIES,
-    reply('a4', 'reply, words not sent', 'And the gate?', { not: { build: 'a page with words not sent never moves itself (hidden-page-moves-itself.spec.ts)' } }), reply('a5', 'reply, no words', '')],
+    reply('a4', 'reply, words not sent', 'And the gate?', { not: { build: 'a page with words not sent never moves itself (hidden-page-moves-itself.spec.ts)' } })],
   requests: [handledLine('Acknowledged line', 'org-request-read', false), key('a2', 'Acknowledged line in a Request', 'org-request-read', true), folded, ...COPIES],
   boxes: [key('a1', 'Load earlier', 'org-thread-history', true), ...COPIES],
   plain: [key('a1', 'Conversation', 'org-thread-history', true), ...COPIES],

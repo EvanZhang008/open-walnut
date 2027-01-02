@@ -54,6 +54,12 @@ const inLine = (r: Rule): boolean => r.selector === IN_LINE.selector && r.props.
 const IN_FOOT = { selector: /^\.org-thread\.is-keys-below\.is-keys-below\[data-ack-stay\] > :is\(\.org-thread-actions, \.ask-card-answer\)/, props: { 'min-height': 'var(--keys-row, 0px)', 'align-content': 'flex-start' } as Record<string, string> }
 const inFoot = (r: Rule): boolean => IN_FOOT.selector.test(r.selector) && r.props.every(([k, v]) => IN_FOOT.props[k] === v)
 /**
+ * In a low room above a chat a sent tick list's Send goes, and its row is the options': the card has a height of its own there and the options
+ * scroll in what is left of it, so nothing over, under or beside them moves. Held by tests/e2e/browser/top-card-half.spec.ts.
+ */
+const IN_TOP = /^\.session-top:is\(\[data-room="lean"\], \[data-room="min"\], \[data-room="box"\]\) \.top-thread-list :is\(\.thread-light\[data-ack-stay\], \.thread-light \[data-ack-stay-box\]\) \.light-choices (?:\.light-send)+$/
+const inTop = (r: Rule): boolean => IN_TOP.test(r.selector) && r.props.every(([k, v]) => k === 'display' && v === 'none')
+/**
  * The labels drawn in the flow, by the selector of their rule: why, and what proves the card keeps its height.
  * Any other rule that places a greyed card's or box's label places it out of the flow (`position: absolute`).
  */
@@ -91,7 +97,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
     const bad: string[] = []
     for (const r of stay) {
       // The label and what is inside it are drawn out of the flow (the last test holds that).
-      if (OWN_PARTS.test(r.selector) || inRow(r) || inLine(r) || inFoot(r)) continue
+      if (OWN_PARTS.test(r.selector) || inRow(r) || inLine(r) || inFoot(r) || inTop(r)) continue
       for (const [k, v] of r.props) {
         // Kept out of the way as it stands: relative only places what is drawn over it.
         if (k === 'position' && v === 'relative') continue
@@ -104,7 +110,7 @@ describe('the greyed stay is only a look over what he pressed', () => {
   })
 
   it('its controls are hidden with their room kept, never taken out of the flow', () => {
-    const hidden = stay.filter((r) => !OWN_PARTS.test(r.selector) && !inRow(r)).flatMap((r) => r.props.filter(([k]) => k === 'visibility' || k === 'display').map(([k, v]) => `${k}: ${v}`))
+    const hidden = stay.filter((r) => !OWN_PARTS.test(r.selector) && !inRow(r) && !inTop(r)).flatMap((r) => r.props.filter(([k]) => k === 'visibility' || k === 'display').map(([k, v]) => `${k}: ${v}`))
     expect(hidden).toContain('visibility: hidden')
     expect(hidden.filter((d) => d.startsWith('display'))).toEqual([])
   })

@@ -1,83 +1,111 @@
-/* The lighter card in the chat (experiment threads_light_card, components/sessions/chat-card-lighter.tsx). Every rule here is
-   under .thread-light, and none is for the one-row cards (work going on, folded), which keep theirs.
+/* A thread's card in the chat that reads like the chat (experiment threads_light_card, components/sessions/chat-card-lighter.tsx).
+   Every rule here is under .thread-light; a card that only says the work goes on keeps its one row (chat-thread-card.css).
 
-     Fix the garden gate   Request 2 Find where it sticks                        Newer reply (down)
-     what was said, whole, in the chat's own size
-     3:31 PM  * Needs you  ...                                          Reply  ( Acknowledge )
+     Find where it sticks   Fix the garden gate
+                                  ( the words it answers )
+   * what was said, whole, in the chat's own size
+     3:31 PM  ...                            ( Acknowledge )
+                                      ( what he wrote here )
+     [ the field                                           ]
 
-   The card is the container its narrow rules ask, by the list's name, so the keys of the list are narrow here by the same rule. */
-.chat-thread-card.thread-light:not([data-light='true'], [data-folded]) { display: block; margin: 10px 0; padding: 0; container: thread-cards / inline-size; }
-.thread-light[data-ack-stay-box] { --ack-stay-mix: 6%; }
-.chat-lighter { --light-edge: 20px; --light-seat: 104px; --request-edge: 0px; padding: 10px var(--light-edge) 4px; }
+   The card is the container its narrow rules ask, by the list's name. */
+.chat-thread-card.thread-light:not([data-light='true']) { display: block; margin: 14px 0; padding: 0; border-radius: var(--ask-card-radius); background: none; container: thread-cards / inline-size; }
+/* One that only says the work goes on is a card like them till its end line says so, and stays where it was. */
+.chat-thread-card.thread-light[data-light='true'] { margin-block: 14px; }
+/* Its Reply is in its one row, as tall as the row's own words (input-box.css .reply-open), at every width. */
+.chat-thread-card.thread-light[data-light='true'] .reply-open:not(.is-key) { --reply-line: 28px; }
+.chat-thread-card.thread-light[data-light='true'] .reply-open .wn-input.is-line { --input-key: 22px; }
+.chat-lighter { --light-edge: 26px; padding: 16px 22px 16px var(--light-edge); }
 
-/* --- the head: one line, the same with its thread read or not */
-.chat-lighter-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 0 10px; margin-bottom: 8px; font-size: var(--font-size-md); line-height: 20px; }
-.chat-lighter-name { min-width: 0; max-width: 100%; font-weight: 650; overflow-wrap: anywhere; }
-.chat-lighter-name > .btn { display: inline; line-height: 20px; vertical-align: baseline; }
-.chat-lighter-request { flex: 0 1 auto; min-width: 0; overflow-wrap: anywhere; }
-.chat-lighter-n { color: var(--fg-muted); }
-.chat-lighter-newer { flex: none; margin-inline: auto 12px; }
-.chat-lighter-note { margin: -4px 0 8px; font-size: var(--font-size-sm); line-height: 18px; color: var(--fg-muted); }
+/* --- the head: the Request in bold, its thread in grey, one under the other on a narrow card */
+.chat-lighter-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; min-height: 23px; margin-bottom: 10px; font-size: var(--chat-text); line-height: 22px; }
+.chat-lighter-request { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.chat-lighter-name { min-width: 0; max-width: 100%; font-size: var(--font-size-md); overflow-wrap: anywhere; }
+.chat-lighter-name[data-alone] { font-size: inherit; font-weight: 600; }
+.chat-lighter-name > .btn { display: inline; line-height: 22px; vertical-align: baseline; }
+.chat-lighter-note { margin: -8px 0 12px; font-size: var(--font-size-sm); line-height: 20px; color: var(--fg-muted); }
 
-/* --- its words, whole, and a decision straight under them */
-.chat-lighter > .chat-thread-card-words { line-height: 1.5; }
-.chat-lighter > .chat-thread-card-words:empty { display: none; }
-.chat-lighter > :is(.chat-thread-card-decided, .chat-thread-card-sent) { margin-top: 8px; }
+/* --- his words it answers, and those he wrote here: the bubble of the list (thread-light-card.css) */
+.chat-lighter-sent > .org-thread-entry-by { margin: -10px 0 12px; text-align: end; }
+
+/* Greyed with its card, his own words keep their colour and their time its grey (the grey is --ack-stay-words, thread-ack-stay.css). */
+.chat-thread-card.thread-light[data-ack-stay-box] .chat-lighter-sent .org-thread-bubble { --ack-stay-words: var(--fg); }
+.chat-thread-card.thread-light[data-ack-stay-box] .chat-lighter-sent .org-request-when { --ack-stay-words: var(--fg-muted); }
+
+/* --- the answer, with its dot before its first line while it is his to read */
+.chat-lighter-answer { position: relative; min-width: 0; }
+.chat-lighter-answer > .chat-thread-card-words { line-height: 1.55; }
+.chat-lighter-answer > .chat-thread-card-words:empty { display: none; }
+.chat-lighter-answer > .chat-thread-card-decided { margin-top: 10px; }
+
+/* --- a decision straight in the card: no box, no ground */
 .chat-lighter .thread-decision-only.thread-decision-only { margin: 0; padding: 0; border: 0; background: none; box-shadow: none; }
-.thread-light .chat-lighter.chat-lighter .org-thread-boxes-ground { padding: 0; }
+/* Chosen on while its turn goes on, the question greys before its card does: by its words, as the card. */
+.chat-lighter .thread-decision-only.thread-decision-only[data-ack-stay-box] { background: none !important; }
+.thread-light .chat-lighter.chat-lighter .org-thread-boxes-ground { padding: 0; background: none; }
 .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision { gap: 0; margin: 0; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; }
 .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-box-last { margin: 0; }
-.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 6px; }
-.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta { margin: 2px calc(10px - var(--light-edge)) 0 0; padding-inline: 0; background: none; }
-/* What he picked, where its status stood: long, it is cut in the row; the marked row over it says all of it. Drawn against
-   thread-keys-below.css, which leaves that word to his answer's label: here the label is read out alone. */
-.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status[data-says] { display: inline-flex !important; flex: 0 1 auto; min-width: 0; line-height: 20px; }
-.thread-light .chat-lighter.chat-lighter .org-conversation-status[data-says] > .wn-notice-status { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.thread-light .chat-lighter.chat-lighter .org-conversation-status[data-says] > .wn-notice-status > .wn-dot { display: none; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-decision-question { margin: 10px 0 8px; }
+/* As tall as its key: thrown away, the word stands a moment without it, and the chat keeps what he pressed where it stood. */
+.chat-lighter .lost-choice { min-height: 28px; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta { align-items: center; gap: 4px; min-height: 32px; margin: 4px 0 0; padding: 0; background: none; }
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta > .org-thread-entry-by { align-self: center; font-size: var(--font-size-sm); color: var(--fg-muted); }
+/* One dot says it waits, the card's, before its first line: the decision has none of its own here. */
+.thread-light .chat-lighter .org-thread-box.is-decision[data-needs-him]::before { content: none; }
+/* What he picked the marked row says: its word is read out alone. */
+.thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta > .org-conversation-status { position: absolute !important; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Once he picked an option, his field stands in the place of the decision's own: the row it has in the list (.light-own-reply, thread-light-decision.css). */
+.light-choices:has(> .chat-lighter-own) > .thread-stay-field, .light-choices:has(> .chat-lighter-own) > .thread-stay-live, .light-choices:has(> .chat-lighter-own) > .org-thread-box-field, .light-choices:has(> .chat-lighter-own) > .org-answer-ack { display: none !important; }
 
-/* --- the one row at its foot; the same row stands under a decision (thread-light-decision.css). What stands
-   in it is as wide before his press as after it, so no press makes it wrap. */
-.chat-lighter-foot.org-request-foot { margin-inline-end: calc(10px - var(--light-edge)); }
-.chat-lighter-foot > .org-request-when { display: inline-flex; align-items: center; gap: 6px; min-width: 0; }
-.chat-lighter-when { flex: none; white-space: nowrap; }
-.chat-lighter-foot .org-request-foot-end { flex: none; gap: 4px; }
-.chat-lighter-foot .btn.btn-sm.org-request-seat { flex: none; min-width: var(--light-seat); }
-.chat-lighter-foot .org-request-seat[aria-hidden] { pointer-events: none; }
-.chat-lighter-says { min-width: 0; white-space: normal; }
-.chat-lighter-says[data-needs]::before { margin-inline: 0 4px; vertical-align: 1px; }
-/* "Needs you" with its dot and "Acknowledged" each keep the room of the other. */
-.chat-lighter-room { display: inline-grid; white-space: nowrap; }
-.chat-lighter-room::after { content: attr(data-room); height: 0; overflow: hidden; visibility: hidden; padding-inline-start: 10px; font-weight: 600; }
-.chat-lighter-says[data-needs] > .chat-lighter-room::after { padding: 0; margin-inline-start: -10px; font-weight: 400; }
-.chat-lighter-says:has(> .chat-lighter-said) { display: inline-flex; }
-/* "Replied: ..." and its arrow: the words give way, never the arrow, and the row never wraps for them. */
-.btn.chat-lighter-said { position: relative; display: inline-flex; align-items: center; gap: 4px; min-width: 0; line-height: 20px; }
-.chat-lighter-said-words { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.chat-lighter-said > .wn-text-icon { flex: none; }
-@container thread-cards (min-width: 401px) { .chat-lighter-foot.org-request-foot:has(> .org-request-when > .chat-lighter-says > .chat-lighter-said) { flex-wrap: nowrap; } }
-.chat-lighter-standing { flex: 1 1 0; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* --- the row under it, and his field: the same as under an answer of the list (thread-light-card.css) */
+.chat-lighter-foot.org-request-foot { align-items: center; }
+.chat-lighter-says { min-width: 0; margin-inline-start: 6px; font-size: var(--font-size-md); line-height: 20px; color: var(--fg-muted); overflow-wrap: anywhere; }
+.chat-lighter-says:first-child { margin: 0; }
+/* "Acknowledged" (.org-request-did, thread-light-card.css) comes at his press: it takes the room that is left and asks for none, so the row never breaks for it. */
+.chat-lighter-foot > .org-request-foot-end:has(> .org-request-did) { flex: 1 1 auto; justify-content: flex-end; min-width: 0; }
+.chat-lighter-foot .org-request-did { flex: 1 1 0; width: 0; min-width: 0; max-width: max-content; }
+.chat-lighter-foot .org-request-did-word { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* Its menu comes with the pointer or the focus, and on a touch screen with a press on the answer. */
+.chat-lighter .org-thread-box-menu.org-thread-box-menu > .org-thread-box-more { opacity: 0; }
+.chat-lighter-answer:hover .org-thread-box-menu.org-thread-box-menu > .org-thread-box-more, .chat-lighter [data-menu-on] .org-thread-box-menu.org-thread-box-menu > .org-thread-box-more, .chat-lighter-answer:focus-within .org-thread-box-menu.org-thread-box-menu > .org-thread-box-more, .chat-lighter .org-thread-box-menu.org-thread-box-menu > .org-thread-box-more[aria-expanded='true'] { opacity: 1; }
 .chat-thread-card.thread-light[data-ack-stay-box] .org-thread-box-menu { visibility: visible; }
 .chat-thread-card.thread-light[data-ack-stay-box] .btn-ghost { border-color: transparent !important; }
 
+/* Greyed, its words alone are, on no ground: its name stays as it was. */
+.chat-thread-card.thread-light[data-ack-stay-box] { background: none !important; }
+.chat-thread-card.thread-light[data-ack-stay-box] .chat-lighter-request { color: var(--fg) !important; }
+
+/* The room of the field before its thread is read. */
+.chat-lighter-write:empty { height: var(--light-line); }
+/* The field for his next sentence stands in the line under his answer till he writes (chat-card-lighter.tsx useFieldWaits). */
+.chat-lighter:has(> [data-ready]) { position: relative; }
+
+/* --- folded: one row between the chat's messages, and nothing else on it */
+.chat-thread-card.thread-light[data-handled] { margin: 8px 0; border: 0; }
+.chat-thread-card.thread-light[data-handled='open'] > .chat-lighter { border: 1px solid var(--border); border-radius: var(--ask-card-radius); margin-top: 8px; }
+.chat-lighter-handled { color: var(--fg-muted); font-size: var(--font-size-sm); line-height: 20px; padding-block: 4px; }
+.chat-lighter-handled > .wn-disclosure { color: inherit; font-size: inherit; }
+.chat-lighter-handled > .wn-disclosure:hover { color: var(--fg); }
+
 @container thread-cards (max-width: 640px) {
-  .chat-lighter { --light-edge: 16px; --light-seat: 84px; }
-  /* Its Request is a line of its own under the name, and that line's room is there before the thread is read. */
-  .chat-lighter-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
-  .chat-lighter-head[data-late] { min-height: 40px; }
-  .chat-lighter-request { grid-column: 1 / -1; grid-row: 2; }
-  .thread-light .chat-lighter-foot.org-request-foot { gap: 0 2px; }
-  .thread-light .chat-lighter-foot > .org-request-foot-end { gap: 2px; }
-  .chat-lighter-standing { display: none; }
-  .chat-lighter-chose { display: none; }
-  /* The words have the room of the time. */
-  .org-request-when:has(> .chat-lighter-says > .chat-lighter-said) > .chat-lighter-when { display: none; }
-  .thread-light .chat-lighter-foot > .org-request-when { gap: 4px; }
-  .thread-light .chat-lighter-foot > .org-thread-box-menu { margin-inline: -2px; }
-  .chat-lighter-foot .org-request-clock { display: none; }
+  .chat-lighter { --light-edge: 20px; --light-line: 42px; padding: 14px 14px 12px var(--light-edge); }
+  /* Two lines from the start: its Request comes with its thread, and nothing moves for it. */
+  .chat-lighter-head { display: grid; min-height: 44px; font-size: var(--chat-text-phone); }
+  .chat-lighter-head:has(> .chat-lighter-request) { min-height: 23px; }
+  /* As tall with its key gone as with it. */
+  .thread-light .chat-lighter.chat-lighter .org-thread-box.is-decision > .org-thread-entry-meta { min-height: 38px; }
 }
-/* A phone's: two rows from the start, whatever it says, the field with its key in the second, where there is room to write. A row that
-   broke by what stood in it broke only once its thread came, and the card grew. Heavier than the field's own width (open-reply.css). */
-@container thread-cards (max-width: 400px) {
-  .thread-light .chat-lighter-foot.org-request-foot { min-height: 52px; }
-  .thread-light .chat-lighter-foot.org-request-foot > .org-request-foot-end.org-request-foot-end { flex: 1 0 100%; justify-content: flex-end; }
+/* In a narrow column its Undo is as wide as its own word, so the word beside it stands whole. */
+@container thread-cards (max-width: 340px) {
+  .chat-lighter-foot .org-request-seat.thread-ack-stay-key > .btn-reserve::before { content: none; }
+}
+/* In a narrower one the word alone has the room beside a clock of two digits (11:01 AM): no ring. */
+@container thread-cards (max-width: 300px) {
+  .chat-lighter-foot .org-request-did > .thread-ack-stay-time { display: none; }
+}
+/* In the narrowest one it is in the size of the time beside it, and the keys have less room round them. */
+@container thread-cards (max-width: 260px) {
+  .chat-lighter-foot .org-thread-box-menu > .btn.btn-icon.org-thread-box-more { width: 16px; min-width: 0; }
+  .chat-lighter-foot .org-request-did { margin-inline-start: -2px; }
+  .chat-lighter-foot .org-request-did-word { font-size: var(--font-size-sm); }
 }

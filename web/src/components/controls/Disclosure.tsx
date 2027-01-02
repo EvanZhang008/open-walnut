@@ -20,7 +20,7 @@ import '@/styles/choice-controls.css'
 export function DisclosureChevron({ open, size = 12, className, inline }: { open?: boolean; size?: number; className?: string; inline?: boolean }) {
   return (
     <span className={`wn-disclosure-chevron${open ? ' is-open' : ''}${inline ? ' is-inline' : ''}${className ? ` ${className}` : ''}`} aria-hidden="true">
-      <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+      <svg width={size} height={size} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" overflow="visible">
         <polyline points="6 3.5 10.5 8 6 12.5" />
       </svg>
     </span>

@@ -10,6 +10,7 @@
  * A real mock session writes every reply. Invented garden data.
  */
 import { expect, test } from '@playwright/test'
+import { asksHim, throughWord, wholeAgain } from './card-look-run'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { chatsOf } from './chat-card-news-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -52,7 +53,7 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   const othersStand = async (when: string) => {
     for (const w of others) {
       await expect(c.card(w), `${when}: ${w}`).toBeVisible({ timeout: 60_000 })
-      await expect(c.card(w)).toContainText('Needs you')
+      await asksHim(c.card(w), true)
     }
   }
   for (const w of k.news) await expect(c.card(w), `each is a card he sees: ${w}`).toBeVisible()
@@ -69,7 +70,7 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   await card.locator('textarea:visible').first().fill(HIS)
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-1-typed.png`) })
   await page.keyboard.press('Enter')
-  await expect(card).toContainText('Replied')
+  await expect(card).toContainText(throughWord('Replied'))
   await expect.poll(async () => (await c.thread()).messages.some((m) => m.text === HIS), { message: 'filed on this thread' }).toBe(true)
   const t = await c.thread(), its = t.messages.flatMap((m) => m.replies ?? []).find((r) => r.text.includes(words))!
   expect(t.closed, 'open again, or still').toBeFalsy()
@@ -79,7 +80,8 @@ for (const [width, height] of [[2504, 1363], [390, 844]] as const) for (const k 
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-2-sent.png`) })
 
   await page.reload()
-  await expect(card).toContainText('Replied', { timeout: 60_000 })
+  await wholeAgain(card)
+  await expect(card).toContainText(throughWord('Replied'), { timeout: 60_000 })
   await card.scrollIntoViewIfNeeded()
   await othersStand('after a reload')
   await page.screenshot({ path: info.outputPath(`${width}-${k.name}-3-reload.png`) })

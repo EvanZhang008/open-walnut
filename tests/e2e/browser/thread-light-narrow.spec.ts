@@ -116,13 +116,16 @@ for (const width of [1510, 390]) {
       expect(look, name).toEqual(['none', '0px'])
       const group = await box(decision.locator('.light-choices')), card = await box(of(name))
       expect(Math.abs(group.x - await edge(name)), `${name}: its options start where its title does`).toBeLessThanOrEqual(1)
-      expect(Math.abs(card.x + card.width - group.x - group.width - (group.x - card.x)), `${name}: as much room at both sides`).toBeLessThanOrEqual(1)
+      const right = card.x + card.width - group.x - group.width
+      // The red dot of what waits stands in the left margin, so that is the wider one.
+      expect([right >= 14, right <= group.x - card.x], `${name}: room at both sides`).toEqual([true, true])
     }
 
     // A card of a task below keeps its own edge all the way down, and its head is as tight as his own cards'.
     expect(await of('belowAlone').locator('.ask-card-answer:not(.org-thread-box-choices)').evaluateAll((all) => all.map((e) => getComputedStyle(e)).filter((c) => c.display !== 'none' && c.boxShadow !== 'none').length)).toBe(0)
     const goes = of('belowAlone').getByTestId('org-thread-goes-to')
-    expect(await wordsLeft(goes) - await edge('belowAlone'), 'who it goes to, inside the options').toBeGreaterThan(8)
+    await expect(goes).toContainText('Goes to')
+    expect((await box(goes)).width, 'who it goes to is read out, and takes no room in the options').toBeLessThanOrEqual(1)
     if (phone) for (const name of ['below', 'belowAlone'] as const) expect((await box(of(name).locator('.org-thread-title').first())).height, name).toBeLessThan(30)
 
     // 5. All its words.

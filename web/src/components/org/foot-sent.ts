@@ -25,6 +25,8 @@ import { askedOn, heardOn, repliedOn, type HeardBox } from './thread-drawn-now';
 import { boxReplyRef } from './box-reply-ref';
 import { wordsRefOf, type CardBox } from './thread-card-boxes-model';
 import { pinEnd, pinnedOf } from './keys-below';
+import { LIGHT_CARD } from './light-card';
+import { barEndOf } from './thread-focus';
 import type { useCardFieldSlot } from './card-field-slot';
 import { useCardStaying } from './useAckStay';
 import type { ThreadBox } from './thread-follow-up-send';
@@ -73,7 +75,10 @@ const pinnedHeight = (el: HTMLElement | null | undefined): number => (el && getC
  */
 function wordsTop(list: HTMLElement, message: Element): number {
   const card = message.closest<HTMLElement>('.org-thread'), name = message.closest('[data-request]')?.querySelector<HTMLElement>('.org-request-title');
-  return list.getBoundingClientRect().top + Math.max(coveredTop(list), card ? pinnedOf(card).under : 0, pinEnd(name));
+  const top = list.getBoundingClientRect().top;
+  // No name of the lighter card is pinned: what it ends under is the list's own bar.
+  const root = card?.classList.contains(LIGHT_CARD) ? card.closest('.org-threads') : null, bar = root ? (barEndOf(root) ?? top) - top : 0;
+  return top + Math.max(coveredTop(list), card ? pinnedOf(card).under : 0, pinEnd(name), bar);
 }
 /**
  * The messages in `list` he has not read and has in sight whole from their first word: one partly over the top is none. Read

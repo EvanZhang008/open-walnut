@@ -13,6 +13,7 @@
  * decision (a choice, a reply typed in its field, an answer) greyed in place for the stay, as his
  * Acknowledge does, either way: its `leave` holds it, and `hold` with threads_leave_at_once off.
  */
+import type { Unpick } from './pick-undo';
 import { createContext, useContext, useMemo, useSyncExternalStore } from 'react';
 import { useExperimental } from '@/hooks/useExperimental';
 import { paintedBeforeWrite } from '@/utils/write-after-paint';
@@ -39,6 +40,8 @@ export interface CardLeave {
    * Acknowledge sent it; `saved`: told the thread as the server answered (what a press's Undo names).
    */
   patch: (patch: OrgThreadPatch, box?: string, saved?: (t: OrgThread | undefined) => void) => Promise<boolean>;
+  /** His pick on a decision of the card taken back (pick-undo.tsx). None: this list has no way to. */
+  unpick?: Unpick | undefined;
   /**
    * His words from one box's own field (threads_box_input): `send` first; once taken, the box is read
    * as its Acknowledge reads it (`seen`: none when it drew no Acknowledge), with the same motion, and
@@ -106,6 +109,7 @@ function leaveCardOf({ state, threadId, owner, on, motion, card, failure }: Leav
       went?.(ok);
       return ok;
     },
+    unpick: state.unpick && ((askId, draft) => state.unpick!(threadId, askId, owner ?? state.threads?.find((t) => t.id === threadId)?.owner?.task_id, draft)),
     patch: (patch, box, saved) => patchCard(state, threadId, patch, motion, card, box, saved, owner),
     boxWords: async (box, words, send) => {
       // Before the send: it empties the field and disables a clicked Send (ack-stay-focus.ts BoxPress).

@@ -14,6 +14,7 @@
  */
 import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
+import { saveOwedWords } from '@/utils/drafts';
 import { greysSome, type AckStays } from './ack-stay';
 import { backCount, clearPast, greyedCount, putBack } from './ack-stay-draw';
 import { focusPastClear } from './ack-stay-focus';
@@ -99,6 +100,8 @@ export function useClearAll({ on, listKey, m, drawn, setModel }: { on: boolean; 
   const run = useLeanCallback((from?: HTMLElement): void => {
     // He puts them away: no Undo of his is left to wait for.
     sendAcksNow();
+    // What keeps its place for his words asks the drafts (unsent-in.ts), which a field writes a moment after his last key.
+    saveOwedWords();
     const seen = drawn.current;
     const writes = cardsWithWords(seen.stays.keys());
     const later = [...seen.stays].filter(([id, s]) => !writes.has(id) && (out.current.has(id) || s.pending)).map(([id]) => id);

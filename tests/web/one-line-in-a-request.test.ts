@@ -141,7 +141,9 @@ function drawnBy(all: readonly Said[], handled: (x: Said) => boolean = () => fal
   const open = all.map((x, i) => (HIS(x.kind) ? alone(i) || over.has(i) : unread(x) || asks(x)))
   if (!open.includes(true)) return 'line'
   const stands = all.map((x, i) => open[i] || OFF(x.kind)), line = stands.indexOf(false)
-  return all.flatMap((x, i) => [...(i === line ? ['Acknowledged'] : []), ...(stands[i] ? [`${x.kind} ${x.n}`] : [])])
+  // On the lighter card the line stands over all of its Request; on today's, where the first thing in it was said.
+  const top = !!flags.threads_light_card && line >= 0
+  return [...(top ? ['Acknowledged'] : []), ...all.flatMap((x, i) => [...(!top && i === line ? ['Acknowledged'] : []), ...(stands[i] ? [`${x.kind} ${x.n}`] : [])])]
 }
 
 const text = (el: Element) => el.textContent!.replace(/\s+/g, ' ').trim()
@@ -162,7 +164,8 @@ function wrong(all: readonly Said[], row: Row): string[] {
   const li = request(), out: string[] = []
   if (!li) return out
   const says = text(li.closest('[data-testid="thread-time-item"]') ?? li)
-  if (row.status5.unanswered?.length && !/WIP/.test(says)) out.push('his question waits and nothing says WIP')
+  // The lighter card says it only while nothing in the Request asks him to read or to decide.
+  if (row.status5.unanswered?.length && !(flags.threads_light_card && all.some((x) => UNREAD(x.kind) || DECIDE(x.kind))) && !/WIP/.test(says)) out.push('his question waits and nothing says WIP')
   if (all.some((x) => OFF(x.kind)) && !/Snoozed/.test(says)) out.push('nothing says that he put it off')
   if (li.classList.contains('is-line') && all.some((x) => OFF(x.kind)) && says.includes('Acknowledged')) out.push('put off, and the line says Acknowledged')
   if (li.querySelectorAll('[data-testid="org-request-fold"]').length > 1) out.push('more than one line')
@@ -198,6 +201,8 @@ const LOOKS = [['today\'s look', false], ['the lighter look', true]] as const
 
 describe.each(LOOKS)('%s', (_look, light) => {
   beforeEach(() => { flags.threads_light_card = light })
+  /** `open` with the line of what is handled after it: over all of the Request on the lighter card, where it was said on today's. */
+  const lined = (open: string[], line: unknown = 'Acknowledged') => (light ? [line, ...open] : [...open, line])
   it.each([['the List', false], ['the List', true], ['By conversation', false]] as const)('a page just loaded, %s, each answer under his first words: %s', async (view, first) => {
     const bad: string[] = []
     for (const all of ALL) {
@@ -281,7 +286,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
   it.each(['the List', 'By conversation'] as const)('his sentence stands over a decision that waits, with an answer to it he has read between them: %s', async (view) => {
     const all: Said[] = (['his', 'read', 'asks'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 }))
     await draw(thread(all), view)
-    expect(drawn(all), text(host)).toEqual(['his 0', 'Acknowledged', 'asks 2'])
+    expect(drawn(all), text(host)).toEqual(light ? ['Acknowledged', 'his 0', 'asks 2'] : ['his 0', 'Acknowledged', 'asks 2'])
   })
   it('the same, the decision kept with no message of his', async () => {
     const said = (['his', 'read'] as Kind[]).map((kind, n) => ({ kind, n, min: 340 - n * 10 })), options = [{ value: 'o0', label: 'One' }, { value: 'o1', label: 'Two' }]
@@ -330,7 +335,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     const quiet: Said[] = (['his', 'read', 'read'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), again: Said[] = quiet.map((x) => (x.n === 2 ? { ...x, kind: 'unread' } : x))
     await draw(thread(quiet), 'the List')
     expect(drawn(quiet)).toBe('line')
-    await press('[data-testid="org-thread-box-line"]')
+    await press(light ? '[data-testid="org-thread-handled"]' : '[data-testid="org-thread-box-line"]')
     const all = (of: readonly Said[]) => of.map((x) => `${x.kind} ${x.n}`)
     expect(drawn(quiet), 'opened').toEqual(all(quiet))
     await draw(thread(again), 'the List')
@@ -348,7 +353,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     await press('[data-testid="org-request-read"]')
     for (const now of [some, again(1), again(1, 2)]) {
       await draw(thread(now), 'the List')
-      expect(drawn(now)).toEqual(['his 0', 'AcknowledgedCollapse', ...now.slice(1).map((x) => `${x.kind} ${x.n}`)])
+      expect(drawn(now)).toEqual([...lined(['his 0'], 'AcknowledgedCollapse') as string[], ...now.slice(1).map((x) => `${x.kind} ${x.n}`)])
     }
     await press('[data-testid="org-request-read"]')
     expect(drawn(again(1, 2)), 'folded, there is nothing for a line to hold').toEqual(['his 0', 'unread 1', 'unread 2', 'unread 3'])
@@ -390,14 +395,15 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect(text(host)).not.toContain('Acknowledged')
   })
 
-  it('a question of his that waits over an answer he has not read: the Request says both, once each', async () => {
+  it('a question of his that waits over an answer he has not read: the Request says both, once each; on the lighter card the answer says it by its dot', async () => {
     const all = (['his', 'his', 'none'] as Kind[]).map((kind, n) => ({ kind, n, min: 400 - n * 10 })), row = thread(all)
     expect(row.status5.unanswered).toHaveLength(2)
     await draw(row, 'the List')
     expect(drawn(all)).toEqual(['his 0', 'his 1', 'none 2'])
     const title = text(request()!.querySelector('.org-request-title')!)
+    if (light) { expect(title).toBe('Plant the beds'); expect(request()!.querySelectorAll('[data-needs-him]')).toHaveLength(1); return }
     expect(title.match(/WIP/g), title).toHaveLength(1)
-    if (!light) expect(title).toMatch(/Needs you\s*WIP$/)
+    expect(title).toMatch(/Needs you\s*WIP$/)
   })
 
   it('his words stand open till an answer of their own stands under them, or one in another names them', async () => {
@@ -413,7 +419,8 @@ describe.each(LOOKS)('%s', (_look, light) => {
     expect([one()!.classList.contains('is-line'), text(one()!).includes('Dig w0x'), /WIP/.test(text(one()!))], text(host)).toEqual([false, true, true])
     await shut()
     await draw(row({ for: [1] }), 'the List')
-    expect(one() ? text(one()!) : '').not.toMatch(/Dig w0x|WIP/)
+    // A lighter card with nothing else on it has its line of what is handled open, each Request in it whole.
+    expect(one() ? text(one()!) : '').not.toMatch(light ? /WIP/ : /w0x|WIP/)
   })
 
   it.each((['the List', 'By conversation'] as const).flatMap((view) => ([['choice', 0], ['choice', 1], ['reply', 0], ['reply', 1]] as const).map(([how, first]) => [view, how, first] as const)))('of three questions the last one waiting stays in the Request it was asked in, with its words and its choices, as the two of another Request are answered: %s, by %s, number %s first', async (view, how, first) => {
@@ -475,7 +482,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
       const { status5: _none, ...row } = thread(all), of = all.filter((x) => !HIS(x.kind))
       const plain = { ...row, messages: row.messages.map((m: Row) => { const last = m.replies.at(-1), is = of.find((x) => say(x) === last?.text); return last ? { ...m, answer: { text: last.text, at: last.at }, ...(is && UNREAD(is.kind) ? {} : { readAt: at(1) }) } : m }) }
       await draw(plain, 'the List')
-      if (!same(drawnBy(all), drawn(all))) bad.push(`${named(all)}\n  want ${drawnBy(all)}\n  got  ${drawn(all)}`)
+      if (!same(drawnBy(all), drawn(all), all)) bad.push(`${named(all)}\n  want ${drawnBy(all)}\n  got  ${drawn(all)}`)
       await shut()
     }
     expect(bad).toEqual([])
@@ -550,7 +557,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     await draw({ ...done(3) }, 'the List')
     expect(drawn(said), 'nothing moves as they go').toEqual(['his 0', 'unread 1', 'his 2', 'unread 3'])
     await act(async () => { noteReleased([ID]) })
-    expect(drawn(said)).toEqual(['his 0', 'unread 1', 'Acknowledged'])
+    expect(drawn(said)).toEqual(lined(['his 0', 'unread 1']))
   })
 
   it('what is in the line stays there as he begins words in the Request\'s field', async () => {
@@ -568,7 +575,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     const said = kinds('his unread his read')
     await draw(thread(said), view)
     const was = drawn(said)
-    expect(was).toEqual(['his 0', 'unread 1', 'Acknowledged'])
+    expect(was).toEqual(lined(['his 0', 'unread 1']))
     await write(thread(said), view, own)
     await shut()
     await draw(thread(said), view)
@@ -584,7 +591,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     const said = kinds('his unread his read')
     writeDraft(own, 'And the far bed?')
     await draw(thread(said), view)
-    expect([drawn(said), fieldsOf(own)]).toEqual([['his 0', 'unread 1', 'Acknowledged'], 1])
+    expect([drawn(said), fieldsOf(own)]).toEqual([lined(['his 0', 'unread 1']), 1])
   })
 
   it.each(['the List', 'By conversation'] as const)('what stood open as he began words stands again with them, drawn anew, though he acknowledged it since and another came: %s', async (view) => {
@@ -612,7 +619,7 @@ describe.each(LOOKS)('%s', (_look, light) => {
     await draw(thread(said), 'the List')
     await press('li[data-request] [data-testid="org-request-read"]')
     const open = drawn(said)
-    expect(open).toEqual(['his 0', 'unread 1', expect.stringMatching(/^Acknowledged/), 'his 2', 'read 3'])
+    expect(open).toEqual([...lined(['his 0', 'unread 1'], expect.stringMatching(/^Acknowledged/)), 'his 2', 'read 3'])
     await write(thread(said), 'the List', own)
     expect(drawn(said), 'as he types').toEqual(open)
     await shut()

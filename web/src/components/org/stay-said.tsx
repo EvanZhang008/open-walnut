@@ -18,12 +18,14 @@
  * The page knows what he sent (stay-sent.ts), so this does not wait for the thread's record. A send
  * that did not go takes the stay away: the field is back with his words and its error line.
  */
-import { useContext, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { StayInRow } from './message-keys';
 import { useChoiceHeld } from './useAckStay';
 import type { OrgThread } from '@/api/org-threads';
-import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext } from './card-field-slot';
+import { CardFieldSlotContext, DecidedPick, DecidedTyped, DecisionAloneContext, OwnRowContext } from './card-field-slot';
+import { draftHolds, draftNow } from '@/utils/drafts';
+import { moveBegunDraft } from './thread-box-draft';
 import { asAsked } from './kept-question';
 import { answerNow, settle, type SentInPlace } from './sent-in-place';
 import { decisionOf } from './card-field-target';
@@ -120,8 +122,17 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   // An earlier question shows its own answer, never the answer to the one after it: one card can hold two answered questions.
   const words = untold ? null : (kept ? kept.words : past ? decided ?? (pick?.pick ? undefined : typed) : typed ?? decided) ?? null;
   const held = kept ? kept.held : choiceHeld || past;
-  // Words begun in the field when an option is picked are not sent: they wait in their row, and it says they did not go.
-  const unsent = useUnsentWords(draft, useLightCard() && held && !words && !untold);
+  // In a Request of the lighter card that row is the Request's field from then on, the words he had begun in it too; taken back, they are this field's again.
+  const ownRow = useContext(OwnRowContext), takes = !!ownRow?.key && held && !words && !untold, typedHere = held && !!words, wasHeld = useRef(held);
+  const replies = ownRow?.draft, onTyped = ownRow?.onTyped;
+  useLayoutEffect(() => { if (!typedHere || !onTyped) return undefined; onTyped(true); return () => onTyped(false); }, [typedHere, onTyped]);
+  // `took`: what went there, as it stood then: that alone is this field's again. What he wrote for the Request since stays there, for Enter in here
+  // answers the decision. `left`: what he had begun did not go (no room for its pictures, or on its way), so it stands here and says so.
+  const took = useRef<string | null>(null), [left, setLeft] = useState(false);
+  useEffect(() => { if (takes && draft && replies && draftHolds(draft)) { if (!draftHolds(replies) && moveBegunDraft(draft, replies)) took.current = draftNow(replies); else setLeft(true); } }, [takes, draft, replies]);
+  useEffect(() => { if (!held) { if (wasHeld.current && draft && replies && !draftHolds(draft) && took.current === draftNow(replies)) moveBegunDraft(replies, draft); took.current = null; setLeft(false); } wasHeld.current = held; }, [held, draft, replies]);
+  // What he began in the field when an option is picked is not sent: it waits in its row, which says it did not go.
+  const unsent = useUnsentWords(draft, useLightCard() && held && !words && !untold && (!takes || left));
   // The card is told his words stand here, so no other box of it says them again (sent-in-place.ts).
   const slot = useContext(CardFieldSlotContext), told = held && words ? ownWords(words) : '', had = words?.pictures ?? 0, taken = !!words?.accepted;
   const asked = JSON.stringify([decisionOf(t as OrgThread), (t as OrgThread).needsAt ?? null]);
@@ -153,7 +164,9 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{!kept && undoneLive(m, threadId) && <UndoneWord />}</div>;
-  return (
+  const itsRow = takes && <div ref={unsent ? undefined : box} className="light-own-reply" data-testid="org-decision-own-reply">{ownRow!.key}</div>;
+  if (itsRow && !unsent) return itsRow;
+  const stands = (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>
       <div className="thread-stay-under" aria-hidden="true" inert>{field}</div>
       {unsent && <span className="light-not-sent" data-testid="thread-stay-not-sent">{NOT_SENT_WORD}</span>}
@@ -170,4 +183,5 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
       </div>
     </div>
   );
+  return itsRow ? <>{stands}{itsRow}</> : stands;
 }

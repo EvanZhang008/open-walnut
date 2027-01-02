@@ -16,6 +16,7 @@
  * (tests/providers/mock-claude.mjs), so his Reply is filed by the server and answered by that session.
  */
 import fs from 'node:fs'
+import { wholeAgain } from './card-look-run'
 import { beforeAnySend } from './sent-row-time'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
@@ -121,6 +122,8 @@ async function openChat(page: Page) {
   await pickCards(page, panel)
   const card = (id: string) => hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${id}"]`).first()
   await expect(card(T.moss)).toHaveAttribute('data-foot', 'ack', { timeout: 30_000 })
+  // What a test before acknowledged or replied on is one row in the lighter look.
+  await wholeAgain(card(T.moss))
   // Mid-history, every card in sight: the chat does not follow its end.
   await hist.hover()
   for (let i = 0; i < 6; i++) {

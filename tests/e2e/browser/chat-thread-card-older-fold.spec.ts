@@ -15,6 +15,7 @@
  * before its first read. Invented garden data only. Stills go to test-results/chat-card-older-fold-shots/.
  */
 import fs from 'node:fs'
+import { LIGHT_RUN } from './card-look-run'
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, injectEvent, mockSession, open, waitForStream, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -143,6 +144,16 @@ async function shot(page: Page, target: Locator, name: string): Promise<void> {
 
 /** Of two cards with the same words he acknowledged, the older is the folded row and the newer keeps its words. */
 async function foldedUnderNewer(older: Locator, newer: Locator): Promise<void> {
+  // The lighter look has one row for every card he is through with, its words the same on both.
+  if (LIGHT_RUN) {
+    for (const c of [older, newer]) {
+      await expect(c).toHaveAttribute('data-handled', 'shut', { timeout: 30_000 })
+      await expect(c.getByTestId('chat-thread-card-fold-key')).toHaveText('Acknowledged')
+      await expect(c.getByTestId('chat-thread-card-fold-key')).toHaveAttribute('aria-expanded', 'false')
+      for (const asks of ['chat-thread-card-reply', 'chat-thread-card-ack', 'chat-thread-card-words']) await expect(c.getByTestId(asks), asks).toHaveCount(0)
+    }
+    return
+  }
   await expect(older).toHaveAttribute('data-folded', 'shut', { timeout: 30_000 })
   await expect(older).toHaveAttribute('data-ack-stay-box', '')
   await expect(rowOf(older).getByTestId('chat-thread-card-title')).toContainText('Drip line')
@@ -183,6 +194,27 @@ for (const width of [800, 1440]) {
     await expect(asked.first()).toContainText('CG_OLD')
     await expect(asked.nth(1)).toContainText('CG_AGAIN')
     await shot(page, pair.first(), `unread-duplicate-${width}`)
+
+    if (LIGHT_RUN) {
+      const key = older.getByTestId('chat-thread-card-fold-key')
+      await older.scrollIntoViewIfNeeded()
+      await key.click()
+      await expect(older).toHaveAttribute('data-handled', 'open')
+      await expect(older.getByTestId('chat-thread-card-words')).toContainText('CG_READ')
+      await expect(older.getByTestId('chat-thread-card-ack')).toHaveCount(0)
+      await key.click()
+      await expect(older).toHaveAttribute('data-handled', 'shut')
+      await key.focus()
+      await page.keyboard.press('Enter')
+      await expect(older).toHaveAttribute('data-handled', 'open')
+      await page.keyboard.press('Enter')
+      await expect(older).toHaveAttribute('data-handled', 'shut')
+      await page.reload()
+      await expect(hist).toContainText('CG_NEW', { timeout: 60_000 })
+      await foldedUnderNewer(older, newer)
+      expect(errors).toEqual([])
+      return
+    }
 
     // Latest reply: the chat goes to the newer card, its title focused.
     await hist.evaluate((el) => { el.scrollTop = 0 })
@@ -229,7 +261,7 @@ test('a part whose turn goes on past its words says so in place of keys, never t
   await expect(card).toHaveAttribute('data-closed', 'true')
   const stillGoing = async () => {
     // The thread is still at the reply before: neither its state nor its line stands over the new words.
-    await expect(card.getByTestId('chat-thread-card-line')).toHaveText(/^Still working on this reply/, { timeout: 15_000 })
+    await expect(card.getByTestId(LIGHT_RUN ? 'chat-thread-card-says' : 'chat-thread-card-line')).toHaveText(/^Still working on this reply/, { timeout: 15_000 })
     await expect(card).toContainText('CG_LIVE')
     await expect(card.getByTestId('org-thread-state')).toHaveCount(0)
     await expect(card).not.toContainText('The plan is being written')

@@ -49,7 +49,7 @@ import { landOn, type Landing, type LightSweep } from './light-bar-land';
 import { barEndOf, listBarOf, scrollCardEndIntoView, scrollCardToTop } from './thread-focus';
 import { serverShows } from './thread-group-folds';
 import { LIGHT_CARD } from './light-card';
-import { SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, unmarkedMany, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft, unseenLeft, watchSweepFrame } from './thread-sweep-frame';
+import { SWEEP_LIST, allInView, dropSweepRooms, inViewNow, markFirst, markSweepFrame, markedIn, pressable, saySweepKeys, sweepAckOf, sweepEndOf, sweepFoldedShowOf, sweepFrameOf, sweepOptionsOf, sweepRunKeyOf, unmarkSweepFrame, unopenedLeft, unseenLeft, watchSweepFrame } from './thread-sweep-frame';
 import { MARK_FIRST, NOTHING_TO_ACK, NO_SWEEP, OPEN_FIRST, OPTIONS_FIRST, READ_FIRST, REFUSED_WATCH_MS, SWEEP_SETTLE_MS, failedPress, heldBy, nextSweepCard, pageSweep, sweepDay, sweepKeyOf, sweepKeysArmed, sweepShownIn, type SweepPress } from './thread-sweep-page-model';
 import { boxSeen, sweepBoxOf, sweepPullsBack, type BoxSeen } from './thread-sweep-pull-back';
 import type { WriteFailure } from './thread-write-failure';
@@ -134,6 +134,8 @@ const barFloorOf = (root: HTMLElement | null): number | undefined => (root ? bar
  * they are off until it is back), and what watches it. `on`: the answer of it the jump was for.
  */
 interface Held { id: string; on: Landing | null; thread: string; frame: HTMLElement; shown: number; endSeen: boolean; away: boolean; returned: boolean; back: () => void; stop: () => void }
+/** The jump that landed here was to one answer of the card, not to the card (thread-sweep-frame.tsx keysAt). */
+const brought = ({ on, frame }: Pick<Held, 'on' | 'frame'>): boolean => !!on?.at && on.at !== frame;
 
 export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
   const { node, root, rows, groups, stays, listed, triage, shared, now, time, part, reveal, failureOf, subscribeFailures } = list;
@@ -177,7 +179,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // Another answer of the same card is as new to him as another card is.
     const was = held.current?.id === id && held.current.frame === frame && held.current.on === landing.current ? held.current : null;
     release();
-    markSweepFrame(frame);
+    markSweepFrame(frame, brought({ on: landing.current, frame }));
     frame.focus({ preventScroll: true });
     if (frame.ownerDocument.activeElement !== frame) { unmarkSweepFrame(frame); return; }
     const shownWas = was && Number.isFinite(was.shown) ? was.shown : null;
@@ -199,6 +201,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
       const left = at.shown + SWEEP_SETTLE_MS - performance.now();
       if (left > 0) { arm = window.setTimeout(armed, left + 1); return; }
       arm = 0;
+      markSweepFrame(frame, brought(at));
       saySweepKeys(frame, 'armed');
     };
     saySweepKeys(frame, 'arming');
@@ -269,7 +272,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     // The options his number keys press, as drawn: when they change under the focus (a new answer, the
     // recommended one moved to the top), a number pressed for the options before would press another
     // one, so the settle time starts again from the change.
-    const optionsSaid = () => sweepOptionsOf(frame).map((b) => b.textContent ?? '').join('\u0000');
+    const optionsSaid = () => sweepOptionsOf(frame, brought(at)).map((b) => b.textContent ?? '').join('\u0000');
     let options = optionsSaid(), marked = markedIn(frame);
     // The card's end: its bottom edge (thread-sweep-frame.tsx ThreadSweepFoot).
     const end = sweepEndOf(frame);
@@ -281,7 +284,7 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (end) io?.observe(end);
     // What the keys would press may come or go while the card has the focus (his press, a new answer, its options drawn).
     const unwatch = watchSweepFrame(frame, () => {
-      markSweepFrame(frame);
+      markSweepFrame(frame, brought(at));
       const now = optionsSaid(), mark = markedIn(frame);
       if (now === options && mark === marked) return;
       options = now;
@@ -436,13 +439,15 @@ export function useThreadSweep(list: ThreadSweepList): ThreadSweep {
     if (key.kind === 'ack') e.preventDefault();
     // Words typed on after a send closed their box answer no card.
     if (typingGoesOn(e.nativeEvent)) return;
-    const target = key.kind === 'ack' ? sweepAckOf(at.frame) : null;
-    const option = key.kind === 'option' ? sweepOptionsOf(at.frame)[key.n - 1] ?? null : null;
+    const target = key.kind === 'ack' ? sweepAckOf(at.frame, brought(at)) : null;
+    const option = key.kind === 'option' ? sweepOptionsOf(at.frame, brought(at))[key.n - 1] ?? null : null;
     // Nothing on the card for this key: said, never a press that does nothing he can see. One made for the card before (below) is no press on
     // this one: an answer he has not had on his screen gives it no key yet, and the press that only said so ended the jump that brings it up.
     if (!target && (!option || !pressable(option))) {
-      if (!at.away && !at.returned && !sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { align(at.id); return; }
-      if (unmarkedMany(at.frame)) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : unseenLeft(at.frame) ? READ_FIRST : NOTHING_TO_ACK);
+      const unmarked = markFirst(at.frame, brought(at));
+      // The mark of the answer he was brought to went as he scrolled on: no jump is on its way, and the page stays where he took it.
+      if (!(unmarked && brought(at)) && !at.away && !at.returned && !sweepKeysArmed(at.shown, inputPressedAt(e.nativeEvent))) { align(at.id); return; }
+      if (unmarked) setNote(MARK_FIRST); else if (key.kind === 'ack') setNote(unopenedLeft(at.frame) ? OPEN_FIRST : unseenLeft(at.frame) ? READ_FIRST : NOTHING_TO_ACK);
       return;
     }
     e.preventDefault();

@@ -62,6 +62,9 @@ export function holdsOf(t: OrgThread, b: Box, greyed: Greyed, unopened: Readonly
 /** How many answers of box `b` he has not acted on; `of`: of those messages alone. */
 export const leftIn = (t: OrgThread, b: Box, greyed: Greyed, of?: ReadonlySet<string>): number => leftOf(piecesOf(t, b), byName(greyed)).filter((x) => !of || isIn(of)(x)).length;
 
+/** Each message a box draws of the agent's, by the names a press reads it by. */
+export const namesIn = (t: OrgThread, b: Box): string[][] => piecesOf(t, b).map((x) => [...new Set([...(x.each.own ? [x.each.own.id] : []), ...x.each.acks.map((a) => a.id)])]);
+
 /** What brings the newest message of the card he is through with back as one he has not read (the lighter card's menu); null: none can be. */
 export function bringBack(leave: CardLeave, t: OrgThread, { open, earlier }: { open: readonly Box[]; earlier: readonly Box[] }): (() => void) | null {
   const done = [...earlier, ...open].flatMap((b) => piecesOf(t, b)).filter((x) => x.each.unread && x.each.own).sort((a, b) => a.p.at.localeCompare(b.p.at)).pop();

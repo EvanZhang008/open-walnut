@@ -371,8 +371,9 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       }
       // Its options scrolled already: what comes onto the card (an answer, his own pick) leaves it, and every row of it, as it stood.
       else if (same?.level.options !== undefined && same.cut && same.whole === whole && same.earlier === earlier) {
-        keepAsItStood(same, half);
-        fillTo(el, same.height);
+        // A line that came over the lighter card (something else waits on him) may leave its choices no room at that height: then it is fitted anew.
+        if (!keepAsItStood(same, half) && el.querySelector('.thread-light')) last = fitted(() => fitCard(h, half));
+        else fillTo(el, same.height);
       } else if (same && earlier && same.whole === whole) {
         keepLevel(same.level, half);
         last = { ...same, height: el.getBoundingClientRect().height, cut: true, said: saidHeight(el), earlier };
@@ -387,22 +388,22 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
       markMore(el);
       // Its question is held to a few lines: the card of a chat with no Threads view opens it whole in its place (org/ThreadAskCard.tsx).
       el.toggleAttribute('data-ask-cut', markAsked(el));
-      for (const f of el.querySelectorAll('.top-thread-list textarea')) if (!fields.has(f)) { fields.add(f); grown.observe(f); }
+      for (const f of el.querySelectorAll('.top-thread-list textarea')) if (!fields.has(f)) { fields.add(f); grown.observe(f); const row = f.closest('.org-thread-box-choices'); if (row) rowed.observe(row); }
     };
     // The field he typed in went with the question a new one took the place of (its box is drawn anew), and his caret is nowhere else yet.
     let typedIn: Element | null = null;
     const fieldTaken = () => !!typedIn && !typedIn.isConnected && document.activeElement === document.body;
     // He types, or something comes onto a card whose options scroll: it keeps its level, so nothing of it folds under him, and its height once it is cut
-    // (a card with room left grows up to the half, as it always did); its options give the lines he adds.
+    // (a card with room left grows up to the half, as it always did); its options give the lines he adds. Answers whether all of it stands in it.
     const keepAsItStood = (was: NonNullable<typeof last>, half: number) => {
       const cap = was.cut ? was.height : Math.max(was.height, half);
-      withUnsent(el, () => {
+      return withUnsent(el, () => {
         floorWords(el, was.level.floor);
         floorBoxes(el);
         el.style.maxHeight = `${cap}px`;
         // A headline that comes takes its line from the words: nothing under them moves.
         keepSaid(el, was.said && Math.max(1, was.said - Math.max(0, headHeight(el) - was.head)));
-        return giveWay(el, cap, { words: false, options: 1, exact: true, one: !!was.level.one });
+        return giveWay(el, cap, { words: false, options: 1, exact: true, low: !!was.level.low && !!el.querySelector('.thread-light'), one: !!was.level.one });
       }, (fits) => fits && holdsUnsent(was.level));
     };
     // He opened what the decision said before: its words alone take it, up to the half, and scroll (data-earlier, top-thread.css). At a level
@@ -510,6 +511,8 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // key asks for (a fit in the observer's own delivery changes the box it watches). Words that come with no key (dictation) wait a frame.
     const fields = new WeakSet<Element>();
     const grown = new ResizeObserver(() => { if (typingIn(el)) anew(); });
+    // The row around the field changes its height with the field's own the same (its tools come under it or beside it): the key keeps the field's line.
+    const rowed = new ResizeObserver(() => seatAck(el));
     const typed = () => { if (typingIn(el)) anew(); };
     el.addEventListener('input', typed);
     const scrolled = () => markMore(el);
@@ -556,7 +559,7 @@ function useTopRoom(shown: boolean, float: boolean, leaves: boolean, going: Goin
     // Mode's path bar on glass lies over the body's first 44 px, session-scroll-glass.css).
     const column = body.closest('.session-panel-chat-col');
     if (column) changed.observe(column, { attributes: true, attributeFilter: ['class'] });
-    return () => { letGo(); grown.disconnect(); el.removeEventListener('scroll', scrolled, true); el.removeEventListener('focusin', caretIn); el.removeEventListener('focusout', caretOut); el.removeEventListener('input', typed); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
+    return () => { letGo(); grown.disconnect(); rowed.disconnect(); el.removeEventListener('scroll', scrolled, true); el.removeEventListener('focusin', caretIn); el.removeEventListener('focusout', caretOut); el.removeEventListener('input', typed); resized.disconnect(); moved.disconnect(); changed.disconnect(); cancelAnimationFrame(frame); cancelAnimationFrame(moving); };
   }, [shown]);
   useTopFloat(ref, shown && float, leaves, going);
   return ref;

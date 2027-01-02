@@ -11,7 +11,7 @@
  *  5. What he handled side by side in one Request is one line, his own words among it, and what he has not read stands with the words it answers.
  */
 import fs from 'node:fs'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
@@ -83,11 +83,17 @@ const card = (page: Page, run: number, c = 0) => page.locator(cardSel(ID(run, c)
 const jobs = (page: Page, run: number) => card(page, run).locator('[data-testid="org-thread-entry"]').evaluateAll((all) => all.flatMap((x) => /Job (\d) is done/.exec(x.textContent ?? '')?.[1] ?? []))
 /** The one key of what is handled: the line of the card, or the lighter card's foot. */
 const line = (page: Page, run: number, light: boolean) => card(page, run).getByTestId(light ? 'org-thread-handled' : 'org-request-read').first()
+/** What his field for job 2 stands in: that answer, on the lighter card its Request. */
+const written = (page: Page, run: number, light: boolean) =>
+  (light ? card(page, run).locator('li.is-request') : card(page, run).getByTestId('org-thread-entry')).filter({ hasText: 'Job 2 is done' })
+/** Puts him in that field: the lighter card's stands there (plain till he is in it), today's comes by its Reply. */
+const writeOn = (second: Locator, light: boolean) => (light ? second.getByRole('textbox').last() : second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first()).click()
 const expandAll = async (page: Page, run: number, light: boolean) => {
+  // The lighter card's one line opens all of it at once.
+  if (light) { if (await line(page, run, light).getAttribute('aria-expanded') !== 'true') await line(page, run, light).click(); return }
   const all = card(page, run).getByTestId('org-request-all')
   // What he opened stays open until he folds it: with all of it open already, the key would fold it.
   if (await all.isVisible() && (await all.innerText()).trim() === 'Collapse all') return
-  if (light) await line(page, run, light).click()
   await all.click()
 }
 async function clearAll(page: Page, light: boolean, narrow: boolean): Promise<void> {
@@ -112,7 +118,8 @@ for (const [run, [w, light]] of RUNS.entries()) {
 
     // 1. Opened by hand it says how it closes, and closes.
     await line(page, run, light).click()
-    await expect(line(page, run, light)).toContainText('Collapse')
+    await expect(line(page, run, light)).toHaveAttribute('aria-expanded', 'true')
+    if (!light) await expect(line(page, run, light)).toContainText('Collapse')
     await shot(page, card(page, run), `done-folds-${look.replace(' ', '-')}-open`)
     await line(page, run, light).click()
     expect(await jobs(page, run)).toEqual(UNREAD)
@@ -143,9 +150,10 @@ for (const [run, [w, light]] of RUNS.entries()) {
     await setScroll(page, 0)
     await framesDrawn(page, 10)
     await expandAll(page, run, light)
-    const second = card(page, run).getByTestId('org-thread-entry').filter({ hasText: 'Job 2 is done' })
-    await second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first().click()
+    const second = written(page, run, light)
+    await writeOn(second, light)
     await page.keyboard.type('And the gate?')
+    await expect(second.locator('textarea'), 'his words, in the field he pressed').toHaveValue('And the gate?')
     await clearAll(page, light, narrow)
     await expect.poll(async () => (await jobs(page, run)).sort(), { message: 'the box his words are in' }).toEqual(['2', '5'])
     await expect(second.locator('textarea')).toHaveValue('And the gate?')
@@ -203,9 +211,10 @@ for (const [run, [w, light]] of RUNS.entries()) {
     if (narrow) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
     await framesDrawn(page, 10)
     await expandAll(page, run, light)
-    const second = card(page, run).getByTestId('org-thread-entry').filter({ hasText: 'Job 2 is done' }), pick = card(page, run, 7).locator('[data-decision-box] textarea').first()
-    await second.getByTestId('org-thread-box-reply').or(second.getByRole('button', { name: /^Reply/ })).first().click()
+    const second = written(page, run, light), pick = card(page, run, 7).locator('[data-decision-box] textarea').first()
+    await writeOn(second, light)
     await page.keyboard.type('And the gate?')
+    await expect(second.locator('textarea'), 'his words, in the field he pressed').toHaveValue('And the gate?')
     await pick.fill('On Monday?')
     const kept = async (when: string) => {
       await framesDrawn(page, 20)

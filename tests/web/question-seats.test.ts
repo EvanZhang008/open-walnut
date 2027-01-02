@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { asAsked, askedNow, asksHim, besideBox, isBoxless } from '../../web/src/components/org/kept-question'
+import { asAsked, askedNow, asksHim, asksNamed, besideBox, isBoxless } from '../../web/src/components/org/kept-question'
+import { askPutBy } from '../../web/src/components/org/request-decided'
 import { seatRows, seated, seatsIn } from '../../web/src/components/org/question-seats'
 import { ACK_STAY_MS, NO_STAYS, NO_BOXES, greyedAgain, placeOf, readBase, type Stay } from '../../web/src/components/org/ack-stay'
 import { drawStays } from '../../web/src/components/org/ack-stay-draw'
@@ -100,6 +101,25 @@ describe('the seat of a question that waits', () => {
       const now = row(6, 'dig', [put('bark', 1), put('dig', 5)], more)
       expect(seated(seatsIn(first), now)).toBe(now)
       expect(isBoxless(now)).toBe(false)
+    }
+  })
+})
+
+describe('a card in the chat, whose own message put one question', () => {
+  it('asks that one while it waits and nothing once it is over, in every order of what comes on its thread', () => {
+    for (const order of orders(Object.keys(EVENTS))) {
+      let c: Card = { min: 1, own: 'bark', replies: [put('bark', 1)], more: {} }
+      for (const [i, name] of order.entries()) {
+        const next = EVENTS[name]!({ ...c, min: c.min + 1 })
+        if (!next) continue
+        c = next
+        const t = row(c.min, c.own, c.replies, c.more), said = order.slice(0, i + 1).join(', ')
+        for (const { ask, askId } of c.replies) {
+          const asks = asksNamed(t, askPutBy(t, ask)!)
+          expect(asks && asAsked(asks).ask, `${said}: ${askId}`).toBe(waits(c, askId) ? ask : null)
+          if (asks && c.own === askId) expect(asks, `${said}: the one the thread asks first is drawn as the thread is`).toBe(t)
+        }
+      }
     }
   })
 })

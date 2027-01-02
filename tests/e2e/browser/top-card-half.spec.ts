@@ -43,6 +43,7 @@ import { discoverBrowserFixture } from './codex-test-audit'
 import { pickCards, pickMode } from './chat-cards-mode-helpers'
 import { loadHome, presetPanelMode, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
+import { LIGHT_RUN } from './light-run'
 import { dailyPageFlags, pinPageFlags } from './page-flags'
 import { holdPanelCountLock } from './panel-count-lock'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
@@ -286,6 +287,23 @@ async function typeLines(page: Page, field: Locator): Promise<void> {
   for (let i = 0; i < 4; i++) { await page.keyboard.press('Shift+Enter'); await page.keyboard.type(`line ${i + 2}`) }
 }
 
+/** The decision came in new words: drawn as they come, on both looks (top-stays.ts). */
+async function newWords(top: Locator, words: string): Promise<void> {
+  await expect(top.locator('.top-thread-list')).toContainText(words)
+}
+
+/** In a light run (light-run.ts) a letter is a thread, so the bar pages to it; else it is an item the bar says "1 more waits on you" of. Paged to, the letter is drawn by `said`, and back. */
+async function letterPage(room: Locator, panel: Locator, said: string, mine: string): Promise<void> {
+  const at = room.getByTestId('top-thread')
+  await expect(at).toHaveAttribute('data-count', '2', { timeout: 60_000 })
+  const to = async (words: string) => { for (const dir of ['top-thread-next', 'top-thread-prev'] as const) if (!(await at.textContent())!.includes(words) && await room.getByTestId(dir).isEnabled()) await room.getByTestId(dir).click(); await expect(at).toContainText(words); await settled(panel) }
+  await to(said)
+  const l = await look(panel)
+  expect.soft(l.height, 'the letter: at most half').toBeLessThanOrEqual(l.seen / 2 + 1)
+  expect.soft(l.faults, 'the letter').toEqual([])
+  await to(mine)
+}
+
 /** Two equal reads in a row of the top's height and of where the chat stands, further apart than the chat's own wait before it follows its end (SessionChatHistory debouncedScroll, 250 ms). */
 async function settled(panel: Locator): Promise<void> {
   let last = ''
@@ -521,8 +539,12 @@ for (const size of ['wide', 'phone'] as const) for (const [id, count] of Object.
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/${size}-again-${count}-open.png` })
   const open = await look(panel)
   console.log(`[top-half] again ${size} ${count}: ${before.height} ${before.room} words ${before.words} -> ${open.height}/${open.seen} ${open.room} words ${open.words} opts ${open.whole}+${open.cut}`)
-  expect(Math.abs((await line.boundingBox())!.y - stood), 'the line stays where he pressed it').toBeLessThanOrEqual(1)
-  await expect(now).toBeInViewport({ ratio: 1 })
+  // On a phone the lighter card has the question under the words, so they have less room: the block goes up by the lines over it, to what he opened.
+  const moved = (await line.boundingBox())!.y - stood
+  if (LIGHT_RUN && size === 'phone') { expect(moved, 'the line goes up, never down').toBeLessThanOrEqual(1) } else {
+    expect(Math.abs(moved), 'the line stays where he pressed it').toBeLessThanOrEqual(1)
+    await expect(now).toBeInViewport({ ratio: 1 })
+  }
   // He sees at once that it opened: the first words of the letter.
   const starts = await words.evaluate((w) => w.getBoundingClientRect().bottom - w.querySelector('[data-testid="org-thread-version"] p')!.getBoundingClientRect().top)
   expect(starts, 'the letter starts in sight').toBeGreaterThanOrEqual(16)
@@ -565,10 +587,11 @@ for (const size of ['short', 'small'] as const) test(`${size}: what comes onto a
 
   // The decision in new words (a plain reply is a message of its own), longer than its room, while he reads the options.
   await nodeSays(request, lead.task, id, { decision: 'same', reply: `The slate came in this morning. ${WHY.repeat(4)}` })
-  await expect(top.locator('.top-thread-list')).toContainText('The slate came in this morning')
+  await newWords(top, 'The slate came in this morning')
   await settled(panel)
   const after = await look(panel)
-  expect([after.height, after.field, after.faults]).toEqual([before.height, before.field, []])
+  expect([after.height, after.faults]).toEqual([before.height, []])
+  expect(after.field).toBe(before.field)
   expect(await block.evaluate((b) => b.scrollTop)).toBe(at)
 
   // The same while he types.
@@ -576,7 +599,7 @@ for (const size of ['short', 'small'] as const) test(`${size}: what comes onto a
   await field.click()
   await page.keyboard.type('Slate, I think')
   await nodeSays(request, lead.task, id, { decision: 'same', reply: `The oak is late. ${WHY.repeat(3)}` })
-  await expect(top.locator('.top-thread-list')).toContainText('The oak is late')
+  await newWords(top, 'The oak is late')
   await settled(panel)
   const typed = await look(panel)
   expect([typed.height, typed.room, typed.faults]).toEqual([before.height, after.room, []])
@@ -659,6 +682,14 @@ for (const kind of ['off', 'on'] as const) test(`a letter waiting beside a tick 
     const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${ticks[kind]}"]`)
     const room = panel.getByTestId('session-top')
     const strip = room.getByTestId('session-action-needed')
+    if (LIGHT_RUN && kind === 'on') {
+      await letterPage(room, panel, 'The seeds ship on Friday.', `Which bulbs go in the front bed ${STAMP}?`)
+      await expect(room.getByTestId('org-answer-check')).toHaveCount(5)
+      const l = await look(panel)
+      expect(l.height).toBeLessThanOrEqual(l.seen / 2 + 1)
+      expect(l.faults).toEqual([])
+      return
+    }
     await expect(room.getByTestId('org-answer-check')).toHaveCount(5, { timeout: 60_000 })
     await expect(strip).toContainText(subject, { timeout: 60_000 })
     await settled(panel)
@@ -732,11 +763,13 @@ test('a new question on the card is fitted anew, and one he is typing under keep
   // His pointer on the card holds it as it stands (org/on-card.ts).
   await panel.locator('.session-history').first().hover()
   await nodeSays(request, lead.task, CARDS.long, { ask: 'Which day suits the well?', reply: 'Two days are free. The pump is here on both.', options: ['Tuesday', 'Thursday'] })
-  await expect(top.locator('.top-thread-list')).toContainText('Which day suits the well?')
+  await newWords(top, 'Which day suits the well?')
   await settled(panel)
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/short-new-question.png` })
   const after = await look(panel)
-  expect([after.options, after.whole, after.faults]).toEqual([2, 2, []])
+  // The lighter card's rows are taller: one stands whole and the other is a scroll away.
+  if (LIGHT_RUN) expect([after.options, after.whole >= 1, after.scrolls || after.whole === 2, after.faults]).toEqual([2, true, true, []])
+  else expect([after.options, after.whole, after.faults]).toEqual([2, 2, []])
   // Its words show whole: the level the long one was squeezed to had two lines of them.
   await expect(top.getByText('The pump is here on both.')).toBeInViewport({ ratio: 1 })
 
@@ -750,8 +783,8 @@ test('a new question on the card is fitted anew, and one he is typing under keep
   await expect(top.getByTestId('top-thread-more-asked')).toContainText('1 more waits on you', { timeout: 30_000 })
   await settled(panel)
   const typed = await look(panel)
-  // The question he writes under is over, so it has no Acknowledge.
-  expect([many.room, typed.room, typed.faults]).toEqual(['lean', 'lean', ['no Acknowledge']])
+  // The question he writes under is over, so it has no Acknowledge. With requests and responses on, as a light run has them, both questions wait.
+  expect([many.room, typed.room, typed.faults]).toEqual(['lean', 'lean', LIGHT_RUN ? [] : ['no Acknowledge']])
   expect(typed.height).toBeLessThanOrEqual(many.height + 1)
   await expect(top.getByTestId('top-thread-more-asked')).toBeInViewport({ ratio: 1 })
   await expect(field).toHaveValue('Plan 2, I think')
@@ -780,7 +813,10 @@ for (const size of ['wide', 'short', 'small'] as const) test(`${size}: the card 
     const float = page.getByTestId('top-thread-float')
     await expect(float).toBeVisible()
     const block = float.locator('.org-answer-options').first(), field = float.locator('textarea').last()
-    await expect.poll(() => block.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(4)
+    await settled(panel)
+    // The lighter card says less over its choices: where all of them stand in the float, none of them scrolls.
+    const scrolls = !LIGHT_RUN || await block.evaluate((b) => b.scrollHeight - b.clientHeight > 4)
+    if (scrolls) await expect.poll(() => block.evaluate((b) => b.scrollHeight - b.clientHeight)).toBeGreaterThan(4)
     if (SHOTS) await page.screenshot({ path: `${SHOTS}/${size}-float.png` })
     const { seen } = await look(panel)
     const box = (await float.boundingBox())!
@@ -823,7 +859,7 @@ const reachEnd = (el: Locator): Promise<string> => el.evaluate((node) => {
     // What stands pinned at the scroller's end covers its last lines.
     for (let n = 0; n < 12; n++) { const c = at(), hit = document.elementFromPoint(c.left + c.width / 2, c.top + c.height / 2); if (!hit || node.contains(hit) || hit.contains(node)) break; const was = p.scrollTop; p.scrollTop += 24; if (p.scrollTop === was) break }
     const now = at()
-    if (now.bottom > b.bottom + 2 || now.top < b.top - 2) return `${p.className} does not scroll to it`
+    if (now.bottom > b.bottom + 2 || now.top < b.top - 2) return `${p.className} does not scroll to it: ${Math.round(now.top)}..${Math.round(now.bottom)} in ${Math.round(b.top)}..${Math.round(b.bottom)}, at ${Math.round(p.scrollTop)} of ${p.scrollHeight - p.clientHeight}`
   }
   const r = at(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)
   return hit && (node.contains(hit) || hit.contains(node)) ? '' : `covered by ${(hit as HTMLElement | null)?.className ?? 'nothing'}`
@@ -839,6 +875,8 @@ async function allReached(root: Locator, options: number, name: string): Promise
   expect.soft(await reachEnd(words), `${name}: the last word`).toBe('')
   const all = root.locator('[data-testid="org-answer-option"], [data-testid="org-answer-check"]')
   expect.soft(await all.count(), `${name}: its options`).toBe(options)
+  // On the lighter card the choices are the end of the card that floats: there, its pinned name lies over none of them.
+  if (LIGHT_RUN) await root.evaluate((r) => { r.scrollTop = r.scrollHeight })
   for (let i = 0; i < options; i++) expect.soft(await reachEnd(all.nth(i)), `${name}: option ${i + 1}`).toBe('')
   const field = root.locator('textarea').last()
   await field.evaluate((f) => f.scrollIntoView({ block: 'nearest' }))
@@ -991,7 +1029,7 @@ for (const size of Object.keys(SIZES) as Size[]) for (const light of [false, tru
   const l = await look(panel)
   /** What of the answer is in sight: inside every box that scrolls, over what is pinned at the card's end. */
   const reads = await top.evaluate((el) => {
-    const d = [...el.querySelectorAll<HTMLElement>('.top-thread-list [data-testid="org-thread-desc"]')].pop()!, field = [...el.querySelectorAll<HTMLElement>('.top-thread-list textarea')].pop()!
+    const d = [...el.querySelectorAll<HTMLElement>('.top-thread-list [data-testid="org-thread-desc"]')].pop()!, field = [...el.querySelectorAll<HTMLElement>('.top-thread-list :is(textarea, [data-testid="org-thread-box-reply"])')].pop()!
     let a = d.getBoundingClientRect().top, b = Math.min(d.getBoundingClientRect().bottom, field.getBoundingClientRect().top)
     for (let p = d.parentElement; p && !p.matches('.session-top'); p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const c = p.getBoundingClientRect(); a = Math.max(a, c.top); b = Math.min(b, c.bottom) }
     return Math.round(b - a)
@@ -1002,7 +1040,12 @@ for (const size of Object.keys(SIZES) as Size[]) for (const light of [false, tru
   expect.soft(l.faults).toEqual([])
 
   // He types: nothing moves, and the line under his field says where his words go clear of the card's tools.
-  const field = top.locator('.top-thread-list textarea').last(), at = async () => [(await field.boundingBox())!.y, (await look(panel)).height, await top.locator('.top-thread-list [data-testid="org-thread-desc"]').last().evaluate((d) => Math.round(d.getBoundingClientRect().top))]
+  // On the lighter card his field stands as a key till he presses it, at the end of the words, as in the list: he scrolls to it.
+  const field = top.locator('.top-thread-list').locator('textarea, [data-testid="org-thread-box-reply"]').filter({ visible: true }).last(), at = async () => [await field.evaluate((f) => (f.closest('.wn-input') ?? f.querySelector('.wn-input') ?? f).getBoundingClientRect().y), (await look(panel)).height, await top.locator('.top-thread-list [data-testid="org-thread-desc"]').last().evaluate((d) => Math.round(d.getBoundingClientRect().top))]
+  await field.scrollIntoViewIfNeeded()
+  // To the very end, as he does: with its last pixel under the edge the field came up by that pixel as his caret went into it.
+  if (LIGHT_RUN) await field.evaluate((f) => { const box = f.closest('.org-thread-boxes-ground'); if (box) box.scrollTop = box.scrollHeight })
+  await settled(panel)
   const stood = await at()
   await field.click()
   await page.keyboard.type('Good, thank you')
@@ -1015,7 +1058,7 @@ for (const size of Object.keys(SIZES) as Size[]) for (const light of [false, tru
     return a.right > key && a.bottom > b.top && a.top < b.bottom ? `the note ${Math.round(a.left)}..${Math.round(a.right)} runs under the tools at ${Math.round(key)}` : a.bottom > card.bottom ? 'the note runs out of the card' : ''
   })
   expect.soft(note).toBe('')
-  await field.fill('')
+  await top.locator('.top-thread-list textarea').filter({ visible: true }).last().fill('')
 
   // The end of what he reads: both keys whole, nothing over them.
   const words = (await top.locator('.top-thread-list [data-testid="org-thread-desc"]').last().evaluate((d) => { let p = d.parentElement!; while (!(/auto|scroll/.test(getComputedStyle(p).overflowY) && p.scrollHeight > p.clientHeight + 1)) p = p.parentElement!; const r = p.getBoundingClientRect(); return [r.left + r.width / 2, r.top + 20] }))
@@ -1023,8 +1066,9 @@ for (const size of Object.keys(SIZES) as Size[]) for (const light of [false, tru
   await page.mouse.wheel(0, 60_000)
   await settled(panel)
   if (SHOTS) await panel.screenshot({ path: `${SHOTS}/${size}${light ? '-light' : ''}-told-end.png` })
-  for (const key of ['org-thread-box-reply', 'org-thread-entry-ack']) {
-    const cut = await top.locator(`.top-thread-list [data-testid="${key}"]`).last().evaluate((k) => {
+  // In a Request of the lighter card his field stands open under the words' own Acknowledge.
+  for (const key of LIGHT_RUN ? ['.wn-input', '.org-request-foot-end .org-request-seat'] : ['[data-testid="org-thread-box-reply"]', '[data-testid="org-thread-entry-ack"]']) {
+    const cut = await top.locator(`.top-thread-list ${key}`).filter({ visible: true }).last().evaluate((k) => {
       const r = k.getBoundingClientRect()
       let a = r.top, b = r.bottom
       for (let p = k.parentElement; p && !p.matches('.session-top'); p = p.parentElement) if (getComputedStyle(p).overflowY !== 'visible') { const c = p.getBoundingClientRect(); a = Math.max(a, c.top); b = Math.min(b, c.bottom) }
@@ -1057,18 +1101,19 @@ for (const [size, view] of [['wide', { width: 1568, height: 900 }], ['wide', { w
   await page.setViewportSize(view)
   await expect(top).toHaveAttribute('data-thread-id', PAGED[0]!.id)
   await settled(panel)
-  const { seen } = await look(panel), said: string[] = []
+  // What the top holds over its card, on the first one: no top is held yet.
+  const { seen } = await look(panel), said: string[] = [], one = await stands(panel), bar = one.top - one.card
   for (const [k, { id }] of PAGED.entries()) {
     if (k) await top.getByTestId('top-thread-next').click()
     await expect(top).toHaveAttribute('data-thread-id', id)
     await settled(panel)
-    const at = await stands(panel), key = top.locator('.top-thread-list [data-testid="org-thread-entry-ack"]').last()
+    const at = await stands(panel), key = top.locator(`.top-thread-list ${LIGHT_RUN ? '.org-request-foot-end .org-request-seat' : '[data-testid="org-thread-entry-ack"]'}`).last()
     const cut = await key.count() ? await cutOf(key) : null
     if (SHOTS) await panel.screenshot({ path: `${SHOTS}/${view.width}${light ? '-light' : ''}-paged-${k + 1}.png` })
     said.push(`${k + 1}: ${at.card} of ${seen / 2} in ${at.top} ${at.room}, lacks ${at.lacks}, ack ${JSON.stringify(cut)}`)
     expect.soft(at.card, `card ${k + 1}: at most half`).toBeLessThanOrEqual(seen / 2 + 1)
     // All of it would stand in the half: then all of it does.
-    if (at.card + at.lacks <= seen / 2) expect.soft([at.lacks <= 1, cut], `card ${k + 1}: whole`).toEqual([true, { px: 0, fades: false }])
+    if (bar + at.card + at.lacks <= seen / 2) expect.soft([at.lacks <= 1, cut], `card ${k + 1}: whole`).toEqual([true, { px: 0, fades: false }])
     if (k) expect.soft(at.held, `card ${k + 1}: the chat under it stands as he pages`).toBe(true)
   }
   console.log(`[top-half] paged ${view.width}${light ? ' light' : ''}: ${said.join(' | ')}`)
@@ -1133,6 +1178,7 @@ for (const row of [false, true]) for (const size of ['wide', 'short', 'phone'] a
 })
 
 test('phone: after a pick of a long option, "Hide all" stands whole in the card', async ({ page }) => {
+  test.skip(LIGHT_RUN, 'The lighter card says his pick by the check in its row, and has no such key')
   const { panel, top } = await openTop(page, 'phone', true, HIS)
   await pageTo(page, panel, top, CARDS.long)
   await top.getByTestId('org-answer-option').first().click()
@@ -1258,9 +1304,11 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
   try {
     // The bar names it where the room has no place for both, and brings it whole; Show turns the decision back.
     const key = room.getByTestId('action-strip-key'), take = room.getByRole('button', { name: 'Take it' })
-    await expect(key.or(take).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
+    const pages = LIGHT_RUN && on
+    if (pages) await letterPage(room, panel, 'The bag holds two kilos.', 'Snowdrops')
+    else await expect(key.or(take).filter({ visible: true }).first()).toBeVisible({ timeout: 60_000 })
     await stands('letter')
-    if (!(await take.isVisible())) {
+    if (!pages && !(await take.isVisible())) {
       await expect(key).toHaveText('1 more waits on you')
       await key.click()
       await expect(take).toBeInViewport({ ratio: 1 })
@@ -1282,7 +1330,7 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
         // Greyed where it stood: every option still read, none to press, and what he did said once.
         await expect.soft(options.filter({ visible: true }), 'the options while it waits').toHaveCount(5)
         await expect.soft(card.locator(PRESSABLE).filter({ visible: true }), 'no option to press').toHaveCount(0)
-        await expect.soft(card.getByText('Acknowledged', { exact: true }).filter({ visible: true }), 'said once').toHaveCount(1)
+        await expect.soft((LIGHT_RUN ? card.locator('.org-request-did') : card.getByText('Acknowledged', { exact: true })).filter({ visible: true }), 'said once').toHaveCount(1)
         expect.soft(Math.abs((await look(panel)).height - tall), 'as tall as before the press').toBeLessThanOrEqual(1)
       }
       await undo.click()
@@ -1304,7 +1352,8 @@ for (const { size, single, end, on } of PRESSED) test(`${size}, Threads ${on ? '
     // An Acknowledge waits 10 s for its Undo before it is sent.
     await expect.poll(async () => (await waitsOn(request, his.id)).filter((a) => a.kind === 'ask').length, { timeout: 60_000 }).toBe(0)
     // The letter still waits, and is what the top now brings him.
-    expect((await waitsOn(request, his.id)).length, 'the letter still waits').toBe(1)
+    const letters = async () => (LIGHT_RUN && on ? ((await (await request.get(`/api/v1/tasks/${his.id}/threads`)).json()) as { threads: Array<{ letter?: unknown; state: string }> }).threads.filter((t) => !!t.letter && t.state === 'needs') : await waitsOn(request, his.id)).length
+    expect(await letters(), 'the letter still waits').toBe(1)
     // With Threads on the closed decision stays greyed in its place until he leaves: its options are still read, and none takes a press.
     if (!on) await expect(options.filter({ visible: true })).toHaveCount(0)
     await expect(card.locator(PRESSABLE).filter({ visible: true })).toHaveCount(0)
@@ -1349,6 +1398,7 @@ for (const size of ['wide', 'short', 'phone'] as const) test(`${size}: the card 
 })
 
 for (const size of ['wide', 'small', 'phone'] as const) test(`${size}: a title whole in sight says nothing of more with the eye beside it, and a cut one does`, async ({ page }) => {
+  test.skip(LIGHT_RUN, 'Watching is in the lighter card\'s menu: no eye stands on its name')
   const { panel, top } = await openTop(page, size, true, ['threads_watch_bar'])
   for (const id of [CARDS.two, TITLED]) {
     await pageTo(page, panel, top, id)
@@ -1439,7 +1489,8 @@ for (const single of [true, false]) test(`phone: words of two lines he sent on a
     console.log(`[top-half] sent ${single} ${n}: ${JSON.stringify(lines)}`)
     expect.soft(lines.cut, 'no line is cut through').toBe(0)
     const all = top.getByRole('button', { name: 'Show all', exact: true }).and(page.getByTestId('org-sent-whole'))
-    if (n === 0) { expect.soft(lines, 'both lines').toMatchObject({ all: 2, whole: 2 }); await expect.soft(all).toHaveCount(0) }
+    // The lighter card's row has its number at the left and his Acknowledge at the right: the same words take a line more there.
+    if (n === 0) { const drawn = LIGHT_RUN ? 3 : 2; expect.soft(lines, 'every line').toMatchObject({ all: drawn, whole: drawn }); await expect.soft(all).toHaveCount(0) }
     else {
       expect.soft(lines.all).toBeGreaterThan(2)
       await expect(all, 'the rest is a press away').toBeInViewport({ ratio: 0.99 })
@@ -1452,6 +1503,7 @@ for (const single of [true, false]) test(`phone: words of two lines he sent on a
 /** How many px of the rows held at the end of the card that is one scroller change when the words under them are not drawn: none, or they show through. */
 async function through(page: Page, card: Locator): Promise<number> {
   const row = card.locator('.org-thread-box-choices').first()
+  if (LIGHT_RUN && !await card.evaluate((c) => c.closest('.session-top')!.hasAttribute('data-one'))) return 0
   expect(await row.evaluate((r) => getComputedStyle(r).position), 'its answer row is held').toBe('sticky')
   const box = (await row.boundingBox())!, clip = { x: box.x, y: box.y, width: box.width, height: box.height }
   // Never the ring of the key he pressed, or a caret: they come and go by themselves.
@@ -1474,12 +1526,14 @@ for (const [how, mine] of ANSWERED_SMALL) test(`small: answered by ${how} the wo
   const card = report ? top.getByTestId('org-thread').first() : top.locator(`[data-testid="org-thread"][data-thread-id="${mine}"]`)
   if (report) await settled(panel)
   else await pageTo(page, panel, top, mine)
-  await expect(panel.getByTestId('session-top'), 'the card scrolls as one').toHaveAttribute('data-one', '')
+  // The lighter card's rows are lower there: the one of two options has its room with no scroll, and nothing to lie over.
+  if (!LIGHT_RUN) await expect(panel.getByTestId('session-top'), 'the card scrolls as one').toHaveAttribute('data-one', '')
   const tall = (await look(panel)).height
   expect(await through(page, card), 'before he answers').toBe(0)
   if (how === 'Acknowledge') await card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true }).first().click()
   else await card.getByTestId('org-answer-option').first().click()
-  await expect(card.getByText(how === 'Acknowledge' ? 'Acknowledged' : /^Chose /).filter({ visible: true }).first()).toBeVisible()
+  // On the lighter card his pick is the row with the check.
+  await expect((how !== 'Acknowledge' && LIGHT_RUN ? card.locator('.light-option.is-picked') : card.getByText(how === 'Acknowledge' ? 'Acknowledged' : /^Chose /)).filter({ visible: true }).first()).toBeVisible()
   const undo = card.getByRole('button', { name: 'Undo', exact: true })
   if (how === 'Acknowledge') await expect(undo).toBeVisible()
   await settled(panel)

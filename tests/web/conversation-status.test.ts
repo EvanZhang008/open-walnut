@@ -238,6 +238,10 @@ describe('a box reads its message\'s served status', () => {
       expect(quietBox(two({}), { decision: null, open: [] } as never, { ...box, ...b } as never), 'its answer stays in the open').toBe(false);
     }
     expect(boxStatusOf(one([], { state: 'answered' }), { ...his('tm-1'), kind: 'waiting' }), 'a finished thread, and nobody said a word to it').toEqual({ status: 'wip' });
+    // An emoji was its whole answer (message-reactions.ts): drawn anew, its Request is behind the line of those he is done with, not one that waits.
+    const marked = (more: object) => ({ key: 'tm-1', kind: 'waiting', messages: [{ id: 'tm-1', ...more }] }), was = one([], { state: 'answered' });
+    const after = { ...was, of: { ...was.of!, status5: { ...was.of!.status5, thread: 'done', unanswered: [], boxes: { 'tm-1': 'acknowledged' } } } } as never;
+    expect([boxStatusOf(after, marked({ asksNothing: { by: 'agent', at: at(2) } }))?.status, boxStatusOf(after, marked({}))?.status]).toEqual(['acknowledged', 'wip']);
   });
 
   it('only what he is done with is one line: his question with no answer yet stays open, as do an answer to read and a decision', () => {

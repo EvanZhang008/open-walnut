@@ -8,7 +8,7 @@ import type { OrgThread } from '@/api/org-threads';
 import { DecidedOptions, DecidedQuestion } from '@/components/org/decided-parts';
 import type { Decided } from '@/components/org/request-decided';
 import { sameWords } from '@/components/org/thread-tldr';
-import { Bubble } from '@/components/org/thread-bubble';
+import { CardSaid } from '@/components/org/thread-said-bubble';
 import '@/styles/thread-requests.css';
 
 /** `said`: what the card draws already (its words, its head's line), so the question is never asked twice on it. */
@@ -18,7 +18,7 @@ export function DecidedOnCard({ t, decided, said }: { t: OrgThread; decided: Dec
     <div className="chat-thread-card-decided" data-testid="chat-thread-card-decided">
       {asks && <DecidedQuestion text={decided.ask} />}
       {decided.chose && <DecidedOptions chose={decided.chose} />}
-      {decided.said && <Bubble m={decided.said} t={t} onShow={null} />}
+      {decided.said && <CardSaid m={decided.said} t={t} onShow={null} />}
     </div>
   );
 }

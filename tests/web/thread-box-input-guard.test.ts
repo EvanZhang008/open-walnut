@@ -195,8 +195,8 @@ describe('one rule draws box fields and keeps a box: the thread\'s own state', (
     const fields = /const boxInput = ([^;]+);/.exec(web)![1]!
     expect(fields).toMatch(/\btakesBoxInput\(t\)/)
     // On, the card draws its one field at its end (and its slot for the decision's send); its own in the actions row only off.
-    // The lighter card has the slot alone: its field is the foot's own (thread-light-reply.tsx), drawn on the same boxInput.
-    expect(web).toMatch(/\.\.\.\(boxInput && light \? \{ slot: fieldSlot\.slot \} : boxInput \? \{ slot: fieldSlot\.slot, field: <CardField /)
+    // The lighter card has the slot alone: its field is the foot's own (thread-light-reply.tsx), drawn on the same boxInput; above a chat, his unsent words too.
+    expect(web).toMatch(/\.\.\.\(boxInput && light \? \{ slot: fieldSlot\.slot, \.\.\.wordsAbove \} : boxInput \? \{ slot: fieldSlot\.slot, field: <CardField /)
     expect(web).toMatch(/reply: boxInput \? <LightReply /)
     expect(web).toMatch(/onFollowUp && !letter && !boxInput \?/)
     expect(fields, 'the card\'s own `needs` is how it draws a decision, not whether the thread waits on one').not.toMatch(/\bneeds\b|state\s*[!=]==/)

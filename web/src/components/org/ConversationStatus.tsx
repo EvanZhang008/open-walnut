@@ -18,6 +18,7 @@ import { DECISION_BOX, ackedStay, greyedOn, type AckStays } from './ack-stay';
 import { useAckStaysOf } from './ack-stay-store';
 import { StayRing } from './stay-ring';
 import type { ThreadBadge } from './thread-badge';
+import type { LastAnswer } from './last-answer';
 import { bodyWithoutHead, headTldrOf, heldTldrOf, type CardDrawn, type HeldTldr } from './thread-tldr';
 import '@/styles/thread-card-boxes.css';
 import '@/styles/org-threads.css';
@@ -209,7 +210,7 @@ const WordRoom = ({ s, word }: { s: BoxStatus; word: string }) => (word ? <span 
 export const useCardNames = (): boolean => useExperimental('threads_conversation_status');
 
 /** What a card head reads its line from (CardHeadName's props, useHeadLine). */
-export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean }
+export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: string } | null; hold?: boolean; /** What he answered last, on a lighter card (last-answer.ts useLastAnswer). */ answer?: LastAnswer | undefined }
 
 /**
  * The line a card head draws (headTldrOf, held as it was while `hold`: heldTldrOf), with the switch
@@ -218,7 +219,7 @@ export interface HeadLineOf { ask?: string; drawn: CardDrawn; desc?: { at?: stri
  * the head draws that very sentence (review r1 of 2026-12-19: a held head drew nothing while the box
  * dropped the new latest, read nowhere). `off`: not read (a head handed its line).
  */
-export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, desc, hold = false }: HeadLineOf, off = false): string | null {
+export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, desc, hold = false, answer }: HeadLineOf, off = false): string | null {
   const t = useLostMarked(given);
   const on = useCardNames() && !!t && !off, light = useLightCard();
   // The card makes its list anew on every render: the memo reads its words.
@@ -226,7 +227,7 @@ export function useHeadLine(given: OrgThread | null | undefined, { ask, drawn, d
   // Only the description's time is read (freshLatest): the memo keys on it.
   const descAt = desc?.at;
   // eslint-disable-next-line react-hooks/exhaustive-deps -- `said` stands for `drawn`
-  const now = useMemo(() => (on ? headTldrOf(t!, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) } }) : null), [on, t, ask, said, descAt]);
+  const now = useMemo(() => (on ? headTldrOf(t!, { ...(ask ? { ask } : {}), drawn, desc: { ...(descAt ? { at: descAt } : {}) }, answer }) : null), [on, t, ask, said, descAt, answer]);
   // Derived from the last render (React's "information from previous renders").
   const [was, setWas] = useState<HeldTldr>({ held: false, line: null });
   const words = drawn.decisionWords?.trim() || null;

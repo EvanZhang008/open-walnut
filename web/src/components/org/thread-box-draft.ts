@@ -165,6 +165,9 @@ function moveWords(from: string, into: string, beside?: string): void {
 /** Words an earlier version kept in the Reply `from`, into `into` when that holds none. */
 export function moveReply(from: string, into: string): void { if (draftHolds(from) && !draftHolds(into)) moveWords(from, into, begunKey(from)); }
 
+/** All he began under `from`, its pictures too, into `into`, with what it was begun on; false: it stays where it is (drafts.ts moveDraft). */
+export function moveBegunDraft(from: string, into: string): boolean { if (!moveDraft(from, into)) return false; moveBegun(from, into); clearDraft(begunKey(from)); return true; }
+
 /** The keys of every box a card holds, its decision's among them: where a Reply of it may keep his words (typedInCard). Pure. */
 export const boxKeysOf = (boxes: Pick<CardBoxes, 'decision' | 'open' | 'earlier'> | null): readonly string[] =>
   (boxes ? [...(boxes.decision ? [boxes.decision] : []), ...boxes.open, ...boxes.earlier].map((b) => b.key) : []);

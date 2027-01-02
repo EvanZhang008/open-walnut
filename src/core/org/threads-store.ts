@@ -45,7 +45,7 @@ import { recordsIn, recordsInto, recordsOut } from './thread-merged-record.js';
 import { threadsDbOnNow, useThreadsDb, writeThreadsLeftovers } from './threads-backend.js';
 import { inSight, namesIt, writeInSight } from './threads-week.js';
 import { threadsNamed } from './threads-named.js';
-import { wordsTakenBack } from './thread-take-back.js';
+import { pickTakenBack, wordsTakenBack, type PickTakenBack } from './thread-take-back.js';
 import type { AnswerThere, TakenThere } from './answered-there.js';
 import { answersMoved, endsBy, endTwins, holdsOldAnswer, pickStandsAgain, type AnswersMoved } from './answered-twins.js';
 import { heldOnCards, type HeldOnCard } from './held-on-card.js';
@@ -1810,6 +1810,20 @@ export async function noteWordsTakenBack(taskId: string, row: string): Promise<v
   };
   await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { last, keepsChatOnly: true });
   if (ids.length) emit({ taskId, kind: 'updated', ...(ids.length === 1 ? { threadId: ids[0] } : {}) });
+}
+
+/** His Undo of his pick on the decision `askId` of this thread (thread-take-back.ts pickTakenBack), judged under the lock; null: it stands. */
+export async function notePickTakenBack(taskId: string, threadId: string, askId: string): Promise<PickTakenBack | null> {
+  if (isFollower()) return null;
+  const at = new Date().toISOString();
+  let out: PickTakenBack | null = null;
+  const last = (_read: ThreadsFile, made: ThreadsFile): ThreadsFile => {
+    out = pickTakenBack(made, threadId, askId, at);
+    return out ? pickStandsAgain(made, out.file, at) : made;
+  };
+  await mutateThreads(taskId, (cur) => ({ file: cur, out: undefined }), { last, keepsChatOnly: true });
+  if (out) emit({ taskId, kind: 'updated', threadId });
+  return out;
 }
 
 /** Whether any of this task's threads holds a reply not yet in its session. */

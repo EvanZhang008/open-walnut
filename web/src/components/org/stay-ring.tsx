@@ -63,6 +63,9 @@ export function StayRing({ threadId, names, row }: { threadId: string; names?: r
   return until === null ? null : <Ring until={until} row={!!row} />;
 }
 
+/** The ring of a question he answered in its Request, whose minute is the Request's own (request-stands.ts standsUntil). */
+export const StandsRing = ({ until }: { until: number }) => (use(NoStayClock) ? null : <Ring until={until} row />);
+
 /** The ring of the message his press named `name`, right after its word in a row where its time follows: its room is there before his press, so that time stands. */
 export function RingSeat({ threadId, name }: { threadId: string; name: string }) {
   const seat = useRef<HTMLSpanElement>(null), until = useRingEnd(threadId, [name]);
@@ -93,7 +96,8 @@ const Ring = memo(function Ring({ until, row }: { until: number; row: boolean })
     <span ref={at} className="thread-ack-stay-time" data-testid="thread-ack-stay-ring" aria-hidden="true" onPointerEnter={say}>
       <svg className="thread-ack-stay-ring" viewBox="0 0 16 16">
         <circle className="thread-ack-stay-ring-track" cx="8" cy="8" r="4" />
-        <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" strokeDasharray={RING} />
+        {/* Its length is said, so a card may draw it wider (thread-light-card.css). */}
+        <circle ref={left} className="thread-ack-stay-ring-left" cx="8" cy="8" r="4" pathLength={RING} strokeDasharray={RING} />
       </svg>
     </span>
   );

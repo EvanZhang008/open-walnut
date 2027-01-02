@@ -213,6 +213,8 @@ const saying = (host: Element, said: string): Element[] => [...host.querySelecto
 /** The boxes of a card that stand in no other. */
 const boxes = (host: Element): Element[] => [...host.querySelectorAll('li.org-thread-box')].filter((x) => !x.parentElement!.closest('li.org-thread-box'))
 const nameOf = (x: Element): string => x.querySelector('.org-request-name')?.textContent?.trim() ?? ''
+/** What a box is as a Request: today's look names it by its number, the lighter one by its title alone, its number on the box. */
+const requestOf = (x: Element): string => (flags.threads_light_card ? (x.getAttribute('data-n') ? `Request ${x.getAttribute('data-n')}` : '') : nameOf(x))
 const HEADS = 'h1, h2, h3, h4, .org-request-name, .org-request-title, [data-testid="org-thread-entry-head"], .org-thread-entry-head'
 const KEYS = '[data-testid="org-response-ack"], [data-testid="org-thread-entry-ack"]'
 const needsHim = (x: Element): boolean => [...x.querySelectorAll('.org-request-state')].some((s) => /Needs you/.test(s.textContent ?? ''))
@@ -244,7 +246,7 @@ describe('every message stands in its Request, and nothing else has a frame', ()
     if (look === 'lighter') flags.threads_light_card = true
     const { t, homes, his: mine = {}, asked = {}, stand } = CASES[name]!(), host = await draw(t, view)
     const check = (when: string) => {
-      const names = boxes(host).map(nameOf).filter((x) => /^Request \d+$/.test(x))
+      const names = boxes(host).map(requestOf).filter((x) => /^Request \d+$/.test(x))
       expect(names, `no Request is headed twice, ${when}`).toEqual([...new Set(names)])
       for (const [said, home] of Object.entries(asked)) expect(saying(host, said).map((el) => el.closest('li[data-request]')?.getAttribute('data-request')), `"${said}" waits in its Request, once, ${when}`).toEqual([home])
       for (const [said, home] of Object.entries({ ...homes, ...mine })) for (const el of saying(host, said)) {
@@ -255,7 +257,7 @@ describe('every message stands in its Request, and nothing else has a frame', ()
       }
       for (const box of boxes(host)) {
         const label = `${when}: ${box.textContent!.slice(0, 80)}`
-        if (/^Request \d+$/.test(nameOf(box))) continue
+        if (/^Request \d+$/.test(requestOf(box))) continue
         expect([...box.querySelectorAll(HEADS)].map((x) => x.textContent), `what is no Request has no name, ${label}`).toEqual([])
         expect(box.classList.contains('is-plain'), `and no frame, ${label}`).toBe(true)
       }
@@ -379,7 +381,7 @@ it.each(['today', 'lighter'])('words an agent titles while he looks are their ow
   const held = first([reply(1, 290, 'The first bed is dug.')]), said = (more: Row) => row([held, loose(100, [reply(9, 90, 'The fleece is on.')], more)])
   let show: (t: Row) => void = () => {}
   const host = await draw(said({}), 'List', (f) => { show = f }), inOf = (h: Element) => saying(h, FROST)[0]!.closest('li[data-request]')!.getAttribute('data-request')
-  const names = () => [...host.querySelectorAll('.org-request-name')].map((x) => x.textContent)
+  const names = () => boxes(host).map(requestOf).filter(Boolean)
   expect([inOf(host), names()]).toEqual([FIRST, ['Request 1']])
   await act(async () => { show(said({ asks: 'The frost' })) })
   expect([inOf(host), names()]).toEqual([LOOSE, ['Request 1', 'Request 2']])

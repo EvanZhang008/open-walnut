@@ -34,6 +34,7 @@ const TIMER_READS: Record<string, { count: number; why: string }> = {
   'web/src/utils/still-watch.ts': { count: 1, why: 'one line, the frame after the chat scrolled within 1.5 s of a press: waiting for the press to be served would miss the very flash it looks for' },
   'web/src/components/actions/SessionActionStrip.tsx': { count: 1, why: 'the room the row above the chat left, taken away 150 ms after his scroll stopped, once, and only while such room is kept' },
   'web/src/hooks/useMenuPlacement.ts': { count: 1, why: 'an open menu placed again once its lost anchor had time to come back' },
+  'web/src/components/org/had-on-screen.ts': { count: 1, why: 'the last look of a scroll at the answers near the view, at most one in 100 ms: which of them he had on his screen is asked where the scroll left them, and a press waits for none of it' },
   'web/src/hooks/useThreadMarks.ts': { count: 1, why: 'a chat\'s first passage marks, in the task after its rows mount' },
   'web/src/components/sessions/jump-landing.ts': { count: 2, why: 'a jump he pressed for: where what it goes to stands, once, 150 ms after its scroll stopped; any later act of his ends it first, a mouse press at the end of its own task' },
   'web/src/hooks/useThreadLanding.ts': { count: 1, why: 'the landing place saved 300 ms after his scroll stopped' },

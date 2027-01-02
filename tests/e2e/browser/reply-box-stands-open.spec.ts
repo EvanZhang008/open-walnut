@@ -12,6 +12,8 @@
  *  7. Under a decision that waits, which has its own field and its Acknowledge: a quiet Reply key, whose field takes the key's row.
  *  8. A Request with two decisions in it, one not the card's current one: each keeps its own field, and the Request has its own box in its
  *     last row, in both looks. What he sends there is his message in that Request, after a reload too.
+ *  9. Left empty at the end of a list, each field gives way and the list stays where it is, in both looks; a press of a person's length on
+ *     another Request's key, which takes the focus from it as it goes down, lands on that key. The engine decides it: run it in WebKit too.
  *
  * Stills: REPLY_BOX_STILLS, else test-results/reply-box/<what>-<width>.png.
  */
@@ -515,4 +517,48 @@ for (const s of [SIZES[0], SIZES[2]]) test(`a decision whose own field holds his
   // Asked now, it is the card's decision; its field has the words under the same key.
   await expect.poll(() => card2.evaluate((c, w) => [...c.querySelectorAll('textarea')].some((x) => x.value === w) || (c.textContent ?? '').includes(w), held), { message: 'his words for it, after a reload' }).toBe(true)
   expect(await open(), 'and it still waits').toEqual([rp(2)])
+})
+
+// 2027-01-01: in WebKit the list went up by the field's height as the focus left it, and the Acknowledge he held down went from under his pointer: his press did nothing.
+// The last of the file: each of these reads one answer.
+for (const s of SIZES) for (const light of [false, true]) test(`left empty at the end of the list a field moves nothing, and his press on another key lands (${s.w}${light ? ', lighter card' : ''})`, async ({ page }) => {
+  const list = (await openCard(page, s, pond(s), light)).locator('xpath=ancestor::*[@data-testid="threads-only-view"]')
+  // Each in turn is the last thing of the list, which is at its end: there a row that is gone for a moment takes the list up.
+  const moves = await list.evaluate(async (box) => {
+    const frames = (n: number) => new Promise<void>((done) => { const next = () => (n-- ? requestAnimationFrame(next) : done()); next() })
+    const out = { fields: 0, wrong: [] as string[] }, css = document.head.appendChild(document.createElement('style'))
+    for (const row of [...box.querySelectorAll<HTMLElement>('.reply-open:not(.light-foot-reply)')].filter((x) => x.getBoundingClientRect().height > 0)) {
+      const id = row.closest('[data-thread-id]')!.getAttribute('data-thread-id')
+      css.textContent = `[data-thread-id="${id}"] ~ *, .org-thread-group:has([data-thread-id="${id}"]) ~ * { display: none !important; }`
+      const high = row.offsetHeight
+      row.querySelector<HTMLElement>('.reply-open-plain')!.click()
+      await frames(6)
+      box.scrollTop = 1e6
+      await frames(6)
+      const was = box.scrollTop, end = box.scrollHeight, field = document.activeElement as HTMLElement
+      if (!row.contains(field)) { out.wrong.push(`${id}: not opened`); continue }
+      field.blur()
+      await new Promise((done) => setTimeout(done, 30))
+      await frames(6)
+      out.fields++
+      if (!row.querySelector('.reply-open-plain') || box.scrollTop !== was || box.scrollHeight !== end || row.offsetHeight !== high) out.wrong.push(`${id} ${row.className}: list ${was} to ${box.scrollTop}, its height ${end} to ${box.scrollHeight}, the row ${high} to ${row.offsetHeight}`)
+    }
+    css.remove()
+    return out
+  })
+  expect(moves.wrong).toEqual([])
+  expect(moves.fields).toBeGreaterThan(3)
+
+  // The list's end again, his caret in the last Request's field, and a press on the key of the one over it.
+  const card = list.locator(`[data-testid="org-thread"][data-thread-id="${pond(s)}"]:not([data-copy])`), acks = card.getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
+  await page.addStyleTag({ content: `[data-thread-id="${pond(s)}"] ~ *, .org-thread-group:has([data-thread-id="${pond(s)}"]) ~ * { display: none !important; }` })
+  await card.locator('.reply-open:not(.light-foot-reply) > .reply-open-plain').filter({ visible: true }).last().click()
+  await expect(card.locator('.reply-open textarea')).toBeFocused()
+  await list.evaluate((box) => { box.scrollTop = 1e6 })
+  const left = await acks.count(), key = acks.nth(Math.max(0, left - 2)), at = (await key.boundingBox())!, x = at.x + at.width / 2, y = at.y + at.height / 2
+  expect(left, 'answers to read').toBeGreaterThan(0)
+  expect(await key.evaluate((el, [a, b]) => el.contains(document.elementFromPoint(a!, b!)), [x, y]), 'the key is in sight').toBe(true)
+  // Held down as long as a person does.
+  await page.mouse.click(x, y, { delay: 120 })
+  await expect(acks, 'his press is taken').toHaveCount(left - 1)
 })

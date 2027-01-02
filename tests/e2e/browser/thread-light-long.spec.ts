@@ -1,12 +1,11 @@
 /**
  * A long answer on the lighter thread card (threads_light_card; long-answer.ts, thread-light-opening.tsx), at 1510 and 390 px,
  * made-up threads about a garden bench:
- *  1. Not read yet, it shows its opening (whole blocks, its conclusion among them) and one key that says how much is left and that
- *     it is shut. The key shows the rest where it stands; nothing over it moves; no change of the window's width counts it anew; it
+ *  1. Not read yet, it shows its opening (whole blocks, its conclusion among them) and one key that says how many lines go on. The key shows the rest where it stands; nothing over it moves; no change of the window's width counts it anew; it
  *     is open yet after a reload.
  *  2. "Acknowledge 2" counts and sends only what stands whole; Enter on the long one, where the bar goes, reads nothing. Its own Acknowledge
  *     reads it, shut as it is.
- *  3. A Reply to another answer, and his answer to a decision, leave it unread.
+ *  3. His words in its Request, and his answer to a decision, leave it unread.
  *  4. The bar counts it as one and goes to its opening; By conversation shows it the same way; a search for words past its opening opens it.
  */
 import fs from 'node:fs'
@@ -14,7 +13,7 @@ import { expect, test, type APIRequestContext, type Locator, type Page } from '@
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { looksThrough, answer, key, moved, wheelToMiddle } from './thread-light-helpers'
+import { looksThrough, answer, asksHim, footKey, key, moved, ownField, wheelToMiddle } from './thread-light-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
 import { cardBase, holdSweepMoment, settle, threadsOf } from './thread-sweep-helpers'
@@ -77,6 +76,18 @@ async function open(page: Page, w: Width, walk: Walk): Promise<Locator> {
 }
 const more = (card: Locator) => card.getByTestId('org-answer-more')
 const foot = (card: Locator) => card.getByTestId('org-thread-light-foot')
+/** Brings `el` a little under the middle of the list by the wheel, as he does. */
+async function wheelTo(page: Page, el: Locator): Promise<void> {
+  const list = await el.evaluate((e) => { let s = e.parentElement!; while (!(/(auto|scroll)/.test(getComputedStyle(s).overflowY) && s.scrollHeight > s.clientHeight)) s = s.parentElement!; const r = s.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top, h: r.height } })
+  await page.mouse.move(list.x, list.y + list.h / 2)
+  for (let i = 0; i < 60; i++) {
+    const off = (await el.boundingBox())!.y - (list.y + list.h * 0.6), was = off
+    if (Math.abs(off) < 4) return
+    await page.mouse.wheel(0, Math.max(-200, Math.min(200, off)))
+    await framesDrawn(page, 3)
+    if ((await el.boundingBox())!.y - (list.y + list.h * 0.6) === was) return // the list's end
+  }
+}
 /** What the server keeps as read of a thread's answers, by their words. */
 const read = async (page: Page, w: Width, walk: Walk) => ((await threadsOf(page.request, lead[w])).find((x) => x.id === ID(walk, w)) as unknown as { messages: Array<{ replies?: Array<{ text: string; kind: string; acted?: unknown }> }> }).messages.flatMap((m) => m.replies ?? []).filter((r) => r.acted && r.kind === 'answer').map((r) => r.text)
 /** The answers each write names, by their words, from now on. */
@@ -90,7 +101,7 @@ for (const w of WIDTHS) {
   test(`${w}: its opening and one key; the key shows the rest in place, and it stays as he left it`, async ({ page }) => {
     const card = await open(page, w, 'open'), long = answer(card, SAYS), turn = more(card)
     await expect(turn, 'the short ones are whole').toHaveCount(1)
-    await expect(turn).toHaveText(/^\d+ more lines \u00b7 a table, a list$/)
+    await expect(turn).toHaveText(/^\d+ more lines$/)
     await expect(turn).toHaveAttribute('aria-expanded', 'false')
     await expect(long.getByText(SAYS)).toBeVisible()
     for (const hidden of ['I looked at three kinds:', 'Oak splits at the screws.', END]) await expect(long.getByText(hidden)).toBeHidden()
@@ -135,7 +146,7 @@ for (const w of WIDTHS) {
     await expect(all).toHaveText('Acknowledge 2')
     const still = [card.getByTestId('org-thread-head'), answer(card, FIRST), long, more(card), answer(card, LAST), foot(card)], none = still.map(() => 0)
     expect(await moved(page, still, async () => { await all.click(); await expect(key(foot(card), 'Undo 2')).toBeVisible() })).toEqual(none)
-    await expect(long).toContainText('Needs you')
+    await asksHim(card, SAYS)
     for (const words of [FIRST, LAST]) await expect(answer(card, words)).toContainText('Acknowledged')
     await expect.poll(() => read(page, w, 'press')).toEqual([FIRST, LAST])
     expect(sent).toEqual([[FIRST, LAST]])
@@ -157,19 +168,19 @@ for (const w of WIDTHS) {
     await expect.poll(() => read(page, w, 'twice')).toEqual(['The path is swept.', FIRST, LAST])
     await more(answer(card, SAYS)).click()
     await expect(undos, 'a press on it takes back the two it read').toHaveText(['Undo 2'])
-    await expect(more(answer(card, OIL_SAYS))).toHaveText(/^\d+ more lines, with code$/)
+    await expect(more(answer(card, OIL_SAYS))).toHaveText(/^\d+ more lines$/)
     await more(answer(card, OIL_SAYS)).click()
     await expect(all).toHaveText('Acknowledge all 2')
     await expect(undos).toHaveText(['Undo 2'])
     await row.scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
     await shot(page, `${w}-both-keys`)
-    expect(new Set(await Promise.all([mid(all), mid(undos), mid(key(row, 'Reply to thread\u2026'))])).size, 'one row').toBe(1)
-    const handled = await mid(row.getByTestId('org-thread-handled'))
-    if (w < 500) expect(handled, 'what is handled, under them').toBeGreaterThan(await mid(all)); else expect(handled).toBe(await mid(all))
-    const still = [card.getByTestId('org-thread-head'), row, key(row, 'Reply to thread\u2026'), row.getByTestId('org-thread-handled'), undos.first()], none = still.map(() => 0), seat = await all.boundingBox()
+    expect(await mid(all), 'the two keys in one row').toBe(await mid(undos))
+    const still = [card.getByTestId('org-thread-head'), row, footKey(card), undos.first()], none = still.map(() => 0), seat = await all.boundingBox()
     expect(await moved(page, still, async () => { await all.click(); await expect(undos).toHaveText(['Undo 2', 'Undo 2']) })).toEqual(none)
-    expect(await undos.last().boundingBox(), 'its Undo is where he pressed').toEqual(seat)
+    // An Undo has less room at its sides than the key (buttons.css .btn-message): its end is the key's, and what that leaves is a margin before it.
+    const ends = (b: { x: number; y: number; width: number; height: number } | null) => b && [b.x + b.width, b.y, b.height].map(Math.round)
+    expect(ends(await undos.last().boundingBox()), 'its Undo is where he pressed').toEqual(ends(seat))
     await expect.poll(async () => (await read(page, w, 'twice')).length).toBe(5)
     expect(sent.at(-1)).toEqual([LONG, OIL])
     await shot(page, `${w}-both-undos`)
@@ -178,7 +189,7 @@ for (const w of WIDTHS) {
     await expect(all).toHaveText('Acknowledge all 2')
     await expect(undos).toHaveText(['Undo 2'])
     await expect.poll(() => read(page, w, 'twice')).toEqual(['The path is swept.', LONG, OIL])
-    for (const words of [FIRST, LAST]) await expect(answer(card, words)).toContainText('Needs you')
+    for (const words of [FIRST, LAST]) await asksHim(card, words)
     await undos.first().click()
     await expect(all).toHaveText('Acknowledge all 4')
     await expect(undos).toHaveCount(0)
@@ -190,7 +201,12 @@ for (const w of WIDTHS) {
     const count = async () => Number(/(\d+) to /.exec((await bar.getAttribute('aria-label'))!)![1]), before = await count()
     // Round to the long answer of this card.
     const here = answer(card, SAYS)
-    for (let i = 0; i < before && !(await here.getAttribute('data-light-here')) && (await here.getAttribute('data-light-here')) === null; i++) { await bar.click(); await framesDrawn(page, 6) }
+    for (let i = 0; i < before && !(await here.getAttribute('data-light-here')) && (await here.getAttribute('data-light-here')) === null; i++) {
+      const was = await page.evaluate(() => document.querySelector('[data-testid="org-rail"] [data-light-here]')?.textContent ?? '')
+      await bar.click()
+      await expect.poll(() => page.evaluate(() => document.querySelector('[data-testid="org-rail"] [data-light-here]')?.textContent ?? ''), { message: 'it is at the next one' }).not.toBe(was)
+      await framesDrawn(page, 6)
+    }
     await expect(here).toHaveAttribute('data-light-here', '')
     await expect(here.getByText(SAYS)).toBeInViewport()
     await expect(more(card), 'it lands on the opening').toHaveText(/more lines/)
@@ -206,13 +222,13 @@ for (const w of WIDTHS) {
     expect(await count(), 'all of them wait yet').toBe(before)
   })
 
-  test(`${w}: words to another answer, and his choice, leave it unread`, async ({ page }) => {
-    const card = await open(page, w, 'reply'), first = answer(card, FIRST)
-    await key(first, 'Reply').click()
-    await first.getByRole('textbox').fill('By the pond is good')
+  test(`${w}: words in its Request, and his choice, leave it unread`, async ({ page }) => {
+    const card = await open(page, w, 'reply')
+    await ownField(card, FIRST).click()
+    await page.keyboard.type('By the pond is good')
     // sweep-keys: his field's own Enter
     await page.keyboard.press('Enter')
-    await expect.poll(() => read(page, w, 'reply')).toEqual([FIRST])
+    await expect.poll(() => read(page, w, 'reply'), { message: 'the answer over his words, in their Request' }).toEqual([FIRST])
     await expect(more(card)).toHaveText(/more lines/)
 
     const other = page.locator(cardSel(ID('pick', w)))
@@ -249,7 +265,7 @@ for (const w of WIDTHS) {
     if (await at(page, 'thread-time-way').first().isVisible()) { await at(page, 'thread-time-way').first().click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() } else await at(page, 'org-threads-time-conversation').first().click()
     const item = at(page, 'thread-time-item').filter({ hasText: 'Choose the wood' }).filter({ hasText: SAYS }).first()
     await item.scrollIntoViewIfNeeded()
-    await expect(more(item)).toHaveText(/more lines \u00b7 a table, a list/)
+    await expect(more(item)).toHaveText(/more lines/)
     await shot(item, `${w}-conversation`)
   })
 }

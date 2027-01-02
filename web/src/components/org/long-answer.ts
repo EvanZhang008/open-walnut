@@ -17,15 +17,10 @@ import type { Each } from './request-each';
 /** How much of its start shows, in lines, before whole blocks are left out. */
 const OPENING_LINES = 3.3;
 
-type Kind = 'a table' | 'a list' | 'a picture' | 'code';
 /** One block of an answer as it stands on the page. `leads`: it only opens what comes after it (a heading, "The three choices:"). `words`: a paragraph. */
-export interface Block { bottom: number; leads?: boolean; words?: boolean; /** What of it is no plain words. */ kinds?: readonly Kind[] }
-/** The first `shown` blocks stand; `left` lines after them do not, and `has` names what of those is no plain words. */
-export interface Cut { shown: number; left: number; has: readonly Kind[] }
-
-/** Each kind in the order the key names it, and what draws it: a list where it is the block, the others wherever they stand in one. */
-const KINDS: ReadonlyArray<readonly [Kind, string, deep: boolean]> = [['a table', 'table', true], ['a list', 'ul, ol', false], ['a picture', 'img, figure', true], ['code', 'pre', true]];
-export const kindsIn = (el: Element): Kind[] => KINDS.filter(([, is, deep]) => el.matches(is) || (deep && !!el.querySelector(is))).map(([k]) => k);
+export interface Block { bottom: number; leads?: boolean; words?: boolean }
+/** The first `shown` blocks stand; `left` lines after them do not. */
+export interface Cut { shown: number; left: number }
 
 /**
  * Where an answer is cut: after its first block, and those that end within the first lines, whole blocks always. Never right after
@@ -41,12 +36,9 @@ export function cutOf(blocks: readonly Block[], top: number, line: number): Cut 
   if (n >= blocks.length) return null;
   const left = Math.round((blocks[blocks.length - 1]!.bottom - blocks[n - 1]!.bottom) / line);
   if (left < LEFT_MIN) return null;
-  const rest = blocks.slice(n);
-  return { shown: n, left, has: KINDS.map(([k]) => k).filter((k) => rest.some((b) => b.kinds?.includes(k))) };
+  return { shown: n, left };
 }
 
-/** The key under an opening: "14 more lines · a table, a list"; "17 more lines, with code". */
-export const moreWords = (c: Cut): string => { const has = c.has.filter((k) => k !== 'code'); return `${c.left} more lines${c.has.length > has.length ? ', with code' : ''}${has.length ? ` \u00b7 ${has.join(', ')}` : ''}`; };
 /** Said on "Acknowledge N" of the answers it leaves alone. */
 export const staysUnread = (n: number): string => (n > 1 ? `${n} long answers you have not opened stay unread` : '1 long answer you have not opened stays unread');
 /** And of those further down than he has been. */
@@ -55,13 +47,13 @@ export const notSeenWords = (n: number): string => (n > 1 ? `${n} answers furthe
 /** The blocks of the words in `root`, as the page draws them. */
 export const blocksIn = (root: Element): HTMLElement[] => [...(root.querySelector('[data-agent-text]')?.children ?? [])].filter((x): x is HTMLElement => x instanceof HTMLElement);
 
+const PICTURE = 'img, figure';
 const asBlock = (el: HTMLElement): Block => {
-  const says = el.textContent?.trim() ?? '', para = el.matches('p'), kinds = kindsIn(el), picture = kinds.includes('a picture');
+  const says = el.textContent?.trim() ?? '', para = el.matches('p'), picture = el.matches(PICTURE) || !!el.querySelector(PICTURE);
   const titles = el.matches('h1, h2, h3, h4, h5, h6, hr') || (!says && !picture) || (para && el.childElementCount === 1 && el.firstElementChild!.matches('strong') && el.firstElementChild!.textContent?.trim() === says && says.length < 80);
   return {
     bottom: el.getBoundingClientRect().bottom, words: para,
     ...(titles || (para && /[:\uff1a]$/.test(says)) ? { leads: true } : {}),
-    ...(kinds.length ? { kinds } : {}),
   };
 };
 

@@ -8,6 +8,7 @@
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
+import { LIGHT_RUN, timeBy } from './card-look-run'
 import { closeMenus, pickCards, pickMode } from './chat-cards-mode-helpers'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
@@ -78,7 +79,7 @@ async function drawView(page: Page, view: View, task: string, sid: string, n: st
     const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view')
     await expect(pane.getByTestId('org-thread').or(pane.getByTestId('thread-time-item')).first()).toBeVisible({ timeout: 60_000 })
     await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
-    if (view !== 'list') await pane.getByTestId(`org-threads-time-${view === 'time' ? 'thread' : 'conversation'}`).click()
+    if (view !== 'list') await timeBy(pane, view === 'time' ? 'thread' : 'conversation')
     return pane.locator(view === 'conversation' ? `[data-testid="thread-time-item"][data-thread-id="${idOf(n)}"]` : `[data-testid="org-thread"][data-thread-id="${idOf(n)}"]:not([data-copy])`).first()
   }
   const written = [cardOpenLine(idOf(n)), 'The rose bed needs a word from you.', `<walnut-card thread="${idOf(n)}" state="needs" latest="The rose bed"/>`].join('\n')
@@ -272,7 +273,8 @@ for (const [i, [w, h]] of ROOMS.entries()) test(`above the chat, another questio
     await expect(card).toContainText(FIRST.ask)
     await expect(card.getByTestId('org-answer-option')).toHaveText(FIRST.options.map((o) => new RegExp(o)))
     await expect(card).not.toContainText(SECOND.ask)
-    expect(await reads(field), 'the field where it stood').toEqual(stood)
+    // The lighter card's field stands in the line of its key: on a phone his own words fill it to the card's height, to the pixel.
+    for (const [i, px] of (await reads(field)).entries()) expect(Math.abs(px - stood[i]!), 'the field where it stood').toBeLessThanOrEqual(LIGHT_RUN ? 1 : 0)
   }
   await his()
   await expect(field).toBeFocused()
@@ -313,7 +315,8 @@ async function answeredAndReplied(page: Page, request: APIRequestContext, n: str
   await expect(panel.locator('.session-history')).toContainText(`processed your message: ${WORDS}`, { timeout: 30_000 })
   await nodeSays(request, task, idOf(n), { state: 'answered', reply: REPLIED })
   await expect(card).toContainText(REPLIED, { timeout: 30_000 })
-  const foot = card.getByPlaceholder('Anything else for this thread?')
+  // On the lighter card that field is the last row of the Request.
+  const foot = LIGHT_RUN ? card.locator('.org-request-foot.is-own textarea') : card.getByPlaceholder('Anything else for this thread?')
   await expect(foot).toBeFocused({ timeout: 30_000 })
   await page.keyboard.press('Shift', { delay: 2_500 })
   const rows = () => panel.locator('.session-history [data-msg-index]').evaluateAll((all) => all.map((x) => Math.round(x.getBoundingClientRect().top)))
@@ -362,7 +365,7 @@ for (const [i, holds] of (['a word', 'letters an input method composes', 'a pict
   if (voice) await useSyntheticMic(page)
   const engine = voice ? await stubEngine(page, '') : null, n = `c${i}`, size = AFTER[i % AFTER.length]!
   const { task, panel, card, foot, asks } = await answeredAndReplied(page, request, n, size), ime = await page.context().newCDPSession(page)
-  const own = card.locator('.org-thread-follow').filter({ has: page.getByPlaceholder('Anything else for this thread?') }), mic = own.locator('.mic-btn'), answer = fieldOf(card)
+  const own = LIGHT_RUN ? card.locator('.org-request-foot.is-own') : card.locator('.org-thread-follow').filter({ has: page.getByPlaceholder('Anything else for this thread?') }), mic = own.locator('.mic-btn'), answer = fieldOf(card)
   if (holds === 'a word') await page.keyboard.type(MORE)
   else if (holds === 'letters an input method composes') await ime.send('Input.imeSetComposition', { text: 'ni', selectionStart: 2, selectionEnd: 2 })
   else if (holds === 'a picture') { await own.getByTestId('composer-file-input').first().setInputFiles({ name: 'bark.png', mimeType: 'image/png', buffer: DOT }); await expect(own.locator('.chat-attachment-list, img').first()).toBeVisible() }
@@ -785,7 +788,9 @@ for (const [v, view] of (['list', 'card'] as const).entries()) for (const [i, [w
   await page.screenshot({ path: `${STILLS}/page-${view}-${w}-1.png`, animations: 'disabled' })
   const stood = await reads(mine)
   await nodeSays(request, task, idOf(n), { state: 'needs', ask: SECOND.ask, reply: SECOND.said, options: SECOND.options })
-  await expect(pane).toContainText(SECOND.ask, { timeout: 30_000 })
+  // The lighter card keeps what comes behind "New" while he looks: nothing stands under his field that was not there.
+  if (LIGHT_RUN) { await expect(pane.getByTestId('thread-light-new').filter({ visible: true })).toBeVisible({ timeout: 30_000 }); await expect(pane).not.toContainText(SECOND.ask) }
+  else await expect(pane).toContainText(SECOND.ask, { timeout: 30_000 })
   await page.keyboard.type(MORE, { delay: 20 })
   await framesDrawn(page, 4)
   await page.screenshot({ path: `${STILLS}/page-${view}-${w}-2.png`, animations: 'disabled' })

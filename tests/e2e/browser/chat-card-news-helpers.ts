@@ -68,9 +68,13 @@ export async function wheelTo(page: Page, hist: Locator, el: Locator, room: numb
 /**
  * From the next read on, the chat's history holds his lines `said` on thread `thread`, as Claude Code's own record does: the mock
  * CLI writes none after a card's turn, so each is put in as served, before the answer that echoes it. Without it a reload finds
- * no row of his, and a card that leaves his words to the chat would look right only here.
+ * no row of his, and a card that leaves his words to the chat would look right only here. Each has the uuid Claude Code writes it
+ * under, which the thread keeps in its message's key (src/web/routes/session-chat.ts ownId).
  */
 export async function keepsHisLines(page: Page, thread: string, said: readonly string[]) {
+  const tasks = await page.evaluate(() => [...new Set(performance.getEntriesByType('resource').flatMap((e) => /\/api\/v1\/tasks\/([^/]+)\/threads/.exec(e.name)?.[1] ?? []))])
+  const stored = (await Promise.all(tasks.map(async (id) => ((await (await page.request.get(`/api/v1/tasks/${id}/threads`)).json()) as { threads?: Array<{ id: string; messages: Array<{ text: string; key?: string }> }> }).threads ?? []))).flat()
+  const lineOf = (words: string, i: number) => /^qm-u-(.+)$/.exec(stored.find((t) => t.id === thread)?.messages.find((m) => m.text === words)?.key ?? '')?.[1] ?? `his-line-${i}`
   await page.route(/\/api\/sessions\/[^/]+\/history/, async (r) => {
     const res = await r.fetch()
     const body = await res.json().catch(() => null) as { messages?: Array<{ role: string; text?: string; timestamp?: string }> } | null
@@ -78,7 +82,7 @@ export async function keepsHisLines(page: Page, thread: string, said: readonly s
     for (const [i, words] of said.entries()) {
       const at = body?.messages?.findIndex((m) => m.role === 'assistant' && m.text?.includes(`processed your message: ${words}`)) ?? -1
       if (at < 0) continue
-      body!.messages!.splice(at, 0, { role: 'user', text: words, timestamp: body!.messages![at]!.timestamp, msgId: `his-line-${i}`, thread: { id: thread } } as never)
+      body!.messages!.splice(at, 0, { role: 'user', text: words, timestamp: body!.messages![at]!.timestamp, msgId: lineOf(words, i), thread: { id: thread } } as never)
       put += 1
     }
     return put ? r.fulfill({ response: res, json: body }) : r.fulfill({ response: res })

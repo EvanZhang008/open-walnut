@@ -76,6 +76,9 @@ const flat = (text: string | undefined) => (text ?? '').replace(/\s+/gu, ' ').tr
 /** Two cards show the very same words. Pure. */
 export const sameWords = (a: string | undefined, b: string | undefined): boolean => !!flat(a) && flat(a) === flat(b);
 
+/** The questions `asks` (none: a card that put none) are more than one. Pure. */
+export const severalAsked = (asks: readonly (string | undefined)[]): boolean => new Set(asks.map(flat).filter(Boolean)).size > 1;
+
 /** When this page opened (epoch ms): what folds is decided by what stood then, so nothing folds while the user is reading. */
 export const PAGE_AT = typeof performance === 'undefined' ? 0 : performance.timeOrigin;
 

@@ -273,8 +273,10 @@ export interface ThreadDelivery {
   standIn?: string;
   /** The words whole while they wait to be read, where the stored message holds them cut (`clipped`): what the session is sent. Gone once it read them, as its chat holds them then. Additive: an older build sends the cut ones. */
   whole?: string;
-  /** Dropped because he took it back from the queue before the task read it (thread-reply.ts markWithdrawn). */
+  /** Dropped because he took it back: from the queue before the task read it (thread-reply.ts markWithdrawn), or an answer it had read (`wasRead`). */
   withdrawn?: true;
+  /** With `withdrawn`: the task had read it by then, and was told he took it back (sessions/answer-taken-back.ts). Additive: older builds say it was not read. */
+  wasRead?: true;
   /** Delivered because the task read it in its own Threads before its queue row went: written by builds before 2026-12-01 only (a read no longer takes his row, thread-reply.ts repliesSeenByOwner). */
   read?: 'threads';
   /**

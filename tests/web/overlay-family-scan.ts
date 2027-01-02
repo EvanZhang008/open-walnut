@@ -42,6 +42,7 @@ export const NOT_OVERLAY: Record<string, string> = {
   'components/content/ContentActionsHost.tsx': 'a host that portals other components into place',
   'components/notes/useEditorAhead.tsx': 'puts the open note\'s editor in its place on the page, never a floating surface',
   'components/sessions/DraftPanelWarmup.tsx': 'an off-screen warm-up mount, never seen',
+  'components/sessions/chat-thread-card.tsx': 'puts the card\'s one field in the last row of its options, in place, never a floating surface',
   'components/settings/settings-pane-context.tsx': 'portals a settings pane into its column',
   'components/settings/SettingsSection.tsx': 'portals a section\'s buttons into its header',
   'components/tasks/PhonePullToRefresh.tsx': 'the phone\'s pull-to-refresh spinner',

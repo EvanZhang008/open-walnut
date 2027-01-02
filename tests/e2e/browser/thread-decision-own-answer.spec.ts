@@ -7,6 +7,7 @@
  * has replied his own words stand after that line and say so. Once the agent replied nothing he looks at folds; drawn anew, his words are in the line too, over the unread reply. Real server, real keys, invented garden words.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import { timeBy } from './card-look-run'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -407,7 +408,7 @@ for (const [s, [w, h]] of SIZES.entries()) test(`the sentence that opens a Reque
   }
   for (const view of ['time', 'list'] as const) await test.step(view === 'list' ? 'List' : 'Time, By thread', async () => {
     await pane.getByTestId(`org-threads-view-${view}`).click()
-    if (view === 'time') await pane.getByTestId('org-threads-time-thread').click()
+    if (view === 'time') await timeBy(pane, 'thread')
     await stands(view)
     await two.evaluate((el) => el.scrollIntoView({ block: 'center' }))
     await shot(page, `${w}-${view}-opened-by`)

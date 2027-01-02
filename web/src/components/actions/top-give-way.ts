@@ -28,6 +28,8 @@ const DECISION_WORDS_MIN = 64;
 const CUT = { from: 0.6, to: 0.8 };
 /** The least of an option whose words take several lines, where not even one stands whole: its first line. */
 const OPTION_LINE = 28;
+/** An option no taller than this has its words on one line. */
+const ONE_ROW = 44;
 
 const inCard = (top: HTMLElement, block: string) => [...top.querySelectorAll<HTMLElement>(`.top-thread-list ${block}`)].filter((b) => b.offsetHeight > 0);
 const fieldOf = (top: HTMLElement) => [...top.querySelectorAll<HTMLElement>('.top-thread-list textarea')].filter((f) => f.offsetHeight > 0);
@@ -149,6 +151,12 @@ function pastCard(top: HTMLElement): number {
   return end + (parseFloat(cs.paddingBottom) || 0) + (parseFloat(cs.borderBottomWidth) || 0) - card.getBoundingClientRect().bottom;
 }
 
+/**
+ * The lighter card's rows are drawn whole, past its edge where it is held shorter, so a level has room for it only where they end in it: by the top's own
+ * height alone its last row lay over the field of his words under it, and no press reached that one (2027-01-01).
+ */
+const drawnWhole = (top: HTMLElement): boolean => !!top.querySelector('.top-thread-list > .thread-light');
+
 /** How much more the card needs than `cap`, past what its own flexible blocks already gave (to the fraction of a pixel: the card's height may not drift by one). */
 const over = (top: HTMLElement, cap: number) => Math.max(heightOf(top) - cap, top.scrollHeight - top.clientHeight, pastCard(top));
 
@@ -244,13 +252,17 @@ export function giveWay(top: HTMLElement, cap: number, { words, options, exact =
     }
     // The start of the earlier words he opened, as far as the options could make room for it.
     for (const w of said) if (over(top, cap) > 0 && w.querySelector(EARLIER)) { const least = leastOf(w); w.style.minHeight = `${least}px`; take(w, least); }
+    // Still past the lighter card: the options go on down to the first one alone, counted, or its frame ran over the card's own (2027-01-01, 1280 x 700).
+    if (!exact && drawnWhole(top) && said.some((w) => w.querySelector(EARLIER))) for (const b of inCard(top, OPTIONS_BLOCK)) { const o = over(top, cap); if (o > 0) cutOptions(b, heightOf(b) - o, 0); }
     // What the options' end in the middle of one left over goes back to the words.
     const left = cap - heightOf(top);
     for (const w of said) if (left > 0 && w.style.maxHeight) { w.style.maxHeight = `${heightOf(w) + left}px`; break; }
   }
   // The words at their least, the first option still stands whole (one of several lines: two of them), or the card scrolls as one instead.
-  const short = low && inCard(top, OPTIONS_BLOCK).some((b) => { const [first] = rowsOf(b); return !!first && heightOf(b) < first.top + Math.min(first.height, 2 * OPTION_LINE) - 0.5; });
-  return !short && heightOf(top) <= cap + 0.5 && top.scrollHeight - top.clientHeight <= 1 && (!framed || pastCard(top) <= 1);
+  // On the lighter card one of a single line does at every level: a tighter one, whose rows are lower, shows it whole.
+  const whole = (r: { height: number }) => low || (options !== undefined && r.height <= ONE_ROW && drawnWhole(top));
+  const short = inCard(top, OPTIONS_BLOCK).some((b) => { const [first] = rowsOf(b); return !!first && whole(first) && heightOf(b) < first.top + Math.min(first.height, 2 * OPTION_LINE) - 0.5; });
+  return !short && heightOf(top) <= cap + 0.5 && top.scrollHeight - top.clientHeight <= 1 && (!(framed || drawnWhole(top)) || pastCard(top) <= 1);
 }
 
 /** The last block of words in `card` whose lines `y` runs through, never one of the rows held at its end. */
@@ -417,7 +429,20 @@ export function keepScrolls(top: HTMLElement): (opened?: boolean, other?: boolea
     const now = answer ? reader() : null;
     if (now && now.clientHeight > 0 && Math.abs(place(now) - stood) >= 1) now.scrollTop += place(now) - stood;
     if (opened) earlierInSight(top, () => Math.min(...heldRows(top).map((k) => k.getBoundingClientRect().top)));
+    if (drawnWhole(top)) fieldInSight(top);
   };
+}
+
+/**
+ * The field his caret is in stands whole in sight on the lighter card, whose field is the last row of what scrolls: an answer that came over it in a low
+ * window left its lower half under the card's end (2027-01-01, 1280 x 700). By the least scroll; to the end where that is near, for the fade says more is under it.
+ */
+function fieldInSight(top: HTMLElement): void {
+  const at = document.activeElement, field = at instanceof HTMLTextAreaElement && top.contains(at) ? at.closest<HTMLElement>('.org-request-foot.is-own') : null, box = field?.closest<HTMLElement>('.org-thread-boxes-ground');
+  if (!field || !box) return;
+  const past = field.getBoundingClientRect().bottom - box.getBoundingClientRect().bottom, left = box.scrollHeight - box.clientHeight - box.scrollTop;
+  // A pixel or two, of the row's edge or of what is left to scroll, shows him nothing more of the field: nothing moves for it as he types.
+  if (past > 2 && left > 2) box.scrollTop += left - past < 24 ? left : past;
 }
 
 /**

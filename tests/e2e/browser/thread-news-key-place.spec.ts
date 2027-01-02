@@ -1,6 +1,6 @@
 /**
- * "1 new" in the head of a card stands at a place nothing else has (web/src/components/org/news-seat.ts), on today's card and the lighter
- * one, at 390, 730, 1568 and 2504 px, dark too at 390, by conversation at 390, and on the card of a task below at 390 and 1568, under names of one word to three lines, made-up garden threads. An answer comes
+ * "1 new" in the head of a card stands at a place nothing else has (web/src/components/org/news-seat.ts), on today's card,
+ * at 390, 730, 1568 and 2504 px, dark too at 390, by conversation at 390, and on the card of a task below at 390 and 1568, under names of one word to three lines, made-up garden threads. An answer comes
  * out of sight under a long one, with the head at rest and (today's card) pinned over the words:
  *  1. In the list the words he reads stay where they are; everywhere the name, the eye and the status stand where they do without the key.
  *  2. The key is the top element at its middle and at its four edges, and no key and no word of the head is under it; the eye keeps its own middle.
@@ -21,17 +21,15 @@ import { TIME_FLAGS, TIME_SERVER_ON, at } from './thread-time-helpers'
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
 const OUT = process.env.NEWS_KEY_OUT ?? 'test-results/thread-news-key-place'
 const TODAY = [...new Set([...TIME_FLAGS, 'threads_request_response', 'threads_conversation_status', 'threads_time_view', 'threads_ack_clear', 'threads_watch_bar'])]
-const LOOKS = { today: TODAY, lighter: [...TODAY, 'threads_light_card'] } as const
-type LookName = keyof typeof LOOKS
 /** From a name with room beside it, over three that fill their line at 390 px (the last of them ends sooner for the key), to one of three lines there. */
 const NAMES = ['Ash', 'Long words, the quince', 'Words kept, the lid', 'Words kept, the lid on', 'The long bed by the south wall, and which of the old pears go in it before the first frost'] as const
 const TIME = 'by conversation'
 /** The card of a task below: its name and its status are two parts of it. */
 const BELOW = 'a task below'
 const run = (w: number, view: string, theme: 'light' | 'dark' = 'light') => ({ w, view, theme })
-/** By conversation first: its list is by time, so its items are at the top till another run says something. */
+/** On today's card alone: a list of lighter ones says it in its bar (thread-light-new.spec.ts). By conversation first: its list is by time, so its items are at the top till another run says something. */
 const VIEWS = [run(390, TIME), run(390, 'list'), run(390, 'list', 'dark'), run(730, 'list'), run(1568, 'list'), run(2504, 'list'), run(390, BELOW), run(1568, BELOW)]
-const RUNS = VIEWS.flatMap((v) => (Object.keys(LOOKS) as LookName[]).map((l) => ({ l, ...v })))
+const RUNS = VIEWS
 /** Ids of its own: `run` and `name` as two hex digits. */
 const idOf = (run: number, name: number) => `th-0f8${(run * NAMES.length + name).toString(16).padStart(2, '0')}0000000`
 const NOTE = (i: number) => `Note ${i}: it was looked at on Monday and again on Thursday after the rain, and what was found is written here in one plain sentence.`
@@ -95,19 +93,18 @@ const pushed = (news: Locator): Promise<string[]> => news.evaluate((key) => {
   return now.filter((x, i) => x !== without[i])
 })
 
-for (const [run, { l, w, theme, view }] of RUNS.entries()) {
-  test(`${l}, ${w}, ${theme}, ${view}: the key of what came stands clear of the head's own parts and takes its press`, async ({ page }) => {
-    await preparePage(page, w < 500 ? { width: 1256, height: 775, theme } : { width: Math.max(w, 1256), height: 900, theme }, [...LOOKS[l]])
+for (const [run, { w, theme, view }] of RUNS.entries()) {
+  test(`${w}, ${theme}, ${view}: the key of what came stands clear of the head's own parts and takes its press`, async ({ page }) => {
+    await preparePage(page, w < 500 ? { width: 1256, height: 775, theme } : { width: Math.max(w, 1256), height: 900, theme }, TODAY)
     await openLead(page, look!.project, T.beds[38]!)
     if (w < 1000) await page.setViewportSize({ width: w, height: 844 }); else await page.getByTestId('org-rail-fullscreen').click()
     if (view === TIME) {
       await at(page, 'org-threads-view-time').click()
-      // The lighter bar has one key for both ways where it is narrow.
-      if (l === 'lighter') { await at(page, 'thread-time-way').click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() } else await at(page, 'org-threads-time-conversation').click()
+      await at(page, 'org-threads-time-conversation').click()
     }
     for (const [i, name] of NAMES.entries()) {
       const id = idOf(run, i), card = at(page, view === TIME ? 'thread-time-item' : 'org-thread').and(page.locator(`[data-thread-id="${id}"]`)).first(), news = card.getByTestId('thread-light-news')
-      const step = `${l}-${w}-${theme}-${view === 'list' ? '' : `${view.split(' ').at(-1)}-`}${i}`
+      const step = `${w}-${theme}-${view === 'list' ? '' : `${view.split(' ').at(-1)}-`}${i}`
       // A long list draws what is near his view: down to it first.
       for (let k = 0; k < 60 && await card.count() === 0; k++) { await at(page, 'org-threads').evaluate((el) => { const box = el.closest('.org-rail-body')!; box.scrollTop += box.clientHeight }); await framesDrawn(page, 6) }
       // Its whole head under what stays at the list's top, once the cards over it have taken their height.
@@ -131,7 +128,7 @@ for (const [run, { l, w, theme, view }] of RUNS.entries()) {
       expect.soft(await pushed(news), `${name}: the key pushes nothing`).toEqual([])
       await shot(page, card, `${step}-rest`)
       expect.soft(await wrong(news), `${name}, at rest`).toEqual([])
-      if (l === 'today' && view !== TIME) {
+      if (view !== TIME) {
         await card.hover({ position: { x: 60, y: 300 } })
         await page.mouse.wheel(0, 420)
         await framesDrawn(page, 20)

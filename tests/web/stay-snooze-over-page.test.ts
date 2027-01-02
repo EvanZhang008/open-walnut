@@ -38,6 +38,6 @@ it.each([['the card', false], ['the lighter card', true]] as const)('%s', async 
   expect(cardOf(ID).textContent, 'once its time is over').not.toContain('Snoozed')
   expect(undo(), 'its grey is over').toBe(0)
   expect([...cardOf(ID).querySelectorAll('button')].some((b) => /^Acknowledge/.test(b.textContent!)), 'its key').toBe(true)
-  if (light) expect(word()!.hasAttribute('hidden'), 'the word of the head has its place again').toBe(false)
+  if (light) expect(word(), 'the lighter head says no status: the dot in the margin does').toBeNull()
   else expect(word()?.textContent ?? cardOf(ID).textContent).toContain('Needs you')
 })

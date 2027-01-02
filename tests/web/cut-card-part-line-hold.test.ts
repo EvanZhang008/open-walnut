@@ -289,6 +289,25 @@ describe('the part he looks at, itself cut by the list\'s top edge, holds by its
     expect(partSeen(held)?.moved).toBe(0)
   })
 
+  // The word of what he did is on the card's top line too: with his Undo it goes, and that other one is no place to hold.
+  it('the word his Undo takes away never holds, though the card says it elsewhere too', () => {
+    const { box, card, entry, p } = page()
+    const word = el('span', null, -5, 20)
+    word.setAttribute(OPENS_ABOVE, '')
+    const said = document.createTextNode('Acknowledged')
+    lineTops.set(said, -5)
+    word.appendChild(said)
+    entry.insertBefore(word, p)
+    const top = el('div', null, -400, 20), same = document.createTextNode('Acknowledged')
+    lineTops.set(same, -400)
+    top.appendChild(same)
+    card.insertBefore(top, entry)
+    const held = readAnchor(box, ROWS, card, { parts: PARTS, pressed: [] })!
+    expect(held.holds?.some((h) => h.node === said)).toBe(false)
+    entry.removeChild(word)
+    expect(partSeen(held)?.moved).toBe(0)
+  })
+
   it('passes over a key whose words open above it: the part holds, and they come where the key was', () => {
     const { card, entry, p } = page()
     p.setAttribute(OPENS_ABOVE, '')

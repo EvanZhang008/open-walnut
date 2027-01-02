@@ -97,6 +97,7 @@ const { hadTo } = await import('../../web/src/components/org/words-begun')
 const { boxReplyDraftKey } = await import('../../web/src/components/org/thread-box-draft')
 const { draftKeysChanged, writeDraft } = await import('../../web/src/utils/drafts')
 SIGHT.ms = 4
+SIGHT.every = 0
 const { LongAnswersOf, useLongAnswers } = await import('../../web/src/components/org/long-answer')
 const { useAckStay } = await import('../../web/src/components/org/useAckStay')
 const { stayAnsweredInChat } = await import('../../web/src/components/org/answered-in-chat-stay')
@@ -735,3 +736,26 @@ for (const [look, set] of Object.entries(LOOKS)) {
     expect([each(), await unread()]).toEqual([['grey', 'key'], [VINE]])
   })
 }
+
+// The last one here: what stands in sight is had long after it. Asked on every frame of a scroll, what is drawn at a place cost a quarter of the frame.
+it('while he scrolls it is looked at once in a while, and once after the last turn of the wheel', async () => {
+  inView.add(PEAR)
+  paints = false
+  SIGHT.ms = 2_000
+  SIGHT.every = 80
+  const at = document.elementsFromPoint
+  let looks = 0
+  document.elementsFromPoint = (x: number, y: number) => { looks++; return at.call(document, x, y) }
+  // The browser tells of the answers that come and go at every turn of the wheel.
+  const turn = () => paint(false)
+  try {
+    await put([ask(1, [reply(1, PEAR, 20), reply(2, PLUM, 19)])])
+    await draw()
+    // The one it was drawn with is over.
+    await expect.poll(async () => { looks = 0; await turn(); return looks }, { interval: 200 }).toBeGreaterThan(0)
+    const one = looks
+    for (let i = 0; i < 3; i++) await turn()
+    expect(looks, 'none on each turn').toBe(one)
+    await expect.poll(() => looks, 'one after the last').toBe(one * 2)
+  } finally { document.elementsFromPoint = at; SIGHT.ms = 4; SIGHT.every = 0 }
+})

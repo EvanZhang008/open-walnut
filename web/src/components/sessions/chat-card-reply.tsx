@@ -19,9 +19,11 @@ import { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef,
 import { flushSync } from 'react-dom';
 import type { OrgThread } from '@/api/org-threads';
 import type { ReplyRef } from '@/components/org/drawn-keys';
+import { useAfter } from '@/hooks/useAfter';
 import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { sentFromIn } from '@/utils/composer-caret-keep';
 import { jumpTo } from '@/hooks/scroll-jump';
+import { useMinuteNow } from '@/utils/minute-clock';
 import { useLightCard } from '@/components/org/light-card';
 import { OpenReply, fieldEmpty, openReplyWord, replyName, restOn } from '@/components/org/open-reply';
 import { chatCardDraftKey } from '@/components/org/thread-box-draft';
@@ -29,10 +31,12 @@ import { draftHolds, onDraftKeys } from '@/utils/drafts';
 import { Bubble } from '@/components/org/thread-bubble';
 import { deliveryNote } from '@/components/org/ThreadSentWords';
 import { SENDING_WORD } from '@/components/org/stay-words-sent';
-import { UNDELIVERED_OWNER, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
+import { UNDELIVERED_OWNER, cardBelow, cardRowOf, chatReplies, nextCardAtOf, pendingShown, rowOfSend, saidUnder, sentRepliesOf, type ChatCardReplyFieldProps, type ChatSaid, type PendingReply, type ReplyTarget, type SentReply } from './chat-card-reply-model';
 import { boxUnread } from '@/components/org/box-reply-ref';
-import { ToSaid } from './chat-card-to-said';
+import { LightSaid } from '@/components/org/thread-light-words';
+import { RowsAway } from './chat-card-handled';
 import { repliedOn } from './chat-thread-card-grey';
+import '@/styles/thread-requests.css';
 
 /** Each thread's card rows in the chat, oldest first (cardTimesOf), given by the chat history: a card's Reply span ends at its thread's next card. */
 export const ChatCardTimesContext = createContext<ReadonlyMap<string, readonly number[]> | null>(null);
@@ -42,9 +46,10 @@ export const ChatOwnWordsContext = createContext<ChatSaid | null>(null);
 export const ChatCardHoldContext = createContext<((stands?: boolean) => () => void) | null>(null);
 
 const ROW = '[data-testid="chat-thread-card-reply-row"]';
+const NONE: ReadonlySet<string> = new Set();
 
-/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot), how they stand (`standing`, in the row of the keys), the key that goes to them on the lighter card (`said`), whether its field is in use (`open`), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
-export function useCardReply({ card, t, threads, chat, field, target, rowAt, rowId, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false }: {
+/** The card's Reply: its key (for the foot), his words sent from it the chat has no row of (`sent`, above the foot) and, on the card that reads like a chat, what keeps the chat's rows of them out of it (`away`), how they stand (`standing`, in the row of the keys), whether any of them stands on the card (`wrote`) and which, by their ids (`mine`), whether its field is in use (`open`), whether his words from it count (`replied`), whether the last of them still waits for an answer (`waits`) and his Enter's time while they are on their way (`goingAt`: chat-card-fold.ts useReplyStay). */
+export function useCardReply({ card, t, threads, chat, field, target, rowAt, rowId, turnAt, box, replyRefs, cardKey, partThread, above = false, chose = false, onUnfold }: {
   /** The card itself: it draws no Reply key yet as his answer leaves. */
   card: RefObject<HTMLElement | null>;
   /** The thread the card is of now (undefined: one the chat cannot read here, no Reply). */
@@ -69,6 +74,8 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   above?: boolean;
   /** The card says what he chose on its decision: that message of his is said there, never again as a reply under it. */
   chose?: boolean;
+  /** Opens the card where it is folded: a jump to words of his goes to them on it. */
+  onUnfold: () => void;
 }) {
   const times = useContext(ChatCardTimesContext);
   const holdAtCard = useContext(ChatCardHoldContext), lighter = useLightCard();
@@ -137,11 +144,17 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
   // Those under the card before he chose stay there; what he chose is no reply under it.
   const beforeChoice = useRef<ReadonlySet<string>>(new Set());
   if (!chose) beforeChoice.current = new Set(replies.map((r) => r.m.id));
+  const picked = useRef(new Set<string>());
   // No Reply here: none of his words drawn, and none grey the card (it greys only where they show).
-  if (!t || !chat || !field || !target) return { key: null, sent: null, standing: null, open: false, said: null, replied: false, waits: false, goingAt: null };
-  const last = replies[replies.length - 1];
-  const drawn = chose ? replies.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : replies;
-  const sent = <SentReplies t={t} replies={drawn} going={going} row={cardRowOf(rowId, rowAt)} above={above} />;
+  if (!t || !chat || !field || !target) return { key: null, sent: null, away: null, standing: null, open: false, writes: false, wrote: false, mine: NONE, replied: false, waits: false, goingAt: null };
+  // The option he took back (pick-undo.tsx) is none under it either: as his own row it came in under his press, and the chat drawn anew has none.
+  const listed = replies.filter((r) => !(lighter && r.m.delivery?.withdrawn && picked.current.has(r.m.id)));
+  const last = listed[listed.length - 1];
+  const drawn = chose ? listed.filter((r) => fromHere.has(r.m.id) || beforeChoice.current.has(r.m.id)) : listed;
+  if (chose) for (const r of replies) if (!drawn.includes(r)) picked.current.add(r.m.id);
+  const sent = lighter ? <MineUnder t={t} replies={drawn} going={going} /> : <SentReplies t={t} replies={drawn} going={going} row={cardRowOf(rowId, rowAt)} above={above} />;
+  // Folded or not: nothing comes into the chat under his eyes as the card folds.
+  const away = lighter && (drawn.length > 0 || going) ? <MineAway replies={drawn} going={going} card={card} onOpen={onUnfold} /> : null;
   const Field = field;
   // After his answer his words name a message, the thread's summary where it has no other: with none named the server could take them for the answer to a question asked since.
   const files = chose && !target.box && !t.closed ? { ...target, box: boxUnread('description') } : target;
@@ -152,11 +165,8 @@ export function useCardReply({ card, t, threads, chat, field, target, rowAt, row
       {open && <Field t={t} chat={chat} target={files} rowAt={rowAt} cardKey={cardKey} open={replying} stays={stays} opened={presses} focus={focus} onClose={onClose} onReopen={onReopen} onSending={onSending} onStays={onStays} onSettled={onSettled} />}
     </OpenReply>
   );
-  // The last he wrote from here, on its way or taken; one that never got there is said with why (SentReplies).
-  const wrote = going ? { text: going.text, at: going.at, via: 'follow-up' as const, id: 'going', key: going.id } : last && !last.undelivered ? last.m : null;
-  const saidKey = lighter && wrote ? <ToSaid m={wrote} sending={!!going} /> : null;
   // Greyed from his Enter (going), never only once the server answered (chat-thread-card-grey.ts repliedOn).
-  return { key, sent, standing: standingWords(drawn, going), open, said: saidKey, replied: repliedOn(replies, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
+  return { key, sent, away, standing: standingWords(drawn, going), open, writes: replying || began || held > 0, wrote: !!going || drawn.length > 0, mine: drawn.length ? new Set(drawn.map((r) => r.m.id)) : NONE, replied: repliedOn(listed, going, went), waits: !!going || !!last?.waits || !!last?.undelivered, goingAt: going?.at ?? null };
 }
 
 /** His words sent from the card `cardKey`, read from the stored threads, and the one on its way until they hold it. */
@@ -196,6 +206,34 @@ function SentReplies({ t, replies, going, row, above }: { t: OrgThread; replies:
       {lost && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(lost.m, UNDELIVERED_OWNER)}</p>}
     </div>
   );
+}
+
+/**
+ * The same on the card that reads like a chat (threads_light_card): every one of them, each in his bubble under the answer, in
+ * the order of the thread's page. The card is their place, so the chat's own rows of them are not drawn beside it (MineAway).
+ */
+function MineUnder({ t, replies, going }: { t: OrgThread; replies: readonly SentReply[]; going: PendingReply | null }) {
+  const now = useMinuteNow();
+  const last = replies[replies.length - 1], lost = !going && last?.undelivered ? last : null;
+  const text = going?.text.trim() ? going : null;
+  if (!replies.length && !text) return null;
+  return (
+    <div className="chat-lighter-sent" data-testid="chat-thread-card-sent">
+      {replies.map((r) => <LightSaid key={r.m.id} m={r.m} t={r.t} now={now} onShow={null} short={false} />)}
+      {text && <LightSaid m={{ id: 'going', at: text.at, text: text.text, via: 'follow-up' }} t={t} now={now} onShow={null} short={false} />}
+      {lost && <p className="org-thread-entry-by chat-thread-card-waits" data-testid="chat-thread-card-undelivered">{deliveryNote(lost.m, UNDELIVERED_OWNER)}</p>}
+    </div>
+  );
+}
+
+/** A send queued this long has its row in the chat too, with Edit and Delete: most are taken at once, and a row that came and went would only jump. */
+const QUEUED_AFTER_MS = 2_000;
+/** The chat's rows of `replies`, out of it while the card stands, folded or not: each by its send's id, and none that has keys of its own or never got there. */
+function MineAway({ replies, going, card, onOpen }: { replies: readonly SentReply[]; going: PendingReply | null; card: RefObject<HTMLElement | null>; onOpen: () => void }) {
+  const chat = useContext(ChatOwnWordsContext);
+  const all = [...replies.filter((r) => !r.undelivered).map((r) => ({ m: r.m.id, o: rowOfSend(chat, r.m.key, r.m.text) })), ...(going ? [{ m: 'going', o: rowOfSend(chat, going.id, going.text) ?? rowOfSend(chat, going.row, going.text) }] : [])];
+  const queued = useAfter(QUEUED_AFTER_MS, all.some((x) => x.o?.keys === 'received'));
+  return <RowsAway said card={card} onOpen={onOpen} rows={all.flatMap(({ m, o }) => (o && o.keys !== 'failed' && !(queued && o.keys) ? [{ row: o.row, m }] : []))} />;
 }
 
 /**

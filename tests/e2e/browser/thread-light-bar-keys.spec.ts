@@ -186,7 +186,7 @@ for (const w of WIDTHS) test(`${w}: a message that was not sent has a key of its
   const refuse = await refusing(page), words = `Is it deep enough at ${w}?`, lost = at(page, 'thread-sweep-not-sent')
   await open(page, w)
   const pond = the(page, 'pond', w), field = pond.getByRole('textbox').first(), row = pond.getByTestId('light-not-sent-row')
-  const write = async (text: string) => { await pond.getByRole('button', { name: 'Reply', exact: true }).first().click(); await field.fill(text); await field.press('Enter') } // sweep-keys: his field's own Enter
+  const write = async (text: string) => { await pond.getByTestId('org-thread-box-reply').first().click(); await field.fill(text); await field.press('Enter') } // sweep-keys: his field's own Enter
   await expect(lost, 'none: no key').toHaveCount(0)
   const keys = () => page.locator('[data-testid="org-rail"] .thread-light-key:not(.is-lost)').evaluateAll((all) => all.map((k) => { const r = k.getBoundingClientRect(); return [r.left, r.width] }))
   const was = await keys()
@@ -220,7 +220,7 @@ for (const w of WIDTHS) test(`${w}: a message that was not sent has a key of its
   expect(await page.evaluate((x) => Object.values(localStorage).filter((v) => v.includes(x)).length, words), 'dropped').toBe(0)
 
   const again = `And how cold at ${w}?`
-  if (!(await field.isVisible())) await pond.getByRole('button', { name: 'Reply', exact: true }).first().click()
+  if (!(await field.isVisible())) await pond.getByTestId('org-thread-box-reply').first().click()
   await field.fill(again)
   await field.press('Enter')
   await expect(lost).toHaveText('1 not sent')

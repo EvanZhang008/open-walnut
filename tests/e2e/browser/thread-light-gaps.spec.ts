@@ -5,9 +5,9 @@
  *  2. An answer he put aside says until when, and it alone goes grey.
  *  3. One answer can be put aside for longer than 10 minutes, with the whole thread's list.
  *  4. By conversation, "Description and tasks" in the menu shows them in place.
- *  5. A card that is all handled keeps its close key and says so, on a phone too.
- *  6. An opened handled Request has its chevron at the right end. A card he folded has its name first, what it asks at the end.
- *  7. In the chat, "Replied: ..." goes to what he wrote; after a pick the row says "Replied (Chose ...)".
+ *  5. A card that is all handled keeps its close key, and its head says no status.
+ *  6. A handled Request opens whole from the line at the card's top, with nothing of its own to fold. A card he folded has its name first, what it asks at the end.
+ *  7. In the chat, "Replied: ..." goes to what he wrote; after a pick the row he marked says which.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
@@ -33,7 +33,7 @@ const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISO
 const N = { words: 1, aside: 2, longer: 3, done: 4, past: 5, fold: 6, reply: 7, pick: 8 } as const
 type Name = keyof typeof N
 const id = (kind: string, w: Width, n: number) => `${kind}-0f6c${w === 390 ? 2 : 1}${String(n).padStart(7, '0')}`
-const LONG = 'The gate at the back of the yard does not close again, it was fine in dry air and now it hits the post every time, so please look at the hinges, the latch and the post, and tell me which one of them moved and what it takes to set it right for good, because the wind swings it open and the leaves blow in over the seed beds.'
+const LONG = 'Example of a long message. Bed 1 holds peas, bed 2 holds beans, bed 3 holds leeks, bed 4 holds carrots, bed 5 holds beets, bed 6 holds onions, bed 7 holds kale and bed 8 holds chard. List every bed with its crop, its rows and its water day. Bed 9 and bed 10 hold seed trays, in two rows by the glass house. End of the example.'
 const WAITS = 'And oil the lock too', QUESTION = 'A new wheel or the old one?', OPTIONS = ['A new wheel', 'Mend the old one'] as const, ABOUT = 'The wind gets in through the gap at the post.'
 const TITLES: Record<Name, string> = { words: 'The garden gate', aside: 'The old oven', longer: 'The hen house', done: 'The front steps', past: 'The shed roof', fold: 'The pear tree', reply: 'The rain barrel', pick: 'Which wheel' }
 
@@ -90,52 +90,54 @@ const ink = (l: Locator) => l.evaluate((e) => getComputedStyle(e).color)
 const shot = async (l: Locator, name: string) => { if (process.env.LOOK_SHOTS) await l.screenshot({ path: `${process.env.LOOK_SHOTS}/${name}.png`, animations: 'disabled' }) }
 /** A finger has 44 px of it: from its middle, 21 up and 21 down is still it. */
 const tall = (l: Locator) => l.evaluate((e) => { const r = e.getBoundingClientRect(), hit = (dy: number) => e.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2 + dy)); return hit(-21) && hit(21) })
+/** The card to its one line, by its menu. */
+const foldCard = async (page: Page, card: Locator) => { await card.getByTestId('org-thread-menu-btn').first().click(); await page.getByRole('menuitem', { name: 'Fold to one line' }).click() }
 /** Its row is one row: no key of it under another. */
 const oneRow = async (row: Locator) => expect((await box(row)).height).toBeLessThan(50)
 
 for (const w of WIDTHS) {
-  test(`${w}: a press on his words opens them, a second one shuts them`, async ({ page }) => {
-    const of = await start(page, w), it = of('words'), mine = it.locator('.org-request-mine').filter({ hasText: 'The gate at the back' }), bubble = mine.getByTestId('org-thread-bubble')
+  test(`${w}: over an answer he has not read his words are one line, and a press shows them all where they are`, async ({ page }) => {
+    const of = await start(page, w), it = of('words'), mine = it.locator('.org-request-mine').filter({ hasText: 'Example of a long message' }), bubble = mine.getByTestId('org-thread-bubble')
     await it.scrollIntoViewIfNeeded()
-    // At a desk's width the words end in two lines: narrow the card so they go on there too.
-    if (w === 1510) await page.setViewportSize({ width: 1000, height: 900 })
     // In the middle first: a press scrolls to what it cannot reach, and that is the test's own scroll.
     await bubble.evaluate((e) => e.scrollIntoView({ block: 'center' }))
     await framesDrawn(page, 20)
     const shut = await box(bubble), top = await box(it.getByTestId('org-thread-head'))
-    await bubble.click({ position: { x: 60, y: 14 } })
-    await expect(mine).toHaveAttribute('data-whole', '')
-    const wide = await box(bubble)
-    expect(wide.height).toBeGreaterThan(shut.height + 15)
-    expect([wide.x, wide.y, (await box(it.getByTestId('org-thread-head'))).y]).toEqual([shut.x, shut.y, top.y])
-    await expect(page.locator('.user-messages-highlight')).toHaveCount(0)
-    await shot(it, `1-words-${w}`)
-    // What he selects in them is no press.
+    // What he selects in them is no press. His selection would begin with a press into the words: no field has the caret then.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await bubble.evaluate((e) => { const r = document.createRange(); r.selectNodeContents(e.querySelector('p')!); getSelection()!.removeAllRanges(); getSelection()!.addRange(r) })
     await bubble.dispatchEvent('click')
-    await expect(mine).toHaveAttribute('data-whole', '')
+    await framesDrawn(page, 4)
+    expect(await box(bubble), 'selected, still one line').toEqual(shut)
     await page.evaluate(() => getSelection()!.removeAllRanges())
-    await bubble.click({ position: { x: 60, y: 14 } })
-    await expect(mine).not.toHaveAttribute('data-whole', '')
-    expect(await box(bubble)).toEqual(shut)
-    // The keyboard has the same, by the one key.
-    // sweep-keys: the focused key's own Enter, no swept card takes it.
-    await mine.getByTestId('org-request-more').focus()
-    await page.keyboard.press('Enter')
-    await expect(mine).toHaveAttribute('data-whole', '')
-    await expect(mine.getByTestId('org-request-more')).toBeFocused()
-    await page.keyboard.press('Enter')
-    await expect(mine).not.toHaveAttribute('data-whole', '')
-    // The way to the chat: the menu of the answer under them; words nothing answered have it at their end.
+    await bubble.click({ position: { x: 30, y: 14 } })
+    await expect(mine).not.toHaveClass(/is-short/)
+    await framesDrawn(page, 4)
+    const wide = await box(bubble)
+    expect(wide.height).toBeGreaterThan(shut.height + 15)
+    expect([wide.x + wide.width, wide.y, (await box(it.getByTestId('org-thread-head'))).y], 'open where they stood').toEqual([shut.x + shut.width, shut.y, top.y])
+    await expect(page.locator('.user-messages-highlight'), 'and no way to the chat').toHaveCount(0)
+    await shot(it, `1-words-${w}`)
+    // The way to the chat: the menu of the answer under them.
     await answer(it, 'The hinges are worn.').getByTestId('org-thread-box-more').click()
     await expect(page.getByRole('menuitem', { name: 'Show in chat' })).toBeVisible()
     await page.keyboard.press('Escape')
-    // A question nobody answered stands open as the card is drawn, never as a line.
+    // A question nobody answered stands whole as the card is drawn, never as a line, and is itself the way to the chat.
     const later = it.locator('.org-request-mine').filter({ hasText: WAITS })
     await expect(later).toBeVisible()
-    await expect(later.getByTestId('org-request-to-chat')).toHaveCount(0)
-    await later.getByTestId('org-thread-bubble').click()
-    await expect(later.getByTestId('org-request-to-chat')).toBeVisible()
+    await expect(later).not.toHaveClass(/is-short/)
+    await expect(later.getByTestId('org-thread-bubble')).toHaveAttribute('role', 'button')
+  })
+
+  test(`${w}: the keyboard opens his words as a press does`, async ({ page }) => {
+    const of = await start(page, w), mine = of('words').locator('.org-request-mine').filter({ hasText: 'Example of a long message' })
+    await mine.scrollIntoViewIfNeeded()
+    await mine.focus()
+    const shut = await box(mine)
+    // sweep-keys: the focused words' own Enter, no swept card takes it.
+    await page.keyboard.press('Enter')
+    await expect(mine).not.toHaveClass(/is-short/)
+    expect((await box(mine)).height).toBeGreaterThan(shut.height + 15)
   })
 
   test(`${w}: put aside, an answer says until when and is the one thing that is grey`, async ({ page }) => {
@@ -145,13 +147,12 @@ for (const w of WIDTHS) {
     const title = it.locator('.org-request-head').first(), said = it.getByTestId('org-thread-bubble').first(), was = [await ink(title), await ink(said), await ink(two.locator('.org-request-words'))]
     await one.getByTestId('org-thread-box-more').click()
     await page.getByRole('menuitem', { name: 'Snooze 10 min' }).click()
-    await expect(one.locator('.org-request-says')).toHaveText(/^Snoozed until \d{1,2}:\d{2}\s[AP]M$/)
+    await expect(one.locator('.org-request-says')).toHaveText(/^Snoozed until (?:tomorrow )?\d{1,2}:\d{2}\s[AP]M$/)
     await expect(one).toHaveAttribute('data-read', '')
     await framesDrawn(page, 30)
     expect([await ink(title), await ink(said), await ink(two.locator('.org-request-words'))]).toEqual(was)
     expect(await ink(one.locator('.org-request-words'))).not.toBe(was[2])
     await oneRow(one.locator('.org-request-foot'))
-    await expect(key(two, 'Reply')).toBeVisible()
     await expect(key(two, 'Acknowledge')).toBeVisible()
     await shot(it, `2-aside-${w}`)
     // The other one too: nothing in the Request asks him any more, and its name and his words are as they were.
@@ -184,7 +185,8 @@ for (const w of WIDTHS) {
     await shot(it, `3-longer-said-${w}`)
     await one.getByTestId('org-thread-box-more').click()
     await page.getByRole('menuitem', { name: 'End snooze' }).click()
-    await expect(one.locator('.org-request-says')).toHaveText('Needs you')
+    await expect(one).toHaveAttribute('data-needs-him', '')
+    await expect(one.locator('.org-request-says')).toHaveCount(0)
   })
 
   test(`${w}: by conversation, Description and tasks in place`, async ({ page }) => {
@@ -210,40 +212,34 @@ for (const w of WIDTHS) {
     await expect(details).toHaveCount(0)
   })
 
-  test(`${w}: all handled, a card keeps its close key`, async ({ page }) => {
-    const of = await start(page, w), it = of('done'), close = it.getByTestId('org-thread-close')
+  test(`${w}: all handled, a card still folds from its menu`, async ({ page }) => {
+    const of = await start(page, w), it = of('done'), menu = it.getByTestId('org-thread-menu-btn')
     await it.scrollIntoViewIfNeeded()
     await framesDrawn(page, 20)
-    expect(await moved(page, [it, close, it.getByTestId('org-thread-title'), it.getByTestId('org-thread-menu-btn'), it.locator('.org-request-head').first()], async () => {
+    expect(await moved(page, [it, it.getByTestId('org-thread-title'), menu, it.getByTestId('org-thread-bubble').first()], async () => {
       await key(it, 'Acknowledge').first().click()
-      await expect(it.getByTestId('org-thread-state-word')).toHaveText('Done')
-    }), 'his press moves nothing').toEqual([0, 0, 0, 0, 0])
-    await expect(it.getByTestId('org-thread-state-word')).toBeVisible()
-    await expect(close).toBeVisible()
-    const [word, line, name] = await Promise.all([box(it.getByTestId('org-thread-state-word')), box(it.getByTestId('org-thread-details-key')), box(it.getByTestId('org-thread-title'))])
-    expect(word.x >= line.x + line.width || word.y >= line.y + line.height || word.y + word.height <= line.y, 'beside its line, not over it').toBe(true)
-    expect(word.x >= name.x + name.width || word.y >= name.y + name.height).toBe(true)
+      await expect(key(it, 'Undo').first()).toBeVisible()
+    }), 'his press moves nothing').toEqual([0, 0, 0, 0])
+    await expect(it.getByTestId('org-thread-head')).not.toContainText(/Done|WIP|Needs you/)
     await shot(it, `5-handled-${w}`)
-    await close.click()
+    await foldCard(page, it)
     await expect(it.getByTestId('org-request-response')).toHaveCount(0)
   })
 
-  test(`${w}: an opened handled Request turns at its right end, and a folded card has its name first`, async ({ page }) => {
+  test(`${w}: a handled Request opens whole, and a folded card has its name first`, async ({ page }) => {
     const of = await start(page, w), it = of('past')
     await it.scrollIntoViewIfNeeded()
     await it.getByTestId('org-thread-handled').click()
-    await it.locator('.is-line .org-request-line-key').click()
-    const name = it.getByTestId('org-thread-box-less'), turn = name.locator('.wn-disclosure-chevron')
-    await expect(name).toBeVisible()
+    const list = it.getByTestId('org-thread-handled-list')
+    await expect(list.getByTestId('org-request-response').first()).toBeVisible()
+    await expect(list.locator('li.is-line'), 'none as a line').toHaveCount(0)
+    await expect(list.getByTestId('org-thread-box-less')).toHaveCount(0)
     await framesDrawn(page, 20)
-    const [n, c, words] = await Promise.all([box(name), box(turn), box(name.locator('.wn-disclosure-label'))])
-    expect(c.x).toBeGreaterThan(words.x + words.width - 1)
-    expect(n.x + n.width - c.x - c.width).toBeLessThan(24)
     await shot(it, `6-handled-${w}`)
 
     const fold = of('fold')
     await fold.scrollIntoViewIfNeeded()
-    await fold.getByTestId('org-thread-close').click()
+    await foldCard(page, fold)
     const row = fold.getByTestId('org-thread-folded')
     await expect(row).toBeVisible()
     await framesDrawn(page, 20)
@@ -257,7 +253,7 @@ for (const w of WIDTHS) {
     await expect(answer(fold, 'It waits for frost.')).toBeVisible()
   })
 
-  test(`${w}: in the chat, Replied goes to what he wrote, and a pick says which`, async ({ page }) => {
+  test(`${w}: in the chat, what he wrote stands under the answer, and a pick says which`, async ({ page }) => {
     const written: Record<string, string> = {}
     const rows = ([['reply', 28, BARREL, ''], ['pick', 24, 'The old one is bent.', ` ask="${QUESTION}" options="${OPTIONS.join('; ')}" kind="user_own" why="only he knows"`]] as const).flatMap(([name, min, text, asks], i) => {
       const thread = id('th', w, N[name]), first = cardOpenLine(thread), end = `<walnut-card thread="${thread}" state="${asks ? 'needs' : 'answered'}"${asks} latest="It is on its way"/>`
@@ -283,63 +279,56 @@ for (const w of WIDTHS) {
     await expect(field).toBeFocused()
     await field.fill('Thank you for the barrel, put a lid on it')
     await field.press('Enter')
-    const said = told.getByTestId('chat-thread-card-to-said')
-    await expect(said).toHaveText(/^Replied: Thank you for\u2026/)
+    // These went to the lead's own session, so this chat has no row of them: the card draws them itself.
+    const said = told.getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble')
+    await expect(said).toHaveCount(1)
+    await expect(said).toContainText('Thank you for the barrel, put a lid on it')
     await framesDrawn(page, 40)
     await shot(told, `8-replied-${w}`)
-    // At a desk's width all of it is one row; on a phone the field that stands open has a line of its own, right under what the card says.
-    if (w === 390) {
-      const foot = await box(told.getByTestId('chat-thread-card-foot')), field = await box(told.getByTestId('chat-thread-card-reply')), says = await box(said)
-      expect(foot.height, 'two lines, no third').toBeLessThan(60)
-      expect(field.y, 'the field is under what it says').toBeGreaterThanOrEqual(says.y + says.height - 1)
-    } else await oneRow(told.getByTestId('chat-thread-card-foot'))
-    if (w === 390) expect(await tall(said), 'a finger has 44 px').toBe(true)
-    // These went to the lead's own session, so this chat has no row of them: the card draws them itself, and the key goes there.
-    await said.click()
-    await expect(told.locator('.user-messages-highlight')).toContainText('Thank you for the barrel')
+    const answer = await box(told.getByTestId('chat-thread-card-foot')), his = await box(said), under = await box(told.getByTestId('chat-thread-card-reply'))
+    expect([his.y >= answer.y + answer.height - 1, under.y >= his.y + his.height - 1], 'the answer, his words, his field').toEqual([true, true])
+    await oneRow(told.getByTestId('chat-thread-card-foot'))
 
     await asks.scrollIntoViewIfNeeded()
     const height = async () => Math.round((await box(asks)).height), was = await height()
     await asks.getByTestId('org-answer-option').nth(1).click()
-    // A phone's row says that he replied, and the row he marked says which, as on the picked page.
-    await expect(asks.getByTestId('org-conversation-status').getByText('Replied', { exact: false }).first()).toBeVisible()
-    expect((await asks.getByTestId('org-conversation-status').innerText()).trim()).toBe(w === 390 ? 'Replied' : `Replied (Chose ${OPTIONS[1]})`)
+    await expect(asks.getByTestId('org-answer-option').nth(1), 'the row he marked says which').toHaveAttribute('data-chosen', 'true')
+    await expect(asks.locator('.org-thread-entry-meta').last()).toContainText('Acknowledged')
     await framesDrawn(page, 40)
     expect(await asks.locator('.org-thread-entry-meta').last().evaluate((e) => e.scrollWidth - e.clientWidth), 'inside its row').toBeLessThanOrEqual(1)
     expect(await height(), 'as tall as before his pick').toBe(was)
     await shot(asks, `9-chose-${w}`)
   })
 
-  test(`${w}: in the chat, Replied goes to the row of what he wrote`, async ({ page }) => {
+  test(`${w}: in the chat, what he wrote on a card stands there alone`, async ({ page }) => {
     await pinPageFlags(page, FLAGS)
     const c = await chatOf(page, `Way ${w}`, ['The parts came this morning.', 'Two of them are the wrong size.'])
     await page.setViewportSize({ width: w, height: 844 })
     const row = (words: string) => c.panel.locator('.session-history .session-msg-user:not(.org-thread-bubble)').filter({ hasText: words })
     const said = [['Two of them are the wrong size.', 'Send the wrong ones back please'], ['The parts came this morning.', 'Which crate are they in today']] as const
-    // The mark is on the row, or on what holds it with its thread's line.
-    const marked = (words: string) => c.panel.locator('.session-history .user-messages-highlight').filter({ hasText: words }).first()
-    const way = (answered: string) => c.card(answered).getByTestId('chat-thread-card-to-said')
+    const his = (answered: string) => c.card(answered).getByTestId('chat-thread-card-sent').getByTestId('org-thread-bubble')
     for (const [answered, words] of said) {
       const it = c.card(answered)
       // sweep-keys: his field's own Enter, in the chat
       await it.getByTestId('chat-thread-card-reply').click()
       await it.locator('textarea:visible').first().fill(words)
       await page.keyboard.press('Enter')
-      await expect(way(answered)).toHaveText(/^Replied: \w+ \w+/)
+      await expect(his(answered)).toContainText(words)
       await expect(c.panel.locator('.session-history .session-msg-assistant').filter({ hasText: `processed your message: ${words}` }).first()).toBeAttached({ timeout: 60_000 })
-      await way(answered).click()
-      await expect(marked(words), 'just sent').toBeAttached()
+      await expect(row(words).filter({ visible: true }), 'said once').toHaveCount(0)
     }
-    // With his lines in the chat's own record, as the real engine keeps them: the chat goes there and stays.
+    // With his lines in the chat's own record, as the real engine keeps them: still on the card alone.
     await keepsHisLines(page, (await c.thread()).id, said.map(([, words]) => words))
     await page.reload()
     for (const [answered, words] of said) {
-      await expect(way(answered)).toBeVisible({ timeout: 60_000 })
-      await way(answered).click()
-      await expect(marked(words)).toBeAttached()
+      // Folded as handled after a reload, its one row opens it.
+      const fold = c.card(answered).getByTestId('chat-thread-card-fold-key')
+      await expect(his(answered).or(fold).first()).toBeVisible({ timeout: 60_000 })
+      if (!(await his(answered).count())) await fold.click()
+      await expect(his(answered)).toContainText(words)
       await framesDrawn(page, 60)
-      await expect(row(words)).toBeInViewport()
-      if (w === 1510) await shot(c.panel, `8-row-${words.split(' ')[0]!.toLowerCase()}`)
+      await expect(row(words).filter({ visible: true }), 'said once').toHaveCount(0)
+      if (w === 1510) await shot(c.card(answered), `8-row-${words.split(' ')[0]!.toLowerCase()}`)
     }
   })
 }

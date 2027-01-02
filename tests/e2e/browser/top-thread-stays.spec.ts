@@ -20,6 +20,7 @@ import { pinPageFlags } from './page-flags'
 import { nodeSays, removeTask, send, sessionOf, startNode } from './thread-reply-card-helpers'
 import { closeMenus, pickMode } from './chat-cards-mode-helpers'
 import { storedThreads } from '../../helpers/numbered-threads.js'
+import { LIGHT_RUN } from './light-run'
 
 const TEST_PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -142,8 +143,10 @@ async function staysGreyed(t: Top, id: string, was: { card: { top: number; heigh
   await expect(card, what).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
   await settled(t.room)
   await expect(t.top, what).toHaveAttribute('data-thread-id', id)
-  await expect(card.getByTestId('thread-ack-stay-label'), what).toBeVisible()
-  await expect(card.getByTestId('thread-ack-stay-clear'), what).toBeVisible()
+  // In a Request of the lighter card the word is in that Request's own last row, a key that folds it.
+  await expect(card.locator(`[data-testid="thread-ack-stay-label"]${LIGHT_RUN ? ', .org-request-did' : ''}`).first(), what).toBeVisible()
+  // The lighter card has no Hide all of its own: the bar over the list does it (ThreadLightBar.tsx).
+  await expect(card.getByTestId('thread-ack-stay-clear'), what).toBeVisible({ visible: !LIGHT_RUN })
   const nowAt = { card: await boxOf(card), room: await boxOf(t.room) }
   const swaps = await watch.swaps()
   console.log(`[top-stays] ${what}: card ${JSON.stringify(was.card)} -> ${JSON.stringify(nowAt.card)}, top ${JSON.stringify(was.room)} -> ${JSON.stringify(nowAt.room)}, card nodes added ${swaps.added} removed ${swaps.removed}, same node ${await watch.node.evaluate((el) => el.isConnected)}`)
@@ -196,6 +199,7 @@ test('his answer and his Acknowledge grey the card above the chat where it stand
   await staysGreyed(t, B, was, watch, 'c. his Acknowledge')
   await expect(t.pos).toHaveText('2 / 3')
   await shot(page, 'top-c-after')
+  if (LIGHT_RUN) return expect(errors).toEqual([])
 
   // d. His Clear all lets the greyed cards go: the next one is drawn, and the bar counts one less. The
   // acknowledged thread is gone; the decision's is listed again, live, since its answer went to a mocked
@@ -229,9 +233,12 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   }
   // Its node takes his answer: nothing new for him, and the card stays greyed.
   await nodeSays(request, news.task, N, { state: 'working' })
-  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${news.task}/threads`)).json()) as { threads?: { id: string; state: string }[] }).threads?.find((x) => x.id === N)?.state, { timeout: 30_000 }).toBe('working')
+  if (!LIGHT_RUN) await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${news.task}/threads`)).json()) as { threads?: { id: string; state: string }[] }).threads?.find((x) => x.id === N)?.state, { timeout: 30_000 }).toBe('working')
   await inPlace(N, 'the node takes his answer', '1 / 2')
   await expect(t.card(N)).toHaveAttribute('data-ack-stay', '')
+  // With the switches of the lighter card the question stays open in the store till his answer reaches it, and here none does (this page's sends are mocked):
+  // what its node writes at work then goes in the line of what is handled, as on today's card. The answered question is in report-question-next-threads.spec.ts.
+  if (LIGHT_RUN) return
   // Its node says how far it is, still at work: news ends the grey, and the thread is no longer one that
   // waits on him. The card stays where it is, drawn live with those words.
   await nodeSays(request, news.task, N, { reply: 'TS_PROG The nets are being unrolled.', state: 'working' })
@@ -288,6 +295,7 @@ test('news the node writes on a card that stands greyed never takes it away: it 
   }
   await expect(t.card(N)).toHaveAttribute('data-ack-stay', '', { timeout: 30_000 })
   await expect(t.pos).toHaveText('1 / 2')
+  if (LIGHT_RUN) return
   await t.card(N).getByTestId('thread-ack-stay-clear').first().click()
   await expect(t.card(N), 'put away').toHaveCount(0, { timeout: 15_000 })
   await expect(t.card(N2), 'and the other with it').toHaveCount(0)
@@ -298,7 +306,8 @@ test('the newest card is on top, whatever it asks; a newer one that comes in whi
   // The answer is newer than the decision, so it leads (2026-12-24: only the time orders what needs him).
   await expect(t.pos).toHaveText('1 / 2')
   const field = t.card(L).locator('textarea').first()
-  await field.click()
+  // The lighter card's field stands as a plain box till he presses it.
+  await (LIGHT_RUN ? t.card(L).getByTestId('org-thread-box-reply').last() : field).click()
   await field.pressSequentially('TS_DRAFT and the ladders')
   await settled(t.room)
   const was = { card: await boxOf(t.card(L)), room: await boxOf(t.room) }

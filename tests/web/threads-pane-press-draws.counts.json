@@ -14,6 +14,7 @@
         "CardWords": 2,
         "CardWriteFailure": 4,
         "ClearKey": 2,
+        "Did": 2,
         "DisclosureButton": 2,
         "DisclosureChevron": 2,
         "Fold": 2,
@@ -31,10 +32,10 @@
         "LightOpening": 2,
         "LightReply": 2,
         "LightSaid": 2,
-        "LightTime": 4,
+        "LightTime": 2,
         "LiveWhen": 2,
         "NewsKey": 2,
-        "NoticeClose": 2,
+        "OpenReply": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
         "RequestRow": 1,
@@ -53,9 +54,7 @@
         "ThreadSweepFoot": 2,
         "ThreadTitle": 2,
         "ThreadUndoLine": 2,
-        "ToDecide": 2,
         "TopicThreadBadge": 2,
-        "WatchKey": 2,
         "Words": 2,
         "WordsAtEnd": 2
       },
@@ -101,6 +100,7 @@
         "CardWords": 2,
         "CardWriteFailure": 4,
         "ClearKey": 3,
+        "Did": 2,
         "DisclosureButton": 2,
         "DisclosureChevron": 2,
         "Fold": 2,
@@ -118,10 +118,10 @@
         "LightOpening": 2,
         "LightReply": 2,
         "LightSaid": 2,
-        "LightTime": 4,
+        "LightTime": 2,
         "LiveWhen": 2,
         "NewsKey": 2,
-        "NoticeClose": 2,
+        "OpenReply": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
         "RequestRow": 1,
@@ -140,9 +140,7 @@
         "ThreadSweepFoot": 2,
         "ThreadTitle": 2,
         "ThreadUndoLine": 2,
-        "ToDecide": 2,
         "TopicThreadBadge": 2,
-        "WatchKey": 2,
         "Words": 2,
         "WordsAtEnd": 2
       },
@@ -154,14 +152,16 @@
         "Bubble": 1,
         "CardBoxMenu": 2,
         "CardWords": 1,
+        "Did": 1,
         "Fold": 1,
         "HisOwnWords": 1,
         "LeftReplies": 1,
         "LightAnswer": 1,
         "LightOpening": 1,
         "LightSaid": 1,
-        "LightTime": 2,
+        "LightTime": 1,
         "LiveWhen": 1,
+        "OpenReply": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
         "Responses": 1,
@@ -212,6 +212,7 @@
         "CardWords": 2,
         "CardWriteFailure": 4,
         "ClearKey": 3,
+        "Did": 2,
         "DisclosureButton": 2,
         "DisclosureChevron": 2,
         "Fold": 2,
@@ -229,10 +230,10 @@
         "LightOpening": 2,
         "LightReply": 2,
         "LightSaid": 2,
-        "LightTime": 4,
+        "LightTime": 2,
         "LiveWhen": 2,
         "NewsKey": 2,
-        "NoticeClose": 2,
+        "OpenReply": 2,
         "RequestAsked": 2,
         "RequestCard": 2,
         "RequestRow": 1,
@@ -251,9 +252,7 @@
         "ThreadSweepFoot": 2,
         "ThreadTitle": 2,
         "ThreadUndoLine": 2,
-        "ToDecide": 2,
         "TopicThreadBadge": 2,
-        "WatchKey": 2,
         "Words": 2,
         "WordsAtEnd": 2
       },
@@ -272,8 +271,9 @@
         "LightAnswer": 3,
         "LightOpening": 3,
         "LightSaid": 3,
-        "LightTime": 6,
+        "LightTime": 3,
         "LiveWhen": 3,
+        "OpenReply": 3,
         "RequestAsked": 3,
         "RequestCard": 3,
         "Responses": 3,
@@ -338,10 +338,10 @@
         "LightOpening": 3,
         "LightReply": 1,
         "LightSaid": 3,
-        "LightTime": 6,
+        "LightTime": 3,
         "LiveWhen": 3,
         "NewsKey": 1,
-        "NoticeClose": 1,
+        "OpenReply": 4,
         "RequestAsked": 3,
         "RequestCard": 3,
         "RequestRow": 3,
@@ -356,9 +356,7 @@
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
         "ThreadUndoLine": 1,
-        "ToDecide": 1,
         "TopicThreadBadge": 1,
-        "WatchKey": 1,
         "Words": 3,
         "WordsAtEnd": 1
       },
@@ -428,10 +426,10 @@
         "LightOpening": 1,
         "LightReply": 1,
         "LightSaid": 1,
-        "LightTime": 2,
+        "LightTime": 1,
         "LiveWhen": 1,
         "NewsKey": 1,
-        "NoticeClose": 1,
+        "OpenReply": 1,
         "RequestAsked": 1,
         "RequestCard": 1,
         "RequestRow": 1,
@@ -447,9 +445,7 @@
         "ThreadSweepFoot": 1,
         "ThreadTitle": 1,
         "ThreadUndoLine": 1,
-        "ToDecide": 1,
         "TopicThreadBadge": 1,
-        "WatchKey": 1,
         "Words": 1,
         "WordsAtEnd": 1
       },
@@ -771,12 +767,6 @@
     },
     {
       "at": "acknowledge all of a card > card > CardWriteFailure",
-      "from": 0,
-      "to": 1,
-      "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
-    },
-    {
-      "at": "acknowledge all of a card > card > NoticeClose",
       "from": 0,
       "to": 1,
       "why": "his Acknowledge no longer folds the message or the card to a line (since 2026-12-23): it stays drawn whole, greyed where it stands"
@@ -1132,17 +1122,11 @@
     {
       "at": "acknowledge a card's last box > card > LightTime",
       "from": 0,
-      "to": 4,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
-      "at": "acknowledge a card's last box > card > Seat",
-      "from": 0,
       "to": 2,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "acknowledge a card's last box > card > ToDecide",
+      "at": "acknowledge a card's last box > card > Seat",
       "from": 0,
       "to": 2,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
@@ -1191,12 +1175,6 @@
     },
     {
       "at": "acknowledge all of a card > card > Seat",
-      "from": 0,
-      "to": 1,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
-      "at": "acknowledge all of a card > card > ToDecide",
       "from": 0,
       "to": 1,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
@@ -1276,17 +1254,11 @@
     {
       "at": "a thread the chat names is renamed > card > LightTime",
       "from": 0,
-      "to": 2,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
-      "at": "a thread the chat names is renamed > card > Seat",
-      "from": 0,
       "to": 1,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "a thread the chat names is renamed > card > ToDecide",
+      "at": "a thread the chat names is renamed > card > Seat",
       "from": 0,
       "to": 1,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
@@ -1366,17 +1338,11 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > card > LightTime",
       "from": 0,
-      "to": 4,
-      "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > Seat",
-      "from": 0,
       "to": 2,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
     },
     {
-      "at": "acknowledge a card's last box, five cards greyed > card > ToDecide",
+      "at": "acknowledge a card's last box, five cards greyed > card > Seat",
       "from": 0,
       "to": 2,
       "why": "the lighter card (threads_light_card) draws this part of its own in the place of a part of today's card: the pressed card alone, no other"
@@ -1408,7 +1374,7 @@
     {
       "at": "acknowledge a card's last box, five cards greyed > others > LightTime",
       "from": 0,
-      "to": 2,
+      "to": 1,
       "why": "a card that holds a greyed answer takes the Undo off it at his press on another card, as on the main line; the lighter card (threads_light_card) does that with parts of its own"
     },
     {
@@ -1440,30 +1406,6 @@
       "from": 0,
       "to": 1,
       "why": "the place of \"1 new\" in the lighter card's head (threads_light_card): drawn with that head, as often as LightHead and no more, on the pressed card alone"
-    },
-    {
-      "at": "acknowledge a card's last box > card > WatchKey",
-      "from": 0,
-      "to": 2,
-      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
-    },
-    {
-      "at": "acknowledge a card's last box, five cards greyed > card > WatchKey",
-      "from": 0,
-      "to": 2,
-      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
-    },
-    {
-      "at": "acknowledge all of a card > card > WatchKey",
-      "from": 0,
-      "to": 1,
-      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
-    },
-    {
-      "at": "a thread the chat names is renamed > card > WatchKey",
-      "from": 0,
-      "to": 1,
-      "why": "the eye beside the card's name (threads_watch_bar): drawn with that name, as often as ThreadTitle and no more, on the pressed card alone"
     },
     {
       "at": "acknowledge a card's last box > card > LateWords",
@@ -1654,7 +1596,7 @@
     {
       "at": "acknowledge all of a card > card > LightTime",
       "from": 0,
-      "to": 6,
+      "to": 3,
       "why": "a press counts its Request as handled at once, by what the thread says of each message, whether or not the server serves a status: it is drawn once for that, and its minute starts there. These rows are of a server that serves none, where it was handled only once the answer to the press came; with a status served, as today's server does, the same press draws 218 parts of the card and drew 232 before"
     },
     {
@@ -1716,6 +1658,72 @@
       "from": 3,
       "to": 4,
       "why": "Hide all stands at the list's head from the press on, for what that press handled and stands open: one key of the page, drawn once"
+    },
+    {
+      "at": "acknowledge a card's last box > card > Did",
+      "from": 0,
+      "to": 2,
+      "why": "the line that says what he did stands in an answer's own row, in the place of the time's second drawing, which is drawn half as often"
+    },
+    {
+      "at": "acknowledge a card's last box > card > OpenReply",
+      "from": 0,
+      "to": 2,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > Did",
+      "from": 0,
+      "to": 2,
+      "why": "the line that says what he did stands in an answer's own row, in the place of the time's second drawing, which is drawn half as often"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > card > OpenReply",
+      "from": 0,
+      "to": 2,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > Did",
+      "from": 0,
+      "to": 1,
+      "why": "the line that says what he did stands in an answer's own row, in the place of the time's second drawing, which is drawn half as often"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed > others > OpenReply",
+      "from": 0,
+      "to": 1,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed whole > card > Did",
+      "from": 0,
+      "to": 2,
+      "why": "the line that says what he did stands in an answer's own row, in the place of the time's second drawing, which is drawn half as often"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed whole > card > OpenReply",
+      "from": 0,
+      "to": 2,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "acknowledge a card's last box, five cards greyed whole > others > OpenReply",
+      "from": 0,
+      "to": 3,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "acknowledge all of a card > card > OpenReply",
+      "from": 0,
+      "to": 4,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
+    },
+    {
+      "at": "a thread the chat names is renamed > card > OpenReply",
+      "from": 0,
+      "to": 1,
+      "why": "every open Request has its own field under it and the card's foot has one, in the place of the close key, the watch key and the count of decisions in the head, which are in the menu: no step draws more parts of the card pressed than before"
     }
   ]
 }

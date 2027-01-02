@@ -184,7 +184,7 @@ describe('a card whose thread is not the one its line named', () => {
 describe('his sentences on the card he wrote them on', () => {
   const HIS = ['How deep\n do I mulch?', 'And is the bark dry enough to use?']
   const OTHER = 'th-0d1e2f3a4bff'
-  const said = () => Array.from(host.querySelectorAll('[data-testid="chat-thread-card-sent"] [data-testid="org-thread-bubble"]')).map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
+  const said = () => Array.from(host.querySelectorAll('[data-testid="chat-thread-card-sent"] [data-testid="org-thread-bubble"]')).map((e) => (e.textContent ?? '').replace(e.querySelector('.org-request-when')?.textContent ?? '', '').replace(/\s+/g, ' ').trim())
   const flat = (s: string) => s.replace(/\s+/g, ' ')
   let made = 0
   /** A card whose reply asked something (`needs`) or only told him, with what he wrote on it as the thread keeps it. */
@@ -266,7 +266,7 @@ describe('his Reply on a card while the agent still works', () => {
   const OTHER = 'th-0d1e2f3a4bfe'
   const T0 = Date.parse(at(20))
   const T = (s: number) => new Date(T0 + s * 1000).toISOString()
-  const said = () => Array.from(host.querySelectorAll('[data-testid="chat-thread-card-sent"] [data-testid="org-thread-bubble"]')).map((e) => (e.textContent ?? '').replace(/\s+/g, ' ').trim())
+  const said = () => Array.from(host.querySelectorAll('[data-testid="chat-thread-card-sent"] [data-testid="org-thread-bubble"]')).map((e) => (e.textContent ?? '').replace(e.querySelector('.org-request-when')?.textContent ?? '', '').replace(/\s+/g, ' ').trim())
   const q = (operation: string, s: number, content?: string) => ({ type: 'queue-operation', operation, timestamp: T(s), sessionId: SID, ...(content ? { content } : {}) })
   const user = (uuid: string, parentUuid: string | null, content: unknown, s: number) => ({ type: 'user', uuid, parentUuid, timestamp: T(s), message: { role: 'user', content } })
   const asst = (uuid: string, parentUuid: string, content: unknown[], s: number) => ({ type: 'assistant', uuid, parentUuid, timestamp: T(s), message: { id: `msg_${uuid}`, role: 'assistant', content } })

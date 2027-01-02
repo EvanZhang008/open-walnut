@@ -803,7 +803,7 @@ install with Threads on has it (`threads_requests` ended on, 2026-12-25).
 
 ## The lighter card (`threads_light_card`, 2026-12-27)
 
-The look keeps the same words, keys and rules as the older card in less room. It
+The card reads like a chat, with the rules of the older card (what is drawn, folded and asked). It
 is drawn only where `useLightCard()` (`web/src/components/org/light-card.ts`) says so: its own switch
 (off, never turned on by "every experiment on") with `threads_request_response`, and never on the
 bounded card above a chat. The root of a card in the list, of an item of By conversation and of a card in
@@ -814,61 +814,56 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
 `threads_light_card` and `threads_light_card_phone` are always off, for the builds that read those names draw the look wrong
 (430 pins a heading over its middle, 431 stands still for seconds while a long page is flung).
 
-- **Its head** (`thread-light-head.tsx`): the name, "N to decide" (a press goes to the first), and the latest
-  line, a key that opens the rest under it (`thread-light-details.tsx`: the description, who asked, the parent
-  thread, its tasks, the id). Its `...` holds Snooze, Keep in Watching, Rename, Copy link and Mark unread; the
-  last row has none of them. A thread that needs him is told by its messages, not by the head. Once his press leaves nothing for him
-  the head says at once what it says when the card is drawn anew ("WIP", "Done"): at the right, on a narrow card where "1 to decide"
-  stood. That room stays while he looks and is gone when he is back (`useJustNow`). Nothing of the
-  card stays pinned, so a jump to it starts at its own top; the bar says where he is instead (below).
+- **Its head** (`thread-light-head.tsx`): the name, and under it the latest line, a key that opens the rest
+  (`thread-light-details.tsx`: the description, who asked, the parent thread, its tasks, the id). At the right only its `...`
+  (New request while the foot has no field, Snooze, Watching, Rename, Parent thread where it has one, Copy link, Mark unread, Fold to one line). It says no status: what waits for him has a red dot at its
+  own first line. Nothing of the card stays pinned; the bar says where he is instead (below).
 - **The quiet lines around the Requests** ("Nothing new from ... on this", the question of a thread shown under its lead)
   start where the name does. On a card of 640 px and less the rest of the first is behind the latest line, with what else
   the head holds (`LightOverdue`). `tests/e2e/browser/thread-light-narrow.spec.ts` reads both widths.
-- **A Request** (`thread-light-request.tsx`): number, title and plain line; what he is through with, said
-  before what still waits, opens in place from "N handled". An answer he began a reply under is never behind it.
+- **A Request** (`thread-light-request.tsx`, `RequestCard.tsx`): its name in bold, a line between two. What he is through with is one
+  row, "Acknowledged", under the name and over all the rest, never between his question and the answer to it. Under every Request stands
+  one field (`open-reply.tsx`). Where a decision waits, its last option is that field; once he picked or acknowledged, the
+  same row is the Request's own field (`OwnRowContext`, `card-field-slot.ts`) till he has written under the decision, so the press moves
+  nothing. Words of his that say only the option he pressed are that option, marked: they are no message beside it.
 - **Nothing the record holds is left out.** Every message of the thread is drawn, or counted in a line that opens it, and
   one he has not read, or is asked, is drawn with nothing opened. The keys, the foot's number, the bar's and the record's
   statuses are one count: `statusItemsOf`, each message once (`sweepAsks`). "No reply yet" is said where
   `status5.unanswered` says an answer is owed and nowhere else, on today's card too. The card's own last word is drawn
   once, as the message it is (`request-older-words.ts` `withLastWordOnce`). `tests/web/light-every-message.test.ts`
   walks all of this over made-up shapes in every view: a new shape goes in its `SHAPES`.
-- **His words** (`thread-light-words.tsx`): "You" and the time in front of them on one line, two lines of
-  them, then "... More". A press anywhere on words that go on opens them where they stand, and a second one shuts them;
-  a selection, a link or a picture in them is no such press, and the key by them does the same for the keyboard. The way to
-  the chat is "Show in chat" in the `...` of the answer or the decision under them (`hisOver`: the words it stands under);
-  words nothing answered yet have it at their own end once they are open. A picture is never cut: shut it is counted beside
-  that key, "1 picture", and open it stands whole.
-- **Under each answer one row** (`thread-light-answer.tsx`): time, status, `...` (Show in chat, Snooze, Copy),
-  Reply, and one seat for Acknowledge and Undo; one he put aside keeps its Acknowledge and says "Snoozed until 2:33 PM" in the
-  place of its time. Its Snooze (`thread-light-snooze.tsx`, in the chat too) is 10 minutes, or "Snooze longer...", the whole
-  thread's own list and picker; `snooze_replies` takes the ISO time as it is. A Reply is that answer's own:
-  its draft is kept under the answer's id (`answerDraftKey`; words kept under its time are moved there once), and words begun in an older drawing stand at the Request's end
-  (`thread-light-left.tsx`) until he sends or clears them.
+- **His words** (`thread-light-words.tsx`): a grey bubble at the right with their time in it. Over an answer he has not read they are one
+  line, cut by CSS; a press opens them, and they stay so. The way to the chat is "Show in chat" in the `...` of the answer or the
+  decision under them (`hisOver`).
+- **Under each answer one row** (`thread-light-answer.tsx`): its time, and at the right Acknowledge; after his press Undo, and
+  "Acknowledged" with the thin ring of its minute. A press on "Acknowledged" folds it at once (`foldStood`, `request-stands.ts`). A choice
+  has no Undo: it went to the agent. The `...` (Snooze, Show in chat, Copy) shows under a pointer or the focus, and after a press on
+  the message where nothing hovers (`light-menu-on.ts`).
 - **A decision** is drawn one way, whichever of a card's it is: what the agent says, the question, one group of numbered
   options, his own answer the last of them, each with the time of its own message. His own answer is an option, so a
-  pick goes alone: words he began stay in their row, off, "Not sent" (`unsent-words.ts`). After his answer the last row
-  says "Replied" where "Needs you" stood. A number key picks once every option is in the view, though the card goes on.
+  pick goes alone: words he began stay in that row, now a reply to the Request, not sent. His pick has a check where its number stood,
+  and the last row says "Acknowledged" at the right. A number key picks once every option is in the view, though the card goes on.
   One with no Request is a part of the card too, no box in it: its words and options start where the card's name does.
 - **Every width from 240 px** by the card's own width: at 320 px and less a row at the foot of an answer is two rows from
   the start, its keys on the second (`tests/e2e/browser/thread-light-widths.spec.ts`).
 - **Grey is an answer's own.** An answer is grey by its own status (acknowledged, or put aside), never by its box's mark; its
-  Request's name and his words are not greyed with it. A handled Request he has open stands on grey only while nothing in it
-  is unread, its chevron at the right end of its name.
-- **All handled**, a card keeps its close key and says in its head what it is now ("Done", "WIP"), on a narrow card at the end of the latest
-  line. Folded, a card is one line (`thread-fold.tsx`): its name and its latest first, then what it asks and when
+  Request's name and his words are not greyed with it. In a line he opened all of it is grey and says its time alone: no word, no key;
+  the `...` of an answer there has "Mark unread", which takes back his press on it (`thread-light-answer.tsx` `past`).
+- **All handled**, a card keeps its close key, and its head says no status. Folded, a card is one line (`thread-fold.tsx`): its name and its latest first, then what it asks and when
   ("Needs you · 5h ago"); the whole line opens it. The Tree keeps its own rows. `thread-light-gaps.spec.ts` presses all of these.
-- **Its foot** (`thread-light-foot.tsx`, drawn by `thread-card-boxes.tsx` under its Requests): "Reply to thread...",
-  one line for every Request he is through with ("9 handled Requests"), and "Acknowledge all N", N by the bar's own
-  count of answers. The line opens downwards, with Expand all only while it is open; a Request he handles while he
-  looks stays greyed where it stands and is in that line the next time the card is drawn (`drawn-open.ts` HANDLED). A
-  card of one answer has no foot: "Reply to thread..." is in its menu then. Which it is, is read as he comes to the card: no press
-  of his takes the key away (`useOneAnswer`). A long answer he has
+- **What he is through with** is one line at the card's top (`HandledKey`, `thread-light-foot.tsx`): an arrow and "Acknowledged", no
+  number. It opens downwards, each Request of it whole with its own field, and there is nothing more to open in it. A Request he handles
+  while he looks stays where it stands and is in that line the next time the card is drawn (`drawn-open.ts` HANDLED). Requests stand by
+  the earliest of their messages (`request-runs.ts` `runAt`), so no press makes two of them change places.
+- **Its foot** (drawn by `thread-card-boxes.tsx` under its Requests) is a field and "Acknowledge all N", N by the bar's own count of
+  answers. The field is "New request" while several Requests are open, a plain one for the thread while none is, and none while one is:
+  that Request's own field is where he writes, and "New request..." is in the card's menu (`FootFieldContext`, `card-field-slot.ts`). A long answer he has
   not opened is left out of that number and of the press, and its title says so. Its Undo says how many its own press
   read and stays while they are greyed; opens he long answers after it, "Acknowledge" has the seat and that Undo stands
   beside it (`thread-light-presses.ts`).
 - **A long answer** (`thread-light-opening.tsx`, `long-answer.ts`) not read yet shows its opening, its first whole blocks
   up to about three lines (never through a sentence, a table or a list, never ending on "Here is why:"), and one key,
-  "14 more lines · a table, a list" ("17 more lines, with code"). The key shows the rest in place, then says "Show less". Measured before the card's
+  "14 more lines". The key shows the rest in place, then says "Show less". Measured before the card's
   first paint and kept for the visit: a new width, a late picture or his reading it cuts nothing anew. What he opened is
   kept by the message's id until he has read it (`usePageViewOf`). Whole from the start: a short one (fewer than 4 lines
   over), a decision, one being written, one he is through with, one long paragraph.
@@ -900,7 +895,7 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
   asked it (`threadReply`; `box-reply-ref.ts` `answeredAskOf`, on a card in the chat `answeredAskAmong`), for only the page knows which
   question it drew over that key (a sentence right after a pick must never be stored as the answer of the question beside it). One place says it: `src/core/org/request-replied.ts` (`handledBy`,
   `hadBefore`; `tests/core/org/request-replied.test.ts`, `tests/core/org/words-after-pick.test.ts`, `tests/e2e/browser/words-after-pick.spec.ts`).
-- **"Reply to thread..."** (`thread-light-reply.tsx`) is a key until he presses it, then a field in the foot's own row,
+- **The field at the foot** (`thread-light-reply.tsx`) is a key drawn as a shut field until he presses it, then a field in the foot's own row,
   under the card's one draft key, so words he began are there however the card is drawn again. On a narrow card it takes
   all of the row, its end where the key ended, and the other keys go under it: opened at the very bottom of a phone, his
   press and his words scroll nothing, and a keyboard that comes up over it brings it into sight then. It names no answer:
@@ -914,8 +909,8 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
   What he sent stands in the field's place, in the
   room it had, until the card is drawn anew and has it among its Requests; his next letter, or "Reply" beside it, brings the
   field again under it.
-- **An answer that comes while he looks waits behind "1 new"** in the card's head (`thread-light-news.tsx`), so that
-  nothing moves in his view. The rule is `news-later.ts`: the card draws the thread without the replies that came since, with the
+- **An answer that comes while he looks waits behind "New"** in the page's bar (`useLightBar.ts`; its arrow says which way the next one is, and a press draws
+  it and goes there), so that nothing moves in his view. A card with no such bar over it, as the floating one, has the key "1 new" in its own head (`thread-light-news.tsx`). The rule is `news-later.ts`: the card draws the thread without the replies that came since, with the
   summary, latest line and question it had before them, and with his own words, his presses and every status as they are now.
   `useNewsLater.ts` says when: the card is in his view and the page is too. It is given the thread where `replaced-words-later.ts`
   is, in `ThreadItem` and `ConversationList` (there for the one item the answer came to). The key, the card out of his view, the
@@ -954,14 +949,16 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
   of that box is not on his screen. `tests/e2e/browser/chat-card-below-unseen.spec.ts`. A card that asks him keeps its question, its
   options and its line while it is on his screen, though a newer card of its thread asks the same below (`chat-card-ask-held.ts`, by the
   question's id); once it has left, the newest one alone asks. `tests/e2e/browser/chat-card-asks-while-seen.spec.ts`
+  Where the chat shows several questions of one thread, each waits on the card of the turn that put it, with its own options, and keeps his
+  own answer there; no card draws another one's (`kept-question.ts` asksNamed). `tests/e2e/browser/chat-card-says-as-server.spec.ts`
 - **By conversation** (`thread-light-conversation.tsx`): one quiet line over the Request's title (its thread, that
-  thread's latest, "1 to decide", the thread's menu, whose "Description and tasks" shows them in place:
+  thread's latest, the thread's menu, whose "Description and tasks" shows them in place:
   `thread-light-item-details.tsx`); the foot only where the Request holds more than one answer, for
   those answers alone; and "WIP", "Snoozed" and "Done" as lines at the end (`time-for-him.ts` LIGHT_RESTS), what he put
   aside counted nowhere as his, and what waits in a thread under the group the List has the thread in (`restOf`). A thread has one
   field over all its items, in the one he opened it in; once that one is a line, in another that stands whole. What he is
   through with is folded as the List folds it (`time-handled.tsx`): one quiet line where it stands, neighbours of one
-  thread one line together, "3 handled Requests" ("3 handled" where one of them is no Request: `requestOf`, `handledWords`), which opens to a line each. One with words he began, or a picture alone,
+  thread one line together, "Acknowledged" and no number, which opens to a line each. One with words he began, or a picture alone,
   is never a line (`wroteIn`; words to the whole thread are in the thread's first), and what he handles while he looks
   stays as it is till he is back (`tests/web/time-handled-lines.test.ts`).
 
@@ -1012,16 +1009,21 @@ card as before. The card's foot no longer says "Enter Acknowledge". Before (2026
 read the other answers of its card, those out of the view among them (`tests/web/light-marked-keys.test.ts`,
 `tests/e2e/browser/thread-light-bar-keys.spec.ts`).
 
-**A card in the chat** (`web/src/components/sessions/chat-card-lighter.tsx`, `chat-card-request.ts`,
-`thread-light-chat.css`): `chat-thread-card.tsx` goes on saying what the card is and what a press does; the lighter
-one only places it. One head line has the thread's name, which opens it, then the Request its stored reply stands
-under, and "Newer reply" at the end of an older card. The words are whole, a decision stands straight in the card, and
-the row at the foot (time, status, `...`, Reply, the seat of `thread-light-seat.tsx`) is there before the thread is
-read; under a decision that row is the decision's own. On a narrow card the Request has a line of its own, whose room
-is kept when the card is drawn before it is known. After his Reply the row says "Replied: <his first words>", a key that goes
-to what he wrote (`chat-card-to-said.tsx`), and after a pick "Replied (Chose ...)", on a narrow card "Replied". The `...` has Snooze, Copy and Rename (`CardMenuRows`, which a
-decision's menu takes too). The latest line, Description, tasks and parent thread are on the thread's own page. The
-one-row cards (work going on, folded) are as before.
+**A card in the chat** (`web/src/components/sessions/chat-card-lighter.tsx`, `chat-card-request.ts`, `chat-card-handled.tsx`,
+`thread-light-chat.css`): `chat-thread-card.tsx` goes on saying what the card is and what a press does; the lighter one only
+places it. A thin border and no ground. The head has the Request its stored reply stands under, in bold, then the thread's
+title in grey, which opens it (on a narrow card under it). The words it answers stand over it on one line, where the chat does
+not say them right over the card (`chat-card-reply-model.ts rowOver`). The answer is whole, with a red dot and no word while it
+is his to read; its row has the time, `...` and Acknowledge, then Undo and "Acknowledged"; his field stands under it. A decision
+that waits has its own field as the last row, and no second one; a pick puts the card's field in that row. What he writes from
+the card is a bubble on it, and the chat's own row of that very send is not drawn beside it (`RowsAway`), the card folded or not. The
+row is known by the send's id alone (`rowOfSend`), never by its words; one with no id, one of several sends, and one that failed or
+waits in the queue stay in the chat. A jump to a row that is out goes to the bubble. A card he is through with
+is one row, "Acknowledged" (a question that ended by itself: how, and it folds only once he saw it), together with his words right over it: from the start when the page opens, and for one he pressed on
+this page after the stay's minute, once it is out of his sight and the chat stands still; one whose threads came late, and one he
+picked on while its turn went on, count as done on this page. The `...` has Snooze, Copy and Rename thread (`CardMenuRows`,
+which a decision's menu takes too). The latest line, Description, tasks and parent thread are on the thread's own page. A card
+that only says the work goes on keeps its one row.
 
 ### On the phone
 

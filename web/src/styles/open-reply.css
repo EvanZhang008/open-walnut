@@ -2,6 +2,12 @@
    every width, and takes the row's free width; for where a row breaks it counts as wide as the Reply key in whose place it
    stands, so no row breaks elsewhere and no card is taller for it. Its look is the message box's (input-box.css). */
 .reply-open { width: 54px; min-width: 54px; text-align: start; }
+/* The row itself is as tall as one line of the field (--reply-line, which the field reads too), never only as tall as what stands in it.
+   Left empty, the field gives way to the plain box as his next press goes down (open-reply.tsx useLeftEmpty), and WebKit lays the page
+   out once with neither in the row: at the end of a list it then took the list up by the row's height for good, the key he pressed went
+   down from under his pointer before he let go, and the press did nothing (2027-01-01).
+   Guards: tests/web/open-reply-height-guard.test.ts, tests/e2e/browser/reply-box-stands-open.spec.ts. */
+.reply-open { --reply-line: 28px; min-height: var(--reply-line); }
 /* Heavier than any rule of a row that gives its keys their own width (a key's `flex: none`, a row end's `0 1 auto`): which sheet loads
    last differs by page, and where such a rule won the field was a strip 54 px wide (the Card view at 390, 2026-12-30).
    Guard: tests/web/open-reply-width-guard.test.ts. */

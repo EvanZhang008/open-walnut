@@ -16,6 +16,7 @@ import { serverShows } from '../../web/src/components/org/thread-group-folds'
 import { NO_SWEEP, pageSweep } from '../../web/src/components/org/thread-sweep-page-model'
 import { boxesIn, byConversation, type Conversation } from '../../web/src/components/org/thread-time-model'
 import { countDrawn, needsHimIn, timeNeeds } from '../../web/src/components/org/time-needs'
+import { markThreadsReadOnly } from '../../src/core/org/thread-kept'
 import { lightCount } from '../../web/src/components/org/useLightBar'
 import { threadLists } from '../../web/src/components/org/useThreadLists'
 import { MADE_UP_NOW as NOW, madeUpThread, seeded } from '../helpers/made-up-threads'
@@ -93,4 +94,26 @@ it.each([['open', { closed: undefined }], ['closed', {}]] as const)('a Request w
 it('a server that says no status still has one thing for him on a card that asks', () => {
   const sweep = { ...NO_SWEEP, count: { ...NO_SWEEP.count, needs: ['old'] } }
   expect(lightCount({ sweep, rows: [{ id: 'old', messages: [], state: 'answered', createdAt: at(9), updatedAt: at(9), title: 'Orchard' } as never], stays: STAYS, now: NOW })).toMatchObject({ decide: 0, read: 1 })
+})
+
+it('an update of one thread has the bar count that thread alone, and says what a count of all would', () => {
+  let read = 0
+  // An update is a new row; the page is handed its rows read only.
+  const row = (t: OrgThread) => { const { messages } = t; return Object.defineProperty({ ...t }, 'messages', { enumerable: true, get: () => { read++; return messages } }) }
+  const rows = SHAPES.slice(0, 60).map(row), sweep = { count: { recent: [], older: [], decisions: [], needs: rows.map((t) => t.id) }, order: rows.map((t) => t.id) }
+  markThreadsReadOnly(rows)
+  const says = (list: readonly OrgThread[], now = NOW) => { read = 0; const { decide, read: reads } = lightCount({ sweep, rows: list, stays: STAYS, now }); return { decide, reads, read } }
+  const first = says(rows)
+  expect(first.read).toBeGreaterThan(60)
+  expect(says([...rows])).toEqual({ ...first, read: 0 })
+  const next = rows.map((t, i) => (i === 7 ? row(SHAPES[61]!) : t)).map((t, i) => (i === 7 ? Object.defineProperty(t, 'id', { value: rows[7]!.id }) : t))
+  markThreadsReadOnly(next)
+  const after = says(next)
+  expect(after.read).toBeLessThan(first.read / 10)
+  const anew = says(next.map((t) => ({ ...t })))
+  expect([after.decide, after.reads]).toEqual([anew.decide, anew.reads])
+  // One not handed out read only may be written in place: it is counted each time.
+  const loose = rows.map((t) => ({ ...t })), whole = says(loose)
+  expect([whole.decide, whole.reads]).toEqual([first.decide, first.reads])
+  expect(says(rows, NOW + 60_000).read, 'another minute').toBe(0)
 })

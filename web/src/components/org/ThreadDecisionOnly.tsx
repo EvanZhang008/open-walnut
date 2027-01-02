@@ -38,6 +38,7 @@ import { asStored } from './request-stored-words';
 import { ChangePickContext } from './decided-parts';
 import { withMarked } from './ack-stay-draw';
 import { withRepicks } from './pick-change';
+import { UnpickContext } from './pick-undo';
 
 const flat = (s: string | undefined): string => (s ?? '').replace(/\s+/gu, ' ').trim();
 
@@ -118,12 +119,12 @@ export function ThreadDecisionOnly({ t: live, owner, shared, state, onFollowUp, 
   // How his words go from here where the place gives no Reply of its own (a chat card): another option goes the same way.
   const own = reply || !onFollowUp ? null : { owner, ...sendsFrom(leave, t, (text, images, box, press) => onFollowUp(t.id, text, images, box, undefined, undefined, press)) };
   return (
-    <ChangePickContext.Provider value={own?.pick ?? null}><div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(plain.current ? { 'data-plain': '' } : {})} {...(greyed ? STAY_GREYED : {})}>
+    <ChangePickContext.Provider value={own?.pick ?? null}><UnpickContext.Provider value={own?.unpick ?? null}><div className="org-thread thread-decision-only" data-testid="thread-decision-only" {...(plain.current ? { 'data-plain': '' } : {})} {...(greyed ? STAY_GREYED : {})}>
       <CardDecisionBoxes kind={kind} t={t} owner={owner} boxes={boxes} {...(heldItem ? { heldItem } : {})} heldWords={heldWords} leave={leave} onFollowUp={onFollowUp} state={state} slot={to && field.slot}
         saidAbove={says ? drawn : said}
         // In a list each item is a part of its thread, and the list says which draws these.
         field={own && <WordsAtEnd t={t} asks={!!kind} boxes={null} to={own} />}
         box={{ t, now, state, leave, tasks, description: null, describedAbove: true, decides: !!kind || !beside, ...(chatSid ? { chatSid } : {}), unfolded: !!beside, decisionAlone: !beside, ...(foot ? { foot } : {}), ...(to ? { reply: to } : {}), ...(owner ? { node: owner.id } : {}) }} />
-    </div></ChangePickContext.Provider>
+    </div></UnpickContext.Provider></ChangePickContext.Provider>
   );
 }

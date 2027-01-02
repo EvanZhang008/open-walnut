@@ -47,7 +47,8 @@ test.beforeAll(async ({ request: api }) => {
 })
 test.afterAll(async ({ request: api }) => { for (const x of [...made].reverse()) await removeTask(api, x).catch(() => {}); await release?.(api) })
 
-for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'words'], [5, 'words-untold'], [6, 'foot']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
+// The last row of a waiting decision is the one field of its Request and of its card: no Reply and no foot beside it.
+for (const [k, act] of [[2, 'press'], [3, 'press-untold'], [4, 'words'], [5, 'words-untold']] as const) test(`${act}: what his card had drawn is read, the late one asks him, the one put aside stays aside`, async ({ page }) => {
   const card = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).locator(`[data-testid="org-thread"][data-thread-id="${idOf(k)}"]:not([data-copy])`).first()
   const says = (words: string) => card.getByTestId('org-request-response').filter({ hasText: words })
   const keyOf = (words: string) => says(words).getByRole('button', { name: 'Acknowledge', exact: true }).filter({ visible: true })
@@ -87,24 +88,11 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   await says(SEEN).evaluate((el) => el.scrollIntoView({ block: 'center' }))
   await expect(says(SEEN).locator('xpath=ancestor-or-self::*[@data-not-on-screen]'), 'it was on his screen').toHaveCount(0)
   await shot(page, '0-drawn')
-  if (act === 'reply') {
-    await card.getByRole('button', { name: 'Reply', exact: true }).filter({ visible: true }).first().click()
-    // sweep-keys: words in a field, and its Enter.
-    await write()
-    await lateComes('it came as he typed')
-    await shot(page, '1-late-came')
-    await page.keyboard.press('Enter')
-  } else if (act === 'words') {
+  if (act === 'words') {
     await fields.last().click()
     await write()
     await lateComes('it came as he typed')
     await page.keyboard.press('Enter')
-  } else if (act === 'foot') {
-    await card.getByTestId('org-thread-reply-key').click()
-    await write()
-    await lateComes('it came as he typed')
-    await page.keyboard.press('Enter')
-    await shot(page, '1-sent')
   } else if (act === 'words-untold') {
     held = true
     await fields.first().click()
@@ -137,24 +125,20 @@ for (const [k, act] of [[1, 'reply'], [2, 'press'], [3, 'press-untold'], [4, 'wo
   }
   // His answer in one decision's own field answers that one alone: the other of the Request keeps its options, at once and stored.
   const waits = act === 'words' ? 'Ada' : 'Cedar'
-  // Words at the foot of the card name no decision: they answer both, and stand once, as his own message.
-  const noneWaits = async (step: string) => {
-    await expect(card.getByRole('button', { name: /^(Ada|Cedar)$/ }).filter({ visible: true }).and(page.locator(':enabled')), `${step}: neither question waits`).toHaveCount(0, { timeout: 30_000 })
-    await expect(card.getByText(WORDS, { exact: true }).filter({ visible: true }), `${step}: his words, once`).toHaveCount(1)
-  }
-  const otherWaits = async (step: string) => { if (act === 'foot') await noneWaits(step); else if (k > 3) await expect(card.getByRole('button', { name: waits, exact: true }).filter({ visible: true }), `${step}: the other question waits`).toHaveCount(1, { timeout: 30_000 }) }
+  const otherWaits = async (step: string) => { if (k > 3) await expect(card.getByRole('button', { name: waits, exact: true }).filter({ visible: true }), `${step}: the other question waits`).toHaveCount(1, { timeout: 30_000 }) }
   await otherWaits('sent')
   const settled = async (step: string) => {
     await otherWaits(step)
     await expect(says(LATE), `${step}: the late one`).toHaveCount(1, { timeout: 30_000 })
     await expect(keyOf(LATE), `${step}: with its key`).toHaveCount(1)
-    await expect(says(LATE), step).toContainText('Needs you')
+    await expect(says(LATE), step).toHaveAttribute('data-needs-him')
     await expect(keyOf(SEEN), `${step}: the one he had before him`).toHaveCount(0)
     await expect(says(ASIDE), `${step}: the one put aside`).toContainText('Snoozed until')
   }
   await expect.poll(stored, { timeout: 60_000 }).toMatchObject({ [SEEN]: 'reply', [ASIDE]: 'aside', [LATE]: 'unread' })
-  await expect(news.or(says(LATE)).first(), 'the late one is told').toBeVisible({ timeout: 30_000 })
-  if (await news.count()) await news.click()
+  const fresh = page.getByTestId('thread-light-new').filter({ visible: true })
+  await expect(fresh.or(says(LATE)).first(), 'the late one is told').toBeVisible({ timeout: 30_000 })
+  if (await news.count()) await fresh.click()
   await settled('filed')
   await shot(page, '2-filed')
   await page.reload()

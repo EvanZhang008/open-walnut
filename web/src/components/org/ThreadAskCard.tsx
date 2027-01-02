@@ -70,6 +70,7 @@ import { TopOver } from './TopThread';
 import { waitsAs } from './top-stays';
 import { besideBox, leftWith, type AskedRow } from './kept-question';
 import { KeysBelowPlace } from './keys-below';
+import { useLightAbove } from './light-card';
 import { WaitsKey, waitsWords } from './WaitsKey';
 
 /** The fold line's and the ×'s words, as the list's other rows say them. */
@@ -140,7 +141,7 @@ export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = '
   const shared = useMemo(() => sharedAnswers(all ?? []), [all]);
   const tasks = useNamedTasks(t?.tasks);
   const over = held?.over ? held.it : undefined, alone = useMemo(() => over && { ...over, hold: over.hold ?? questionOf(over) }, [over]);
-  const fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
+  const light = useLightAbove(), fold = useAskFold(foldPlace, ref ? task.id : '', ref ? `${ref.id}|${ref.ask}` : '');
   // Its thread's card that leaves fades (threads_close_motion), in either form of the card.
   const rootRef = useRef<HTMLDivElement>(null);
   // What came while he is on the card takes no line over it, which would push its options from under his hand: its key hangs at the
@@ -169,7 +170,7 @@ export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = '
         words={<span className={FOLD_WORDS}>{orgDisplayTitle(task)}<span aria-hidden="true">{' · '}</span><AgentText compact inline {...taskTextSource(task, 'needs')} text={words} shortLinks /></span>} />
     );
   }
-  const close = <NoticeClose onClose={onClose ?? fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className="thread-ask-card-close" />;
+  const close = <NoticeClose onClose={onClose ?? fold.fold} label={FOLD_LABEL} testId="thread-ask-close" className={`thread-ask-card-close${light && onClose ? ' is-inside' : ''}`} />;
   // One element in both forms (its key): the thread is answered a commit before the status says so, and a head mounted anew beside
   // the card that fades waits unseen (leave-motion.ts holdBeside), its line of room gone under the card.
   const headLine = head ? <div key="head" className="ask-card-title thread-ask-card-head">{head}</div> : null;
@@ -217,6 +218,7 @@ export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = '
     return ok;
   } : null;
   // Above a chat (its × folds the strip) it is the top's card: fitted in the same room by the same rule (SessionActionStrip useTopRoom).
+  const lightAbove = light && above;
   // What it asks him besides, in the rows a low window leaves out: said by the bar that window draws.
   const left = above ? leftWith(t, task.user_status?.actions) : [], others = above ? besideBox(t, true).length + left.length : 0, hangs = !!bar && barStays && !stood.current, barred = (!!bar && !hangs) || others > 0;
   const asking = `${t.id}|${words}`, whole = above && wholeAsk === asking;
@@ -233,11 +235,11 @@ export function ThreadAskCard({ task, held: shown, head, onAnswer, foldPlace = '
       {barred ? <div className="top-thread-bar is-strip-bar">{hangs ? null : bar}{others > 0 && <WaitsKey words={waitsWords(others, !!bar)} testId="top-thread-more-asked" className="is-asked-key" title={left.length ? `${left.join('; ')}: open its thread whole` : 'Another decision on this card waits on you: open its thread whole'} onShow={() => openThread(task.id, t.id, undefined, { beside: true })} />}</div> : null}
       {headLine}
       {/* The same folds as the card of a chat with Threads (a long answer opens in the block of its words), and its form: the list's own, a Request with
-          its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). */}
-      <CardTextFolds.Provider value={above}><KeysBelowPlace.Provider value={!above}>
+          its keys pinned under it, has no room there (2026-12-29: its choices and field were not drawn, or lay over the chat). The lighter one pins none. */}
+      <CardTextFolds.Provider value={above}><KeysBelowPlace.Provider value={!above || light}>
       <ul className={`org-thread-list${above ? ' top-thread-list' : ''}`} {...COVER_LIST_PROPS}>
         <ThreadItem t={t} all={all ?? []} shared={shared} tasks={tasks} state={threads} onFollowUp={followUp}
-          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false}
+          name={orgDisplayTitle(task)} now={now} snoozed={snoozedNow(t, now)} owner={task} foldable={false} stands={above} {...(lightAbove ? { compact: { onShowAll: () => openThread(task.id, t.id), keysBelow: true } } : {})}
           {...(held ? { askSlot: { onAnswer: alone ? wentAlone : answeredHeld, ...(alone ? { alone } : {}), ...(tools ? { tools } : {}) } } : {})} />
       </ul>
       </KeysBelowPlace.Provider></CardTextFolds.Provider>

@@ -1,12 +1,14 @@
 /**
  * A card of the chat that asks him keeps asking for as long as it is on his screen, though a newer card of its thread stands below by
  * then and asks the same: what he is about to press never goes from under his hand (chat-thread-card.tsx). It is one question, known by
- * its id, so his press on either answers it. Once the card has left his screen the newest one alone asks.
+ * its id, so his press on either answers it. Once the card has left his screen the newest one alone asks,
+ * unless the chat shows several questions of the thread: each of those waits on the card that put it.
  *
  * Kept by card for the page (pressKey), not in the card: its row is drawn anew as a turn ends, streamed and then saved.
  */
 import { useLayoutEffect, useSyncExternalStore, type RefObject } from 'react';
 import type { OrgThread } from '@/api/org-threads';
+import { asAsked } from '@/components/org/kept-question';
 import { offersDecision } from '@/components/org/thread-cards-tree-model';
 
 /** The question each card on his screen asks. */
@@ -20,7 +22,7 @@ function put(card: string, ask: string | undefined): void {
 }
 
 /** The question `t` waits on him with, by its id. */
-const asksWith = (t: OrgThread | undefined): string | undefined => (t && offersDecision(t) && !t.askedIn ? t.askId : undefined);
+const asksWith = (t: OrgThread | undefined): string | undefined => (t && offersDecision(t) && !t.askedIn ? asAsked(t).askId : undefined);
 
 /** The card `card` asked him on his screen what its thread asks still, or asked last: it stays as it was. One the thread asks since is the newest card's alone. */
 export function useAskHeld(card: string, t: OrgThread | undefined): boolean {

@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import { parseHTML } from 'linkedom'
-import { LongAnswers, UNOPENED, cutOf, isToRead, isUnopened, kindsIn, moreWords, staysUnread, type Block } from '../../web/src/components/org/long-answer'
+import { LongAnswers, UNOPENED, cutOf, isToRead, isUnopened, staysUnread, type Block } from '../../web/src/components/org/long-answer'
 import { sweepAckOf, unopenedLeft } from '../../web/src/components/org/thread-sweep-frame'
 import { holdsOf, leftIn } from '../../web/src/components/org/request-pieces'
 import { status5Of } from '../../src/core/org/thread-status5'
@@ -25,33 +25,17 @@ describe('where an answer is cut', () => {
     for (const x of [cut(40), cut(3, 3), cut(1, 1, 1)]) expect(x).toBeNull()
   })
   it('never right after words that lead to the next: they go with it, or it comes with them', () => {
-    expect(cut([2, {}], [1, { leads: true }], [8, { kinds: ['a table'], words: false }], 2)).toMatchObject({ shown: 1, left: 11, has: ['a table'] })
+    expect(cut([2, {}], [1, { leads: true }], [8, { words: false }], 2)).toMatchObject({ shown: 1, left: 11 })
     expect(cut([1, { leads: true, words: false }], 5, 9), 'a heading alone is no opening').toMatchObject({ shown: 2, left: 9 })
-    expect(cut([1, { leads: true }], [5, { kinds: ['a list'], words: false }], 6)).toMatchObject({ shown: 2, left: 6, has: [] })
-    expect(cut([1, { leads: true }], [6, { kinds: ['a list'], words: false }])).toBeNull()
+    expect(cut([1, { leads: true }], [5, { words: false }], 6)).toMatchObject({ shown: 2, left: 6 })
+    expect(cut([1, { leads: true }], [6, { words: false }])).toBeNull()
   })
   it('one line alone has the paragraph after it with it: the answer may be in that', () => {
     expect(cut(1, 5, 9)).toMatchObject({ shown: 2, left: 9 })
-    expect(cut(1, [6, { kinds: ['a table'], words: false }], 9)).toMatchObject({ shown: 1, left: 15 })
+    expect(cut(1, [6, { words: false }], 9)).toMatchObject({ shown: 1, left: 15 })
   })
-  it('says how much is left, and what of it is no plain words', () => {
-    expect(moreWords(cut(2, [5, { kinds: ['a list'], words: false }], [8, { kinds: ['a table'], words: false }], 1)!)).toBe('14 more lines \u00b7 a table, a list')
-    expect(moreWords({ shown: 1, left: 5, has: [] })).toBe('5 more lines')
-    expect(moreWords(cut(2, 9, [8, { kinds: ['code'], words: false }])!)).toBe('17 more lines, with code')
-    expect(moreWords(cut(2, [9, { kinds: ['a picture', 'code'], words: false }], [8, { kinds: ['a table'], words: false }])!)).toBe('17 more lines, with code \u00b7 a table, a picture')
-    expect(moreWords(cut([2, { kinds: ['code'], words: false }], 9)!), 'what stands in sight is not named').toBe('9 more lines')
+  it('says of how many a press leaves alone that they stay unread', () => {
     expect([staysUnread(1), staysUnread(2)]).toEqual(['1 long answer you have not opened stays unread', '2 long answers you have not opened stay unread'])
-  })
-})
-
-describe('what a block holds', () => {
-  const said = (html: string) => kindsIn(parseHTML(`<div>${html}</div>`).document.querySelector('div')!.firstElementChild as unknown as HTMLElement)
-  it('code, a table and a picture wherever they stand in it; a word in code type is no code', () => {
-    expect(said('<pre><code>ls</code></pre>')).toEqual(['code'])
-    expect(said('<div class="code"><button>Copy</button><pre>ls</pre></div>')).toEqual(['code'])
-    expect(said('<ol><li>First<pre>ls</pre><table></table></li></ol>')).toEqual(['a table', 'a list', 'code'])
-    expect(said('<p>See <img src="x"></p>')).toEqual(['a picture'])
-    expect(said('<p>Run <code>ls</code> once.</p>')).toEqual([])
   })
 })
 

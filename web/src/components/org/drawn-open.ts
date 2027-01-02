@@ -11,19 +11,20 @@
  */
 import { useEffect } from 'react';
 import { clearedAt, releasedAt, releasedBoxAt } from './ack-stay-release';
+import { sameAsked } from './same-ask';
 import { sendOf } from './sent-in-place';
 import { useAckStaysList, NO_LIST, type AckStaysStore } from './ack-stay-store';
 
 /** What stands open in one drawing and why (request-stands.ts). `since`: when it asked nothing of him any more; null, it still does. `due`: its minute is over. `freed`: it is in the line. */
 export interface Stood { since: number | null; due?: boolean; freed?: boolean; /** An answer: the messages of his that stood over it. */ over?: readonly string[]; /** Words he was writing in the Request's own field, right under it, kept it open: his caret may be there still. */ field?: boolean }
 /** What he turned in one drawing: each line he opened or folded (ALL_LINES: Expand all), and what stands open in it by its names. */
-export interface Held { turns: Map<string, boolean>; stood: Map<string, Stood>; /** Words of his drawn in a line as it began, by their names (request-stands.ts waitsInLine); `linedShut`: it has begun; `waits`: since when one of them waits for an answer, and whether its minute is over. */ lined: Set<string>; /** What stands open for words he has not sent, by its names (unsent-in.ts). */ wrote: Set<string>; linedShut?: boolean; waits?: { since: number; due?: boolean } | undefined; /** When this drawing took the place of another (his Hide all, or as he left); none: the card came to the page. */ again?: number; /** He opened the item of By conversation from its line: he reads all of it. */ opened?: boolean; /** Something he is done with stands open in it; none, and the next drawing goes on with it, so no row is drawn again for nothing. */ open?: boolean; /** Of an item of By conversation: the drawing that took this one's place. Kept with the item, for his Hide all may turn a decision's item into another one's, drawn by a component of its own. */ anew?: Held | undefined }
+export interface Held { turns: Map<string, boolean>; stood: Map<string, Stood>; /** Words of his drawn in a line as it began, by their names (request-stands.ts waitsInLine); `linedShut`: it has begun; `waits`: since when one of them waits for an answer, and whether its minute is over. */ lined: Set<string>; /** What stands open for words he has not sent, by its names (unsent-in.ts). */ wrote: Set<string>; linedShut?: boolean; /** Words of his it has drawn, or that were taken back before it began (request-stands.ts takenBackHere). */ met?: Set<string>; waits?: { since: number; due?: boolean } | undefined; /** When this drawing took the place of another (his Hide all, or as he left); none: the card came to the page. */ again?: number; /** He opened the item of By conversation from its line: he reads all of it. */ opened?: boolean; /** Something he is done with stands open in it; none, and the next drawing goes on with it, so no row is drawn again for nothing. */ open?: boolean; /** Of an item of By conversation: the drawing that took this one's place. Kept with the item, for his Hide all may turn a decision's item into another one's, drawn by a component of its own. */ anew?: Held | undefined }
 export const heldNow = (): Held => ({ turns: new Map(), stood: new Map(), lined: new Set(), wrote: new Set() });
 /** What takes its place at his Hide all. */
 export const heldAgain = (): Held => ({ ...heldNow(), again: Date.now() });
 
 /** A card's messages as first drawn: the ones that started as a line, those behind Load earlier, and the Request each stands in (request-runs.ts). */
-export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The Request each message of his stood in. */ said: Map<string, string>; /** The boxes of words no agent had titled: they stand in the Request going on, till one is their own. */ guests: Set<string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
+export interface FirstDrawn { held: Held; lines: Set<string>; past: Set<string>; runs: Map<string, string>; /** The question it asks him, and the name of its box. */ asked?: { box: string; asking: Asks } | undefined; /** The Request each message of his stood in. */ said: Map<string, string>; /** The boxes of words no agent had titled: they stand in the Request going on, till one is their own. */ guests: Set<string>; /** What came since is not yet drawn as the next drawing would: one done with since, or filed in another Request. */ behind?: boolean; /** The rows of his presses on decisions whose pictures an older drawing had (thread-decided.ts): the thread says them now. */ over?: ReadonlySet<object> }
 /** `folds`: the line each Request he is done with stands behind, by its key; `foldsOf`: the drawing they were made for (null: made anew with the next). */
 interface Drawn { /** The next drawing takes the place of one (drawAnew). */ anew?: boolean; /** Its rule folds it now, and it stands open since it was drawn so. */ outlived?: boolean | undefined; /** He opened the card itself from its line. */ shown?: boolean | undefined; /** The release (his Clear all, a clock's) this drawing was made for. */ released?: number | undefined; /** What the next drawing goes on with. */ next?: Held | undefined; cards: number; /** Of those, the cards themselves: an open one counts its boxes too. */ whole: number; open: boolean; first: FirstDrawn | null; folds: Map<string, string>; foldsOf: FirstDrawn | null }
 
@@ -170,7 +171,8 @@ export const drawnRun = (id: string, b: Placed): string | undefined => drawn.get
  * A box as its Request is kept by it. Every question of a card has the box key `decision`: each is its own by its name (`askOf`), or the next one
  * stood in the Request of the last. By when it was asked only where nothing names it: on a card two became, the box of one has the time of the other.
  */
-interface Placed { key: string; kind?: string; at?: string | null; askOf?: string }
+interface Placed { key: string; kind?: string; at?: string | null; askOf?: string; asking?: Asks }
+type Asks = { askId?: string; ask?: string };
 const runBox = (b: Placed): string => (b.kind === 'decision' ? `${b.key}\n${b.askOf ?? b.at ?? ''}` : b.key);
 
 /**
@@ -204,10 +206,14 @@ export function firstDrawn<B extends Placed & { ackId?: string; messages?: Reado
     const sentIn = (b: B) => b.messages?.map((m) => sendOf(threadOf(id), m)?.run).find((run) => run !== undefined);
     // Cut from words before it that an agent said ask nothing: all that is left of the Request it stood in, so it stands there till the next drawing.
     const stood = (b: B) => { const was = b.messages?.map((m) => said.get(m.id)).find((run) => run !== undefined); return was !== undefined && boxes.every((x) => runs.get(runBox(x)) !== was || (!!x.messages?.length && x.messages.every((m) => m.asksNothing))) ? was : undefined; };
-    for (const b of boxes) if (!runs.has(runBox(b))) { runs.set(runBox(b), sentIn(b) ?? stood(b) ?? runOf(b)); if (guest(b)) guests.add(runBox(b)); }
+    // The question before him put again under another message stays where he reads it, its options with his scroll and his caret, till the next drawing.
+    const was = d.first.asked, putAgain = (b: B) => (was && b.kind === 'decision' && b.asking && sameAsked(was.asking, b.asking) && !boxes.some((x) => runBox(x) === was.box) ? runs.get(was.box) : undefined);
+    for (const b of boxes) if (!runs.has(runBox(b))) { runs.set(runBox(b), sentIn(b) ?? putAgain(b) ?? stood(b) ?? runOf(b)); if (guest(b)) guests.add(runBox(b)); }
     // One with something for him again is drawn whole, and stays so.
     for (const k of d.first.lines) if (!quiet.has(k)) { d.first.lines.delete(k); d.first.past.delete(k); }
     d.first.behind = [...quiet].some((k) => !d.first!.lines.has(k)) || boxes.some((b) => runs.get(runBox(b)) !== runOf(b));
   }
+  const asks = open.find((b) => b.kind === 'decision' && b.asking);
+  d.first.asked = asks ? { box: runBox(asks), asking: asks.asking! } : undefined;
   return d.first;
 }

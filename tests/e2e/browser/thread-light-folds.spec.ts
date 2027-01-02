@@ -2,19 +2,19 @@
  * What the lighter cards fold, count and line up (threads_light_card), at 1510, 390 and 320 px, made-up garden threads:
  *  1. By conversation the bar says what the List says: as many as the page has Acknowledge keys for, with a closed card whose
  *     answers he handled long ago asking for nothing.
- *  2. What he is through with is folded: neighbours of one thread are one line, "3 handled Requests", a press opens it to a line
+ *  2. What he is through with is folded: neighbours of one thread are one line, "Acknowledged", a press opens it to a line
  *     each, and nothing over it moves.
  *  3. His words with a picture: shut, no strip of it, "1 picture" beside More; open, the picture whole.
  *  4. "1 to 2 Choose", on the card a jump brought him to, starts where the card's words do; a phone, with no keys, has none.
- *  5. The foot of a narrow card: its keys are as tall as each other; what does not fit starts at the right edge, under the first row,
- *     and Acknowledge does not move as he opens what is handled.
+ *  5. The foot is one row at every width: the field for a new Request, then Acknowledge at the right edge; what is handled opens under
+ *     its line at the card's top, and the line stays where he pressed it.
  */
 import fs from 'node:fs'
 import { expect, test, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { holdServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { looksThrough, key, moved } from './thread-light-helpers'
+import { footKey, looksThrough, key, moved, wheelToMiddle } from './thread-light-helpers'
 import { cardSel, openLead, preparePage } from './thread-leave-stay-helpers'
 import { setScroll, shot } from './thread-look-helpers'
 import { removeTask, send } from './thread-reply-card-helpers'
@@ -103,14 +103,15 @@ for (const w of WIDTHS) {
     await at(page, 'org-threads-view-time').click()
     if (narrow) { await at(page, 'thread-time-way').click(); await page.getByTestId('thread-time-way-menu').getByText('By conversation').click() } else await at(page, 'org-threads-time-conversation').click()
     await expect(ackKey(page)).toContainText(`${READS} to acknowledge`)
-    await expect.poll(async () => { await setScroll(page, 1e6); return at(page, 'thread-time-list').locator('[data-needs-him]:not([data-each="decide"])').count() }, { message: 'a key for each', timeout: 20_000 }).toBe(READS)
+    await expect.poll(async () => { await setScroll(page, 1e6); return at(page, 'thread-time-list').locator('[data-needs-him]:not([data-each="decide"], .is-decision)').count() }, { message: 'a key for each', timeout: 20_000 }).toBe(READS)
     await expect(at(page, 'thread-time-item').and(page.locator('.is-line, .is-read')), 'nothing he is through with stands among them').toHaveCount(0)
     const done = at(page, 'thread-time-rest-done'), under = at(page, 'thread-time-list-rest')
     await expect(done).toHaveText('Done\u00b717')
     await expect(under).toHaveCount(0)
     await done.click()
     const lines = under.getByTestId('thread-time-handled-key')
-    await expect(lines).toHaveText([/^10 handled RequestsGarden jobs/, /^4 handled RequestsBed jobs/, /^3 handled RequestsPath jobs/])
+    await expect(lines).toHaveText([/^AcknowledgedGarden jobs/, /^AcknowledgedBed jobs/, /^AcknowledgedPath jobs/])
+    expect(await under.getByTestId('thread-time-handled').evaluateAll((all) => all.map((x) => (x as HTMLElement).dataset.holds))).toEqual(['10', '4', '3'])
     await expect(under.getByTestId('thread-time-item')).toHaveCount(0)
     const old = lines.nth(2)
     await old.scrollIntoViewIfNeeded()
@@ -120,7 +121,9 @@ for (const w of WIDTHS) {
     await expect(under.getByTestId('thread-time-line')).toHaveText([/^Request 3 Job 3 of the old/, /^Request 2 Job 2 of the old/, /^Request 1 Job 1 of the old/])
     await under.getByTestId('thread-time-line').first().click()
     await expect(under).toContainText('Job 3 is done')
-    await expect(under.getByTestId('thread-time-item').first(), 'handled, it says so').toContainText('Acknowledged')
+    const opened = under.getByTestId('thread-time-item').first().getByTestId('org-request-response')
+    await expect(opened, 'handled, and its time alone says when').toHaveAttribute('data-read', '')
+    await expect(opened.locator('.org-request-foot')).toHaveText(/^\s*[\w, :]+[AP]M\s*$/)
     await expect(under).not.toContainText('Needs you')
     await under.getByText('Acknowledged').first().scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
@@ -129,35 +132,29 @@ for (const w of WIDTHS) {
     await expect(under.getByTestId('thread-time-item')).toHaveCount(0)
   })
 
-  test(`${w}: a picture of his is counted while his words are shut, and whole when they are open`, async ({ page }) => {
+  test(`${w}: a picture of his has no room while his words are one line, which says there is one, and is whole when they are open`, async ({ page }) => {
     await open(page, w)
-    const card = page.locator(cardSel(ID(w, 'photo'))), long = card.locator('.org-request-mine').first(), short = card.locator('.org-request-mine').nth(1)
+    const card = page.locator(cardSel(ID(w, 'photo'))), both = card.locator('.org-request-mine.is-short')
     await card.scrollIntoViewIfNeeded()
     await framesDrawn(page, 8)
-    for (const [mine, says] of [[long, '1 picture'], [short, '2 pictures']] as const) {
-      await expect(mine.locator('.org-request-pictures')).toHaveText(says)
-      await expect(mine.locator('img').filter({ visible: true })).toHaveCount(0)
-      expect([32, 52], 'one line or two, and no room under them').toContain(Math.round((await edge(mine)).h))
-      const [count, more, words] = await Promise.all([edge(mine.locator('.org-request-pictures')), edge(mine.getByTestId('org-request-more')), edge(mine)])
-      expect([count.right <= more.left, more.right <= words.right, count.left >= words.left]).toEqual([true, true, true])
-    }
-    // Nothing of the short words is under the count: they end before it, or it has the line under them.
-    const words = await short.locator('.org-request-mine-words').evaluate((el) => {
-      const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), r = document.createRange(), at: Array<{ right: number; bottom: number }> = []
-      while (walk.nextNode()) { r.selectNodeContents(walk.currentNode); at.push(...[...r.getClientRects()].filter((x) => x.width > 0).map((x) => ({ right: x.right, bottom: x.bottom }))) }
-      return at
-    }), over = await edge(short.locator('.org-request-more'))
-    expect(words.length).toBeGreaterThan(1)
-    expect(words.filter((x) => x.bottom > over.top + 4 && x.right > over.left)).toEqual([])
+    await expect(both).toHaveCount(2)
+    const mine = [card.locator('.org-request-mine').first(), card.locator('.org-request-mine').nth(1)]
+    for (const his of mine) expect((await edge(his.getByTestId('org-thread-bubble'))).h, 'one line and the time, no room under it').toBeLessThanOrEqual(62)
+    await expect(mine[0]!.locator('.org-request-when')).toHaveText(/^1 picture \u00b7 \S/)
+    await expect(mine[1]!.locator('.org-request-when')).toHaveText(/^2 pictures \u00b7 \S/)
     await shot(page, card, `folds-${w}-picture`)
-    await long.getByTestId('org-request-more').click()
-    const img = long.locator('img')
-    await expect(img).toHaveCount(1)
-    await img.scrollIntoViewIfNeeded()
-    await expect.poll(async () => (await edge(img)).h, { message: 'the picture has loaded' }).toBeGreaterThan(80)
-    const [i, m] = await Promise.all([edge(img), edge(long)])
-    expect([i.top >= m.top, i.bottom <= m.bottom, i.right <= m.right]).toEqual([true, true, true])
-    await expect(long.locator('.org-request-pictures')).toHaveCount(0)
+    for (const [his, n] of [[mine[0]!, 1], [mine[1]!, 2]] as const) {
+      await his.getByTestId('org-thread-bubble').click({ position: { x: 30, y: 14 } })
+      const all = his.locator('img')
+      await expect(all).toHaveCount(n)
+      await expect(his.locator('.org-request-when'), 'in sight, they need no word').not.toContainText('picture')
+      for (const img of await all.all()) {
+        await img.scrollIntoViewIfNeeded()
+        await expect.poll(async () => (await edge(img)).h, { message: 'the picture has loaded' }).toBeGreaterThan(80)
+        const [i, m] = await Promise.all([edge(img), edge(his)])
+        expect([i.top >= m.top, i.bottom <= m.bottom, i.right <= m.right]).toEqual([true, true, true])
+      }
+    }
     await shot(page, card, `folds-${w}-picture-open`)
   })
 
@@ -170,42 +167,31 @@ for (const w of WIDTHS) {
     if (narrow) await expect(line).toBeHidden()
     else {
       await expect(line).toBeVisible()
-      const box = await edge(line.locator('kbd').first()), words = await edge(card.locator('.org-request-name').first())
+      const box = await edge(line.locator('kbd').first()), words = await edge(card.locator('.light-choices').first())
       expect(Math.abs(box.left - words.left), 'one left edge').toBeLessThanOrEqual(1)
       expect((await edge(card)).bottom - box.bottom, 'clear of the card\'s edge').toBeGreaterThanOrEqual(8)
     }
     await shot(page, card, `folds-${w}-choose${conversation ? '-conversation' : ''}`)
   })
 
-  test(`${w}: the foot is one row, or its second starts at the right edge; Acknowledge stays as he opens what is handled`, async ({ page }) => {
+  test(`${w}: the foot is one row, and the line of what is handled stays where he presses it`, async ({ page }) => {
     await open(page, w)
     for (const [c, handled] of [['garden', 10], ['beds', 4]] as const) {
-      const card = page.locator(cardSel(ID(w, c))), foot = card.getByTestId('org-thread-light-foot')
-      const reply = key(foot, 'Reply to thread\u2026'), line = foot.getByTestId('org-thread-handled'), ack = key(foot, `Acknowledge all ${UNREAD[c]}`)
+      const card = page.locator(cardSel(ID(w, c))), foot = card.getByTestId('org-thread-light-foot'), line = card.getByTestId('org-thread-handled'), list = card.getByTestId('org-thread-handled-list')
+      const reply = footKey(card), ack = key(foot, `Acknowledge all ${UNREAD[c]}`)
       await looksThrough(card)
       await foot.scrollIntoViewIfNeeded()
       await framesDrawn(page, 8)
-      await expect(line).toContainText(`${handled} handled`)
-      const check = async (all: Locator | null) => {
-        const [f, r, l, a] = await Promise.all([edge(foot), edge(reply), edge(line), edge(ack)]), x = all ? await edge(all) : null, right = f.right - parseFloat(await foot.evaluate((e) => getComputedStyle(e).paddingRight))
-        const row = (b: { top: number; bottom: number }) => (b.top + b.bottom) / 2
-        expect([Math.abs(row(l) - row(r)) <= 1, r.right <= l.left], 'the two at the left share the first row').toEqual([true, true])
-        expect(new Set([r, l, a, ...(x && narrow ? [x] : [])].map((b) => Math.round(b.h))).size, `one height: ${JSON.stringify([r.h, l.h, a.h, x?.h])}`).toBe(1)
-        expect(Math.abs(a.right - right), 'Acknowledge ends at the right edge').toBeLessThanOrEqual(2)
-        if (row(a) > row(l) + 1) expect(a.top, 'its row is under the first').toBeGreaterThanOrEqual(l.bottom)
-        else expect(a.left, 'beside the first two').toBeGreaterThanOrEqual(l.right)
-        if (x) { const same = Math.abs(row(x) - row(a)) <= 1; expect(same ? x.right <= a.left : x.top >= a.bottom && Math.abs(x.right - right) <= 14, `Expand all is before it or under it, at the right: ${JSON.stringify([x, a])}`).toBe(true); expect(x.left).toBeGreaterThanOrEqual(f.left) }
-      }
-      await check(null)
+      const [f, r, a] = await Promise.all([edge(foot), edge(reply), edge(ack)]), right = f.right - parseFloat(await foot.evaluate((e) => getComputedStyle(e).paddingRight))
+      expect(Math.abs((r.top + r.bottom) / 2 - (a.top + a.bottom) / 2), 'one row').toBeLessThanOrEqual(1)
+      expect([r.right <= a.left, r.right - r.left >= 90, Math.abs(a.right - right) <= 2], 'the field, then Acknowledge at the right edge').toEqual([true, true, true])
       await shot(page, foot, `folds-${w}-foot-${c}`)
-      const shut = await edge(line)
-      expect(await moved(page, [reply, ack], async () => { await line.click(); await expect(foot.getByTestId('org-request-all')).toBeVisible() }), 'nothing he pressed beside moves').toEqual([0, 0])
-      // Open, the line says "Collapse" at its end: it gets wider there, and nothing else of it moves.
-      const wide = await edge(line)
-      expect([wide.left - shut.left, wide.top - shut.top, wide.h - shut.h], 'the line stays where he pressed it').toEqual([0, 0, 0])
-      await check(foot.getByTestId('org-request-all'))
-      await shot(page, foot, `folds-${w}-foot-${c}-open`)
-      await line.click()
+      await expect(line).toHaveText('Acknowledged')
+      await expect(line).toHaveAttribute('data-holds', String(handled))
+      await wheelToMiddle(line)
+      expect(await moved(page, [line], async () => { await line.click(); await expect(list.locator('> li')).toHaveCount(handled) })).toEqual([0])
+      await shot(page, card, `folds-${w}-foot-${c}-open`)
+      expect(await moved(page, [line], async () => { await line.click(); await expect(list).toHaveCount(0) })).toEqual([0])
     }
   })
 }

@@ -12,6 +12,7 @@
  * Threads mode "On, as cards" of the + menu, as in chat-thread-card-foot.spec.ts.
  */
 import fs from 'node:fs'
+import { saysThrough, wholeAgain } from './card-look-run'
 import { expect, test, type Page } from '@playwright/test'
 import { MOCK_SESSION_ID, mockSession, open, waitForWs } from './mock-session-harness'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -109,7 +110,7 @@ test('a link in the words of a greyed chat card takes the pointer, the keyboard 
   // He acknowledges it: greyed in place.
   await ack.click()
   await expect(card).toHaveAttribute('data-ack-stay-box', '')
-  await expect(card.getByTestId('thread-ack-stay-label')).toBeVisible()
+  await expect(saysThrough(card)).toBeVisible()
   await expect(ack, 'its Acknowledge is gone').toBeHidden()
   // The link is as live as it was on the card not greyed: the pointer, the tab order, no aria-disabled.
   expect(before).toEqual({ tab: 0, off: null, pointer: 'auto' })
@@ -141,6 +142,8 @@ test('a link a plugin takes opens in that plugin from a card\'s words, before an
   const { hist, errors } = await openChat(page)
   const card = hist.locator(`[data-testid="chat-thread-card"][data-thread-id="${HERB_ID}"]`)
   const link = card.getByTestId('chat-thread-card-words').getByRole('link', { name: LINK_WORDS })
+  // Acknowledged by the test before, it is one row in the lighter look.
+  await wholeAgain(card)
   await expect(link).toBeVisible({ timeout: 30_000 })
   // The page's own registry, as a plugin's `walnut.ui.link` reaches it (web/src/plugins/link-handlers.ts).
   await page.evaluate(async () => {

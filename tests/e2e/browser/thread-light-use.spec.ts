@@ -1,21 +1,23 @@
 /**
  * What the lighter thread card must do in use (threads_light_card), on made-up threads, real server, real keys:
- *  1. A reply to one answer of a Request: the other, not read yet, keeps its black words, and so it is after a reload.
- *  2. An option picked with an answer begun in the field: the option goes alone, and the words stay in their row, "Not sent".
+ *  2. An option picked with an answer begun in the field: the option goes alone, and the words stay in their row, which is the Request's field now.
+ *     A picture he had put there goes with them; where that field has words of his already, each stays where he wrote it.
  *  3. What is sent to the whole thread stands in the field's place, with its time; nothing moves; a reload has it once.
  *  4. By conversation has a snoozed thread under "Snoozed", folded, and counts none of it as still to read.
- *  5. A handled Request that is open gets an answer: it stands on the card's own ground again.
+ *  5. A handled Request that is open gets an answer: it stands where it is, and nothing of it is grey.
  *  6. The key goes to a question whose card goes on far below: with its options all in the view, a number picks.
+ *  8. The key brought him to a card's one question and he scrolled the mark away: no key of the card acts till he goes to it again.
+ *  9. A question another ends under his eyes: the head says so in one line he can read, at 1568 and at 390, over nothing else.
  *  7. The line of a handled update of the agent's shows no marks of its look; a card with only that line has no empty band.
  */
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { LIVE_THREADS_FLAGS } from '../../helpers/live-threads-flags'
 import { discoverBrowserFixture } from './codex-test-audit'
 import { loadHome, seedColumns } from './draft-helpers'
 import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { framesDrawn } from './thread-close-motion-helpers'
-import { answer, key, moved } from './thread-light-helpers'
+import { key, looksThrough, moved, openFoot } from './thread-light-helpers'
 import { firstTurnOver, nodeOpens, nodeSays, removeTask, send, writeLeadThreads } from './thread-reply-card-helpers'
 import { threadsOf } from './thread-sweep-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
@@ -24,9 +26,10 @@ const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`, PROJECT =
 const FLAGS = { ...LIVE_THREADS_FLAGS, threads_request_response: true, threads_conversation_status: true, threads_time_view: true, threads_sweep: true, threads_light_card: true }
 const NOW = Date.now(), at = (min: number) => new Date(NOW - min * 60_000).toISOString()
 const id = (kind: string, n: number) => `${kind}-0f5c${STAMP.slice(-4).replace(/[^0-9a-f]/g, '0')}${String(n).padStart(4, '0')}`
-const N = { two: 1, pick: 2, thread: 3, aside: 4, again: 5, far: 6 } as const
+const N = { two: 1, pick: 2, thread: 3, aside: 4, again: 5, far: 6, picture1510: 7, both1510: 8, picture390: 9, both390: 10, void1568: 11, void390: 12 } as const
 type Name = keyof typeof N
-const OPTIONS = ['A new wheel', 'Mend the old one'], QUESTION = 'A new wheel or the old one?', FAR_QUESTION = 'Which tree goes first?'
+const OPTIONS = ['A new wheel', 'Mend the old one'], QUESTION = 'A new wheel or the old one?', FAR_QUESTION = 'Which tree goes first?', BELL = (w: number) => `A new bell for the ${w} door or the old one?`, SEAT = (w: number) => `A new seat for the ${w} chair or the old one?`
+const POST = (w: number) => `A new post for the ${w} gate or the old one?`
 // Six short answers: one long one would fold to its opening (long-answer.ts), and the card would end in the view.
 const BEDS = Array.from({ length: 6 }, (_, i) => `Bed ${i + 1} is dug and has its string.\n\nThe soil under bed ${i + 1} is dry.`)
 
@@ -45,9 +48,13 @@ const threads = () => [
   card('thread', 'The hen house', [request(3, 1, 180, 'paint the door', [['The door is green.', false]]), request(3, 2, 170, 'oil the lock', [['The lock turns.', false]])]),
   card('aside', 'The pear tree', [request(4, 1, 160, 'cut the pear', [['It waits for frost.', false]])], { snoozed: { until: new Date(NOW + 86_400_000).toISOString(), at: at(10) } }),
   card('again', 'The front steps', [request(5, 1, 150, 'sweep the steps', [['They are swept.', false]]), request(5, 2, 140, 'salt the steps', [['They are salted.', true]])]),
+  ...([1510, 390] as const).flatMap((w) => [card(`picture${w}`, `Which bell ${w}`, [request(N[`picture${w}`], 1, 190, 'mend the bell', [['The old one is dull.', false]], BELL(w))], asks(N[`picture${w}`], BELL(w), 189)),
+    card(`both${w}`, `Which seat ${w}`, [request(N[`both${w}`], 1, 186, 'mend the seat', [['The old one is torn.', false]], SEAT(w))], asks(N[`both${w}`], SEAT(w), 185))]),
+  ...([1568, 390] as const).map((w) => card(`void${w}`, `Which post ${w}`, [request(N[`void${w}`], 1, 182, 'mend the post', [['The old one leans.', false]], POST(w))], asks(N[`void${w}`], POST(w), 181))),
   card('far', 'Plant the hedge', [request(6, 1, 130, 'plant the hedge', [['Both are here.', false]], FAR_QUESTION), ...BEDS.map((said, i) => request(6, i + 2, 120 - i, `dig bed ${i + 1}`, [[said, false]]))], asks(6, FAR_QUESTION, 129)),
 ]
 
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64')
 const made: string[] = []
 let lead = '', sid = '', seeds = '', release: RestoreServerFlags | undefined
 test.describe.configure({ mode: 'default' })
@@ -60,7 +67,8 @@ test.beforeAll(async ({ request: api }) => {
   lead = (await send<{ task: { id: string } }>(api, 'post', '/api/v1/org/contact', { to: PROJECT })).task.id
   made.push(lead)
   sid = await firstTurnOver(api, walnutHome, lead)
-  writeLeadThreads(walnutHome, lead, threads())
+  // The end of its first turn may still be on its way into the same file, and would take these out of it.
+  await expect.poll(async () => { if ((await threadsOf(api, lead)).some((t) => t.id === id('th', N.two))) return true; writeLeadThreads(walnutHome, lead, threads()); return false }, { timeout: 60_000, intervals: [500] }).toBe(true)
   seeds = await nodeOpens(api, lead, { title: 'The seed list', text: '**The list has 12 seeds.** It is 3 more than last spring.', state: 'answered' })
   await send(api, 'patch', `/api/tasks/${lead}`, { threads_only: true })
 })
@@ -80,17 +88,35 @@ async function start(page: Page, width = 1510): Promise<(name: Name) => ReturnTy
 const row = async (page: Page, name: Name) => (await threadsOf(page.request, lead)).find((t) => t.id === id('th', N[name])) as unknown as { messages: Array<{ text: string; replies?: Array<{ acted?: { how: string; pick?: { label: string } } }> }> }
 const shot = async (page: Page, name: string) => { if (process.env.MY_OUT) await page.screenshot({ path: `${process.env.MY_OUT}/${name}.png` }) }
 
-test('a reply to one answer greys that one alone', async ({ page }) => {
-  const the = await start(page), other = the('two').getByText(TWO[0]), ink = () => other.evaluate((e) => getComputedStyle(e).color), was = await ink()
-  await key(answer(the('two'), TWO[1]), 'Reply').click()
-  // sweep-keys: the Enter of a field he types in.
-  await page.keyboard.type('Thank you')
-  await page.keyboard.press('Enter')
-  await expect(answer(the('two'), TWO[1])).toContainText('Replied')
-  await framesDrawn(page, 10)
-  await shot(page, '3-1510')
-  expect(await ink(), 'as black as it was').toBe(was)
-  await expect(answer(the('two'), TWO[0])).toContainText('Needs you')
+// Before the tests that act: three numbers here answered three questions, no mark on any.
+test('with the mark scrolled away from a card\'s one question, no key acts till he goes to it again', async ({ page }) => {
+  const the = await start(page, 1568), decide = pane(page).getByTestId('thread-sweep-decide'), marked = pane(page).locator('[data-light-here]'), note = pane(page).locator('.thread-sweep-note')
+  const to = async () => {
+    // One press a question, and each of them comes before the first again.
+    for (let i = 0; i < 2 * threads().filter((t) => 'needsAt' in t).length && !(await the('pick').evaluate((e) => e.contains(document.activeElement))); i++) { await decide.click(); await framesDrawn(page, 40) }
+    await expect(the('pick').locator('[data-light-here]')).toHaveCount(1)
+    await expect(the('pick')).toHaveAttribute('data-sweep-keys', 'armed')
+  }
+  await to()
+  await the('pick').hover()
+  await page.mouse.wheel(0, -240)
+  await expect(marked).toHaveCount(0)
+  await framesDrawn(page, 40)
+  await expect(the('pick')).toBeFocused()
+  await expect(the('pick').getByTestId('org-answer-option').first(), 'the question is in sight').toBeInViewport()
+  await expect(the('pick')).toHaveAttribute('data-sweep-keys', 'armed')
+  // sweep-keys: Enter and numbers with no answer marked.
+  for (const press of ['Enter', '1', '1', '1']) {
+    await page.keyboard.press(press)
+    await expect(note).toContainText('Go to one with the keys above first')
+    await framesDrawn(page, 20)
+    await expect(the('pick')).toBeFocused()
+    expect(await pane(page).locator('[data-testid="org-answer-option"][data-chosen="true"]').count()).toBe(0)
+  }
+  await shot(page, '9-1568-no-mark')
+  await decide.focus()
+  await to()
+  await expect(note).toBeEmpty()
 })
 
 test('an option goes alone; words he began for an answer of his own stay in their row, not sent', async ({ page }) => {
@@ -100,9 +126,9 @@ test('an option goes alone; words he began for an answer of his own stay in thei
   await page.keyboard.type(HALF)
   await framesDrawn(page, 10)
   const still = [box, box.getByTestId('org-answer-option').first(), box.locator('.light-choices'), box.locator('.org-thread-entry-meta')]
-  expect(await moved(page, still, async () => { await box.getByRole('button', { name: /Mend the old one/ }).click(); await expect(box.getByTestId('thread-stay-not-sent')).toBeVisible() })).toEqual([0, 0, 0, 0])
+  expect(await moved(page, still, async () => { await box.getByRole('button', { name: /Mend the old one/ }).click(); await expect(box.getByRole('button', { name: /Mend the old one/ })).toHaveAttribute('data-chosen', 'true') }, pane(page).getByTestId('threads-only-view'))).toEqual([0, 0, 0, 0])
   await expect(field, 'his words are where he wrote them').toHaveValue(HALF)
-  await expect(box.locator('.org-thread-entry-meta')).toContainText('Replied')
+  await expect(box.locator('.org-thread-entry-meta')).toContainText('Acknowledged')
   await expect(the('pick').getByTestId('org-thread-box-reply-sent')).toHaveCount(0)
   await expect.poll(async () => (await row(page, 'pick')).messages.map((m) => m.text)).toEqual(['mend the wheel', OPTIONS[1]])
   expect((await row(page, 'pick')).messages[0]!.replies![0]!.acted).toMatchObject({ how: 'choice', pick: { label: OPTIONS[1] } })
@@ -113,10 +139,48 @@ test('an option goes alone; words he began for an answer of his own stay in thei
   expect(kept, 'never lost').toBeGreaterThan(0)
 })
 
+for (const width of [1510, 390] as const) test(`${width}: a picture he put in the field of his own answer is in the same row after he picks an option`, async ({ page }) => {
+  const the = await start(page, width), box = the(`picture${width}`).locator('[data-decision-box]'), pictures = box.locator('.chat-attachment-list img'), words = `ring it at ${width}`
+  await box.locator('textarea').click()
+  // sweep-keys: words in a field.
+  await page.keyboard.type(words)
+  await box.locator('input[type="file"]').setInputFiles({ name: 'bell.png', mimeType: 'image/png', buffer: PNG })
+  await expect(box.locator('.chat-image-preview:not(.is-uploading)')).toHaveCount(1)
+  await framesDrawn(page, 30)
+  await box.getByRole('button', { name: /Mend the old one/ }).click()
+  await expect(box.getByTestId('org-decision-own-reply')).toBeVisible()
+  await framesDrawn(page, 60)
+  await shot(page, `2-${width}-picture`)
+  await expect(pictures.filter({ visible: true }), 'in sight where he put it').toHaveCount(1)
+  await expect(box.locator('textarea').filter({ visible: true })).toHaveValue(words)
+})
+
+for (const width of [1510, 390] as const) test(`${width}: words of his in the Request's own field and in the field of his own answer each stay where they are as he picks`, async ({ page }) => {
+  const HALF = `not before spring ${width}`, MINE = `paint the frame ${width}`, key = `draft:thread-follow:${id('th', N[`both${width}`])}:reply:${id('tm', N[`both${width}`] * 10 + 1)}`
+  // Begun in the Request's field before the question came.
+  await page.addInitScript(([k, v]) => { if (!localStorage.getItem(k!)) localStorage.setItem(k!, v!) }, [key, MINE])
+  const the = await start(page, width), card = the(`both${width}`), box = card.locator('[data-decision-box]'), own = card.getByTestId('org-request-own-row').locator('textarea')
+  await expect(own).toHaveValue(MINE)
+  await box.locator('textarea').click()
+  // sweep-keys: words in a field.
+  await page.keyboard.type(HALF)
+  await framesDrawn(page, 30)
+  const still = [box, box.getByTestId('org-answer-option').first(), box.locator('.light-choices'), own]
+  const pick = box.getByRole('button', { name: width === 1510 ? /Mend the old one/ : /A new wheel/ })
+  expect(await moved(page, still, async () => { await pick.click(); await expect(pick).toHaveAttribute('data-chosen', 'true') })).toEqual([0, 0, 0, 0])
+  await framesDrawn(page, 60)
+  await shot(page, `2-${width}-both`)
+  await expect(box.getByTestId('thread-stay-not-sent')).toHaveText('Not sent')
+  await expect(box.locator('textarea'), 'his answer, where he wrote it').toHaveValue(HALF)
+  await expect(own, 'his words for the Request, where he wrote them').toHaveValue(MINE)
+  await expect(own).toBeEditable()
+})
+
 for (const width of [1510, 390]) test(`${width}: what he sends to the whole thread stands in the field's place`, async ({ page }) => {
   const the = await start(page, width), foot = the('thread').getByTestId('org-thread-light-foot'), words = `Tell me the colour at ${width}`
   await foot.scrollIntoViewIfNeeded()
-  await key(foot, 'Reply to thread\u2026').click()
+  await looksThrough(the('thread'))
+  await openFoot(the('thread'))
   await page.keyboard.type(words)
   await framesDrawn(page, 10)
   const next = the('thread').locator('xpath=following-sibling::*[1]'), still = [the('thread'), foot, key(foot, 'Acknowledge all 2'), ...(await next.count() ? [next] : [])]
@@ -150,21 +214,21 @@ test('by conversation, what he put aside is under Snoozed', async ({ page }) => 
   await shot(page, '5-1510')
 })
 
-test('a handled Request with a new answer leaves the grey ground', async ({ page }) => {
+test('a handled Request with a new answer stands where he opened it, not grey', async ({ page }) => {
   const the = await start(page), handled = the('again').getByTestId('org-thread-handled')
   await handled.click()
-  await the('again').locator('.is-line .org-request-line-key').click()
-  const ground = () => the('again').locator('.light-handled > .org-thread-box:not(.is-line)').evaluate((e) => getComputedStyle(e).backgroundColor), grey = await ground()
+  const list = the('again').getByTestId('org-thread-handled-list'), ink = (el: ReturnType<typeof of>) => el.locator('.org-request-mine .org-thread-words').first().evaluate((e) => getComputedStyle(e).color)
+  await expect(list.locator('li.is-request')).toHaveCount(1)
+  const grey = await ink(list)
   await nodeSays(page.request, lead, id('th', N.again), { state: 'answered', reply: 'More salt went down at noon.' })
-  // He looks at the card: it waits behind "1 new".
-  await the('again').getByTestId('thread-light-news').click()
+  // He looks at the card: it waits, and the bar says "New".
+  await page.getByTestId('thread-light-new').filter({ visible: true }).click()
   await expect(the('again').getByText('More salt went down at noon.')).toBeVisible()
   await framesDrawn(page, 10)
   await shot(page, '7-1510')
   const box = the('again').locator('[data-testid="org-thread-entry"]').filter({ hasText: 'More salt went down at noon.' })
-  const now = await box.evaluate((e) => getComputedStyle(e).backgroundColor), own = await the('again').evaluate((e) => getComputedStyle(e).backgroundColor)
-  expect(now).not.toBe(grey)
-  expect([own, 'rgba(0, 0, 0, 0)']).toContain(now)
+  await expect(box).toHaveCount(1)
+  expect(await ink(box)).not.toBe(grey)
 })
 
 test('a number picks once every option is in the view, though the card goes on', async ({ page }) => {
@@ -199,6 +263,30 @@ test('the line of a handled update shows no marks, and no empty band stands over
   await expect(it).not.toContainText('**')
   await framesDrawn(page, 10)
   await shot(page, '9-1510')
-  const gap = await it.evaluate((e) => { const r = (q: string) => e.querySelector(q)!.getBoundingClientRect(); return r('[data-testid="org-thread-light-foot"]').top - r('[data-testid="org-thread-head"]').bottom })
-  expect(gap, 'one line between the name and the foot').toBeLessThanOrEqual(2)
+  const gap = await it.evaluate((e) => { const r = (q: string) => e.querySelector(q)!.getBoundingClientRect(); return r('[data-testid="org-thread-handled"]').top - r('[data-testid="org-thread-head"]').bottom })
+  expect(gap, 'no band between the name and the line').toBeLessThanOrEqual(12)
 })
+
+for (const w of [1568, 390] as const) {
+  test(`${w}: a question another ends under his eyes says why at the card's head, in words he can read`, async ({ page }) => {
+    const the = (await start(page, w))(`void${w}`)
+    await the.scrollIntoViewIfNeeded()
+    await expect(the.locator('.thread-light-stay')).toHaveCount(0)
+    const ended = await page.request.post('/api/v1/org/organize/outdated', { headers: { 'x-walnut-caller-sid': sid }, data: { node: lead, thread: id('th', N[`void${w}`]), why: 'The old post was sound after all' } })
+    expect(ended.ok(), await ended.text()).toBe(true)
+    const said = the.locator('.thread-light-head .thread-light-stay')
+    await expect(said).toContainText('No longer asked: The old post was sound after all', { timeout: 30_000 })
+    await said.evaluate((e) => e.scrollIntoView({ block: 'center' }))
+    await framesDrawn(page, 20)
+    // In one line, wide enough to read, over neither the title nor the menu.
+    const box = async (of: Locator) => (await of.boundingBox())!
+    const word = await box(said.locator('.thread-ack-stay-word').first()), label = await box(said.locator('.is-went').first()), head = await box(the.locator('.thread-light-head')), title = await box(the.locator('.thread-light-head .org-thread-title'))
+    await shot(page, `void-${w}`)
+    expect(word.width).toBeGreaterThan(w === 390 ? 120 : 400)
+    expect(word.height, 'one line').toBeLessThan(25)
+    expect(label.y).toBeGreaterThanOrEqual(head.y - 1)
+    expect(label.y + label.height).toBeLessThanOrEqual(head.y + head.height + 1)
+    if (w === 390) expect(label.y, 'under the title').toBeGreaterThanOrEqual(title.y + title.height - 1)
+    expect(label.x + label.width).toBeLessThanOrEqual((await box(the.locator('.thread-light-menu'))).x + 1)
+  })
+}

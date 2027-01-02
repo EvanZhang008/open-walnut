@@ -9,7 +9,7 @@
 import { describe, it, expect } from 'vitest'
 import fs from 'node:fs'
 import path from 'node:path'
-import { wordsNotAnswered } from '../../web/src/components/org/ThreadSentWords'
+import { deliveryNote, wordsNotAnswered } from '../../web/src/components/org/ThreadSentWords'
 import { heardOn } from '../../web/src/components/org/thread-drawn-now'
 import { drawLeft, leftMark } from '../../web/src/components/org/thread-left'
 import type { OrgThread, OrgThreadMessage } from '../../web/src/api/org-threads'
@@ -64,6 +64,8 @@ describe('his words on a card, from the record', () => {
   it('a reply he took back, and one an agent wrote for him, say so', () => {
     const src = fs.readFileSync(path.join(__dirname, '../../web/src/components/org/ThreadSentWords.tsx'), 'utf8')
     expect(src).toMatch(/withdrawn \? `Taken back before/)
+    const back = (wasRead: boolean) => deliveryNote({ id: 'tm-7', at: '2026-11-20T10:20:00.000Z', text: 'Green', via: 'follow-up', delivery: { state: 'dropped', at: '2026-11-20T10:21:00.000Z', withdrawn: true, ...(wasRead ? { wasRead: true } : {}) } } as OrgThreadMessage, 'Garden')
+    expect([back(false), back(true)]).toEqual(['Taken back before Garden read it.', 'Taken back. Garden had read it, and was told.'])
     expect(src).toMatch(/Sent for you by another task/)
     const server = fs.readFileSync(path.join(__dirname, '../../src/core/org/thread-reply.ts'), 'utf8')
     expect(server).toMatch(/state: 'dropped', at, withdrawn: true/)

@@ -40,6 +40,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, 
   const store = useTaskStoreActions();
   const [failed, setFailed] = useState(false);
   const asRequests = useExperimental('threads_request_response');
+  const light = useExperimental('threads_light_card');
   const kept = useKeptWaiting();
   const barRef = useHeaderFit();
   // Search inside this view (threads_search): its field under the bar (on a phone, behind the bar's key), its hits over the list.
@@ -69,7 +70,7 @@ export function SessionThreadsPane({ task, sessionId, barRightSlot, onShowChat, 
       </div>
       <ThreadsSearchRow search={search} />
       <ThreadsSearchHost search={search}>
-        <div className="session-threads-body">
+        <div className={`session-threads-body${light ? ' is-light' : ''}`}>
           {/* The words its session writes for a thread show on that card as they come (threads_card_stream). */}
           <SessionCardStream sessionId={sessionId}>
             {/* The user's bubble shows its message in the chat, beside this view or under it (thread-chat-beside.ts). */}

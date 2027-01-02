@@ -16,6 +16,7 @@ import { nodeSays, removeTask, send, startNode, writeLeadThreads } from './threa
 import { PROD } from './thread-leave-stay-helpers'
 import { openWaiting } from './threads-waiting-open'
 import { framesDrawn } from './thread-close-motion-helpers'
+import { LIGHT_RUN } from './card-look-run'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
 const STAMP = `${Date.now().toString(36)}${process.pid.toString(36)}`
@@ -106,6 +107,7 @@ const readable = (el: Locator, lines: string[]) => el.evaluate((root, all) => {
 }, lines)
 
 for (const [s, [w, h]] of SIZES.entries()) for (const [v, view] of VIEWS.entries()) test(`all he wrote is there to read: ${view}, ${w}`, async ({ page, request }) => {
+  test.skip(LIGHT_RUN, 'the lighter card has its own walk below, and its long words theirs in thread-light-long.spec.ts')
   test.setTimeout(300_000)
   const sid = leads.get(`${s}${v}`)!, id = (c: Card) => idOf(s, v, CARDS.indexOf(c))
   await page.setViewportSize({ width: w, height: h })
@@ -327,18 +329,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const light of [false, true]) te
     expect((await picks()).find((x) => x[0] === 'plum'), 'his first answer is as he gave it').toEqual(['plum', 'On Monday'])
     await expect(card(plum).locator('[data-decision-box][data-light-here]'), 'the mark is not on it').toHaveCount(0)
   })
-  await test.step('words to the whole thread, and under the decision, say that nobody replied', async () => {
-    await card(pear).getByTestId('org-thread-reply-key').click()
-    await page.keyboard.insertText('And who brings the ramp?')
-    await page.keyboard.press('Enter')
-    await framesDrawn(page, 30)
-    await shot(page, `${as}-thread-reply`)
-    await expect.soft(card(pear).locator('.light-foot-sent')).toContainText('And who brings the ramp?')
-    await card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply"]').click()
-    await page.keyboard.insertText('Can it come before noon?')
-    await page.keyboard.press('Enter')
-    await framesDrawn(page, 30)
-    await shot(page, `${as}-decision-reply`)
-    await expect.soft(card(plum).locator('[data-decision-box] [data-testid="org-thread-box-reply-sent"]')).toContainText('Can it come before noon?')
+  // The last row of an answered decision is the field of its Request, till words stand under it: then the field is under those.
+  await test.step('words he sends after his pick stand in the Request, in his bubble', async () => {
+    for (const [c, words, name] of [[pear, 'And who brings the ramp?', 'thread'], [plum, 'Can it come before noon?', 'decision']] as const) {
+      await card(c).getByTestId('org-decision-own-reply').or(card(c).getByTestId('org-request-own-row')).filter({ visible: true }).last().click()
+      await page.keyboard.insertText(words)
+      await page.keyboard.press('Enter')
+      await framesDrawn(page, 30)
+      await shot(page, `${as}-${name}-reply`)
+      await expect.soft(card(c).getByTestId('org-thread-bubble').filter({ hasText: words, visible: true })).toHaveCount(1)
+    }
   })
 })

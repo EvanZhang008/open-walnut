@@ -240,8 +240,11 @@ export function pressedParts(target: Element | null, parts: string): Element[] {
 /**
  * On a key that opens words over itself ("46 more lines" at the end of an opening): its own line is none that holds, its part does.
  * Held, the key stayed at the top edge and the words he asked for opened out of sight above it (2026-12-28, 390 px: 272 px).
+ * So is the word of what he did with an answer ("Acknowledged"): his Undo takes it away, and the same word on the card's top line
+ * was taken for it, which scrolled the list there.
  */
 export const OPENS_ABOVE = 'data-opens-above';
+const holdsNot = (line: Node): boolean => !!line.parentElement?.closest(`[${OPENS_ABOVE}]`);
 
 /** One thing of the part he looks at that holds (partSeen): a part, or a line in it (a character of a text node, or a picture), and its top in the row as read. */
 export interface PartHold { node: Node; offset: number; top: number; /** His field, his words in it as it was read. */ typed?: boolean; /** A part's own name (PART_NAME) and its height as it was read: openedAgain. */ name?: string; tall?: number }
@@ -281,7 +284,7 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
   const looked = () => heldPartIndex(at, r.top - edge, r.bottom - edge, view);
   const add = (k: number): void => {
     const p = list[k]!, line = at[k]!.top < -ANCHOR_SLOP_PX ? topLineIn(p, edge, edge + view) : null;
-    if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    if (line && !holdsNot(line.node)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     for (const o of pressedParts(p, look.parts)) {
       if (o === row || !row.contains(o)) continue;
       const b = o.getBoundingClientRect(), name = o.getAttribute(PART_NAME);
@@ -304,10 +307,10 @@ export function lookedPart(row: Element, look: PartLook, edge: number, view: num
     // None there from the middle down (it is under a message's last words, or in the head over them): the row's next line or the last
     // one over the middle, the nearer. The part's own top moved the words he reads by what came in between (2026-12-30: 82, then 132 px).
     const mid = edge + view / 2, from = at[k]!.top < view / 2 && mid < end, own = from ? topLineIn(list[k]!, mid, Math.min(end, last)) : null;
-    const next = from && !own ? topLineIn(row, mid, Math.min(end, last)) : null, before = from && !own ? linesOver(list[k]!, edge, Math.min(mid, last), r.top)[0] : undefined;
+    const next = from && !own ? topLineIn(row, mid, Math.min(end, last)) : null, before = from && !own ? linesOver(list[k]!, edge, Math.min(mid, last), r.top).find((x) => !holdsNot(x.node)) : undefined;
     const over = before && (!next || mid - (before.top + r.top) < next.top - mid), line = own ?? (over ? null : next);
     if (over) holds.push(before);
-    if (line && !line.node.parentElement?.closest(`[${OPENS_ABOVE}]`)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
+    if (line && !holdsNot(line.node)) holds.push({ node: line.node, offset: line.offset, top: line.top - r.top });
     add(k);
   };
   if (part) {

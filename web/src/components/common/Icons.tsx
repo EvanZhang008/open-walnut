@@ -128,8 +128,9 @@ export const ICON_HISTORY = <svg width="14" height="14" viewBox="0 0 16 16" fill
 /** Three boxes joined as a tree: the org chart (the CEO over the VPs). */
 export const ICON_ORG_CHART = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round"><rect x="5.5" y="1.5" width="5" height="4" rx="1"/><rect x="1.5" y="10.5" width="5" height="4" rx="1"/><rect x="9.5" y="10.5" width="5" height="4" rx="1"/><path d="M8 5.5v2.5M4 10.5V8h8v2.5"/></svg>;
 /** Three dots, lying: the key that opens a menu. The one drawing of a key's dots, and they never stand upright,
- *  so every menu key looks the same (guarded by tests/web/kebab-icon-guard.test.ts). */
-export const ICON_MORE = <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>;
+ *  so every menu key looks the same (guarded by tests/web/kebab-icon-guard.test.ts). `overflow`: an svg clips its box by itself, and a
+ *  long list has two of these an item, each one more clip for the browser to lay in place on every frame of a scroll. */
+export const ICON_MORE = <svg width="14" height="14" viewBox="0 0 16 16" fill="currentColor" overflow="visible"><circle cx="3.5" cy="8" r="1.25"/><circle cx="8" cy="8" r="1.25"/><circle cx="12.5" cy="8" r="1.25"/></svg>;
 /** Arrow into a tray: download. */
 export const ICON_DOWNLOAD = <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"><path d="M8 2v8.5M4.5 7L8 10.5 11.5 7"/><path d="M2.5 13.5h11"/></svg>;
 /** Arrow out of a square: open in another app. */

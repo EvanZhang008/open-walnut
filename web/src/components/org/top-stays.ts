@@ -22,6 +22,7 @@ import { asAsked, asksHim, type AskedRow } from './kept-question';
 import { ANY, drawnOf, knownOf, readOn, repliesOf, showWaits, waitingOf, type Known } from './news-later';
 import { isOnCard, useLeftCard } from './on-card';
 import type { OrgThreadsState } from './org-threads-state';
+import { sameAsked } from './same-ask';
 import { cardsWithWords } from './stay-writing';
 
 const same = (a: OrgThread, b: OrgThread): boolean => a.id === b.id && a.owner?.task_id === b.owner?.task_id;
@@ -38,8 +39,6 @@ export function hisMove(was: OrgThread, now: OrgThread, at: number = Date.now())
   return now.ackedAt !== was.ackedAt || now.messages.some((m) => !had.has(m.id) && onIt(was, m)) || [...repliesOf(now)].some(([k, r]) => his.has(k) && (hisOwnAct(r.acted?.how) || !!r.snoozed));
 }
 
-/** One and the same question: by its id, or by its words where one of them was stored before questions had ids. */
-const sameAsk = (a: { askId?: string; ask?: string }, b: { askId?: string; ask?: string }): boolean => (a.askId && b.askId ? a.askId === b.askId : !!a.ask && a.ask === b.ask);
 
 const FIELDS = new WeakMap<OrgThread, OrgThread>();
 /** `drawn`, answered in the field `was` had: the same object for the same one. */
@@ -81,12 +80,12 @@ export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = 
   readOn(had, now, () => waited, undefined, true);
   // The question on show in new words, with the same choices, is no other one: it is read where it stands.
   const at = asAsked(was);
-  showWaits(had, ({ decides, reply }) => decides && sameAsk(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
+  showWaits(had, ({ decides, reply }) => (decides || reply.kind === 'ask') && sameAsked(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
   const goes = moves || hisMove(was, now);
   if (had.waits.size && goes) showWaits(had);
   const all = standsAs(had, was), drawn = waited && !goes ? lessChat(all, was) : all;
   // Its task's question, asked by the thread itself since: the same one, in another field. His is the one he is in.
-  return (on || writes) && was.heldAsk && !drawn.heldAsk && !had.waits.size && asksHim(drawn) && sameAsk(at, asAsked(drawn)) && !goes ? inField(drawn, was) : drawn;
+  return (on || writes) && was.heldAsk && !drawn.heldAsk && !had.waits.size && asksHim(drawn) && sameAsked(at, asAsked(drawn)) && !goes ? inField(drawn, was) : drawn;
 }
 
 /**
