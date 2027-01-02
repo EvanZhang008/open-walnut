@@ -431,6 +431,7 @@ export async function applyNeedsCard(taskId: string, sessionId: string, card: Ca
   if (apart) await asks.keepApartFromCard(taskId, target, op?.since);
   // The task's own ask, when it is this decision, is the thread's from now on: shown once (thread-report-ask.ts).
   await asks.askNowOnThread(taskId);
+  if (read && !apart) await (await import('./ask-explained.js')).explainOnCard(taskId, null, { counted: true });
   const beside = await (await import('./ask-beside-reply.js')).besideLine(taskId, target, { covers: !!card.covers, sid: sessionId, ...(op?.since ? { since: op.since } : {}) });
   const now = opened ? undefined : (await store.readThreads(taskId)).threads.find((t) => t.id === target), told = now && [idle && `${target}: ${idle}`, read && !apart && sameAsSaid(shownAskId(now)), othersAskNote(before, now, patch)].filter(Boolean).join(' ');
   return { ...(opened ? { opened } : {}), ...(beside ? { beside } : {}), ...(told ? { others: [now.askId ?? '', told] as [string, string] } : {}) };

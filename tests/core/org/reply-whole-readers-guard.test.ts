@@ -108,7 +108,6 @@ const CALLERS: Record<string, [number, string]> = {
   'src/core/sessions/status-thread-line.ts descriptionOf': [3, 'newWords, the settled onCard compare and same: the line pipeline\'s compares'],
   'src/core/org/reply-card-op.ts descriptionOf': [1, 'saysWhatStands: a line that says what the op left standing'],
   'src/core/org/reply-card-decision.ts descriptionOf': [2, 'asksStanding and standingNews: the decision that stands, whole, beside what a line asking it again says'],
-  'src/core/org/ask-alike.ts descriptionOf': [1, 'cardRead: whether a question said to be new is the same write sent twice, compared on the server and never handed on'],
   'src/core/org/ask-words.ts descriptionOf': [5, 'whether a question put again has words on its card, and whether a write says more than they do: compared on the server and never handed on'],
   'src/core/org/choice-reads.ts descriptionOf': [1, 'the decision\'s own words when no unread entry holds them (decisionWordsOf): the description\'s head, the one pick the card and the server\'s read of his choice share'],
   'src/core/org/thread-box-follow-up.ts descriptionOf': [1, 'the few words of the summary box a box\'s Follow up follows, for the node\'s note (boxQuestionOf, cut)'],

@@ -113,6 +113,8 @@ export interface WithRequestsOpts {
   replaces?: { thread: string; ids: readonly string[] };
   /** What the write says of the decision it puts on a card: the one that waits there, or another (WriteOpts.decides). */
   decides?: Decides;
+  /** The question it puts as a new one was told apart from the task's report's in the same words (ThreadDoor.newId). */
+  apart?: boolean;
   /** The node whose file this is. */
   node: string;
   /** The marks the node holds (thread-numbers.ts). */
@@ -236,7 +238,7 @@ export function withRequests(cur: ThreadsFile, next: ThreadsFile, o: WithRequest
   if (!o.move) for (const e of live) if (acting(e)) keepChoices(e, curThreads.get(e.t.id));
   const reactions = numberRequests(live, marks, curThreads, heldBefore);
   // A decision only its card shows gets its message here, so all below treats it as any other; an Undo gives back what was.
-  if (!o.move?.back) { fileAsks(touched, curThreads, o.at); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
+  if (!o.move?.back) { fileAsks(touched, curThreads, o.at, (id) => !!o.apart && o.decides?.get(id) === 'new'); cur = { ...cur, threads: cur.threads.map((t) => curThreads.get(t.id) ?? t) }; }
   const holds = o.file && live.find((e) => e.t.id === o.file!.thread && acting(e));
   if (holds) o.file!.put(holds);
   const again: AskedAgain = (e, askId, since) => askedAgain(curThreads.get(e.t.id), askId, since);

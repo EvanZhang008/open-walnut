@@ -132,8 +132,12 @@ function placedAsk(t: OrgThread, now: OrgThread, at: string): Unfiled | null {
   return { key, reply: { at: held.at, filedAt: at, kind: 'ask', from: 'ask', placed: true, text: placeWords(held), ask: held.ask, askId: held.id, ...(held.options?.length ? { options: [...held.options] } : {}) } };
 }
 
-/** The same for each card a write changes, once its messages have numbers: the very same message on the card as it was (`before`) and as the write leaves it. */
-export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread>, at: string): void {
+/**
+ * The same for each card a write changes, once its messages have numbers: the very same message on the card as it was (`before`) and as the write leaves it.
+ * `apart`: the write puts a question there that is another than the report's, whatever its words; by the words alone they are one, and the
+ * report's, which the card shows no more, would be before him nowhere.
+ */
+export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread>, at: string, apart: (id: string) => boolean = () => false): void {
   for (const e of changed) {
     const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && unfiledAsk(was);
     // One hidden by a later result is asked by the card's own state while it is in needs with it: only a write of the agent that takes it out, or asks another, needs the mark.
@@ -144,7 +148,7 @@ export function fileAsks(changed: readonly Edit[], before: Map<string, OrgThread
     before.set(was.id, had.t);
   }
   for (const e of changed) {
-    const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && !(was.reportAsk && sameQuestionText(was.reportAsk, e.t)) && placedAsk(was, e.t, at), had = was && new Edit(was);
+    const stored = before.get(e.t.id), was = stored && numberedAs(stored, e.t), ask = was && (apart(e.t.id) || !(was.reportAsk && sameQuestionText(was.reportAsk, e.t))) && placedAsk(was, e.t, at), had = was && new Edit(was);
     if (!ask || !had || !e.head(ask.key)) continue;
     const filed = put(e, ask)!, head = had.head(ask.key)!;
     head.set({ replies: [...head.replies(), filed] });

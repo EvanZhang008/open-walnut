@@ -420,7 +420,7 @@ async function saveTaskReport(
   await updateTaskRaw(task.id, (cur) => ({ status_report: withoutAnswered(withoutTaken(withTakenCarried(stored, cur.status_report, task.status_report), over?.q.id, over?.over), answersOf(cur)), ...askSnoozeCarried(cur, report), ...held(cur, stored) }), { emitEvent: true, source: 'report-set' });
   const card = beside ? await cardForBeside(task, prev!) : undefined;
   // The question of one of its cards: what this report says under it goes on that card (org/ask-explained.ts).
-  await (await import('../org/ask-explained.js')).explainOnCard(task.id, task.status_report);
+  await (await import('../org/ask-explained.js')).explainOnCard(task.id, task.status_report, { counted: !!countedAs });
   // The line that an earlier place did not hold (status-question.ts) is over: this one does.
   if (report.decision_owner && sid) (await import('./status-riding.js')).unrideLine(sid, `same-as:${task.id}`);
   // The phase follows as the task's own report would move it (report-phase.ts), written as the

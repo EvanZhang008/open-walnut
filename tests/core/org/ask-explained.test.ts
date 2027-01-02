@@ -183,6 +183,15 @@ describe.each([['files', false], ['the database', true]] as const)('on %s', (_na
     const [t] = await asking()
     expect([drawn(t).says, t.options.map((o: Any) => o.label), behind(t)]).toEqual([NEW, over.ask_options, [FIRST]])
   })
+  it.each(['report', 'a status answer'] as const)('the question of this turn\'s card is reported as a new one and counted as that one: it says what each place said, once, and later reports add none: by %s', async (door) => {
+    const say = (m: string, more = '') => (door === 'report' ? report(m, more ? { ask_id: 'new' } : {}) : turnEnds(answer(ASK, m, more)))
+    await card(); const before = await last()
+    await later(); await say(N(0), '\nFOR_USER_ASK_ID: new')
+    const both = `${before.reply}\n\n${N(0)}`, all = async () => { const t = await last(); return [t.reply, replies(t).filter((r) => r.kind === 'ask').map((r) => r.text), (await asking()).length] }
+    expect(await all()).toEqual([both, [both], 1])
+    for (const w of [N(1), N(2)]) { await later(); await say(w) }
+    expect(await all()).toEqual([both, [both], 1]); expect(await last()).toMatchObject({ askId: before.askId, needsAt: before.needsAt })
+  })
   it.each(['report', 'a status answer'] as const)('a question that has no words yet takes the first explanation, and no later one: by %s', async (door) => {
     const say = (m: string) => (door === 'report' ? report(m) : turnEnds(answer(ASK, m)))
     await card(ASK); for (const w of [N(0), N(1), N(2)]) { await later(); await say(w) }

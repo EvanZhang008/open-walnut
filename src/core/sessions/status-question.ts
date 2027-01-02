@@ -339,7 +339,7 @@ async function saveStatusAnswer(
   // the next status answer (org/thread-report-ask.ts askNowOnThread; review 2026-11-25).
   if (holdsAsk) await (await import('../org/thread-report-ask.js')).askNowOnThread(taskId);
   // A question a card asks already: what the answer says under it goes on that card (org/ask-explained.ts).
-  if (holdsAsk) await (await import('../org/ask-explained.js')).explainOnCard(taskId, prev);
+  if (holdsAsk) await (await import('../org/ask-explained.js')).explainOnCard(taskId, prev, { counted: !!await (await import('../org/thread-report-ask.js')).newCountedNote(taskId, settled, prev) });
   // No model judges here whether the turn's reply answered a question of his, and Walnut merges no
   // thread on such a verdict: that answered check was the experiment threads_each_question, removed
   // 2026-12-19 with its off behaviour for everyone, its module deleted (review 2026-12-20 A1); a quoted

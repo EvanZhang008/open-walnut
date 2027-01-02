@@ -8,7 +8,7 @@ import type { OrgThread } from './threads-model.js';
 import { plainLabels } from '../../lib/card-question.js';
 import { isDecisionId, sentTwice, type AskMemory, type AskRead, type DecisionWords } from '../ask-decision.js';
 import { threadAskText } from './thread-task-ask.js';
-import { descriptionOf, splitEarlier, type Described } from './thread-reply-view.js';
+import { ownWordsOf, splitEarlier, type Described } from './thread-reply-view.js';
 import { bare } from './thread-text-stands.js';
 import { THREAD_ANSWER_MAX, clipTo } from './thread-answer-max.js';
 import { asksDecision, keptDecisions, leftBeside, questionsOn } from './undecided.js';
@@ -76,9 +76,9 @@ const asKept = (words: string | undefined): string => bare(clipTo(words ?? '', T
 /** A question as a write puts it, `r`, its words as a message keeps them. Pure. */
 export const keptRead = (r: AskRead): AskRead => ({ ...r, ask_more: asKept(r.ask_more) });
 
-/** All he reads of the question card `t`, in needs, asks, as the one rule for a write sent twice compares it (ask-decision.ts sentTwice). Pure. */
+/** The question card `t`, in needs, asks, as its writer put it, for the one rule of a write sent twice (ask-decision.ts sentTwice): a report's words under it are no part of that write. Pure. */
 export const cardRead = (t: Pick<OrgThread, 'ask' | 'options'> & Described): AskRead => ({
-  state: 'needs', ask: t.ask, ask_more: bare(splitEarlier(descriptionOf(t) ?? '').head),
+  state: 'needs', ask: t.ask, ask_more: bare(splitEarlier(ownWordsOf(t)).head),
   ask_options: (t.options ?? []).map(({ label, detail, recommended }) => ({ label, detail, recommended })) as AskRead['ask_options'],
 });
 

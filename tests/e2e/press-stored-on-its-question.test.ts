@@ -71,6 +71,9 @@ const stored = async (w: Node): Promise<Any[]> => (await readThreads(w.id)).thre
 /** Every stored message that asks: its question, his choice on it, whether he acted on it, the choices it offers. */
 const asked = async (w: Node) => (await stored(w)).flatMap((t) => [t.opener, ...t.messages]).flatMap((m: Any) => m?.replies ?? []).filter((r: Any) => r.kind === 'ask')
   .map((r: Any) => ({ ask: r.ask, id: r.askId, pick: r.acted?.pick?.label, acted: !!r.acted, options: r.options }))
+/** The questions that wait for him on his cards, as his page is served them: each card's own and those left open beside it. */
+const waiting = async (w: Node): Promise<Array<[string, string]>> => ((await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads as Any[]).filter((t) => !t.closed)
+  .flatMap((t) => [...(t.heldAsk ? [[t.heldAsk.id, t.heldAsk.more]] : []), ...[t.opener, ...t.messages].flatMap((m: Any) => m?.replies ?? []).filter((r: Any) => r.kind === 'ask' && !r.acted && r.askId !== t.heldAsk?.id).map((r: Any) => [r.askId, r.text])] as Array<[string, string]>)
 /** The card that asks him `q` now, as his page is served it. */
 const cardOf = (w: Node, q: Question): Promise<Any> => vi.waitFor(async () => {
   const t = (await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads.find((x: Any) => x.ask === q.ask && x.state === 'needs' && !x.closed)
@@ -141,19 +144,35 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     await settled(w)
     const hedge = (await stored(w)).find((t) => t.id === card)!.askId
     expect(hedge).toMatch(/^ask-/); expect(hedge).not.toBe(shed)
-    const both = async () => { const r = (await getTask(w.id)).status_report!; return [r.state === 'needs' ? r.ask_id : undefined, (await asked(w)).filter((x) => !x.acted && x.id === hedge).length] }
+    const both = async () => { const r = (await getTask(w.id)).status_report!; return [[...(await asked(w)).filter((x) => !x.acted), ...(r.state === 'needs' && r.ask ? [{ id: r.ask_id }] : [])].some((x) => x.id === shed) ? shed : undefined, (await asked(w)).filter((x) => !x.acted && x.id === hedge).length] }
     expect(await both()).toEqual([shed, 1])
+    // His page draws what the cards hold: left to the report alone, the first would be on none once the card asks the other.
+    const shedWaits = async () => (await waiting(w)).filter(([id]) => id === shed); expect(await shedWaits()).toEqual([[shed, SHED.more]])
     // Its next report says its own question again, with no id: still that one.
-    await report(w, SHED); expect(await both()).toEqual([shed, 1])
+    await report(w, SHED); expect(await both()).toEqual([shed, 1]); expect(await shedWaits()).toEqual([[shed, SHED.more]])
     // A later line that asks it with other words, however it says so: the card's own question has them, and the report's is as it was.
     for (const [i, more] of ['', ' covers="yes"', ' decision="same"'].entries()) {
       const words = `I cut the hedge on day ${i + 1}.`
       await line(w, card, HEDGE, words, more)
       expect((await stored(w)).find((t) => t.id === card), more || 'nothing said').toMatchObject({ askId: hedge, reply: words }); expect(await both(), more || 'nothing said').toEqual([shed, 1])
+      expect(await shedWaits(), more || 'nothing said').toEqual([[shed, SHED.more]])
     }
     const t = (await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads.find((x: Any) => x.id === card)
     await answers(w, { ...t, askId: hedge, options: HEDGE.picks.map((label) => ({ label })) }, 'No')
-    expect(await both()).toEqual([shed, 0])
+    expect(await both()).toEqual([shed, 0]); expect(await shedWaits()).toEqual([[shed, SHED.more]])
+    // And it is his to answer where it waits, by its own id.
+    const asks = ((await call('GET', `/api/v1/tasks/${w.id}/threads?rows=whole&limit=100`)).threads as Any[]).find((x) => x.heldAsk?.id === shed || x.messages.concat(x.opener ?? []).some((m: Any) => m.replies?.some((r: Any) => r.askId === shed)))
+    await answers(w, { ...asks, askId: shed, options: SHED.picks.map((label) => ({ label })) }, 'Yes')
+    expect([await both(), await waiting(w)]).toEqual([[undefined, 0], []])
+    expect((await asked(w)).filter((r) => r.pick).map((r) => [r.id, r.pick]).sort()).toEqual([[shed, 'Yes'], [hedge, 'No']].sort())
+  })
+
+  it('a card asks, and two reports later the task puts the same words as a new question: each waits on a card, with what was said of it', async () => {
+    const w = await gardenOf(true), SHED: Question = { ask: 'Go ahead?', picks: ['Yes', 'No'], more: 'I paint the shed.' }, HEDGE: Question = { ...SHED, more: 'I cut the hedge.' }
+    await line(w, (await stored(w))[0].id, HEDGE, HEDGE.more, ' decision="new"')
+    await call('PUT', `/api/v1/tasks/${w.id}/report`, { state: 'working', does: 'Measuring the shed.' }, w.sid); await settled(w); await new Promise((r) => setTimeout(r, 20))
+    await report(w, SHED, 'new')
+    const all = await waiting(w); expect(all.map(([, words]) => words).sort()).toEqual([HEDGE.more, SHED.more]); expect(new Set(all.map(([id]) => id)).size).toBe(2)
   })
 
   // One turn's two doors in the very same words are one question, said new or not: its writer hears it, or takes one answer for two.
@@ -167,6 +186,11 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const waits = (await asked(w)).filter((r) => !r.acted), r = (await getTask(w.id)).status_report!
     expect([waits.length, r.state === 'needs' && !!r.ask], 'one waits').toEqual([1, false])
     expect(JSON.stringify(said)).toContain(`Counted as the same question as ${waits[0]!.id}, asked already; another matter needs other words.`)
+    // Explained twice, as two: the one that waits says both, each once.
+    const says = async () => { const t = (await stored(w)).find((x) => x.id === card), on = (await waiting(w)).find(([x]) => x === waits[0]!.id)!; return [t.reply, on[1]].map((x: string) => [HEDGE.more, SHED.more].map((words) => x.split(words!).length - 1)) }
+    expect(await says()).toEqual([[1, 1], [1, 1]])
+    // A report that asks it once more in other words adds none: the card's words are its writer's from there on.
+    await report(w, { ...SHED, more: 'The paint is dry by noon.' }); expect(await says()).toEqual([[1, 1], [1, 1]]); expect(JSON.stringify(await stored(w))).not.toContain('dry by noon')
     // The card's own, by the very same write again.
     if (door === 'a thread_update') expect((await update(HEDGE, { decision: 'new' })).card_note).toContain(`Counted as the same question as ${waits[0]!.id},`)
   })
@@ -190,7 +214,7 @@ describe.each([['the database', true], ['files', false]] as const)('on %s', (_na
     const said = await call('PATCH', `/api/v1/tasks/${w.id}/threads/${card}`, { state: 'needs', ask: SHED.ask, options: SHED.picks, reply: 'I cut the hedge.', decision: 'new', user_kind: 'user_own', user_kind_why: 'The hedge is his own' }, w.sid)
     await settled(w)
     expect(said.card_note ?? '').not.toContain('Counted as')
-    expect((await getTask(w.id)).status_report).toMatchObject({ state: 'needs', ask_id: shed })
+    expect(await waiting(w)).toContainEqual([shed, SHED.more]); expect(await waiting(w)).toHaveLength(2)
     const own = (await stored(w)).find((t) => t.id === card)!.askId; expect(own).toMatch(/^ask-/); expect(own).not.toBe(shed)
   })
 

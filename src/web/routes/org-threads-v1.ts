@@ -316,11 +316,10 @@ async function turnSince(node: string, by: ThreadWriter, sid: string | undefined
 async function askedOnce(node: string, t: OrgThread, patch: ThreadPatch, by: ThreadWriter, sid: string | undefined, sameOut: () => void): Promise<OrgThread> {
   if (patch.state !== 'needs' || by === 'human') return t
   const asks = await import('../../core/org/thread-report-ask.js')
-  if (patch.decision === 'new') {
-    const kept = await asks.keepApartFromCard(node, t.id, await turnSince(node, by, sid))
-    if (kept === 'same') sameOut()
-  }
-  if (!await asks.askNowOnThread(node)) return t
+  const counted = patch.decision === 'new' && await asks.keepApartFromCard(node, t.id, await turnSince(node, by, sid)) === 'same'
+  if (counted) sameOut()
+  const taken = await asks.askNowOnThread(node), told = counted && await (await import('../../core/org/ask-explained.js')).explainOnCard(node, null, { counted })
+  if (!taken && !told) return t
   return (await readThreads(node)).threads.find((x) => x.id === t.id) ?? t
 }
 
