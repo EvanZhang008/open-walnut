@@ -122,7 +122,7 @@ export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: str
   // What he has before him already, asked again as it stood, is nothing new to decide.
   const drew = asking && askingOf(drawnOf(had, now), now, had.row);
   for (const [k, { on, r }] of here) {
-    const more = `${REWORDED}${k}`, decides = !!asking && asking.has(questionOf(r)) && !drew!.has(questionOf(r));
+    const more = `${REWORDED}${k}`, decides = !!asking && (asking.has(questionOf(r)) || (r === put && asking.has(`ask ${r.askId ?? r.ask ?? ''}`))) && !drew!.has(questionOf(r));
     if (had.waits.has(more)) had.waits.set(more, { ...had.waits.get(more)!, on, reply: r });
     else if (reworded(k, r)) { if (!t.closed && sees(on, t.updatedAt)) { had.waits.set(more, { on, reply: r, his: true, decides }); came = true; } else before.delete(k); }
     const was = had.waits.get(k);
