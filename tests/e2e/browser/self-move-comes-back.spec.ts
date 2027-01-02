@@ -98,18 +98,36 @@ const listAt = (page: Page, id?: string) => page.evaluate(({ sel, id }) => {
   return { id: row?.dataset.taskId ?? null, top: row ? Math.round(row.getBoundingClientRect().top - edge) : null, scroll: Math.round(box.scrollTop), left: Math.round(box.scrollHeight - box.clientHeight - box.scrollTop) }
 }, { sel: LIST, id })
 
+/**
+ * Where the rows of this walk stand in Home's list, in the order the list has them: how far it is wheeled for row `n`
+ * of them to be the first whose top shows, and the ones above it. The server holds the tasks of every other spec
+ * too, so a fixed distance lands on another row on each server.
+ */
+const walkRow = (page: Page, own: readonly string[], n: number) => page.evaluate(({ sel, own, n }) => {
+  const el = document.querySelector<HTMLElement>(sel)!
+  const box = el.classList.contains('is-stacked') ? el : el.querySelector<HTMLElement>('.todo-panel-list, .todo-pinned-list-scroll') ?? el
+  const mine = Array.from(box.querySelectorAll<HTMLElement>('[data-task-id]')).filter((r) => own.includes(r.dataset.taskId!) && r.getBoundingClientRect().height > 0)
+  const row = mine[n]
+  return row ? { by: Math.round(row.getBoundingClientRect().top - box.getBoundingClientRect().top) - 18, above: mine.slice(0, n).map((r) => r.dataset.taskId!) } : null
+}, { sel: LIST, own, n })
+
 test('it comes back with its own columns, the row it read on Home and its cursor, beside a window left another way', async ({ page, context, request }) => {
   const project = `List walk ${STAMP}`
   const rows: string[] = []
   for (let i = 0; i < 40; i++) rows.push(await addTask(request, `Row ${String(i).padStart(2, '0')} ${STAMP}`, { project }))
   const lines = await window(page, [PLACE_SESSION, s!.aside.sid])
   const list = page.locator(LIST)
-  await wheelOver(page, list, 700)
+  await expect.poll(async () => (await walkRow(page, rows, 6))?.above.length ?? 0, { timeout: 30_000, message: 'the rows of this walk are in the list' }).toBe(6)
+  const walk = (await walkRow(page, rows, 6))!
+  await wheelOver(page, list, walk.by)
   const box = page.locator(`${panelOf(s!.aside.sid)} .chat-input-container textarea`).first()
   await box.focus()
   const cursor = await box.getAttribute('data-draft-key')
   const before = await listAt(page)
   expect(before.id, 'a row of the list is read').not.toBeNull()
+  // The rows that go are above the one he reads, and it is not one of them: else nothing is left to find again.
+  const gone = walk.above.slice(0, 3)
+  expect(gone).not.toContain(before.id)
   expect(before.scroll).toBeGreaterThan(100)
   await findsTheBuild(page, lines)
 
@@ -120,7 +138,7 @@ test('it comes back with its own columns, the row it read on Home and its cursor
   await page.addInitScript(({ note, theirs }) => { if (sessionStorage.getItem(note)) for (const [key, value] of theirs) localStorage.setItem(key!, value!) },
     { note: 'walnut.selfMove.note', theirs: [[COLUMNS, JSON.stringify({ v: 1, value: [{ id: s!.pane.sid, locked: false }] })], [TASKS_SHOWN, 'false']] })
   await setHidden(page, true)
-  for (const id of rows.slice(0, 3)) expect((await request.delete(`/api/tasks/${id}?force=true`)).ok()).toBe(true)
+  for (const id of gone) expect((await request.delete(`/api/tasks/${id}?force=true`)).ok()).toBe(true)
   await expect.poll(() => keptColumns(other)).toEqual([s!.pane.sid])
   await movesItself(page)
   await expect.poll(() => columns(page), { timeout: 30_000, message: 'its own columns, in their order' }).toEqual([PLACE_SESSION, s!.aside.sid])
