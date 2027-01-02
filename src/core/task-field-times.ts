@@ -127,6 +127,17 @@ export function phaseTimeOf(task: TimedRow): number {
 }
 
 /**
+ * When the phase the task is in was made (ms; NaN when no field says), for a look that asks whether it came before a
+ * turn's end. A phase drained after an absence moved here later than it was made, so its own time counts.
+ */
+export function phaseMadeAt(task: TimedRow): number {
+  const moved = Date.parse(task.phase_changed_at ?? task.updated_at ?? '');
+  const made = phaseTimeOf(task);
+  // An older row that does not say when its phase moved here: any edit since may be a person's.
+  return made && task.phase_changed_at ? Math.min(made, moved) : moved;
+}
+
+/**
  * When somebody last ASKED for the task to be open (ms), 0 when no time of it is kept: an open phase they
  * picked, or a message that would reopen a complete task (a person's, another task's), also one into a
  * task at work, which moves no phase. What moves the phase since without anybody asking (a session's turn

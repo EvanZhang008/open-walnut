@@ -33,6 +33,7 @@ import {
 } from './session-error-kind.js'
 import { engineCaps } from './agents/engine-registry.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
+import { phaseMadeAt } from './task-field-times.js'
 import { memoryPressureShedding } from './memory-pressure.js'
 import { ENDED_SESSION_IDLE_TIMEOUT_MS, isEndedSessionCli } from './sessions/ended-session-clis.js'
 import { transcriptLastActivityMs } from './transcript-last-activity.js'
@@ -2188,7 +2189,7 @@ export class SessionHealthMonitor {
             const task = taskById.get(session.taskId)
             // Main stays In Progress between turns: only an error is handed back (org/main-stays-active.ts).
             if (isMainAgentTask(task) && session.process_status !== 'error') return false
-            const phaseAt = Date.parse(task?.phase_changed_at ?? task?.updated_at ?? '')
+            const phaseAt = task ? phaseMadeAt(task) : NaN
             return Number.isFinite(phaseAt) && phaseAt <= Date.parse(settledPhaseCutoff(session))
           })
         } catch (error) {

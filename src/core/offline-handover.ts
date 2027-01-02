@@ -46,7 +46,8 @@ import { getSessionByClaudeIdSync } from './session-tracker.js';
 import { runAskedStarts } from './offline-merge/asked-starts.js';
 import { noteDrainEnded } from './offline-merge/journals-read.js';
 import { companionJournalRead } from './offline-merge/companion-start-wait.js';
-import { settleAdoptedSessions, settleOnceCompanionRead } from './offline-merge/adopted-state.js';
+import { settleAdoptedSessions } from './offline-merge/adopted-state.js';
+import { handBackAgainOnceRead } from './offline-merge/hand-back-date.js';
 import { companionConfigured, companionEmptyAsOf, companionReplacedSince, companionWaitWords, mark, noteCompanionRead, readCompanionSoon } from './offline-merge/companion-read.js';
 import { heldCloseTask, isHeldClose, replayHeldClose } from './offline-merge/held-close.js';
 import { inFlightSettled, trackInFlight } from '../utils/in-flight.js';
@@ -297,7 +298,7 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
     if (taken) journalDrained(names, conn.hostKey === COMPANION_HANDOVER_HOST);
     void runAskedStarts(`drain:${conn.hostKey}`);
     companionJournalRead(conn.hostKey);
-    if (conn.hostKey === COMPANION_HANDOVER_HOST) void settleOnceCompanionRead();
+    if (conn.hostKey === COMPANION_HANDOVER_HOST) void handBackAgainOnceRead();
   };
   job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses, r.held !== true), () => afterDrain(true, undefined, false));
   return job;

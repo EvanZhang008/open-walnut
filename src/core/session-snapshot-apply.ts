@@ -48,7 +48,7 @@ import { engineCaps } from './agents/engine-registry.js'
 import { outlivingOf } from './sessions/outliving-work.js'
 import { execHostOf } from './sessions/session-row-owner.js'
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
-import { phaseTimeOf } from './task-field-times.js'
+import { phaseMadeAt } from './task-field-times.js'
 
 // Re-export the gate surface so consumers can treat this module as the C2
 // entry point (the gate stays import-free for session-tracker's sake).
@@ -639,14 +639,12 @@ export async function applySnapshot(
   }
   const reconcileSettledPhase = async (settled: SessionRecord): Promise<void> => {
     const phaseAt = handbackTask?.phase_changed_at ?? handbackTask?.updated_at
-    // Settled again once the companion's journal is read: a phase that brought was made in the absence, and moved here now.
-    const phaseMade = source === 'adopted' && handbackTask ? phaseTimeOf(handbackTask) : 0
     // The main agent stays In Progress after a turn; only a session error hands it back (org/main-stays-active.ts).
     const { isMainAgentTask } = await import('./org/main-stays-active.js')
     if (isMainAgentTask(handbackTask) && settled.process_status !== 'error') return
     if (!handbackTask || handbackTask.phase !== 'IN_PROGRESS' || !handbackCutoff || !phaseAt
       || !Number.isFinite(Date.parse(phaseAt)) || !Number.isFinite(Date.parse(handbackCutoff))
-      || (phaseMade || Date.parse(phaseAt)) > Date.parse(handbackCutoff)
+      || phaseMadeAt(handbackTask) > Date.parse(handbackCutoff)
       || settled.process_status !== projected || settled.status_reason !== 'snapshot_projection'
       || settled.pendingPermission || stopWaits(settled) || settled.consumedOffset !== snapshot.v
       || (duplicate && canRecoverConnection && !canRecoverConnection(settled))) return
