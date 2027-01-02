@@ -15,6 +15,7 @@ export const MACHINE_STORES: GrowthTable = {
   'triage-state': capped('src/core/triage/state.ts', 'PENDING_SLACK_CAP', 'at most 120 waiting rows, the oldest go first; a run that takes a batch removes it'),
   'triggers': open('check scripts agents wrote for their triggers, a folder each; nothing removes one when its trigger or task is gone'),
   'hooks': fixed('policy hook rules the user writes by hand; Walnut only reads them'),
+  'self-move': fixed('one word, on or off, written by hand; Walnut only reads it'),
   // Settings and credentials.
   'config-yaml': fixed('one settings file'),
   'config-history': capped('src/core/config-history.ts', 'pruneConfigHistory', 'after each saved copy: the newest 10 stay, and the first and last copy of each of the last 7 days'),
