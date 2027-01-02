@@ -2,6 +2,8 @@ import { fetchSessionSupervision, setSessionSupervision, terminateSession, type 
 import { isBrowserNetworkMessage, readErrorWords } from '@/utils/operation-error-words';
 import { sessionReplaced } from '@/stores/session-status-store';
 import { keepEqual } from '@/utils/keep-equal';
+import { pageHiddenSince } from '@/api/read-lifecycle';
+import { runWhenVisible } from '@/utils/page-visibility';
 import { processIsLive } from '@/utils/session-status';
 
 export interface SupervisionSnapshot {
@@ -241,6 +243,7 @@ export function refreshSessionSupervision(sid: string): Promise<void> {
   const byEvent = entry.eventAsked;
   entry.eventAsked = false;
   const gateBefore = eventGate(entry.snapshot);
+  const askedAt = Date.now();
   entry.read = (async () => {
     try {
       const value = await fetchSessionSupervision(sid);
@@ -253,6 +256,13 @@ export function refreshSessionSupervision(sid: string): Promise<void> {
       }
     } catch (error) {
       const now = Date.now();
+      // The answers of a page nobody sees come late, whatever the server and the host do (read-lifecycle.ts): a page
+      // loaded while hidden said "Recovery status unavailable" over the chat to the person coming back to it. Asked
+      // again as he is back, and that read counts.
+      if ((error as { name?: unknown } | null)?.name === 'TimeoutError' && pageHiddenSince(askedAt)) {
+        runWhenVisible(`session-supervision:${sid}`, () => { if (entries.get(sid) === entry && entry.listeners.size) void refreshSessionSupervision(sid); });
+        return;
+      }
       if (!entry.failingSince) entry.failingSince = now;
       const held = !!entry.snapshot.value && !entry.snapshot.unavailable && now - entry.failingSince < READ_FAILURE_GRACE_MS;
       if (held) {

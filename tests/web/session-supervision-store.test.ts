@@ -495,6 +495,30 @@ describe('session-supervision store — read failures', () => {
     expect(r.snap.value?.supervision?.enabled).toBe(true);
     expect(r.snap.value?.supervision?.generation).toBe(2);
   });
+
+  it('a GET that timed out while the page was hidden says nothing of the host, and is asked again as the page is shown', async () => {
+    const shown: Array<() => void> = [];
+    const page = { visibilityState: 'hidden', addEventListener: (_type: string, cb: () => void) => { shown.push(cb); } };
+    vi.stubGlobal('document', page);
+    try {
+      const late = () => new DOMException('The operation timed out.', 'TimeoutError');
+      api.fetchSessionSupervision.mockRejectedValueOnce(late());
+      const r = reader('sess-get-hidden');
+      await flush();
+      expect([r.snap.loading, r.snap.unavailable, r.snap.error]).toEqual([true, false, null]);
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(1);
+
+      page.visibilityState = 'visible';
+      // Late in view too: that one counts.
+      api.fetchSessionSupervision.mockRejectedValueOnce(late());
+      await vi.advanceTimersByTimeAsync(1);
+      for (const cb of shown) cb();
+      await flush();
+      expect(api.fetchSessionSupervision).toHaveBeenCalledTimes(2);
+      expect(r.snap.unavailable).toBe(true);
+    } finally { vi.unstubAllGlobals(); }
+  });
 });
 
 describe('session-supervision store \u2014 a server restart', () => {
