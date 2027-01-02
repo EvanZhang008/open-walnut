@@ -13,7 +13,7 @@ import type { ThreadReply } from './thread-requests.js';
 import type { NumberMarks } from './thread-requests-write.js';
 import { messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Served5, type Status5Thread } from './thread-status5.js';
 import { asStored } from './thread-step-check.js';
-import { hasThreadNews, hasUnseenAnswer, seenFrom, summaryAt } from './thread-view.js';
+import { hasThreadNews, hasUnseenAnswer, seenFrom, summaryAt, summaryUnread } from './thread-view.js';
 import { questionsOn } from './undecided.js';
 import { deliveryOpen, knownAsReceipts, personsReply, stampLegacyReplyAt, updateThread, type OrgThread, type ThreadsFile } from './threads-model.js';
 
@@ -83,7 +83,7 @@ export function showsReopened(t: OrgThread, now: number, node?: string, marks?: 
   out.asked = questionsOn(then).filter((q) => !shown.some((r) => sameReply(r, q)) && !hisOwnWait(q));
   return out;
 }
-/** What no mark of the put-back ends: a message of that kind would be unread or asked after a reopen, `card_question` by the card's state; an `older_` one is unread by the marks from before the replies alone, and no page shows it. */
+/** What no mark of the put-back ends: a message of that kind would be unread or asked after a reopen, `card_question` by the card's state; an `older_` one is unread by the marks from before the replies alone, and the page, which reads each message by itself, does not show it. */
 export type Unended = 'question' | 'card_question' | 'reply' | 'answer' | 'first_post' | 'summary' | 'older_answer_mark' | 'older_summary_mark';
 /** Closed while it asked: a reopen asks it anew, also one his close had ended (the store gives it a new id then). Not one he put aside himself. */
 const stillAsks = (made: OrgThread, s: Shows): boolean => made.state === 'needs' && !s.his.some((x) => x.item.decision);
@@ -150,7 +150,9 @@ export function putBackOver(t: OrgThread, at: string, now: number, node?: string
   const { holds: _holds, ...card } = t, { made: still, way } = nothingOnItsWay(asBeforeItsClose(card), at);
   // A summary from before summaries had a time gets the one his reopen would give it: the mark that it is read is by that time.
   const [timed] = stampLegacyReplyAt({ version: 1, taskId: node ?? '', threads: [still] }).threads as [OrgThread];
-  let made = withPutBack(timed, at, t.closed ? { closed: t.closed.at } : {}), shows = showsReopened(made, now, node, numbers);
+  // One he had read himself stays read by him: his mark goes with the time.
+  const his = still.entriesRead?.description && timed.replyAt && !summaryUnread(still) && summaryUnread(timed), dated = his ? { ...timed, entriesRead: { ...timed.entriesRead, description: timed.replyAt } } : timed;
+  let made = withPutBack(dated, at, t.closed ? { closed: t.closed.at } : {}), shows = showsReopened(made, now, node, numbers);
   for (let turn = 0; left(made, shows).length && turn < 8; turn++) {
     const next = ended(made, shows, at, seen, !!numbers);
     if (next === made) break;

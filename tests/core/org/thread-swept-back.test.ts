@@ -277,6 +277,17 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     }
   })
 
+  it('such a summary he had read himself is not said to be put back; one he never read is', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [mine, never] = [0x65, 0x66]
+    const old = (n: number, more: Any): Any => ({ id: id(n), title: 'Hedge', state: 'answered', createdAt: ago(40), updatedAt: ago(30), by: 'human', reply: 'The hedge is cut.', opener: { text: 'The hedge is high.', at: ago(40), from: 'node', by: 'task:bed-b' }, messages: [], closed: { how: 'dropped', at: ago(30), by: 'task:bed-b' }, ...more })
+    await put('bed-b', [...a, old(mine, { entriesRead: { opener: ago(40), description: ago(30) } }), old(never, { entriesRead: { opener: ago(40) } })]); commit(22.5); await put('bed-b', a); commit(22)
+    const dry = await sweptBack({ dryRun: true }), w = await sweptBack({ dryRunAt: dry.at, threads: ids(mine, never) })
+    expect([w.cards.back, w.put_back, w.shows_at_reopen]).toEqual([2, { replies: 0, questions: 0, posts: 1 }, []])
+    for (const n of [mine, never]) await namingThreads(ids(n), () => store.patchThread('bed-b', id(n), { reopen: true }, 'human'))
+    const [his, other] = [await reads('bed-b', mine), await reads('bed-b', never)]
+    expect([his.asks, other.asks, Object.keys(his.says.putBack ?? {}), Object.keys(other.says.putBack ?? {}).length > 0]).toEqual([[], [], [], true])
+  })
+
   it('no old words go to a task: what had not reached it says so, whole, and nothing is on its way after a reopen', async () => {
     const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], [his, answered, agents, untold, queued] = [0x5a, 0x5b, 0x5c, 0x5d, 0x5e]
     const says = (n: number, delivery: Any, more: Any = {}) => { const c = card(n, 30); return { ...c, messages: [...c.messages as Any[], { id: tm(n + 0x80), at: ago(31), text: `And the far end of bed ${n}?`, via: 'follow-up', req: n, n: 3, in: tm(n), round: 'B', delivery: { at: ago(31), ...delivery }, ...more }] } }
