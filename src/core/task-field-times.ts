@@ -62,9 +62,8 @@ export function sameTaskFieldValue(f: string, a: unknown, b: unknown): boolean {
  * differs stamped now (or at `stamp`, a replay's time). Returns null when nothing changed.
  * `project` and `group_id` are one compound field (section 7): both move together.
  * `unasked`: nobody asked for a phase it moves (phaseAskedAt); a close never asks for the task open.
- * `person`: a person picked that phase (phaseMadeAt).
  */
-export function stampedFieldTimes(before: Partial<Task> | undefined, after: Partial<Task>, stamp?: FieldStamp, unasked = false, person = false): Record<string, string> | null {
+export function stampedFieldTimes(before: Partial<Task> | undefined, after: Partial<Task>, stamp?: FieldStamp, unasked = false): Record<string, string> | null {
   if (!before) return null;
   const o = stamp;
   const at = o?.at ?? new Date().toISOString();
@@ -80,8 +79,6 @@ export function stampedFieldTimes(before: Partial<Task> | undefined, after: Part
     if (f === 'phase') {
       delete next.phase_asked;
       delete next.phase_asked_with;
-      delete next.phase_by_person;
-      if (person && next.phase) next.phase_by_person = next.phase;
       const moved = Date.parse(next.phase ?? '');
       // No later than the move itself: a row can read as made after what happened to it elsewhere.
       const asked = unasked || a.phase === 'COMPLETE' ? phaseAskedAt(before as TimedRow) || Math.min(fieldTimeOf(before as TimedRow, 'phase'), moved) : Math.max(moved, phaseAskedAt(before as TimedRow));
@@ -130,20 +127,6 @@ export function phaseTimeOf(task: TimedRow): number {
 }
 
 /**
- * When the phase the task is in was made (ms; NaN when no field says), for a look that asks whether it came before a
- * turn's end. A phase drained after an absence moved here later than it was made, so its own time counts. One a person
- * picked counts from when it got here: no such look takes their last word back. `field_at` keeps who picked it:
- * `phase_by_person`, the phase's own time it was kept beside; beside another one it is void, as phase_asked_with is.
- */
-export function phaseMadeAt(task: TimedRow): number {
-  const moved = Date.parse(task.phase_changed_at ?? task.updated_at ?? '');
-  const made = phaseTimeOf(task);
-  const byPerson = !!task.field_at?.phase && task.field_at.phase_by_person === task.field_at.phase;
-  // An older row that does not say when its phase moved here: any edit since may be a person's.
-  return made && task.phase_changed_at && !byPerson ? Math.min(made, moved) : moved;
-}
-
-/**
  * When somebody last ASKED for the task to be open (ms), 0 when no time of it is kept: an open phase they
  * picked, or a message that would reopen a complete task (a person's, another task's), also one into a
  * task at work, which moves no phase. What moves the phase since without anybody asking (a session's turn
@@ -166,15 +149,14 @@ export function askedFieldTimes(task: TimedRow, at: number): Record<string, stri
 
 /**
  * `field_at` with the later times `later` of fields a replayed write left as they were. The phase keeps its
- * ask beside its new time, and an open phase picked again is asked for again (phaseAskedAt), by a `person` or not.
+ * ask beside its new time, and an open phase picked again is asked for again (phaseAskedAt).
  */
-export function laterFieldTimes(task: TimedRow, later: Array<[string, number]>, person: boolean): Record<string, string> {
+export function laterFieldTimes(task: TimedRow, later: Array<[string, number]>): Record<string, string> {
   const field_at = { ...(task.field_at ?? {}) } as Record<string, string>;
   for (const [f, t] of later) field_at[f] = new Date(t).toISOString();
   const phase = later.find(([f]) => f === 'phase')?.[1];
   const asked = phase === undefined ? 0 : Math.max(phaseAskedAt(task), task.phase === 'COMPLETE' ? 0 : phase);
   if (asked) { field_at.phase_asked = new Date(asked).toISOString(); field_at.phase_asked_with = field_at.phase; }
-  if (phase !== undefined && person) field_at.phase_by_person = field_at.phase;
   return field_at;
 }
 

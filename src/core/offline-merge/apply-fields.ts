@@ -352,7 +352,7 @@ async function applyFieldsOnce(
         const later = Object.entries(res.fieldTimes).filter(([f, t]) => t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
         st.outcome = 'skipped';
         if (!later.length && !entries.length) return null;
-        const field_at = laterFieldTimes(cur as Task, later, byPerson);
+        const field_at = laterFieldTimes(cur as Task, later);
         ctx.conflicts.addDurable(entries);
         committed = entries;
         return { field_at, ...(opKey ? { applied_ops: withOp(cur, opKey) } : {}) } as Partial<Task>;
@@ -360,7 +360,7 @@ async function applyFieldsOnce(
       // A field this write left equal but wrote later than the Mac moves its time too, in
       // the same row write (the stamp below only times fields whose value changes).
       const bumped = Object.entries(res.fieldTimes).filter(([f, t]) => !(f in stored) && t > (Date.parse(cur.field_at?.[f] ?? '') || 0));
-      if (bumped.length) stored.field_at = laterFieldTimes(cur as Task, bumped, byPerson);
+      if (bumped.length) stored.field_at = laterFieldTimes(cur as Task, bumped);
       if (toPhase) {
         // What applyPhase derives online (phase.ts phaseDerivedFields): the read marker
         // (unless the record sets it), completed_at at the record's time, the session slots.

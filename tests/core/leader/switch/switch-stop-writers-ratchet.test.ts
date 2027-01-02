@@ -364,7 +364,6 @@ const EVENT_GATES: Record<string, string> = {
   'src/providers/daemon-connection.ts': 'a host\'s unsolicited events (session records, the queue, relayed sends, the offline journal): handleFrame',
   'src/core/sessions/engine-switch-watch.ts': 'the one-shot timer that looks again at a cut switch whose resume failed (tasks, sessions, the queue): resumeAgain',
   'src/core/offline-handover.ts': 'the offline journal\'s drain into session-requests.json and tasks (a link event): runOfflineHandover',
-  'src/core/offline-merge/hand-back-date.ts': 'the tasks handed back again once the companion\'s journal is read (that drain\'s end): handBackAgainOnceRead',
   'src/core/org/thread-one-shape-notes.ts': 'the notes of that change at the end of a run, their lines read into the whole file: on a stopped home the lines stay, and the next run reads them',
   'src/core/org/thread-one-shape-run.ts': 'the change of every thread to today\'s shape, asked for by hand, writes one node after another: asked before each node, and the next run goes on from there',
   'src/core/org/thread-node-steps.ts': 'what a start gives older cards, one node after another: asked before each write, and the next start goes on from there',

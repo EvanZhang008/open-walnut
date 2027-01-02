@@ -9,9 +9,6 @@
  *
  * Not as the session is adopted: what it did to its own task follows in the same batch, written at the time it did it.
  * A hand-back dated now wins over that, and a task its session had set to wait read "needs you" for good.
- *
- * What it did may also be in the companion's journal, which is read apart from the host's and may come after it: the
- * hand-back is dated for that, as every one is (hand-back-date.ts).
  */
 import { log } from '../../logging/index.js';
 import type { SessionSnapshot } from '../../providers/daemon-fold.js';
@@ -51,9 +48,7 @@ export async function settleAdoptedSessions(conn: Conn, sids: readonly string[])
   const left = [...sids];
   let silent = false;
   const oneAfterAnother = async (): Promise<void> => {
-    while (!silent) {
-      const sid = left.shift();
-      if (sid === undefined) return;
+    for (let sid = left.shift(); sid !== undefined && !silent; sid = left.shift()) {
       try {
         const state = await hostStateOf(conn, sid);
         if (state) await settleAdopted(sid, state);

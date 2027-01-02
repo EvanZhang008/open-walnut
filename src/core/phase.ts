@@ -102,7 +102,7 @@ import { inLastQuietTurn, isQuietTurn, lastQuietWindow } from './sessions/quiet-
 import { taskSideOnLeader } from './sessions/judge-of.js'
 import { queueSentBy } from './sessions/send-sent-by.js'
 import { isMainAgentTask } from './org/main-stays-active.js'
-import { askedFieldTimes, phaseTimeOf } from './task-field-times.js'
+import { askedFieldTimes } from './task-field-times.js'
 import { hisChoiceStands, wroteLate } from './sessions/person-delivery.js'
 import { reportAfterReopen } from './org/ask-taken-report.js'
 import { noteTurnInput, noteTurnStart } from './org/own-turns.js'
@@ -876,13 +876,6 @@ async function movePhase(
     return { changed: false, oldPhase: task.phase }
   }
 
-  // A turn's end heard while the companion's journal of an absence is unread is dated no later than the phase it ends.
-  const endsTurn = trigger === 'session:result' || trigger === 'session:error' || trigger === 'reconciler'
-  const handBack = opts?.at === undefined && endsTurn && (newPhase === 'NEED_ACTION' || newPhase === 'WAITING')
-    ? await import('./offline-merge/hand-back-date.js') : undefined
-  const endDate = await handBack?.handBackDate(task)
-  const at = opts?.at ?? endDate
-
   let oldPhase = task.phase
   let leftWait: { waitUntil: string | null } | undefined
   const reopensTerminal = trigger === 'session:input' && opts?.reopenTerminal === true
@@ -921,7 +914,7 @@ async function movePhase(
         // sync-pull one) and drop completed_at, which only that layer can do
         // consistently for both the phase and the timestamp.
         reopenTerminal: reopensTerminal,
-        ...(at !== undefined ? { fieldTimes: { at: new Date(at).toISOString() } } : {}),
+        ...(opts?.at !== undefined ? { fieldTimes: { at: new Date(opts.at).toISOString() } } : {}),
         // The session machine is the one background writer allowed to end a
         // WAITING: a new turn or a prompt for the human is exactly its exit.
         leaveHeld: true,
@@ -935,11 +928,6 @@ async function movePhase(
           if (resume && (current.phase !== 'IN_PROGRESS' || current.phase_changed_at !== task.phase_changed_at
             || interruptedWaitLeftAt(taskId) !== current.phase_changed_at)) {
             skipReason = 'wait-moved'
-            return false
-          }
-          // A phase drained since that read is newer than this end's date: it stands.
-          if (endDate !== undefined && phaseTimeOf(current) > endDate) {
-            skipReason = 'phase-drained-since'
             return false
           }
           if (opts?.shouldApply && !opts.shouldApply(current)) {
@@ -983,7 +971,6 @@ async function movePhase(
         return { changed: false, oldPhase }
       }
 
-      if (endDate !== undefined && opts?.sessionId) handBack!.noteEarlyHandBack(taskId, opts.sessionId, trigger === 'session:result' || opts.turnEnd === true)
       // A turn that took the task off the user or out of its park (-> IN_PROGRESS): a fire whose send
       // edge lands after this one still reads where the task stood (noteTurnSend's `parked`).
       if ((oldPhase === 'NEED_ACTION' || oldPhase === 'WAITING') && newPhase === 'IN_PROGRESS') noteLeftPhase(taskId, oldPhase)

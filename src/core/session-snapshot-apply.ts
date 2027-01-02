@@ -48,7 +48,6 @@ import { engineCaps } from './agents/engine-registry.js'
 import { outlivingOf } from './sessions/outliving-work.js'
 import { execHostOf } from './sessions/session-row-owner.js'
 import { sameStreamEpoch } from '../providers/stream-epoch-core.js'
-import { phaseMadeAt } from './task-field-times.js'
 
 // Re-export the gate surface so consumers can treat this module as the C2
 // entry point (the gate stays import-free for session-tracker's sake).
@@ -644,7 +643,7 @@ export async function applySnapshot(
     if (isMainAgentTask(handbackTask) && settled.process_status !== 'error') return
     if (!handbackTask || handbackTask.phase !== 'IN_PROGRESS' || !handbackCutoff || !phaseAt
       || !Number.isFinite(Date.parse(phaseAt)) || !Number.isFinite(Date.parse(handbackCutoff))
-      || phaseMadeAt(handbackTask) > Date.parse(handbackCutoff)
+      || Date.parse(phaseAt) > Date.parse(handbackCutoff)
       || settled.process_status !== projected || settled.status_reason !== 'snapshot_projection'
       || settled.pendingPermission || stopWaits(settled) || settled.consumedOffset !== snapshot.v
       || (duplicate && canRecoverConnection && !canRecoverConnection(settled))) return
