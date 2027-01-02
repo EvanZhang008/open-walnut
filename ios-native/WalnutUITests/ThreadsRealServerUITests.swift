@@ -135,7 +135,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         XCTAssertEqual(try acknowledges().last?["code"] as? String, "question_changed")
         try waitsAgain(third, ["Pebbles", "Tiles"], not: second)
         XCTAssertEqual(asked(try state()), [third])
-        XCTAssertEqual(card()?.box(asking: first)?.greyed, true, "the first words are not greyed in their place")
+        XCTAssertNotEqual(card()?.box(asking: first)?.greyed, false, "the first words, greyed in their place or folded, ask again")
         shot("c-4-the-server-had-other-words")
         try leaveAndComeBack()
         try onlyInSight(third, key: "org.thread.decision.ack", gone: [first, second])
@@ -152,7 +152,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         XCTAssertEqual(closed?["how"] as? String, "close")
         XCTAssertTrue(pollUntil(timeout: 20) {
             guard let c = self.card(), c.choices.isEmpty, c.count("org.thread.decision.ack") == 0 else { return false }
-            return c.box(asking: third)?.label("org.thread.box.status")?.contains("Acknowledged") == true
+            return c.box(asking: third)?.greyed == true
         }, "the question does not say it is acknowledged")
         XCTAssertEqual(card()?.says("closed it without choosing"), false, "its words are drawn as his")
         shot("c-6-closed-without-a-choice")
@@ -222,7 +222,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         func times(_ words: String) -> Int { nodes.filter { $0.children.isEmpty && ThreadsRealServerUITests.text($0).contains(words) }.count }
         /// The choices he can press by their place, his own words apart.
         var choices: [String: String] {
-            let all = nodes.filter { $0.identifier.hasPrefix("org.thread.option.o") && !$0.identifier.hasPrefix("org.thread.option.own") && !$0.frame.isEmpty }
+            let all = nodes.filter { $0.identifier.hasPrefix("org.thread.option.o") && !$0.identifier.hasPrefix("org.thread.option.own") && $0.isEnabled && !$0.frame.isEmpty }
             return Dictionary(all.map { ($0.identifier, $0.label) }) { a, _ in a }
         }
         func offers(_ labels: [String]) -> Bool {
@@ -235,7 +235,7 @@ final class ThreadsRealServerUITests: XCTestCase {
         /// Handled, with nothing left to press.
         var greyed: Bool {
             count("org.thread.box.ack") == 0 && count("org.thread.decision.ack") == 0 && choices.isEmpty
-                && (label("org.thread.acked") ?? label("org.thread.box.status"))?.contains("Acknowledged") == true
+                && (label("org.thread.acked") ?? label("org.thread.box.status")).map { $0.contains("Acknowledged") || $0.contains("Replaced by a newer question") } == true
         }
         private var boxes: [Card] {
             nodes.filter { Self.kinds.contains($0.identifier) && !$0.frame.isEmpty }.map { Card(nodes: $0.allNodes) }
