@@ -122,7 +122,7 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
     }
     return null
   }
-  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number; rows: number; over: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0, rooms: [] as string[] }))
+  const seen = sids.map(() => ({ frames: 0, off: [] as Array<{ ms: number; px: number; rows: number; over: number }>, most: 0, last: null as number | null, rows: 0, grewAt: 0, rooms: [] as string[], sides: [] as string[] }))
   const w = window as unknown as { pwLook: typeof look; pwSeen: typeof seen; pwShownAt?: number; pwSocket?: WebSocket; pwReadsHere: (moved: string[]) => void; pwScrollsToldLate?: number }
   // He went on to another place in these chats: what stands on screen now is what must stand from here on.
   w.pwReadsHere = (moved) => { for (const s of moved) { was = { ...was, [s]: look(s)! }; Object.assign(seen[sids.indexOf(s)]!, { frames: 0, off: [], most: 0, last: null }) } }
@@ -152,6 +152,8 @@ function before({ sids, flags, visitor, stillPx }: { sids: string[]; flags: stri
           s.frames++; s.last = px; s.rows = rows
           const box = boxOf(sid)!, room = `${box.dataset.threadMap ?? 'no room'}${box.querySelector('.thread-map') ? ', drawn' : ''}`
           if (s.rooms.at(-1) !== room) s.rooms.push(room)
+          const q = box.closest('.session-panel')!.getBoundingClientRect(), sides = `${Math.round(q.left)} to ${Math.round(q.right)}`
+          if (s.sides.at(-1) !== sides) s.sides.push(sides)
           if (Math.abs(px) > Math.abs(s.most)) s.most = Math.round(px * 10) / 10
           if (Math.abs(px) > stillPx) s.off.push({ ms: Math.round(performance.now() - w.pwShownAt!), px: Math.round(px * 10) / 10, rows, over: Math.round(box.scrollTop) })
         })
@@ -487,6 +489,37 @@ test('a long chat whose questions are all in rows not loaded is drawn without a 
   expect(rooms[1]).toEqual(SIDS.map(() => ['no room']))
   await send('Target.closeTarget', { targetId: tab.target })
 })
+
+/** The review column takes its room from a full-screen chat, and only an open one has the chat draw the older rows its cards stand beside. */
+for (const [name, shownAfter] of [['shown at once', 0], ['shown after 9 s', 9_000]] as const) {
+  test(`a full-screen chat whose questions are all in rows over those a load brings has the room of its review column in every painted frame, ${name}`, async ({ baseURL, storageState }) => {
+    const tab = await openHome(baseURL!, visitorOf(storageState))
+    const panel = `document.querySelector('.session-panel[data-session-id="${SIDS[0]}"]')`, column = () => tab.run<string | null>(`${boxAt(0)}.getAttribute('data-review-sidebar')`)
+    const near = stopAt(PLACE_TURNS - 1, 'ask', -10)
+    for (const chat of [1, 2, 3]) await readAt(tab, chat, END)
+    const press = async (full: boolean) => {
+      await tab.run(`${panel}.querySelector('button[aria-label="${full ? 'Expand session to full screen' : 'Collapse session'}"]')?.click()`)
+      await expect.poll(() => tab.run<boolean>(`${panel}.classList.contains('open-walnut-fullscreen')`)).toBe(full)
+    }
+    await press(true)
+    // The passage a question was asked about, then on to the last rows.
+    await readAt(tab, 0, stopAt(8, 'answer', 40))
+    await expect.poll(column, { timeout: 30_000, message: 'the cards are beside the text' }).toBe('open')
+    await readAt(tab, 0, near)
+    await allRows(tab)
+    await readAt(tab, 0, near)
+    await placesWritten(tab)
+    expect(await column()).toBe('open')
+    const sides = await tab.run<string>(`(() => { const q = ${panel}.getBoundingClientRect(); return Math.round(q.left) + ' to ' + Math.round(q.right) })()`)
+    await leaves(tab)
+    await movesItself(tab, shownAfter)
+    await stoodStill(tab, [near, END, END, END])
+    expect(await tab.run<string[]>('window.pwSeen[0].sides'), 'the sheet is as wide as he left it, in every painted frame').toEqual([sides])
+    expect(await column()).toBe('open')
+    // The next case is not to begin in it.
+    await press(false)
+  })
+}
 
 test('a chat left with a card over it, which comes after its rows, is loaded anew with the line being read where it stood on the screen', async ({ baseURL, storageState }) => {
   const tab = await openHome(baseURL!, visitorOf(storageState))
