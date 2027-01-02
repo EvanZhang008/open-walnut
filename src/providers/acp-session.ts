@@ -105,7 +105,8 @@ const updateSessionRecord = recordFn('updateSessionRecord')
 const updateSessionRecordConditionally = recordFn('updateSessionRecordConditionally')
 const migrateSessionQueue = queueFn('migrateSessionQueue')
 const rollbackSessionQueueMigration = queueFn('rollbackSessionQueueMigration')
-import { BudgetCheckingError, BudgetPausedError, EngineSignInRequiredError } from './delivery-failure.js'
+import { BudgetCheckingError, BudgetPausedError, EngineSignInRequiredError, StartedHereError } from './delivery-failure.js'
+import { yieldedByHost } from '../core/sessions/yielded-starts.js'
 import { engineSignInSpec, notSignedInWords, signInHostName } from '../core/agents/engine-sign-in.js'
 import { piNodeFor } from './pi-adapter-node.js'
 import { acpLaunchArtifacts, configuredEngineEnv, type AcpLaunchArtifacts } from './acp-launch.js'
@@ -2038,6 +2039,9 @@ export class AcpSession {
           log.session.info('acp: start refused for want of a sign-in', { sessionId: this.trackingId(), engine: this.engineId, host: this.host, error: startResp.error })
           throw new EngineSignInRequiredError(facts.words, facts.engine, facts.host, facts.hostName)
         } else {
+          // The host started the task itself while this server was away: this start gives way (own-start-cut.ts).
+          const startedSid = yieldedByHost(this.runtimeId, startResp as { errorKind?: string; startedSid?: unknown })
+          if (startedSid) throw new StartedHereError(startedSid)
           // The worker's kind rides along: an engine switch says it in a person's words (sessions/engine-start-words.ts).
           throw Object.assign(new Error('acpStart failed: ' + startResp.error), { startKind: (startResp as { errorKind?: string }).errorKind })
         }

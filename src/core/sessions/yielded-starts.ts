@@ -14,6 +14,16 @@ export function noteYielded(sid: string, to: string): void {
   while (yielded.size > 500) yielded.delete(yielded.keys().next().value as string)
 }
 
+/**
+ * The session a host names as it refuses this server's start `sid` (its session id, or its worker's runtime id):
+ * noted, for every kind of start alike. Undefined: refused for another reason, or not at all.
+ */
+export function yieldedByHost(sid: string, answer: { errorKind?: unknown; startedSid?: unknown }): string | undefined {
+  if (answer.errorKind !== 'started_here' || typeof answer.startedSid !== 'string') return undefined
+  noteYielded(sid, answer.startedSid)
+  return answer.startedSid
+}
+
 /** The session the task has instead of `sid`, or undefined: that start did not give way. */
 export function yieldedTo(sid: string | null | undefined): string | undefined {
   return sid ? yielded.get(sid) : undefined

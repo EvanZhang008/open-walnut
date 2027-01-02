@@ -31,7 +31,7 @@ import { log } from '../logging/index.js'
 import type { AttachState } from './session-manager.js'
 import { getConnectedDaemonConnection, getDirectDaemonConnection, readDaemonLineFate, DaemonConnection, type DaemonEvent, type DaemonTaskState, type DaemonGetStateResult } from './daemon-connection.js'
 import { BudgetCheckingError, BudgetPausedError, ClaudeRuntimeMissingError, cliStoppedBeforeFirstLine, cliStoppedSentence, startFailureSentence, heldByAnotherProcess, holderKindOf, holderPidOf, isDaemonCommandOutcomeUnknown, sendMayHaveLanded, SendHeldError, SendOutcomeUnknownError, SessionHeldElsewhereError, StartedHereError } from './delivery-failure.js'
-import { noteYielded } from '../core/sessions/yielded-starts.js'
+import { yieldedByHost } from '../core/sessions/yielded-starts.js'
 import { InheritedSessionRefusedError } from './ephemeral-session-gate.js'
 import { HostRevokedError } from '../core/session-channel/revoked-hosts.js'
 import { outsidePersonCall } from '../core/session-channel/person-call.js'
@@ -566,10 +566,8 @@ export class RemoteSessionManager implements SessionManager {
         throw new SessionStopSupersededError('Session start was superseded by a stop request')
       }
       // The host started the task itself while this server was away: this start gives way (own-start-cut.ts).
-      if (result.errorKind === 'started_here' && typeof result.startedSid === 'string') {
-        noteYielded(this.tmpId, result.startedSid)
-        throw new StartedHereError(result.startedSid)
-      }
+      const startedSid = yieldedByHost(this.tmpId, result)
+      if (startedSid) throw new StartedHereError(startedSid)
       // Another process runs this session on the host (cli-owner-core.ts): typed,
       // so the queue parks the message with that cause instead of retrying it.
       // Not when the holder is this host's own daemon (Walnut's own CLI, which
