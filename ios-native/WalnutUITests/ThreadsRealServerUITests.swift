@@ -259,7 +259,7 @@ final class ThreadsRealServerUITests: XCTestCase {
             Self.warm = true
             app = UITestLaunch.launch([UITestLaunch.serverURLArgument, server, "-walnut.deviceToken", token])
             app.pairIfAsked(token)
-            _ = app.tabBars.buttons["Tasks"].waitForExistence(timeout: 120)
+            _ = app.tab(.tasks).waitForExistence(timeout: 120)
             RunLoop.current.run(until: Date().addingTimeInterval(45))
             app.terminate()
         }
