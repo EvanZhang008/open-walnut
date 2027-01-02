@@ -21,6 +21,10 @@ import type { SessionRecord, Task } from '../types.js';
 const NEVER_HEARD = new Set(['awaiting_spawn', 'spawn_outcome_unknown', 'remote_unreachable', 'api_error']);
 const neverHeard = (r: SessionRecord): boolean => !r.pid && !r.outputFile && !r.firstTurnAt && NEVER_HEARD.has(r.status_reason ?? '');
 
+/** A start with no session row yet: another engine's, whose session gets its id from its worker. Only the task names it, by that worker's runtime id. */
+const rowless = (start: Task['last_start'], sid: string): boolean =>
+  !!start?.runtime_id && start.session_id !== sid && (start.state === 'starting' || start.state === 'unconfirmed');
+
 /** The row of a start that will not come up any more, off its task. */
 async function leaveTask(taskId: string, sid: string, to: string): Promise<void> {
   const [{ updateSessionRecord }, { detachTaskSession }] = await Promise.all([import('../session-tracker.js'), import('../sessions/task-session-claim.js')]);
@@ -36,21 +40,22 @@ async function leaveTask(taskId: string, sid: string, to: string): Promise<void>
 export async function yieldOwnStart(task: Task, sid: string): Promise<void> {
   const { taskConversation } = await import('../sessions/task-session-claim.js');
   const own = await taskConversation(task.id, { retire: true });
-  if (!own || own.claudeSessionId === sid || !neverHeard(own)) return;
+  if (own ? own.claudeSessionId === sid || !neverHeard(own) : !rowless(task.last_start, sid)) return;
   const { cancelPendingStartOf, CancelNotAskableError } = await import('../sessions/cancel-pending-start.js');
-  const attempt = task.last_start?.session_id === own.claudeSessionId ? task.last_start : undefined;
+  const attempt = !own || task.last_start?.session_id === own.claudeSessionId ? task.last_start : undefined;
+  const ownId = own?.claudeSessionId ?? attempt!.runtime_id!;
   let answer: Awaited<ReturnType<typeof cancelPendingStartOf>>;
   try {
-    answer = await cancelPendingStartOf({ sid: attempt?.runtime_id || own.claudeSessionId, sessionId: own.claudeSessionId, host: own.host ?? attempt?.host });
+    answer = await cancelPendingStartOf({ sid: attempt?.runtime_id || ownId, sessionId: own?.claudeSessionId, host: own?.host ?? attempt?.host });
   } catch (err) {
     // A machine too old to say, or with no link now and not the one that drains: as before this rule.
     if (err instanceof CancelNotAskableError) return;
     throw err;
   }
   if (answer.ok === false || answer.cancelled !== true || answer.alive !== false) return;
-  noteYielded(own.claudeSessionId, sid);
-  await leaveTask(task.id, own.claudeSessionId, sid);
-  log.session.info('offline handover: this server\'s own start of the task never came up; the host\'s session is the task\'s', { taskId: task.id, sessionId: sid, ownSessionId: own.claudeSessionId, host: own.host });
+  noteYielded(ownId, sid);
+  if (own) await leaveTask(task.id, own.claudeSessionId, sid);
+  log.session.info('offline handover: this server\'s own start of the task never came up; the host\'s session is the task\'s', { taskId: task.id, sessionId: sid, ownSessionId: ownId, host: own?.host ?? attempt?.host });
 }
 
 /** The task's start is the host's now: no start of this server's own is under way for it, or waits for it. */
@@ -63,8 +68,9 @@ export async function startIsTheHosts(taskId: string, sid: string, host: string,
 }
 
 /**
- * The session the task has instead of this server's start `sid`, which just failed: the host refused it or it was
- * cancelled there (yieldedTo). Its row leaves the task. Null: it failed for a reason of its own.
+ * The session the task has instead of this server's start `sid` (its session id, or its worker's runtime id), which
+ * just failed: the host refused it or it was cancelled there (yieldedTo). Its row, if it has one, leaves the task.
+ * Null: it failed for a reason of its own.
  */
 export async function gaveWay(taskId: string, sid: string | undefined): Promise<string | null> {
   const to = yieldedTo(sid);

@@ -1040,7 +1040,7 @@ async function startSessionForTaskNow(params: SessionStartParams, picked: StartF
           return { ...result, sessionId: ready.claudeSessionId, started: true };
         }, async (error) => {
           appState?.release();
-          const instead = await startedElsewhere(task, sid, params, requestId);
+          const instead = await startedElsewhere(task, runtimeId, params, requestId);
           if (instead) return { ...result, ...instead };
           await settle({ state: isDaemonCommandOutcomeUnknown(error) ? 'unconfirmed' : 'failed', error: String(error) });
           throw error;
@@ -1220,7 +1220,7 @@ export async function moveFromLostHost(task: Task, params: SessionStartParams): 
  * (offline-merge/own-start-cut.ts): that session, which has the words of a create's own start and is given any
  * others. Null: it failed for a reason of its own.
  */
-async function startedElsewhere(task: Task, sid: string | undefined, params: SessionStartParams, requestId: string | undefined): Promise<Partial<SessionStartResult> | null> {
+async function startedElsewhere(task: Task, sid: string, params: SessionStartParams, requestId: string | undefined): Promise<Partial<SessionStartResult> | null> {
   const { gaveWay, startIsTheHosts, takenOver } = await import('../offline-merge/own-start-cut.js');
   const to = await gaveWay(task.id, sid);
   if (!to) return null;
