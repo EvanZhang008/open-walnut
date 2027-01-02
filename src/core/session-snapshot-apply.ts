@@ -630,7 +630,10 @@ export async function applySnapshot(
   // same turns at new offsets, so like a reap it is not a new turn either.
   const sameTurnsRewrite = epochChanged && typeof snapshot.rewrittenFrom === 'string'
     && [snapshot.rewrittenFrom, ...(snapshot.rewrittenEarlier ?? [])].some((e) => sameStreamEpoch(e, record.streamEpoch))
-  if ((!epochChanged || sameTurnsRewrite) && (actual === 'idle' || TERMINAL.has(actual))) {
+  // A row just adopted (offline-merge/adopted-state.ts) begins as stopped, by nobody's word: this is the first end
+  // it hears of, and the phases its task took meanwhile are older than that.
+  const firstWord = source === 'adopted' && actual === 'stopped' && !record.status_changed_by && !record.status_reason
+  if (!firstWord && (!epochChanged || sameTurnsRewrite) && (actual === 'idle' || TERMINAL.has(actual))) {
     handbackCutoff = settledPhaseCutoff(record)
   }
   const reconcileSettledPhase = async (settled: SessionRecord): Promise<void> => {

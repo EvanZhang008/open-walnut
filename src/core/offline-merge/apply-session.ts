@@ -70,7 +70,6 @@ import { log } from '../../logging/index.js';
 import { RefusedWrite, WaitsApart } from './patch-check.js';
 import { resolveTaskId, withOp } from './apply-fields.js';
 import { createDecided, madeBy, runTaskId, whoseRunTask } from './made-while-away.js';
-import { hostStateOf, settleAdopted } from './adopted-state.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { SESSION_MODEL_CLI_MAP, VALID_SESSION_EFFORT_IDS, VALID_SESSION_MODE_IDS, type SessionEffort, type SessionMode } from '../types.js';
 import { folderRecord } from '../sessions/folder-record.js';
@@ -78,7 +77,7 @@ import { isCreatedByKey } from '../task-create-key.js';
 
 const SID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** Sessions adopted by the drain now running, by host: offline-handover.ts rescues them after the batch. */
+/** Sessions adopted by the drain now running, by host: offline-handover.ts settles (adopted-state.ts) and rescues them after the batch. */
 export const adoptedSessions = new Map<string, Set<string>>();
 
 export async function applySession(ctx: V2Context, record: V2Record): Promise<void> {
@@ -177,7 +176,6 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     appendPrompt = (await buildSessionContext(taskId, cwd, ctx.hostKey)).systemPrompt;
   } catch { /* the context is additive: a resume without it still answers */ }
   const title = typeof record.title === 'string' ? record.title.slice(0, 500) : '';
-  const state = await hostStateOf(ctx.conn, sid);
   await adoptOutsideRecord({ claudeSessionId: sid, taskId, profile }, () => createSessionRecord(sid, taskId, task.project ?? '', cwd, {
     host: ctx.hostKey,
     ...(title ? { title } : {}),
@@ -186,7 +184,7 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
     ...(effort ? { effort } : {}),
     ...(profile ? { profile } : {}),
     appliedAppendSystemPrompt: appendPrompt,
-    // Until the host's record is applied, below; the rescue after the batch attaches to a CLI at work.
+    // Until the host's record is applied, after the batch (adopted-state.ts); the rescue then attaches to a CLI at work.
     initialProcessStatus: 'stopped',
   }));
   // The person's first words went in with the start (their device asked for it), as withStartLine records them online.
@@ -202,7 +200,6 @@ async function applySessionRecord(ctx: V2Context, record: V2Record): Promise<voi
   rescueAfterBatch(ctx.hostKey, sid);
   await stampAsk(task, record);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
-  await settleAdopted(sid, state);
   ctx.result.replayed++;
   log.session.info('offline handover: adopted an ask the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, agentId, mode, model });
   scheduleFollowups(sid, taskId, cwd ?? '', typeof record.firstMessage === 'string' ? record.firstMessage : '', task.title ?? '', task.project ?? '');
@@ -303,7 +300,6 @@ async function adoptRun(
   // status would read as a person's later choice and be kept).
   // A drain cut between that phase and the record (a crash) left the phase written: this drain's
   // retry takes it as its own (ownStartPhase), so a refusal now still takes it back.
-  const state = await hostStateOf(ctx.conn, sid);
   const started = routine ? null : await startPhase(taskId, sid, ctx.at, ctx.hostKey) ?? await ownStartPhase(taskId, sid, ctx.hostKey);
   try {
     await adoptOutsideRecord({ claudeSessionId: sid, taskId }, () => createSessionRecord(sid, taskId, task.project ?? '', cwd, {
@@ -327,7 +323,6 @@ async function adoptRun(
   }
   rescueAfterBatch(ctx.hostKey, sid);
   await linkAdopted(taskId, sid, mode === 'plan' ? 'plan' : 'exec');
-  await settleAdopted(sid, state);
   await noteStandInEngine(taskId, record, ctx);
   ctx.result.replayed++;
   if (routine) log.session.info('offline handover: adopted a routine run the host started while this Mac was away', { host: ctx.hostKey, sessionId: sid, taskId, jobId: routine.id, slotMs: routine.slotMs, mode, model });

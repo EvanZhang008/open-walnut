@@ -390,7 +390,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const batch: Batch = {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
-    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), awaited: new Map(), waits: new Set(), createsLeft: new Set(), left: false, leftOther: false,
+    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), awaited: new Map(), waits: new Set(), createsLeft: new Set(), left: false, leftOther: false, stopped: false,
     kinds: await drainedV2Kinds(conn.hostKey),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
@@ -439,9 +439,11 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   // Asks the host started while this Mac was away (WP12): adopted by the drain, attached now.
   const { adoptedSessions } = await import('./offline-merge/apply-session.js');
   const adopted = adoptedSessions.get(conn.hostKey);
-  adoptedSessions.delete(conn.hostKey);
-  if (adopted?.size) {
+  // A batch that stopped at a failed record may hide what they did to their tasks: the drain of its next try has them.
+  if (adopted?.size && !(batch.stopped && batch.retryIn !== null)) {
+    adoptedSessions.delete(conn.hostKey);
     try {
+      await (await import('./offline-merge/adopted-state.js')).settleAdoptedSessions(conn, [...adopted]);
       await conn.rescue?.([...adopted]);
     } catch (err) {
       log.session.warn('offline handover: could not look at the asks the host started', { host: conn.hostKey, error: err instanceof Error ? err.message : String(err) });
@@ -542,7 +544,7 @@ async function drainRounds(
       noteAwaited(batch, record, step === 'leave');
       // Left for any reason but a close's wait for what is not here yet: the host's starts wait too.
       if (step === 'stop' || (step === 'leave' && !batch.notYet.has(record.seq))) batch.leftOther = true;
-      if (step === 'stop') { stopped = true; break; }
+      if (step === 'stop') { stopped = batch.stopped = true; break; }
       if (step === 'ack') acked.push(record.seq);
       else { batch.left = true; noteCreateLeft(batch, record); }
     }
@@ -622,6 +624,8 @@ interface Batch {
   left: boolean;
   /** A record was left or stopped for another reason, or the rounds ended before the journal was empty. */
   leftOther: boolean;
+  /** A record failed and waits for its next try: what the host kept after it is not applied yet. */
+  stopped: boolean;
   /** Note or memory records were acked (WP11, stage 4d): the host's copy goes again after the drain. */
   notesAcked?: boolean;
   /** An ack went out, answered or not: every copy goes again after the drain (sendCopiesAgain). */
