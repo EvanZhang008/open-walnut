@@ -57,8 +57,8 @@ const FRAMES = [
   ...['', 'data-tight="1"', 'data-tight="2"'].map((marks) => ({ name: `floating ${marks}`, open: `<div class="top-row-float" data-fills ${marks}><div><ul class="org-thread-list top-row-float-list">` })),
 ]
 
-/** A selector's pseudo-elements and states of his pointer say nothing of what is drawn at rest. */
-const atRest = (s: string) => !/::|:(?:hover|focus|focus-within|focus-visible|active|fullscreen|popover-open)/.test(s)
+/** A selector's pseudo-elements, states of his pointer and a field he has written in say nothing of what is drawn at rest. */
+const atRest = (s: string) => !/::|:not\(:placeholder-shown\)|:(?:hover|focus|focus-within|focus-visible|active|fullscreen|popover-open)/.test(s)
 
 describe('the words of what he is asked are never drawn away', () => {
   // markOptional reads what each row is drawn as; nothing lays these cards out, so every row is in the flow.

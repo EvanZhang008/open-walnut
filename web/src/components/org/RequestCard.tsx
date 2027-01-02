@@ -74,7 +74,7 @@ import { messageOf, useLeftOut } from './long-answer';
 import { LeftReplies } from './thread-light-left';
 import { LightTitle } from './thread-light-request';
 import { LightSaid, LightTime } from './thread-light-words';
-import { placeInside, type Inside } from './light-request';
+import { atTheirQuestion, placeInside, type Inside } from './light-request';
 
 type Box = CardBox<OrgThreadMessage>;
 export type Heads = ReadonlyMap<string, RequestHead>;
@@ -292,7 +292,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // THE rule of what stands open (request-stands.ts), over all of it in the order it was said.
   // Asked by a Request with the decision in it alone: his press on the whole card drew every other one anew, with all its words (tests/web/threads-pane-press-draws.test.ts).
   const decides = !!inside?.some((d) => d.key === DECISION_BOX), choseHere = useAckStaysOf((m) => decides && (boxGreyed(m, t.id, DECISION_BOX) || cardGreyed(m, t.id)));
-  const placed = placeInside<Item, Seg>(inTime(run, parts, mine, t), inside, itemAt);
+  // What he said from the field at a question he answered stands at that question, before the next one (the lighter card, whose field stands there).
+  const sentOn = new Map<string, string>(), atIts = (rows: ReadonlyArray<Seg | Inside>): Array<Seg | Inside> => (light ? atTheirQuestion<Seg | Inside>(rows, { asks: asksOfRow, on: (r) => ('node' in r ? sentOn.get(r.key) : r.key.startsWith(SAID_ON) ? onAskOf(r) : undefined), cut: cutSaidOn }) : [...rows]);
+  const placed = atIts(placeInside<Item, Seg>(inTime(run, parts, mine, t), inside, itemAt));
   const things = placed.flatMap((g): Thing[] => ('node' in g ? [{ id: g.key, names: g.names, answered: answersOf(g.names ?? []), under: storedUnder(g.names ?? []), his: false, asks: true, aside: g.aside, holds: !!g.of && unsentFor(g.of).length > 0, wants: g.waits && !g.aside && !(choseHere && g.key === DECISION_BOX), picture: g.picture }]
     : g.items.map((x) => ('m' in x ? { id: x.m.id, names: [...(sentHere(x.m)?.ids ?? [])], his: true, wants: waitsAlone(x.m) && !waitsInLine(held, [x.m.id, ...(sentHere(x.m)?.ids ?? [])]), sent: !!sentHere(x.m) }
       : { id: x.x.key, names: pieceNames(x.x), answered: answersOf(pieceNames(x.x)), his: x.x.own && x.x.b.kind === 'opener' && hisOpener(t.opener), asks: x.x.each.asks !== undefined, aside: x.x.each.status === 'wait', wants: asksOf(x.x, (a) => cardRead || pressed.includes(x.x.key) || greys.includes(x.x.b.key) && a.id === x.x.b.ack?.id), under: storedUnder(storedNames(x.x)), holds: (light && draftHolds(draftOf(x.x))) || asksWith(x.x), acks: x.x.each.acks }))));
@@ -422,7 +424,8 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   // after a reload: what the agent says next stands under it. What was being written as he sent it stays over it, written out too.
   const sentBefore = useRef<{ seen: Set<string>; over: Set<string> }>({ seen: new Set(), over: new Set() }).current;
   for (const s of notYet) if (!sentBefore.seen.has(s.at)) { sentBefore.seen.add(s.at); for (const { b } of run) if (b.live) sentBefore.over.add(b.key); }
-  const inOrder = placeInside<Item, Seg>(placed, notYet.map((s): Inside => ({ key: `sent ${s.at}`, at: s.filedAt ?? '\uffff', waits: false, node: <div className="org-request-asked org-request-sent"><SentHere s={s} {...said} /></div> })), (x) => ('x' in x && sentBefore.over.has(x.x.b.key) ? '' : itemAt(x)));
+  for (const s of notYet) if (s.reply) sentOn.set(`sent ${s.at}`, askName(s.reply));
+  const inOrder = atIts(placeInside<Item, Seg>(placed, notYet.map((s): Inside => ({ key: `sent ${s.at}`, at: s.filedAt ?? '\uffff', waits: false, node: <div className="org-request-asked org-request-sent"><SentHere s={s} {...said} /></div> })), (x) => ('x' in x && sentBefore.over.has(x.x.b.key) ? '' : itemAt(x))));
   // The part drawn last: a question goes on from the words of its box, and they from it, as one part.
   let lastPart: Seg | null = null;
   const parted = inOrder.map((g): ReactNode => {
@@ -438,7 +441,9 @@ export function RequestCard({ id, fromFoot, run, heads, h, t, now, state, leave,
   const ownKey = owns && reply.key && (light ? reply.key : <FieldRightOver.Provider value={meets}>{reply.key}</FieldRightOver.Provider>), lastRow = !light || (!served && (!!key || done));
   // Under the question it is for where another waits, else under all that was said.
   const ownRowHere = light && ownKey && (!lastRow || under) ? <div key="own row" ref={readyRow} className="org-request-foot is-own" data-testid="org-request-own-row" data-ready={inSight ? undefined : ''}><span className="org-request-foot-end">{ownKey}</span></div> : null;
-  const underAt = ownRowHere && under ? inOrder.findIndex((g) => ('node' in g ? g.key === under : g.items.some((x) => 'x' in x && x.x.key === under))) : -1;
+  const asksAt = ownRowHere && under ? inOrder.findIndex((g) => ('node' in g ? g.key === under : g.items.some((x) => 'x' in x && x.x.key === under))) : -1, nameHere = asksAt < 0 ? undefined : asksOfRow(inOrder[asksAt]!);
+  // After what he said there already.
+  const underAt = asksAt < 0 ? -1 : inOrder.reduce((last, g, i) => (nameHere?.includes(('node' in g ? sentOn.get(g.key) : onAskOf(g)) ?? '') ? i : last), asksAt);
   // A message in no Request has no name to say it beside: its last row does, in room that is there already. The lighter card has no such room, so it is
   // not said under a question he answered a moment ago: as his answer was taken, the line came in and moved all he read below it.
   const plainWip = wip && !h.n && !fold && !(light && took) && <span className="org-request-state is-under" data-testid="org-request-wip">{wip}</span>;
@@ -524,6 +529,25 @@ function bySaid<T>(all: readonly T[], item: (x: T) => Item, t: OrgThread): T[] {
   };
   const asKept = (xs: T[]): T[] => (xs.length > 1 && xs.every((x) => placeOf(x) !== undefined) ? [...xs].sort((a, b) => placeOf(a)! - placeOf(b)!) : xs);
   return [...moments].sort(([a], [b]) => a.localeCompare(b)).flatMap(([, xs]) => asKept(xs));
+}
+/** A part of one message he said from the field at a question (cutSaidOn). */
+const SAID_ON = 'said on ';
+/** The question his message names as the one whose field he wrote it in. */
+const namedOn = (x: Item): string | undefined => { const m = 'm' in x ? x.m as OrgThreadMessage & { replyTo?: { id?: string } } : undefined; return m?.pressedReply && m.replyTo?.id ? askName(m.replyTo.id) : undefined; };
+const onAskOf = (g: Seg): string | undefined => (g.key.startsWith(SAID_ON) && g.items[0] ? namedOn(g.items[0]) : undefined);
+/** What the question a row draws is known by. */
+const asksOfRow = (r: Seg | Inside): readonly string[] | undefined => ('node' in r ? (r.key.startsWith('sent ') ? undefined : r.names ?? []) : r.asks && 'x' in r.items[0]! ? pieceNames(r.items[0].x) : undefined);
+function cutSaidOn(r: Seg | Inside): Array<Seg | Inside> {
+  if ('node' in r || r.key.startsWith(SAID_ON) || !r.items.some(namedOn)) return [r];
+  const rest = r.items.filter((x) => !namedOn(x));
+  // In their order: one that stays by its time goes on standing where it stood.
+  return r.items.reduce<Seg[]>((out, x, i) => {
+    const last = out.at(-1);
+    if (namedOn(x)) out.push({ ...r, key: `${SAID_ON}${(x as { m: OrgThreadMessage }).m.id}`, last: r.last && i === r.items.length - 1, items: [x] });
+    else if (last && !last.key.startsWith(SAID_ON)) last.items = [...last.items, x];
+    else out.push({ ...r, key: x === rest[0] ? r.key : `${r.key}/${i}`, last: r.last && i === r.items.length - 1, items: [x] });
+    return out;
+  }, []);
 }
 interface Seg { key: string; b: Box; earlier: boolean; last: boolean; /** One question, alone. */ asks?: true; items: Item[] }
 

@@ -29,25 +29,25 @@ const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString()
 const SHELF = { n: 1, ask: 'The top shelf or the low one?', options: ['Top', 'Low'], pick: 'Top' }, POTS = { n: 2, ask: 'May I throw away the cracked pots?', options: ['Yes', 'No'], pick: 'Yes' }
 /** A third one, between the two. */
 const SEEDS = { n: 3, ask: 'Shall I sow the peas now?', options: ['Now', 'Later'], pick: 'Now' }
-type Q = typeof SHELF
+type Q = typeof SHELF & { text?: string }
 const WORDS = 'but only the red one'
 const made: string[] = []
 let release: RestoreServerFlags | undefined, home = '', n = 0
 
 /** A card with both questions: under one message of his, or each under its own. */
-function threadOf(id: string, one: boolean, three = false) {
+function threadOf(id: string, one: boolean, qs: readonly Q[] = [SHELF, POTS]) {
   const k = id.slice(3), open = { undecided: true, keptOpen: at(18) }
-  const asked = (q: Q, over = {}) => ({ name: one ? `A${q.n}` : 'A1', id: `rp-${k}${q.n}`, at: at(q === SEEDS ? 18.5 : 20 - q.n), filedAt: at(q === SEEDS ? 18.5 : 20 - q.n), placed: true, kind: 'ask', from: 'ask', text: `About it: ${q.ask}`, ask: q.ask, options: q.options, askId: `ask-${k}${q.n}`, ...over })
+  const asked = (q: Q, over = {}) => ({ name: one ? `A${q.n}` : 'A1', id: `rp-${k}${q.n}`, at: at(q === SEEDS ? 18.5 : 20 - q.n), filedAt: at(q === SEEDS ? 18.5 : 20 - q.n), placed: true, kind: 'ask', from: 'ask', text: `About it: ${q.ask}${q.text ? `\n\n${q.text}` : ''}`, ask: q.ask, options: q.options, askId: `ask-${k}${q.n}`, ...over })
   const mine = (i: number, text: string, replies: object[]) => ({ id: `tm-${k}${i}`, at: at(30 - i), text, via: 'chat', req: i, round: String.fromCharCode(64 + i), readsNothing: true, replies })
   return { id, title: `Pots ${id.slice(-5)} ${STAMP}`, titled: true, createdAt: at(40), updatedAt: at(8), latest: 'The pots', state: 'needs', ask: POTS.ask, askId: `ask-${k}2`, needsAt: at(18), reply: `About it: ${POTS.ask}`, replyAt: at(18), options: POTS.options.map((label, i) => ({ id: `o${i + 1}`, label })), user_kind: 'user_own', user_kind_why: 'Only the user knows which pots stay',
-    messages: one ? [mine(1, 'what about the pots', [asked(SHELF, open), ...(three ? [asked(SEEDS, open)] : []), asked(POTS)])] : [mine(1, 'which shelf is for the blue ones', [asked(SHELF, open)]), mine(2, 'and the cracked ones', [asked(POTS)])] }
+    messages: one ? [mine(1, 'what about the pots', qs.map((q) => asked(q, q.n === POTS.n ? {} : open)))] : [mine(1, 'which shelf is for the blue ones', [asked(SHELF, open)]), mine(2, 'and the cracked ones', [asked(POTS)])] }
 }
-async function leadWith(request: APIRequestContext, ids: readonly string[], one: boolean, three = false) {
+async function leadWith(request: APIRequestContext, ids: readonly string[], one: boolean, qs?: readonly Q[]) {
   const project = `Pots ${++n} ${STAMP}`
   made.push((await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: 'Sort the pots', project, source: 'local' })).task.id)
   const lead = (await send<{ task: { id: string } }>(request, 'post', '/api/v1/org/contact', { to: project })).task.id
   made.push(lead)
-  writeLeadThreads(home, lead, ids.map((id) => threadOf(id, one, three)))
+  writeLeadThreads(home, lead, ids.map((id) => threadOf(id, one, qs)))
   return { lead, project }
 }
 type Sent = { message: string; threadId?: string; threadAsk?: string; threadRe?: string; threadReply?: string; threadReplies?: string; threadDrewTo?: string }
@@ -148,7 +148,7 @@ const ON: Array<{ width: number; q: Q; how: 'pick' | 'words'; three?: true; view
   ...[SHELF, POTS].map((q) => ({ width: 1568, q, how: 'pick' as const, view: 'conversation' as const })),
 ]
 for (const { width, q, how, three, view } of ON) test(`the field at a question he answered is that question's: ${view ?? 'list'}, ${width}, the ${q === SHELF ? 'older' : q === SEEDS ? 'middle' : 'newer'} one by ${how === 'pick' ? 'a pick' : 'words'}`, async ({ page, request }) => {
-  const id = `th-00000e${(n + 1).toString(16).padStart(2, '0')}0000`, { lead } = await leadWith(request, [id], true, three), qs = three ? [SHELF, SEEDS, POTS] : [SHELF, POTS], others = qs.filter((x) => x !== q)
+  const id = `th-00000e${(n + 1).toString(16).padStart(2, '0')}0000`, qs = three ? [SHELF, SEEDS, POTS] : [SHELF, POTS], { lead } = await leadWith(request, [id], true, qs), others = qs.filter((x) => x !== q)
   const sid = await startNode(request, lead), shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/at-${view ?? 'list'}-${width}-${q.n}-${how}-${name}.png` }) }
   await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
   const sent = sends(page)
@@ -206,6 +206,90 @@ for (const { width, q, how, three, view } of ON) test(`the field at a question h
   await page.reload()
   for (const x of others) await expect(option(pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).filter({ has: page.getByTestId('org-answer-option').filter({ hasText: x.pick }) }).first(), x)).toBeEnabled({ timeout: 60_000 })
   await expect(pane.getByText('No longer asked')).toHaveCount(0)
+  await shot('anew')
+})
+
+const NEWS = 'Where do the new bulbs go?', START = 'but only ', WHOLE_WORDS = `${START}the red one`
+/** The agent asks another question on the card `id`: written on it at once (`card`), or with the words of its turn (`reply`). */
+async function asksMore(request: APIRequestContext, at: { lead: string; sid: string; id: string }, how: 'card' | 'reply') {
+  const caller = { 'x-walnut-caller-sid': at.sid }
+  if (how === 'card') { const r = await request.patch(`/api/v1/tasks/${at.lead}/threads/${at.id}`, { data: { state: 'needs', ask: NEWS, reply: `The bulbs came. ${NEWS}`, options: [{ label: 'By the gate' }, { label: 'By the wall' }], user_kind: 'user_own', user_kind_why: 'Only the user knows the garden' }, headers: caller }); expect(r.ok(), await r.text()).toBe(true) }
+  else { const r = await request.post(`/api/v1/sessions/${at.sid}/messages`, { data: { text: `stream-partial-say:${Buffer.from([`<walnut-card open="${at.id}"/>`, `The bulbs came. ${NEWS}`, `<walnut-card thread="${at.id}" state="needs" ask="${NEWS}" options="By the gate; By the wall" kind="user_own" why="Only the user knows the garden" latest="The bulbs"/>`].join('\n')).toString('base64url')}` }, headers: caller }); expect(r.ok(), await r.text()).toBe(true) }
+}
+const HALVES: Array<{ width: number; how: 'card' | 'reply'; view: 'list' | 'thread' | 'conversation' | 'top' }> = [1568, 390].flatMap((width) => (['card', 'reply'] as const).flatMap((how) => (['list', 'thread', 'conversation', 'top'] as const).map((view) => ({ width, how, view }))))
+for (const { width, how, view } of HALVES) test(`half a sentence after a pick stays as a question comes ${how === 'card' ? 'on the card' : 'with a reply'}: ${view}, ${width}`, async ({ page, request }) => {
+  const id = `th-00001${(n + 1).toString(16).padStart(3, '0')}0000`, { lead } = await leadWith(request, [id], true, [POTS]), sid = await startNode(request, lead), top = view === 'top'
+  const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/half-${view}-${width}-${how}-${name}.png` }) }
+  await send(request, 'patch', `/api/tasks/${lead}`, top ? { threads_on: true } : { threads_only: true })
+  const sent = sends(page)
+  await page.setViewportSize({ width: 1568, height: 995 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: true, top_thread: true }); await seedColumns(page, [sid]); await loadHome(page)
+  const panel = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`), pane = panel.getByTestId('threads-only-view')
+  if (!top) await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+  if (view === 'thread' || view === 'conversation') await pane.getByTestId(`org-threads-time-${view}`).click()
+  await page.setViewportSize({ width, height: 995 })
+  const root = top ? page.locator('.top-row-float').or(panel.getByTestId('session-top')) : pane
+  if (top && !(await option(root.first(), POTS).isVisible())) await panel.getByTestId('top-thread-row-title').click({ timeout: 60_000 })
+  const pick = root.getByTestId('org-answer-option').filter({ hasText: POTS.pick, visible: true }).first()
+  await pick.click({ timeout: 60_000 })
+  const fields = root.locator('textarea').filter({ visible: true }), open = root.locator('[data-testid="org-thread-box-reply"], [data-testid="chat-thread-card-reply"]').filter({ visible: true }).first()
+  await open.click()
+  await page.keyboard.type(START, { delay: 30 })
+  const his = () => fields.evaluateAll((all, words) => all.filter((f) => (f as HTMLTextAreaElement).value.includes(words)).map((f) => ({ value: (f as HTMLTextAreaElement).value, focused: f === document.activeElement, caret: (f as HTMLTextAreaElement).selectionStart, top: Math.round(f.getBoundingClientRect().top) })), START.trim())
+  await expect.poll(his).toHaveLength(1)
+  const before = (await his())[0]!, rowHeight = () => page.locator('.wn-input:has(textarea:focus)').first().evaluate((f) => f.getBoundingClientRect().height)
+  if (top && width === 390) expect.soft(await page.locator('.light-own-reply:has(textarea:focus)').evaluate((r) => r.parentElement!.getBoundingClientRect().right - r.querySelector('.wn-input')!.getBoundingClientRect().right), 'no room is kept beside his words').toBeLessThanOrEqual(8)
+  await shot('before')
+  expect.soft(await rowHeight(), 'and so have its first words').toBeLessThanOrEqual(50)
+  await asksMore(request, { lead, sid, id }, how)
+  const now = async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!, asks = async () => (await now()).messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask')
+  await expect.poll(async () => (await asks()).some((r) => r.ask === NEWS), { timeout: 60_000, message: 'the new question is stored' }).toBe(true)
+  await page.waitForTimeout(3000) // eslint-disable-line playwright/no-wait-for-timeout -- the page has heard of it, and its next looks are over
+  await shot('came')
+  expect.soft(await his(), 'one field, with his words and his caret, where it was').toEqual([{ ...before, top: expect.any(Number) }])
+  expect.soft(Math.abs(((await his())[0]?.top ?? 0) - before.top), 'the field has not moved').toBeLessThanOrEqual(1)
+  await page.keyboard.type(WHOLE_WORDS.slice(START.length), { delay: 30 })
+  expect.soft((await his()).map((x) => x.value)).toEqual([WHOLE_WORDS])
+  // One line, its keys beside it: next to Undo and "Acknowledged" a phone's row had width for one word to a line.
+  expect.soft(await rowHeight(), 'his sentence has the width of its row').toBeLessThanOrEqual(50)
+  await shot('whole')
+  await page.keyboard.press('Enter')
+  await expect.poll(() => sent.filter((x) => x.threadId === id && x.message !== POTS.pick).map((x) => x.message), { timeout: 30_000 }).toEqual([WHOLE_WORDS])
+  expect.soft(sent.find((x) => x.message === WHOLE_WORDS)?.threadReply, 'the question he wrote it for').toBe(`rp-${id.slice(3)}${POTS.n}`)
+  await expect.poll(async () => (await now()).messages.some((m) => m.text === WHOLE_WORDS), { timeout: 30_000 }).toBe(true)
+  expect((await asks()).find((r) => r.ask === NEWS)?.acted, 'the new question waits').toBeUndefined()
+  await shot('sent')
+})
+
+for (const width of [1568, 390]) for (const view of ['list', 'conversation'] as const) for (const how of ['pick', 'words'] as const) test(`a sentence from the first question's field stands at that question and moves nothing: ${view}, ${width}, after ${how === 'pick' ? 'a pick' : 'words'}`, async ({ page, request }) => {
+  const id = `th-00002${(n + 1).toString(16).padStart(3, '0')}0000`, LONG = { ...POTS, text: Array.from({ length: 24 }, (_, i) => `Pot ${i + 1} stands by the shed and is cracked from the rim down to its foot.`).join('\n\n') }
+  const { lead } = await leadWith(request, [id], true, [SHELF, LONG]), sid = await startNode(request, lead)
+  await send(request, 'patch', `/api/tasks/${lead}`, { threads_only: true })
+  await page.setViewportSize({ width: 1568, height: 995 })
+  await isolateUiPrefs(page); await pinPageFlags(page, { ...dailyPageFlags(), threads_light_card: true }); await seedColumns(page, [sid]); await loadHome(page)
+  const pane = page.locator(`.main-page-session-column .session-panel[data-session-id="${sid}"]`).getByTestId('threads-only-view'), card = pane.locator(`[data-thread-id="${id}"]:not([data-copy])`).first()
+  await pane.getByTestId(view === 'list' ? 'org-threads-view-list' : 'org-threads-view-time').click()
+  if (view === 'conversation') await pane.getByTestId('org-threads-time-conversation').click()
+  await page.setViewportSize({ width, height: 995 })
+  await option(card, SHELF).scrollIntoViewIfNeeded()
+  const shot = async (name: string) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/place-${view}-${width}-${how}-${name}.png` }) }
+  const next = card.getByText('Pot 1 stands by the shed').first(), tops = async () => ({ first: Math.round((await option(card, SHELF).boundingBox())!.y), next: Math.round((await next.boundingBox())!.y) })
+  if (how === 'pick') { await option(card, SHELF).click(); await (await fieldsAt(card, SHELF, [SHELF, POTS]))[0]!.click() }
+  else { await (await fieldsAt(card, SHELF, [SHELF, POTS]))[0]!.click(); await page.keyboard.type(OWN); await page.keyboard.press('Enter'); await expect(card.getByTestId('org-request-own-row')).toHaveCount(1) }
+  await page.keyboard.type(WORDS)
+  const field = page.locator('textarea:focus'), before = { ...(await tops()), field: Math.round((await field.boundingBox())!.y) }
+  await shot('typed')
+  await page.keyboard.press('Enter')
+  await expect.poll(async () => ((await (await request.get(`/api/v1/tasks/${lead}/threads`)).json()) as { threads: Row[] }).threads.find((t) => t.id === id)!.messages.some((m) => m.text === WORDS), { timeout: 30_000 }).toBe(true)
+  await page.waitForTimeout(1500) // eslint-disable-line playwright/no-wait-for-timeout -- every draw of the send is over
+  await shot('sent')
+  const after = { ...(await tops()), field: Math.round((await field.boundingBox())!.y) }, bubble = (await card.getByText(WORDS, { exact: true }).filter({ visible: true }).last().boundingBox())!
+  expect.soft(Math.abs(after.field - before.field), `the field stays: ${JSON.stringify({ before, after, bubble })}`).toBeLessThanOrEqual(1)
+  // Only what his own words take: the bubble's height and the space round it.
+  expect.soft(Math.abs(after.next - before.next), 'the next question is not taken out of his sight').toBeLessThanOrEqual(bubble.height + 80)
+  expect.soft([bubble.y > after.first, bubble.y < after.next], 'his words, between the two questions').toEqual([true, true])
+  await page.reload()
+  await expect(card.getByText(WORDS, { exact: true }).first()).toBeVisible({ timeout: 60_000 })
   await shot('anew')
 })
 

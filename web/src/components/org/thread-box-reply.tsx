@@ -314,9 +314,10 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
     const begun = typedOn(), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t, begun.onAsk) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
-    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft, undefined, leaving), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, its)?.re, ...(leaving.length ? { leaves: leaving } : {}), run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
+    const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft, undefined, leaving), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, its)?.re, ...(asMessage && begun.onAsk ? { reply: begun.onAsk } : {}), ...(leaving.length ? { leaves: leaving } : {}), run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     // In a Request his words are a message over the field at once, and the field, with all under it, stays where it is.
-    if (mine && asMessage) { setPlace(replyStays(keyRef.current?.closest('[data-testid="org-thread-entry"]'))); setBefore((all) => [...all, mine]); }
+    // At a question he answered it stands there with words under it: the field itself is what stays, never the Request's end, which lies far below (718 px).
+    if (mine && asMessage) { const field = fieldIn(root.current); setPlace((standsAt() && field && fieldStays(field, sentFrom(field))) || replyStays(keyRef.current?.closest('[data-testid="org-thread-entry"]'))); setBefore((all) => [...all, mine]); }
     else if (mine) { makeRoom(); setSent(mine); }
     const inside = () => !!root.current?.contains(document.activeElement);
     went.current = true;

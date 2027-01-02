@@ -102,7 +102,9 @@ export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread |
     if (!t) { had.current = null; return rows; }
     const of = (all: typeof rows) => all?.find((x) => same(x, t)) ?? t;
     if (!had.current || !same(had.current.row, t)) had.current = knownOf(of(last.current.rows));
-    const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current || !!gave?.current(t), on: isOnCard(root()), writes: cardsWithWords([t.id]).size > 0 });
+    // Words he writes on it since his answer: he is on it again, and has not moved on.
+    const writes = cardsWithWords([t.id]).size > 0;
+    const drawn = readShown(had.current, of(last.current.out), t, { moves: moves.current || (!writes && !!gave?.current(t)), on: isOnCard(root()), writes });
     return drawn === t ? rows : rows!.map((x) => (x === t ? drawn : x));
   }, [rows, on, shown, turn]); // eslint-disable-line react-hooks/exhaustive-deps -- `root`: where the card is, read then
   useLayoutEffect(() => { last.current = { rows, out }; moves.current = false; });

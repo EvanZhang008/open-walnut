@@ -829,6 +829,9 @@ A phone reads the switch as `threads_light_card_phone_2` (`GET /api/v1/config`, 
   While another question of that Request waits, the field stays at the one he answered (its last row after a pick, the line under it
   after words of his), for the next sentence too, and what he writes there names that question and ends no other. Only with none
   waiting is it at the foot, under his words. "New request" opens a new Request, whatever waits on the card: it names no question and ends none.
+  A question that comes while he writes there leaves his field where it is, with his words and caret: in a list it is drawn below,
+  above a chat it waits behind "1 more waits on you" till he has sent. What he sends from that field stands at the question he
+  answered, before the next one, and the page does not scroll to it (`light-request.ts` `atTheirQuestion`).
 - **Nothing the record holds is left out.** Every message of the thread is drawn, or counted in a line that opens it, and
   one he has not read, or is asked, is drawn with nothing opened. The keys, the foot's number, the bar's and the record's
   statuses are one count: `statusItemsOf`, each message once (`sweepAsks`). "No reply yet" is said where

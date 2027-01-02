@@ -164,7 +164,8 @@ export function HeldField({ t, field, kept, draft = '', untold = false }: { /** 
   // field is never mounted anew at his send: it keeps the height it had at his press (ReplyComposer holdHeight).
   // Live again after his Undo of the whole card: this field's place is where its label stood (held, below), so it says "Undone" (undoneLive).
   if (!held) return <div ref={box} className="thread-stay-live" onKeyDownCapture={read} onPointerDownCapture={read} onInputCapture={read}><div className="thread-stay-live">{field}</div>{!kept && undoneLive(m, threadId) && <UndoneWord />}</div>;
-  const itsRow = takes && <div ref={unsent ? undefined : box} className="light-own-reply" data-testid="org-decision-own-reply">{ownRow!.key}</div>;
+  // The Request's field is none of the question's own: what that one is by now never gives it another key, which emptied it under his words.
+  const itsRow = takes && <div ref={unsent ? undefined : box} className="light-own-reply" data-testid="org-decision-own-reply"><DecidedPick.Provider value={undefined}>{ownRow!.key}</DecidedPick.Provider></div>;
   if (itsRow && !unsent) return itsRow;
   const stands = (
     <div ref={box} className="thread-stay-field" data-testid="thread-stay-field" data-held="" data-empty={!words && inRow ? '' : undefined} {...(more ? { style: { paddingBottom: more } } : {})}>

@@ -177,3 +177,19 @@ export function placeInside<I, P extends Part<I>>(parts: ReadonlyArray<P | Insid
   }
   return out;
 }
+
+/**
+ * `rows` with each thing he said from the field at a question he answered (`on`: that question, by its name) at the end of that question's part:
+ * before the next question, where by its time it stood under that one and read as a word on it. With no question between, it stays by its time. Pure.
+ */
+export function atTheirQuestion<R>(rows: readonly R[], { asks, on, cut }: { /** What the question in a row is known by; none: no question. */ asks: (r: R) => readonly string[] | undefined; /** The question a row, whole, is on. */ on: (r: R) => string | undefined; /** A row without those of its messages that are on a question, and each of them as a row. */ cut: (r: R) => R[] }): R[] {
+  const all = rows.flatMap(cut), to = new Map<R, R>();
+  for (const [i, r] of all.entries()) {
+    const name = on(r), at = name === undefined ? -1 : all.findIndex((x) => asks(x)?.includes(name));
+    const next = at < 0 ? undefined : all.slice(at + 1, i).find((x) => !!asks(x));
+    if (next !== undefined) to.set(r, next);
+  }
+  if (!to.size) return [...rows];
+  const moved = [...to];
+  return all.flatMap((r) => (to.has(r) ? [] : [...moved.filter(([, next]) => next === r).map(([m]) => m), r]));
+}

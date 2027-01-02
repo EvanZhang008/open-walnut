@@ -4,7 +4,7 @@
  */
 import { describe, expect, it } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { asksAlone, asRequest, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
+import { asksAlone, asRequest, atTheirQuestion, homeOf, placeInside, saidBefore, withSaid } from '../../web/src/components/org/light-request'
 import { requestHeads, runOfBox, runsOf } from '../../web/src/components/org/request-runs'
 import { asksNamed } from '../../web/src/components/org/request-stands'
 import { asksAt } from '../../web/src/components/org/kept-question'
@@ -144,5 +144,21 @@ describe('a decision no message of his holds', () => {
     expect(boxesIn(one).map((b) => b.kind)).toEqual(['opener', 'decision'])
     const h = requestHeads(t).get('opener')!
     expect([h.n, h.first, h.title]).toEqual([1, true, undefined])
+  })
+})
+
+describe('what he said from the field at a question he answered', () => {
+  type Row = { key: string; asks?: string[]; on?: string; parts?: Row[] }
+  const order = (rows: Row[]) => atTheirQuestion(rows, { asks: (r) => r.asks, on: (r) => r.on, cut: (r) => r.parts ?? [r] }).map((r) => r.key)
+  const Q1: Row = { key: 'q1', asks: ['1'] }, Q2: Row = { key: 'q2', asks: ['2'] }
+
+  it('stands before the next question, each in the order he said them', () => {
+    expect(order([Q1, Q2, { key: 'answer' }, { key: 'a', on: '1' }, { key: 'b', on: '1' }, { key: 'c', on: '2' }])).toEqual(['q1', 'a', 'b', 'q2', 'answer', 'c'])
+  })
+  it('is taken out of a row it shares with others', () => {
+    expect(order([Q1, Q2, { key: 'run', parts: [{ key: 'run' }, { key: 'a', on: '1' }, { key: 'run/2' }] }])).toEqual(['q1', 'a', 'q2', 'run', 'run/2'])
+  })
+  it.each<[string, Row[]]>([['no question stands between', [Q1, { key: 'answer' }, { key: 'a', on: '1' }]], ['its question is not drawn here', [Q2, { key: 'a', on: '1' }]]])('stays by its time where %s', (_why, rows) => {
+    expect(order(rows)).toEqual(rows.map((r) => r.key))
   })
 })
