@@ -370,6 +370,7 @@ describe('every reader of the held ask\'s detail is listed (review C5)', () => {
   it('a new surface that reads the ask\'s detail on its own fails', () => {
     const READERS: Record<string, string> = {
       [`${ORG_DIR}/thread-decision-words.ts`]: 'heldDecisionOf: the one description rule (the reply, else the detail)',
+      [`${ORG_DIR}/news-later.ts`]: 'heldIn: the question of the task\'s report as news held back while he reads, drawn by none from here',
       [`${ORG_DIR}/thread-card-boxes-model.ts`]: 'storedOfHeld: a thread Walnut opened for the ask has its words as its opener, drawn once',
     }
     const MORE = /\b(?:heldAsk|held|h)\??\.more\b/
