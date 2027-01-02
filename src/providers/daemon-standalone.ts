@@ -3122,7 +3122,7 @@ const hostJournal = createHostJournal({
     replica: hostReplica,
     // A command or a copy on a host, answered here at once (the factory reads nothing at module scope).
     hostActs: { of: hostActsOf, words: hostActsWords },
-    sessionStopsOf,
+    sessionStopsOf: sessionStopsOf,
     ledByOwnServer: (home) => leaderBook.backupLead(home)?.ownServer === true,
     cardNote: withCardNote,
     // Which calls are a test run's: the server's own reading of the label.
