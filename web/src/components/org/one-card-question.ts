@@ -7,11 +7,14 @@
  * nobody's. With no such act it is the one whose numbers he sees (one-card-keys.ts). The card above a chat has the same rule (top-stays.ts).
  */
 import type { OrgThread } from '@/api/org-threads';
-import { standingQuestions } from '../../../../src/core/org/kept-served';
+import { askedUnder, standingQuestions } from '../../../../src/core/org/kept-served';
+import { hadBefore } from '../../../../src/core/org/request-replied';
 import type { Did } from './OneCardFoot';
 import { decidedOptionsOf, pressable, sweepOptionsOf } from './thread-sweep-frame';
 import { CARD_NAME } from './kept-question';
 import { choseWord } from './stay-words';
+import type { SentInPlace } from './sent-in-place';
+import { boxesIn, type Conversation } from './thread-time-model';
 
 /** `chose`: back to what he chose there, to change it. `again`: he took his answer back, so it asks him again. */
 export interface OnQuestion { /** The card. */ readonly at: string | null; readonly why: 'chose' | 'again'; /** Its id, as its options carry it. */ readonly of: string | undefined; /** What he chose there, as the card says it. */ readonly word: string; /** When he came to it (ms): a later press of his ends it. */ readonly since: number }
@@ -47,14 +50,21 @@ export function optionsOn(body: Element, on: OnQuestion): HTMLButtonElement[] {
   return one ? decidedOptionsOf(body, one) : [];
 }
 
-type Reply = { kind?: string; id?: string; at: string; acted?: { at?: string } };
 /**
- * The questions of `t` that what he writes in a Request's Reply leaves open: all that wait, where several waited together. The Reply names none of
- * them, and ended each one of them (2027-01-01: one line under three questions, and the card was gone). Each has a field of its own. A single one is
- * answered in the Reply as anywhere else. Pure.
+ * The questions of `t` his words leave open: the rest of them, where they are about one. That is the one he came Back to change (`back`), or the
+ * one his Reply stands under and names (`about`), whatever the thread holds of his answer to it yet. Any other Reply is the whole Request's, and
+ * ends each question of it he had before him, here as in the List (request-replied.ts). Pure.
  */
-export function leftByReply(t: OrgThread, /** He is back on what he chose: his words are about that. */ back = false): readonly string[] {
-  const open = standingQuestions(t), asks = [t.opener, ...t.messages].flatMap((m) => (m as { replies?: Reply[] } | undefined)?.replies ?? []).filter((r) => r.kind === 'ask');
-  const beside = back || open.length > 1 || open.some(({ r }) => asks.some((x) => x.id !== r.id && !!x.acted?.at && x.at < x.acted.at && x.acted.at > r.at));
-  return beside ? open.flatMap(({ r }) => r.id ?? []) : [];
+export function leftByReply(t: OrgThread, back = false, about?: string): readonly string[] {
+  return back || about !== undefined ? standingQuestions(t).flatMap(({ r }) => (r.id && r.id !== about ? r.id : [])) : [];
+}
+/**
+ * A question of the Request `c` waits yet after the words `s` he wrote in it: one they leave open, or one he had not before him, by the server's own rule
+ * (request-replied.ts hadBefore). `t`: the thread as it is now. What waits in another Request of it is a card of its own. Pure.
+ */
+export function leftAfter(t: OrgThread, c: Conversation, s: Pick<SentInPlace, 'at' | 'leaves' | 'drewTo'>): boolean {
+  const boxes = boxesIn(c), its = new Set(boxes.flatMap((b) => b.messages.map((m) => m.id))), by = { at: s.at, ...(s.drewTo ? { drewTo: s.drewTo } : {}) };
+  // The thread's own question and its first post may be a box with no message of his.
+  const bare = boxes.some((b) => !b.messages.length), own = askedUnder(t as never)?.r.id;
+  return standingQuestions(t).some(({ r, under }) => (its.has(under) || (bare && (under === 'opener' || (!!r.id && r.id === own)))) && ((!!r.id && !!s.leaves?.includes(r.id)) || !hadBefore(t as never, r, by)));
 }

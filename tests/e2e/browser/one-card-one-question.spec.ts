@@ -137,9 +137,10 @@ for (const [w, way, seed0] of WALKS) test(`whatever he does, a press answers the
     await framesDrawn(page, 12)
     const field = (await reads(page)).field
     if (!field) return 'no field'
-    // In a question's own field he answers that one; in the Request's Reply none, where it has several.
+    // In a question's own field he answers that one. The Reply at the foot is the whole Request's and ends what he had before him, as in the List; after Back his words are about that question, and end no other.
     if (enter === 'key' && backOn && field.own) expect(field.own, `back on ${backOn}, 0 leads to another question\n${log.join('\n')}`).toBe(backOn)
     may(field.own, 'any')
+    if (!field.own && !backOn) for (const [q, x] of await stored(request, lead)) if (x.title === was.title && !x.how) may(q, 'any')
     await page.keyboard.type(`word ${++n} on ${field.own ?? on ?? 'it'}`, { delay: 4 })
     await page.keyboard.press('Enter')
     await framesDrawn(page, oneOf([10, 60]))

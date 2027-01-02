@@ -297,7 +297,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leavesOpen?.(t));
   };
   const send = async (text: string, images?: ImageAttachment[]): Promise<boolean> => {
-    const begun = typedOn(), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
+    const begun = typedOn(), leaving = [...new Set([...(begun.leaves ?? []), ...(leavesOpen?.(t, begun.onAsk) ?? [])])], its = leaving.length ? { ...begun, leaves: leaving } : begun;
     // Its exact height: a rounded one moved what is under it by a pixel (390 px wide).
     const mine = (below || to.stays) && root.current ? sentNow(t, text, { from: 'reply', drewTo: hadTo(t, draft, undefined, leaving), height: root.current.getBoundingClientRect().height, images, re: boxReplyRef(t, its)?.re, ...(leaving.length ? { leaves: leaving } : {}), run: request ?? to.request ?? `reply ${b.key} ${b.at}` }) : null;
     // In a Request his words are a message over the field at once, and the field, with all under it, stays where it is.

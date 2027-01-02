@@ -22,6 +22,8 @@
  * 18. What he typed to the first of two questions an agent asked itself stands once on the card.
  * 19. Two quick presses of a number answer one question. The question of an answer he took back has the numbers.
  * 20. He reads on in a long answer as his pick goes out: nothing moves.
+ * 21. Words written while a pick waits to go: the older question keeps its card. Any other Reply of a Request ends what he had before him, as in the List.
+ * 22. Another pick on the later of two: the foot says that one, not what he did on the card before.
  *
  * Stills: LOOK_SHOTS (thread-look-helpers.ts).
  */
@@ -46,6 +48,8 @@ const leads = new Map<Width, { project: string; id: string; made: string[]; head
 const idOf = (w: Width, n: number) => `th-0f${w === 390 ? 'b' : 'a'}${n}00000000`
 const LINES = Array.from({ length: 9 }, (_, n) => `Row ${n + 1} was walked from the wall to the lane, and each tree on it was looked at twice.`).join('\n\n')
 /** An answer that goes out to people: it waits before it goes, with an Undo. */
+/** An answer that stays on this machine goes at once; one that goes out, or of no known kind, waits ten seconds first. */
+const HERE = { userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes' }
 const OUT = { userKind: 'outward', userKindWhy: 'The test plays an answer that goes out' }
 let release: RestoreServerFlags | undefined
 test.setTimeout(240_000)
@@ -66,14 +70,14 @@ test.beforeAll(async ({ request }) => {
     const asks = (t: number, n: number, min: number, q: string, options: string[], o: object = {}) => reply(t, n, min, { kind: 'ask', from: 'ask', text: `About it: ${q}`, ask: q, askId: `ak-0f00000${k}${t}${n}`, options, ...o })
     const req = (t: number, n: number, min: number, words: string, replies: object[]) => ({ id: `tm-0f00000${k}${t}${n}`, at: ago(min), text: words.toLowerCase(), via: 'chat', readsNothing: true, req: n, round: 'A', asks: words, replies })
     /** The older question stands beside the thread's own. */
-    const two = (t: number, title: string, kind: { userKind: string; userKindWhy: string } | object = {}) => ({ id: idOf(w, t), title, titled: true, state: 'needs', createdAt: ago(600), updatedAt: ago(20), ask: 'Which pail?', askId: `ak-0f00000${k}${t}3`, needsAt: ago(20), reply: 'About it: Which pail?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })), userKind: 'user_own', userKindWhy: 'The test plays a decision only the user makes',
+    const two = (t: number, title: string, kind: object = HERE) => ({ id: idOf(w, t), title, titled: true, state: 'needs', createdAt: ago(600), updatedAt: ago(20), ask: 'Which pail?', askId: `ak-0f00000${k}${t}3`, needsAt: ago(20), reply: 'About it: Which pail?', replyAt: ago(20), options: ['The small one', 'The deep one'].map((label, n) => ({ id: `o${n + 1}`, label })),
       messages: [req(t, 1, 60, 'How are the pails?', [reply(t, 1, 40, { text: 'Nine are whole.' }), asks(t, 2, 30, 'Zinc or wood?', ['Zinc', 'Wood'], { undecided: true, keptOpen: ago(20), ...kind }), asks(t, 3, 20, 'Which pail?', ['The small one', 'The deep one'], kind)])], ...kind })
     /** And another Request of it with an answer he has not read, which keeps the card. */
     const withOther = (n: number, x: Pick<ReturnType<typeof two>, 'title' | 'messages'>) => ({ ...x, messages: [...x.messages, req(n, 2, 15, 'How is the roof?', [reply(n, 4, 12, { text: `The roof holds.\n\n${[LINES, LINES, LINES].join('\n\n')}` })])] })
     /** And a third that waits, over both. */
-    const three = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!, [a, ...more] = m.replies; return { ...x, messages: [{ ...m, replies: [a, asks(t, 4, 35, 'Rope or chain?', ['Rope', 'Chain'], { undecided: true, keptOpen: ago(20) }), ...more] }] } }
+    const three = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!, [a, ...more] = m.replies; return { ...x, messages: [{ ...m, replies: [a, asks(t, 4, 35, 'Rope or chain?', ['Rope', 'Chain'], { undecided: true, keptOpen: ago(20), ...HERE }), ...more] }] } }
     /** And a screen or two of words between the two questions. */
-    const farUp = (t: number, title: string, kind: object = {}) => { const x = two(t, title, kind), m = x.messages[0]!, [a, b, q] = m.replies; return { ...x, messages: [{ ...m, replies: [a, b, { ...q, text: `About it: Which pail?\n\n${LINES}\n\n${LINES}` }] }] } }
+    const farUp = (t: number, title: string, kind: object = HERE) => { const x = two(t, title, kind), m = x.messages[0]!, [a, b, q] = m.replies; return { ...x, messages: [{ ...m, replies: [a, b, { ...q, text: `About it: Which pail?\n\n${LINES}\n\n${LINES}` }] }] } }
     /** One question, with an answer over it and one he asked about before. */
     const one = (t: number, title: string) => { const x = two(t, title), m = x.messages[0]!; return { ...x, messages: [{ ...m, replies: m.replies.filter((_, n) => n !== 1) }] } }
     /** Two answers over a question whose answer goes out: the second is far down. */
@@ -89,14 +93,14 @@ test.beforeAll(async ({ request }) => {
     fs.mkdirSync(`${walnutHome}/org/threads`, { recursive: true })
     fs.writeFileSync(`${walnutHome}/org/threads/${lead}.json`, storedThreads({ version: 1, taskId: lead, threads: [
       two(1, 'The yard'), two(17, 'The quay'), two(18, 'The weir'), two(2, 'The cellar'), two(3, 'The barn'), two(4, 'The attic'), withOther(5, two(5, 'The stable')), withOther(6, two(6, 'The garage')), two(9, 'The porch', OUT), two(10, 'The pier', OUT), two(21, 'The sluice', OUT), two(22, 'The wharf', OUT), one(11, 'The fence'), one(12, 'The ditch'), withOther(13, one(13, 'The stile')),
-      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'), long(19, 'The dyke'), long(20, 'The lock'), twice(23, 'The gully'), twice(24, 'The gate'), one(25, 'The pump'), one(26, 'The tap'), one(27, 'The hose'), two(28, 'The cove'), two(29, 'The shoal'), two(30, 'The reef'), two(31, 'The brook'), over(32, 'The dam'), over(33, 'The dune'), two(34, 'The ridge'), two(35, 'The heath'), two(36, 'The glade'), two(37, 'The knoll'), two(38, 'The marl'), two(39, 'The fen'), two(40, 'The holt'), two(41, 'The croft'), two(42, 'The dell'), two(43, 'The glen'), two(44, 'The rill'), two(45, 'The spinney'), twice(46, 'The weald'), twice(47, 'The copse'), two(48, 'The alder'), two(49, 'The linden'), two(50, 'The rowan'), two(51, 'The hazel'), two(52, 'The elder'), two(53, 'The aspen'), three(54, 'The cedar'), three(55, 'The larch'), farUp(56, 'The birch'), farUp(57, 'The maple'), same(58, 'The linnet'), same(59, 'The wren'), longs(60, 'The finch'), longs(61, 'The robin'), two(62, 'The heron'), two(63, 'The stork'),
+      long(14, 'The ford'), long(15, 'The mill'), one(16, 'The moat'), long(19, 'The dyke'), long(20, 'The lock'), twice(23, 'The gully'), twice(24, 'The gate'), one(25, 'The pump'), one(26, 'The tap'), one(27, 'The hose'), two(28, 'The cove'), two(29, 'The shoal'), two(30, 'The reef'), two(31, 'The brook'), over(32, 'The dam'), over(33, 'The dune'), two(34, 'The ridge'), two(35, 'The heath'), two(36, 'The glade'), two(37, 'The knoll'), two(38, 'The marl'), two(39, 'The fen'), two(40, 'The holt'), two(41, 'The croft'), two(42, 'The dell'), two(43, 'The glen'), two(44, 'The rill'), two(45, 'The spinney'), twice(46, 'The weald'), twice(47, 'The copse'), two(48, 'The alder'), two(49, 'The linden'), two(50, 'The rowan'), two(51, 'The hazel'), two(52, 'The elder'), two(53, 'The aspen'), three(54, 'The cedar'), three(55, 'The larch'), farUp(56, 'The birch'), farUp(57, 'The maple'), same(58, 'The linnet'), same(59, 'The wren'), longs(60, 'The finch'), longs(61, 'The robin'), two(62, 'The heron'), two(63, 'The stork'), two(64, 'The otter', OUT), two(65, 'The badger', OUT), two(66, 'The plover'), two(67, 'The curlew'),
       { id: idOf(w, 7), title: 'The long row', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: Array.from({ length: 5 }, (_, n) => req(7, n + 1, 90 - n * 5, `How is part ${n + 1}?`, [reply(7, n + 1, 60 - n * 5, { text: `Part ${n + 1} is dug.\n\n${LINES}\n\n${LINES}` })])) },
       { id: idOf(w, 8), title: 'The lawn', titled: true, state: 'answered', createdAt: ago(600), updatedAt: ago(20), messages: [req(8, 1, 90, 'How is the lawn?', [reply(8, 1, 60, { text: 'It was cut.' })])] },
     ] }))
     const headers = { 'x-walnut-caller-sid': await startNode(request, lead) }
     // And as an agent asks them itself, on threads it opened: two questions one after the other, both waiting.
     Object.assign(leads.get(w)!, { headers, opened: new Map<string, string>() })
-    for (const title of ['The creek', 'The marsh', 'The strand', 'The shingle', 'The bank', 'The moor']) {
+    for (const title of ['The creek', 'The marsh', 'The strand', 'The shingle', 'The bank', 'The moor', 'The quarry', 'The gravel']) {
       const opened = await request.post(`/api/v1/tasks/${lead}/threads/open`, { headers, data: { title, text: `${title} came up.`, reply: `${title} came up.`, from: 'task', state: 'answered' } })
       expect(opened.status(), await opened.text()).toBe(201)
       const id = ((await opened.json()) as { thread: { id: string } }).thread.id
@@ -112,13 +116,29 @@ test.afterAll(async ({ request }) => { await release?.(request); for (const l of
 
 const thing = (page: Page) => at(page, 'one-card-list')
 const still = (page: Page, name: string, w: Width) => shot(page, at(page, 'org-threads').first(), `${w}-${name}`)
-async function open(page: Page, w: Width, way: 'thread' | 'request'): Promise<void> {
-  await preparePage(page, { width: w === 390 ? 1256 : w, height: w === 390 ? 775 : 900, theme: 'light' }, FLAGS)
-  await openLead(page, leads.get(w)!.project, idOf(w, 8))
-  if (w === 390) { await page.setViewportSize({ width: w, height: 844 }); await page.getByTestId('org-rail-fullscreen').first().click() }
-  await at(page, 'org-threads-view-card').click()
+/** One page for each width, read once: a page of its own took each test 15 of its 23 s (2027-01-01's count). The next test goes on where he is, as he does; `anew`: for one that changes the page before it is read. */
+async function open(page: Page, w: Width, way: 'thread' | 'request', anew = false): Promise<void> {
+  const wide = { width: w === 390 ? 1256 : w, height: w === 390 ? 775 : 900 }, his = w === 390 ? { width: w, height: 844 } : wide
+  const read = page.url() === 'about:blank' || anew
+  if (read) {
+    // What the page kept of the card, the view and its size goes before it reads any of it.
+    if (page.url() === 'about:blank') await page.addInitScript(() => { if (window.name !== 'anew') return; window.name = ''; localStorage.clear(); sessionStorage.clear() })
+    else await page.evaluate(() => { window.name = 'anew' })
+    await preparePage(page, { ...wide, theme: 'light' }, FLAGS)
+    await openLead(page, leads.get(w)!.project, idOf(w, 8))
+  } else {
+    // Out of a field he wrote in. Escape with no field would end the full screen of the narrow one.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  }
+  const now = page.viewportSize()!, full = page.getByTestId('org-rail-fullscreen').first()
+  if (now.width !== his.width || now.height !== his.height) await page.setViewportSize(his)
+  // An Escape of the test before may have ended it.
+  if (w === 390 && (await full.getAttribute('aria-pressed')) !== 'true') await full.click()
+  if (!(await thing(page).isVisible())) await at(page, 'org-threads-view-card').click()
   await expect(thing(page)).toBeVisible()
-  await at(page, `org-threads-card-${way}`).click()
+  // The way is beside the number, where a key to what is unread over him stands while there is some.
+  const ways = at(page, `org-threads-card-${way}`)
+  await expect(async () => { if (!(await ways.isVisible())) { await at(page, 'one-card-next').click(); await framesDrawn(page, 10) } await ways.click({ timeout: 2_000 }) }).toPass({ timeout: 60_000 })
   await framesDrawn(page, 40)
 }
 const option = (page: Page, label: string) => thing(page).locator('.org-answer-options button').filter({ hasText: label }).last()
@@ -127,7 +147,7 @@ const go = async (page: Page, title: string, has?: string) => {
   await expect.poll(() => page.evaluate(async ([title, has]) => {
     const q = (id: string) => [...document.querySelectorAll<HTMLElement>(`[data-testid="${id}"]`)].find((x) => x.getClientRects().length > 0)
     const there = () => { const on = q('one-card-list'); return !!on && on.innerText.includes(title) && (!has || [...on.querySelectorAll('.org-answer-options button')].some((b) => b.textContent!.includes(has))) }
-    for (let n = 0; n < 200 && !there(); n++) { q('one-card-next')?.click(); for (let f = 0; f < 3; f++) await new Promise(requestAnimationFrame) }
+    for (let n = 0; n < 200 && !there(); n++) { q('one-card-next')?.click(); await new Promise(requestAnimationFrame) }
     return there()
   }, [title, has] as const), { timeout: 60_000 }).toBe(true)
   await at(page, 'one-card-body').focus()
@@ -138,8 +158,17 @@ const numbersOf = (page: Page, label: string) => option(page, label).evaluate((b
 const openOn = async (request: APIRequestContext, w: Width, n: number) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ replies?: Array<{ kind: string; ask?: string; acted?: unknown }> }> }> }).threads.find((t) => t.id === idOf(w, n))!.messages.flatMap((m) => m.replies ?? []).filter((r) => r.kind === 'ask' && !r.acted).map((r) => r.ask)
 const said = async (request: APIRequestContext, w: Width, n: number) => ((await (await request.get(`/api/v1/tasks/${leads.get(w)!.id}/threads`)).json()) as { threads: Array<{ id: string; messages: Array<{ text: string }> }> }).threads.find((t) => t.id === idOf(w, n))!.messages.map((m) => m.text)
 
+/** What the card's height has no part in is walked once in each way: One thread at the wide, One request at the narrow (one-card-one-question.spec.ts walks each way at each width). The rest is walked in both ways at both. */
+const oneWay = <T extends string | readonly unknown[]>(w: Width, rows: readonly T[]): T[] => rows.filter((r) => r.includes((w === 390 ? 'request' : 'thread') as never))
+
 for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
-  for (const [n, title, way] of [[1, 'The yard', 'thread'], [2, 'The cellar', 'request']] as const) test(`back on the first of two questions: another number changes it, and the other keeps its own (${way})`, async ({ page, request }) => {
+  let page: Page
+  test.beforeAll(async ({ browser }) => { page = await (await browser.newContext()).newPage() })
+  /** What a test puts in the way of the page's own requests goes with it: the rest (its flags) stays for the next one. */
+  const routes: Array<() => Promise<void>> = [], inTheWay: Page['route'] = async (url, f) => { routes.push(() => page.unroute(url, f)); return page.route(url, f) }
+  test.afterEach(async () => { for (const off of routes.splice(0)) await off() })
+  test.afterAll(async () => { await page.context().close() })
+  for (const [n, title, way] of oneWay(w, [[1, 'The yard', 'thread'], [2, 'The cellar', 'request']] as const)) test(`back on the first of two questions: another number changes it, and the other keeps its own (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -154,18 +183,18 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Wood')
     await expect.poll(() => numbersOf(page, 'The small one'), { message: 'and the other has its numbers again' }).toBe(true)
     // The keys of what his press brought do nothing for a moment: a second quick press was made for the one before.
-    await framesDrawn(page, 40)
+    await framesDrawn(page, 70)
     // A number picks only what is in his sight, and first brings the rest there.
     await option(page, 'The deep one').scrollIntoViewIfNeeded()
     await page.keyboard.press('1')
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
   })
 
-  for (const [n, title, way] of [[17, 'The quay', 'thread'], [18, 'The weir', 'request']] as const) test(`back before the page has read his pick: the numbers are never the other question's (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[17, 'The quay', 'thread'], [18, 'The weir', 'request']] as const)) test(`back before the page has read his pick: the numbers are never the other question's (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     // Each read of the threads comes late, so his pick is taken long before the page knows it stands.
-    await page.route(/\/api\/v1\/tasks\/[^/]+\/threads/, async (r) => { if (r.request().method() === 'GET') await new Promise((go) => setTimeout(go, 3_000)); await r.fallback() })
+    await inTheWay(/\/api\/v1\/tasks\/[^/]+\/threads/, async (r) => { if (r.request().method() === 'GET') await new Promise((go) => setTimeout(go, 3_000)); await r.fallback() })
     await option(page, 'Zinc').click()
     await expect(at(page, 'one-card-back').last()).toHaveText('Back')
     await page.keyboard.press('z')
@@ -181,7 +210,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Wood')
   })
 
-  for (const [title, way] of [['The barn', 'thread'], ['The attic', 'request']] as const) test(`the older of two questions taken back asks him again on this card (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The barn', 'thread'], ['The attic', 'request']] as const)) test(`the older of two questions taken back asks him again on this card (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -199,7 +228,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(at(page, 'one-card-did')).toContainText('Chose Wood')
   })
 
-  for (const [title, way] of [['The porch', 'thread'], ['The pier', 'request']] as const) test(`the older taken back while both wait to go: it asks him again on this card at once (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The porch', 'thread'], ['The pier', 'request']] as const)) test(`the older taken back while both wait to go: it asks him again on this card at once (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -215,7 +244,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
   })
 
-  for (const [n, title, way] of [[21, 'The sluice', 'thread'], [22, 'The wharf', 'request']] as const) test(`another pick on the first of two takes one line, and Z takes it back (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[21, 'The sluice', 'thread'], [22, 'The wharf', 'request']] as const)) test(`another pick on the first of two takes one line, and Z takes it back (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -241,7 +270,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(await said(request, w, n)).not.toContain('Wood')
   })
 
-  for (const [n, title, way] of [[11, 'The fence', 'thread'], [12, 'The ditch', 'request']] as const) test(`back on what he chose: the answer he had read over it stays read (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[11, 'The fence', 'thread'], [12, 'The ditch', 'request']] as const)) test(`back on what he chose: the answer he had read over it stays read (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -255,7 +284,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).getByRole('button', { name: 'Acknowledge', exact: true })).toHaveCount(0)
   })
 
-  for (const [n, title, way, first, other] of [[28, 'The cove', 'thread', 'Zinc', 'The small one'], [29, 'The shoal', 'request', 'Zinc', 'The small one'], [36, 'The glade', 'thread', 'The small one', 'Zinc'], [37, 'The knoll', 'request', 'The small one', 'Zinc']] as const) test(`back on one of two questions: words of his leave the other open and his (${way}, ${first} first)`, async ({ page, request }) => {
+  for (const [n, title, way, first, other] of oneWay(w, [[28, 'The cove', 'thread', 'Zinc', 'The small one'], [29, 'The shoal', 'request', 'Zinc', 'The small one'], [36, 'The glade', 'thread', 'The small one', 'Zinc'], [37, 'The knoll', 'request', 'The small one', 'Zinc']] as const)) test(`back on one of two questions: words of his leave the other open and his (${way}, ${first} first)`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, first).scrollIntoViewIfNeeded()
@@ -279,7 +308,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => numbersOf(page, other)).toBe(true)
   })
 
-  for (const [n, title, way, first, beside] of [[30, 'The reef', 'thread', 'Zinc', 'Wood'], [31, 'The brook', 'request', 'Zinc', 'Wood'], [38, 'The marl', 'thread', 'The small one', 'The deep one'], [39, 'The fen', 'request', 'The small one', 'The deep one']] as const) test(`stepped off the card and back, Back shows his pick with its numbers (${way}, ${first} first)`, async ({ page, request }) => {
+  for (const [n, title, way, first, beside] of oneWay(w, [[30, 'The reef', 'thread', 'Zinc', 'Wood'], [31, 'The brook', 'request', 'Zinc', 'Wood'], [38, 'The marl', 'thread', 'The small one', 'The deep one'], [39, 'The fen', 'request', 'The small one', 'The deep one']] as const)) test(`stepped off the card and back, Back shows his pick with its numbers (${way}, ${first} first)`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, first).scrollIntoViewIfNeeded()
@@ -298,7 +327,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await still(page, `t-off-back-${way}-${first[0]}`, w)
   })
 
-  for (const [title, way] of [['The creek', 'thread'], ['The marsh', 'request']] as const) test(`on a thread the agent opened, Back leads to the first of two questions, and no number answers the other (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The creek', 'thread'], ['The marsh', 'request']] as const)) test(`on a thread the agent opened, Back leads to the first of two questions, and no number answers the other (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'Pine plank')
     await still(page, `t-own-before-${way}`, w)
@@ -313,7 +342,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => numbersOf(page, 'Ash plank')).toBe(true)
   })
 
-  for (const [n, title, way] of [[34, 'The ridge', 'thread'], [35, 'The heath', 'request']] as const) test(`where Back cannot find his pick, no number answers the other question (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[34, 'The ridge', 'thread'], [35, 'The heath', 'request']] as const)) test(`where Back cannot find his pick, no number answers the other question (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -349,7 +378,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
   })
 
   const reply = (page: Page) => thing(page).locator('[data-testid="org-thread-box-reply-field"] textarea').last()
-  for (const [n, title, way, when] of [[48, 'The alder', 'thread', 'left on the card for another one'], [49, 'The linden', 'request', 'left on the card for another one'], [50, 'The rowan', 'thread', 'begun before he went back'], [51, 'The hazel', 'request', 'begun before he went back']] as const) test(`words sent after Back leave the other question open, ${when} (${way})`, async ({ page, request }) => {
+  for (const [n, title, way, when] of oneWay(w, [[48, 'The alder', 'thread', 'left on the card for another one'], [49, 'The linden', 'request', 'left on the card for another one'], [50, 'The rowan', 'thread', 'begun before he went back'], [51, 'The hazel', 'request', 'begun before he went back']] as const)) test(`words sent after Back leave the other question open, ${when} (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -386,36 +415,78 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(await openOn(request, w, n)).toEqual(['Which pail?'])
     await expect(thing(page), 'the card stays for it').toContainText(title)
     await expect(option(page, 'The small one')).toBeEnabled()
-    // Nor does what he writes on in that Reply.
     await thing(page).locator('[data-testid="org-thread-box-reply"], .reply-open-plain').last().click()
     await expect(reply(page)).toBeFocused()
     await page.keyboard.type('and the cooper after', { delay: 15 })
     await page.keyboard.press('Enter')
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('and the cooper after')
-    await framesDrawn(page, 120)
-    expect(await openOn(request, w, n)).toEqual(['Which pail?'])
-    await expect(option(page, 'The small one')).toBeEnabled()
+    // That Reply is the whole Request's, and names no question: it ends the one he had before him, here as in the List.
+    await expect.poll(() => openOn(request, w, n), { timeout: 30_000 }).toEqual([])
   })
 
-  for (const [n, title, way] of [[62, 'The heron', 'thread'], [63, 'The stork', 'request']] as const) test(`two quick presses of a number answer one question, a later one the next (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of [[64, 'The otter', 'thread'], [65, 'The badger', 'request']] as const) test(`words written while his pick waits to go leave the older question on its card (${way})`, async ({ request }) => {
+    await open(page, w, way)
+    await go(page, title, 'Zinc')
+    await option(page, 'The small one').scrollIntoViewIfNeeded()
+    await option(page, 'The small one').click()
+    await expect(at(page, 'one-card-goes').first()).toBeVisible()
+    await framesDrawn(page, 40)
+    await thing(page).locator('button[data-testid$="-reply"]').first().click()
+    await framesDrawn(page, 20)
+    await page.keyboard.type('the rim leaks as well', { delay: 15 })
+    await page.keyboard.press('Enter')
+    await framesDrawn(page, 120)
+    await still(page, `t-wrote-held-${way}`, w)
+    await expect(thing(page), 'the older question waits: he stays').toContainText(title)
+    await expect(option(page, 'Zinc')).toBeEnabled()
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('the rim leaks as well')
+    await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
+    expect(await openOn(request, w, n)).toEqual(['Zinc or wood?'])
+    await go(page, title, 'Zinc')
+    await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
+  })
+
+  for (const [title, way, pick, change] of oneWay(w, [['The plover', 'thread', 'The small one', 'The deep one'], ['The curlew', 'request', 'The small one', 'The deep one'], ['The quarry', 'thread', 'Ina cuts', 'Ole cuts'], ['The gravel', 'request', 'Ina cuts', 'Ole cuts']] as const)) test(`another pick on the later of two questions is what the foot says he did (${title}, ${way})`, async () => {
+    await open(page, w, way)
+    await go(page, title, pick)
+    await option(page, pick).scrollIntoViewIfNeeded()
+    await option(page, pick).click()
+    const did = at(page, 'one-card-did')
+    await expect(did.last()).toContainText(`Chose ${pick}`)
+    await expect(at(page, 'one-card-back').last()).toHaveText('Back')
+    await framesDrawn(page, 70)
+    await page.keyboard.press('z')
+    await expect.poll(() => numbersOf(page, change)).toBe(true)
+    await framesDrawn(page, 60)
+    await page.keyboard.press('2')
+    await expect(option(page, change)).toHaveAttribute('data-chosen', 'true')
+    // And goes on saying so once the thread holds it.
+    await framesDrawn(page, 200)
+    await still(page, `t-later-changed-${title.slice(4)}`, w)
+    await expect(did.last()).toContainText(title)
+    await expect(did.last()).toContainText(`Chose ${change}`)
+  })
+
+  for (const [n, title, way] of oneWay(w, [[62, 'The heron', 'thread'], [63, 'The stork', 'request']] as const)) test(`two quick presses of a number answer one question, a later one the next (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await at(page, 'one-card-body').focus()
     await expect.poll(() => numbersOf(page, 'Zinc')).toBe(true)
     if (await option(page, 'Zinc').evaluate((b) => b.getBoundingClientRect().bottom > innerHeight)) { await page.keyboard.press('1'); await framesDrawn(page, 60) }
     await page.keyboard.press('1')
-    await framesDrawn(page, 20)
+    // As soon as the numbers are the other question's, which is when a second press could answer it.
+    await page.evaluate(() => new Promise<void>((go) => { const end = performance.now() + 250, on = () => (performance.now() > end || [...document.querySelectorAll('.org-answer-options[data-picks]')].some((x) => x.textContent!.includes('The small one')) ? go() : void requestAnimationFrame(on)); on() }))
     await page.keyboard.press('1')
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Zinc')
     await framesDrawn(page, 60)
     expect(await said(request, w, n)).not.toContain('The small one')
     await expect(option(page, 'The small one')).toBeEnabled()
     // The first may only bring it in sight; the last answer of the card takes the card.
-    for (let i = 0; i < 2 && (await option(page, 'The small one').count()) && !(await option(page, 'The small one').getAttribute('data-chosen')); i++) { await page.keyboard.press('1'); await framesDrawn(page, 60) }
+    for (let i = 0; i < 2 && (await thing(page).innerText()).includes(title) && (await option(page, 'The small one').count()) && !(await option(page, 'The small one').getAttribute('data-chosen')); i++) { await page.keyboard.press('1'); await framesDrawn(page, 60) }
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('The small one')
   })
 
-  for (const [title, way] of [['The linnet', 'thread'], ['The wren', 'request']] as const) test(`the lower of two with the same options answered and taken back: the numbers are its (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The linnet', 'thread'], ['The wren', 'request']] as const)) test(`the lower of two with the same options answered and taken back: the numbers are its (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -430,7 +501,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(await option(page, 'The deep one').getAttribute('data-chosen')).toBe('true')
   })
 
-  for (const [n, title, way] of [[60, 'The finch', 'thread'], [61, 'The robin', 'request']] as const) test(`he reads on in a long answer as his pick goes out: the card stays where he reads (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of [[60, 'The finch', 'thread'], [61, 'The robin', 'request']] as const) test(`he reads on in a long answer as his pick goes out: the card stays where he reads (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -448,7 +519,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page)).toContainText(title)
   })
 
-  for (const [n, title, way] of [[56, 'The birch', 'thread'], [57, 'The maple', 'request']] as const) test(`the number of a question over him brings it in sight, and the next press picks it (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of [[56, 'The birch', 'thread'], [57, 'The maple', 'request']] as const) test(`the number of a question over him brings it in sight, and the next press picks it (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await option(page, 'The small one').click()
@@ -464,7 +535,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect.poll(() => said(request, w, n), { timeout: 30_000 }).toContain('Zinc')
   })
 
-  for (const [title, way] of [['The strand', 'thread'], ['The shingle', 'request']] as const) test(`more was said since he chose: after Z no number answers the other question, and the card says how to change it (${way})`, async ({ page, request }) => {
+  for (const [title, way] of oneWay(w, [['The strand', 'thread'], ['The shingle', 'request']] as const)) test(`more was said since he chose: after Z no number answers the other question, and the card says how to change it (${way})`, async ({ request }) => {
     const l = leads.get(w)!
     await open(page, w, way)
     await go(page, title, 'Pine plank')
@@ -488,7 +559,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page)).toContainText(title)
   })
 
-  for (const [title, way] of [['The bank', 'thread'], ['The moor', 'request']] as const) test(`his typed answer to the first of two questions stands on the card once, and the other asks on (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The bank', 'thread'], ['The moor', 'request']] as const)) test(`his typed answer to the first of two questions stands on the card once, and the other asks on (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'Pine plank')
     await thing(page).locator('.ask-card-answer', { has: page.locator('button', { hasText: 'Pine plank' }) }).locator('textarea').last().click()
@@ -500,7 +571,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(option(page, 'Ina cuts')).toBeEnabled()
   })
 
-  for (const [n, title, way] of [[54, 'The cedar', 'thread'], [55, 'The larch', 'request']] as const) test(`three questions, the upper answered after the one under it: Back is on the upper one's numbers (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[54, 'The cedar', 'thread'], [55, 'The larch', 'request']] as const)) test(`three questions, the upper answered after the one under it: Back is on the upper one's numbers (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     for (const pick of ['Zinc', 'Rope']) {
@@ -517,7 +588,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(await openOn(request, w, n)).toEqual(['Which pail?'])
   })
 
-  for (const [n, title, way] of [[52, 'The elder', 'thread'], [53, 'The aspen', 'request']] as const) test(`back from another card to a pick that folded: no number answers the other question, and it opens (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[52, 'The elder', 'thread'], [53, 'The aspen', 'request']] as const)) test(`back from another card to a pick that folded: no number answers the other question, and it opens (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -534,7 +605,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(await openOn(request, w, n)).toEqual(['Which pail?'])
   })
 
-  for (const [title, way] of [['The holt', 'thread'], ['The croft', 'request']] as const) test(`the first closed and the last answered at once: the card goes by that press (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The holt', 'thread'], ['The croft', 'request']] as const)) test(`the first closed and the last answered at once: the card goes by that press (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     const ack = thing(page).locator('[data-testid="org-thread-kept-answer"]').locator('xpath=ancestor::*[contains(@class,"org-request-response")][1]').getByRole('button', { name: 'Acknowledge', exact: true })
@@ -546,7 +617,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page), 'long before the first has gone').not.toContainText(title, { timeout: 4_000 })
   })
 
-  for (const [title, way] of [['The dell', 'thread'], ['The glen', 'request']] as const) test(`from the List he comes back to the card he chose on (${way})`, async ({ page }) => {
+  for (const [title, way] of oneWay(w, [['The dell', 'thread'], ['The glen', 'request']] as const)) test(`from the List he comes back to the card he chose on (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'Zinc').click()
@@ -559,7 +630,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page)).toContainText(title)
   })
 
-  for (const [n, title, way] of [[44, 'The rill', 'thread'], [45, 'The spinney', 'request']] as const) test(`an option he typed whole is his choice, in one line (${way})`, async ({ page, request }) => {
+  for (const [n, title, way] of oneWay(w, [[44, 'The rill', 'thread'], [45, 'The spinney', 'request']] as const)) test(`an option he typed whole is his choice, in one line (${way})`, async ({ request }) => {
     await open(page, w, way)
     await go(page, title, 'Zinc')
     await option(page, 'The deep one').scrollIntoViewIfNeeded()
@@ -574,7 +645,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(did).toContainText(/Chose The deep one.*Back/)
   })
 
-  for (const [title, way] of [['The dam', 'thread'], ['The dune', 'request']] as const) test(`what was said before a question stays over it once he answered (${way})`, async ({ page }) => {
+  for (const [title, way] of [['The dam', 'thread'], ['The dune', 'request']] as const) test(`what was said before a question stays over it once he answered (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     const order = async () => { const on = await thing(page).innerText(); return ['Nine are whole.', 'The tenth leaks at the rim.', 'The deep one'].map((x) => on.indexOf(x)) }
@@ -589,7 +660,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await inOrder()
   })
 
-  test('0 and V are the field of the Request he reads', async ({ page }) => {
+  test('0 and V are the field of the Request he reads', async () => {
     await open(page, w, 'thread')
     await go(page, 'Part 1 is dug.')
     for (const n of [3, 4]) {
@@ -601,7 +672,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     }
   })
 
-  test('the newer answered and the rest read: Enter is the Acknowledge of the one that waits', async ({ page }) => {
+  test('the newer answered and the rest read: Enter is the Acknowledge of the one that waits', async () => {
     await open(page, w, 'thread')
     await go(page, 'The garage', 'Zinc')
     await option(page, 'The small one').click()
@@ -617,8 +688,9 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(thing(page).locator('[data-testid="org-thread-decision-ack"][data-cap="enter"]')).toHaveCount(1)
   })
 
-  for (const [n, title, way] of [[14, 'The ford', 'thread'], [15, 'The mill', 'request']] as const) test(`a pick under an answer whose beginning he has not had leaves it unread (${way})`, async ({ page, request }) => {
-    await open(page, w, way)
+  for (const [n, title, way] of [[14, 'The ford', 'thread'], [15, 'The mill', 'request']] as const) test(`a pick under an answer whose beginning he has not had leaves it unread (${way})`, async ({ request }) => {
+    // Anew: the steps of the tests before it have had this card on the screen, which reads its beginning.
+    await open(page, w, way, true)
     await go(page, title, 'The small one')
     await framesDrawn(page, 60)
     await still(page, `t-long-${way}`, w)
@@ -629,7 +701,9 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(!!row.messages.flatMap((m) => m.replies ?? []).find((r) => r.name === 'A1')!.acted).toBe(begun)
   })
 
-  test('a pick the server refused says why', async ({ page }) => {
+  test('a pick the server refused says why', async ({ browser }) => {
+    // A page of its own: what refuses here would refuse the sends of every test after it.
+    const page = await (await browser.newContext()).newPage()
     await holdSends(page)
     await open(page, w, 'thread')
     await go(page, 'The moat', 'The small one')
@@ -645,9 +719,10 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await framesDrawn(page, 30)
     await expect(thing(page), 'and so does its card').toContainText('Not sent: this asks you something else now.')
     await expect(thing(page)).not.toContainText('Not sent. Try again.')
+    await page.context().close()
   })
 
-  for (const way of ['thread', 'request'] as const) test(`his typed answer that waits to go takes one line, and Z takes it back (${way})`, async ({ page }) => {
+  for (const way of oneWay(w, ['thread', 'request'] as const)) test(`his typed answer that waits to go takes one line, and Z takes it back (${way})`, async () => {
     await open(page, w, way)
     await go(page, way === 'thread' ? 'The gully' : 'The gate', 'The small one')
     const field = thing(page).locator('.org-thread-box-choices textarea, .org-thread-box-field textarea').last()
@@ -672,7 +747,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     await expect(field, 'his words are in their field again').toHaveValue('neither, they both leak')
   })
 
-  for (const [title, way] of [['The weald', 'thread'], ['The copse', 'request']] as const) test(`Enter reads the answer he sees, not one that ends under the pinned names (${way})`, async ({ page }) => {
+  for (const [title, way] of [['The weald', 'thread'], ['The copse', 'request']] as const) test(`Enter reads the answer he sees, not one that ends under the pinned names (${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     await page.setViewportSize({ width: w, height: 620 })
@@ -694,7 +769,7 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     expect(was, 'it began further down').toBeGreaterThan(100)
   })
 
-  for (const [title, way] of [['The pump', 'thread'], ['The tap', 'request'], ['The hose', 'thread']] as const) test(`words sent from the field of a short card: each next card begins at the top (${title}, ${way})`, async ({ page }) => {
+  for (const [title, way] of [['The pump', 'thread'], ['The tap', 'request'], ['The hose', 'thread']] as const) test(`words sent from the field of a short card: each next card begins at the top (${title}, ${way})`, async () => {
     await open(page, w, way)
     await go(page, title, 'The small one')
     const body = at(page, 'one-card-body'), pad = () => body.evaluate((el) => getComputedStyle(el).paddingTop), was = await pad()
@@ -712,21 +787,22 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     }
   })
 
-  for (const way of ['thread', 'request'] as const) test(`his typed answer stands under an older one he has not read, as it was said (${way})`, async ({ page }) => {
+  for (const way of ['thread', 'request'] as const) test(`his typed answer stands under an older one he has not read, as it was said (${way})`, async () => {
     await open(page, w, way)
     await go(page, way === 'thread' ? 'The dyke' : 'The lock', 'The small one')
     await option(page, 'The small one').scrollIntoViewIfNeeded()
-    await thing(page).locator('textarea').first().fill('neither, they both leak')
+    await thing(page).locator('textarea').first().fill('the handles are loose')
     await thing(page).locator('textarea').first().press('Enter')
     await framesDrawn(page, 60)
-    if (!(await thing(page).getByText('neither, they both leak').count())) { await page.keyboard.press('z'); await framesDrawn(page, 60) }
+    if (!(await thing(page).getByText('the handles are loose').count())) { await page.keyboard.press('z'); await framesDrawn(page, 60) }
     await still(page, `t-typed-${way}`, w)
-    const tops = await thing(page).evaluate((el) => ['Row 9 was walked', 'neither, they both leak'].map((words) => { const all = [...el.querySelectorAll('p, .org-request-words, .org-thread-compact-words, span')].filter((x) => x.textContent!.includes(words) && x.getBoundingClientRect().height > 0); return all.length ? Math.round(all.at(-1)!.getBoundingClientRect().top) : null }))
+    const tops = await thing(page).evaluate((el) => ['Row 9 was walked', 'the handles are loose'].map((words) => { const all = [...el.querySelectorAll('p, .org-request-words, .org-thread-compact-words, span')].filter((x) => x.textContent!.includes(words) && x.getBoundingClientRect().height > 0); return all.length ? Math.round(all.at(-1)!.getBoundingClientRect().top) : null }))
     expect(tops.every((y) => y !== null)).toBe(true)
     expect(tops[0]).toBeLessThan(tops[1]!)
   })
 
-  for (const [title, how] of [['The stable', 'in a Request that stands'], ['The stile', 'with its whole Request']] as const) test(`what he chose has folded ${how}: Back opens that line and no other`, async ({ page }) => {
+  // A line folds after its minute: one at each width.
+  for (const [title, how] of [w === 390 ? ['The stile', 'with its whole Request'] : ['The stable', 'in a Request that stands']] as const) test(`what he chose has folded ${how}: Back opens that line and no other`, async () => {
     await open(page, w, 'thread')
     if (title === 'The stable') {
       await go(page, title, 'Zinc')

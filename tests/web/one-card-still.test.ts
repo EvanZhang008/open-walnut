@@ -1,6 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { OrgThread } from '../../web/src/api/org-threads'
-import { newestAll, questionKey } from '../../web/src/components/org/one-card-still'
+import { asksStill, newestAll, questionKey } from '../../web/src/components/org/one-card-still'
 import { keepNames, type Shown } from '../../web/src/components/org/one-card-things'
 import { draftHolds, moveDraft, shownDraft, writeDraft } from '../../web/src/utils/drafts'
 import { KEPT_ATTACHMENTS_PREFIX, sendingKept } from '../../web/src/utils/kept-attachments-key'
@@ -76,4 +76,13 @@ it('what has passed is no news again, whichever time of a record says it is', ()
   expect(on({ answer: { at: '2026-12-30T10:00:00Z' } }), 'an answer on the message itself').toBe('2026-12-30T10:00:00Z')
   expect(on({ replies: [{ at: '2026-12-30T10:00:00Z', filedAt: '2026-12-30T10:00:01Z', wordedAt: '2026-12-30T11:00:00Z' }] }), 'a question in other words since').toBe('2026-12-30T11:00:00Z')
   expect(newestAll({ messages: [] } as unknown as OrgThread, null, ['a@2026-12-30T10:00:00Z b@2026-12-30T12:00:00Z'])).toBe('2026-12-30T12:00:00Z')
+})
+
+it('one dealt with here that asks still a minute after all of it was filed is his again, and not while any of it is on its way (asksStill)', () => {
+  const was: { idle?: number } = {}
+  expect(asksStill(was, false, 60_000, 1_000)).toBe(false)
+  expect(asksStill(was, false, 60_000, 60_999)).toBe(false)
+  expect(asksStill(was, true, 60_000, 61_000), 'he wrote on it again').toBe(false)
+  expect(asksStill(was, false, 60_000, 62_000), 'the minute begins anew').toBe(false)
+  expect(asksStill(was, false, 60_000, 122_000)).toBe(true)
 })

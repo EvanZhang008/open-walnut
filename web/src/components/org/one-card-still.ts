@@ -26,6 +26,17 @@ export function waitsStill(c: Conversation, stay: Stay | undefined, gave: Readon
   }));
 }
 
+/**
+ * He dealt with it here, all of that is filed (`busy`: some is on its way), and a minute on it asks him all the same: it was never
+ * answered, and is his again. Else it stays out of the view for as long as the page is open, with "Nothing needs you" in its place
+ * (2027-01-01). Keeps in `was` since when nothing is on its way. Pure but for that.
+ */
+export function asksStill(was: { idle?: number }, busy: boolean, after: number, now = Date.now()): boolean {
+  if (busy) { delete was.idle; return false; }
+  was.idle ??= now;
+  return now - was.idle >= after;
+}
+
 /** When the newest words of an agent in `c` were said. Pure. */
 export const newestSaid = (c: Conversation): string => boxesIn(c).flatMap((b) => piecesOf(b).map((p) => p.at)).sort().pop() ?? '';
 

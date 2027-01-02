@@ -949,6 +949,8 @@ for (const w of WIDTHS) test.describe.serial(`${w}`, () => {
     const clear = async (el: Locator) => { const a = (await el.boundingBox())!, head = (await thing(page).locator('.org-request-title:visible').first().boundingBox())!, b = (await at(page, 'one-card-body').boundingBox())!; return a.y >= head.y + head.height - 1 && a.y + a.height <= b.y + b.height + 1 }
     await expect.poll(() => clear(thing(page).getByRole('button', { name: 'Oak' }))).toBe(true)
     await still(page, 'w-older', w)
+    // A number in the moment after his press on another question was meant for that one.
+    await framesDrawn(page, 60)
     await page.keyboard.press('2')
     await expect(foot).toContainText('Chose Ash')
 

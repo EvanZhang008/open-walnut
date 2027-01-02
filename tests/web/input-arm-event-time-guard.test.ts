@@ -72,6 +72,19 @@ describe('an input arm reads when the input was pressed', () => {
   })
 })
 
+// 2027-01-01: the Card view told the second of two quick numbers by when the page got to it. A page that drew the next question for
+// longer than that moment took it for a later press, and answered that question.
+describe('a quick second press is told by when it was pressed', () => {
+  const users = walk(WEB_SRC).filter((f) => /import \{[^}]*\bCAME_MS\b/.test(code(f))).map((f) => path.relative(WEB_SRC, f))
+
+  it('the views that read the moment of a question that came are found', () => expect(users).not.toEqual([]))
+  it.each(users)('%s compares it with inputPressedAt', (rel) => {
+    const uses = code(path.join(WEB_SRC, rel)).match(/[^&|;{]*<=? CAME_MS\b/g) ?? []
+    expect(uses).not.toEqual([])
+    for (const use of uses) expect(use).toMatch(/inputPressedAt\(/)
+  })
+})
+
 describe('a spec presses a prompt key only once the card is armed', () => {
   const PROMPT_CARD = /permission-request-card|ask-user-question-card|data-prompt-pending/
   const WAITS = /data-prompt-keys|\barmed\(|prompt-keys: before arm/
