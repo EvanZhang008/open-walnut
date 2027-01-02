@@ -27,6 +27,7 @@ import { SHORT_BREAK_MS } from '../leader/protocol.js';
 import type { Task } from '../types.js';
 import { journalNamesOf } from './ledger.js';
 import { log } from '../../logging/index.js';
+import { clause } from '../../utils/format.js';
 import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
 import { openGrant, readGivenMachines } from './given-starts.js';
 import { companionConfigured, readCompanionSoon } from './companion-read.js';
@@ -52,7 +53,7 @@ export class CompanionUnreadError extends Error {
   readonly on: StartWaitsOn;
   constructor(taskId: string) {
     const on = startWaitsOn(taskId);
-    super(`Task ${taskId} did not start yet: ${on.reason}. Try again in a minute.`);
+    super(`Task ${taskId} did not start yet: ${clause(on.reason)}. Try again in a minute.`);
     this.name = 'CompanionUnreadError';
     this.on = on;
   }

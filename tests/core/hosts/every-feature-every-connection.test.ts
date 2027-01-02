@@ -260,7 +260,7 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/core/leader/companion-machine.ts': { max: 1, why: 'which machine the companion itself runs on, asked by what it answers there as that machine\'s own server (companion-own-server.ts): the feature every other host\'s own server has' },
   'src/core/leader/own-started.ts': { max: 1, why: 'a session the companion started on its own machine, found in its copy by that machine: no other machine is started by the companion itself' },
   'src/core/leader/start-doors.ts': { max: 3, why: 'a press for the companion\'s own machine while the companion leads: every other machine is started by its own Walnut server or by the leader, as before' },
-  'src/core/offline-merge/apply-session.ts': { max: 1, why: 'a task this Mac made itself is started away by the companion\'s machine alone, whichever way it is linked' },
+  'src/core/offline-merge/apply-session.ts': { max: 2, why: 'a task this Mac made itself is started away by the companion\'s machine, or by the host whose record says the companion gave it the start, whichever way it is linked; and the words that name that machine' },
   'src/core/offline-merge/asked-starts.ts': { max: 1, why: 'a start the companion owes may have been made by it on its own machine alone, whichever way that one is linked: its journal is read since this Mac was last away' },
   'src/core/offline-merge/companion-start-wait.ts': { max: 1, why: 'whether the journal just read is that machine\'s, the only one that starts a task this Mac made itself' },
   'src/core/offline-merge/journals-read.ts': { max: 1, why: 'a start kept while away waits for every machine that may have started the task: any host whose link says there is no such host is not waited for, the cloud box is while a companion is set up, since it becomes a host only some time after a boot' },
@@ -272,6 +272,8 @@ const BRANCHING_FILES: Record<string, { max: number; why: string }> = {
   'src/providers/session-io.ts': { max: 1, why: 'a door target has no ssh destination: refused with the door sentence before any ssh' },
   'web/src/components/sessions/HostFeatureUnavailable.tsx': { max: 1, why: 'a door host\'s daemon update is its own Walnut\'s: the door sentence says so' },
   'web/src/components/sessions/SessionKebabSection.tsx': { max: 1, why: 'the session menu\'s SSH-only row says the door sentence on a door host: display' },
+  'src/core/leader/start-given.ts': { max: 1, why: 'the cloud box asks for no start to be given: the companion starts there itself (start-here.ts), so it has the feature already' },
+  'src/core/user-status.ts': { max: 1, why: 'words only: a start that waits for the companion\'s own machine is waited for 30 minutes at most, one given to a host until that host was read' },
 }
 
 describe('every branch on the connection kind is a decided one', () => {

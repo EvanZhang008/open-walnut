@@ -81,6 +81,8 @@ const KNOWN: Record<string, string[]> = {
     'src/core/sessions/mac-resume-hold.ts updateTaskRaw',
     // endOvertaken: a queued start whose words went to the session the task has now is cleared; no host is written.
     'src/core/sessions/start-queue.ts updateTaskRaw',
+    // A start that waits says the machine it waits for now, as the companion's journal named it: nothing runs by it.
+    'src/core/sessions/start-queue.ts updateTaskRaw',
     // drainNow: a wait asked during a restart gets its real reason; its hosts are the current row's own.
     'src/core/sessions/start-queue.ts updateTaskRaw',
     'src/core/sessions/start-queue.ts updateTaskRaw',

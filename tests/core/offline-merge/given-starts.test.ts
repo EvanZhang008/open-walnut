@@ -54,7 +54,8 @@ function journal(hostKey: string, records: Array<Record<string, unknown>>) {
 }
 const drain = (j: ReturnType<typeof journal>) => runOfflineHandover(j.conn as never)
 const stops: unknown[] = []
-const settled = () => new Promise((r) => setTimeout(r, 50))
+/** The clock of this process moved on: what ends now is after what was noted before. */
+const clockMoved = async () => { const at = Date.now(); await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(at), { interval: 1 }) }
 function entriesOf(opId: string): ConflictEntry[] {
   let names: string[] = []
   try { names = fs.readdirSync(conflictDir()).filter((f) => f.endsWith('.json')) } catch { return [] }
@@ -116,7 +117,6 @@ describe('the session of a start the companion gave to a host', () => {
       // The companion read to its end, after the record came.
       await drain(journal(COMPANION, []))
       for (let i = 0; i < 12 && host.pending.length; i++) await drain(host)
-      await settled()
       expect(host.pending).toEqual([])
       const told = entriesOf(rec.opId).filter((e) => e.kind !== 'waiting')
       expect(told).toHaveLength(1)
@@ -133,7 +133,6 @@ describe('the session of a start the companion gave to a host', () => {
     await drain(journal(COMPANION, [grant(id)]))
     const host = journal(HOST, [rec])
     await drain(host)
-    await settled()
     expect([host.pending, stops]).toEqual([[], []])
     expect((await getSessionsForTask(id)).map((r) => r.claudeSessionId)).toEqual([here])
     const second = (await getSessionByClaudeId(s))!
@@ -147,12 +146,12 @@ describe('a grant is open until that host was read', () => {
   it('after it came here, over a restart; a read before it, or one that broke off, says nothing', async () => {
     const id = await bed('Water bed 5')
     noteDrainEnded([HOST], false)
-    await new Promise((r) => setTimeout(r, 5))
+    await clockMoved()
     await drain(journal(COMPANION, [grant(id)]))
     expect(await openGrant(id)).toBe(HOST)
     restart()
     expect(await openGrant(id)).toBe(HOST)
-    await new Promise((r) => setTimeout(r, 5))
+    await clockMoved()
     noteDrainEnded([HOST], true)
     expect(await openGrant(id)).toBe(HOST)
     expect(await tasksGivenAway()).toContain(id)

@@ -306,7 +306,7 @@ describe('a start of a task the companion\'s machine may have started', () => {
 
 describe('a start the companion may have given to another machine', () => {
   const given = (host = 'devbox', taskId = 'mtaskgate-0001') => applyStartGiven({ hostKey: 'companion', remap: new Map(), result: { replayed: 0, skipped: 0 } } as never, { seq: 1, at: 1, kind: 'start-given', taskId, host })
-  const later = () => new Promise((r) => setTimeout(r, 5))
+  const later = async () => { const at = Date.now(); await vi.waitFor(() => expect(Date.now()).toBeGreaterThan(at), { interval: 1 }) }
 
   it('known: waits for that machine alone, past the half hour and with the switches off, and goes once it was read', async () => {
     read()

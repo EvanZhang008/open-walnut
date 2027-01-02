@@ -143,8 +143,8 @@ describe('every thrower of WaitsApart says whether its input is not here yet', (
       why: 'not yet: the read has not ended, or its host is away now. Plain: the read was made and failed (no session record, no transcript, a stretch not read back, a subagent\'s transcript not found, stopped past its deadline)',
     },
     'src/core/offline-merge/apply-session.ts': {
-      notYet: 1, plain: 0,
-      why: 'not yet: the task a host ran a session for came through another journal, which this server has not drained',
+      notYet: 2, plain: 0,
+      why: 'not yet: the task a host ran a session for, or the companion\'s word that it gave that host the start, came through another journal, which this server has not drained',
     },
     'src/core/offline-merge/apply-session-send-direct.ts': {
       notYet: 0, plain: 1,

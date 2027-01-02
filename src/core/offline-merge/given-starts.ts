@@ -47,7 +47,7 @@ export function applyStartGiven(ctx: V2Context, record: V2Record): void {
   saveGivenStart(taskId, host, at);
   all().set(taskId, { host, at });
   ctx.result.replayed++;
-  log.session.info('offline handover: a start of this Mac\'s own task was given to a machine while this Mac was away; its journal is read before the task starts here', { taskId, host });
+  log.session.info('offline handover: a start of the leader\'s own task was given to a machine while the leader was away; that machine\'s journal is read before the task starts here', { taskId, host });
 }
 
 /** The task was given to the machine whose journal goes by `hostKey`. */

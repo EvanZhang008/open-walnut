@@ -35,7 +35,7 @@ import { startsMade } from './starts-mark.js'
 
 /** The record of a yes, and the word of a primary that takes it: a start given to a host. */
 export const START_GIVEN_KIND = 'start-given'
-export const GIVES_STARTS_EXPERIMENT: ExperimentalFeatureId = 'hosts_start_while_away'
+export const GIVES_STARTS_EXPERIMENT = 'hosts_start_while_away' satisfies ExperimentalFeatureId
 
 /** The switch, as the user set it on the primary; it needs the companion's own starts, whose switch also has the primary say what its copy lacks (copy-word.ts). */
 export async function givesStarts(): Promise<boolean> {

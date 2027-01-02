@@ -173,14 +173,17 @@ describe('leader protocol: the daemon', () => {
     for (const [fn, call] of [
       ['cmdFollowerSessions', 'sessions(home)'], ['cmdFollowerSend', 'send(home, cmd)'], ['cmdFollowerPermission', 'permission(home, cmd)'],
       ['cmdFollowerPeer', 'peer(home, cmd)'], ['cmdFollowerOp', 'op(home, cmd)'], ['cmdFollowerTriggers', 'triggers(home, cmd)'],
-      ['cmdFollowerTriggerTest', 'triggerTest(home, cmd)'], ['cmdFollowerPending', 'pending(home, cmd)'], ['cmdFollowerStart', 'start(home, cmd)'],
+      ['cmdFollowerTriggerTest', 'triggerTest(home, cmd)'], ['cmdFollowerPending', 'pending(home, cmd)'], ['cmdFollowerStart', 'followerStart(home, cmd)'],
     ] as const) {
       const body = fnBody(src, fn)
       const home = body.indexOf('followerHomeOf(ws)')
       expect(home, fn).toBeGreaterThan(-1)
       expect(body.indexOf('if (!home) return sendError(ws, id, '), fn).toBeGreaterThan(home)
-      expect(body.indexOf('followerEntry.' + call), fn).toBeGreaterThan(home)
+      expect(body.indexOf(fn === 'cmdFollowerStart' ? call : 'followerEntry.' + call), fn).toBeGreaterThan(home)
     }
+    // A start: one function for this socket and the seat in the same process, which asks the companion for a task the leader made.
+    expect(fnBody(src, 'followerStart')).toMatch(/primaryTask === true \? startGiven : followerEntry\)\.start\(home, cmd\)/)
+    expect(src).toMatch(/start: inLane\(followerStart\)/)
     expect(fnBody(src, 'sendFollowerAnswer')).toMatch(/if \(a\.ok\) return sendOk\(ws, id, a\.result\);?\s+sendError\(ws, id, a\.error, a\.extra\)/)
     // The entry reads the daemon's one quiet window and its own follower sockets.
     expect(src).toMatch(/quietMs: LEADER_QUIET_MS,/)
