@@ -275,7 +275,7 @@ describe('a create asked again after the leader', () => {
   })
 
   it('a start the leader had is made here only where that leader takes the host\'s session for its own, and only for a start that names its machine', () => {
-    const start = (drains: string[], placed: boolean, engine = false) => {
+    const start = (drains: string[], placed: boolean, engine?: { sid: string; here: boolean }) => {
       const w = world(drains)
       const other = writeOpId('oc-other0000001', 'POST', '/v1/tasks', 0)
       w.host.journal.append(JHOME, { kind: 'task-create', taskId: BED, fields: { title: 'Water bed 1' }, placement: {}, createKey: KEY } as never, { opId: other } as never)
@@ -286,6 +286,6 @@ describe('a create asked again after the leader', () => {
     expect(start(['one-start'], false)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
     // A leader from before it would start a second one: nothing is started, as before.
     expect(start([], true)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
-    expect(start(['one-start'], true, true)).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
+    expect(start(['one-start'], true, { sid: 'acp-rake', here: false })).toMatchObject({ ok: false, error: { code: 'start_unconfirmed' } })
   })
 })

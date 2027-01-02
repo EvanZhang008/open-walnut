@@ -1599,8 +1599,13 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
    * or a folder, so no load moves it). Else it is told that, and waits for the leader.
    *
    * A session from before the leader's last copy, which names it for no task, is none of this task's now.
+   *
+   * One of another engine (`engine`: its worker, by one-start-core.ts) is judged before any of that: while its worker
+   * is here the task has its session, whoever asks and under whatever call, and this host can go on in none. Its
+   * worker gone, or the session taken off the task since (the copy names it with another task or none), it stands in
+   * the way of the leader's own start alone.
    */
-  function taskStarted(home: string, taskId: string, opId: unknown, title?: string, o: { placed?: boolean; engine?: boolean } = {}): GatewayResult | null {
+  function taskStarted(home: string, taskId: string, opId: unknown, title?: string, o: { placed?: boolean; engine?: { sid: string; here: boolean } } = {}): GatewayResult | null {
     const copy = slices.get(home)
     const last = (deps.startedForTask?.(home, taskId) ?? [])
       .filter((s) => s.at >= (copy?.asOf ?? 0) - STARTED_BEFORE_COPY_MS || copy?.sessions.some((x) => x.sid === s.sid && x.taskId === taskId)).slice(-1)[0]?.sid
@@ -1618,8 +1623,11 @@ export function createOfflineHostCore(deps: OfflineHostDeps) {
         + 'Read it with task_history. If it does not have your words, send them to the task with task_send, or start the task again as a new call with a message: it goes on in that session.', { detail: { sessionId: last, taskId } })
     }
     const leaderHad = deps.leaderHad?.write(opId) || (first && made?.createKey !== undefined && deps.leaderHad?.key?.(made.createKey) === true)
-    if (!leaderHad) return null
+    const copied = o.engine && copy?.sessions.find((x) => x.runtimeId === o.engine!.sid || x.sid === o.engine!.sid)
+    const engineHasIt = o.engine?.here === true && (!copied || copied.taskId === taskId)
+    if (!leaderHad && !engineHasIt) return null
     if (o.engine) {
+      deps.log('info', 'offline host: the leader started this task here on another engine; no second session', { home, taskId, runtimeId: o.engine.sid, here: o.engine.here })
       return fail('start_unconfirmed', `Your Mac started task ${taskId} here on another engine before it went away. Nothing was started now; once your Mac answers, read it with task_get.`, { detail: { taskId } })
     }
     const yields = drainsKind(home, 'one-start')

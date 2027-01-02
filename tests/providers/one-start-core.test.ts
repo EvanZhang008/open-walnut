@@ -7,12 +7,13 @@ const HOME = '/garden/home', BED = 'bed-1'
 function world(o: { takes?: boolean } = {}) {
   const here = new Map<string, string>()
   const ran = new Set<string>()
+  const workers = new Set<string>()
   let wake = () => {}
   const one = createOneStart({
-    walnutOf: (home) => home, startedHere: (_home, taskId) => here.get(taskId), takes: () => o.takes !== false, ran: (sid) => ran.has(sid),
+    walnutOf: (home) => home, startedHere: (_home, taskId) => here.get(taskId), takes: () => o.takes !== false, ran: (sid) => ran.has(sid), workerHere: (sid) => workers.has(sid),
     sleep: () => new Promise((resolve) => { wake = resolve }), log: () => {},
   })
-  return { one, here, ran, late: () => wake() }
+  return { one, here, ran, workers, late: () => wake() }
 }
 
 describe('one first session of a task', () => {
@@ -59,8 +60,11 @@ describe('one first session of a task', () => {
   it('a worker of another engine the leader started is remembered: no session this host goes on in', () => {
     const w = world()
     const first = w.one.leaderStarts(HOME, BED, 'sid-leader') as { over(up?: 'engine'): void }
-    expect(w.one.engineStarted(HOME, BED)).toBe(false)
+    expect(w.one.engineStarted(HOME, BED)).toBeUndefined()
+    w.workers.add('sid-leader')
     first.over('engine')
-    expect(w.one.engineStarted(HOME, BED)).toBe(true)
+    expect(w.one.engineStarted(HOME, BED)).toEqual({ sid: 'sid-leader', here: true })
+    w.workers.clear()
+    expect(w.one.engineStarted(HOME, BED)).toEqual({ sid: 'sid-leader', here: false })
   })
 })

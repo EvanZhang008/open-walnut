@@ -24,6 +24,8 @@ export interface OneStartDeps {
   takes(home: string): boolean
   /** A process of that session is or was here: no first start. */
   ran(sid: string): boolean
+  /** An engine's worker of that id is held here now: at work, at rest or still coming back after a restart. */
+  workerHere(sid: string): boolean
   sleep(ms: number): Promise<void>
   log(level: 'info' | 'warn', msg: string, data?: Record<string, unknown>): void
 }
@@ -90,8 +92,11 @@ export function createOneStart(deps: OneStartDeps) {
     return Promise.race([now.over.then(() => null), deps.sleep(COMING_UP_MS).then(() => now.sid)])
   }
 
-  /** The leader started another engine's worker for the task here: no session this host could go on in. */
-  const engineStarted = (home: string, taskId: string): boolean => engineStarts.has(keyOf(home, taskId))
+  /** The worker of another engine the leader started for the task here, and whether it is still here: no session this host could go on in. */
+  function engineStarted(home: string, taskId: string): { sid: string; here: boolean } | undefined {
+    const sid = engineStarts.get(keyOf(home, taskId))
+    return sid === undefined ? undefined : { sid, here: deps.workerHere(sid) }
+  }
 
   return { leaderStarts, hostStarts, leaderComing, engineStarted }
 }

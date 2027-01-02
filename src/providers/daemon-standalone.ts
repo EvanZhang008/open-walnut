@@ -4936,6 +4936,7 @@ const oneStart = createOneStart({
   startedHere: (home, taskId) => offlineHost.startedRuns(home).find((r) => r.taskId === taskId)?.sid,
   takes: (home) => (leaderBook.drainsFor(home) ?? []).includes('one-start'),
   ran: (sid) => sessions.has(sid) || livedHere(sid) || acpRuntimeOwner(sid) !== undefined,
+  workerHere: (sid) => acp.heldBy(sid) !== null,
   sleep: (ms) => new Promise((resolve) => { setTimeout(resolve, ms) }),
   log: (level, msg, data) => logMsg(level, msg, data),
 })
