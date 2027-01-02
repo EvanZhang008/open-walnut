@@ -15,6 +15,7 @@
  */
 import fs from 'node:fs/promises'
 import { devices, expect, test, type Locator, type Page, type TestInfo } from '@playwright/test'
+import { pickDraftEngine } from './draft-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const SHOTS = '/tmp/phone-layout'
@@ -273,6 +274,8 @@ test('a new task started on the phone answers, and a follow-up sends from the co
   await expect(draft).toBeVisible({ timeout: 10_000 })
   await expectFillsUnderTopBar(page, page.locator('.main-page-sessions-area'))
   await draft.locator('.draft-quick-chip', { hasText: /^walnut$/ }).first().click()
+  // Named: the folder remembers the engine an earlier spec on this server started there.
+  await pickDraftEngine(page, draft, 'claude')
 
   const prompt = `phone layout spec ${info.project.name} ${Date.now()}`
   const draftInput = draft.locator('.chat-input-textarea')

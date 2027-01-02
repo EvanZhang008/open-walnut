@@ -23,6 +23,7 @@
  */
 import fs from 'node:fs/promises'
 import { expect, type Locator, type Page } from '@playwright/test'
+import { fakeStatus } from './faked-status'
 import { isolateUiPrefs } from './todo-panel-helpers'
 import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/types'
 import { taskRowFromSearch } from './home-search-open'
@@ -278,7 +279,7 @@ async function routeCron(page: Page, read: () => SessionCronMetadata | null): Pr
     const body = await response.json()
     const metadata = read()
     body.cron = metadata ? { [SID]: metadata } : {}
-    if (body.statuses?.[SID]) body.statuses[SID].process_status = 'idle'
+    fakeStatus(body.statuses?.[SID], 'idle')
     await route.fulfill({ response, json: body })
   })
   await page.route((url) => url.pathname === `/api/sessions/${SID}`, async (route) => {
@@ -287,7 +288,7 @@ async function routeCron(page: Page, read: () => SessionCronMetadata | null): Pr
     expect(response.ok()).toBe(true)
     const body = await response.json()
     body.cron = read()
-    if (body.session) body.session.process_status = 'idle'
+    fakeStatus(body.session, 'idle')
     await route.fulfill({ response, json: body })
   })
 }

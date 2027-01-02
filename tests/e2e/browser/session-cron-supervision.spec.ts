@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import { expect, test, type Page, type Locator } from '@playwright/test'
+import { PUSHED_STATUS_AHEAD, fakeStatus } from './faked-status'
 import { openAskWalnutDrawer, openChatOnLoad } from './draft-helpers'
 import { openKebabGroup } from './kebab-group-helpers'
 import type { SessionCronJob, SessionCronMetadata } from '../../../src/core/types'
@@ -87,7 +88,7 @@ async function routeCron(page: Page, read: () => SessionCronMetadata | null, rea
     const body = await response.json()
     const metadata = read()
     body.cron = metadata ? { [SID]: metadata } : {}
-    if (body.statuses?.[SID]) body.statuses[SID].process_status = readProcessStatus()
+    fakeStatus(body.statuses?.[SID], readProcessStatus())
     await route.fulfill({ response, json: body })
   })
   await page.route((url) => url.pathname === `/api/sessions/${SID}`, async (route) => {
@@ -96,7 +97,7 @@ async function routeCron(page: Page, read: () => SessionCronMetadata | null, rea
     expect(response.ok()).toBe(true)
     const body = await response.json()
     body.cron = read()
-    if (body.session) body.session.process_status = readProcessStatus()
+    fakeStatus(body.session, readProcessStatus())
     await route.fulfill({ response, json: body })
   })
 }
@@ -646,7 +647,7 @@ test('the cron pill rides the task row and the session header, and only a newer 
   const statusResponse = await page.request.get(`/api/sessions/status?ids=${SID}`)
   expect(statusResponse.ok()).toBe(true)
   const baseline = (await statusResponse.json()).statuses[SID]
-  let statusRevision = baseline.statusRevision + 10000
+  let statusRevision = baseline.statusRevision + PUSHED_STATUS_AHEAD
   let currentStatus = baseline
   const updateStatus = async (patch: Record<string, unknown>) => {
     currentStatus = { ...currentStatus, ...patch, statusRevision: ++statusRevision, statusUpdatedAt: new Date().toISOString() }

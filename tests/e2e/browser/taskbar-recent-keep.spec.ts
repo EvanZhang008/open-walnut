@@ -137,9 +137,14 @@ test('a Recent session goes to the minimized bar by its key, by a drag onto a ch
   // the pointer: brought to its start and at rest first, or the place read is one it has left.
   await page.mouse.move(box.x + 6, box.y + box.height / 2, { steps: 8 })
   await chipsRest(page)
-  const second = (await chips(page).nth(1).boundingBox())!
-  await page.mouse.move(second.x + 10, second.y + second.height / 2, { steps: 8 })
-  await expect(chips(page).nth(1)).toHaveClass(/is-landing-before/)
+  // Aimed again while the bar still moves: its scroll starts a moment after the pointer is at the edge,
+  // so chips read at rest before that are gone from there when the pointer arrives.
+  let second = (await chips(page).nth(1).boundingBox())!
+  await expect(async () => {
+    second = (await chips(page).nth(1).boundingBox())!
+    await page.mouse.move(second.x + 10, second.y + second.height / 2, { steps: 8 })
+    await expect(chips(page).nth(1)).toHaveClass(/is-landing-before/, { timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
   await expect(chips(page).last()).not.toHaveClass(/is-landing-after/)
   // Off the bar (up over the page): no landing shows.
   await page.mouse.move(second.x + 10, box.y - 120, { steps: 8 })
