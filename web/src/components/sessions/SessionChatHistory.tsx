@@ -126,7 +126,7 @@ import { ThreadTurnLabel } from './ThreadTurnLabel';
 import { foldGroupOf, foldOpenKeys, foldParts, isFolded } from '@/utils/thread-fold';
 import { WORKING_LEAD, envelopeSteps, foldStepsPhrase, secondsBetween, walnutCompactLine, workedForLead, type FoldStep } from './fold-steps';
 import { FoldedWordsRow, LiftedStep, drawnWordsBody, needsPerson } from './StepRows';
-import { callingMessages, countFoldFailures, joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole, wordsAre } from './fold-rows';
+import { callingMessages, countFoldFailures, joinsQuiet, lineTakenAfterTurn, liveStepAfterRow, MSG_KIND_ROLE, placeRead, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, type FoldFailures, type MsgKind, type RowRole, wordsAre } from './fold-rows';
 import { saidByVoice, useReadAloud } from '../../voice/read-aloud-rows';
 import { chunkByKind, EMPTY_STEP_GROUP, foldsAsOne, leadingStepGroup, settleWords, stepGroups, type StepGroup, type StepKind } from './stream-step-groups';
 import { GROUPABLE_TOOLS, isOutboundSendCall } from '@/stream/tool-merge';
@@ -6613,7 +6613,7 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // input first: a card would start another turn): those words were on the way, not the
   // answer, as the saved turn will read once its steps are in (2026-11-12: they showed,
   // then folded into the turn's row when history took the steps, and the row lost its key).
-  // A line Claude Code took before the first live step started another turn, words or not.
+  // A line Claude Code took after those words and before the first live step started another turn.
   const firstLiveItem = leadingGroup?.members.length ? timeline[leadingGroup.members[0]] : undefined;
   const firstLiveKind = leadingGroup?.members.length ? stepKinds[leadingGroup.members[0]] : undefined;
   // A message the person sent that the stream's first shown block comes after (or no block
@@ -6622,8 +6622,8 @@ const SessionChatHistoryView = memo(function SessionChatHistory({ kept, sessionI
   // as the next turn's while it ran, composer-stop-keeps-process.spec).
   const firstShownBlock = timeline.find((x): x is Extract<TimelineItem, { kind: 'block' }> => x.kind === 'block');
   const sentBeforeLive = timeline.some((x) => x.kind === 'user' && (!firstShownBlock || x.at <= firstShownBlock.index));
-  const newInputFirst = sentBeforeLive
-    || (firstLiveItem?.kind === 'block' && blocks.slice(0, firstLiveItem.index).some((b) => b.type === 'user_line'));
+  const newInputFirst = sentBeforeLive || (firstLiveItem?.kind === 'block' && !!newestTurn
+    && lineTakenAfterTurn(turnRows(newestTurn).map((g) => messages[g]?.msgId), blocks, firstLiveItem.index));
   // The live turn's blocks at their place in the stream (a person's line: the block it comes
   // before), so a saved row is judged against what came after it there, not against all of it.
   const liveAt = (leadingGroup?.members ?? []).flatMap((k) => {

@@ -14,7 +14,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import {
-  joinsQuiet, liveStepAfterRow, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, wordsAre, type PlaceRead,
+  joinsQuiet, lineTakenAfterTurn, liveStepAfterRow, MSG_KIND_ROLE, SYSTEM_VARIANT_ROLE, toolRole, TOOL_ROLE_FOLDS, wordsAre, type PlaceRead,
 } from '../../web/src/components/sessions/fold-rows'
 import { foldStepsPhrase } from '../../web/src/components/sessions/fold-steps'
 
@@ -373,6 +373,16 @@ describe('a saved row is followed by live work only by the stream\'s order', () 
     expect(liveStepAfterRow('m1', [{ type: 'text', msgId: 'm1' }], [])).toBe(false)
     // The FAULT C shape: the compaction's notice, then the answer history already holds.
     expect(liveStepAfterRow('msg-pc-1', [{ type: 'system' }, { type: 'text', msgId: 'msg-pc-1' }], [0])).toBe(false)
+  })
+
+  it('a line taken before the words of the saved turn opened that turn; one taken after them opened the next', () => {
+    const words = { type: 'text', msgId: 'm1' }, step = { type: 'tool_call' }, line = { type: 'user_line' }
+    expect(lineTakenAfterTurn(['sent', 'm1'], [line, words, step], 2)).toBe(false)
+    expect(lineTakenAfterTurn(['sent', 'm1~1'], [line, words, step], 2)).toBe(false)
+    expect(lineTakenAfterTurn(['sent', 'm1'], [line, words, line, step], 3)).toBe(true)
+    // The saved turn came before all of this stream: its line starts another one.
+    expect(lineTakenAfterTurn(['earlier'], [line, step], 1)).toBe(true)
+    expect(lineTakenAfterTurn(['m1'], [words, step, line], 1)).toBe(false)
   })
 
   it('the timeline asks it for every read of "the live turn goes on after this row"', () => {
