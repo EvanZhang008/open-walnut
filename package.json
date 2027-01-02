@@ -130,7 +130,7 @@
     "test:watch": "bun --bun vitest",
     "build:daemon": "bash scripts/build-daemon.sh",
     "build:binary": "bun scripts/build-binary.mjs",
-    "lint": "tsc --noEmit && bun run lint:plugins",
+    "lint": "NODE_OPTIONS=--max-old-space-size=8192 tsc --noEmit && bun run lint:plugins",
     "web": "bun dist/cli.js web",
     "web:dev": "concurrently \"tsup --watch\" \"cd web && bun x vite\"",
     "web:build": "bash scripts/build-daemon.sh && tsup && rm -rf dist/data && cp -r src/data dist/ && for d in src/integrations/*/manifest.json; do t=\"dist/integrations/$(basename $(dirname $d))\"; mkdir -p \"$t\"; cp \"$d\" \"$t/\"; i=\"$(dirname $d)/icon.svg\"; rm -f \"$t/icon.svg\"; if [ -f \"$i\" ]; then cp \"$i\" \"$t/\"; fi; for sub in skills agent-skills; do s=\"$(dirname $d)/$sub\"; rm -rf \"$t/$sub\"; if [ -d \"$s\" ]; then cp -r \"$s\" \"$t/\"; fi; done; done && bun scripts/ship-builtin-plugins.mjs && bun scripts/ship-store-plugins.mjs && bash scripts/web-vite-build.sh && bun scripts/build-extension.mjs",
