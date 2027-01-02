@@ -195,6 +195,7 @@ export const NO_PATH_STORES: Readonly<Record<string, string>> = {
   'local.backup': 'backup sign-in and the recovery key',
   'local.quiet-held-push': 'held pushes',
   'ui-prefs-legacy': 'display settings',
+  'self-move': 'one word, on or off',
 }
 
 /** The rule table the promotion and the trial use (tests only: the ledger left as the old home wrote it). */
