@@ -69,11 +69,12 @@ export const MAX_TAIL_WINDOW_BYTES = 192 * 1024 * 1024
 
 /**
  * A window nobody read for this long leaves memory (a host's goes to its disk copy first). The
- * sweep and the history route read every window they still care about within minutes, so a window
- * idle for half an hour is a session nobody watches; its miss is the disk copy and the appended
- * bytes (a host's), or one fresh 4 MB read (a local one).
+ * sweep and the history route read every window they still care about within minutes: in two days of
+ * the memory sample's counts (2026-12-31 and 2027-01-01), 332 of 11,130 reads that found a window
+ * found one unread for over 10 minutes. Past that its miss is the disk copy and the appended bytes
+ * (a host's), or one fresh 4 MB read (a local one).
  */
-export const TAIL_WINDOW_IDLE_MS = 30 * 60_000
+export const TAIL_WINDOW_IDLE_MS = 10 * 60_000
 
 const weight = (w: TailWindow): number => w.lines.length * 2
 

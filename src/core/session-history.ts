@@ -286,10 +286,12 @@ const MAX_HISTORY_CACHE_CHARS = 64 * 1024 * 1024;
  * (history-disk-cache.ts), and its miss costs a stat, an async file read and a JSON.parse of 0.6 ms
  * (median) to 26 ms (the largest of 1,483 files, 13.9 MB), then an append-only read of what the
  * transcript grew by. A windowed entry has no whole copy on disk: its miss is a fresh 4 MB window
- * read, so it waits longer.
+ * read, so it waits longer. Both ages are from two days of the memory sample's counts (2026-12-31
+ * and 2027-01-01): of 14,228 reads that found a parse, 27 found one unread for over 10 minutes and
+ * none one unread for over 30, where the ages were 30 minutes and 2 hours.
  */
-export const HISTORY_CACHE_IDLE_MS = 30 * 60_000;
-export const HISTORY_CACHE_WINDOWED_IDLE_MS = 2 * 60 * 60_000;
+export const HISTORY_CACHE_IDLE_MS = 10 * 60_000;
+export const HISTORY_CACHE_WINDOWED_IDLE_MS = 30 * 60_000;
 const parsedHistoryCache = new BudgetLru<ParsedHistoryCacheEntry>({ maxEntries: MAX_HISTORY_CACHE });
 
 /** The entry still answers a stat of the transcript: same mtime, and same size when both are known. */

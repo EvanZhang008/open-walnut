@@ -57,14 +57,15 @@ describe('parse cache', () => {
   it('a read renews an entry: the polled session stays however old its parse is', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
-      vi.setSystemTime(new Date('2026-11-30T08:00:00Z'))
+      const start = Date.parse('2026-11-30T08:00:00Z')
+      vi.setSystemTime(start)
       _historyCacheSetForTesting('polled', entry(100))
       _historyCacheSetForTesting('forgotten', entry(100))
       _historyCacheSetForTesting('forgotten-too', entry(100))
-      vi.setSystemTime(new Date('2026-11-30T08:20:00Z'))
+      vi.setSystemTime(start + HISTORY_CACHE_IDLE_MS * 2 / 3)
       expect(_historyCacheGetForTesting('polled')).toBeDefined()
       _historyCacheSetForTesting('fresh', entry(100))
-      vi.setSystemTime(new Date('2026-11-30T08:40:00Z'))
+      vi.setSystemTime(start + HISTORY_CACHE_IDLE_MS * 4 / 3)
       expect(dropIdleHistoryCache()).toBe(2)
       expect(_historyCacheStateForTesting().keys).toEqual(['polled', 'fresh'])
     } finally {

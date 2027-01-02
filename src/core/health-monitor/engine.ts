@@ -20,6 +20,7 @@
 import { guardOn } from '../watch-guard/told.js'
 import { joinedLoops, LOOP_DOWN_METRIC, loopFailed, loopFaults, watchLoop, type WatchLoop } from '../watch-guard/loops.js'
 import { log } from '../../logging/index.js'
+import { KeyOrder } from '../../lib/key-order.js'
 import { awakeBetween } from '../../lib/sleep-ledger.js'
 import { allAlarms, logLineOwners } from './alarms.js'
 import { episodeStart, flapHeld, sameEpisode } from './transitions.js'
@@ -28,7 +29,7 @@ import { evaluateAlarm, fillPattern, indexRows, matchSeries, MINUTE_MS, parseSer
 import {
   chronicDays, chronicVerdict, hourStart, logDef, signatureId, spikeBaseline, spikeThreshold, spikeVerdict, HOUR_MS,
 } from './log-alarms.js'
-import { HealthStore, MEMORY_MINUTES, pruneLogHours, type LogHoursFile, type StateFile } from './store.js'
+import { HealthStore, MEMORY_MINUTES, pruneLogHours, yieldLoop, type LogHoursFile, type StateFile } from './store.js'
 import type { AlarmActionRecord, AlarmDef, AlarmInstanceState, AlarmOverride, AlarmState, EngineDeps, MinuteRow, RouteAlarmResult } from './types.js'
 import { fixBrief, hostGoneNote, recoveredNote, type BriefInput } from './brief.js'
 import { hostOfLabels } from './gone-hosts.js'
@@ -69,6 +70,8 @@ export type { EngineDeps, FixMode, FixTaskInput, TellTaskInput, TellTaskResult }
 
 export class HealthMonitor {
   private rows: MinuteRow[] = []
+  /** The kept minutes' key order (lib/key-order.ts). */
+  private readonly keyOrder = new KeyOrder()
   /**
    * The minutes no row could see across this start: from the minute after the last row the earlier
    * server wrote (the time no server ran) to BOOT_GRACE_MS after this one started.
@@ -112,7 +115,14 @@ export class HealthMonitor {
       this.deps.store.loadRecentMinutes(now), this.deps.store.loadState(), this.deps.store.loadLogHours(),
       this.deps.lastPlannedStop?.().catch(() => null) ?? null,
     ])
-    this.rows = rows
+    for (const r of rows) this.keyOrder.count(r.v)
+    this.keyOrder.settle()
+    const placed: MinuteRow[] = []
+    for (let i = 0; i < rows.length; i++) {
+      if (i > 0 && i % 300 === 0) await yieldLoop()
+      placed.push(this.placed(rows[i]!))
+    }
+    this.rows = placed
     const lastRow = rows[rows.length - 1]
     this.bootGap = { from: lastRow ? Math.min(now, lastRow.t + MINUTE_MS) : now, to: now + BOOT_GRACE_MS }
     this.state = state
@@ -191,7 +201,13 @@ export class HealthMonitor {
     }
   }
 
-  private addRow(row: MinuteRow): void {
+  /** The row as the monitor keeps it: a day of minutes, each counted in an order of its own, in one key order. */
+  private placed(row: MinuteRow): MinuteRow {
+    return { t: row.t, v: this.keyOrder.place(row.v) }
+  }
+
+  private addRow(closed: MinuteRow): void {
+    const row = this.placed(closed)
     const last = this.rows[this.rows.length - 1]
     if (last && last.t === row.t) this.rows[this.rows.length - 1] = row
     else this.rows.push(row)

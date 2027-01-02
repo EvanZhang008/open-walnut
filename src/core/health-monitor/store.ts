@@ -92,7 +92,7 @@ async function readJson<T>(file: string): Promise<T | null> {
 }
 
 /** Let the event loop breathe during a long parse. */
-const yieldLoop = (): Promise<void> => new Promise((r) => setImmediate(r))
+export const yieldLoop = (): Promise<void> => new Promise((r) => setImmediate(r))
 
 /** Drop hours and kinds older than the retention, in place. */
 export function pruneLogHours(f: LogHoursFile, nowMs: number): void {
