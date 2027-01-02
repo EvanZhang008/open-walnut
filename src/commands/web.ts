@@ -14,6 +14,7 @@ import { dropGuardVars, dropKillGuard } from '../providers/kill-guard-core.js'
 import { takeExitOnOrphanRequest, watchForOrphan } from '../lib/exit-on-orphan.js'
 import { SESSION_IDENTITY_KEYS, noteStartedByTask } from '../providers/session-env.js'
 import { fillAccountEnv } from '../lib/account-env.js'
+import { isProductionDaemonDir } from '../lib/daemon-dir.js'
 import { takeServerEngineEnv } from '../lib/server-engine-env.js'
 import { SWITCH_STOP_REASON } from '../core/leader/stop-notice.js'
 import { serverStopWords } from '../core/server-stopping.js'
@@ -33,7 +34,7 @@ export const SWITCH_ABORT_BAIL_MS = 30_000
  * session: its task_create filed beside the deployer's task (moving that task
  * into a new folder), its task_list narrowed to the deployer's folder.
  */
-export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env, trial = !!env.WALNUT_DAEMON_DIR): void {
+export function forgetInheritedSessionIdentity(env: NodeJS.ProcessEnv = process.env, trial = !!env.WALNUT_DAEMON_DIR && !isProductionDaemonDir(env.WALNUT_DAEMON_DIR, env)): void {
   // Its task directory too (the local daemon, the in-app terminal and every script a child runs
   // would write into another task's), its terminal's id (its daemon and helpers would be listed as
   // that terminal's servers, port-scan-core.ts), and its engine's markers (a Claude Code

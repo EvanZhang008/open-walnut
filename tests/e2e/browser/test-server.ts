@@ -28,6 +28,7 @@ import { chatEarlierSessionRecords, writeChatEarlierFiles } from './chat-earlier
 import { archivedHistoryRecord, archivedHistoryTask, writeArchivedHistory } from './archived-history-fixture'
 import { REMOTE_IDS, SIGNED_OUT_IDS, remoteHistorySetting, writeRemoteHistory } from './remote-history-fixture'
 import { startFakeS3 } from '../../helpers/fake-s3'
+import { noteStartedByTask } from '../../../src/providers/session-env'
 import { GIT_GLANCE_SESSION, gitGlanceDemoIdPair, gitGlanceJsonl, gitGlanceRecord, gitGlanceTask, writeGitGlanceDemo, writeGitGlanceRepo } from './git-glance-fixture'
 // Transcript past the full read's byte ceiling (whale-history.spec.ts).
 import { WHALE_ANCHOR_SESSION, WHALE_CEILING_BYTES, WHALE_GAP_SESSION, WHALE_SESSION, whaleJsonl, whaleRecord, whaleTask } from './whale-history-fixture'
@@ -121,6 +122,8 @@ process.env.USERPROFILE = tmpBase
 // Task directories follow XDG_STATE_HOME before HOME (src/lib/task-dir.ts), so
 // point the root into the fixture explicitly, and drop the developer session's own.
 process.env.WALNUT_TASK_DIR_ROOT = path.join(tmpBase, 'task-dirs')
+// Which task runs these tests stays first, so that task alone can stop what they leave behind (kill-guard-core.ts).
+noteStartedByTask(process.env)
 delete process.env.WALNUT_TASK_DIR
 // Register the fixture-only cloud-setup provisioning driver so the Cloud
 // Companion wizard spec can start a REAL job (real state machine, real SSE) that

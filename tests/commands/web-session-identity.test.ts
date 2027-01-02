@@ -30,6 +30,9 @@ describe('forgetInheritedSessionIdentity', () => {
     forgetInheritedSessionIdentity(trial)
     expect(own).toEqual({})
     expect(trial).toEqual({ WALNUT_DAEMON_DIR: '/tmp/x-run', WALNUT_STARTED_BY_TASK: 'T-1' })
+    const host: NodeJS.ProcessEnv = { ...task, WALNUT_DAEMON_DIR: '/tmp/open-walnut' }
+    forgetInheritedSessionIdentity(host)
+    expect(host, 'in the folder of the host\'s own server, as every session names it').toEqual({ WALNUT_DAEMON_DIR: '/tmp/open-walnut' })
     // An ephemeral server's launcher drops the identity first, then makes its child's environment.
     const launcher: NodeJS.ProcessEnv = { ...task }
     forgetInheritedSessionIdentity(launcher, true)

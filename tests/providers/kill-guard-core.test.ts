@@ -144,14 +144,20 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(257), P(10), P(257), 'claude -p --input-format stream-json', 'mine'],
   [P(258), P(10), P(258), 'bun /h/.local/share/open-walnut/daemon/versions/a/acp-worker.js --journal /h/s/b', 'mine'],
   [P(259), P(258), P(259), 'opencode acp', 'mine'],
+  // Started by a trial server of mine, yet not mine to stop: a server on the person's data, and a session for another
+  // task's real folder. My folder's code: in another task's tests (a reviewer's, in my workspace), and naming one by its id.
+  [P(260), 1, P(260), 'walnut web'],
+  [P(261), 1, P(261), 'claude -p --input-format stream-json', 'other'],
+  [P(262), 1, P(262), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'made-up'],
+  [P(263), 1, P(263), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'other'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
 ]
 const ALL = ROWS.map((r) => r[0])
 const TRIAL = '/tmp/rcl-a/home'
 const MINE_HOME = '/h/open-walnut/tasks/task-mine/tmp/lv-1/home'
 /** What the two kinds of test leave: a server with a home in my folder, and one with both data folders in /tmp. */
-const EPH = [MINE_HOME, undefined, '/tmp/open-walnut-eph-1', '/tmp/open-walnut-eph-1/task-dirs/t-9'] as const
-const E2E = ['/tmp/open-walnut-test-home-1', '/tmp/open-walnut-test-runtime-1', '/tmp/acp-srv-e2e-daemon-1', '/tmp/open-walnut-test-runtime-1/task-dirs/t-9'] as const
+const EPH = [MINE_HOME, undefined, '/tmp/open-walnut-eph-1', '/tmp/open-walnut-eph-1/task-dirs/task-made-up'] as const
+const E2E = ['/tmp/open-walnut-test-home-1', '/tmp/open-walnut-test-runtime-1', '/tmp/acp-srv-e2e-daemon-1', '/tmp/open-walnut-test-runtime-1/task-dirs/task-made-up'] as const
 const PLACE_KEYS = ['HOME', 'OPEN_WALNUT_HOME', 'WALNUT_DAEMON_DIR', 'WALNUT_TASK_DIR', STARTED_BY_TASK_ENV]
 /** PLACE_KEYS of those whose environment can be read. */
 const PLACES: Record<number, readonly [home: string, data?: string, run?: string, taskDir?: string, startedBy?: string]> = {
@@ -162,13 +168,15 @@ const PLACES: Record<number, readonly [home: string, data?: string, run?: string
   224: [TRIAL], 225: [TRIAL], 226: [TRIAL], 227: ['/h', undefined, '/tmp/rcl-b/run'],
   230: [TRIAL], 231: [TRIAL], 232: ['/h/open-walnut/tasks/task-other/box/home'], 234: ['/h'], 237: ['/h'], // 236: cannot be read
   240: EPH, 241: EPH, 242: EPH, 243: E2E, 244: E2E, 245: ['/tmp/oc-1'], 246: E2E,
-  // A real home: only the process manager's folder is thrown away, and its made-up task has a folder among the real ones.
-  247: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9', 'task-mine'],
-  248: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9', 'task-other'],
-  249: ['/h', undefined, '/tmp/acp-srv-1', '/h/open-walnut/tasks/t-9'],
+  // A real home: only the process manager's folder is thrown away.
+  247: ['/h', undefined, '/tmp/acp-srv-1', '/tmp/acp-srv-1/task-dirs/task-made-up', 'task-mine'],
+  248: ['/h', undefined, '/tmp/acp-srv-1', '/tmp/acp-srv-1/task-dirs/task-made-up', 'task-other'],
+  249: ['/h', undefined, '/tmp/acp-srv-1', '/tmp/acp-srv-1/task-dirs/task-made-up'],
   250: ['/h', undefined, '/tmp/open-walnut', '/h/open-walnut/tasks/task-other', 'task-mine'], // 251: cannot be read
   252: E2E, 253: E2E, 254: E2E, 255: ['/tmp/x', undefined, '/tmp/x-run', '/h/open-walnut/tasks/task-other'],
   256: ['/h', undefined, '/tmp/x-run'], 257: ['/h', undefined, '/tmp/open-walnut'], 258: ['/h', undefined, '/h/.cache/open-walnut'], // 259: cannot be read
+  260: ['/h', undefined, '/tmp/x-run', undefined, 'task-mine'], 261: ['/h', undefined, '/tmp/x-run', '/h/open-walnut/tasks/task-other', 'task-mine'],
+  262: [...E2E, 'task-other'], 263: ['/tmp/x', undefined, undefined, '/tmp/x/task-dirs/task-9'],
 }
 
 /** The repo's scripts an agent runs that stop a process they did not start, each after its own check. */
@@ -381,7 +389,7 @@ describe('what a kill may reach', () => {
       expect(r.stdout.match(/SENT -TERM -- (.*)/)?.[1].trim().split(' ').sort(), r.stderr).toEqual(all.map((n) => String(P(n))))
     }
     // The person's sessions, this task's own included; what another task started; what nobody can read. No reason opens them.
-    for (const n of [20, 30, 93, 94, 248, 249, 250, 251, 252, 253, 254, 255, 257, 258, 259]) {
+    for (const n of [20, 30, 93, 94, 248, 249, 250, 251, 252, 253, 254, 255, 257, 258, 259, 260, 261, 262, 263]) {
       for (const env of [{}, { WALNUT_KILL_REASON: 'task-other task-made-up: I started this one myself' }]) expect(check(n, env).status, `P(${n})`).toBe(KILL_REFUSED_EXIT)
       expect(run([STOP_TREE], n), `tree of P(${n})`).toMatchObject({ status: KILL_REFUSED_EXIT, stdout: expect.not.stringContaining('SENT') })
     }
@@ -414,7 +422,13 @@ describe('what a kill may reach', () => {
       // Only the process manager's folder thrown away: a session of a trial server with the person's home.
       ['managed', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1' }],
       // Which task started the trial server, on all it starts; on real data it says nothing.
-      ['ours', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['ours', { HOME: '/tmp/h-1', WALNUT_TASK_DIR: '/tmp/h-1/task-dirs/T-9', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['kept', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['other', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/acp-1', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', [STARTED_BY_TASK_ENV]: 'T-1' }],
+      ['other', { HOME: '/tmp/h-1', WALNUT_TASK_ID: 'T-2', WALNUT_TASK_DIR: '/tmp/h-1/task-dirs/T-9' }],
+      // Lines of text inside another variable are no variables.
+      ['real', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/open-walnut', NOTES: 'x\nWALNUT_DAEMON_DIR=/tmp/x\nHOME=/tmp/h' }],
+      ['other', { HOME: '/tmp/h-1', WALNUT_TASK_ID: 'T-2', NOTES: 'x\nWALNUT_TASK_ID=T-1\nWALNUT_STARTED_BY_TASK=T-1' }],
       ['other', { HOME: '/tmp/h-1', [STARTED_BY_TASK_ENV]: 'T-2' }],
       ['real', { HOME: '/home/me', WALNUT_DAEMON_DIR: '/tmp/open-walnut', [STARTED_BY_TASK_ENV]: 'T-1' }],
       ['other', { HOME: '/home/me', WALNUT_TASK_DIR: '/home/me/.local/state/open-walnut/tasks/T-2', [STARTED_BY_TASK_ENV]: 'T-1' }],
@@ -429,6 +443,14 @@ describe('what a kill may reach', () => {
       const said = new Map(r.stdout.trim().split('\n').map((l) => l.split(' ') as [string, string]))
       expect(cases.map(([, env], i) => [said.get(String(kids[i].pid)), env]), r.stderr).toEqual(cases)
     } finally { for (const k of kids) k.stdin!.end() }
+  })
+  it('a place named twice, as text beside a macOS environment can, is no trial', () => {
+    const text = killGuardScript()
+    const lib = text.slice(text.indexOf('if [ -n "${WALNUT_TASK_DIR-}" ]'), text.indexOf('wk_log() {'))
+    const says = (...lines: string[]) => spawnSync('/bin/sh', ['-c', `${lib}\nwk_owner_of() { :; }\nwk_places_of() { cat; }\nwk_data_of 5`], { input: lines.map((l) => `5 ${l}\n`).join(''), env: { PATH: guardedPath([]), WALNUT_TASK_DIR: '/h/open-walnut/tasks/T-1' }, encoding: 'utf8' }).stdout.trim()
+    expect(says('HOME=/home/me', 'WALNUT_DAEMON_DIR=/tmp/open-walnut', 'WALNUT_DAEMON_DIR=/tmp/x')).toBe('5 real')
+    expect(says('HOME=/tmp/h', `${STARTED_BY_TASK_ENV}=T-2`, `${STARTED_BY_TASK_ENV}=T-1`)).toBe('5 real')
+    expect(says('HOME=/tmp/h', 'HOME=/tmp/h')).toBe('5 trial')
   })
   it('says what to do about a process nobody is named for, and about another task\'s', () => {
     const ask = (n: number, reason?: string) => spawnSync('/bin/sh', [guard, 'check', String(P(21)), '-TERM', '--', String(P(n))], { env: taskEnv(reason ? { WALNUT_KILL_REASON: reason } : {}), encoding: 'utf8' })

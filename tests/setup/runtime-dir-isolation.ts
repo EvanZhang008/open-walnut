@@ -65,6 +65,7 @@ import path from 'node:path'
 import os from 'node:os'
 import fs from 'node:fs'
 import { RUNTIME_DIR_PREFIX, workerRuntimeDir } from './runtime-dir-choice.js'
+import { noteStartedByTask } from '../../src/providers/session-env.js'
 
 // A worker INHERITS the runner's dir: global-setup.ts's (named for the RUNNER's
 // pid) or one the caller chose. Kept as is, every worker would share it, the
@@ -104,6 +105,8 @@ if (!process.env.WALNUT_SPAWN_JOURNAL || !process.env.WALNUT_SPAWN_JOURNAL.inclu
 // Same for task directories (src/lib/task-dir.ts): test daemons make them under
 // the real HOME unless the root points here. The session running the tests may
 // have its own WALNUT_TASK_DIR; no test may read it as its own.
+// Which task runs these tests stays first, so that task alone can stop what they leave behind (kill-guard-core.ts).
+noteStartedByTask(process.env)
 delete process.env.WALNUT_TASK_DIR
 if (!process.env.WALNUT_TASK_DIR_ROOT || !process.env.WALNUT_TASK_DIR_ROOT.includes(ours)) {
   process.env.WALNUT_TASK_DIR_ROOT = path.join(os.tmpdir(), ours, 'task-dirs')

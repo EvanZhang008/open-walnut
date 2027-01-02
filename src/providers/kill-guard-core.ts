@@ -254,11 +254,13 @@ wk_env_of() {
       own { print $1 }'
   fi
 }
+# One variable a line: a line break inside a value never starts one.
+wk_env_lines() { tr '\\0\\n' '\\n ' 2>/dev/null < "/proc/$1/environ"; }
 # Whose each is, by the same order: the folder of a task, then the id, then any other folder.
 wk_owner_of() {
   [ $# -gt 0 ] || return 0
   if [ -r /proc/self/environ ]; then
-    for wk_p; do tr '\\0' '\\n' 2>/dev/null < "/proc/$wk_p/environ" | awk -v p="$wk_p" '/^WALNUT_TASK_DIR=./ { d = $0 } /^WALNUT_TASK_ID=./ { i = $0 }
+    for wk_p; do wk_env_lines "$wk_p" | awk -v p="$wk_p" '/^WALNUT_TASK_DIR=./ { d = $0 } /^WALNUT_TASK_ID=./ { i = $0 }
       END { v = i == "" || d ~ /\\/open-walnut\\/tasks\\// ? d : i; sub(/\\/$/, "", v); sub(/.*[\\/=]/, "", v); if (v != "") print p, v }'; done 2>/dev/null
   else
     ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ d = ""; i = "" }
@@ -283,18 +285,19 @@ wk_server_of() {
 wk_places_of() {
   [ $# -gt 0 ] || return 0
   if [ -r /proc/self/environ ]; then
-    for wk_p; do tr '\\0' '\\n' 2>/dev/null < "/proc/$wk_p/environ" | awk -v p="$wk_p" '/^(${PLACE_NAMES})=/ { print p, $0 }'; done 2>/dev/null
+    for wk_p; do wk_env_lines "$wk_p" | awk -v p="$wk_p" '/^(${PLACE_NAMES})=/ { print p, $0 }'; done 2>/dev/null
   else
     ps -Eww -o pid= -o command= -p "$(IFS=,; echo "$*")" 2>/dev/null | awk '{ for (i = 2; i <= NF; i++) if ($i ~ /^(${PLACE_NAMES})=/) print $1, $i }'
   fi
 }
 # On what data each of these runs, where its environment can be read: \`trial\` made to be thrown away (its
 # HOME is a throwaway folder, below the temp folder or this task's, or both of its data folders are, and
-# none it names is anywhere else); \`managed\` only its process manager's folder is one, which settles it for
-# a session (the host's own server keeps its sessions in its own), not for a server; \`ours\` either of them,
-# started by a trial server of this task; \`other\` it names another task, keeps its data in one's folder, or
-# was started by a trial server of one; \`real\` anything else, the host's own server first: its HOME is the
-# person's. /tmp/open-walnut is that server's folder too, so it is no throwaway.
+# none it names is anywhere else), \`ours\` the same, started by a trial server of this task; \`managed\` only
+# its process manager's folder is one, which settles it for a session (the host's own server keeps its
+# sessions in its own) and never for a server, whose data is then the person's, \`kept\` the same, started by
+# a trial server of this task; \`other\` it names another task, keeps its data in one's folder, or was started
+# by a trial server of one; \`real\` anything else, the host's own server first: its HOME is the person's, and
+# what names one of them twice. /tmp/open-walnut is that server's folder too, so it is no throwaway.
 # A trial server makes up tasks for its sessions, whose folders are on its own throwaway data: those name nobody.
 wk_data_of() {
   { ${o.ownerOf} "$@" | awk '{ print $1, "OWNER=" $2 }'; ${o.placesOf} "$@"; } | awk '
@@ -305,18 +308,19 @@ wk_data_of() {
       if (!sub(/^(\\/private)?(\\/var)?\\/tmp\\//, "", v) && !sub(/^(\\/private)?\\/var\\/folders\\/[^\\/]+\\/[^\\/]+\\/[^\\/]+\\//, "", v)) return 0
       return v != "" && v !~ /^open-walnut(\\/|$)/
     }
-    { n = $2; sub(/=.*/, "", n); v = $0; sub(/^[^=]*=/, "", v); if (v != "") { seen[$1] = 1; val[$1, n] = v } }
+    { n = $2; sub(/=.*/, "", n); v = $0; sub(/^[^=]*=/, "", v); if (v != "") { seen[$1] = 1; if ((($1, n) in val) && val[$1, n] != v) twice[$1] = 1; val[$1, n] = v } }
     END {
       for (p in seen) {
-        named = ((p, "OWNER") in val) && val[p, "OWNER"] != ENVIRON["wk_id"] && away(val[p, "WALNUT_TASK_DIR"]) != 1
+        named = ((p, "OWNER") in val) && val[p, "OWNER"] != ENVIRON["wk_id"]
+        if (named && away(val[p, "WALNUT_TASK_DIR"]) == 1) { made = val[p, "WALNUT_TASK_DIR"]; sub(/\\/+$/, "", made); sub(/.*\\//, "", made); if (made == val[p, "OWNER"]) named = 0 }
         home = (p, "HOME") in val; data = (p, "OPEN_WALNUT_HOME") in val; run = (p, "WALNUT_DAEMON_DIR") in val
         if (!home && !data && !run) { if (named) print p, "other"; continue }
         h = home ? away(val[p, "HOME"]) : 0; o = data ? away(val[p, "OPEN_WALNUT_HOME"]) : 0; r = run ? away(val[p, "WALNUT_DAEMON_DIR"]) : 0
         if (h < 0 || o < 0 || r < 0) is = "other"
-        else if (data && !o || run && !r) is = "real"
+        else if (p in twice || data && !o || run && !r) is = "real"
         else is = h || data && run ? "trial" : run ? "managed" : "real"
-        if ((is == "trial" || is == "managed") && ((p, "${STARTED_BY_TASK_ENV}") in val)) is = val[p, "${STARTED_BY_TASK_ENV}"] == ENVIRON["wk_id"] ? "ours" : "other"
-        else if (named) is = "other"
+        if (named) is = "other"
+        else if (is != "real" && ((p, "${STARTED_BY_TASK_ENV}") in val)) is = val[p, "${STARTED_BY_TASK_ENV}"] != ENVIRON["wk_id"] ? "other" : is == "trial" ? "ours" : is == "managed" ? "kept" : is
         print p, is
       }
     }'
@@ -400,17 +404,17 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
     wk_split
     if [ -n "$wk_foreign" ] && [ -n "$wk_id" ]; then
       # A trial server of this task, started with an environment that names nobody: it runs code of this
-      # task's folder on trial data; or what such a server started, which says so (\`ours\`). It is this
+      # task's folder on trial data; or what such a server started, which says so (\`ours\`, \`kept\`). It is this
       # task's, with what is below it. Whatever names another task wins: on itself, above it, or the leader of its group. Nor is it for a process below that
       # runs on real data, or has such a one between, or is a server on data nobody can read.
       wk_around=$(printf '%s\\n' "$wk_out" | awk '$1 == "U" { print $2 } $1 == "A" || $1 == "S" { print $3 }' | sort -u)
       wk_code=$(wk_script_of $wk_around) wk_data=$(wk_data_of $wk_around)
-      if [ -n "$wk_code" ] || printf '%s\\n' "$wk_data" | grep -q ' ours$'; then
+      if [ -n "$wk_code" ] || printf '%s\\n' "$wk_data" | grep -Eq ' (ours|kept)$'; then
         wk_srv=$(wk_server_of $wk_foreign)
         export wk_code wk_data wk_srv
         wk_mine="$wk_mine$(printf '%s\\n' "$wk_out" | awk 'BEGIN { n = split(ENVIRON["wk_data"], l, /[ \\n]+/); for (i = 1; i < n; i += 2) d[l[i]] = l[i + 1]
-            n = split(ENVIRON["wk_srv"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (!(l[i] in d) || d[l[i]] == "managed") d[l[i]] = "real"
-            for (p in d) if (d[p] == "ours") t[p] = 1
+            n = split(ENVIRON["wk_srv"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (!(l[i] in d) || d[l[i]] == "managed" || d[l[i]] == "kept") d[l[i]] = "real"
+            for (p in d) if (d[p] == "ours" || d[p] == "kept") t[p] = 1
             n = split(ENVIRON["wk_code"], l, /[ \\n]+/); for (i = 1; i <= n; i++) if (d[l[i]] == "trial") t[l[i]] = 1 }
           $1 == "U" { if ($2 in t) y[$2] = 1; if (d[$2] == "other" || d[$2] == "real") no[$2] = 1 }
           # Nearest first, the leader of the group last.
@@ -470,7 +474,7 @@ ${o.quick ? `  if [ -z "$wk_tree" ] && [ -r /proc/self/environ ] && [ $# -le 4 ]
     if [ -n "$wk_bad" ]; then
       # An engine of this task's own that a trial Walnut runs, or that runs on trial data, is no session of
       # the person's Walnut: those are kept by the host's own server, in its own folder.
-      wk_trial=" $(wk_data_of $wk_bad | awk '$2 == "trial" || $2 == "managed" || $2 == "ours" { print $1 }' | tr '\\n' ' ')"
+      wk_trial=" $(wk_data_of $wk_bad | awk '$2 ~ /^(trial|ours|managed|kept)$/ { print $1 }' | tr '\\n' ' ')"
       wk_left=$wk_bad wk_bad=
       for wk_p in $wk_left; do
         case "$wk_foreign " in *" $wk_p "*) ;; *) case "$wk_trial" in *" $wk_p "*) continue ;; esac ;; esac

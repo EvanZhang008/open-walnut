@@ -29,6 +29,7 @@ import { acquireTestSlot, releaseTestSlot } from './test-gate';
 import { assertTestRuntime } from './runtime-deps';
 import { assertNotOnWalnutDevHost } from './walnut-dev-host';
 import { assertNoMachineHold } from '../../src/lib/machine-hold';
+import { noteStartedByTask } from '../../src/providers/session-env';
 import { VITEST_PROJECT_TMP_RULE, sweepStaleTmpDirs } from './stale-tmp';
 // Shared with runtime-dir-isolation.ts (workers): one name, one sweep rule.
 import { RUNTIME_DIR_PREFIX, isCallerChosenRuntime, pointsAtProductionRuntime, processDataHome } from './runtime-dir-choice';
@@ -145,6 +146,8 @@ function isolateSpawnJournal(): void {
  * reads that session's directory as its own. Workers do the same per pid.
  */
 function isolateTaskDirRoot(): void {
+  // Which task runs these tests stays first, so that task alone can stop what they leave behind (kill-guard-core.ts).
+  noteStartedByTask(process.env);
   delete process.env.WALNUT_TASK_DIR;
   if (!process.env.WALNUT_DAEMON_PREVIOUS_ROOT) {
     // The kept copies of a replaced daemon (local-daemon-replace.ts previousKeepDir) too.

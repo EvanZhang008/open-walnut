@@ -28,6 +28,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { fixtureHome } from './fixture-home'
 import { ensureDrawingPluginBuilt } from './drawing-plugin-build'
+import { noteStartedByTask } from '../../../src/providers/session-env'
 
 const port = Number(process.env.PW_PLUGIN_MIC_PORT ?? 3462)
 if (process.env.PW_PLUGIN_FIXTURE === 'send-once') {
@@ -128,6 +129,7 @@ if (drawingFixture) {
   process.env.PATH = `${binDir}${path.delimiter}${process.env.PATH ?? ''}`
   process.env.MOCK_CLAUDE_PLAIN_ECHO = '1'
   process.env.WALNUT_TASK_DIR_ROOT = path.join(tmpBase, 'task-dirs')
+  noteStartedByTask(process.env)
   delete process.env.WALNUT_TASK_DIR
   // A session's working folder (drawing-composer.spec.ts starts one in <home>/projects).
   await fs.mkdir(path.join(tmpBase, 'projects'), { recursive: true })
