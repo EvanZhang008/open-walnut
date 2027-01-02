@@ -249,6 +249,14 @@ describe('auth.json is never synced (data-repo gitignore)', () => {
     expect(repaired.split('\n')).toContain('quiet.json');
   });
 
+  it('keeps the self-move switch out of sync, fresh and pre-existing: a clone must not carry an older word', async () => {
+    initSync();
+    expect((await fsp.readFile(path.join(tmpDir, '.gitignore'), 'utf-8')).split('\n')).toContain('/self-move');
+    await fsp.writeFile(path.join(tmpDir, '.gitignore'), 'images/\n', 'utf-8');
+    ensureCriticalIgnores();
+    expect((await fsp.readFile(path.join(tmpDir, '.gitignore'), 'utf-8')).split('\n')).toContain('/self-move');
+  });
+
   it('ensureRepo self-heals an existing repo missing the auth.json ignore', async () => {
     initSync();
     await fsp.writeFile(path.join(tmpDir, '.gitignore'), 'images/\n', 'utf-8');

@@ -18,11 +18,12 @@ export type SelfMoveSwitch = 'on' | 'off' | 'unset'
 
 /** Anything that is not the word `on`, and a file that cannot be read, is off. */
 export async function selfMoveSwitch(): Promise<SelfMoveSwitch> {
+  // A server that answers for a leader out of reach never decides: an `off` said there must hold here too, and a file
+  // in this home is at best an older copy of the leader's.
+  if (isFollower()) return 'off'
   try {
     return (await fs.readFile(path.join(WALNUT_HOME, 'self-move'), 'utf8')).trim() === 'on' ? 'on' : 'off'
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') return 'off'
-    // A follower that answers for itself does not have the leader's file, and an `off` there must hold here too.
-    return isFollower() ? 'off' : 'unset'
+    return (err as NodeJS.ErrnoException).code === 'ENOENT' ? 'unset' : 'off'
   }
 }

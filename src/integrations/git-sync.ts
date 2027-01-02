@@ -910,6 +910,9 @@ code-server/instance.json
 # Quiet mode holds (src/core/quiet/quiet-state.ts): machine-local runtime state.
 # An LWW echo of another box's older holds would silence notifications here.
 quiet.json
+# The switch for windows that load a newer build by themselves (src/web/self-move-switch.ts):
+# a word for this server alone. A clone that carried an "on" would keep it after an "off" here.
+/self-move
 # Hidden cards that wait for a write of their conversation's store
 # (src/core/chat-pending-cards.ts): this server's own journal, gone at the write
 # that carries them. Another box that read it would write the cards into its copy too.
@@ -1200,6 +1203,8 @@ const EXTRA_IGNORE_PATTERNS = [
   '.open-walnut-*.tmp', '/cache/',
   // quiet.json: machine-local runtime state (see GITIGNORE_CONTENT), new in 2026-09.
   'quiet.json',
+  // The self-move switch (see GITIGNORE_CONTENT), new in 2027-01.
+  '/self-move',
   // The waiting cards' journal (see GITIGNORE_CONTENT), new in 2026-12.
   'conversations/**/*.cards.jsonl',
   // The artifacts folder's backups and the one tree's shadow (2026-11): whole copies of the notes.

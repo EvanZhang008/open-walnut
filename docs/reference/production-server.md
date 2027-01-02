@@ -84,7 +84,8 @@ No restart: `GET /api/config` reads the file for each answer, and a window asks 
 moves, so `off` stops every open window at once, with no reload. Any other word, a file that cannot be read, a server
 older than the switch and a server that does not answer all count as off. Only `unset` leaves it to the default (off
 since 2026-12-30). A companion or a host server passes on its leader's answer; while it answers for itself it says
-`off` unless its own home has the file. Two reloads are not under this switch, since both repair a page that no longer works:
+`off`, whatever its own home holds, and git sync leaves the file out. A backup holds it: after restoring one, read the
+current value back with the `curl` above, since an older `on` may have come with it. Two reloads are not under this switch, since both repair a page that no longer works:
 the Mac app on WebKit loads the console again when it finds its server again (`desktop/main.swift` `loadWebUI`), and a
 hidden page whose own files are gone from the server loads again (`initStaleAssetRecovery` in `stale-assets.ts`).
 `selfMoveOff` is what a window heard last, so it can be behind the switch until that window asks again; it is `true` also after

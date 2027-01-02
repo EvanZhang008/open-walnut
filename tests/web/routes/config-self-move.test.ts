@@ -53,11 +53,13 @@ describe('the switch for a move to a newer build', () => {
     expect(await said()).toBe('off')
   })
 
-  it('a follower that answers for itself, without the leader\'s file, is off', async () => {
+  it('a follower that answers for itself is off, whatever file its own home holds', async () => {
     role.follower = true
     expect(await selfMoveSwitch()).toBe('off')
     await fs.writeFile(FILE, 'on')
-    expect(await selfMoveSwitch()).toBe('on')
+    expect(await said()).toBe('off')
+    role.follower = false
+    expect(await said()).toBe('on')
   })
 
   it('nothing a browser sends turns it: an old copy, prefs cleared by a crash recovery, a config saved whole', async () => {

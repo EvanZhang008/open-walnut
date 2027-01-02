@@ -4183,7 +4183,8 @@ export async function startServer(options: ServerOptions = {}): Promise<HttpServ
     // RUNNING server is a documented workflow, and a stale answer here tells
     // every tab it has drifted — which would reload each one to its rate cap and
     // burn the vite:preloadError backstop with it. Refreshed on the same 60s
-    // timer below, so /api/config still costs no fs work.
+    // timer below, so an /api/config answer costs no fs work for it (its one
+    // small read is the self-move switch, self-move-switch.ts).
     let bundleMtime = 0
     let bundle: string | null = null
     const refreshBundle = () => {
