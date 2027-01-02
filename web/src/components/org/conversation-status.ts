@@ -21,7 +21,7 @@ import { isTold, REQUEST_STATUSES, standingAsk, type RequestStatus, type ThreadR
 import { standsAlone } from '../../../../src/core/org/undecided';
 import { drawnBeside, type AskedRow } from './kept-question';
 import { withoutUnnamed } from './request-unnamed';
-import { asksInBox, endedOf, type Ended, type EndedMessages } from './decision-ended';
+import { asksInBox, endSaid, endedOf, putBackOf, type Ended, type EndedMessages, type PutBack } from './decision-ended';
 import { decidesNow, DECISION_KEY, MESSAGE_STATUSES5, messageStatus, moreUrgent5, OPENER_KEY, statusItemsOf, STATUS5_WORDS, THREAD_STATUSES5, type MessageStatus5, type Status5, type ThreadStatus5 } from '../../../../src/core/org/thread-status5';
 import { isOpenerCopy, REPLY_ID_RE } from '../../../../src/core/org/thread-message-fields';
 import { hisOpener, switchesRead } from '@open-walnut/thread-view';
@@ -72,7 +72,7 @@ export function mostUrgentOf(statuses: readonly RequestStatus[]): RequestStatus 
 }
 
 /** A thread as the server serves it with threads_conversation_status on: its five-status beside it. */
-export type ServedStatus5 = { status5?: Status5 & { /** How each question that no longer waits ended (decision-ended.ts); none: an older server. */ ended?: EndedMessages }; /** The most urgent of itself and everything below it, only when that is another (thread-layers-served.ts): the Tree's word, treeBadgeOf. */ treeStatus?: ThreadStatus5 };
+export type ServedStatus5 = { status5?: Status5 & { /** How each question that no longer waits ended (decision-ended.ts); none: an older server. */ ended?: EndedMessages; /** What Walnut put back (decision-ended.ts); none: nothing, or an older server. */ putBack?: PutBack }; /** The most urgent of itself and everything below it, only when that is another (thread-layers-served.ts): the Tree's word, treeBadgeOf. */ treeStatus?: ThreadStatus5 };
 
 /**
  * The thread's status: the five-status the server served (`status5`), else today's rule, the most
@@ -445,7 +445,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
     // One that asked him and waits no more says how it ended: his answer, before one that is only history. The question can stand beside the box's own words ("You answered: ...").
     const asked = b.more?.length ? from.filter((x) => x.r.kind === 'ask' && b.more!.some((m) => flat(ownOf(m.text)) === flat(ownOf(x.r.text)))) : [];
     const ends = [...answers, ...asked].filter((x) => x.status === 'acknowledged').flatMap((x) => endedOf(t, x.id, x.r) ?? []);
-    const says5 = said(best), ended = says5.status === 'acknowledged' ? ends.find((e) => e.how === 'replied') ?? ends[0] ?? post : undefined;
+    const says5 = said(best), ended = says5.status === 'acknowledged' ? endSaid(ends) ?? post : undefined;
     return { ...says5, ...(ended ? { ended } : {}), ...(best.status !== 'acknowledged' ? itemsOf([...new Set([...answers, ...filed, ...asking])].filter((x) => x.status === best.status)) : {}) };
   }
   if (b.readKey ?? (b.ack || b.unread)) return { status: 'read' };
@@ -456,7 +456,7 @@ function servedBoxStatus(t: OrgThread & { status5: Status5 }, c: ThreadConversat
   // thread's, so one nobody has said anything to still waits there, but one that asks for nothing more: an emoji was its whole answer.
   const unsaid = t.status5.thread === 'done' && b.kind === 'waiting' && b.waits !== false && !b.messages?.every((m) => m.asksNothing);
   const over = his && !b.live && !unsaid && !!b.messages?.length && !from.some((x) => x.stands) && b.messages.every((m) => t.status5.boxes?.[m.id] === 'acknowledged');
-  if (over) return { status: 'acknowledged' };
+  if (over) { const ended = endSaid(b.messages!.flatMap((m) => putBackOf(t, m.id) ?? [])); return { status: 'acknowledged', ...(ended ? { ended } : {}) }; }
   // The server says nobody answered it (Status5.unanswered; a box's own word goes first: a snoozed one has both).
   const nobody = his && !t.closed && !!b.messages?.some((m) => !t.status5.boxes?.[m.id] && t.status5.unanswered?.includes(m.id));
   if (nobody) return { status: 'wip' };

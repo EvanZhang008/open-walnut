@@ -3,7 +3,8 @@
  * answered it, by an option (its label here) or in words of his own; `history`, it was withdrawn or another took its
  * place, and he pressed nothing. THE one reader, for the word a message says and for the options drawn under it: his
  * answer read "Acknowledged" once the page was drawn anew, as if he had only read the question (2026-12-25). A server
- * from before serves none, and the page then says what it said. Pure.
+ * from before serves none, and the page then says what it said. Beside them, what Walnut put back (`status5.putBack`): a message on a
+ * card it had deleted, which ended by that alone, so it asks nothing and is no act of his. Pure.
  */
 import type { OrgThread } from '@/api/org-threads';
 import { sameQuestion } from '../../../../src/core/org/ask-earlier';
@@ -12,6 +13,7 @@ import { asksNow } from '../../../../src/core/org/kept-served';
 import { ackedWithoutPick } from '../../../../src/core/org/thread-picked';
 import { pickLabelOf } from '../../../../src/core/org/thread-repick';
 import type { ThreadReply } from '../../../../src/core/org/thread-requests';
+import { isOpenerCopy } from '../../../../src/core/org/thread-message-fields';
 import { isLost, type MayBeLost } from '../../../../src/core/org/thread-line-over';
 import { OPENER_KEY } from '../../../../src/core/org/thread-status5';
 import { endedForNone } from './ended-for-none';
@@ -20,7 +22,9 @@ import { ACK_WORD, REPLIED_WORD, choseWord } from './stay-words';
 export type EndedHow = 'replied' | 'history';
 /** Keyed as `status5.messages` and `status5.boxes` are: a reply's rp-, the first post's own id, `opener`. */
 export type EndedMessages = Record<string, EndedHow>;
-export interface Ended { how: EndedHow; /** The label of the option he picked; none: words of his own. */ pick?: string; /** He acknowledged it, nothing chosen (decision-ack.ts). */ acked?: true; /** Another question came after it. */ newer?: true; /** That one is the same letter or Board choice, put in other words. */ again?: true; /** The very same question was put again under another message of his (one decision id). */ same?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
+/** What Walnut put back, by the same keys. Never a question: that ended in a way of its own. */
+export type PutBack = Record<string, true>;
+export interface Ended { how: EndedHow | 'putBack'; /** The label of the option he picked; none: words of his own. */ pick?: string; /** He acknowledged it, nothing chosen (decision-ack.ts). */ acked?: true; /** Another question came after it. */ newer?: true; /** That one is the same letter or Board choice, put in other words. */ again?: true; /** The very same question was put again under another message of his (one decision id). */ same?: true; /** The same question was put in other words after it, and those hold his answer. */ reworded?: true; /** His answer did not reach the agent: what is said in its place (thread-line-over.ts LostAnswer). */ lost?: string }
 
 type Holder = { id?: string; replies?: ThreadReply[] };
 const holdersOf = (t: Pick<OrgThread, 'opener' | 'messages'>): Holder[] => [...(t.opener ? [t.opener as Holder] : []), ...(t.messages as readonly Holder[])];
@@ -41,9 +45,14 @@ const pickedOn = (t: Pick<OrgThread, 'messages' | 'opener'>, r: ThreadReply, bes
 const sameItem = (t: OrgThread, r: ThreadReply): boolean => (['letter', 'choice'] as const).some((kind) => liveHeld(t as never, kind)
   && JSON.stringify(r.choices?.map((c) => c.label)) === JSON.stringify(t[kind]?.options?.map((o) => o.label)));
 
-/** How the message under `key` ended; undefined: it did not, it asked nothing, or the server does not say. `r`: its reply, when the caller has it. */
-export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
+/** The message under `key` (`r`, when the caller has it) is a question: the first post is one by its copy among its replies. */
+const isQuestion = (t: OrgThread, key: string, r?: ThreadReply): boolean => (r ? r.kind === 'ask'
+  : holdersOf(t).some((h) => h.replies?.some((x) => x.kind === 'ask' && (x.id === key || (h === t.opener && isOpenerCopy(x) && (key === OPENER_KEY || key === h.id))))));
+
+/** How the message under `key` ended; undefined: it did not, it asked nothing and was not put back, or the server does not say. `r`: its reply, when the caller has it. */
+export function endedOf(t: OrgThread & { status5?: object & { ended?: EndedMessages; putBack?: PutBack } }, key: string | undefined, r?: ThreadReply): Ended | undefined {
   const how = key === undefined ? undefined : t.status5?.ended?.[key];
+  if (key !== undefined && !how && t.status5?.putBack?.[key]) return isQuestion(t, key, r) ? undefined : { how: 'putBack' };
   if (how === 'history') {
     // Another took its place where it was asked under the same words of his, or, under others, where the write that filed it ended this one (one time for both).
     const on = holdersOf(t).find((h) => h.replies?.some((x) => (r ? x === r : x.id === key)) || (h === t.opener && (key === OPENER_KEY || key === h.id)));
@@ -75,8 +84,17 @@ export function takenBackWhy(row: Pick<OrgThread, 'opener' | 'messages'>, t: Pic
   return all(t).filter((r) => r.voidWhy && !was.some((x) => x.voidWhy && x.name === r.name && x.at === r.at)).at(-1)?.voidWhy;
 }
 
+/** The same for a message that is no question: only what was put back has an end to say. Pure. */
+export const putBackOf = (t: Parameters<typeof endedOf>[0], key: string | undefined, r?: ThreadReply): Ended | undefined => (key !== undefined && t.status5?.putBack?.[key] ? endedOf(t, key, r) : undefined);
+
+/** Of several ends, the one that is said: his answer, then how a question ended, then that it was put back. Pure. */
+export const endSaid = (ends: readonly Ended[]): Ended | undefined => ends.find((e) => e.how === 'replied') ?? ends.find((e) => e.how === 'history') ?? ends[0];
+
+/** A message Walnut put back with its card: he pressed nothing on it, so never "Acknowledged". */
+export const PUT_BACK_WORD = 'Put back';
+
 /** What a message that ended so says of itself: his answer, with the option he picked, or why it asks him no more. */
-export const endedWord = ({ how, pick, acked, newer, again, same, lost }: Ended): string => (lost ? lost : how === 'history' ? (same ? 'Asked again' : again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : acked ? ACK_WORD : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
+export const endedWord = ({ how, pick, acked, newer, again, same, lost }: Ended): string => (lost ? lost : how === 'putBack' ? PUT_BACK_WORD : how === 'history' ? (same ? 'Asked again' : again ? 'Asked again in new words' : newer ? 'Replaced by a newer question' : NO_LONGER_ASKED) : acked ? ACK_WORD : pick ? `${REPLIED_WORD} (${choseWord(pick)})` : REPLIED_WORD);
 
 /** Box `b` holds a question he is asked that has no decision box (request-decided.ts withQuestionAtHome). Pure. */
 export const asksInBox = (b: { asks?: true; more?: ReadonlyArray<{ asks?: true }> }): boolean => !!b.asks || !!b.more?.some((x) => x.asks);

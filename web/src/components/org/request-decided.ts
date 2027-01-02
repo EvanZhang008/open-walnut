@@ -25,7 +25,7 @@ import { answeredByHim, type ThreadReply } from '../../../../src/core/org/thread
 import type { MessageStatus5 } from '../../../../src/core/org/thread-status5';
 import { replyStatusOf } from './conversation-status';
 import { answersIn } from './decision-answer';
-import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended, type EndedHow } from './decision-ended';
+import { NO_LONGER_ASKED, asksNow, endedOf, sameQuestion, type Ended } from './decision-ended';
 import { openerBoxOf, questionSaid } from './request-more-answers';
 import { besideBox, gaveTo, questionNameOf } from './kept-question';
 import { pickStands } from './pick-change';
@@ -49,7 +49,7 @@ const keyOf = (c: AskChoice): string => c.id ?? c.label;
  * his answer in words of his own to a task's own question is known by that alone, words of his chat the agent quoted (`quoted`) name a choice only as the question keeps it, and one that is history has no choices. `under`: the box that keeps
  * the question, where another option goes while the agent has written nothing since (`change`, core/org/thread-repick.ts). Pure.
  */
-function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, under: string, how: EndedHow | undefined): Asked['chose'] {
+function choseOn(r: ThreadReply, beside: readonly ThreadReply[], t: OrgThread, under: string, how: Ended['how'] | undefined): Asked['chose'] {
   const messages = t.messages as readonly Said[];
   const same = sameQuestion(r, beside), chosen = (x: ThreadReply): boolean => x.acted?.how === 'choice' || x.acted?.how === 'reply';
   const options = same.map(choicesOf).find((c) => c.length) ?? [], act = (same.find((x) => x.acted?.pick) ?? same.find(chosen) ?? r).acted, item = !same.some((x) => x.options?.length);
@@ -149,7 +149,7 @@ function askedOn(t: OrgThread): Asked[] {
     const how = endedOf(t, id, r)?.how, chose = choseOn(r, beside, t, under, how);
     return { ...(chose ? { chose } : {}), ...answers(r, beside, how) };
   };
-  const answers = (r: ThreadReply, beside: readonly ThreadReply[], how: EndedHow | undefined): Pick<Asked, 'answered'> => {
+  const answers = (r: ThreadReply, beside: readonly ThreadReply[], how: Ended['how'] | undefined): Pick<Asked, 'answered'> => {
     const answered = how === 'history' ? undefined : answeredWith(t, r, beside);
     return answered ? { answered } : {};
   };

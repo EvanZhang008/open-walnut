@@ -99,6 +99,7 @@ export interface CardEnd { how: 'acknowledged' | 'replied' | 'read'; word?: stri
  * decision-ended.ts endedOf, which every page reads. Pure.
  */
 function endOf(t: OrgThread, r: ThreadReply, ended: Ended | undefined, above: boolean): CardEnd {
+  if (ended?.how === 'putBack') return { how: 'read', word: endedWord(ended) };
   if (hisOwnAct(r.acted?.how)) return { how: wroteBack(r) && !above ? 'replied' : 'acknowledged' };
   if (ended) return ended.how === 'replied' ? { how: 'replied' } : { how: 'read', word: endedWord(ended) };
   return { how: 'read', ...(!r.acted || r.acted.how === 'told' || r.acted.how === 'done' ? { word: NOTHING_WORD } : {}) };

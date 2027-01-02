@@ -65,6 +65,9 @@ const { ThreadItem } = await import('../../web/src/components/org/OrgThreads')
 const { failureOfPatch } = await import('../../web/src/components/org/thread-write-failure')
 const { eachOf, eachWord } = await import('../../web/src/components/org/request-each')
 const { status5Of } = await import('../../src/core/org/thread-status5')
+const { endedOf } = await import('../../web/src/components/org/decision-ended')
+const { boxStatusOf, conversationsOf } = await import('../../web/src/components/org/conversation-status')
+const { cardReplyOf } = await import('../../web/src/components/sessions/chat-card-stored-reply')
 const { drawsOther } = await import('../../web/src/components/org/drawn-open')
 const { foldAll } = await import('../../web/src/components/org/ack-stay-release')
 const { setReadsNothingRead } = await import('../../src/core/org/thread-view')
@@ -130,7 +133,7 @@ async function draw(row: Row, again = false) {
     document.body.appendChild(host)
     root = createRoot(host)
   }
-  const t = { ...row, status5: status5Of(row as never, NOW) } as never
+  const t = { ...row, status5: { ...status5Of(row as never, NOW), ...(row.served as Row | undefined) } } as never
   const state = { threads: [t], error: null, update: async (_id: string, p: Row, o?: { box?: string }) => { patches.push(p); eachBox = o?.box; return true }, split: async () => true, heard: () => {}, subscribeLeft: () => () => {}, failureOf: () => failure } as never
   await act(async () => { root!.render(createElement(MemoryRouter, null, createElement('ul', { className: `org-threads${flags.threads_keys_below ? ' is-keys-below-list' : ''}` }, createElement(ThreadItem, { t, all: [t], shared: new Set(), tasks: [LEAD], state, onFollowUp: async () => true, name: 'Garden', now: NOW, snoozed: false, owner: LEAD, foldable: false, inList: true })))) })
   await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
@@ -341,5 +344,58 @@ describe.each([['one look', false], ['the lighter card', true]] as const)('a Req
     await act(async () => { foldAll() })
     expect([options(), mine()], 'and Hide all pressed').toEqual([0, 1])
     expect(words(host), 'what waits for him never is').toContain('Leeks in the third bed too?')
+  })
+})
+
+// A card an older release had deleted comes back with answers he may never have read: he pressed nothing on them, so none says "Acknowledged".
+describe('an answer Walnut put back', () => {
+  const old = { acted: { how: 'legacy', at: at(20) } }, HOSE = 'The hose is mended.', TAP = 'The tap drips no more.'
+  const hose = reply(190, HOSE, { ...old, write: 'row-hose' }), tap = reply(180, TAP, { name: 'A2', ...acted })
+  const mended = asked(31, 200, 'mend the hose and the tap', { asks: 'Mend the hose', replies: [hose, tap] })
+  const CARD: Row = { ...ROW, id: 'th-0b1c2d3e5d41', messages: [mended], served: { putBack: { [hose.id]: true } } }
+  const served = (row: Row, putBack: Record<string, true> | undefined) => ({ ...row, status5: { ...status5Of(row as never, NOW), ...(putBack ? { putBack } : {}) } }) as never
+  const each = (t: never, text: string, min: number, under: unknown = mended) => { const e = eachOf(t, { messages: under ? [under] : [] } as never, { text, at: at(min) } as never); return [eachWord(e.status!, e.ended, e.replied, e.later), e.acks.length] }
+
+  it('says "Put back", asks nothing, and the one he acknowledged beside it still says so; not served, nothing changes', () => {
+    const t = served(CARD, { [hose.id]: true }), before = served(CARD, undefined)
+    expect([each(t, HOSE, 190), each(t, TAP, 180)]).toEqual([['Put back', 0], ['Acknowledged', 0]])
+    expect(each(before, HOSE, 190)).toEqual(['Acknowledged', 0])
+    expect(endedOf(t, hose.id, hose as never)).toEqual({ how: 'putBack' })
+    expect(endedOf(before, hose.id, hose as never)).toBeUndefined()
+  })
+  it('one unread again is his to read, whatever was put back', () => {
+    const { acted: _acted, ...news } = hose
+    expect(each(served({ ...CARD, messages: [{ ...mended, replies: [news, tap] }] }, { [hose.id]: true }), HOSE, 190)).toEqual(['Needs you', 1])
+  })
+  it('a question keeps the word of how it ended, as a reply and as the first post', () => {
+    const q = reply(190, 'Which hose do we buy?', { kind: 'ask', ask: 'Which hose do we buy?', askId: 'ask-hose', ...old })
+    const t = served({ ...ROW, messages: [{ ...mended, replies: [q] }] }, { [q.id]: true })
+    expect(each(t, q.text, 190)[0]).toBe('No longer asked')
+    const post = { id: 'rp-0b1c2d3e5aee', at: at(300), by: 'agent', text: q.text, req: 1, round: 'A', replies: [{ ...q, id: 'rp-0b1c2d3e5aee', from: 'opener', acted: { how: 'ack', at: at(20) } }] }
+    const opened = served({ ...ROW, opener: post, messages: [] }, { [post.id]: true, opener: true })
+    expect([endedOf(opened, post.id), endedOf(opened, 'opener')]).toEqual([undefined, undefined])
+  })
+  it('words kept with no reply of their own say it by the place they are kept in, as the box does', () => {
+    const bare = asked(32, 200, 'is the hose mended', { readAt: at(150), answer: { text: HOSE, at: at(190), part: true } })
+    const t = served({ ...ROW, messages: [bare] }, { [bare.id]: true })
+    expect(each(t, HOSE, 190, bare)[0]).toBe('Put back')
+    expect(each(served({ ...ROW, messages: [bare] }, undefined), HOSE, 190, bare)[0]).toBe('Acknowledged')
+  })
+  it('its box and its card in the chat say the same', () => {
+    const t = served({ ...CARD, messages: [{ ...mended, replies: [hose] }] }, { [hose.id]: true })
+    const b = { key: mended.id, kind: 'answer', messages: [mended], text: HOSE, at: at(190) }
+    expect(boxStatusOf(conversationsOf(t)!, b as never)).toEqual({ status: 'acknowledged', ended: { how: 'putBack' } })
+    expect(cardReplyOf(t, { at: at(190), streaming: false, id: 'row-hose' })!.end).toEqual({ how: 'read', word: 'Put back' })
+  })
+  it.each([['today\'s look', false], ['the lighter card', true]] as const)('drawn on %s: no red dot, no key, no Undo, and its own word once its line is open', async (_look, light) => {
+    flags.threads_light_card = light
+    await draw({ ...CARD, id: light ? 'th-0b1c2d3e5d42' : 'th-0b1c2d3e5d41' })
+    for (const line of ['org-thread-handled', 'org-thread-box-line', 'org-request-read']) for (const el of Array.from(host.querySelectorAll<HTMLElement>(`[data-testid="${line}"]`))) if (el.getAttribute('aria-expanded') !== 'true') await act(async () => { el.click() })
+    const row = Array.from(host.querySelectorAll('[data-testid="org-request-response"]')).find((el) => words(el).includes(HOSE))!
+    expect(words(row), words(host)).toContain('Put back')
+    expect(words(row)).not.toContain('Acknowledged')
+    expect([row.hasAttribute('data-needs-him'), row.hasAttribute('data-read')]).toEqual([false, true])
+    expect(Array.from(host.querySelectorAll('button')).map(words).filter((x) => /^(Acknowledge( all.*)?|Undo)$/.test(x))).toEqual([])
+    if (OUT) pages.push(`<h2>put back, ${light}</h2>${host.innerHTML}`)
   })
 })
