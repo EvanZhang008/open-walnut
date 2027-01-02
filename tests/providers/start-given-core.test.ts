@@ -4,7 +4,7 @@
  * stand-in companion; the whole on real processes: tests/e2e/hosts-start-while-away-e2e.test.ts.
  *   - both doors at once, and one door twice: one CLI;
  *   - the companion is asked with the task's id alone, after every check here and before anything starts;
- *   - a yes is worth nothing once the lead moved or the primary answers;
+ *   - a yes is worth nothing once the lead moved or the primary answers, asked again after the starter's own wait;
  *   - a lost yes starts nothing, and the same start asked again starts once.
  */
 import { describe, expect, it } from 'vitest'
@@ -20,7 +20,7 @@ function rig() {
   const state = {
     drains: ['start-given', 'task-start-primary', 'task-start-companion'], records: [] as Array<{ sid: string; taskId: string }>,
     lead: { walnutId: 'w', epoch: 2, ownServer: true } as { walnutId: string; epoch: number; ownServer: boolean } | null,
-    primaryAnswers: false, linked: true, checks: 0, clis: [] as Array<{ sid: string; by: unknown; cmd: Record<string, unknown> }>, asked: [] as unknown[][],
+    primaryAnswers: false, linked: true, wait: null as null | Promise<void>, checks: 0, clis: [] as Array<{ sid: string; by: unknown; cmd: Record<string, unknown> }>, asked: [] as unknown[][],
     refuse: null as null | { ok: false; error: string; extra: Record<string, unknown> },
     answer: (_a: GiveAnswer): void => {}, finish: (_ok: boolean): void => {},
   }
@@ -34,6 +34,12 @@ function rig() {
     start: (_h: string, cmd: { sid: string; taskId: string; check?: boolean }, by: unknown) => {
       if (state.records.some((r) => r.sid === cmd.sid)) return Promise.resolve({ ok: true, result: { sid: cmd.sid, duplicate: true } })
       if (cmd.check) { state.checks++; return Promise.resolve(state.refuse ?? { ok: true, result: { sid: cmd.sid, checked: true } }) }
+      // As the starter waits for a start of the primary's coming up here, then goes on (follower-entry-core.ts leaderComing).
+      if (state.wait) {
+        const wait = state.wait
+        state.wait = null
+        return wait.then(() => (by as { led(): unknown }).led() ?? entry.start(_h, cmd, by))
+      }
       state.clis.push({ sid: cmd.sid, by, cmd })
       return new Promise((resolve) => {
         state.finish = (ok) => {
@@ -65,7 +71,7 @@ describe('a start of the primary\'s own task on a host', () => {
     expect([r.state.checks, r.state.asked, r.state.clis]).toEqual([1, [[HOME, TASK]], []])
     r.state.answer(YES)
     await step()
-    expect(r.state.clis).toEqual([{ sid: 'sid-1', by: { primaryTask: true, given: true }, cmd: expect.objectContaining({ firstMessage: 'Row 3 is dry', mode: 'bypass' }) }])
+    expect(r.state.clis).toEqual([{ sid: 'sid-1', by: { primaryTask: true, given: true, led: expect.any(Function) }, cmd: expect.objectContaining({ firstMessage: 'Row 3 is dry', mode: 'bypass' }) }])
     r.state.finish(true)
     expect(await going).toMatchObject({ ok: true, result: { sid: 'sid-1' } })
   })
@@ -110,6 +116,31 @@ describe('a start of the primary\'s own task on a host', () => {
       r.state.answer(YES)
       expect(await going, what).toMatchObject({ ok: false, extra: { errorKind: code } })
       expect(r.state.clis, what).toEqual([])
+    }
+  })
+
+  it('who leads is asked once more after the starter waited for a start of the primary\'s coming up here', async () => {
+    const moved: Array<[string, (s: ReturnType<typeof rig>['state']) => void, string | null]> = [
+      ['another epoch', (s) => { s.lead = { ...s.lead!, epoch: 3 } }, 'needs_leader'],
+      ['no lead', (s) => { s.lead = null }, 'needs_leader'],
+      ['the primary answers', (s) => { s.primaryAnswers = true }, 'leader_answers'],
+      ['nothing moved', () => {}, null],
+    ]
+    for (const [what, move, code] of moved) {
+      const r = rig()
+      let over = () => {}
+      r.state.wait = new Promise((resolve) => { over = resolve })
+      const going = r.job('sid-1')
+      await step()
+      r.state.answer(YES)
+      await step()
+      expect(r.state.clis, what).toEqual([])
+      move(r.state)
+      over()
+      await step()
+      if (!code) r.state.finish(true)
+      expect(await going, what).toMatchObject(code ? { ok: false, extra: { errorKind: code } } : { ok: true })
+      expect(r.state.clis.length, what).toBe(code ? 0 : 1)
     }
   })
 

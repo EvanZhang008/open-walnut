@@ -340,9 +340,10 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
    * cannot name (leader-start-core.ts), which passes a full machine as a device's start does.
    * `by.primaryTask`: the task is one the Mac made itself, which its record then says; from the same
    * caller alone, never a field of the command. `by.given`: the companion gave that start to this host
-   * (start-given-core.ts), and its record says that too.
+   * (start-given-core.ts), and its record says that too. `by.led`: this start stands on a lead its caller judged in the
+   * step it asked in; asked again after a wait here, before anything is written: an answer ends the start.
    */
-  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean; primaryTask?: boolean; given?: boolean } = {}): Promise<FollowerAnswer> {
+  async function start(home: string, cmd: Record<string, unknown>, by: { person?: boolean; primaryTask?: boolean; given?: boolean; led?: () => FollowerAnswer | null } = {}): Promise<FollowerAnswer> {
     if (!mayWrite(home, actorSid(cmd))) return leaderAnswers('follower.start', 'start the ask through it')
     if (!deps.ownsDir()) return notOwner('follower.start')
     // `ran`: a process of that id is or was here, so this start may be the one that made it (leader-start-core.ts).
@@ -375,8 +376,8 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
       const coming = check ? null : deps.oneStart?.leaderComing(home, taskId)
       if (coming) {
         const still = await coming
-        // It is over: everything is asked again from the top, in one step.
-        if (!still) return start(home, cmd, by)
+        // It is over: everything is asked again from the top, who leads first, in one step.
+        if (!still) return by.led?.() ?? start(home, cmd, by)
         return no(`follower.start: your Mac's start of task ${taskId} is still coming up here: session ${still}. Nothing was started now; read it with task_history.`, { errorKind: 'start_unconfirmed', detail: { sessionId: still, taskId }, ran: true })
       }
       const ran = !check || cmd.started === true ? offline.taskStarted(home, taskId, cmd.opId, typeof cmd.title === 'string' ? cmd.title : undefined, { placed: cmd.placed === true, engine: deps.oneStart?.engineStarted(home, taskId) }) : null

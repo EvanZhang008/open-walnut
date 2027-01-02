@@ -71,6 +71,24 @@ describe('the sessions the primary started itself right before it fell silent', 
 })
 
 describe('leader.start half way', () => {
+  it('the lead is asked again after the starter waited: one that ended meanwhile starts nothing', async () => {
+    for (const leads of [true, false]) {
+      const state = { epoch: 2, clis: 0, over: () => {} }
+      const wait = new Promise<void>((resolve) => { state.over = resolve })
+      const core = createLeaderStart({
+        leaderBook: { fence: (_w: unknown, epoch: number) => (epoch === state.epoch ? { ok: true, home: HOME, epoch } : { ok: false, code: 'stale_epoch', message: 'another epoch' }), backupLead: () => ({ ownServer: true }), drainsFor: () => ['task-start-companion'] },
+        offline: { onCompanionMachine: () => true, hostOf: () => '__cloudbox__', sessionsOfTask: () => [] },
+        entry: { start: (_h: string, cmd: { sid: string }, by: { led(): unknown }) => wait.then(() => by.led() ?? (state.clis++, { ok: true, result: { sid: cmd.sid } })) },
+        modeOf: () => undefined, log: () => {},
+      } as unknown as LeaderStartDeps)
+      const going = core.start({ walnutId: 'w', epoch: 2, sid: 'rope-1', taskId: TASK }, () => true)
+      if (!leads) state.epoch = 3
+      state.over()
+      expect(await going).toMatchObject(leads ? { ok: true } : { ok: false, extra: { errorKind: 'stale_epoch', nothingStarted: true } })
+      expect(state.clis).toBe(leads ? 1 : 0)
+    }
+  })
+
   it('a start is in one of the two lists for as long as it goes on, and in neither once it failed', async () => {
     for (const ok of [true, false]) {
       const r = rig()

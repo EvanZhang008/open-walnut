@@ -292,6 +292,23 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(r.calls.filter((c) => c[0] === 'noteSessionWaiting')).toEqual([])
   })
 
+  it('start: after the wait for a start of the leader\'s coming up here, who leads is asked again before anything is written', async () => {
+    for (const moved of [true, false]) {
+      const r = rig()
+      let over = () => {}
+      const coming = new Promise<null>((resolve) => { over = () => resolve(null) })
+      let waits = 1
+      Object.assign(r.deps, { oneStart: { leaderComing: () => (waits-- > 0 ? coming : null), engineStarted: () => undefined, hostStarts: () => () => {} } })
+      const asked: number[] = []
+      const led = () => { asked.push(r.pendings.length); return moved ? { ok: false as const, error: 'the lead moved', extra: { errorKind: 'needs_leader' } } : null }
+      const going = make(r.deps).start(HOME, { sid: 'sid-new', run: 'task', taskId: 'task-1' }, { led })
+      expect(asked).toEqual([])
+      over()
+      expect(await going).toMatchObject(moved ? { ok: false, error: 'the lead moved' } : { ok: true })
+      expect([asked, r.pendings.length]).toEqual([[0], moved ? 0 : 1])
+    }
+  })
+
   it('start: the CLI runs, its record is journaled, the turn starts in the stream; a retry gets the first answer', async () => {
     const r = rig()
     const e = make(r.deps)

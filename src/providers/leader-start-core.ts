@@ -103,7 +103,8 @@ export function createLeaderStart(deps: LeaderStartDeps) {
 
   /**
    * One start. Everything up to the starter's own first write is one step with no await (its
-   * start() runs so far too), so two calls of one moment never both find the task free.
+   * start() runs so far too), so two calls of one moment never both find the task free. Where the starter waits
+   * first, for a start of the primary's coming up here, the task is held meanwhile and the lead is asked again (`led`).
    */
   async function start(cmd: Record<string, unknown>, speaksFor: (home: string) => boolean): Promise<FollowerAnswer> {
     const before = (error: string, extra: Record<string, unknown>) => no(error, { ...extra, nothingStarted: true })
@@ -128,6 +129,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
       ...(cmd.insteadOf !== undefined ? { insteadOf: cmd.insteadOf } : {}),
       host: deps.offline.hostOf(home), ...(cmd.actor !== undefined ? { actor: cmd.actor } : {}),
     }
+    const led = (): FollowerAnswer | null => { const now = ownHome(cmd, speaksFor); return 'ok' in now ? now : null }
     const by = { person: cmd.person === true, ...(primaryTask ? { primaryTask } : {}) }
     if (cmd.check === true) {
       const r = await deps.entry.start(home, { ...fields, check: true }, by)
@@ -135,7 +137,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     }
     const release = hold(home, taskId, sid)
     try {
-      const r = await deps.entry.start(home, fields, by)
+      const r = await deps.entry.start(home, fields, { ...by, led })
       if (r.ok) return r
       const { ran, ...extra } = r.extra ?? {}
       const error = r.error.replace(/^follower\.start: /, '')

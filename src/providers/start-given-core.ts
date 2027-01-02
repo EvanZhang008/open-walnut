@@ -11,6 +11,8 @@
  *      before it says yes (core/leader/start-given.ts), and says yes to one machine per task;
  *   3. after the yes, in one step with this host's first write, the same companion still leads at the same
  *      epoch and the primary is still silent here. A yes that came late, or from a lead that ended, starts nothing.
+ *      Where the starter waits first, for a start of the primary's that is coming up here, both are asked once more
+ *      after that wait (`led`), in the step that writes.
  * The start itself is this host's own, with the words, mode and folder its server sent: none of them leaves here.
  *
  * Asked again (an answer lost, a server that restarted), the same start is found by its session id: one under
@@ -93,16 +95,18 @@ export function createStartGiven(deps: StartGivenDeps) {
       deps.log('info', 'start given: the companion did not give the start', { home, sid, taskId, why })
       return no(typeof said.result?.message === 'string' ? said.result.message : `the cloud companion did not give this start to this machine. ${AGAIN}`, why)
     }
-    // From here to the starter's first write there is no await: entry.start runs so far in this very step.
-    if (deps.entry.primaryAnswers(home)) {
-      return { ok: false, error: 'follower.start: your Mac answers again; start the task through it', extra: { errorKind: 'leader_answers' } }
-    }
-    const now = deps.leaderBook.backupLead(home)
-    if (!now || now.epoch !== lead.epoch || now.walnutId !== lead.walnutId) {
+    const led = (): FollowerAnswer | null => {
+      if (deps.entry.primaryAnswers(home)) {
+        return { ok: false, error: 'follower.start: your Mac answers again; start the task through it', extra: { errorKind: 'leader_answers' } }
+      }
+      const now = deps.leaderBook.backupLead(home)
+      if (now && now.epoch === lead.epoch && now.walnutId === lead.walnutId) return null
       deps.log('info', 'start given: the lead moved after the yes, nothing started', { home, sid, taskId, epoch: lead.epoch, now: now?.epoch })
       return no(`who leads changed while the start was asked for. ${AGAIN}`, 'start_not_given', 10_000)
     }
-    return deps.entry.start(home, cmd, BY)
+    // No await from this look to the starter's first write: entry.start runs so far in this very step, and after the one
+    // wait it can make before that (a start of the primary's coming up here) it asks `led` again and goes on in that step.
+    return led() ?? deps.entry.start(home, cmd, { ...BY, led })
   }
 
   return { start }
