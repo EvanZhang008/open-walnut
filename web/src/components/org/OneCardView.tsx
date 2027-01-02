@@ -174,7 +174,9 @@ export function OneCardView({ way, wayKey, threads: listed, every, served, opene
   const [queue, setQueue] = useState<CardQueue>(() => {
     // What he answered on a page that ended and has not gone yet is no question any more. What he answered on this one it knows, the other question of the thread among it.
     const held = new Set([...heldBefore(), ...voicesOnWay()]), open = his.filter((x) => !(byId.get(x.id)!.asks && held.has(byId.get(x.id)!.t.id))), was = wasAt(node);
-    if (was && !his.some((x) => x.id === was.id)) foundGone(was.id);
+    // Over, and so not lost by the load: unless the server says it needs him still and only this list leaves it out (a filter, a hold).
+    const still = was && served.find((t) => threadKey(t) === was.thread), leftOut = !!still && thingsOf(byConversation([still], shared, now, facts, made), [still], way, () => false, now).some((x) => x.id === was!.id && x.needs);
+    if (was && !leftOut && !his.some((x) => x.id === was.id)) foundGone(was.id);
     return openQueue(open, open.find((x) => x.id === guard.from)?.id ?? (was && (open.find((x) => x.id === was.id) ?? open.find((x) => threadKey(byId.get(x.id)!.t) === was.thread))?.id));
   });
   // The other way of it is another line of things: it opens at the thread he is on.
