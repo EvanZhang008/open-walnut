@@ -4,6 +4,7 @@
  *   - a bridge that lost its network takes frames until it is given up: only when the companion was last heard counts;
  *   - a short drop is none, a long one is kept with its two ends, a process manager that does not say when is taken
  *     at its word that the frame went out;
+ *   - heard at a time later than now, the clock was set back: it starts again, and says so;
  *   - the frame's sender hands the answer over, and the process manager says how long ago, with its link down too.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,7 +14,7 @@ vi.mock('../../../src/constants.js', () => createMockConstants('companion-heard'
 const pm = vi.hoisted(() => ({ reply: {} as Record<string, unknown> }))
 vi.mock('../../../src/providers/daemon-connection.js', () => ({ getConnectedDaemonConnection: () => ({ hasCapability: () => true, send: async () => pm.reply }) }))
 
-import { _resetCompanionHeardForTesting, companionLinkTimes, noteCompanionHeard } from '../../../src/core/leader/companion-heard.js'
+import { _resetCompanionHeardForTesting, clockSetBacks, companionLinkTimes, noteCompanionHeard } from '../../../src/core/leader/companion-heard.js'
 import { SHORT_BREAK_MS } from '../../../src/core/leader/protocol.js'
 import { createDaemonBridgeRelays } from '../../../src/providers/daemon-bridge-relays.js'
 import { forwardMobileEventToBridge } from '../../../src/web/routes/events-v1.js'
@@ -39,6 +40,24 @@ describe('the primary\'s link to its companion', () => {
     expect(companionLinkTimes(T + 30 * S).lastLongBreak).toBeNull()
     for (const said of [undefined, null, {}, { relayed: false }]) noteCompanionHeard(said, T + 90 * S)
     expect(companionLinkTimes(T + 90 * S)).toMatchObject({ connected: false, disconnectedSince: T + 30 * S })
+  })
+
+  it('the clock set back an hour: silence counts from then, told at the next frame, answered or not, and at the next look', () => {
+    for (const how of ['answered', 'not answered', 'looked at']) {
+      _resetCompanionHeardForTesting(T)
+      noteCompanionHeard({ relayed: true, heardMsAgo: 0 }, T + 60 * S)
+      const was = clockSetBacks(), back = T - 3_600 * S
+      if (how === 'answered') noteCompanionHeard({ relayed: true, heardMsAgo: 1 * S }, back)
+      else if (how === 'not answered') noteCompanionHeard({ relayed: false }, back)
+      expect(companionLinkTimes(back + 1), how).toMatchObject({ connected: true, lastLongBreak: null })
+      expect(clockSetBacks(), how).toBe(was + 1)
+      expect(companionLinkTimes(back + 60 * S), how).toMatchObject({ connected: false })
+    }
+  })
+
+  it('a frame that did not go out says nothing of what the companion heard, however lately it spoke', () => {
+    for (const s of [15, 30, 45, 60]) noteCompanionHeard({ relayed: false, heardMsAgo: 0 }, T + s * S)
+    expect(companionLinkTimes(T + 60 * S)).toMatchObject({ connected: false, disconnectedSince: T })
   })
 
   it('each frame for the companion hands over its answer', async () => {

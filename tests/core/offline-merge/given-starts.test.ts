@@ -16,7 +16,7 @@ import { createMockConstants } from '../../helpers/mock-constants.js'
 vi.mock('../../../src/constants.js', () => createMockConstants('walnut-given-starts'))
 const dials = vi.hoisted(() => [] as string[])
 const off = vi.hoisted(() => new Set<string>())
-vi.mock('../../../src/core/hosts/link.js', () => ({ link: async (host: string) => { dials.push(host); if (off.has(host)) throw Object.assign(new Error(`no machine ${host}`), { name: 'UnknownHostError' }); return { hasCapability: () => true, drainJournalSoon: () => {} } } }))
+vi.mock('../../../src/core/hosts/link.js', () => ({ link: async (host: string) => { dials.push(host); if (off.has(host)) throw Object.assign(new Error(`no machine ${host}`), { name: 'UnknownHostError' }); return { hasCapability: () => true, drainJournalSoon: () => {} } }, refusalOf: async (host: string) => (off.has(host) ? 'off' : null) }))
 
 import { runOfflineHandover, _resetOfflineHandoverForTesting, _setHandoverBackoffForTesting } from '../../../src/core/offline-handover.js'
 import { addTask, getTask, linkSession } from '../../../src/core/task-manager.js'
@@ -43,12 +43,12 @@ const run = (s: string, taskId: string) => ({
   sid: s, taskId, host: HOST, cwd: '/srv/garden', mode: 'default', title: 'Water bed', startedAt: Date.now() - 100_000, firstMessage: 'Row 3 is dry', run: 'task', primaryTask: true, given: true,
 })
 /** A journal that keeps a record until an ack reaches it. */
-function journal(hostKey: string, records: Array<Record<string, unknown>>) {
+function journal(hostKey: string, records: Array<Record<string, unknown>>, journalId?: string) {
   const pending = [...records]
   return { pending, conn: {
     hostKey, journalV2: true, alive: () => false, rescue: async () => {},
     send: async (cmd: string, p?: Record<string, unknown>) => {
-      if (cmd === 'offline.drain') return { ok: true, more: false, now: Date.now(), ...(hostKey === COMPANION ? { taskQueue: 0 } : {}), records: pending.filter((r) => (p?.kinds as string[]).includes(String(r.kind)) && Number(r.seq) > Number(p?.after ?? 0)) }
+      if (cmd === 'offline.drain') return { ok: true, more: false, now: Date.now(), ...(hostKey === COMPANION ? { taskQueue: 0, ...(journalId ? { journalId } : {}) } : {}), records: pending.filter((r) => (p?.kinds as string[]).includes(String(r.kind)) && Number(r.seq) > Number(p?.after ?? 0)) }
       if (cmd === 'offline.ack') for (const s of (p?.seqs as number[]) ?? []) { const i = pending.findIndex((r) => r.seq === s); if (i !== -1) pending.splice(i, 1) }
       return { ok: true }
     },
@@ -180,6 +180,27 @@ describe('a grant is open until that host was read', () => {
     expect(host.pending).toEqual([])
     expect(await getTask(id)).toMatchObject({ exec_session_id: s })
     expect(givenToHost(id, HOST)).toBe(false)
+  })
+
+  it('switched off, then on again: waited for from that moment, before its journal is read', async () => {
+    const id = await bed('Water bed 9')
+    off.add(HOST)
+    try {
+      await drain(journal(COMPANION, [grant(id)]))
+      await vi.waitFor(async () => expect(await openGrant(id)).toBeNull())
+    } finally { off.delete(HOST) }
+    expect(await openGrant(id)).toBe(HOST)
+    expect(await companionStartWait((await getTask(id))!, 0)).toBe('wait')
+    await clockMoved()
+    noteDrainEnded([HOST], false)
+    expect(await openGrant(id)).toBeNull()
+
+    // The same for one whose session was read there, its grant not yet.
+    const other = await bed('Water bed 10'), host = journal(HOST, [run(sid(), other)])
+    await drain(host)
+    off.add(HOST)
+    try { await vi.waitFor(async () => expect(await companionStartWait((await getTask(other))!, 0)).toBe('go')) } finally { off.delete(HOST) }
+    expect(await companionStartWait((await getTask(other))!, 0)).toBe('wait')
   })
 
   it('a grant in a host\'s own journal is none', async () => {

@@ -105,6 +105,8 @@ export interface HandoverResult {
    * (offline-merge/asked-starts.ts); a move of the host's service set still does (the records are there).
    */
   waitsOnCloses?: string[];
+  /** With `pending`: the tasks a session the host started was read for and waits there (apply-session.ts), whatever else is left. */
+  waitsOnRuns?: string[];
 }
 
 /** A queued write that did not land, told to the session that made it. */
@@ -288,16 +290,16 @@ export function runOfflineHandover(conn: HandoverConnection): Promise<HandoverRe
   // Starts asked while away that their writer could not run (offline-merge/asked-starts.ts): run once
   // this drain is over, never inside it; a drain that left records on the host holds its own host's.
   // Loaded with this file: a drain with no kept start does no more work, not even a module load.
-  const afterDrain = (pending: boolean, onlyCloses?: readonly string[], taken = true) => {
+  const afterDrain = (pending: boolean, onlyCloses?: readonly string[], taken = true, runs?: readonly string[]) => {
     // Under every name of the journal (as handoverRunningFor matches): a record names whichever drained it.
     const names = [...new Set([...journalNamesOf(conn.hostKey), ...(conn.aliases ?? []), journal])];
-    noteDrainEnded(names, pending, onlyCloses);
+    noteDrainEnded(names, pending, onlyCloses, runs);
     // A stop that waited for this journal is looked at (sessions/away-work.ts).
     if (taken) journalDrained(names, conn.hostKey === COMPANION_HANDOVER_HOST);
     void runAskedStarts(`drain:${conn.hostKey}`);
     companionJournalRead(conn.hostKey);
   };
-  job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses, r.held !== true), () => afterDrain(true, undefined, false));
+  job.then((r) => afterDrain(r.pending === true || r.held === true, r.held === true ? undefined : r.waitsOnCloses, r.held !== true, r.waitsOnRuns), () => afterDrain(true, undefined, false));
   return job;
 }
 
@@ -390,7 +392,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   const batch: Batch = {
     conn, v2, baseline, result, unapplied,
     conflicts: new ConflictLog(conn.hostKey, WALNUT_HOME),
-    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), awaited: new Map(), waits: new Set(), createsLeft: new Set(), left: false, leftOther: false, stopped: false,
+    remap: new Map(), givenUp: new Set(), apartRows: new Map(), offset: 0, retryIn: null, notYet: new Map(), runsLeft: new Map(), awaited: new Map(), waits: new Set(), createsLeft: new Set(), left: false, leftOther: false, stopped: false,
     kinds: await drainedV2Kinds(conn.hostKey),
   };
   // Registered before anything can write the log: a resend never takes a live drain's log.
@@ -398,6 +400,7 @@ async function handover(conn: HandoverConnection): Promise<HandoverResult> {
   try {
     if (!(await drainRounds(batch, measureHostClock, hostClockOffset)) || batch.retryIn !== null) result.pending = true;
     if (result.pending && !result.held && !batch.leftOther && batch.notYet.size > 0) result.waitsOnCloses = [...new Set(batch.notYet.values())];
+    if (result.pending && batch.runsLeft.size > 0) result.waitsOnRuns = [...new Set(batch.runsLeft.values())];
   } finally {
     // Also when a round threw: an ack whose answer the link lost was still taken there, and the
     // redrain, with no record left, would send nothing.
@@ -615,6 +618,8 @@ interface Batch {
   retryIn: number | null;
   /** Records left on the host only to wait for what is not here yet, by seq: the task each is of. */
   notYet: Map<number, string>;
+  /** Those of them that are a session the host started for a task. */
+  runsLeft: Map<number, string>;
   /** Sessions the host started for a task that is not here yet (apply-session.ts), with that task: left with all they did there. */
   awaited: Map<string, string>;
   /** The seqs left for those sessions: their own records and what they did (`offline.ack` `waits`). */
@@ -964,7 +969,7 @@ async function takeRecord(batch: Batch, record: OfflineRecord): Promise<'ack' | 
     // A rerun before the backoff ran out (a host.slice push) takes no attempt. A record that waits
     // apart (WaitsApart) is left where it is, and the records behind it go on.
     batch.retryIn = Math.min(batch.retryIn ?? Infinity, Math.max(0, fail.nextAt - Date.now()));
-    if (fail.apart && fail.freeFor) { batch.notYet.set(record.seq, fail.freeFor); if (isCreate(record)) batch.waits.add(record.seq); }
+    if (fail.apart && fail.freeFor) { batch.notYet.set(record.seq, fail.freeFor); if (taskRunSession(record as { kind?: unknown })) batch.runsLeft.set(record.seq, fail.freeFor); if (isCreate(record)) batch.waits.add(record.seq); }
     if (fail.apart && row) batch.apartRows.set(row, record.seq);
     return fail.apart ? 'leave' : 'stop';
   }
@@ -1376,6 +1381,7 @@ async function waitApart(
   const create = isCreate(record);
   const freeFor = (run || create || (st.callerOnly && st.free)) && st.taskId ? st.taskId : undefined;
   if (freeFor) batch.notYet.set(record.seq, freeFor);
+  if (freeFor && run) batch.runsLeft.set(record.seq, freeFor);
   if (create) batch.waits.add(record.seq);
   if (st.free) {
     if (run) readCompanionSoon();
@@ -1409,6 +1415,7 @@ async function waitApart(
     return 'leave';
   }
   batch.notYet.delete(record.seq);
+  batch.runsLeft.delete(record.seq);
   const { recordApplied } = await import('./offline-merge/ledger.js');
   if (st.callerOnly || run) {
     // Only a session this server knows can be told (sessions/caller-notice.ts skips any other, and one

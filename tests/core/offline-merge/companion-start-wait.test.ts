@@ -28,7 +28,7 @@ vi.mock('../../../src/providers/daemon-connection.js', async (orig) => ({ ...(aw
 vi.mock('../../../src/lib/sleep-ledger.js', async (orig) => ({ ...(await orig<typeof import('../../../src/lib/sleep-ledger.js')>()), sleptBetween: () => h.slept,
   sleepIntervals: (_from: number, to: number) => (h.slept ? [{ start: to - h.slept, end: to }] : []) }))
 vi.mock('../../../src/core/offline-handover.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/offline-handover.js')>()), handoverRunningFor: () => h.running }))
-vi.mock('../../../src/core/hosts/link.js', () => ({ link: async () => { h.dialled++; return { hasCapability: () => h.cap, drainJournalSoon: () => {} } } }))
+vi.mock('../../../src/core/hosts/link.js', () => ({ link: async () => { h.dialled++; return { hasCapability: () => h.cap, drainJournalSoon: () => {} } }, refusalOf: async () => null }))
 vi.mock('../../../src/core/sessions/start-queue.js', async (orig) => ({ ...(await orig<typeof import('../../../src/core/sessions/start-queue.js')>()), pokeStarts: () => { h.poked++ } }))
 
 import { CompanionUnreadError, _setCompanionUnreadSinceForTesting, companionJournalRead, companionStartWait, companionUnread, keptStartSid, startWaitsOn, startingKept, tellRanUnread } from '../../../src/core/offline-merge/companion-start-wait.js'
@@ -353,7 +353,7 @@ describe('a start the companion may have given to another machine', () => {
     h.on = on
     let asked = 0
     _setCompanionForTesting({ configured: async () => true, read: async () => { asked++ } })
-    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'])
+    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'], ['mtaskgate-0001'])
     const t0 = Date.now(), at = vi.spyOn(Date, 'now')
     try {
       for (const min of [0, 29, 31, 90]) { at.mockReturnValue(t0 + min * 60_000); expect(await wait(), `after ${min} min`).toBe('wait') }
@@ -365,7 +365,7 @@ describe('a start the companion may have given to another machine', () => {
     h.on = true; h.gives = false; h.cap = false
     await vi.waitFor(async () => expect(await wait()).toBe('go'))
     h.on = on; h.gives = on; h.cap = true
-    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'])
+    noteDrainEnded(['devbox', 'devbox.example.test'], true, ['mtaskgate-0001'], ['mtaskgate-0001'])
     expect(await wait()).toBe('wait')
     // What its caller says goes before it: a kept start did its own waiting, a task with its session has nothing to wait for.
     expect(await startingKept('mtaskgate-0001', () => wait())).toBe('go')
@@ -388,7 +388,7 @@ describe('a start the companion may have given to another machine', () => {
       _setCompanionUnreadSinceForTesting(null)
       h.on = true
       read()
-      noteDrainEnded([host], true, ['mtaskgate-0001'])
+      noteDrainEnded([host], true, ['mtaskgate-0001'], ['mtaskgate-0001'])
       if (host === BOX) {
         expect(await wait()).toBe('wait')
         const at = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + START_WAIT_MS + 1_000)

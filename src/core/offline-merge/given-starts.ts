@@ -13,7 +13,8 @@
  *
  * It is over once that machine's session of the task is adopted, or its journal was read to its end since the
  * grant was known here and holds no record of the task. A machine that keeps no journal, or is switched off in
- * the settings, is not waited for; the grant stays, so the session it made is taken over once it is on again.
+ * the settings, is not waited for; the grant stays, so once it is on again its journal is waited for and the session
+ * it made is taken over.
  *
  * Kept in the ledger's file (ledger.ts), so a restart waits on.
  */
@@ -22,7 +23,7 @@ import { COMPANION_HANDOVER_HOST } from '../companion-journal-drain.js';
 import { resolveTaskId } from './apply-fields.js';
 import type { V2Context, V2Record } from './apply-v2.js';
 import { dropGivenStart, journalNamesOf, readGivenStarts, saveGivenStart } from './ledger.js';
-import { journalLeft, journalReadAt, keepsNoJournal, readJournalSoon } from './journals-read.js';
+import { journalLeft, journalReadAt, keepsNoJournalNow, readJournalSoon } from './journals-read.js';
 import { RefusedWrite } from './patch-check.js';
 
 interface Grant { host: string; at: number }
@@ -71,8 +72,8 @@ function drop(taskId: string): void {
 /** The machine that may still hold a start of the task, or null. */
 export async function openGrant(taskId: string): Promise<string | null> {
   const g = all().get(taskId);
-  // Nothing of a machine with no journal is waited for now: it may be on again later (the row stays).
-  if (!g || keepsNoJournal(g.host)) return null;
+  // Nothing of a machine with no journal is waited for now: the row stays, and counts from when it is on again.
+  if (!g || await keepsNoJournalNow(g.host)) return null;
   const read = journalNamesOf(g.host).some((n) => journalReadAt(n) > g.at);
   if (!read || await journalLeft(g.host, taskId)) return g.host;
   drop(taskId);
