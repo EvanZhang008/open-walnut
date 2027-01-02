@@ -528,7 +528,14 @@ describe('class guard: every server path that settles a taken line goes through 
     // Unrelated rows may leave through the ordinary settlement path; cancellation owns its durable deletion.
     expect(callsOf('this.releaseLineRows').filter((c) => /'cancelled'|'stopped'|, why\)/.test(c)))
       .toEqual(['this.releaseLineRows(remaining, why)'])
-    expect(src.match(/bus\.emit\(EventNames\.SESSION_QUEUED_CANCELLED/g)).toHaveLength(1)
+    // The words go to the page in one place (stopped-rows.ts), which this file calls for a cancelled line alone.
+    expect(src).not.toMatch(/bus\.emit\(EventNames\.SESSION_QUEUED_CANCELLED/)
+    expect(callsOf('giveBackToComposer')).toEqual(['giveBackToComposer(this.claudeSessionId, lines)'])
+    const stopped = readFileSync(path.resolve(__dirname, '../../src/providers/stopped-rows.ts'), 'utf8')
+    expect(stopped.match(/bus\.emit\(EventNames\.SESSION_QUEUED_CANCELLED/g)).toHaveLength(1)
+    // A message a Stop kept from an engine leaves the queue before its words are given back.
+    expect(stopped.indexOf('await removeTaken(')).toBeGreaterThan(0)
+    expect(stopped.indexOf('await removeTaken(')).toBeLessThan(stopped.lastIndexOf('giveBackToComposer('))
   })
 
   it('every other way rows leave the queue as delivered is pinned, with why it never takes a started-but-unanswered line', () => {
@@ -542,6 +549,8 @@ describe('class guard: every server path that settles a taken line goes through 
       // ACP sessions: no stdin lines, no lifecycle (the ACP prompt fact owns recovery).
       'removeProcessed(deliverySessionId, [message.id])',
       'removeProcessed(deliverySessionId, [message.id])',
+      // And one a Stop cut after its worker read it: it is in the stopped turn.
+      'removeProcessed(at, [message.id])',
     ].sort())
     // removeWrittenRows: only for a CLI that reports no lifecycle (or past the
     // waiting list's bound, where no word would ever come).
