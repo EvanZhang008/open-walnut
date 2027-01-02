@@ -4547,7 +4547,12 @@ apiV1Router.get('/sessions/:id/transcript', async (req: Request, res: Response, 
       const { archivePredatesEnd } = await import('../../core/session-projection.js')
       const record = await getSessionByClaudeId(sessionId)
       const alive = record?.process_status === 'running' || record?.process_status === 'idle'
-      const stale = !!transcript && !!record && !alive && archivePredatesEnd(transcript, record.lastActiveAt)
+      //
+      // A copy with no rows is no copy: the sweep can pass a session in the moment before its first
+      // line is on disk, and that copy then answered for it until the next sweep, or for good once
+      // it had stopped. It is read again now, and answers only when there is still nothing.
+      const stale = !!transcript && !!record
+        && (transcript.messages.length === 0 || (!alive && archivePredatesEnd(transcript, record.lastActiveAt)))
         && staleRefreshMissed.get(sessionId) !== record.lastActiveAt
       if (record && !transcript && freshFailed) {
         // The fresh/rich read (the phone's first page) of a known session whose host

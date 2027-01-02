@@ -71,12 +71,12 @@ async function writeJsonl(sid: string, lines: unknown[]): Promise<void> {
   await fs.writeFile(jsonlPath(sid), lines.map((l) => JSON.stringify(l)).join('\n') + '\n')
 }
 
-/** What the sweep writes, with a marker text so a case can tell which source answered. */
-async function writeExportedTail(sid: string, exportedAt: string, text = 'FROM THE SWEEP FILE'): Promise<void> {
+/** What the sweep writes, with a marker text so a case can tell which source answered (null: a copy with no rows). */
+async function writeExportedTail(sid: string, exportedAt: string, text: string | null = 'FROM THE SWEEP FILE'): Promise<void> {
   await fs.mkdir(SESSION_TRANSCRIPTS_DIR, { recursive: true })
   await fs.writeFile(path.join(SESSION_TRANSCRIPTS_DIR, `${sid}.json`), JSON.stringify({
     version: 1, sessionId: sid, exportedAt, truncated: false,
-    messages: [{ role: 'user', text, timestamp: exportedAt }],
+    messages: text === null ? [] : [{ role: 'user', text, timestamp: exportedAt }],
   }))
 }
 
@@ -163,6 +163,29 @@ describe('plain transcript read of a session that just ended', () => {
     const reads = vi.spyOn(DaemonFileReader.prototype, 'stat')
     const again = await getTranscript(sid)
     expect(again.body.messages.map((m) => m.text)).toEqual(['THE ONLY COPY LEFT'])
+    expect(reads).not.toHaveBeenCalled()
+  })
+
+  it.each([['idle'], ['stopped']] as const)('a copy exported before the first line was written is no answer: an %s session is read', async (process_status) => {
+    const sid = `sess-empty-export-${process_status}`
+    await seedStoppedSession(sid, 'Written just after the sweep.')
+    await updateSessionRecord(sid, { process_status })
+    // The sweep passed this session before its file had a line; its record has not moved since.
+    const after = new Date(Date.parse((await getSessionByClaudeId(sid))!.lastActiveAt) + 1_000).toISOString()
+    await writeExportedTail(sid, after, null)
+    const { status, body } = await getTranscript(sid)
+    expect(status).toBe(200)
+    expect(body.messages.map((m) => m.text)).toEqual(['compute the answer', 'Written just after the sweep.'])
+  })
+
+  it('a copy with no rows answers as it is while there is nothing to read, and is not read again on every open', async () => {
+    const sid = 'sess-empty-export-nothing'
+    await seedStoppedSession(sid)
+    await fs.rm(jsonlPath(sid))
+    await writeExportedTail(sid, new Date(Date.parse((await getSessionByClaudeId(sid))!.lastActiveAt) + 1_000).toISOString(), null)
+    expect(await getTranscript(sid)).toMatchObject({ status: 200, body: { messages: [] } })
+    const reads = vi.spyOn(DaemonFileReader.prototype, 'stat')
+    expect(await getTranscript(sid)).toMatchObject({ status: 200, body: { messages: [] } })
     expect(reads).not.toHaveBeenCalled()
   })
 
