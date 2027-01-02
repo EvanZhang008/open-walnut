@@ -30,8 +30,7 @@
 
 import type { WorkWords } from './sessions/task-record-types.js';
 import { infraStopCause } from './session-error-kind.js';
-import { thisMachine } from './own-machine.js';
-import { CLOUD_BOX_HOST_ALIAS } from './hosts/cloud-box-host.js';
+import { CLOUD_BOX_HOST_ALIAS, thisMachine } from './own-machine.js';
 import type { BriefTask } from './brief-team.js';
 import { endpointGaveUpWords, endpointWaitingWords } from './sessions/endpoint-unreachable.js';
 import type { SessionEndpointWait, SessionUsageLimit } from './types.js';

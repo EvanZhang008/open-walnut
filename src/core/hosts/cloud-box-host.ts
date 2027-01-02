@@ -23,10 +23,9 @@
  * session store. So the Mac-owned lane has its own alias, `__cloudbox__`.
  */
 
-/** Host alias of the cloud box as seen from the primary. Stable: it lands in session records. */
-import { thisMachine } from '../own-machine.js'
+import { CLOUD_BOX_HOST_ALIAS, thisMachine } from '../own-machine.js'
 
-export const CLOUD_BOX_HOST_ALIAS = '__cloudbox__'
+export { CLOUD_BOX_HOST_ALIAS }
 
 /** The label every surface shows. */
 export const CLOUD_BOX_HOST_LABEL = 'Cloud'

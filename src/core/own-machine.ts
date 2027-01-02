@@ -25,6 +25,12 @@ export type MachineWords = typeof MAC_WORDS | typeof OTHER_WORDS
  */
 export const SERVER_PLATFORM_HEADER = 'x-walnut-platform'
 
+/**
+ * Host alias of the cloud box as seen from the primary. Stable: it lands in session records. Here, not in
+ * hosts/cloud-box-host.ts (which hands it on): the browser's words read it too, and that file keeps state.
+ */
+export const CLOUD_BOX_HOST_ALIAS = '__cloudbox__'
+
 type ProcessLike = { platform?: unknown; env?: Record<string, string | undefined> }
 
 /**
