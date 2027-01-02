@@ -29,7 +29,8 @@
  * test reads the running turn, then releases it): "echo: released <path>"; a gate written `~/<rel>` is that path
  * under this CLI's HOME (a turn that may go on on another machine, each with its own HOME); "...writing <rel>" also appends a line
  * to <rel> under its cwd every 200 ms (or "...every <n> ms") while held (a tool at work in its folder). An interrupt
- * control request (Walnut's Stop) ends such a held turn at once: "echo: interrupted".
+ * control request (Walnut's Stop) ends such a held turn at once: "echo: interrupted"; "... aborted when stopped" has
+ * that result say how it ended, as the real CLI's does (an error result whose terminal_reason is aborted_streaming).
  * "...then exec <script> into <file>" runs the script as this CLI's child once released (a
  * `walnut` call made inside the session) and writes its exit code and output to the file.
  * "please stream <n> lines at <r> per second" writes a busy turn's output (streamLines, for
@@ -187,6 +188,8 @@ function runNext() {
   if (busy || queue.length === 0) return
   busy = true
   const msg = queue.shift()
+  /** This turn ends as a stopped one does in the real CLI (see "aborted when stopped" above). */
+  let aborted = false
   const c = msg.message && msg.message.content
   const raw = typeof c === 'string' ? c : Array.isArray(c) ? c.map((b) => (b && b.type === 'text' ? b.text : '')).join('') : ''
   const words = stripInputDecorations(stripBanners(raw))
@@ -268,6 +271,10 @@ function runNext() {
   const hold = /please hold until (~?\/\S+)/i.exec(words)
   if (hold) {
     holdUntil(hold[1], `echo: released ${hold[1]}`)
+    if (/ aborted when stopped\b/i.test(words)) {
+      const cut = stopHeld
+      stopHeld = () => { aborted = true; cut() }
+    }
     return
   }
   // "please start helpers then follow up with <a> and end with <b> after <path>": the turn starts two
@@ -331,7 +338,8 @@ function runNext() {
     const answerUuid = crypto.randomUUID()
     file({ type: 'assistant', uuid: answerUuid, parentUuid: parent, message })
     parent = answerUuid
-    out({ type: 'result', subtype: 'success', is_error: false, result: reply, duration_ms: THINK_MS, num_turns: 1, total_cost_usd: (turnsDone += 1) / 1000, usage, ...(full ? { modelUsage: { 'mock-model': { contextWindow: 200_000 } } } : {}) })
+    const ended = aborted ? { subtype: 'error_during_execution', is_error: true, terminal_reason: 'aborted_streaming' } : { subtype: 'success', is_error: false, result: reply }
+    out({ type: 'result', ...ended, duration_ms: THINK_MS, num_turns: 1, total_cost_usd: (turnsDone += 1) / 1000, usage, ...(full ? { modelUsage: { 'mock-model': { contextWindow: 200_000 } } } : {}) })
     if (msg.uuid) out({ type: 'command_lifecycle', command_uuid: msg.uuid, state: 'completed' })
     out({ type: 'system', subtype: 'session_state_changed', state: 'idle' })
     busy = false
