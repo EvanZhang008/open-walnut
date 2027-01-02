@@ -15,19 +15,19 @@ import type { SessionSnapshot } from '../../providers/daemon-fold.js';
 import { sessionCommandTarget } from '../sessions/session-command-gate.js';
 
 const STATE_TIMEOUT_MS = 5_000;
+/** Sessions of one host asked about side by side. */
+export const SETTLE_AT_ONCE = 8;
 
 type Conn = { send(cmd: string, params?: Record<string, unknown>, timeoutMs?: number): Promise<Record<string, unknown>> };
 
-/** The host's record of the session, or null: it gave none (an older process manager, no answer in time), or that host judges the session itself and says so on its own. The look after the batch asks again. */
+/**
+ * The host's record of the session, or null: it has none to give (an older process manager), or that host judges the
+ * session itself and says so on its own. Throws when it did not answer in time.
+ */
 async function hostStateOf(conn: Conn, sid: string): Promise<SessionSnapshot | null> {
   if (sessionCommandTarget(sid, 'getState').to === 'host') return null;
-  try {
-    const r = await conn.send('getState', { sid }, STATE_TIMEOUT_MS);
-    return r.ok === true && r.snapshot && typeof r.snapshot === 'object' ? r.snapshot as SessionSnapshot : null;
-  } catch (err) {
-    log.session.info('offline handover: a host did not say how a session it started is now; it is asked again after the drain', { sessionId: sid, error: err instanceof Error ? err.message : String(err) });
-    return null;
-  }
+  const r = await conn.send('getState', { sid }, STATE_TIMEOUT_MS);
+  return r.ok === true && r.snapshot && typeof r.snapshot === 'object' ? r.snapshot as SessionSnapshot : null;
 }
 
 /** The adopted session and its task as the host's record has them: a turn that is over is handed back as it is online. Never throws. */
@@ -40,10 +40,23 @@ async function settleAdopted(sid: string, state: SessionSnapshot): Promise<void>
   }
 }
 
-/** The sessions a drain adopted, each with its task as its host's record has them. Never throws. */
+/**
+ * The sessions a drain adopted, each with its task as its host's record has them. A host that did not answer about one
+ * is not asked about the rest: the look after this asks again. Never throws.
+ */
 export async function settleAdoptedSessions(conn: Conn, sids: readonly string[]): Promise<void> {
-  for (const sid of sids) {
-    const state = await hostStateOf(conn, sid);
-    if (state) await settleAdopted(sid, state);
-  }
+  const left = [...sids];
+  let silent = false;
+  const oneAfterAnother = async (): Promise<void> => {
+    for (let sid = left.shift(); sid !== undefined && !silent; sid = left.shift()) {
+      try {
+        const state = await hostStateOf(conn, sid);
+        if (state) await settleAdopted(sid, state);
+      } catch (err) {
+        silent = true;
+        log.session.info('offline handover: a host did not say how a session it started is now; it is looked at again after the drain', { sessionId: sid, notAsked: left.length, error: err instanceof Error ? err.message : String(err) });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: SETTLE_AT_ONCE }, oneAfterAnother));
 }
