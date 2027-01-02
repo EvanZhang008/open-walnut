@@ -48,8 +48,8 @@ const WRITES: Record<string, string> = {
     'his press on the Time view\'s dot: the top is where he asked to go',
   'thread-cards-tree.tsx: if (Math.abs(box.scrollTop - to) >= 0.5) { markProgrammaticScroll(box); box.scrollTop = to; }':
     'List and Tree share one box and each keeps its place: the view he comes back to by the switch takes the place saved when he left it, as the list\'s distance from the box\'s top (thread-cards-tree-model.ts restoredTop), the box\'s keeper told; never while a close holds a placed copy in the box, and never for a view he came to for a card',
-  'OrgChannelList.tsx: if (top) el.scrollTop = top;':
-    'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in',
+  'OrgChannelList.tsx: if (top && (row === \'none\' || row === \'gone\')) el.scrollTop = top;':
+    'the channel list comes back scrolled where he left it (org-place.ts), once its rows are in: again while they come in parts, never after he moved it',
   'OrgNewDirector.tsx: useEffect(() => { if (editing) { setProject(first); input.current?.focus(); form.current?.scrollIntoView({ block: \'nearest\' }); } }, [editing, first]);':
     'his click on New: the form he opened comes into view',
   'thread-reply-card.tsx: useEffect(() => { setWhole(false); if (fold.ref.current) fold.ref.current.scrollTop = 0; }, [text, setWhole, fold.ref]);':
