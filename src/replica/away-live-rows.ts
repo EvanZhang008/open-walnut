@@ -119,12 +119,13 @@ const SAME_MOMENT_MS = 60_000
 
 /**
  * Whether the error the primary recorded is still the session's last word: nothing of it runs here, or its engine's
- * worker only rests after the turn that failed, and it did nothing since. The primary's words of it stay then; a
- * stop made here since ends it, as the primary's own stop of an errored session does.
+ * worker only rests after the turn that failed, and it did nothing since. Of a worker this process manager took over
+ * when it started again it does not know how that turn ended: what was recorded of it stands then too. The primary's
+ * words of it stay; a stop made here since ends it, as the primary's own stop of an errored session does.
  */
 function errorStands(row: SessionRecord, status: SessionRecord['process_status'], live: LiveSession): boolean {
   if (row.process_status !== 'error' || live.stop?.how === 'session') return false
-  if (status !== 'stopped' && !(status === 'idle' && live.lastTurn === 'failed' && row.status_reason === 'api_error')) return false
+  if (status !== 'stopped' && !(status === 'idle' && (live.lastTurn ?? 'failed') === 'failed' && row.status_reason === 'api_error')) return false
   const since = row.last_status_change ?? row.lastActiveAt ?? ''
   // A turn that began since, or one that ended since in any way but that failure.
   if (live.moves?.some((m) => m.at > since && (m.state === 'working' || (m.state === 'idle' && m.end !== 'failed')))) return false

@@ -83,6 +83,9 @@ describe('the row of a session on this host', () => {
     // An engine's worker lives on after a turn that failed: at rest since, the error is its last word.
     const codex = failed({ engine: 'codex' } as Partial<SessionRecord>)
     expect(withLiveSession(codex, liveSessionOf({ state: 'idle', worker: true, lastTurn: 'failed', moves: [{ at: T(10), state: 'idle', end: 'failed' }, { at: T(9), state: 'working' }] }))).toBe(codex)
+    // So it is for one this process manager took over when it started again: no turn of it ended here, so how is not known.
+    for (const moves of [[], [{ at: T(10), state: 'idle' }]]) expect(withLiveSession(codex, liveSessionOf({ state: 'idle', worker: true, lastActiveAt: T(10), moves }))).toBe(codex)
+    expect(withLiveSession(codex, liveSessionOf({ state: 'idle', worker: true, lastActiveAt: T(40) })).process_status).toBe('idle')
     // It went on since: by a turn seen here, or by what it wrote long after.
     for (const live of [
       { ...ended, moves: [{ at: T(30), state: 'stopped' }, { at: T(20), state: 'working' }] }, { ...ended, moves: [{ at: T(20), state: 'idle', end: 'completed' }] }, { state: 'stopped', lastActiveAt: T(40) },
