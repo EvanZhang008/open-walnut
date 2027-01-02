@@ -13,6 +13,7 @@ import type { DriverPod, PodDriver } from '../../src/pods/driver.js'
 import { podServer } from '../../src/pods/http.js'
 import type { Kube } from '../../src/pods/kube.js'
 import { PodsError, podNameFor, POD_NAME_RE } from '../../src/pods/protocol.js'
+import { guardedPath } from '../setup/exec-guard.js'
 
 const HOUR = 3_600_000
 
@@ -467,7 +468,7 @@ describe('agent-sandbox', () => {
 
   describe('Substrate\'s worker', () => {
     const dir = fileURLToPath(new URL('../../infra/kubernetes/substrate/', import.meta.url))
-    const deploy = (env: Record<string, string>) => spawnSync('bash', [path.join(dir, 'deploy.sh')], { encoding: 'utf8', env: { PATH: '/nowhere:/usr/bin:/bin', ACTOR_IMAGE: 'r/a@sha256:1', TEMPLATE: 't', ...env } })
+    const deploy = (env: Record<string, string>) => spawnSync('bash', [path.join(dir, 'deploy.sh')], { encoding: 'utf8', env: { PATH: guardedPath([], '/usr/bin:/bin'), ACTOR_IMAGE: 'r/a@sha256:1', TEMPLATE: 't', ...env } })
     it('is never the release\'s own image, whose save of a task with its memory full of files does not end', () => {
       expect(fs.readFileSync(path.join(dir, 'pool.yaml'), 'utf8')).toMatch(/^ {2}workerImage: "\$\{WORKER_IMAGE\}"$/m)
       expect(fs.readFileSync(path.join(dir, 'worker.Dockerfile'), 'utf8')).toMatch(/cherry-pick .*"\$\{CHANGE\}"/)
