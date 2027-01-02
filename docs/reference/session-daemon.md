@@ -302,6 +302,16 @@ renamed since its start carries its first id, so it is not proven this way).
 A CLI that proves nothing is not signalled; the start's refusal then names its pid as
 an earlier process of the session, not a terminal. Test: `tests/providers/daemon-launcher-exit-e2e.test.ts`.
 
+The other engines' group holds the worker, the engine and what the engine started. Their stop ended the
+first two alone until 2027-01-02, and a tool's background program stayed for good: with the worker gone
+nobody can prove the group is still that session's. So the worker ends the rest of its own group as its
+last act (`acp-worker/own-group.ts`, asked with `endGroup`): SIGTERM, 2 s, SIGKILL. Not ended: a program
+that left the group on purpose, and what is left when the worker itself dies. A strict stop judges the
+group itself, as before. A surviving worker outlives its process manager on purpose; it ends itself, group
+included, within about 5 s once both its pipe and its journal are deleted (a trial server's folder, a
+test's), else after 25 h in which nobody wrote to it. Tests: `tests/providers/acp-survive.test.ts`; every e2e
+file also fails when it leaves a worker running (`tests/setup/acp-workers-end.ts`).
+
 A CLI's group can also hold a process that is the person's: a terminal service (`shpool daemon`) their
 shell start-up file starts when it finds none, from a shell the CLI ran. Every signal to a session's group
 goes through `killProcessGroup` (`daemon-process-groups.ts`), which reads the process table first and leaves

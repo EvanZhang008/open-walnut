@@ -1061,7 +1061,7 @@ export function createAcpDaemon<W>(deps: AcpDaemonDeps<W>) {
     if (!entry || entry.state !== 'running') return awaitExitedGroup(sid)
     entry.stopping = true
     if (!deps.strictStop?.()) {
-      await rpc(entry, 'shutdown')
+      await rpc(entry, 'shutdown', { endGroup: true })
       setTimeout(() => {
         if (workers.get(sid) !== entry || entry.state !== 'running') return
         // A strict stop that came meanwhile owns the end: no force kill.

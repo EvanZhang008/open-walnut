@@ -52,9 +52,9 @@ function dirs(name: string) {
   return d
 }
 
-const params = (d: ReturnType<typeof dirs>, sid: string, survive: boolean) => ({
+const params = (d: ReturnType<typeof dirs>, sid: string, survive: boolean, env: Record<string, string> = {}) => ({
   sid, cwd: d.base, workerCmd: [process.execPath, WORKER_BUNDLE], adapterCmd: [process.execPath, MOCK_AGENT],
-  env: { MOCK_ACP_PROMPT_LOG: d.promptLog, MOCK_ACP_STATUS_TOOL_MS: '2500' }, ...(survive ? { survive: true } : {}),
+  env: { MOCK_ACP_PROMPT_LOG: d.promptLog, MOCK_ACP_STATUS_TOOL_MS: '2500', ...env }, ...(survive ? { survive: true } : {}),
 })
 
 async function daemonProc(d: ReturnType<typeof dirs>) {
@@ -78,11 +78,11 @@ async function daemonProc(d: ReturnType<typeof dirs>) {
   return { ask, kill: async () => { p.kill('SIGKILL'); await new Promise((r) => p.once('exit', r)) } }
 }
 
-function inProcess(d: ReturnType<typeof dirs>, logs: Array<{ msg: string; data?: Record<string, unknown> }> = []) {
+function inProcess(d: ReturnType<typeof dirs>, logs: Array<{ msg: string; data?: Record<string, unknown> }> = [], strict = true) {
   const acp = createAcpDaemon<FakeWs>({
     streamsDir: d.streams, daemonDir: d.daemon,
     sendEvent: (ws, ev, data) => { ws.frames.push({ ev, ...data }) }, isWsOpen: (ws) => ws.open,
-    log: (_level, msg, data) => { logs.push({ msg, data }) }, strictStop: () => true, abortWaitMs: 150, killGraceMs: 300,
+    log: (_level, msg, data) => { logs.push({ msg, data }) }, strictStop: () => strict, abortWaitMs: 150, killGraceMs: 300,
   })
   daemons.push(acp)
   return acp
@@ -97,6 +97,7 @@ async function until(f: () => boolean, ms = 15_000) {
   const t0 = Date.now()
   while (!f()) { if (Date.now() - t0 > ms) throw new Error('until: timed out'); await new Promise((r) => setTimeout(r, 30)) }
 }
+const pidAlive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
 const groupAlive = (pid: number) => { try { process.kill(-pid, 0); return true } catch { return false } }
 
 describe('a surviving ACP worker whose folder is thrown away', () => {
@@ -104,7 +105,7 @@ describe('a surviving ACP worker whose folder is thrown away', () => {
     const start = async (name: string) => {
       const d = dirs(name)
       const a = await daemonProc(d)
-      expect(await a.ask({ op: 'start', params: params(d, `sid-${name}`, true) })).toMatchObject({ ok: true })
+      expect(await a.ask({ op: 'start', params: params(d, `sid-${name}`, true, { MOCK_ACP_LEAVES: path.join(d.base, 'left.json') }) })).toMatchObject({ ok: true })
       const { pid } = (JSON.parse(fs.readFileSync(path.join(d.daemon, 'acp-workers.json'), 'utf8')) as Record<string, { pid: number }>)[`sid-${name}`]!
       groups.leader(pid)
       void a.ask({ op: 'op', sid: `sid-${name}`, workerOp: 'prompt', params: { commandId: 'acp-prompt:qm-1', walnutMessageId: 'qm-1', text: 'engine-goes-quiet' } }).catch(() => null)
@@ -121,6 +122,22 @@ describe('a surviving ACP worker whose folder is thrown away', () => {
     await until(() => !groupAlive(gone.pid), 25_000)
     expect(groupAlive(moved.pid)).toBe(true)
   }, 60_000)
+})
+
+describe('a stopped session leaves no process', () => {
+  it.each([['surviving', true], ['on stdio', false]] as const)('worker %s: what its engine started and left ends too, a program deaf to SIGTERM included', async (name, survive) => {
+    const d = dirs(`stop-${survive}`)
+    const leaves = path.join(d.base, 'left.json')
+    const acp = inProcess(d, [], false)
+    expect(await acp.acpStart(null, params(d, 'sid-stop', survive, { MOCK_ACP_LEAVES: leaves }))).toMatchObject({ ok: true })
+    const pid = acp.workers.get('sid-stop')!.pid!
+    groups.leader(pid)
+    const left = JSON.parse(fs.readFileSync(leaves, 'utf8')) as number[]
+    expect(left.map((p) => pidAlive(p))).toEqual([true, true])
+    await acp.acpStop('sid-stop')
+    await until(() => !groupAlive(pid), 3_000)
+    expect(left.map((p) => pidAlive(p))).toEqual([false, false])
+  }, 30_000)
 })
 
 describe('a surviving ACP worker across a daemon kill', () => {

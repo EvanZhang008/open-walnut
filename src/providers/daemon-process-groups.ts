@@ -84,10 +84,31 @@ export function keptMembers(rows: readonly ProcessRow[], pgid: number): { kept: 
   return { kept: members.filter(isKept).map((r) => r.pid), others: members.filter((r) => !isKept(r)).map((r) => r.pid) }
 }
 
+/** Every process: from /proc on Linux, from one `ps` elsewhere; null when that does not answer. */
+export async function readProcessTable(execFile: ChildProcessFns['execFile']): Promise<ProcessRow[] | null> {
+  const names = await fs.promises.readdir('/proc').catch(() => null)
+  if (names) {
+    const pids = names.filter((name) => /^\d+$/.test(name))
+    const rows: ProcessRow[] = []
+    for (let i = 0; i < pids.length; i += 128) {
+      await Promise.all(pids.slice(i, i + 128).map(async (pid) => {
+        try { rows.push(statRow(pid, await fs.promises.readFile(`/proc/${pid}/stat`, 'utf-8'))) } catch { /* gone meanwhile */ }
+      }))
+    }
+    return rows.length > 0 ? rows : null
+  }
+  return new Promise((resolve) => {
+    execFile(psProgram(), [...PROCESS_TABLE_ARGS], { encoding: 'utf-8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
+      const rows = error ? [] : parseProcessRows(String(stdout))
+      resolve(rows.length > 0 ? rows : null)
+    })
+  })
+}
+
 export function createDaemonProcessGroups(deps: DaemonProcessGroupsDeps) {
   const { logMsg, setTimeout, execFileSync, execFile } = deps
   const send = deps.kill ?? ((pid: number, signal: NodeJS.Signals | 0) => { process.kill(pid, signal) })
-  const processTable = deps.processTable ?? readProcessTable
+  const processTable = deps.processTable ?? (() => readProcessTable(execFile))
   const processTableNow = deps.processTableNow ?? readProcessTableNow
 
   // ── Process group helpers ──
@@ -173,28 +194,7 @@ export function createDaemonProcessGroups(deps: DaemonProcessGroupsDeps) {
     return !!look && look.others.length === 0 && look.kept.some(answers)
   }
 
-  /** Every process: from /proc on Linux, from one `ps` elsewhere; null when that does not answer. */
-  async function readProcessTable(): Promise<ProcessRow[] | null> {
-    const names = await fs.promises.readdir('/proc').catch(() => null)
-    if (names) {
-      const pids = names.filter((name) => /^\d+$/.test(name))
-      const rows: ProcessRow[] = []
-      for (let i = 0; i < pids.length; i += 128) {
-        await Promise.all(pids.slice(i, i + 128).map(async (pid) => {
-          try { rows.push(statRow(pid, await fs.promises.readFile(`/proc/${pid}/stat`, 'utf-8'))) } catch { /* gone meanwhile */ }
-        }))
-      }
-      return rows.length > 0 ? rows : null
-    }
-    return new Promise((resolve) => {
-      execFile(psProgram(), [...PROCESS_TABLE_ARGS], { encoding: 'utf-8', timeout: 3000, maxBuffer: 8 * 1024 * 1024 }, (error, stdout) => {
-        const rows = error ? [] : parseProcessRows(String(stdout))
-        resolve(rows.length > 0 ? rows : null)
-      })
-    })
-  }
-
-  /** The same, holding the loop: only the isolated-dir exit's ladder and its checks (a slim image has no ps). */
+  /** readProcessTable, holding the loop: only the isolated-dir exit's ladder and its checks (a slim image has no ps). */
   function readProcessTableNow(): ProcessRow[] | null {
     const rows: ProcessRow[] = []
     try {

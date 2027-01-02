@@ -164,6 +164,7 @@ SOURCES=(
   src/core/service-url.ts
   src/providers/acp-worker/adapter-turn-watch.ts
   src/providers/acp-worker/adapter-pulse.ts
+  src/providers/acp-worker/own-group.ts
   src/providers/child-end.ts
   src/providers/codex-app-server/transport.ts
   src/providers/codex-app-server/turn.ts

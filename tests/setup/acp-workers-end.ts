@@ -3,9 +3,10 @@
  *
  * A worker outlives the process manager that started it on purpose (src/providers/acp-survive.ts), so a test that
  * ends its process manager ended none of them: one run of tests/e2e/acp-session-server-e2e.test.ts left fourteen, each
- * with its agent, idle for a day, and a test machine filled up with them. A worker whose folder is deleted ends by
- * itself (acp-worker/worker.ts), so a file that removes what it made passes here. One that fails: stop its sessions,
- * or remove its streams folder, in its afterAll.
+ * with its agent, idle for a day, and a test machine filled up with them. A surviving worker whose folder is deleted
+ * ends by itself (acp-worker/worker.ts), so a file that removes what it made in its own afterAll passes here (the temp
+ * reaper of this config runs later than this check). One that fails: stop its sessions, or end its process manager for
+ * a worker on stdio, or remove its streams folder, in its afterAll.
  *
  * Every process a file starts inherits its mark, so nobody else's worker is counted. Linux only (/proc).
  */

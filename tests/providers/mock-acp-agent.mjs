@@ -97,6 +97,17 @@ if (process.env.MOCK_ACP_STDERR_SECRET) {
   process.stderr.write(`adapter auth diagnostic: ${process.env.MOCK_ACP_STDERR_SECRET}\n`);
 }
 
+// MOCK_ACP_LEAVES=<file>: two programs that outlive this agent in its process group, as a tool's background server
+// or an MCP server that does not end with its stdin; the second ignores SIGTERM. Their pids go to the file.
+if (process.env.MOCK_ACP_LEAVES) {
+  const left = ['', "process.on('SIGTERM', () => {});"].map((first) => {
+    const p = spawn(process.execPath, ['-e', `${first} setInterval(() => {}, 1000); setTimeout(() => process.exit(0), 120000)`], { stdio: 'ignore' });
+    p.unref();
+    return p.pid;
+  });
+  fs.writeFileSync(process.env.MOCK_ACP_LEAVES, JSON.stringify(left));
+}
+
 if (process.env.MOCK_ACP_IGNORE_SIGTERM === '1') process.on('SIGTERM', () => {});
 
 function send(obj) {

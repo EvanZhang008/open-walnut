@@ -45,6 +45,7 @@ import { ACP_AUTH_ENV, pickAcpAuthMethod } from './adapter-env.js'
 import { TurnTextTail, turnEndFailure } from './executor-error.js'
 import { CodexDirectConnection, CodexTurnError, type AcpClientHandler } from '../codex-app-server/connection.js'
 import { AdapterPulse } from './adapter-pulse.js'
+import { endOwnGroup } from './own-group.js'
 import { AdapterTurnWatch, WalnutTurnStop } from './adapter-turn-watch.js'
 import { childGone, endChild } from '../child-end.js'
 import { CodexLaunchError, prepareCodexLaunch, withCodexGuardHash, type CodexLaunch } from '../codex-app-server/launch.js'
@@ -166,7 +167,7 @@ export class AcpWorker {
         case 'permissionResponse':return this.ok(req, this.opPermissionResponse(req.params as unknown as PermissionResponseParams))
         case 'setConfigOption':    return this.ok(req, await this.opSetConfigOption(req.params as unknown as SetConfigOptionParams))
         case 'getState':          return this.ok(req, this.opGetState())
-        case 'shutdown':          return this.ok(req, await this.opShutdown())
+        case 'shutdown':          return this.ok(req, await this.opShutdown(req.params))
         default:
           return this.err(req, { kind: 'protocol', message: `unknown op: ${(req as WorkerRequest).op}` })
       }
@@ -982,7 +983,8 @@ export class AcpWorker {
   /** Nobody can read what this session writes any more (runWorkerMain). */
   get journalDeleted(): boolean { return this.journal.deleted }
 
-  private async opShutdown(): Promise<unknown> {
+  /** `endGroup`: also end what the engine started and left. A strict stop judges that group itself (acpStopStrict). */
+  private async opShutdown(params?: { endGroup?: unknown }): Promise<unknown> {
     this.shuttingDown = true
     this.turnWatch?.end()
     if (this.turnActive) {
@@ -1010,6 +1012,7 @@ export class AcpWorker {
         adapter.once('exit', () => { clearTimeout(t); resolve() })
       })
     }
+    if (params?.endGroup === true) await endOwnGroup()
     this.journal.close()
     return { shutdown: true }
   }
@@ -1508,7 +1511,9 @@ export function runWorkerMain(): void {
       // weekend asleep no daemon could write, and it writes again at the wake.
       if (ending || !(thrownAway || awakeBetween(lastRequestAt, Date.now()) > SURVIVE_ORPHAN_MS)) return
       ending = true
-      void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0))
+      // Nobody is left to end it if the engine's own end hangs.
+      setTimeout(() => process.exit(0), SELF_END_MS)
+      void worker.handle({ id: -1, op: 'shutdown', params: { endGroup: true } }).finally(() => process.exit(0))
     }, ORPHAN_LOOK_MS)
     orphan.unref()
     return
@@ -1516,7 +1521,7 @@ export function runWorkerMain(): void {
   const rl = readline.createInterface({ input: process.stdin, terminal: false })
   rl.on('line', onLine)
   // Daemon death closes our stdin → exit; our death closes adapter stdin → chain teardown.
-  rl.on('close', () => { void worker.handle({ id: -1, op: 'shutdown' }).finally(() => process.exit(0)) })
+  rl.on('close', () => { void worker.handle({ id: -1, op: 'shutdown', params: { endGroup: true } }).finally(() => process.exit(0)) })
 }
 
 /**
@@ -1559,6 +1564,9 @@ function readFifoLines(fifoPath: string, onLine: (line: string) => void): number
 
 /** How often a surviving worker looks whether anyone can still reach it. */
 const ORPHAN_LOOK_MS = 5_000
+
+/** How long its own end may take: the engine's 5 s, what it left 2.5 s, and room. */
+const SELF_END_MS = 20_000
 
 /** A surviving worker no daemon wrote to for this long ends itself (the daemon's own idle limit with a turn open is 24 h). */
 const SURVIVE_ORPHAN_MS = 25 * 60 * 60 * 1000
