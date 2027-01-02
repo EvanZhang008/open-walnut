@@ -89,6 +89,22 @@ describe.each([['the threads files', false], ['the database', true]] as const)('
     expect(m.his_nowhere).toEqual([{ gone: old, message: `at ${ago(27)}` }, { gone: old, message: at(1) }])
   })
 
+  it('a card that came and went between two looks is read from the version just before its merge; one found nowhere says why, and a group is no merge', async () => {
+    const was = ((await store.storedThreads(NODE)).stored as { threads: Any[] }).threads, [quick, never, undated, recorded] = [0xb1, 0xb2, 0xb3, 0xb4].map((n) => `th-0000000000${n.toString(16)}`) as [string, string, string, string]
+    const short = (id: string, n: number, text: string): Any => ({ id, title: 'A bucket', titled: true, state: 'answered', createdAt: ago(25.02), updatedAt: ago(25.01), by: 'human', messages: [{ id: `tm-0000000000f${n}`, at: ago(25.02), text: 'Where is the bucket?', via: 'chat', replies: [{ ...reply(9, 25.01, text), id: `rp-0000000000f${n}` }] }] })
+    await put([...was, short(quick, 1, 'By the shed.')]); commit(25.005)
+    const went = (at: number) => ({ by: 'human', at: ago(at) }), record = { ...short(recorded, 2, 'n'), messages: [], closed: { how: 'dropped', at: ago(24.97), by: 'human' }, mergedInto: { id: INTO, title: 'The garden tap', at: ago(24.97), by: 'human' }, mergeKept: { from: { ...short(recorded, 2, 'n'), messages: undefined, opener: { text: 'It is under the bench.', at: ago(25.01), from: 'node', by: `task:${NODE}` } }, into: {} } }
+    await put([...was.map((t) => (t.id === INTO ? { ...t, was: [GONE, quick, never, undated, recorded, 'tp-0000000000c1'], wasBy: { ...(t.wasBy as Any), [quick]: went(25), [never]: went(25.001), [recorded]: went(24.97) },
+      messages: [...t.messages as Any[], ...[quick, recorded].map((x, i) => ({ id: `tm-0000000000f${i + 1}`, at: ago(25.02), text: 'Where is the bucket?', via: 'chat', mergedFrom: x, mergedAt: ago(25) }))] } : t)), record]); commit(24.9)
+    _forgetThreadsSyncForTesting()
+    const r = await runOneShape({ dryRun: true, step: 'merged_words_back' }), m = r.merged_words!
+    expect(m.merges).toMatchObject({ all: 5, groups: 1, by_its_time: 1, no_source: [never, undated, recorded].sort(), why: { 'never saved': 1, 'no time of the merge': 1, 'only the record of the merge, which has its first post alone': 1 }, with_loss: 3 })
+    expect(m.lost.filter((x) => x.gone !== GONE).map((x) => [x.gone, x.kind, x.at]).sort()).toEqual([[quick, 'replies', ago(25.01)], [recorded, 'first_posts', ago(25.01)]].sort())
+    expect([m.his_nowhere, r.back!.left, r.after.unread, r.after.unanswered]).toEqual([[], [], r.before.unread, r.before.unanswered])
+    await runOneShape({ step: 'merged_words_back', dryRunAt: r.at })
+    expect((await card()).messages.flatMap((x) => x.replies ?? []).map((x) => x.text)).toEqual(expect.arrayContaining(['By the shed.', 'It is under the bench.']))
+  })
+
   it('each comes back in its place by its own time, read, asking nothing, and is taken back whole', async () => {
     const before = await stored(), dry = await runOneShape({ dryRun: true, step: 'merged_words_back' }), w = await runOneShape({ dryRunAt: dry.at, step: 'merged_words_back' })
     expect([w.nodes.written, w.refused_nodes, w.unlike_nodes]).toEqual([1, [], []])

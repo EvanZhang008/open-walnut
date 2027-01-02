@@ -3,7 +3,8 @@
  * 2026-12-26 moved the user's messages to the card that stayed, and left behind, in the card that went, some replies, first posts and answers
  * of the node that now stand nowhere. thread-merged-lost.ts found those under a first post alone, in the versions just before each merge.
  *
- * Read from the last version in which the card that went stands itself (thread-swept-find.ts). Of that one come: each reply, each answer no reply
+ * Read from the last version in which the card that went stands itself: of one look in twelve hours (thread-swept-find.ts), and for a card that came and
+ * went between two of these, of the versions written just before its merge (beforeItsMerge), or, its first post alone, from the record of the merge. Of that one come: each reply, each answer no reply
  * says, the node's first post and a question of the card itself, when neither its id stands on any card now nor its words on the card it
  * went into. They go there at their own times, with the card they came from, as read: none asks him anything, for the merge was the end of
  * it. An older summary or description is not put back: the card has its own.
@@ -11,6 +12,7 @@
  * The user's own words are only named (`his_nowhere`): a merge took all of them along, so none is expected. What the card says at another time is not put, and named.
  * Ids, times and numbers in the report, never a word.
  */
+import { WALNUT_HOME } from '../../constants.js';
 import { yieldLoopTurn } from '../task-store-load.js';
 import { descriptionOf, earlierNoteOf } from './thread-reply-view.js';
 import { hisOwnAct, REPLY_SOURCES, type ReplyAct } from './thread-requests.js';
@@ -19,15 +21,16 @@ import type { LostOf } from './thread-merged-lost.js';
 import { isRaw, repliesIn, withHeads, type Raw } from './thread-one-shape.js';
 import { hisOwnWait } from './thread-put-back.js';
 import { lacks, lastSeen, nothingStands, readSwept, standsToo, timedKey, type LookInput, type Swept, type SweptFound } from './thread-swept-find.js';
+import { PARENT_ID_RE } from './thread-layers-view.js';
 import { norm, standsIn } from './thread-text-stands.js';
-import { threadsOf } from './threads-history.js';
+import { COMMIT_LATE_MS, threadsHistory, threadsOf } from './threads-history.js';
 
 const KINDS = ['replies', 'questions', 'answers', 'first_posts'] as const;
 type Kind = (typeof KINDS)[number];
 export interface MergedWordsReport {
   dry_run: true; at: string; ms: number; step: 'merged_words_back';
-  /** Merges into a card that stands: all, those whose card that went stands in no version (`no_source`), and those that lost something. */
-  merges: { all: number; no_source: string[]; /** The version after the one it stood in last cannot be read: nothing of it is put, for it may be no longer so. */ unsure: string[]; with_loss: number; /** Merges into a card that is gone itself: nothing is put, for there is no card to put it on, and no card is made for it. */ into_gone: Array<{ gone: string; into: string }> };
+  /** Merges into a card that stands: all, those read from the version just before the merge and no look (`by_its_time`), those whose card that went was found in no version, so what they lost is not known (`no_source`; `why` counts them, NO_SOURCE), and those that lost something. `groups`: old names of a group of cards a card answers to: no card went there. */
+  merges: { all: number; groups: number; by_its_time: number; no_source: string[]; why: Record<string, number>; /** The version after the one it stood in last cannot be read: nothing of it is put, for it may be no longer so. */ unsure: string[]; with_loss: number; /** Merges into a card that is gone itself: nothing is put, for there is no card to put it on, and no card is made for it. */ into_gone: Array<{ gone: string; into: string }> };
   cards: number; words: Record<Kind, number>; /** Each of them: the card it goes to and the one it came from. */ lost: Array<{ node: string; thread: string; gone: string; kind: Kind; at: string }>;
   /** What another version of a card that went held and the one read does not, and that stands nowhere: named, not put. */ not_in_it: Array<{ gone: string; message: string }>;
   /** Words not put, for the card says the same at another time: a short word may have been said twice, so each is named. `his`: a message of the user. */ same_words: Array<{ gone: string; kind: Kind | 'his'; at: string }>;
@@ -69,18 +72,50 @@ function hisOn(t: Raw): Array<{ id?: string; at: string; text: string }> {
   return out.flatMap((m) => (isStr(m.text) ? [{ ...(isStr(m.id) ? { id: m.id } : {}), at: isStr(m.at) ? m.at : '', text: m.text }] : []));
 }
 
+/** Why nothing holds a card that went. `never saved`: a version of the ten minutes before the merge lacks it, so it was opened after that one. `not before`: the versions before the merge lack it, and the last is older than that. */
+const NO_SOURCE = { no_time: 'no time of the merge', no_version: 'no version before the merge', never_saved: 'never saved', not_before: 'the last versions before the merge lack it', not_reached: 'not reached', record: 'only the record of the merge, which has its first post alone' } as const;
+const CLOSE_MS = 10 * 60_000, VERSIONS = 4;
+/** Each of `ids` that a merge at `at` took on `node`, in the newest version written before that in which it stands itself; or why there is none. Each version is read once. */
+async function beforeItsMerge(o: Pick<LookInput, 'history' | 'deadline' | 'stopping'>, ids: ReadonlyArray<{ id: string; node: string; at?: string }>): Promise<{ found: Map<string, { at: number; node: string; card: Raw }>; why: Map<string, keyof typeof NO_SOURCE> }> {
+  const history = await threadsHistory(o.history ?? WALNUT_HOME), found = new Map<string, { at: number; node: string; card: Raw }>(), why = new Map<string, keyof typeof NO_SOURCE>();
+  const due = new Map<string, Array<{ id: string; of: Array<{ sha: string; at: number }> }>>();
+  for (const { id, node, at } of ids) {
+    const upTo = Date.parse(at ?? '');
+    if (!Number.isFinite(upTo)) { why.set(id, 'no_time'); continue; }
+    const of = (await history.versionsOf(node)).filter((v) => v.at <= upTo + COMMIT_LATE_MS).slice(0, VERSIONS), before = of.find((v) => v.at <= upTo);
+    why.set(id, !of.length ? 'no_version' : before && upTo - before.at <= CLOSE_MS ? 'never_saved' : 'not_before');
+    if (of.length) due.set(node, [...(due.get(node) ?? []), { id, of }]);
+  }
+  for (const [node, its] of due) {
+    for (let k = 0; k < VERSIONS; k++) {
+      const by = new Map<string, { at: number; ids: string[] }>();
+      for (const { id, of } of its) { const v = of[k]; if (v && !found.has(id)) by.set(v.sha, { at: v.at, ids: [...(by.get(v.sha)?.ids ?? []), id] }); }
+      for (const [sha, v] of by) {
+        o.stopping();
+        if (Date.now() > o.deadline) { for (const id of v.ids) why.set(id, 'not_reached'); continue; }
+        const there = await history.threadsAt(node, sha);
+        for (const id of v.ids) { const t = there.get(id); if (t && !isRaw(t.mergedInto) && !isRaw(t.movedTo)) { found.set(id, { at: v.at, node, card: structuredClone(t) }); why.delete(id); } }
+        await yieldLoopTurn();
+      }
+    }
+  }
+  return { found, why };
+}
+
 export async function mergedWords(o: LookInput & { all: readonly string[]; stored: (node: string) => Promise<unknown> }): Promise<{ report: MergedWordsReport; lost: LostOf }> {
   const t0 = Date.now(), on = nothingStands(), unreadable: string[] = [];
   /** Each card that went, with the one that holds its name now. */
-  const into = new Map<string, { node: string; card: Raw }>(), itself = new Set<string>();
+  const into = new Map<string, { node: string; card: Raw }>(), itself = new Set<string>(), groups = new Set<string>(), kept = new Map<string, Raw>(), records = new Map<string, { node: string; at: unknown }>();
   for (const node of o.all) {
     o.stopping();
     try {
       for (const t of threadsOf(await o.stored(node))) {
         standsToo(on, t);
         if (!isRaw(t.mergedInto) && !isRaw(t.movedTo)) itself.add(String(t.id));
+        if (isRaw(t.mergedInto)) records.set(String(t.id), { node, at: t.mergedInto.at });
+        if (isRaw(t.mergeKept) && isRaw(t.mergeKept.from)) kept.set(String(t.id), { ...t.mergeKept.from, messages: [] });
         if (isRaw(t.mergedInto) || isRaw(t.movedTo) || (o.nodes && !o.nodes.includes(node))) continue;
-        for (const id of Array.isArray(t.was) ? t.was.filter(isStr) : []) if (id !== t.id) into.set(id, { node, card: t });
+        for (const id of Array.isArray(t.was) ? t.was.filter(isStr) : []) if (PARENT_ID_RE.test(id)) groups.add(id); else if (id !== t.id) into.set(id, { node, card: t });
       }
     } catch { unreadable.push(node); }
     await yieldLoopTurn();
@@ -91,23 +126,40 @@ export async function mergedWords(o: LookInput & { all: readonly string[]; store
   const { nodes: _only, ...everywhere } = o, { seen, git, not_reached } = await lastSeen(everywhere, (id) => into.has(id) || !on.cards.has(id));
   const stood: Swept[] = [...seen].flatMap(([id, { card }]) => (into.has(id) && card && !card.unsure ? [{ id, node: card.node, sha: card.sha, at: card.at, gone: card.gone, closed: '' }] : []));
   const texts = await readSwept(stood, o.history), lost: LostOf = {};
+  // When it went: as the card that stayed says, or the record of it, or the messages that came along.
+  const atOf = (id: string): string | undefined => {
+    const { wasBy, messages } = into.get(id)!.card, by = isRaw(wasBy) ? wasBy[id] : undefined;
+    return [isRaw(by) ? by.at : undefined, records.get(id)?.at, ...(Array.isArray(messages) ? messages.filter((m) => isRaw(m) && m.mergedFrom === id).map((m) => (m as Raw).mergedAt) : [])].find(isStr);
+  };
+  const missed = [...into.keys()].filter((id) => !texts.has(id) && !seen.get(id)?.card?.unsure);
+  const { found, why } = await beforeItsMerge(o, missed.map((id) => ({ id, node: records.get(id)?.node ?? into.get(id)!.node, at: atOf(id) })));
+  for (const id of missed) {
+    const was = found.get(id), card = was?.card ?? kept.get(id), at = was?.at ?? Date.parse(atOf(id) ?? '');
+    if (!card) continue;
+    // The record of a merge kept the card without its messages: its first post comes from there, and what else it lost is not known.
+    if (!was) why.set(id, 'record');
+    texts.set(id, card);
+    stood.push({ id, node: was?.node ?? into.get(id)!.node, sha: '', at: Number.isFinite(at) ? at : t0, gone: Date.parse(atOf(id) ?? '') || t0, closed: '' });
+  }
   const report: MergedWordsReport = {
-    dry_run: true, at: new Date(t0).toISOString(), ms: 0, step: 'merged_words_back', merges: { all: into.size, no_source: [...into.keys()].filter((id) => !texts.has(id) && !seen.get(id)?.card?.unsure), unsure: [...into.keys()].filter((id) => !!seen.get(id)?.card?.unsure), into_gone: [...seen].flatMap(([id, { last }]) => (!into.has(id) && last.into !== undefined && !on.cards.has(last.into) && !on.was.has(last.into) ? [{ gone: id, into: last.into }] : [])).sort((a, b) => (a.gone < b.gone ? -1 : 1)), with_loss: 0 },
+    dry_run: true, at: new Date(t0).toISOString(), ms: 0, step: 'merged_words_back', merges: { all: into.size, groups: groups.size, by_its_time: found.size, no_source: [...why.keys()].sort(), why: {}, unsure: [...into.keys()].filter((id) => !!seen.get(id)?.card?.unsure), into_gone: [...seen].flatMap(([id, { last }]) => (!into.has(id) && last.into !== undefined && !on.cards.has(last.into) && !on.was.has(last.into) ? [{ gone: id, into: last.into }] : [])).sort((a, b) => (a.gone < b.gone ? -1 : 1)), with_loss: 0 },
     cards: 0, words: Object.fromEntries(KINDS.map((k) => [k, 0])) as Record<Kind, number>, lost: [], not_in_it: [], same_words: [], his_marks: [], his_nowhere: [], git, not_reached, unreadable,
   };
+  for (const k of why.values()) report.merges.why[NO_SOURCE[k]] = (report.merges.why[NO_SOURCE[k]] ?? 0) + 1;
   const held = new Map<Raw, string[]>(), given = new Set<string>();
   for (const s of stood) {
     const t = texts.get(s.id), to = into.get(s.id)!;
     await yieldLoopTurn();
     if (!t) continue;
-    const here = held.get(to.card) ?? held.set(to.card, textsOn(to.card)).get(to.card)!, by = isRaw(to.card.wasBy) ? to.card.wasBy[s.id] : undefined;
-    const merged_at = isRaw(by) && isStr(by.at) ? by.at : new Date(s.gone).toISOString(), first = isRaw(t.opener) && isStr(t.opener.id) ? { first: t.opener.id } : {};
+    const here = held.get(to.card) ?? held.set(to.card, textsOn(to.card)).get(to.card)!;
+    const merged_at = atOf(s.id) ?? new Date(s.gone).toISOString(), first = isRaw(t.opener) && isStr(t.opener.id) ? { first: t.opener.id } : {};
 const stands = (id: unknown, at: unknown, text: string): boolean => { const k = isStr(at) ? timedKey({ at, text }) : undefined; return (isStr(id) && on.messages.has(id)) || (!!k && (on.words.has(k) || given.has(k))); };
     for (const m of hisOn(t)) {
       if (stands(m.id, m.at, m.text)) continue;
       if (here.some((x) => standsIn(m.text, x))) report.same_words.push({ gone: s.id, kind: 'his', at: m.at }); else report.his_nowhere.push({ gone: s.id, message: m.id ?? `at ${m.at}` });
     }
-    report.not_in_it.push(...lacks(seen.get(s.id)!, (name) => on.messages.has(name), (key) => on.words.has(key)).flatMap(({ message, kind }) => (kind === 'mark' ? [] : [{ gone: s.id, message }])));
+    const looked = seen.get(s.id);
+    if (looked?.card) report.not_in_it.push(...lacks(looked, (name) => on.messages.has(name), (key) => on.words.has(key)).flatMap(({ message, kind }) => (kind === 'mark' ? [] : [{ gone: s.id, message }])));
     const put: LostPut[] = [];
     for (const { kind, under, reply } of saidOn(t)) {
       const text = reply.text as string, at = String(reply.at);
@@ -116,7 +168,7 @@ const stands = (id: unknown, at: unknown, text: string): boolean => { const k = 
       if (hisOwnWait(reply)) { report.his_marks.push({ gone: s.id, kind, at }); continue; }
       const his = isRaw(reply.acted) && hisOwnAct(reply.acted.how as ReplyAct);
       // What he never acted on comes back over, by no press of his (thread-put-back.ts). `acted` here is only so that the dry run counts it as read.
-      put.push({ gone: s.id, ...first, ...(under ? { under } : {}), merged_at, source: 'git', version_at: new Date(s.at).toISOString(), ...(his ? {} : { over: true as const }), reply });
+      put.push({ gone: s.id, ...first, ...(under ? { under } : {}), merged_at, source: s.sha || found.has(s.id) ? 'git' : 'record', version_at: new Date(s.at).toISOString(), ...(his ? {} : { over: true as const }), reply });
       report.words[kind]++;
       report.lost.push({ node: to.node, thread: String(to.card.id), gone: s.id, kind, at });
       // Two cards that said the same give it once.
