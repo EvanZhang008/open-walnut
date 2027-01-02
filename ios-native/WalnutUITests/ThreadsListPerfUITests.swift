@@ -151,14 +151,20 @@ final class ThreadsListPerfUITests: XCTestCase {
         "threads_ask_is_needs": true, "ack_means_known": true,
     ]
 
-    private func startFixture() throws {
+    /// The same with the lighter page.
+    private static let lighter: [String: Any] = experiments.merging([
+        "threads_keys_below": true, "threads_conversation_status": true, "threads_ack_clear": true, "threads_light_card_phone": true,
+        "threads_card_view": true,
+    ]) { $1 }
+
+    private func startFixture(_ switches: [String: Any] = experiments) throws {
         let server = try ChatPlaceFixtureServer()
         server.extraRoutes = { method, target, _ in
             let path = String(target.split(separator: "?", maxSplits: 1).first ?? "")
             let task = "/api/v1/tasks/\(Self.taskID)"
             switch (method, path) {
             case ("GET", "/api/v1/config"):
-                return (200, ["config": ["experimental": Self.experiments]])
+                return (200, ["config": ["experimental": switches]])
             case ("GET", "/api/v1/tasks"):
                 return (200, ["tasks": [Self.taskRow()], "syncedAt": Self.iso(0)])
             case ("GET", task):
@@ -277,6 +283,31 @@ final class ThreadsListPerfUITests: XCTestCase {
     /// query meanwhile: an XCTest drag snapshots the whole accessibility tree around each gesture,
     /// which on this page holds the main thread longer than the scroll does, and his phone takes no
     /// such snapshot. The driver's own frames are the evidence.
+    /// The lighter page under the same flings. Once it stands still it takes nothing away and brings nothing back: on 2027-01-01 its
+    /// fixed places took the turns of the cards that should have gone, for ever, and a long page stopped for seconds at a fling.
+    func testFlingingTheLighterPageAndItsRest() throws {
+        continueAfterFailure = true
+        try startFixture(Self.lighter)
+        let app = try launch()
+        XCTAssertTrue(element(app, "org.threads.count").isThere(within: 20), "this is not the lighter page")
+        shot(app, "lighter-top")
+        func changes(_ p: [String: String]) -> [Int] { ["dropped", "builtCard", "builtBox"].map { Int(p[$0] ?? "") ?? -1 } }
+        for round in 1...3 {
+            let before = perf(app)
+            for _ in 0..<8 { fling(app, up: true) }
+            for _ in 0..<8 { fling(app, up: false) }
+            Thread.sleep(forTimeInterval: 4)
+            let stands = perf(app)
+            Thread.sleep(forTimeInterval: 2)
+            let still = perf(app)
+            report("lighter page, round \(round)", before, stands)
+            print("[evidence] lighter page, round \(round): dropped, cards, boxes \(changes(before)) -> \(changes(stands)), two seconds later \(changes(still))")
+            XCTAssertEqual(changes(still), changes(stands), "round \(round): it goes on working while it stands still")
+        }
+        print("[evidence] the last scroll's record (frames/late/worstMs/empty/lateMs/over50): \(perf(app)["record"] ?? "none")")
+        shot(app, "lighter-after")
+    }
+
     func testTheHeavyListScrollingItselfWithNoTestQuery() throws {
         try startFixture()
         let app = try launch(["-walnut.debugThreadsAutoScroll", "20"])
