@@ -110,7 +110,7 @@ const ENGINE_KEPT_OPEN = '--input-format|acp-worker|(^| )(app-server|mcp-server|
 /** What a host's own server program is called in a process table. */
 const PROGRAM = 'daemon'
 /** A Walnut server by command line; with engines and the system's own, PROTECTED_ARGS: never signalled when this task did not start them, with or without a reason. */
-const SERVER_ARGS = `(^|/)walnut[^ /]*( [^ ]*)? (web|${PROGRAM}|serve|--session-host)|walnut[^ ]*/cli[.][jt]s (web|${PROGRAM}|serve)( |$)|(^|/)${PROGRAM} --|open-walnut[^ ]*/${PROGRAM}|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/`
+const SERVER_ARGS = `(^|/)walnut[^ /]*( [^ ]*)? (web|${PROGRAM}|serve|--session-host)|walnut[^ ]*/cli[.][jt]s (-[^ ]+ ([^- ][^ ]* )?)*(web|${PROGRAM}|serve)( |$)|(^|/)${PROGRAM} --|open-walnut[^ ]*/${PROGRAM}|open-walnut[^ ]*/dist-bin/|/Walnut[.]app/Contents/MacOS/`
 const PROTECTED_ARGS = `${ENGINE_ARGS}|${SERVER_ARGS}|(^|/)(systemd|launchd|sshd|dockerd|containerd)( |$)`
 /** The same by bare name, for a walk up from the caller. */
 const STOP_NAMES = `^(${ENGINE_NAMES}|daemon|walnut.*|Walnut|systemd|launchd|sshd|init)$`

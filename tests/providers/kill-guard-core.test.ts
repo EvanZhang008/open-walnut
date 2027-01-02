@@ -152,7 +152,7 @@ const ROWS: Array<[pid: number, ppid: number, pgid: number, args: string, env?: 
   [P(263), 1, P(263), 'bun /h/open-walnut/tasks/task-mine/open-walnut/dist/daemon-binaries/acp-worker.js --journal /tmp/x/a', 'other'],
   [P(264), 1, P(264), 'node /h/.open-walnut-worktrees/open-walnut/fix-task-mine/dist/walnut web --port 3456'],
   [P(265), 1, P(265), 'node /h/.open-walnut-worktrees/open-walnut/fix-task-mine/dist/walnut web --port 3456'],
-  [P(266), 1, P(266), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js web --port 4000'],
+  [P(266), 1, P(266), 'bun /h/open-walnut/tasks/task-mine/wt/dist/cli.js --port 4000 web'],
   // The host's own server by the way its service starts it.
   [P(267), 1, P(267), '/opt/bun /h/.open-walnut-host/app/1/dist/cli.js web --port 3456'],
   ...Array.from({ length: 200 }, (_, i): [number, number, number, string] => [P(1000 + i), 1, P(1000 + i), `svc-${i}`]),
