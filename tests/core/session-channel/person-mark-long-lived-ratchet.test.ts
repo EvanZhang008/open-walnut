@@ -145,7 +145,7 @@ const CLASSIFIED: Record<string, Record<string, Class>> = {
     // The pool: a new DaemonConnection and its connect()/connectDirect(), which dial outside the mark.
     'getDaemonConnectionOrThrow dial': 'link', 'getDaemonConnectionOrThrow dial #2': 'link',
     'getDirectDaemonConnection dial': 'link', 'getDirectDaemonConnection dial #2': 'link',
-    'readDaemonLineFate timer': 'call', 'probeDaemonSessionArgs timer': 'call',
+    'readDaemonLine timer': 'call', 'probeDaemonSessionArgs timer': 'call',
   },
   'src/providers/daemon-drain-resend.ts': { 'pause timer': 'call', 'waitHostLink timer': 'call' },
   'src/providers/daemon-net-update-io.ts': { 'runDetachedUpdate timer': 'call' },

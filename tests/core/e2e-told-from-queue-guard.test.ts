@@ -51,6 +51,8 @@ const KEPT: Kept[] = [
   { file: 'tests/e2e/thread-box-follow-up.test.ts', name: 'taken', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/thread-decision-box-follow-up.test.ts', name: 'send', why: NO_PROCESS_NEXT, proof: { text: PROCESS_NEXT_STUB } },
   { file: 'tests/e2e/voice-cut-v1.test.ts', name: 'sendAndRead', why: OWN_ROW },
+  { file: 'tests/e2e/companion-start-cut-at-once-e2e.test.ts', name: 'owedWhileAway', why: 'the queue as it is now is the subject: the words of a cut start wait there, and words the machine has taken show as its stream file beside it' },
+  { file: 'tests/e2e/companion-start-cut-at-once-e2e.test.ts', name: 'ranOnce', why: 'what the machine ran is read from the machine (ranWith); of the queue it only asks that nothing is left in it' },
   { file: 'tests/e2e/stop-keeps-first-message-e2e.test.ts', name: 'parkedFirstLine', why: 'the queue as it is now is the subject: the message a stop set aside, which stays there until a person retries it' },
 ]
 
