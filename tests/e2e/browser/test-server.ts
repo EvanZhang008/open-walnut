@@ -198,10 +198,6 @@ const DAEMON_ARTIFACTS = path.join(tmpBase, 'daemon-binaries')
   }
 }
 process.env.WALNUT_DAEMON_BINARIES_DIR = DAEMON_ARTIFACTS
-// Which task runs these tests stays, so that task alone can stop what they leave behind (kill-guard-core.ts);
-// then the developer session's own task folder goes.
-;(await import('../../../src/providers/session-env')).noteStartedByTask(process.env)
-delete process.env.WALNUT_TASK_DIR
 const tasksDir = path.join(tmpBase, 'tasks')
 await fs.mkdir(tasksDir, { recursive: true })
 writeOwnerPid(tmpBase)
@@ -247,6 +243,10 @@ const fixtureS3 = await startFakeS3('walnut-fixture-history')
 // stt-install.spec.ts really installs Whisper and needs voice on here (real-voice-fixture.ts).
 const REAL_VOICE_INSTALL = realVoiceInstall(process.env)
 if (REAL_VOICE_INSTALL) process.env.WALNUT_STT_AUTO_SETUP = '1'
+// Which task runs these tests stays, so that task alone can stop what they leave behind (kill-guard-core.ts);
+// then the developer session's own task folder goes.
+;(await import('../../../src/providers/session-env')).noteStartedByTask(process.env)
+delete process.env.WALNUT_TASK_DIR
 await fs.writeFile(
   path.join(tmpBase, 'config.yaml'),
   JSON.stringify({
