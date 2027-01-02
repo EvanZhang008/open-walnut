@@ -64,6 +64,7 @@ extension ThreadsLightUITests {
         if !el("org.thread.boxes.earlier").exists { press("org.thread.row"); rest(1) }
         press("org.thread.boxes.earlier")
         rest(1)
+        if el("org.thread.handled.all").exists { press("org.thread.handled.all"); rest(1) }
         XCTAssertTrue(chose("Yes", on: card), "the handled Request does not say what he chose")
         shot("85-opened-again")
     }

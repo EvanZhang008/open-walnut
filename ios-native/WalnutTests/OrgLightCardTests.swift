@@ -150,6 +150,7 @@ final class OrgLightCardTests: XCTestCase {
     }
 
     /// Three handled replies, the second of another Request: two lines, so a Request is never listed twice at the foot.
+    @MainActor
     func testAHandledRequestIsOneLineHoweverItsRepliesFall() throws {
         let ack = #","acted":{"at":"2026-12-23T09:40:00.000Z","how":"ack"}"#
         var t = try thread("answered", "read", ["rp-1": "acknowledged", "rp-2": "acknowledged", "rp-3": "acknowledged", "rp-4": "read"], [
@@ -164,6 +165,49 @@ final class OrgLightCardTests: XCTestCase {
         XCTAssertEqual(c.past.map(\.name), ["Sorting the samples", "Which sample is first"])
         XCTAssertEqual(c.past.map(\.rows.count), [2, 1])
         XCTAssertEqual(c.requests.map(\.live), [false, false, true])
+        // Open, the card's line has a line for each of them, and he opens the one he wants; the one he writes in stands whole.
+        let his = OrgListVisit.Card(), first = c.past[0], second = c.past[1]
+        func whole() -> [Bool] { c.past.map { c.opens($0, his, holds: { _ in false }) } }
+        c.turnPast(his, open: true)
+        XCTAssertEqual(whole(), [false, false])
+        c.turn(first, his, open: true)
+        XCTAssertEqual(whole(), [true, false])
+        XCTAssertTrue(c.opens(second, his, holds: { $0 == second.rows[0].box.key }), "words he left in it are hidden")
+        // The other one goes ("Mark unread"): the one that is left alone stays the line it was.
+        var left = c
+        left.requests.removeAll { $0.id == first.id }
+        XCTAssertEqual(left.past.map { left.opens($0, his, holds: { _ in false }) }, [false])
+        // After Expand all what comes later is open too, till he folds one: that one alone.
+        var fewer = c
+        fewer.requests.removeAll { $0.id == second.id }
+        fewer.turn(nil, his, open: true)
+        XCTAssertEqual(whole(), [true, true])
+        c.turn(second, his, open: false)
+        XCTAssertEqual(whole(), [true, false])
+        c.turn(nil, his, open: false)
+        XCTAssertEqual(whole(), [false, false])
+    }
+
+    /// With one Request alone behind the card's line, that line opens it whole.
+    @MainActor
+    func testTheOnlyHandledRequestOpensWhole() throws {
+        let c = OrgLightCard.of(input(try two(read: true), first: true)), his = OrgListVisit.Card()
+        XCTAssertEqual(c.past.count, 1)
+        c.turnPast(his, open: true)
+        XCTAssertEqual(c.past.map { c.opens($0, his, holds: { _ in false }) }, [true])
+    }
+
+    /// Said, taken back and said again in the same words, two of them at one moment: the one that waits stands last.
+    func testAnAnswerSaidAgainStandsUnderTheOneItTookBack() throws {
+        let t = try thread("answered", "read", ["rp-1": "acknowledged", "rp-2": "acknowledged", "rp-3": "read"], [
+            his("1", "09:00", "How often in a list?", req: 1, reply("1", "A1", "09:05", "Twice a list."),
+                reply("2", "A2", "09:15", "Once a list.", more: #","replaces":"A1","corrects":true"#), reply("3", "A3", "09:15", "Twice a list.", more: #","replaces":"A2","corrects":true"#)),
+        ])
+        for first in [true, false] {
+            let rows = OrgLightCard.of(input(t, first: first)).requests.flatMap(\.rows).filter { $0.box.named != nil }
+            XCTAssertEqual(rows.last?.box.named?.id, "rp-3", "\(rows.map { $0.box.named?.id ?? "" })")
+            XCTAssertEqual(rows.filter(\.state.waits).map { $0.box.named?.id }, ["rp-3"])
+        }
     }
 
     func testAPressGreysItInPlaceWithItsUndo() throws {

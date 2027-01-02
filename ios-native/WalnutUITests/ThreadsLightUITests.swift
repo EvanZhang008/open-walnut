@@ -166,8 +166,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         XCTAssertEqual(line.label, "Acknowledged")
         let sees = pageBand(), at = line.frame
         XCTAssertTrue(sees.contains(at.midY), "folding a tall answer took him away from it: its line is at \(at.midY), he sees \(sees)")
-        line.tap()
-        rest(1)
+        opensAll(D.essay)
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", D.essayEnd)).firstMatch.waitForExistence(timeout: 5), "the line opened nothing")
         shot("46-opened")
     }
@@ -360,7 +359,27 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(4)
         let line = el(D.long, "org.thread.boxes.earlier")
         reach(line)
+        // A line for each Request in it; one press opens that one, its name where it was, and folds it again.
         line.tap()
+        rest(1)
+        func lines() -> [XCUIElementSnapshot] { (try? app.snapshot())?.first(id: "org.thread.\(D.long)")?.allNodes.filter { $0.identifier == "org.thread.handled.one" } ?? [] }
+        func bodies() -> Int { (try? app.snapshot())?.first(id: "org.thread.\(D.long)")?.allNodes.filter { $0.identifier == "org.thread.request" }.count ?? 0 }
+        let each = lines(), before = bodies(), one = try XCTUnwrap(each.first, "the line opened no lines")
+        XCTAssertGreaterThan(each.count, 2, "not a line for each")
+        XCTAssertTrue(each.allSatisfy { $0.frame.height < 60 }, "\(each.map(\.frame))")
+        XCTAssertTrue(pageBand().contains(one.frame.midY), "its first line is out of sight")
+        shot("94-a-line-for-each")
+        tap(one)
+        rest(1)
+        XCTAssertEqual(bodies(), before + 1, "one press opened not one")
+        XCTAssertEqual(try XCTUnwrap(lines().first).frame.minY, one.frame.minY, accuracy: 2, "its name moved as it opened")
+        shot("95-one-of-them-open")
+        try tap(XCTUnwrap(lines().first))
+        rest(1)
+        XCTAssertEqual(bodies(), before, "its name did not fold it")
+        let all = el(D.long, "org.thread.handled.all")
+        XCTAssertEqual(all.label, "Expand all")
+        all.tap()
         rest(1)
         let words = element(D.long).descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'The slab is level and dry'")).firstMatch
         reach(words)
@@ -413,7 +432,7 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
         rest(4)
         shot("103-closed-by-its-agent")
         let past = el(D.closedByAgent, "org.thread.boxes.earlier")
-        if past.exists { past.tap(); rest(1) }
+        if past.exists { opensAll(D.closedByAgent) }
         let card = try XCTUnwrap((try? app.snapshot())?.first(id: "org.thread.\(D.closedByAgent)"))
         let unread = try XCTUnwrap(card.allNodes.first { $0.identifier == "org.thread.box.text" && $0.label.contains("Two are missing") }?.frame, "what he had not read is not in sight")
         XCTAssertFalse(card.allNodes.contains { $0.identifier == "org.thread.box.status" && $0.frame.minY > unread.minY }, "it reads as acknowledged")
@@ -482,6 +501,14 @@ final class ThreadsLightUITests: ThreadStagesUITestCase {
     func el(_ card: String, _ id: String) -> XCUIElement { element(card).descendants(matching: .any).matching(identifier: id).firstMatch }
     /// What the bar says waits: "1 to decide, 2 to acknowledge".
     var count: String { ["org.threads.toDecide", "org.threads.toAcknowledge", "org.threads.quiet"].compactMap { readOnce(el($0))?.label }.joined(separator: ", ") }
+
+    /// Opens the line of what he is through with on `card`, and each Request in it, where there is more than one.
+    func opensAll(_ card: String) {
+        el(card, "org.thread.boxes.earlier").tap()
+        rest(1)
+        let all = el(card, "org.thread.handled.all")
+        if all.exists { all.tap(); rest(1) }
+    }
 
     func menuRow(_ id: String) {
         press("session.menu")

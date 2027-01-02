@@ -26,14 +26,7 @@ extension OrgThreadCard {
                     .font(.footnote).foregroundStyle(OrgLightLook.quiet).fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("org.thread.closedWhy")
             }
-            if !c.past.isEmpty {
-                OrgLightHandled(words: OrgStatusWords.fold(c.past.flatMap(\.rows).map(\.box), light: true), open: past, id: "org.thread.boxes.earlier") {
-                    guard !past || !c.past.contains(where: { $0.inUse(his, holds: { OrgLight.hasWords(acts.draft($0)) }) }) else { return }
-                    list?.hold(card: row)
-                    his.set([OrgLightCard.pastKey], open: !past)
-                }
-                if past { requests(c.past, acts) }
-            }
+            if !c.past.isEmpty { lightPast(c, acts, open: past) }
             ForEach(c.approvals) { a in
                 OrgLightPlace(thread: t.id, box: a.key, shows: a) { OrgThreadApprovals(thread: t, mine: approvals.filter { $0.id == a.id }) }
             }
@@ -83,6 +76,36 @@ extension OrgThreadCard {
     private func wordsFollow(_ c: OrgLightCard) {
         guard canFollowUp, !closed, !inQuestion, !OrgThreadFollowUpSends.shared.inFlight.contains(followUpKey) else { return }
         OrgThreadFollowUpDraft.follows(c, on: t, card: followUpKey)
+    }
+
+    /// The Requests handled whole: one line, which opens to a line for each, and a key that turns them all. One he writes in folds by no press.
+    @ViewBuilder
+    private func lightPast(_ c: OrgLightCard, _ acts: OrgLightActs, open: Bool) -> some View {
+        let holds = { OrgLight.hasWords(acts.draft($0)) }, free = c.past.filter { !$0.inUse(his, holds: holds) }, shut = free.contains { !c.opens($0, his, holds: holds) }
+        HStack(spacing: 12) {
+            OrgLightHandled(words: OrgStatusWords.fold(c.past.flatMap(\.rows).map(\.box), light: true), open: open, id: "org.thread.boxes.earlier") {
+                guard !open || free.count == c.past.count else { return }
+                list?.hold(card: row)
+                c.turnPast(his, open: !open)
+            }
+            Spacer(minLength: 0)
+            if open, c.past.count > 1, !free.isEmpty {
+                Button(shut ? "Expand all" : "Collapse all") { list?.hold(card: row); c.turn(nil, his, open: shut) }
+                    .font(.subheadline).foregroundStyle(OrgLightLook.quiet).frame(minHeight: 32).walnutTouchTarget().buttonStyle(.plain)
+                    .accessibilityIdentifier("org.thread.handled.all")
+            }
+        }
+        if open {
+            ForEach(c.past, id: \.place) { q in
+                let whole = c.opens(q, his, holds: holds)
+                let turn = { if !q.inUse(his, holds: holds) { list?.hold(card: row); c.turn(q, his, open: !whole) } }
+                if whole {
+                    OrgLightRequestView(thread: t, request: q, now: now, busy: busy, canReply: canFollowUp && !closed, taskOf: handedTask, acts: acts, onFold: c.past.count == 1 ? nil : turn)
+                } else {
+                    OrgLightPlace(thread: t.id, box: q.headKey, shows: q.name) { OrgLightRequestFold(request: q, open: false, now: now, action: turn) }
+                }
+            }
+        }
     }
 
     private func requests(_ list: [OrgLightCard.Request], _ acts: OrgLightActs, after: Bool = false, live: OrgCardStreamLive.BoxLive? = nil, in writing: String? = nil) -> some View {

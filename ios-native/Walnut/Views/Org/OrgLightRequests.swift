@@ -54,6 +54,8 @@ extension OrgLightCard {
         var liveKey: String { "\nlive\n\(place)" }
         /// He opened its line (`OrgListVisit.Card.open`).
         var foldKey: String { "\nhandled\n\(place)" }
+        /// Handled whole, he opened it from its own line in the card's.
+        var lineKey: String { "\nline\n\(place)" }
     }
 
     /// A Request the server has named since (`was`: the card as it was drawn) stands in the place it had, with the box he may be in.
@@ -66,6 +68,33 @@ extension OrgLightCard {
                   !requests[..<i].contains(where: { $0.place == one.place }) else { continue }
             requests[i].stood = one.place
         }
+    }
+
+    /// He pressed Expand all: what comes to stand there later opens too, till he folds one.
+    static let allKey = "\nall"
+    /// Whether `q`, handled whole, is drawn whole in the card's open line, or is a line of its own there: one he opened is, and one he writes in.
+    @MainActor
+    func opens(_ q: Request, _ his: OrgListVisit.Card, holds: (_ box: String) -> Bool) -> Bool {
+        his.isOpen([Self.allKey, q.lineKey]) || q.inUse(his, holds: holds)
+    }
+    /// His press on the card's line. The only Request in it opens whole at once; what comes or goes later turns none of them.
+    @MainActor
+    func turnPast(_ his: OrgListVisit.Card, open: Bool) {
+        if open, past.count == 1 { his.set(past.map(\.lineKey), open: true) }
+        his.set([Self.pastKey], open: open)
+    }
+    /// His press on one of its lines (`q`), or on the key that turns them all (nil).
+    @MainActor
+    func turn(_ q: Request?, _ his: OrgListVisit.Card, open: Bool) {
+        guard let q else {
+            his.set([Self.allKey], open: open)
+            return his.set(past.map(\.lineKey), open: open)
+        }
+        if !open, his.isOpen([Self.allKey]) {
+            his.set(past.map(\.lineKey), open: true)
+            his.set([Self.allKey], open: false)
+        }
+        his.set([q.lineKey], open: open)
     }
 
     /// The places of the card's own parts, and its line for the Requests that are handled whole.

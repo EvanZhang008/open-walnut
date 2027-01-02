@@ -14,6 +14,8 @@ struct OrgLightRequestView: View {
     var lined = false
     /// The answer being written in it now.
     var live: OrgCardStreamLive.BoxLive? = nil
+    /// Opened from its line among those handled whole: its name folds it again.
+    var onFold: (() -> Void)? = nil
 
     @OrgOpened private var his
     @Environment(\.orgFeedHold) private var list
@@ -25,10 +27,12 @@ struct OrgLightRequestView: View {
         let open = his.isOpen([request.foldKey]), whole = open || !request.live
         VStack(alignment: .leading, spacing: 10) {
             if lined { Rectangle().fill(Color(uiColor: .separator)).frame(height: 0.5).padding(.top, 4).accessibilityHidden(true) }
-            if request.title != nil || (whole && request.about != nil) {
+            if onFold != nil || request.title != nil || (whole && request.about != nil) {
                 OrgLightPlace(thread: thread.id, box: request.headKey, shows: [request.title, whole ? request.about : nil]) {
                     VStack(alignment: .leading, spacing: 2) {
-                        if let title = request.title {
+                        if let onFold {
+                            OrgLightRequestFold(request: request, open: true, now: now, action: onFold)
+                        } else if let title = request.title {
                             Text(MarkdownParser.inline(title)).font(.body.weight(.semibold)).fixedSize(horizontal: false, vertical: true)
                                 .foregroundStyle(request.live ? AnyShapeStyle(.primary) : AnyShapeStyle(OrgLightLook.quiet))
                                 .handlingFilePathLinks()
@@ -79,6 +83,45 @@ struct OrgLightHandled: View {
     }
 }
 
+/// A Request handled whole, as a line: its name, when it last said something, and what became of it where the card's own line over it
+/// does not say that. Open, its name alone stands over what it holds.
+struct OrgLightRequestFold: View {
+    let request: OrgLightCard.Request
+    let open: Bool
+    let now: Date
+    let action: () -> Void
+
+    private var end: String {
+        let word = OrgStatusWords.fold(request.rows.map(\.box), light: true), at = request.rows.last { !$0.box.at.isEmpty }.map { orgBoxClock($0.box.at, now: now) }
+        return [word == OrgStatusWords.acknowledged ? nil : word, at].compactMap { $0 }.joined(separator: " \u{00B7} ")
+    }
+
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        // Beside the largest letters the time left the name no room: it stands under it.
+        let stacks = OrgThreadCardLayout.actionsStack(typeSize), name = request.title ?? (request.name.isEmpty ? "A picture" : request.name)
+        let row = stacks ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 6))
+        Button(action: action) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: "chevron.right").font(.caption.weight(.semibold)).rotationEffect(.degrees(open ? 90 : 0))
+                row {
+                    Text(MarkdownParser.inline(name)).font(.body.weight(.semibold)).lineLimit(open ? nil : 1).multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if !open { Text(end).font(.footnote).lineLimit(1).fixedSize(horizontal: !stacks, vertical: true) }
+                }
+            }
+            .foregroundStyle(OrgLightLook.quiet)
+            .frame(minHeight: 32)
+            .walnutTouchTarget()
+        }
+        .buttonStyle(.plain)
+        .accessibilityValue(open ? "Shown" : "Hidden")
+        .accessibilityIdentifier("org.thread.handled.one")
+    }
+}
+
 /// A card's foot: a box for a new Request, and the key that reads every answer he has had on his screen. A card with nothing that
 /// stands has the one box.
 struct OrgLightFoot: View {
@@ -94,7 +137,7 @@ struct OrgLightFoot: View {
     var body: some View {
         let live = card.live.count, his = OrgLight.hasWords(acts.card) || self.his.isOpen([Self.used])
         // With none that stands its one Request, open, has a box of its own. It is the one field, whatever comes to the card meanwhile.
-        if his || (live == 0 ? !(card.past.count == 1 && self.his.isOpen([OrgLightCard.pastKey])) : live > 1 || asked) {
+        if his || (live == 0 ? !(card.past.count == 1 && self.his.isOpen([OrgLightCard.pastKey]) && self.his.isOpen([OrgLightCard.allKey, card.past[0].lineKey])) : live > 1 || asked) {
             OrgLightFootRow(writes: his) {
                 field(live == 0 ? "Write in this thread" : "New request", label: live == 0 ? "Write in this thread" : "New request in this thread")
             } key: { if live > 1 { ackAll } }
