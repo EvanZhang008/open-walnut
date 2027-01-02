@@ -7924,13 +7924,12 @@ const hostCommandAnswers: Answers<WsOf> = {
   'host.oldPrograms': hostLocal('host.oldPrograms', async (_cmd, from) => {
     const home = gatewayClientHomes.get(from)
     const now = home ? walnutScope.whereNow(home) : ''
-    return {
-      ...await oldPrograms.look({
-        keys: home ? [...new Set([walnutScope.keyOf(home), walnutScope.pathKeyOf(now)])] : [],
-        alsoOurs: serverDataHomes().filter((dir) => !!home && servedWalnutOf(dir) === now).map((dir) => walnutScope.pathKeyOf(dir)),
-        walnutId: home ? leaderBook.recordOf(home)?.walnutId ?? null : null,
-      }),
-    }
+    const answer = await oldPrograms.look({
+      keys: home ? [...new Set([walnutScope.keyOf(home), walnutScope.pathKeyOf(now)])] : [],
+      alsoOurs: serverDataHomes().filter((dir) => !!home && servedWalnutOf(dir) === now).map((dir) => walnutScope.pathKeyOf(dir)),
+      walnutId: home ? leaderBook.recordOf(home)?.walnutId ?? null : null,
+    })
+    return { ...answer }
   }),
   'desktop.updateStatus': hostLocal('desktop.updateStatus', () => desktopUpdate.status()),
   'desktop.restart': hostLocal('desktop.restart', (cmd) => desktopUpdate.restart(cmd.token, cmd.force), true),
