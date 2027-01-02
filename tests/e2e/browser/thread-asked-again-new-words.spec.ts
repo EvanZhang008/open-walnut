@@ -423,6 +423,15 @@ for (const [s, [w, h]] of SIZES.entries()) for (const look of ['looks', 'light']
     const now = was && await stands()
     if (was && now) expect({ pushed: now.head > was.head + 1, over: now.option < was.option - 1 }, `${at('asked again')}: ${JSON.stringify({ was, now })}`).toEqual({ pushed: false, over: false })
     await expect(options.last(), `${at('asked again')}: in sight`).toBeInViewport()
+    // His caret went on to the Request's own field, which may stand under the list's end: his next letter brings it in sight, and not before.
+    if (look === 'light' && view === 'conversation') {
+      const caret = page.locator('[data-thread-id] textarea:focus')
+      await page.keyboard.type('A')
+      await expect(caret, `${at('asked again')}: he writes on where his caret is`).toHaveValue('A')
+      // All of it, but for the part of a pixel a list that scrolls by whole ones leaves.
+      await expect(caret, `${at('asked again')}: what he writes is in sight`).toBeInViewport({ ratio: 0.97 })
+      await page.keyboard.press('Backspace')
+    }
     if (view === 'list') expect((await pane.getByTestId('thread-sweep').innerText()).replace(/\s+/g, ' '), 'the line over the list counts it').toMatch(/1 (needs you|to decide)/)
   }
 })

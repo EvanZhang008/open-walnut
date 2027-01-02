@@ -117,8 +117,8 @@ export const sendsFrom = (leave: CardLeave, t: OrgThread, post: (text: string, i
 
 /** Words, a picture or a file in the field of `root`, or a voice on its way into it. */
 const fieldHolds = (root: Element | null) => !!root && !fieldEmpty(root);
-/** The focus into `field`, brought into view the way every jump of a Threads list is (the list's keepers told first). */
-const goTo = (field: HTMLTextAreaElement | null) => { if (!field) return; field.focus({ preventScroll: true }); jumpTo(field, { block: 'nearest' }); };
+/** The focus into `field`, brought into view (`brings`) the way every jump of a Threads list is (the list's keepers told first). */
+const goTo = (field: HTMLTextAreaElement | null, brings = true) => { if (!field) return; field.focus({ preventScroll: true }); if (brings) jumpTo(field, { block: 'nearest' }); };
 
 /** In the place of words he sent, once a message of the card says them. */
 const SENT_BELOW = 'Sent, see below';
@@ -280,7 +280,9 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     for (const s of all) stood(s, true);
     return () => { for (const s of all) stood(s, false); };
   }, [slot, sent, before, stood]);
-  useEffect(() => { if (presses) goTo(fieldIn(root.current)); }, [presses]);
+  // The page took his caret to it (goesOn): no press of his, so what he reads stays where it is till his first letter there brings it in sight.
+  const taken = useRef(false);
+  useEffect(() => { if (presses) goTo(fieldIn(root.current), !taken.current); }, [presses]);
   // He sent from it and has written nothing since, whether or not his words stand over it (threads_keys_below).
   const went = useRef(false);
   // Closed in the step he leaves it, before any press: a click on Reply takes the focus out first, and a close that came after it lost
@@ -311,7 +313,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     if (drag) { if (!open) setOpen(true); return; }
     // Opened by him: no field left empty by a send, which closes.
     his.onPointerDownCapture();
-    went.current = false;
+    went.current = taken.current = false;
     // While his words are on their way they stand over the field: he wants to write more, so it is his again.
     if (open && sent) { makeRoom(); setPresses((n) => n + 1); return; }
     if (open) { if (holds()) goTo(fieldIn(root.current)); else close(); return; }
@@ -320,7 +322,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     setPresses((n) => n + 1);
   };
   // He goes on in the field under his sent words: it shows again, drawn before what he types lands in it, and clear of the card's pinned last row.
-  const again = () => { const field = fieldIn(root.current); if (!field || (open && !sent)) return; const at = open ? (light ? fieldStays(field, sentFrom(field)) : null) : asMessage && !light ? null : fieldStays(field, seated(field) ? sentFrom(field) : readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
+  const again = () => { const field = fieldIn(root.current), byPage = taken.current; taken.current = false; if (field && byPage) jumpTo(field, { block: 'nearest' }); if (!field || (open && !sent)) return; const at = open ? (light ? fieldStays(field, sentFrom(field)) : null) : asMessage && !light ? null : fieldStays(field, seated(field) ? sentFrom(field) : readyFrom.current); flushSync(() => { makeRoom(); setOpen(true); }); keepField(at); jumpTo(field, { block: 'nearest' }); };
   const onWords = (value: string) => {
     if (value) { makeRoom(); went.current = false; }
     if (!onWay.current) noteBegun(draft, value, at, undefined, hadTo(t), over?.(), leftOpen(), standsHere());
@@ -366,7 +368,7 @@ export function useBoxReply(t: OrgThread, b: Box & Pick<AsBegun, 'onAsk'>, to: B
     // One whose message stands in another box of the card, never in this Request, is said there.
     sent: asMessage ? before.filter((s) => !saidBelow(s) || run.some((x) => x.messages.some((m) => filedAs(s, m)))) : [],
     standReady,
-    goesOn: () => { makeRoom(); setOpen(true); setPresses((n) => n + 1); },
+    goesOn: () => { taken.current = true; makeRoom(); setOpen(true); setPresses((n) => n + 1); },
     // Words of his stand in it, sent or not: it stays in sight though its key is gone.
     keeps: !!sent || before.length > 0 || waiting.length > 0,
     writes: waiting.length > 0 || holds(),
