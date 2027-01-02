@@ -13,6 +13,7 @@ import type { Topic } from '@/api/topics';
 import { useConfirm } from '@/hooks/useConfirm';
 import { AgentText } from '@/components/common/AgentText';
 import { ICON_CLOSE, ICON_CROSS, ICON_PLUS } from '@/components/common/Icons';
+import { namesNow } from '@/components/org/org-threads-state';
 import { useOrgThreads } from '@/components/org/useOrgThreads';
 import type { PickedMember } from './topic-dialogs';
 import { MemberPicker } from './MemberPicker';
@@ -32,7 +33,7 @@ function memberLine(m: Topic['members'][number]): string {
 function HostThread({ topic }: { topic: Topic }) {
   const link = topic.thread;
   const state = useOrgThreads(link?.node, !!link, { card: link?.threadId });
-  const t = link ? state.threads?.find((x) => x.id === link.threadId) : undefined;
+  const t = link ? state.threads?.find((x) => x.id === namesNow(state, link.threadId)) : undefined;
   if (!link) return null;
   return (
     <section className="topic-side-block" data-testid="topic-host-thread">

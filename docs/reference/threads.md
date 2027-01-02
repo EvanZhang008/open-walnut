@@ -2550,8 +2550,9 @@ stays stored with every word, for it may hold his words or an answer that stand 
 to find. A call that names it by its id reads it and writes on it (`threads-named.ts`: a request with the id
 in its path, its query or as a value of its body, the lookup behind a link, his reply, a turn's card lines), and a search
 finds it (`search/thread-index.ts`). On the page every place that draws one card names it by its id, and one the node's
-list does not hold is read by that id, for that place alone (`web/src/components/org/named-threads.ts`). Reopened it is an
-open thread. One written on and left closed is in sight for a week more; a title, its line of where it stands (`latest`), a
+list does not hold is read by that id, for that place alone (`web/src/components/org/named-threads.ts`), and again when a
+change names it. The id of a thread merged into another names that other one there, drawn once. Reopened it is an open
+thread. One written on and left closed is in sight for a week more; a title, its line of where it stands (`latest`), a
 mark or his closing it once more leaves it where it is. Until
 2027-01-01 a sweep deleted it after the week, and past 200 on a node sooner. An older release still does both on
 the data it opens. Nothing takes a thread or a message out of the store but the places listed, with a reason each, in

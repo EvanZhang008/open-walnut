@@ -2,6 +2,7 @@
  * A card closed 20 days ago is in no list and still opens wherever a card opens (web/src/components/org/named-threads.ts):
  * from a search result (Home's, the phone's, the Threads view's own), from its card in an old chat and from a link of its
  * id. It reads as closed with all its messages, and asks for nothing. The list beside it holds not one card more.
+ * The id of a card merged into another opens that other card, there once.
  * Reopened, it is an ordinary open card of the list. At 1568 and at 390, in today's look and with the lighter cards.
  *
  * Real: server, tasks, sessions, threads, and every read and write of a card. Stubbed: the thread lane of the search
@@ -36,6 +37,8 @@ const cards = (what: string) => Object.fromEntries(WALKS.map((w) => [w.name, { i
 const SEARCHED = cards('Pear espalier'), CHATTED = cards('Compost bay'), LINKED = cards('Rain barrel')
 const FOUND = { id: `th-${hex()}`, title: `Quince hedge ${STAMP}` }
 const OPEN = `th-${hex()}`, RECENT = `th-${hex()}`
+/** Cards merged 20 days ago: one into a card closed two days ago, one into a card itself closed 20 days ago. Beside them an open card and a third old one. One set for each width. */
+const FOLDED = Object.fromEntries(WIDTHS.map((width) => [width, { open: `th-${hex()}`, recent: `th-${hex()}`, intoRecent: `th-${hex()}`, long: `th-${hex()}`, intoLong: `th-${hex()}`, third: `th-${hex()}` }])) as Record<number, Record<'open' | 'recent' | 'intoRecent' | 'long' | 'intoLong' | 'third', string>>
 const SAYS = { first: 'The wall side holds the heat longest.', second: 'Two wires, forty centimetres apart.', last: 'Prune it in August, not in winter.' }
 
 const LAST_AT = ago(21, 5)
@@ -53,8 +56,21 @@ const around = () => [
   { id: RECENT, title: `Gate hinge ${STAMP}`, titled: true, state: 'answered', createdAt: ago(3), updatedAt: ago(2), by: 'human', closed: { how: 'acked', at: ago(2), by: 'human' }, messages: [{ id: `tm-${RECENT.slice(3)}`, at: ago(3), text: 'Oil the hinge.', via: 'chat', readAt: ago(3), answer: { at: ago(3), text: 'Oiled.' } }] },
 ]
 
+/** The record a merge 20 days ago left of `id`. */
+const mergedLong = (id: string, title: string, into: { id: string; title: string }) => ({ id, title, titled: true, state: 'answered', createdAt: ago(25), updatedAt: ago(20), by: 'human', messages: [], closed: { how: 'dropped', at: ago(20), by: 'human', told: true }, mergedInto: { ...into, at: ago(20), by: 'human' } })
+const foldedRows = (f: (typeof FOLDED)[number]) => {
+  const recent = { id: f.recent, title: `Onion bed ${STAMP}` }, long = { id: f.long, title: `Leek bed ${STAMP}` }
+  return [
+    { id: f.open, title: `Carrot bed ${STAMP}`, titled: true, state: 'answered', createdAt: ago(2), updatedAt: ago(1), by: 'human', reply: 'Sown in rows.', replyAt: ago(1), messages: [{ id: `tm-${f.open.slice(3)}`, at: ago(2), text: 'Sow the carrots.', via: 'chat', readAt: ago(2), answer: { at: ago(1), text: 'Sown in rows.' } }] },
+    { ...old(recent), closed: { how: 'acked', at: ago(2), by: 'human' }, was: [f.intoRecent] },
+    mergedLong(f.intoRecent, `Shallot bed ${STAMP}`, recent),
+    { ...old(long), was: [f.intoLong] },
+    mergedLong(f.intoLong, `Chive bed ${STAMP}`, long),
+    old({ id: f.third, title: `Garlic bed ${STAMP}` }),
+  ]
+}
 const made: string[] = []
-const garden = { id: '', sid: '', title: '' }, shed = { id: '', sid: '', title: '' }, lead = { id: '', sid: '', title: '' }
+const garden = { id: '', sid: '', title: '' }, shed = { id: '', sid: '', title: '' }, lead = { id: '', sid: '', title: '' }, beds: Record<number, { id: string; sid: string; title: string }> = Object.fromEntries(WIDTHS.map((w) => [w, { id: '', sid: '', title: '' }]))
 let release: RestoreServerFlags | null = null
 
 test.describe.configure({ mode: 'default' })
@@ -68,6 +84,10 @@ test.beforeAll(async ({ request }) => {
   Object.assign(garden, await taskWithThreads(request, `Garden walls ${STAMP}`, made))
   Object.assign(lead, await taskWithThreads(request, `Garden talk ${STAMP}`, made))
   Object.assign(shed, await taskWithThreads(request, `Tool shed ${STAMP}`, made))
+  for (const width of WIDTHS) {
+    Object.assign(beds[width]!, await taskWithThreads(request, `Onion beds ${width} ${STAMP}`, made))
+    writeLeadThreads(walnutHome, beds[width]!.id, foldedRows(FOLDED[width]!))
+  }
   writeLeadThreads(walnutHome, garden.id, [...around(), ...Object.values(SEARCHED).map((c) => old(c)), old(FOUND)])
   writeLeadThreads(walnutHome, lead.id, Object.values(CHATTED).map((c) => old(c, MOCK_SESSION_ID)))
   writeLeadThreads(walnutHome, shed.id, Object.values(LINKED).map((c) => old(c)))
@@ -230,3 +250,50 @@ test('the search of the Threads view itself draws it among its hits; the list un
   await expect(cardIn(group, RECENT)).toBeVisible()
   expect((await group.innerText()).match(/Archived\s+(\d+)/)?.[1]).toBe('1')
 })
+
+for (const width of WIDTHS) {
+  test(`the id of a card merged into another opens that one card, asked for once, at ${width}`, async ({ page }) => {
+    const f = FOLDED[width]!, node = beds[width]!, asked: string[] = []
+    page.on('request', (r) => { const id = new URL(r.url()).pathname.match(/\/threads\/(th-[a-f0-9]+)$/)?.[1]; if (id && r.method() === 'GET') asked.push(id) })
+    const pane = await openPane(page, node.sid, 1568, flagsOf(false))
+    if (width !== 1568) await page.setViewportSize({ width, height: 844 })
+    const list = pane.getByTestId('org-threads'), group = archived(list)
+    const asks = (threadId: string) => page.evaluate((detail) => { window.dispatchEvent(new CustomEvent('walnut:open-thread-link', { detail })) }, { threadId, node: node.id })
+    /** The Archived group: its count, and each card it draws. */
+    const drawn = async () => ({ count: (await group.innerText()).match(/Archived\s+(\d+)/)?.[1], ids: (await group.locator('[data-testid="org-thread"]').evaluateAll((els) => els.map((e) => e.getAttribute('data-thread-id')))).sort() })
+    /** The open card changes on the server, and the list shows it: one more read of the list. */
+    const listChanges = async (title: string) => {
+      expect((await page.request.patch(`/api/v1/tasks/${node.id}/threads/${f.open}`, { data: { title } })).ok()).toBe(true)
+      await expect(cardIn(list, f.open)).toContainText(title)
+    }
+    await expect(cardIn(list, f.open)).toBeVisible({ timeout: 30_000 })
+
+    // Into a card the list holds: that card opens, and it is there once.
+    await asks(f.intoRecent)
+    await readsClosed(cardIn(group, f.recent).first())
+    expect(await drawn()).toEqual({ count: '1', ids: [f.recent] })
+    for (let i = 1; i <= 3; i++) await listChanges(`Carrot row ${i}`)
+    expect(await drawn()).toEqual({ count: '1', ids: [f.recent] })
+    expect(asked).toEqual([f.intoRecent])
+    await shot(page, `${width}-merged-into-recent`)
+
+    // Another old card beside it: each once.
+    await asks(f.third)
+    await readsClosed(cardIn(group, f.third).first())
+    expect(await drawn()).toEqual({ count: '2', ids: [f.recent, f.third].sort() })
+
+    // Into a card that is an old one itself: that one opens, never the record of the merge.
+    asked.length = 0
+    await asks(f.intoLong)
+    await readsClosed(cardIn(group, f.long).first())
+    expect(await drawn()).toEqual({ count: '2', ids: [f.recent, f.long].sort() })
+    await listChanges('Carrot row 4')
+    expect(asked).toEqual([f.intoLong])
+    await shot(page, `${width}-merged-into-old`)
+
+    // A change of the old card elsewhere, with the card open: read again, and drawn.
+    expect((await page.request.patch(`/api/v1/tasks/${node.id}/threads/${f.long}`, { data: { title: 'Leek bed by the gate' } })).ok()).toBe(true)
+    await expect(cardIn(group, f.long)).toContainText('Leek bed by the gate')
+    expect(await drawn()).toEqual({ count: '2', ids: [f.recent, f.long].sort() })
+  })
+}

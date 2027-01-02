@@ -1039,7 +1039,7 @@ function OrgThreadsCards({ name, owner, state: served, tasks, onFollowUp, now: n
     else if (snoozedIds.has(t.id)) openList('snoozed', true);
     else if (hiddenAll.some((x) => x.id === t.id)) openList('hidden', true);
   };
-  const focused = useFocusedThread(owner?.id, all, rootRef, showCard);
+  const focused = useFocusedThread(owner?.id, all, rootRef, showCard, undefined, served.went);
   // A thread whose work waits on his approval opens where it is folded, once per approval, so the
   // approval on its card is in sight; folded again by him, it stays folded (ThreadApprovals.tsx).
   useRevealApprovalThreads(foldNode, all, tasks, revealCard);

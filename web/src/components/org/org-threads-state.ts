@@ -11,6 +11,8 @@ import type { ApprovalPress } from '@/components/approvals/ApprovalPrompts';
 
 export interface OrgThreadsState {
   threads: OrgThread[] | null;
+  /** The id the caller named a card by (useOrgThreads `card`, `asked`) is of one merged into another: `to` is the card it names now. */
+  went?: { from: string; to: string } | undefined;
   error: string | null;
   /** `card`: the card he acted on (useLeaveCard.ts), which an Acknowledge or a Snooze takes away in this frame. */
   /** `quiet`: a write he did not make himself (a passive read mark): a refusal is logged, never shown to him. */
@@ -113,3 +115,6 @@ export type LeftFailure = WriteFailure;
 
 /** The outcome of a write he started with `leave`: taken (with the thread's record when the server answered with it), or not. */
 export type LeaveSettle = (ok: boolean, saved?: OrgThread, why?: string) => void;
+
+/** The card `id` names now, as `state` has it: itself, or the one it was merged into. */
+export const namesNow = (state: Pick<OrgThreadsState, 'went'>, id: string): string => (state.went?.from === id ? state.went.to : id);

@@ -12,6 +12,7 @@ import { jumpTo, scrollerOf, untilHisInput } from '@/hooks/scroll-jump';
 import { viewOf } from '@/utils/clip-ancestors';
 import { insideAwayHome } from '@/utils/home-away';
 import { askedBesideIn, decisionPastEnd, forHimIn, forHimPastEnd } from './land-on-decision';
+import { namesNow, type OrgThreadsState } from './org-threads-state';
 import { barPinnedPx } from './thread-list-bar-model';
 import { LIST_BAR, STAND_IN, barEndOf, listBarOf } from './thread-list-read';
 
@@ -310,9 +311,10 @@ export function goToHim(card: HTMLElement | null | undefined): boolean {
  * A view's side of an ask (OrgThreads, TopThread): once its list holds the asked
  * thread, `reveal` makes it show (its section opens, the top steps to it), the card's top scrolls into view inside `root` (scrollCardToTop; `target`, the
  * selector of what to bring up instead, for a view that has a closer place for the ask), and the id
- * it returns marks it a moment. Each view takes one ask once.
+ * it returns marks it a moment. Each view takes one ask once. `went`: the asked card was merged into another, which is
+ * the one brought up (useOrgThreads).
  */
-export function useFocusedThread<T extends { id: string }>(node: string | undefined, list: readonly T[] | null, root: RefObject<HTMLElement | null>, reveal: (t: T, where: FocusAt) => void, target?: (id: string, where: FocusAt) => string | null): string | null {
+export function useFocusedThread<T extends { id: string }>(node: string | undefined, list: readonly T[] | null, root: RefObject<HTMLElement | null>, reveal: (t: T, where: FocusAt) => void, target?: (id: string, where: FocusAt) => string | null, went?: OrgThreadsState['went']): string | null {
   const askTick = useThreadFocusTick();
   const dest = useDestination();
   const [focused, setFocused] = useState<{ id: string; seq: number; dest: number; where: FocusAt } | null>(null);
@@ -329,7 +331,7 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     const ask = askOf(node);
     if (!node || !ask || !list || ask.seq <= handled.current) return;
     // A list read before the thread was there keeps the ask for the next read.
-    const t = recordAsked(list, ask.thread, ask.where);
+    const t = recordAsked(list, namesNow({ went }, ask.thread), ask.where);
     if (!t) return;
     handled.current = ask.seq;
     // A view kept on Home while another page shows brings the card up for when Home is back, and
@@ -337,9 +339,9 @@ export function useFocusedThread<T extends { id: string }>(node: string | undefi
     // it (the Org page's side panel, its chat still loading) found it gone and marked no card.
     if (!insideAwayHome(root.current)) takeThreadFocus(node, ask.thread);
     reveal(t, ask.where);
-    setFocused({ id: ask.thread, seq: ask.seq, dest: destination, where: ask.where });
+    setFocused({ id: t.id, seq: ask.seq, dest: destination, where: ask.where });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once per ask, on the list as it is then
-  }, [askTick, node, list]);
+  }, [askTick, node, list, went]);
   // A later jump (another thread, a parent card) takes the mark: this one goes at once. Read from
   // the state as it is when the update runs, never from this render's: an ask this view took in
   // the same commit (the effect above) has already put its own mark there, and clearing by the
