@@ -31,6 +31,7 @@ import { useLeanCallback } from '@/hooks/useLeanCallback';
 import { useExperimental } from '@/hooks/useExperimental';
 import { resolveTaskSessionId } from '@/utils/session-status';
 import { fullTime, timeAgo } from '@/utils/time';
+import { countRenderOf } from '@/utils/render-count';
 import { scrollBoxOf } from '@/utils/open-at-newest';
 import { RouteShownSignalContext } from '@/contexts/RouteShownContext';
 import { keepAt, placeInList, type Place } from '@/hooks/scroll-jump';
@@ -85,6 +86,8 @@ const WORDS = 40;
 const ITEM = '[data-testid="thread-time-item"]';
 const NONE: readonly Stood[] = [];
 
+/** What an item that is no card of a task below is handed for `whole`: it asks for none. */
+const NO_CARD = (): null => null;
 const itemId = (c: Conversation): string => c.id;
 /** `ids` but those `gone` names; the very same set when it names none of them, so holding it again draws nothing. */
 const without = (ids: ReadonlySet<string>, gone: (id: string) => boolean): ReadonlySet<string> => {
@@ -195,6 +198,7 @@ const isLine = (c: Conversation, at: { light: boolean; greyed: boolean; open: bo
 
 /** One conversation as this list and the Card view (OneCardView.tsx) draw it. */
 export const TimeItem = memo(function TimeItem(p: ItemProps & FieldProps & { whole: (t: OrgThread) => ReactNode; /** Open by no press of his on its line (the Card view): what is handled in it stands as one line, till he opens that. */ folds?: boolean; /** A jump to its thread goes to this one of its conversations. */ first: boolean }) {
+  countRenderOf('TimeItem', p.c.id);
   const { open } = p, came = useHeld(), its = useRef({ held: came, line: false });
   const pressed = useAckStaysOf((m) => boxesIn(p.c).map((b) => { const a = pressedAck(m, p.c, b); return a ? `${a.id} ${a.at}` : ''; }).join('\n'));
   const c = useMemo((): Conversation => {
@@ -250,6 +254,8 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   threads: readonly OrgThread[]; root: RefObject<HTMLElement | null>; handle: Ref<TimeListHandle>; /** The conversation he read as the list left the page: drawn to at once when it is back. */ from?: string; /** Which list this is: its node, and what of it he picked to see. */ name: string; /** Approvals waiting on its threads. */ waiting: number; /** Told which of them need him: the number over the list. */ onNeeds: (n: TimeNeeds | null) => void; whole: (t: OrgThread) => ReactNode;
 }) {
   const { shared, now, owner } = item, joined = useLightCard();
+  // One function for every draw of the list, which makes its own anew each time: an item handed that one was drawn at each, twice a swipe of his finger.
+  const toCard = useLeanCallback(item.toCard, []);
   // What comes to an item he has in sight waits behind its "1 new" (useNewsLater.ts).
   const { threads, news: later } = useNewsLaterIn(useReplacedLaterIn(given), joined);
   // The read ones he opened, this visit only.
@@ -461,7 +467,7 @@ export function ConversationList({ threads: given, root, handle, from, name, wai
   const stands = [...drawn, ...under].filter((c) => c.b && !isLine(c, { light: joined, greyed: greyed.has(c.id), open: opened.has(c.id), kept: keeps(c), first: isFirst(c) }));
   const holder = new Map<string, string>();
   for (const [id, c] of firsts) { const own = stands.filter((x) => x.t.id === id); holder.set(id, (own.find((x) => x.id === fieldAt.get(id)) ?? own.find((x) => x === c) ?? own[0] ?? c).id); }
-  const drawOne = (c: Conversation, behind = false) => <TimeItem key={c.id} c={c} behind={behind} fieldAt={holder.get(c.t.id) === fieldAt.get(c.t.id) ? fieldAt.get(c.t.id) : undefined} onField={onField} begins={holder.get(c.t.id) === c.id} wrote={wroteOn.has(c.t.id)} open={opened.has(c.id)} kept={keeps(c)} first={isFirst(c)} onOpen={onOpen} onStood={onStood} {...item} />;
+  const drawOne = (c: Conversation, behind = false) => <TimeItem key={c.id} c={c} behind={behind} fieldAt={holder.get(c.t.id) === fieldAt.get(c.t.id) ? fieldAt.get(c.t.id) : undefined} onField={onField} begins={holder.get(c.t.id) === c.id} wrote={wroteOn.has(c.t.id)} open={opened.has(c.id)} kept={keeps(c)} first={isFirst(c)} onOpen={onOpen} onStood={onStood} {...item} toCard={toCard} whole={c.b ? NO_CARD : item.whole} />;
   const draw = (r: Row) => {
     if (!isHandled(r)) return drawOne(r);
     // One of them he opened, or a jump did, is in sight with the line it is behind.

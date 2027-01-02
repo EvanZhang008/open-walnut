@@ -7,6 +7,7 @@
  *  3. What he writes there reads nothing, and stands in the item once.
  *  5. His press there can be taken back wherever that answer is drawn: on its card in the List, and in the item once he is back.
  *  4. What is not for him is two lines at the end, "WIP" and "Done", each with its own under it; both are shut when he comes.
+ *  6. A swipe of his finger over the list draws none of its conversations again.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test'
 import { discoverBrowserFixture } from './codex-test-audit'
@@ -191,3 +192,27 @@ for (const width of WIDTHS) {
     await expect(answer(items(page, width).filter({ hasText: ONE }), ONE), 'the other press stands').not.toHaveAttribute('data-needs-him', /.*/)
   })
 }
+
+test('390: a swipe over the list draws none of its conversations again', async ({ page }) => {
+  await page.addInitScript(() => { (window as unknown as { __walnutRenderCounts: Record<string, number> }).__walnutRenderCounts = {} })
+  await open(page, 390)
+  const list = scroller(page), box = (await list.boundingBox())!, cdp = await page.context().newCDPSession(page)
+  await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: true })
+  await setScroll(page, 0)
+  await framesDrawn(page, 10)
+  // A new minute draws the ages on the items: the swipes are over before one.
+  await expect.poll(() => Date.now() % 60_000, { timeout: 20_000 }).toBeLessThan(50_000)
+  await page.evaluate(() => { (window as unknown as { __walnutRenderCounts: Record<string, number> }).__walnutRenderCounts = {} })
+  const x = box.x + box.width / 2, from = Math.min(box.y + box.height, 844) - 30
+  for (let swipe = 0; swipe < 3; swipe++) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y: from }] })
+    for (let y = from - 15; y >= box.y + 90; y -= 15) { await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] }); await framesDrawn(page, 1) }
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    await framesDrawn(page, 10)
+  }
+  expect(await list.evaluate((el) => el.scrollTop), 'the list went with his finger').toBeGreaterThan(100)
+  const drawn = await page.evaluate(() => (window as unknown as { __walnutRenderCounts: Record<string, number> }).__walnutRenderCounts)
+  expect(drawn.OrgThreads ?? 0, 'the list itself heard his finger come and go').toBeGreaterThanOrEqual(3)
+  // The card of a task below (its item is named so) is the list's own card, asked of the list at each of its draws.
+  expect(Object.entries(drawn).filter(([k]) => k.startsWith('TimeItem@') && !k.endsWith('/card'))).toEqual([])
+})

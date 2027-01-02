@@ -97,6 +97,7 @@ const BUDGET_TESTS_IN: Record<string, readonly string[]> = {
   'thread-reply-entries.spec.ts': ['with the close motion: the answer he acknowledged alone fades where it stands with nothing drawn over it, then the answer below takes its place; the card stays'],
   // Eight keys typed in the search field draw the list of threads 0 times.
   'threads-view-search.spec.ts': ['the pane keeps its field, shows the found threads as their cards in rank order, and gives the list back'],
+  'thread-light-conversation.spec.ts': ['390: a swipe over the list draws none of its conversations again'],
 }
 
 /** Found by a rule, and not a speed budget. */
