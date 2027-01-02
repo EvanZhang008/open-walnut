@@ -202,22 +202,29 @@ describe('the instance lock under processes that take it at once', () => {
   }, 60_000)
 
   it('negative control: one file that a taker removes when it judged it stale lets two win', async () => {
-    let doubles = 0
-    for (let seed = 1; seed <= 40 && doubles === 0; seed++) {
-      const lock = tmp()
-      fs.writeFileSync(lock, dead())
-      const winners = await race(8, seed, async (pid, f) => {
-        // The naive way: read, judge, unlink, link our own.
-        const text = await f.readFile(lock, 'utf8').catch(() => null)
-        if (text && isAlive(JSON.parse(String(text)).pid)) return false
-        await f.unlink(lock).catch(() => {})
-        const t = `${lock}.${pid}.tmp`
-        await fsp.writeFile(t, JSON.stringify({ token: `t${pid}`, pid, clock: 'test', takenAt: 0 }))
-        try { await f.link(t, lock); return true } catch { return false } finally { await fsp.unlink(t).catch(() => {}) }
-      })
-      if (winners > 1) doubles++
+    // The order that breaks it, by hand: one judges the file stale, another takes it whole, the first goes on.
+    // By chance over 40 rounds it came late or not at all on a machine whose disk answers in one order.
+    const lock = tmp()
+    fs.writeFileSync(lock, dead())
+    let taken!: () => void
+    const other = new Promise<void>((r) => { taken = r })
+    const naive = async (pid: number, judged: () => Promise<void>): Promise<boolean> => {
+      // The naive way: read, judge, unlink, link our own.
+      const text = await fsp.readFile(lock, 'utf8').catch(() => null)
+      if (text && isAlive(JSON.parse(text).pid)) return false
+      await judged()
+      await fsp.unlink(lock).catch(() => {})
+      const t = `${lock}.${pid}.tmp`
+      await fsp.writeFile(t, JSON.stringify({ token: `t${pid}`, pid, clock: 'test', takenAt: 0 }))
+      try { await fsp.link(t, lock); return true } catch { return false } finally { await fsp.unlink(t).catch(() => {}) }
     }
-    expect(doubles).toBeGreaterThan(0)
+    let first!: () => void
+    const judgedFirst = new Promise<void>((r) => { first = r })
+    const slow = naive(10_001, () => { first(); return other })
+    await judgedFirst
+    const quick = await naive(10_002, async () => {})
+    taken()
+    expect([quick, await slow]).toEqual([true, true])
   }, 60_000)
 
   /** A file system whose first link of `name` waits for `gate`. */
