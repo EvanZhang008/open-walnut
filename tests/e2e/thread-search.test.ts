@@ -11,7 +11,9 @@
  * Real: server, threads store, search index and wiring, routes. Mocked: constants.
  */
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs/promises'
+import path from 'node:path'
 import type { Server } from 'node:http'
 import { createMockConstants } from '../helpers/mock-constants.js'
 
@@ -137,6 +139,29 @@ describe('thread search on a real server', () => {
     expect(await listed()).not.toContain(blueberry)
     expect((await api(`/tasks/${lead}/threads/${blueberry}`, { reopen: true })).status).toBe(200)
     expect(await listed()).toContain(blueberry)
+  }, 60_000)
+
+  it('a card an older release deleted, put back from the history, is found closed and by its id, is in no list, and goes again when it is taken back', async () => {
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 3600_000).toISOString(), id = 'th-0000000000b1', aside = path.join(WALNUT_HOME, 'aside'), door = '/api/v1/org/threads-one-shape'
+    const git = (...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', ...args], { cwd: aside })
+    await fs.mkdir(path.join(aside, 'org', 'threads'), { recursive: true })
+    await fs.writeFile(path.join(aside, 'org', 'threads', `${lead}.json`), JSON.stringify({ version: 1, taskId: lead, threads: [{
+      id, title: 'Gooseberry bush', titled: true, state: 'answered', createdAt: ago(40), updatedAt: ago(30), by: 'human', closed: { how: 'acked', at: ago(30), by: 'human' },
+      messages: [{ id: 'tm-0000000000b1', at: ago(39), text: 'Should the gooseberry bush be thinned?', via: 'chat', answer: { text: 'Yes, in late winter.', at: ago(38) }, readAt: ago(37) }] }] }))
+    git('init', '-q'); git('add', '-A'); git('commit', '-qm', 'x')
+    const cards = async () => (await api<{ threads: Array<{ id: string }> }>('GET', `/api/v1/tasks/${lead}/threads`)).json.threads.map((t) => t.id), before = await cards()
+    expect((await api('POST', door, { step: 'swept_back', dry_run: true, threads: [id] })).status).toBe(400)
+    const dry = await api<{ at: string; cards: { first: string[] } }>('POST', door, { step: 'swept_back', dry_run: true, history: aside })
+    expect([dry.status, dry.json.cards.first]).toEqual([200, [id]])
+    const wrote = await api<{ at: string; cards: { back: number }; failed: string[] }>('POST', door, { step: 'swept_back', dry_run_at: dry.json.at, threads: [id] })
+    expect([wrote.status, wrote.json.cards.back, wrote.json.failed]).toEqual([200, 1, []])
+    await vi.waitFor(async () => expect((await threadRows('gooseberry thinned'))[0]?.thread).toMatchObject({ threadId: id, closed: true }), { timeout: 15_000, interval: 100 })
+    const one = await api<{ thread: { closed?: unknown; messages: Array<{ text: string }> } }>('GET', `/api/v1/tasks/${lead}/threads/${id}`)
+    expect([one.status, !!one.json.thread.closed, one.json.thread.messages[0]!.text]).toEqual([200, true, 'Should the gooseberry bush be thinned?'])
+    expect(await cards()).toEqual(before)
+    const back = await api<{ taken_back: number }>('POST', door, { step: 'swept_back', restore: 'all', written: wrote.json.at })
+    expect([back.status, back.json.taken_back]).toEqual([200, 1])
+    await vi.waitFor(async () => expect(await threadRows('gooseberry thinned')).toEqual([]), { timeout: 15_000, interval: 100 })
   }, 60_000)
 
   it('the switch off finds nothing and deletes the thread index; on again brings it back', async () => {

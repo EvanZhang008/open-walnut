@@ -108,6 +108,8 @@ const NOT_OWED: Record<string, string> = {
   'src/core/org/thread-requests-replies.ts > placedUnder': 'the step `placed`, by hand: finds the copy of a moved reply\'s words, and a slot that is free for it. Holding words keep their slot: the reply moved there is what answers the message, and it is owed no more',
   'src/core/org/thread-old-reads.ts > withReads': 'puts the marks guessed chose, which asks heldForHisAct, on a message that still has its answer',
   'src/core/org/thread-one-shape-counts.ts > factsOf': 'the lines a card holds before and after a repair step, holding words too, so that none is lost: only compared',
+  'src/core/org/thread-swept-find.ts > standsToo': 'which words stand on the install now, holding words too, so that none comes back twice: only compared',
+  'src/core/org/thread-swept-back.ts > withoutStanding': 'whether the words kept on a message of a deleted card stand elsewhere, holding words too, so that none is left out: only compared',
   'src/core/org/thread-one-shape.ts > countThread': 'counts the texts a thread stores before and after the change, holding words too, so that none is lost',
   'web/src/components/org/ack-stay-place.ts > answeredWithMark': 'asks only whether an emoji is all that came on his words: any words under them, holding words too, are news on the card and are drawn by themselves',
   'web/src/components/org/ack-stay.ts > newerForHim': 'a card greyed by his choice leaves out his own words filed since while nothing is under them; any words of the node under them, holding words too, are news on the card, as readBase reads it',

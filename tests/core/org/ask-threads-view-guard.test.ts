@@ -97,6 +97,7 @@ describe('every reader of a node\'s threads sees the view', () => {
       'src/core/org/threads-db.ts': 'the database itself',
       'src/core/org/threads-backend.ts': 'the move between the file and the database, and its check: every thread as stored',
       'src/core/org/threads-model.ts': 'normalizeThreads itself',
+      'src/core/org/thread-swept-back.ts': 'no reader: takes a deleted card of the git history in as the import of a threads file does',
     }
     const raw = srcFiles().filter((f) => RAW.test(code(f))).sort()
     expect(raw, 'a new raw reader of a node\'s threads: read them with readThreads (the view), or say here why it is the store').toEqual(Object.keys(STORE).sort())

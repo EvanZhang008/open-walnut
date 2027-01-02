@@ -113,6 +113,7 @@ const UNWRAPPED: Record<string, [number, string]> = {
   'src/core/org/thread-tree-merge.ts markMergedThere': [1, MERGE],
   'src/core/org/thread-recheck.ts noteThreadsRechecked': [2, BOOK],
   'src/core/org/thread-one-shape-run.ts rewriteThreads': [2, 'quiet: the one change of older threads and its way back, asked for by hand: no turn, no new words'],
+  'src/core/org/thread-swept-back.ts rewriteThreads': [2, 'quiet: closed cards of before put back and taken out again, asked for by hand: no turn, no new words'],
   'src/core/org/thread-snooze-wake.ts noteSnoozesEnded': [2, BOOK],
   'src/core/org/thread-snooze-wake.ts patchThread': [1, 'quiet: the timer\'s own message on a card whose snooze ended with no session to go on: no turn wrote it'],
   'src/core/org/thread-back-to-him.ts patchThread': [2, 'quiet: what his snooze\'s end or his Unsnooze makes of the card: no turn wrote it'],

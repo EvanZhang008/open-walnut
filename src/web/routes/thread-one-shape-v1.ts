@@ -115,8 +115,13 @@
  *                                                by a message of his in each; then with dry_run_at one Request, with the number
  *                                                and title of `keep` (or `title`), every message as it was. `waits_no_more`
  *                                                names his messages that read as answered by it
+ *     { step: "swept_back", dry_run: true, nodes?, history? }   closed cards an older release deleted a week after their close, found in the
+ *                                                data folder's git history: how many, what stays out and why, by id; then
+ *                                                { step, dry_run_at, threads? } puts them back, closed, all or those named, and
+ *                                                { step, restore: "all", written } takes them out again (thread-swept-back.ts)
  *     200 the report, or 202 { running: true } when it is not done within the wait; 409 running beside another
- *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one
+ *   GET  /api/v1/org/threads-one-shape           { running, report } of the last one; `swept_back`: the writes of that step that stand, one cut
+ *                                                short too, each by the `at` that takes it back
  *
  * 503 primary_only on a replica (threads live on the leader).
  */
@@ -130,6 +135,7 @@ import { taskDirRoot } from '../../lib/task-dir.js'
 import { SHAPE_STEPS, type ShapeStep } from '../../core/org/thread-one-shape-steps.js'
 import { countsOnly } from '../../core/org/thread-one-shape-counts.js'
 import { oneShapeState, runOneShape, ShapeRefused, SKIP_MIN, takeOneShapeBack, type BackReport, type ShapeReport } from '../../core/org/thread-one-shape-run.js'
+import { sweptBack, sweptWrites, takeSweptBack } from '../../core/org/thread-swept-back.js'
 import type { AnsweredItem } from '../../core/org/thread-answered-list.js'
 import type { PostTitle } from '../../core/org/thread-posts-titled.js'
 import type { GivenItem } from '../../core/org/thread-question-given.js'
@@ -194,9 +200,27 @@ async function inCounts(b: Record<string, unknown>, req: Request, res: Response)
   res.json(report)
 }
 
-threadOneShapeV1Router.get('/org/threads-one-shape', (_req: Request, res: Response) => {
+/** The cards an older release deleted, put back from the data folder's git history (thread-swept-back.ts): a step with its own numbers. */
+async function swept(b: Record<string, unknown>, req: Request, res: Response): Promise<void> {
+  const text = (v: unknown): boolean => v === undefined || (typeof v === 'string' && !!v), list = (v: unknown): boolean => v === undefined || ids(v), back = b.restore !== undefined, dry = b.dry_run === true
+  const may = back ? ['written', 'dry_run'] : dry ? ['dry_run', 'nodes', 'history'] : ['dry_run_at', 'threads']
+  if (Object.keys(b).some((k) => !['step', 'restore', ...may].includes(k)) || ![b.written, b.dry_run_at, b.history].every(text) || ![b.nodes, b.threads].every(list)
+    || (b.dry_run !== undefined && !dry) || (back && (b.restore !== 'all' || b.written === undefined))) {
+    sendV1Error(res, 400, 'bad_input', 'swept_back: send { step, dry_run: true, nodes?, history? }, then { step, dry_run_at, threads? }, or { step, restore: "all", written: the at of its write, dry_run? }.')
+    return
+  }
+  const by = String((await callerOf(req)).by), history = b.history === undefined ? undefined : await keptHistory(b.history as string)
+  if (history === null) { sendV1Error(res, 400, 'bad_input', 'history: name a folder inside the data folder or a Walnut task directory.'); return }
+  const run: Promise<object> = back ? takeSweptBack(b.written as string, { dryRun: dry, by }) : sweptBack({ dryRun: dry, by, ...(b.dry_run_at === undefined ? {} : { dryRunAt: b.dry_run_at as string }), ...(b.nodes ? { nodes: b.nodes as string[] } : {}), ...(b.threads ? { threads: b.threads as string[] } : {}), ...(history ? { history } : {}) })
+  const report = await within(run, runHoldMs(req))
+  if (report === TIMED_OUT) { run.catch(() => undefined); res.status(202).json({ running: true }); return }
+  res.json(report)
+}
+
+threadOneShapeV1Router.get('/org/threads-one-shape', async (_req: Request, res: Response) => {
   if (isFollower()) { primaryOnly(res); return }
-  res.json(oneShapeState())
+  const swept = await sweptWrites()
+  res.json({ ...oneShapeState(), ...(swept.length ? { swept_back: swept } : {}) })
 })
 
 threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: Response) => {
@@ -204,6 +228,7 @@ threadOneShapeV1Router.post('/org/threads-one-shape', async (req: Request, res: 
     if (isFollower()) { primaryOnly(res); return }
     const b = (req.body ?? {}) as Record<string, unknown>
     if (b.counts_only !== undefined) { await inCounts(b, req, res); return }
+    if (b.step === 'swept_back') { await swept(b, req, res); return }
     const bad = Object.keys(b).find((k) => !['dry_run', 'dry_run_at', 'nodes', 'restore', 'written', 'step', 'history', 'settle', 'answers', 'no_answer', 'did_ask', 'not_by', 'reword', 'asks', 'titles', 'pairs', 'chat', 'place', 'join', 'skip'].includes(k))
       ?? (b.dry_run !== undefined && typeof b.dry_run !== 'boolean' ? 'dry_run' : b.dry_run_at !== undefined && typeof b.dry_run_at !== 'string' ? 'dry_run_at'
         : b.nodes !== undefined && !ids(b.nodes) ? 'nodes' : b.skip !== undefined && (!ids(b.skip) || b.skip.some((x) => x.trim().length < SKIP_MIN) || b.restore !== undefined) ? 'skip' : b.restore !== undefined && b.restore !== 'all' && !ids(b.restore) ? 'restore'

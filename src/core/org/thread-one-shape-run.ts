@@ -116,8 +116,9 @@ export const BEFORE_DIR = 'org/threads-before-wip';
 /** Where the runs told in counts alone keep theirs (thread-one-shape-counts.ts). */
 export const COUNTED_DIR = 'cache/threads-before-wip-here';
 export const DRY_RUN_MS = 30 * 60_000;
-const follows = (named: string | undefined, dryAt: string, now: number): boolean => named === dryAt && now - Date.parse(dryAt) <= DRY_RUN_MS;
-const dryRunFirst = (): ShapeRefused => new ShapeRefused(409, 'dry_run_first', 'Read the numbers first: send dry_run true, then its `at` as dry_run_at within 30 minutes.');
+/** Whether a write names the dry run made last, while it is fresh. */
+export const follows = (named: string | undefined, dryAt: string, now: number): boolean => named === dryAt && now - Date.parse(dryAt) <= DRY_RUN_MS;
+export const dryRunFirst = (): ShapeRefused => new ShapeRefused(409, 'dry_run_first', 'Read the numbers first: send dry_run true, then its `at` as dry_run_at within 30 minutes.');
 /** How often a node may change under a copy before it is left for the next run. */
 const TRIES = 5;
 const LISTED = 50;
@@ -285,7 +286,7 @@ export interface BackReport {
 
 interface Worked { stored: unknown; hash: string; next: Rewritten; before: ShapeCounts; after: ShapeCounts; made: Array<{ at: ThreadRef; is: InShape }>; faults: NotAdding[]; wrote?: true; /** Threads left out. */ passed: number; /** The numbers it gave: the node's next ones start after them. */ marks?: NumberMarks }
 /** Before each node: a server that stops, or hands its home over, writes no more of it; the next run goes on from there. */
-function notStopping(): void { if (homeWritesStopped()) throw new ShapeRefused(503, 'stopping', 'This server is stopping: run it again when it is back. What was written stays, and is not made twice.'); }
+export function notStopping(): void { if (homeWritesStopped()) throw new ShapeRefused(503, 'stopping', 'This server is stopping: run it again when it is back. What was written stays, and is not made twice.'); }
 const threadsIn = (stored: unknown): Raw[] => { const t = (stored as { threads?: unknown } | null)?.threads; return Array.isArray(t) ? t as Raw[] : []; };
 const idOf = (t: unknown): string => String((t as { id?: unknown } | null)?.id);
 /** Each thread by its id, a second one of the same id by its turn too: a file may hold an id twice. */
@@ -437,8 +438,8 @@ const UNREADABLE = 'its threads cannot be read';
 
 let running: Promise<unknown> | null = null;
 let last: object | null = null;
-/** One at a time; `last` is kept for a caller whose wait ran out. */
-function alone<T extends object>(run: () => Promise<T>): Promise<T> {
+/** One at a time, a repair in a file of its own too (thread-swept-back.ts); `last` is kept for a caller whose wait ran out. */
+export function alone<T extends object>(run: () => Promise<T>): Promise<T> {
   if (running) throw new ShapeRefused(409, 'running', 'A run is under way: GET /api/v1/org/threads-one-shape says when it is done.');
   const p = run().then((r) => { last = r; return r; }, (err: unknown) => { last = { failed: err instanceof Error ? err.message : String(err) }; throw err; }).finally(async () => { await foldRunNotes(dir()); running = null; });
   running = p.catch(() => undefined);

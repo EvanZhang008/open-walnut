@@ -18,6 +18,7 @@
   "src/core/org/thread-merge-left.ts": {"summary_written":2},
   "src/core/org/thread-one-body.ts": {"summary_written":2,"summary_read":4},
   "src/core/org/thread-one-shape.ts": {"answer_read":1},
+  "src/core/org/thread-swept-find.ts": {"answer_read":1},
   "src/core/org/thread-one-wording.ts": {"answer_read":7,"answer_written":1,"summary_read":2},
   "src/core/org/thread-open-tags.ts": {"answer_read":2,"answer_written":1,"summary_read":6,"summary_written":2},
   "src/core/org/thread-reply-view.ts": {"summary_read":10,"summary_written":2},

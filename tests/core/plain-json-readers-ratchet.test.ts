@@ -58,9 +58,11 @@ const PLAIN_READS: Record<string, number> = {
   'core/org/morning-report.ts': 1,
   'core/org/reflection/state.ts': 1,
   'core/org/thread-numbers.ts': 1,
-  // Its own state, read once a start (org/threads-old-reads.json).
-  'core/org/thread-node-steps.ts': 1,
+  // Its own state, read once a start (org/threads-old-reads.json), and for cards put back by hand.
+  'core/org/thread-node-steps.ts': 2,
   // The write under way, with every card's hash: read by the next such run, which stops when it cannot be read.
+  // The notes of the cards put back by hand (org/threads-before-wip/swept-back).
+  'core/org/thread-swept-back.ts': 3,
   'core/org/thread-one-shape-counts.ts': 1,
   'core/org/thread-one-shape-notes.ts': 1,
   'core/org/thread-one-shape-run.ts': 1,

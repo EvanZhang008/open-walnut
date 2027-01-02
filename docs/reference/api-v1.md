@@ -1668,6 +1668,13 @@ reconcile, `NOTES_UPDATED` events) with the web UI's `/api/notes-v2`.
   `step: "question_given"` (2026-12-29) stores the question of a decision that waits on him and keeps none, only words that hold it (`core/org/thread-question-given.ts`): its dry run is given `asks: [{ thread, reply, ask }]`, `ask` letter for letter as it stands in that
   message. It is stored on the message, and on the card where the card asks that decision now, and the message keeps that its words hold it (`askSaid`, a key of the two), and a client's read leaves the question out of both, so no line of its own is drawn for it; an agent's read has it; no word, id, time, act or read mark moves, and `characters` grows by those questions alone. The report adds `given`: `stored` (`reply`, and `card`: the card took it too), and `refused` with
   `why`: `no_thread`, `reply_not_found`, `not_waiting`, `has_question`, `not_there`, `no_room`, `card_asks_another`, `would_change_more`, `next_write` (an agent's next write would change what he sees).
+  `step: "swept_back"` is a door of its own on the same route (`core/org/thread-swept-back.ts`): closed cards an older release
+  deleted a week after their close, put back from the data folder's git history. `{ step, dry_run: true, nodes?, history? }` answers
+  how many come back and on how many tasks (`cards`), which of them hold something the user never read or chose (`unread`, each `{ thread,
+  node, closed, replies, questions }`; they come back closed all the same), those left out and why, by id (`left`, `others`; `unsure`: it may have said more than the version found, for a newer one cannot be read or another holds a message, an answer, a choice, a first post or a last word that is nowhere now (`messages_missing`: the message's id, `<id> answer`, `<id> acted`, `first_post`, `last_word`, or `at <its time> …` for one with no id), written only when `threads` names it), and the counts `before` and `after`; `{ step, dry_run_at, threads? }` writes
+  them, all or those named, closed and in no list; `{ step, restore: "all", written, dry_run? }` takes that write back, but for a card
+  written on since (`stay`). A write that stops on the way names the task in `failed`; the GET lists every write that stands
+  (`swept_back`, each `{ at, nodes, cards }`), one cut short too.
 - Thread reminder count (additive, 2026-12-17): `GET /api/v1/thread-note-count[?totals=1][&at=<ISO time>]` answers
   `{ at, nodes: [{ node, overdue, named: { overdue }, leftOver, target, wakes, unsettled }],
   totals: { nodesWithThreads, nodesDue, nodesWoken, nodesUnsettled, overdue, leftOver } }`:

@@ -223,7 +223,7 @@ describe('the rule sits in the one write of a threads file (N1: no writer goes a
     expect(src.match(/dbMutateThreads\(/g)?.length).toBe(1)
     const srcDir = path.join(process.cwd(), 'src')
     const callers = (fs.readdirSync(srcDir, { recursive: true }) as string[]).filter((f) => f.endsWith('.ts') && /(?<!function )\brewriteThreads\(/.test(fs.readFileSync(path.join(srcDir, f), 'utf8')))
-    expect(callers).toEqual(['core/org/thread-one-shape-run.ts'])
+    expect(callers.sort()).toEqual(['core/org/thread-one-shape-run.ts', 'core/org/thread-swept-back.ts'])
   })
 })
 

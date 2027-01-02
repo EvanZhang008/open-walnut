@@ -364,7 +364,7 @@ export async function rewriteThreads(taskId: string, change: (stored: unknown) =
     await jsonReady(taskId);
     const file = threadsFile(taskId);
     let same = false;
-    await updateJsonFile<unknown>(file, null, (raw) => next(raw)?.file ?? raw, { onUnchanged: () => { same = true; } });
+    await updateJsonFile<unknown>(file, null, (raw) => { const made = next(raw); made?.holds?.(JSON.parse(JSON.stringify(made.file))); return made?.file ?? raw; }, { onUnchanged: () => { same = true; } });
     if (!same) { noteThreadsWrite(); forgetKeptJson(file); }
   }
   forgetPointerThreads(taskId);

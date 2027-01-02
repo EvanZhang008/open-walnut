@@ -20,7 +20,7 @@ import { carriedNote, earlierNoteOf, joinedNote, noteSeen, summaryHost } from '.
 import { isPointerThread } from './thread-requests.js';
 import { cardSays, markedAnswer } from './thread-said.js';
 import { DECISION_KEY, messageStatus, OPENER_KEY, statusItemsOf, SUMMARY_KEY, type Status5Thread } from './thread-status5.js';
-import { overNodes, type StepStore } from './thread-node-steps.js';
+import { overNodes, type NodeStep, type StepStore } from './thread-node-steps.js';
 import { threadsBootHoldOver } from './threads-boot-arm.js';
 import { opened } from './thread-step-check.js';
 import { summaryKept } from './which-message.js';
@@ -117,10 +117,17 @@ const OLD_READS = overNodes({ keptIn: 'org/threads-old-reads.json', what: 'marke
 /** Each card of before, and each an older version wrote since, naming the messages its words are (which-message-name.ts): what every reader goes by. */
 const NAMES = overNodes({ what: 'named the messages their words are', changeOf: (t) => naming(t) });
 
+/** Every step over older cards, in its order: a new one goes in here, and is made of a node, of all of them, and of a card that comes back. */
+const STEPS: readonly NodeStep[] = [NAMES, OLD_READS];
+
 /** The steps of `node`, each on what the one before left, made or waited for; undefined (nothing to wait for) once every node has them, or where no start asked for them. It never throws. */
 export function oldReadsGiven(node: string, store: StepStore): Promise<void> | undefined {
-  const first = NAMES.given(node, store);
-  return first ? first.then(() => OLD_READS.given(node, store)) : OLD_READS.given(node, store);
+  return STEPS.reduce<Promise<void> | undefined>((before, step) => (before ? before.then(() => step.given(node, store)) : step.given(node, store)), undefined);
 }
 /** The steps for every node that has one still to come, one after another. */
-export async function giveOldReads(store: StepStore): Promise<void> { await threadsBootHoldOver(); await NAMES.all(store); await OLD_READS.all(store); }
+export async function giveOldReads(store: StepStore): Promise<void> { await threadsBootHoldOver(); for (const step of STEPS) await step.all(store); }
+/** What takes a card through all of them by itself: one that comes back was not there when its node had them. */
+export async function throughSteps(): Promise<(t: OrgThread, now: number) => OrgThread> {
+  const each = await Promise.all(STEPS.map((step) => step.one()));
+  return (t, now) => each.reduce((is, make) => make(is, now), t);
+}

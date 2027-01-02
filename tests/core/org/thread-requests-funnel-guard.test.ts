@@ -26,9 +26,9 @@ function sources(dir: string): string[] {
 }
 
 describe('the requests layer sits in the one threads write', () => {
-  it('the write beside it has one caller, the change of the whole store asked for by hand', () => {
+  it('the write beside it has two callers, the change of the whole store and the cards put back, each asked for by hand', () => {
     const callers = sources('src').filter((p) => /\b(rewriteThreads|dbRewriteNode)\(/.test(read(p))).sort()
-    expect(callers).toEqual(['threads-store.ts', 'threads-sync.ts', 'thread-one-shape-run.ts'].map((f) => path.join('src', 'core', 'org', f)).sort())
+    expect(callers).toEqual(['threads-store.ts', 'threads-sync.ts', 'thread-one-shape-run.ts', 'thread-swept-back.ts'].map((f) => path.join('src', 'core', 'org', f)).sort())
   })
 
   it('the database write is called only by the funnel', () => {

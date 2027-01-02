@@ -1,0 +1,334 @@
+/**
+ * Closed cards an older release deleted come back from the git history of the data folder (src/core/org/thread-swept-back.ts): whole, closed, at
+ * their own times and in no list; none is written twice, none that he may have unread, and no other card changes. On the files
+ * and on the database, in a temp home with a real git repository; invented garden words.
+ */
+import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { execFileSync } from 'node:child_process'
+import fsp from 'node:fs/promises'
+import path from 'node:path'
+import { createMockConstants } from '../../helpers/mock-constants.js'
+
+vi.mock('../../../src/constants.js', () => createMockConstants('walnut-swept-back'))
+
+import { WALNUT_HOME } from '../../../src/constants.js'
+import { closeThreadsDb, threadsDb } from '../../../src/core/org/threads-db.js'
+import { _resetThreadsBackendForTesting, useThreadsDb } from '../../../src/core/org/threads-backend.js'
+import { _forgetThreadsSyncForTesting, _setThreadsExportEveryForTesting, flushThreadsExports } from '../../../src/core/org/threads-sync.js'
+import { _forgetNumberMarks, readNumberMarks } from '../../../src/core/org/thread-numbers.js'
+import { findThreadHolder } from '../../../src/core/org/thread-holder-find.js'
+import { namingThreads } from '../../../src/core/org/threads-named.js'
+import { _beforeSweptWriteForTesting, sweptBack, sweptWrites, takeSweptBack } from '../../../src/core/org/thread-swept-back.js'
+import { status5Of } from '../../../src/core/org/thread-status5.js'
+import type { OrgThread, ThreadsFile } from '../../../src/core/org/threads-model.js'
+import * as store from '../../../src/core/org/threads-store.js'
+
+const DAY = 86_400_000, now = Date.now(), ago = (days: number) => new Date(now - days * DAY).toISOString()
+const id = (n: number) => `th-0000000000${n.toString(16).padStart(2, '0')}`, tm = (n: number) => `tm-0000000000${n.toString(16).padStart(2, '0')}`, rp = (n: number) => `rp-0000000000${n.toString(16).padStart(2, '0')}`
+type Any = Record<string, unknown>
+/** A card with one question of his and its answer, read by him; closed `closed` days ago. */
+const card = (n: number, closed?: number, more: Any = {}, reply: Any = {}): Any => ({
+  id: id(n), title: `Bed ${n}`, titled: true, state: 'answered', createdAt: ago(60), updatedAt: ago(closed ?? 20), by: 'human', tno: n, nextN: 3,
+  messages: [{ id: tm(n), at: ago(50), text: `Which mulch for bed ${n}?`, via: 'chat', req: n, n: 1, in: tm(n), round: 'A', answer: { text: `Straw for bed ${n}.`, at: ago(49) }, readAt: ago(48), answerFiled: `${ago(49)}#x`,
+    replies: [{ id: rp(n), name: 'A1', n: 2, in: tm(n), at: ago(49), filedAt: ago(49), kind: 'answer', from: 'answer', text: `Straw for bed ${n}.`, acted: { at: ago(48), how: 'ack' }, ...reply }] }],
+  ...(closed === undefined ? {} : { closed: { how: 'acked', at: ago(closed), by: 'human' } }), ...more,
+})
+const [OPEN, INTO, SWEPT, LAST, UNREAD, RECORD, MERGED, LOST, SHARED, EMPTY, CHILD, ELSE, SHOWS] = Array.from({ length: 13 }, (_, i) => i + 1) as [number, number, number, number, number, number, number, number, number, number, number, number, number]
+
+describe.each([['the threads files', false], ['the database', true]] as const)('on %s', (_name, onDb) => {
+  const dir = path.join(WALNUT_HOME, 'org', 'threads')
+  // No maintenance: a commit leaves it running on its own, and it writes in `.git` while a test takes that folder away.
+  const git = (days: number, ...args: string[]) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'maintenance.auto=false', ...args], { cwd: WALNUT_HOME, encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: ago(days), GIT_AUTHOR_DATE: ago(days) } })
+  const put = async (node: string, threads: Any[]) => { await fsp.mkdir(dir, { recursive: true }); await fsp.writeFile(path.join(dir, `${node}.json`), JSON.stringify({ version: 1, taskId: node, threads })) }
+  const commit = (days: number) => { git(days, 'add', '-A', 'org/threads'); git(days, 'commit', '-qm', 'x') }
+  const stored = async (node: string) => ((await store.storedThreads(node)).stored as ThreadsFile | null)?.threads as unknown as Any[] ?? []
+  const seen = async (node: string) => (await store.readThreads(node)).threads.map((t) => t.id)
+  const ids = (...ns: number[]) => ns.map(id)
+  /** The stored cards of a node changed with no write's own bookkeeping. */
+  const put2 = (node: string, f: (t: Any) => Any) => store.rewriteThreads(node, (cur) => { const threads = (cur as { threads: Any[] }).threads; return { file: { ...(cur as object), threads: threads.map(f) }, ids: new Set(threads.map((t) => String(t.id))) } })
+
+  beforeEach(async () => {
+    closeThreadsDb()
+    _forgetThreadsSyncForTesting()
+    _forgetNumberMarks()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true })
+    await fsp.mkdir(dir, { recursive: true })
+    _setThreadsExportEveryForTesting(0)
+    _resetThreadsBackendForTesting(onDb)
+    git(40, 'init', '-q')
+    const here = [card(OPEN), card(INTO, undefined, { was: [id(MERGED)] })], record = { ...card(RECORD, 30), messages: [], mergedInto: { id: id(INTO), title: 'Bed 2', at: ago(30), by: 'human' } }
+    const shared = card(SHARED, 30), shows = card(SHOWS, 30, { closed: { how: 'dropped', at: ago(30), by: 'task:bed-a', why: 'Done' } }, { acted: undefined })
+    delete (shows.messages as Any[])[0]!.readAt
+    await put('bed-a', [...here, card(SWEPT, 30), card(LAST, 30), card(UNREAD, 30, {}, { acted: undefined }), shows, record, card(MERGED, 30), { ...shared, messages: [...shared.messages as Any[], ...card(ELSE).messages as Any[]] }, { ...card(EMPTY, 30), messages: card(ELSE).messages }, card(CHILD, 30, { branchOf: { id: id(0xee), title: 'The long border', by: 'human', at: ago(40), via: 'move' } })])
+    await put('bed-gone', [card(LOST, 30)])
+    commit(29)
+    // The newest version they stand in, hours after the look before: one word more.
+    const more = { ...(card(LAST, 30).messages as Any[])[0]!, id: tm(0x40), at: ago(31), text: 'And for the path?', answer: undefined, answerFiled: undefined, replies: undefined, readAt: undefined, req: LAST + 0x40 }
+    await put('bed-a', [...here, card(SWEPT, 30), { ...card(LAST, 30), messages: [...card(LAST, 30).messages as Any[], { ...more, quiet: true, reactedAt: ago(31) }] }, card(UNREAD, 30, {}, { acted: undefined }), shows, record, { ...shared, messages: [...shared.messages as Any[], ...card(ELSE).messages as Any[]] }, { ...card(EMPTY, 30), messages: card(ELSE).messages }, card(CHILD, 30, { branchOf: { id: id(0xee), title: 'The long border', by: 'human', at: ago(40), via: 'move' } })])
+    commit(22.9)
+    await put('bed-a', here)
+    await fsp.rm(path.join(dir, 'bed-gone.json'))
+    await put('bed-b', [card(ELSE)])
+    commit(22.8)
+    expect(await useThreadsDb()).toBe(onDb)
+  })
+  afterAll(async () => {
+    _resetThreadsBackendForTesting(undefined)
+    _setThreadsExportEveryForTesting(undefined)
+    closeThreadsDb()
+    await fsp.rm(WALNUT_HOME, { recursive: true, force: true }).catch(() => {})
+  })
+
+  it('the numbers first: what comes back, what does not and why; no card is written', async () => {
+    const before = JSON.stringify([await stored('bed-a'), await stored('bed-b')]), r = await sweptBack({ dryRun: true })
+    expect([r.cards.back, [...r.cards.first].sort(), r.cards.nodes, r.cards.most_on_one, r.cards.nodes_new]).toEqual([6, ids(SWEPT, LAST, UNREAD, LOST, SHARED, CHILD), 2, 5, 1])
+    expect(r.unread).toMatchObject({ count: 1, first: [{ thread: id(UNREAD), node: 'bed-a', replies: 1, questions: 0 }] })
+    expect([r.others.merge_record.first, r.others.merged_into_another.first, r.left.nothing_left.first, r.left.would_show.first.map((x) => x.thread)]).toEqual([ids(RECORD), ids(MERGED), ids(EMPTY), ids(SHOWS)])
+    expect([r.unread.replies, r.left.would_show.replies]).toEqual([1, 1])
+    expect([r.on_them.elsewhere, r.on_them.parent_gone, r.on_them.number_taken, r.messages_missing.first, r.failed, r.not_reached]).toEqual([2, ids(CHILD), [], [], [], []])
+    expect([r.after.threads - r.before.threads, r.after.unread, r.after.decisions, r.after.unanswered, r.in_sight.after]).toEqual([6, r.before.unread, r.before.decisions, r.before.unanswered, r.in_sight.before])
+    expect(JSON.stringify([await stored('bed-a'), await stored('bed-b')])).toBe(before)
+    expect(JSON.stringify(r)).not.toMatch(/mulch|Straw|border|Bed \d/)
+  })
+
+  it('one by its id, then the rest: each as its last version has it, closed, found by its id, in no list', async () => {
+    const list = [await seen('bed-a'), await seen('bed-b')], others = JSON.stringify(await stored('bed-a'))
+    const dry = await sweptBack({ dryRun: true }), one = await sweptBack({ dryRunAt: dry.at, threads: ids(LAST) })
+    expect([one.cards.first, one.failed, one.after.threads - one.before.threads]).toEqual([ids(LAST), [], 1])
+    const back = (await stored('bed-a')).find((t) => t.id === id(LAST))!
+    expect([(back.messages as Any[]).map((m) => m.text), (back.closed as Any).at, back.updatedAt, back.tno]).toEqual([[`Which mulch for bed ${LAST}?`, 'And for the path?'], ago(30), ago(30), LAST])
+    const rest = await sweptBack({ dryRunAt: dry.at })
+    expect([[...rest.cards.first].sort(), rest.failed]).toEqual([ids(SWEPT, UNREAD, LOST, SHARED, CHILD), []])
+    expect([await seen('bed-a'), await seen('bed-b'), await seen('bed-gone')]).toEqual([...list, []])
+    expect(JSON.stringify((await stored('bed-a')).slice(0, 2))).toBe(others)
+    // A message that stands on another card now is there once.
+    expect(((await stored('bed-a')).find((t) => t.id === id(SHARED))!.messages as Any[]).map((m) => m.id)).toEqual([tm(SHARED)])
+    expect((await findThreadHolder(id(LOST)))?.node).toBe('bed-gone')
+    const named = await namingThreads(ids(SWEPT), () => store.readThreads('bed-a')), t = named.threads.find((x) => x.id === id(SWEPT)) as OrgThread
+    expect([t.closed?.by, t.messages[0]!.text, t.messages[0]!.replies![0]!.text]).toEqual(['human', `Which mulch for bed ${SWEPT}?`, `Straw for bed ${SWEPT}.`])
+    expect((await readNumberMarks('bed-a')).thread).toBeGreaterThan(CHILD)
+    // Made once: nothing is left to do.
+    expect((await sweptBack({ dryRun: true })).cards.back).toBe(0)
+    if (onDb) { await flushThreadsExports(); expect((JSON.parse(await fsp.readFile(path.join(dir, 'bed-a.json'), 'utf8')) as ThreadsFile).threads).toHaveLength(7) }
+  })
+
+  it('one with an answer he never read comes back closed, read by nobody: it waits for him only once he reopens it', async () => {
+    const dry = await sweptBack({ dryRun: true })
+    await sweptBack({ dryRunAt: dry.at, threads: ids(UNREAD) })
+    const is = async () => { const t = (await namingThreads(ids(UNREAD), () => store.readThreads('bed-a'))).threads.find((x) => x.id === id(UNREAD))!; return [!!t.closed, t.messages[0]!.replies![0]!.acted, status5Of(t as never, Date.now()).messages[rp(UNREAD)]] }
+    expect(await is()).toEqual([true, undefined, 'read'])
+    await namingThreads(ids(UNREAD), () => store.patchThread('bed-a', id(UNREAD), { reopen: true }, 'human'))
+    expect([await is(), await seen('bed-a')]).toEqual([[false, undefined, 'read'], ids(OPEN, INTO, UNREAD)])
+  })
+
+  it('what every older card got by itself at a start, one that comes back later gets too: the mark of an answer his later words read', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], n = 0x3d, [first] = card(n, 30, {}, { acted: undefined }).messages as Any[]
+    delete first!.readAt
+    await put('bed-b', [...a, { ...card(n, 30), messages: [first, { id: tm(0x62), at: ago(40), text: 'Good, and the path?', via: 'chat', answer: { text: 'Gravel.', at: ago(39) }, readAt: ago(38) }] }]); commit(22.5)
+    await put('bed-b', a); commit(22)
+    const back = async () => { const dry = await sweptBack({ dryRun: true }), w = await sweptBack({ dryRunAt: dry.at, threads: ids(n) }), t = (await stored('bed-b')).find((x) => x.id === id(n))!; await takeSweptBack(w.at); return (t.messages as Any[])[0]!.readAt }
+    // The step is still to come on this install: it will take the card along.
+    expect(await back()).toBeUndefined()
+    await fsp.writeFile(path.join(WALNUT_HOME, 'org', 'threads-old-reads.json'), JSON.stringify({ since: ago(1), left: [] }))
+    expect(await back()).toBe(ago(40))
+  })
+
+  it('taken back: every card it put back and nothing else; one he wrote on since stays', async () => {
+    const was = [await stored('bed-a'), await stored('bed-b')], dry = await sweptBack({ dryRun: true }), w = await sweptBack({ dryRunAt: dry.at })
+    await namingThreads(ids(SWEPT), () => store.patchThread('bed-a', id(SWEPT), { reopen: true }, 'human'))
+    const look = await takeSweptBack(w.at, { dryRun: true })
+    expect([look.taken_back, look.stay.first]).toEqual([5, ids(SWEPT)])
+    const r = await takeSweptBack(w.at)
+    expect([r.taken_back, r.stay.first, r.gone_since]).toEqual([5, ids(SWEPT), 0])
+    expect((await stored('bed-a')).map((t) => t.id)).toEqual([...was[0]!.map((t) => t.id), id(SWEPT)])
+    expect(await stored('bed-gone')).toEqual([])
+    await expect(takeSweptBack(w.at)).rejects.toMatchObject({ code: 'unknown_write' })
+  })
+
+  it('his press on a card that came back, and a write on any other, while it writes: none is lost and nothing is taken out', async () => {
+    const dry = await sweptBack({ dryRun: true })
+    // The files can hold a card with no time of its last write; the database does not.
+    if (!onDb) await put2('bed-a', (t) => (t.id === id(OPEN) ? { ...t, updatedAt: undefined } : t))
+    let once = false
+    _beforeSweptWriteForTesting(async (node) => { if (node === 'bed-a' && !once) { once = true; await store.patchThread('bed-a', id(INTO), { title: 'Bed by the gate' }, 'human') } })
+    const w = await sweptBack({ dryRunAt: dry.at }).finally(() => _beforeSweptWriteForTesting(null))
+    expect([w.failed, w.cards.back]).toEqual([[], 6])
+    // A press of his leaves the card's own time as it was.
+    await put2('bed-a', (t) => (t.id === id(UNREAD) ? { ...t, messages: (t.messages as Any[]).map((m) => ({ ...m, replies: (m.replies as Any[]).map((r) => ({ ...r, acted: { at: ago(0), how: 'ack' } })) })) } : t))
+    const r = await takeSweptBack(w.at)
+    expect([r.stay.first, r.taken_back]).toEqual([ids(UNREAD), 5])
+    expect((await stored('bed-a')).map((t) => t.id)).toEqual(ids(OPEN, INTO, UNREAD))
+    expect((await stored('bed-a')).find((t) => t.id === id(INTO))!.title).toBe('Bed by the gate')
+  })
+
+  it('a card that came back on another task while it writes is not written a second time', async () => {
+    const dry = await sweptBack({ dryRun: true })
+    _beforeSweptWriteForTesting(async (node) => { if (node === 'bed-a') await store.writeThreadsFor('bed-b', (cur) => ({ file: { ...cur, threads: [...cur.threads.filter((t) => t.id !== id(SWEPT)), card(SWEPT) as unknown as OrgThread] }, out: null })) })
+    const w = await sweptBack({ dryRunAt: dry.at }).finally(() => _beforeSweptWriteForTesting(null))
+    expect([w.failed, w.cards.first.includes(id(SWEPT)), w.cards.back]).toEqual([[], false, 5])
+    expect((await stored('bed-a')).some((t) => t.id === id(SWEPT))).toBe(false)
+  })
+
+  it.runIf(!onDb)('a run that stops on the way still says its time, and what it wrote is taken back by it', async () => {
+    const dry = await sweptBack({ dryRun: true }), file = path.join(dir, 'bed-b.json'), text = await fsp.readFile(file, 'utf8'), order: string[] = []
+    _beforeSweptWriteForTesting(async (node) => { order.push(node); if (order.length === 2) await fsp.writeFile(file, '{ cut short') })
+    const w = await sweptBack({ dryRunAt: dry.at }).finally(() => _beforeSweptWriteForTesting(null))
+    await fsp.writeFile(file, text)
+    expect([w.failed, w.cards.back > 0]).toEqual([[order[1]], true])
+    expect(await sweptWrites()).toMatchObject([{ at: w.at }])
+    expect((await takeSweptBack(w.at)).taken_back).toBe(w.cards.back)
+    expect(await sweptWrites()).toEqual([])
+  })
+
+  it.runIf(onDb)('a write the store does not hold as written is not made: the task is as it was, and the run stops there', async () => {
+    const dry = await sweptBack({ dryRun: true }), was = JSON.stringify(await stored('bed-a'))
+    threadsDb().exec(`CREATE TRIGGER mangle AFTER INSERT ON threads WHEN NEW.id = '${id(LAST)}' BEGIN UPDATE threads SET body = replace(body, 'Bed 4', 'Bed x') WHERE node = NEW.node AND id = NEW.id; END`)
+    try { expect((await sweptBack({ dryRunAt: dry.at })).failed).toEqual(['bed-a']) } finally { threadsDb().exec('DROP TRIGGER mangle') }
+    expect(JSON.stringify(await stored('bed-a'))).toBe(was)
+  })
+
+  it('two machines wrote the task, and the later version is the older text: the card is named with what it lacks, and not written', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], two = 0x34, both = 0x35, q = { id: tm(0x50), at: ago(22.3), text: 'And for the path?', via: 'chat', answer: { text: 'Gravel.', at: ago(22.2) }, readAt: ago(22.1) }
+    const before = [card(two, 30), card(both, 30)], more = { ...card(two, 30), messages: [...card(two, 30).messages as Any[], q] }
+    await put('bed-b', [...a, ...before]); commit(22.5)
+    const main = git(22, 'branch', '--show-current').trim()
+    git(22, 'switch', '-qc', 'side')
+    await put('bed-b', [...a, ...before.map((t) => ({ ...t, updatedAt: ago(29) }))]); commit(21)
+    git(22, 'switch', '-q', main)
+    await put('bed-b', [...a, more, card(both, 30)]); commit(22.05)
+    await put('bed-b', a); commit(22)
+    git(20.9, 'merge', '-q', '-s', 'ours', '-m', 'both', 'side')
+    const dry = await sweptBack({ dryRun: true })
+    expect([dry.unsure.first, dry.messages_missing.first]).toEqual([ids(two), [{ thread: id(two), message: q.id }, { thread: id(two), message: `${q.id} answer` }]])
+    expect((await sweptBack({ dryRunAt: dry.at })).cards.first).toEqual(dry.cards.first)
+    expect((await stored('bed-b')).map((t) => t.id)).toEqual([...a.map((t) => t.id), id(both)])
+  })
+
+  it('each way the fuller text may be hidden names the card: a side that cannot be read, the same words of another question, words with no id, a side put after the other with its old times', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], n = 0x3b, yes = (t: number, at: number) => ({ id: tm(t), at: ago(at), text: 'Yes', via: 'chat', quiet: true, reactedAt: ago(at) })
+    const less = { ...card(n, 30), messages: [...card(n, 30).messages as Any[], yes(0x60, 40)] }, main = git(22, 'branch', '--show-current').trim()
+    /** `fuller` on the main line for an hour, `less` on a side written later; then both made one. What the numbers say of the card. */
+    const two = async (k: number, fuller: () => Promise<void>) => {
+      const from = git(22, 'rev-parse', 'HEAD').trim()
+      await put('bed-b', [...a, less]); commit(22.5)
+      git(22, 'switch', '-qc', `side-${k}`)
+      await put('bed-b', [...a, { ...less, updatedAt: ago(29) }]); commit(21)
+      git(22, 'switch', '-q', main)
+      await fuller(); commit(22.05)
+      await put('bed-b', a); commit(22)
+      git(20.9, 'merge', '-q', '-s', 'ours', '-m', 'both', `side-${k}`)
+      const r = await sweptBack({ dryRun: true })
+      git(20, 'reset', '-q', '--hard', from)
+      return [r.unsure.first.includes(id(n)), r.messages_missing.first.filter((m) => m.thread === id(n)).map((m) => m.message.replace(/^at .*/, 'at'))]
+    }
+    expect(await two(1, () => fsp.writeFile(path.join(dir, 'bed-b.json'), '{ "threads": [ cut short'))).toEqual([true, []])
+    expect(await two(2, () => put('bed-b', [...a, { ...less, messages: [...less.messages, yes(0x61, 39)] }]))).toEqual([true, [tm(0x61)]])
+    expect(await two(3, () => put('bed-b', [...a, { ...less, reply: 'Gravel for the path.', replyAt: ago(35) }]))).toEqual([true, ['last_word']])
+    expect(await two(4, () => put('bed-b', [...a, { ...less, messages: [...less.messages, { at: ago(38), text: 'And the gate?', via: 'chat' }] }]))).toEqual([true, ['at']])
+    const picked = (acted?: Any) => ({ ...less, messages: [...card(n, 30, {}, { kind: 'ask', text: 'Bark or straw?', options: ['Bark', 'Straw'], acted }).messages as Any[], yes(0x60, 40)] })
+    const bark = { at: ago(37), how: 'choice', pick: { label: 'Bark' } }, straw = { at: ago(36), how: 'choice', pick: { label: 'Straw' } }, two2 = (k: number, full: Any, side: Any) => { less.messages = side.messages as Any[]; return two(k, () => put('bed-b', [...a, full])) }
+    expect(await two2(6, picked(bark), picked())).toEqual([true, [`${rp(n)} acted`, `${rp(n)} choice`]])
+    // The other machine marked the question done later, or has another choice of his.
+    expect(await two2(7, picked(bark), picked({ at: ago(36), how: 'done' }))).toEqual([true, [`${rp(n)} choice`]])
+    expect(await two2(8, picked(bark), picked(straw))).toEqual([true, [`${rp(n)} choice`]])
+    // A last word of a card that kept no time for it, and a message with other words on the other side.
+    expect(await two2(9, { ...picked(bark), reply: 'Gravel for the path.', updatedAt: ago(28) }, picked(bark))).toEqual([true, ['last_word']])
+    expect(await two2(10, { ...picked(bark), messages: picked(bark).messages.map((m) => (m.id === tm(0x60) ? { ...m, text: 'Yes, by the wall' } : m)) }, picked(bark))).toEqual([true, [tm(0x60)]])
+    // No difference but a time: nothing is missing.
+    expect(await two(5, () => put('bed-b', [...a, { ...less, updatedAt: ago(28) }]))).toEqual([false, []])
+    // One line: the fuller text comes after the other, with the earlier time it was written at.
+    await put('bed-b', [...a, less]); commit(21.5)
+    await put('bed-b', [...a, { ...less, messages: [...less.messages, yes(0x61, 39)] }]); commit(21.7)
+    await put('bed-b', a); commit(21)
+    const r = await sweptBack({ dryRun: true })
+    expect([r.unsure.first, r.messages_missing.first]).toEqual([ids(n), [{ thread: id(n), message: tm(0x61) }]])
+  })
+
+  it('a card in an older form is taken in as any file is: with no times of its own, and one folded under another card', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], untimed = { ...card(0x3c, 30), opener: { text: 'The far bed is dug.', from: 'node' } }, bare = 0x36, folded = 0x37, { createdAt: _c, updatedAt: _u, ...timeless } = card(bare, 30)
+    await put('bed-b', [...a, untimed, timeless, { ...card(folded, 30), state: 'pending', foldedUnder: id(OPEN) }]); commit(22.5)
+    await put('bed-b', a); commit(22)
+    const dry = await sweptBack({ dryRun: true }), w = await sweptBack({ dryRunAt: dry.at })
+    // A first post with no time is not taken in by any reader: the card is named, not written without it.
+    expect([dry.left.unreadable.first, w.left.unreadable.first]).toEqual([ids(0x3c), ids(0x3c)])
+    expect([w.failed, w.cards.back, [...w.cards.first].sort()]).toEqual([[], dry.cards.back, [...dry.cards.first].sort()])
+    const at = new Map((await stored('bed-b')).map((t) => [t.id, t]))
+    expect([at.get(id(bare))!.createdAt, at.get(id(bare))!.updatedAt]).toEqual([ago(50), ago(50)])
+    expect([at.get(id(folded))!.state, 'foldedUnder' in at.get(id(folded))!]).toEqual(['answered', false])
+    expect((await takeSweptBack(w.at)).stay.count).toBe(0)
+  })
+
+  it('one that moved to another task and was deleted there comes back there, though the sign of its move was seen as late', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], moved = 0x38, sign = { ...card(moved, 30), messages: [], movedTo: { task: 'bed-c', title: 'Beds', at: ago(40), by: 'human', kind: 'hand' } }
+    await put('bed-b', [...a, sign]); await put('bed-c', [card(moved, 30)]); commit(22.5)
+    await put('bed-c', []); commit(22)
+    await put('bed-b', a); commit(21)
+    const dry = await sweptBack({ dryRun: true })
+    expect([dry.cards.first.includes(id(moved)), dry.others.sign_of_a_move.first]).toEqual([true, []])
+    await sweptBack({ dryRunAt: dry.at, threads: ids(moved) })
+    expect((await stored('bed-c')).map((t) => t.id)).toEqual(ids(moved))
+  })
+
+  it('the same words on two deleted cards of two tasks come back once, and the numbers say so first', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], one = 0x39, two = 0x3a
+    await put('bed-b', [...a, card(one, 30)]); await put('bed-c', [{ ...card(two, 30), messages: card(one, 30).messages }]); commit(22.5)
+    await put('bed-b', a); await put('bed-c', []); commit(22)
+    const dry = await sweptBack({ dryRun: true }), w = await sweptBack({ dryRunAt: dry.at })
+    expect([w.cards.back, w.left.nothing_left.first]).toEqual([dry.cards.back, dry.left.nothing_left.first])
+    expect(dry.left.nothing_left.first).toContain(id(two))
+  })
+
+  it('a card whose next version cannot be read is named, and written only when asked for by its id', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], torn = 0x30
+    await put('bed-b', [...a, card(torn, 30)]); commit(21)
+    await fsp.writeFile(path.join(dir, 'bed-b.json'), '{ "threads": [ cut short'); commit(19.9)
+    await put('bed-b', a); commit(19.8)
+    const dry = await sweptBack({ dryRun: true })
+    expect([dry.unsure.first, dry.cards.first.includes(id(torn)), dry.cards.back]).toEqual([ids(torn), false, 6])
+    expect((await sweptBack({ dryRunAt: dry.at })).cards.first).not.toContain(id(torn))
+    expect((await sweptBack({ dryRunAt: dry.at, threads: ids(torn) })).cards.first).toEqual(ids(torn))
+  })
+
+  it('his message that stands on another card without the answer this one kept stays with it, and the card is named', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], old = 0x31, m = (card(ELSE).messages as Any[])[0]!
+    const bare = { id: m.id, at: m.at, text: m.text, via: 'chat', answer: { text: 'Cocoa shells, a thin layer.', at: ago(49) }, readAt: ago(48) }
+    await put('bed-b', [...a, { ...card(old, 30), messages: [bare] }]); commit(21)
+    await put('bed-b', a); commit(19.8)
+    const dry = await sweptBack({ dryRun: true })
+    expect([dry.on_them.kept_for_its_answer, dry.cards.first.includes(id(old))]).toEqual([ids(old), true])
+  })
+
+  it('on a task that lost closed cards before their week was over every version is read: one that was there for an hour is found', async () => {
+    const a = JSON.parse(await fsp.readFile(path.join(dir, 'bed-b.json'), 'utf8')).threads as Any[], early = card(0x32, 21), brief = card(0x33, 20.5)
+    await put('bed-b', [...a, early]); commit(20.9)
+    await put('bed-b', [...a, early, brief]); commit(20.45)
+    await put('bed-b', [...a, early]); commit(20.43)
+    await put('bed-b', a); commit(19.9)
+    expect((await sweptBack({ dryRun: true })).cards.first).toEqual(expect.arrayContaining(ids(0x32, 0x33)))
+  })
+
+  it('a card another one has taken the T number of comes back without one, and no other card is renumbered', async () => {
+    await store.writeThreadsFor('bed-a', (cur) => ({ file: { ...cur, threads: cur.threads.map((t) => (t.id === id(OPEN) ? { ...t, tno: SWEPT } as OrgThread : t)) }, out: null }))
+    const dry = await sweptBack({ dryRun: true })
+    expect(dry.on_them.number_taken).toEqual(ids(SWEPT))
+    await sweptBack({ dryRunAt: dry.at })
+    const at = new Map((await stored('bed-a')).map((t) => [t.id, t.tno]))
+    expect([at.get(id(OPEN)), at.get(id(SWEPT)), at.get(id(LAST))]).toEqual([SWEPT, undefined, LAST])
+  })
+
+  it('no write without its numbers, none of a card they do not name, and nothing where no history is', async () => {
+    await expect(sweptBack({})).rejects.toMatchObject({ code: 'dry_run_first' })
+    await expect(sweptBack({ dryRunAt: ago(1) })).rejects.toMatchObject({ code: 'dry_run_first' })
+    const dry = await sweptBack({ dryRun: true })
+    await expect(sweptBack({ dryRunAt: dry.at, threads: ids(SHOWS, 0xdd) })).rejects.toMatchObject({ code: 'unknown_thread' })
+    // A card of a task that cannot be read would look gone: nothing is looked for then.
+    if (!onDb) {
+      const file = path.join(dir, 'bed-b.json'), text = await fsp.readFile(file, 'utf8')
+      await fsp.writeFile(file, '{ "threads": [')
+      await expect(sweptBack({ dryRun: true })).rejects.toMatchObject({ code: 'unreadable_tasks' })
+      await fsp.writeFile(file, text)
+    }
+    await fsp.rm(path.join(WALNUT_HOME, '.git'), { recursive: true })
+    expect(await sweptBack({ dryRun: true })).toMatchObject({ cards: { back: 0 }, git: { here: false } })
+  })
+})

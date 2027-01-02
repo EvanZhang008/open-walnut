@@ -27,7 +27,7 @@ import type { OrgThread } from './threads-model.js';
 export interface StepStore { nodes: () => Promise<string[]>; read: (node: string) => Promise<readonly OrgThread[]>; write: (node: string, ids: readonly string[], put: (t: OrgThread) => OrgThread) => Promise<void> }
 interface State { since: string; left?: string[] }
 type Begun = { since: string; left: Set<string> };
-export interface NodeStep { given: (node: string, store: StepStore) => Promise<void> | undefined; all: (store: StepStore) => Promise<void> }
+export interface NodeStep { given: (node: string, store: StepStore) => Promise<void> | undefined; all: (store: StepStore) => Promise<void>; /** The change of one card that comes back after its node had it (thread-swept-back.ts); none where the step is still to come, for it takes the card along. */ one: () => Promise<(t: OrgThread, now: number) => OrgThread> }
 /** The loop is let go after this long, between two cards. */
 const SLICE_MS = 10;
 /** The end of the last change asked for, of any step: many nodes asked for at once never add their slices up in one turn of the loop. */
@@ -85,6 +85,10 @@ export function overNodes(x: { keptIn?: string; what: string; changeOf: (t: OrgT
     return run;
   };
   return {
+    one: async () => {
+      const since = x.keptIn ? (await readJsonFile<State | null>(stateFile(), null, { readErrors: 'throw' }))?.since : new Date().toISOString();
+      return (t, now) => (since && x.changeOf(t, since, now)?.(t)) || t;
+    },
     given: (node, store) => (armed() ? (begun ??= begin(store)).then((s) => (s ? give(node, s, store) : undefined)) : undefined),
     all: async (store) => {
       if (!armed()) return;

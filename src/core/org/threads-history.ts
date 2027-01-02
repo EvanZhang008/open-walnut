@@ -10,7 +10,7 @@ import { readCopy } from './thread-copies-file.js';
 import { isRaw, type Raw } from './thread-one-shape.js';
 
 const run = promisify(execFile);
-const GIT_MS = 60_000, LOG_MAX = 8 * 1024 * 1024, SHOW_MAX = 128 * 1024 * 1024;
+const GIT_MS = 60_000, LOG_MAX = 8 * 1024 * 1024, NAMES_MAX = 128 * 1024 * 1024, SHOW_MAX = 128 * 1024 * 1024, TANGLE_MAX = 500_000;
 /** A version may be committed a moment after the write it holds. */
 export const COMMIT_LATE_MS = 2 * 60_000;
 
@@ -29,12 +29,43 @@ async function hasHistory(folder: string): Promise<boolean> {
   return a === b;
 }
 
+/**
+ * Each commit, given the newest first and none before what came of it, with its stretch: one ends at a commit every other one comes before or
+ * after, so two that stand beside each other are in one stretch.
+ */
+function stretchesOf(commits: ReadonlyMap<string, readonly string[]>): Map<string, { stretch: number; of: readonly string[] }> {
+  const out = new Map<string, { stretch: number; of: readonly string[] }>(), ahead = new Set<string>();
+  let stretch = 0;
+  for (const [sha, of] of commits) {
+    ahead.delete(sha);
+    if (!ahead.size) stretch++;
+    out.set(sha, { stretch, of });
+    const next = of.filter((p) => commits.has(p) && !out.has(p));
+    for (const p of next) ahead.add(p);
+    // A side with a beginning of its own stands beside all that follows here.
+    if (!of.some((p) => commits.has(p))) ahead.add(sha);
+  }
+  return out;
+}
+/** Every commit of its stretch that came before `sha`. */
+function beforeIt(sha: string, stretch: number, all: ReadonlyMap<string, { stretch: number; of: readonly string[] }>): Set<string> {
+  const out = new Set<string>(), todo = [sha];
+  for (let c = todo.pop(); c !== undefined; c = todo.pop()) for (const p of all.get(c)?.of ?? []) if (!out.has(p) && all.get(p)?.stretch === stretch) { out.add(p); todo.push(p); }
+  return out;
+}
+
 export interface HistoryCounts { here: boolean; logs: number; versions: number; failed: number }
 type ById = Map<unknown, Raw>;
 export interface ThreadsHistory {
   counts: HistoryCounts;
+  /** Every node that ever had a file, one gone since too, by one log for all; their versions are known then. Empty when the log cannot be read (`failed`). */
+  nodes(): Promise<string[]>;
   /** Every version of the node's file, the newest first. */
   versionsOf(node: string): Promise<ReadonlyArray<{ sha: string; at: number }>>;
+  /** The versions of the node's file (once `nodes` read the log) that stand beside another one: two machines wrote it at the same time, and a merge made one of both, or one's were put after the other's with the times they had. The latest by time may be the older text then. */
+  beside(node: string): ReadonlySet<string>;
+  /** Whether that version was asked for and could not be read: what it gave is none, which says nothing of what it holds. */
+  unreadable(node: string, sha: string): boolean;
   /** The node's threads by id, as in its version `sha`. */
   threadsAt(node: string, sha: string): Promise<ById>;
   /** The same of a copy on the disk. */
@@ -47,16 +78,63 @@ export async function threadsHistory(folder: string): Promise<ThreadsHistory> {
   const counts: HistoryCounts = { here: await hasHistory(folder), logs: 0, versions: 0, failed: 0 };
   const logs = new Map<string, Array<{ sha: string; at: number }>>();
   let held: { key: string; threads: ById } | null = null;
+  const failed = new Set<string>();
+  let parents: ReadonlyMap<string, { stretch: number; of: readonly string[] }> = new Map();
+  const sizes = new Map<number, number>(), order = new Map<string, number>();
   const read = async (key: string, text: () => Promise<string | null>): Promise<ById> => {
     if (held?.key === key) return held.threads;
     held = null;
     let threads: Raw[] = [];
-    try { threads = threadsOf(JSON.parse(await text() ?? 'null')); } catch { counts.failed++; }
+    try {
+      const is: unknown = JSON.parse(await text() ?? '');
+      if (!isRaw(is)) throw new Error('no threads file');
+      threads = threadsOf(is);
+    } catch { counts.failed++; failed.add(key); }
     held = { key, threads: new Map(threads.map((t) => [t.id, t])) };
     return held.threads;
   };
   return {
     counts,
+    unreadable: (node, sha) => failed.has(`${node}@${sha}`),
+    async nodes() {
+      if (!counts.here) return [];
+      counts.logs++;
+      const text = await git(folder, ['log', '--no-color', '--topo-order', '--parents', '--full-history', '-m', '--no-renames', '--name-status', '--format=@%H %ct %P', '--', 'org/threads/'], NAMES_MAX);
+      if (text === null) { counts.failed++; return []; }
+      const by = new Map<string, Array<{ sha: string; at: number }>>(), had = new Set<string>(), commits = new Map<string, readonly string[]>();
+      let sha = '', at = 0;
+      for (const l of text.split('\n')) {
+        if (l.startsWith('@')) { const [h, ct, ...of] = l.slice(1).split(' '); sha = h!; at = Number(ct) * 1000; commits.set(sha, of.filter(Boolean)); continue; }
+        const [, how, node] = /^([A-Z])\torg\/threads\/([^/"]+)\.json$/.exec(l) ?? [];
+        if (!node) continue;
+        const its = by.get(node) ?? [];
+        by.set(node, its);
+        // A commit that took the file away has no version of it. A merge is told once for each parent.
+        if (how !== 'D' && !had.has(`${node} ${sha}`)) { had.add(`${node} ${sha}`); its.push({ sha, at }); }
+      }
+      for (const [node, its] of by) logs.set(node, its.sort((a, b) => b.at - a.at));
+      parents = stretchesOf(commits);
+      sizes.clear(); order.clear();
+      return [...by.keys()].sort();
+    },
+    beside(node) {
+      const by = new Map<number, string[]>(), out = new Set<string>();
+      if (!sizes.size) for (const [sha, { stretch }] of parents) { sizes.set(stretch, (sizes.get(stretch) ?? 0) + 1); order.set(sha, order.size); }
+      // In the order of the history, the newest first: one that came after another and has an earlier time.
+      const its = [...(logs.get(node) ?? [])].sort((a, b) => (order.get(a.sha) ?? 0) - (order.get(b.sha) ?? 0));
+      let before = Infinity, after = -Infinity;
+      for (const v of its) { if (v.at > before) out.add(v.sha); before = Math.min(before, v.at); }
+      for (const v of its.reverse()) { if (v.at < after) out.add(v.sha); after = Math.max(after, v.at); }
+      for (const { sha } of its) { const s = parents.get(sha)?.stretch; if (s !== undefined) by.set(s, [...(by.get(s) ?? []), sha]); }
+      for (const [stretch, its] of by) {
+        if (its.length < 2) continue;
+        // Told apart by what came before each; a tangle too long for that is taken whole.
+        if (its.length * (sizes.get(stretch) ?? 0) > TANGLE_MAX) { for (const sha of its) out.add(sha); continue; }
+        const was = new Map(its.map((sha) => [sha, beforeIt(sha, stretch, parents)] as const));
+        for (const a of its) if (its.some((b) => a !== b && !was.get(a)!.has(b) && !was.get(b)!.has(a))) out.add(a);
+      }
+      return out;
+    },
     async versionsOf(node) {
       const had = logs.get(node);
       if (had || !counts.here) return had ?? [];

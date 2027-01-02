@@ -1271,7 +1271,7 @@ export async function dbStoredNode(node: string): Promise<StoredThreads> {
 /** A node's threads as stored, in the files' format, and one of them as a reader takes it. */
 export interface StoredThreads { stored: unknown; read: (thread: unknown) => OrgThread | undefined }
 /** A node's stored threads with some of them put anew: the whole list, and which. */
-export interface Rewritten { file: unknown; ids: ReadonlySet<string> }
+export interface Rewritten { file: unknown; ids: ReadonlySet<string>; /** Asked what the store holds once it is written, before anyone else can write: one that throws leaves the node as it was. */ holds?: (stored: unknown) => void }
 
 /**
  * A node's threads stored anew as `next` gives them, every closed one too, judged row by row against what is stored:
@@ -1287,7 +1287,9 @@ export async function dbRewriteNode(node: string, next: (stored: unknown) => Rew
   const wrote = threadsDb().transaction(() => {
     const snap = loadNode(node, { all: true })
     const made = next(storedNode(node))
-    return !!made && writeNode(node, snap, made.file as ThreadsFile, new Set([...snap.rows.keys()].filter((id) => !made.ids.has(id))))
+    const wrote = !!made && writeNode(node, snap, made.file as ThreadsFile, new Set([...snap.rows.keys()].filter((id) => !made.ids.has(id))))
+    if (wrote) made.holds?.(storedNode(node))
+    return wrote
   })()
   if (wrote) {
     noteThreadsWrite()

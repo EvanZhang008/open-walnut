@@ -114,6 +114,7 @@ const TAKES: Record<string, [number, string]> = {
   'thread-one-shape-once.ts': [1, 'the same words twice on one card: one copy stays, the record of the step holds the other for its way back'],
   'thread-requests-also.ts': [1, 'read only: the card as a turn could read it'],
   'thread-requests-replies.ts': [3, 'a reply moved to another Request; a question stored early whose every word stands in the one that waits; a merge\'s copy of a summary that says it again'],
+  'thread-swept-back.ts': [3, 'a message that stands on another card, left out of one that comes back; a card it put back, still just as it wrote it, as that write is taken back (two lines)'],
   'thread-unmerge.ts': [3, 'a merge taken back: each message and reply goes home to its own card'],
   'threads-merge.ts': [1, 'read only: the messages to add'],
   'threads-model.ts': [3, 'a card that arrives in the place of its own pointer or copy, whose words it takes; a message split out to a card of its own (two lines)'],
@@ -161,6 +162,8 @@ describe('every place that takes a thread or a message out', () => {
   })
 
   it('a card\'s age is asked only for what is in sight', () => {
-    expect(sources.filter((f) => /\b(?:CLOSED_KEEP_MS|closedSinceMs)\b/.test(src(f).replace(/^\s*(?:\*|\/\/|\/\*).*$/gm, ''))).sort()).toEqual(['threads-db.ts', 'threads-model.ts', 'threads-sync.ts', 'threads-week.ts'])
+    expect(sources.filter((f) => /\b(?:CLOSED_KEEP_MS|closedSinceMs)\b/.test(src(f).replace(/^\s*(?:\*|\/\/|\/\*).*$/gm, ''))).sort())
+      // thread-swept-find.ts: which cards of the history an older release deleted for their age.
+      .toEqual(['thread-swept-find.ts', 'threads-db.ts', 'threads-model.ts', 'threads-sync.ts', 'threads-week.ts'])
   })
 })
