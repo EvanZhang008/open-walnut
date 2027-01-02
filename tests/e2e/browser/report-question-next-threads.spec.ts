@@ -13,7 +13,7 @@ import { pinPageFlags } from './page-flags'
 import { holdServerFlags, type RestoreServerFlags } from './server-flags'
 import { FULL, stubEngine, useSyntheticMic } from './stt-failure-helpers'
 import { PROD } from './thread-leave-stay-helpers'
-import { removeTask, send, startNode } from './thread-reply-card-helpers'
+import { removeTask, send, startNode, writeLeadThreads } from './thread-reply-card-helpers'
 import { isolateUiPrefs } from './todo-panel-helpers'
 
 const PORT = Number(process.env.PW_TEST_PORT ?? 3457)
@@ -315,6 +315,43 @@ for (const [w, h] of SIZES) for (const beside of [true, false]) test(`his mouse 
   await expect(root).toContainText(SECOND.ask, { timeout: 30_000 })
   if (!beside) expect(await says(request, sid)).not.toContain('Oak')
   expect(await asksNow(request, task)).toEqual([SECOND.ask])
+})
+// Nothing on the card asks him: it shows an answer he has not read. The report's question, which has no message of its own there, comes with a new answer.
+for (const [w, h] of SIZES) test(`he is on an answer he has not read as the report asks a question on its card, with a new answer: the card stays, and both come as he leaves: top, ${w}`, async ({ page, request }) => {
+  const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString(), id = `th-0000a5${w}00`, SAID = 'The long bed is raked and covered.', NEWS = 'Both sacks are on the bench by the door.', WHY = 'It has not flowered for three years.', at = [ago(50), ago(15)] as const
+  const { task: { id: task } } = await send<{ task: { id: string } }>(request, 'post', '/api/tasks', { title: `Long bed answer ${w} ${STAMP}`, project: `Garden ${STAMP}`, source: 'local' })
+  made.push(task)
+  writeLeadThreads((await discoverBrowserFixture(PORT)).walnutHome, task, [{
+    id, title: `The long bed ${STAMP}`, titled: true, createdAt: at[0], updatedAt: at[1], latest: 'Raked', state: 'answered', reply: SAID, replyAt: at[1],
+    messages: [{ id: `tm-0000a5${w}00`, at: at[0], text: 'Please see to the long bed', via: 'chat', req: 1, round: 'A', readsNothing: true, replies: [{ name: 'A1', id: `rp-0000a5${w}00`, at: at[1], filedAt: at[1], placed: true, kind: 'answer', from: 'answer', text: SAID }] }],
+  }])
+  const sid = await startNode(request, task)
+  await send(request, 'patch', `/api/tasks/${task}`, { threads_on: true })
+  await send(request, 'patch', `/api/tasks/${task}`, { phase: 'NEED_ACTION' })
+  await page.setViewportSize({ width: w, height: h })
+  await isolateUiPrefs(page); await pinPageFlags(page, FLAGS, []); await seedColumns(page, [sid]); await loadHome(page)
+  const root = await open(page, sid, 'top'), card = cardOf(root, 'top', id), field = card.locator('textarea').filter({ visible: true }).first()
+  await expect(card).toContainText(SAID, { timeout: 60_000 })
+  if (w === SIZES[0][0]) await card.getByText(SAID).filter({ visible: true }).first().hover(); else await field.click()
+  const stood = await card.boundingBox()
+  await report(request, { task, sid }, { ...SECOND, ask_more: WHY })
+  const res = await request.patch(`/api/v1/tasks/${task}/threads/${id}`, { headers: { 'x-walnut-caller-sid': sid }, data: { reply: NEWS, latest: 'The sacks are here' } })
+  expect(res.ok(), await res.text()).toBe(true)
+  const held = async () => ((await (await request.get(`/api/v1/tasks/${task}/threads`)).json()) as { threads: Array<{ id: string; heldAsk?: { ask: string } }> }).threads.map((t) => [t.id, t.heldAsk?.ask])
+  await expect.poll(held, { timeout: 60_000, message: 'its card holds the question' }).toEqual([[id, SECOND.ask]])
+  await expect(root.getByTestId('top-thread-more-asked')).toContainText(/2 more/, { timeout: 30_000 })
+  await page.keyboard.press('Shift', { delay: 1_500 })
+  await still(page, `answer-${w}`)
+  await expect(card).toContainText(SAID)
+  await expect(root).not.toContainText(SECOND.ask)
+  await expect(root.getByTestId('org-answer-option')).toHaveCount(0)
+  expect(await card.boundingBox(), 'the card under his hand').toEqual(stood)
+  if (w !== SIZES[0][0]) await field.blur()
+  await away(page, sid)
+  await expect(root).toContainText(SECOND.ask, { timeout: 30_000 })
+  await expect(root.getByTestId('org-answer-option')).toHaveText([/Dig it out/, /Leave it/])
+  await expect(card.getByText(WHY).filter({ visible: true }).first(), 'with what the agent said of it').toBeVisible()
+  await still(page, `answer-left-${w}`)
 })
 test.describe('with an approval', () => {
   holdApprovalsLock('test')

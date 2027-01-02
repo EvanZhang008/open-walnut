@@ -423,6 +423,7 @@ export const ASK_ID_READERS: Readonly<Record<string, { how: 'own' | 'carries' | 
   'web/src/components/org/thread-light-reply.tsx#askedUnder': { how: 'own', why: 'which message of this card holds the question the card itself asks' },
   'web/src/components/org/thread-drawn-now.ts#heardOn': { how: 'own', why: 'the question his words on this card answer, drawn as the server keeps it on them' },
   'web/src/components/org/news-later.ts#askingOf': { how: 'own', why: 'a key for the question one thread asks and keeps no reply for, told from every other it asked' },
+  'web/src/components/org/news-later.ts#heldIn': { how: 'carries', why: 'the question of its task the card holds, made a message of that very card' },
   'web/src/components/org/news-later.ts#readOn': { how: 'own', why: 'which reply of the thread asks what that very thread asks: the one that came, and the one his card still draws' },
   'web/src/components/sessions/chat-card-ask-held.ts#asksWith': { how: 'own', why: 'which question a card of the chat asked while it was on his screen, against what that very thread asks now' },
   'web/src/components/org/decision-answer.ts#answersIn': { how: 'other', why: 'a question of the thread against his own messages in it: the words he answered it with' },

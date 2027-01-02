@@ -72,10 +72,24 @@ const standingIn = (t: OrgThread, now: number): Map<string, ThreadReply> => { co
 /** Nothing waits: he knows `t` as it is. */
 const letAll = (had: Known, t: OrgThread): void => { const { as, answers, said, asked, over } = knownOf(t); Object.assign(had, { as, answers, said, asked, over }); };
 
-/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, as an answer stored at `filedAt` came), else it waits. Changes `had`. */
-export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string) => boolean, now: number = Date.now()): void {
+/**
+ * The question of its task that `t` holds and has no message of (`heldAsk`, src/core/org/held-ask-view.ts heldOn), as the message it is for him:
+ * with none to hold back, it stood in the place of what he read the moment the task asked it. Pure.
+ */
+const heldIn = (t: OrgThread): ThreadReply | undefined => {
+  const h = t.heldAsk, at = h?.at ?? t.needsAt ?? t.updatedAt;
+  return h && { name: `held ${h.id}`, at, filedAt: at, kind: 'ask', from: 'ask', text: h.more ?? '', ask: t.ask ?? h.ask, askId: t.askId ?? h.id, ...(t.options ? { options: t.options.map((o) => o.label) } : {}) } as ThreadReply;
+};
+
+/** The next reading of a thread: what came is his at once where he does not see it (`sees`: the place under message `on`, as an answer stored at `filedAt` came), else it waits. `held`: a question of its task it holds with no message is one that came too. Changes `had`. */
+export function readOn(had: Known, t: OrgThread, sees: (on: string, filedAt: string) => boolean, now: number = Date.now(), held = false): void {
   if (t === had.row) return;
   const here = new Map(holdersOf(t).flatMap(([on, h]) => (h.replies ?? []).map((r) => [keyOf(r), { on, r }] as const)));
+  const put = held ? heldIn(t) : undefined;
+  if (put && ![...here.values()].some(({ r }) => r.kind === 'ask' && (r.askId === put.askId || r.askId === t.heldAsk!.id))) {
+    here.set(keyOf(put), { on: POST, r: put });
+    if (had.row.heldAsk?.id === t.heldAsk!.id && !had.waits.has(keyOf(put))) had.seen.add(keyOf(put));
+  }
   for (const k of [...had.waits.keys()]) if (!here.has(k)) had.waits.delete(k);
   let came = false, answered = false;
   const before = had.waits.size ? had.asked : standingIn(had.row, now);

@@ -72,7 +72,7 @@ const READS: Readonly<Record<string, number>> = {
   'src/core/org/thread-repick.ts#changedPicks': 2,
   'web/src/components/org/answer-held.ts#askedByOther': 2,
   'web/src/components/org/kept-question.ts#askedAs': 3,
-  'web/src/components/org/news-later.ts#readOn': 3,
+  'web/src/components/org/news-later.ts#readOn': 4,
   'web/src/components/org/sent-in-place.ts#canBe': 2,
   // The question its own reply asks, and every earlier reply of that one id on the card.
   'web/src/components/org/light-request.ts#askedAt': 2,

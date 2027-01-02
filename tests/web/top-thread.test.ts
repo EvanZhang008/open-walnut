@@ -290,7 +290,9 @@ describe('Action needed items above the top thread', () => {
     // Hidden or not, a decision a listed thread holds stays its thread's: what the strip draws never
     // reads the hidden switch (2026-11-23); the hidden line names it (hiddenAsk). The switch only folds
     // the strip's own items to their line (FoldedLine).
-    expect(strip).toMatch(/const items = actions && task\.phase !== 'COMPLETE' \? stripItems\(all, list, at\)\.filter\(asksStill\) : \[\];/)
+    expect(strip).toMatch(/const items = actions && task\.phase !== 'COMPLETE' \? stripItems\(all, held, at\)\.filter\(asksStill\) : \[\];/)
+    // The same list, each thread as it is now: what waits on the card he is on is its own already (top-stays.ts asIs).
+    expect(strip).toMatch(/const held = stays\.asIs\(list\);/)
     expect(strip).toMatch(/<StripLine task=\{task\}/)
     expect(fs.readFileSync('web/src/components/org/TopThread.tsx', 'utf8')).toMatch(/hiddenAsk\(list, decisions\)/)
     expect(strip).toMatch(/cursor=\{cursor\}/)

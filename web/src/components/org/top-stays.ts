@@ -64,7 +64,7 @@ function standsAs(had: Known, was: OrgThread): OrgThread {
  */
 export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = false, on = true, writes = false } = {}): OrgThread {
   const waited = writes || had.waits.size > 0 || (on && !!waitsAs(was));
-  readOn(had, now, () => waited);
+  readOn(had, now, () => waited, undefined, true);
   // The question on show in new words, with the same choices, is no other one: it is read where it stands.
   const at = asAsked(was);
   showWaits(had, ({ decides, reply }) => decides && sameAsk(at, reply) && (!reply.ask || reply.ask === at.ask) && (!reply.options || reply.options.join('\n') === (at.options ?? []).map((o) => o.label).join('\n')));
@@ -79,8 +79,9 @@ export function readShown(had: Known, was: OrgThread, now: OrgThread, { moves = 
  * of the things that came on it since wait on him. `stepOn`: he goes on to them. `gave`: he answered the question `t` asks, by a press on this
  * page. The thread itself may not say so yet (his answer on its way, its session's machine away), and what its node writes meanwhile was held
  * back for a question he was through with, with no word of it, for as long as his pointer rested where he had pressed.
+ * `asIs`: threads as they are now, with the question one of them holds already.
  */
-export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread | undefined>, on: boolean, root: () => Element | null | undefined, gave?: RefObject<(t: OrgThread) => boolean>): { state: OrgThreadsState; later: number; stepOn: () => void } {
+export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread | undefined>, on: boolean, root: () => Element | null | undefined, gave?: RefObject<(t: OrgThread) => boolean>): { state: OrgThreadsState; later: number; stepOn: () => void; asIs: (all: OrgThread[]) => OrgThread[] } {
   const rows = state.threads, had = useRef<Known | null>(null), last = useRef({ rows, out: rows }), moves = useRef(false), [turn, again] = useReducer((n: number) => n + 1, 0);
   const out = useMemo(() => {
     const at = on ? shown.current : undefined, t = at && rows?.find((x) => same(x, at));
@@ -96,7 +97,8 @@ export function useTopStays(state: OrgThreadsState, shown: RefObject<OrgThread |
   const stepOn = useLeanCallback(() => { moves.current = true; again(); }, []);
   useLeftCard(out !== rows, root, stepOn);
   const later = out === rows ? 0 : [...had.current?.waits.values() ?? []].filter((w) => w.his || w.decides).length;
-  return { state: useMemo(() => (out === rows ? state : { ...state, threads: out }), [state, out, rows]), later, stepOn };
+  const asIs = (all: OrgThread[]): OrgThread[] => (out === rows ? all : all.map((t) => rows?.find((x) => same(x, t)) ?? t));
+  return { state: useMemo(() => (out === rows ? state : { ...state, threads: out }), [state, out, rows]), later, stepOn, asIs };
 }
 
 /**

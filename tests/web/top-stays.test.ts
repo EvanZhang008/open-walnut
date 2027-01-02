@@ -39,6 +39,21 @@ describe('the thread on show', () => {
     const answer = reply('first', 'answer', 2, 'The bed is raked.')
     expect(shows(read(thread([answer]), asking(dig, [answer, dig])).drawn)).toEqual([undefined, null])
   })
+  // A question of the task's report has no message on the thread that holds it: nothing of it was there to hold back.
+  it('keeps an unread answer, and a question of its own, under the question the task\'s report asks on it, alone or with a new answer', () => {
+    const answer = reply('first', 'answer', 2, 'The bed is raked.'), was = thread([answer]), held = { state: 'needs', ask: 'Tulips or garlic?', askId: 'ask-report', options: [{ id: '1', label: 'Tulips' }, { id: '2', label: 'Garlic' }], heldAsk: { id: 'ask-report', ask: 'Tulips or garlic?', at: at(5), was: 'answered' } }
+    const asked = thread([answer], held), { had, drawn } = read(was, asked)
+    expect([drawn.state, drawn.ask, drawn.heldAsk, drawn.options]).toEqual(['answered', undefined, undefined, undefined])
+    expect([...had.waits.values()].map((w) => [w.reply.ask, w.decides, w.his])).toEqual([['Tulips or garlic?', true, true]])
+    const more = thread([answer, news], held), then = readShown(had, drawn, more)
+    expect([then.state, then.ask, had.waits.size]).toEqual(['answered', undefined, 2])
+    // As he leaves, all of it comes at once: the question, and what the agent said with it.
+    expect(readShown(had, then, more, { moves: true })).toBe(more)
+    expect(read(was, more).drawn.ask, 'both in one reading').toBe(undefined)
+    expect(shows(read(first, thread([{ ...bark, ...open }], held)).drawn)).toEqual([bark.ask, null])
+    // Its own question, on show already: nothing new.
+    expect(read(asked, { ...asked, title: 'The long rose bed' } as OrgThread).had.waits.size).toBe(0)
+  })
   it('draws its own question in new words where it stands, and holds it with other choices', () => {
     const more = (options: string[]) => { const again = ask('bark2', 5, bark.ask, { askId: bark.askId, options, text: 'The price came in.' }); return { ...asking(again, [{ ...bark, acted: { how: 'legacy', at: at(5) } }, again]), options: options.map((label, i) => ({ id: `${i + 1}`, label })) } as OrgThread }
     const said = more(['Yes', 'No'])

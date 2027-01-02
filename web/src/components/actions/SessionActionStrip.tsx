@@ -739,7 +739,9 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
   // What he snoozed leaves the top of his chat until its time (stripItems; its row keeps it greyed).
   // One he answered on a card of this page left its thread's list at once, and the task's status drops it later: never asked again here meanwhile.
   const unmarked = useAsksStill(task.id, all), rows = threads.threads, asksStill = (it: ActionItem): boolean => unmarked(it) && !(rows && overOnCard(it, rows));
-  const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, list, at).filter(asksStill) : [];
+  // A question that waits on the card on show is that card's already: its bar counts it.
+  const held = stays.asIs(list);
+  const items = actions && task.phase !== 'COMPLETE' ? stripItems(all, held, at).filter(asksStill) : [];
   const over = useAskOver(task.id, all);
   // Threads being worked on keep the top's one line even with none for him.
   const topShown = list.length > 0 && !threadsOpen;
@@ -768,7 +770,7 @@ function SessionTop({ task, sessionId, actions, threadsOpen, float, undelivered 
     <div className="session-top" data-testid="session-top" ref={room}>
       {strip && (late !== 'strip' || turn.on) && (hidden
         ? <StripLine task={task} items={items} onShow={() => setHidden(false)} />
-        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], list, at).length > 0} onHide={() => setHidden(true)} {...(besideStrip ? { beside: besideStrip } : {})} />)}
+        : <ActionNeeded task={task} variant="strip" sessionId={sessionId} accepts={(it) => asksStill(it) && stripItems([it], held, at).length > 0} onHide={() => setHidden(true)} {...(besideStrip ? { beside: besideStrip } : {})} />)}
       {topShown && late !== 'card' && provide(<TopThread task={task} sessionId={sessionId} threads={threads} note={note?.refused && list.some((x) => x.id === note.id) ? note : undeliveredNote(undelivered, list, moves.t?.id) ?? note} undelivered={undeliveredHere} list={list} at={at} cursor={cursor} later={stays.later} onStepOn={stays.stepOn} stripLate={late === 'strip'} decisions={actions && task.phase !== 'COMPLETE' ? all : []}
         {...(turn.on ? { onUnfold: turn.back } : items.length > 0 ? { stripKey: <StripKey items={items} onShow={turn.take} /> } : {})} />)}
       {left.length > 0 && <LeftWords key={paged.t?.id ?? ''} of={left} onOpen={(t) => { if (host?.chat === task.id) { askThreadFocus(task.id, t.id); host.showOwn(); } else openThread(task.id, t.id); }} />}
