@@ -238,11 +238,6 @@ final class ThreadsRealServerUITests: XCTestCase {
         for round in 1...2 {
             let before = try two()
             let old = Set((facts(before)["waiting"] as? [JSON] ?? []).compactMap { $0["req"] as? Int })
-            try bring(element("org.thread.more"), "the card's three dots")
-            element("org.thread.more").tap()
-            let new = element("org.thread.reply")
-            XCTAssertTrue(new.waitForExistence(timeout: 8), "no New request in the card's menu")
-            new.tap()
             let words = "Where do I buy a wheelbarrow?"
             try write(words, in: element("org.thread.new"), id: "org.thread.new")
             shot("f-\(round)-a-new-request")

@@ -159,6 +159,11 @@ async function hisWords(w: Walk, text: string): Promise<void> {
 /** Another task's session writes to this one, which starts a turn none of his words did. */
 let mate: Promise<Walk> | null = null
 async function teammateSays(w: Walk, text: string): Promise<void> {
+  // Said while a turn of his own words still runs it would be part of that turn, which has its reply already.
+  await until('the session is at rest', async () => {
+    const said = heard(w).map((h) => h.message)
+    return w.sends.every((s) => s.status !== 202 || said.some((m) => m.includes(s.text))) && (await call('GET', `/api/v1/sessions/${w.session}`)).session?.process_status !== 'running'
+  }, 60_000)
   mate ??= start('mate')
   await call('POST', `/api/v1/sessions/${w.session}/messages`, { text }, (await mate).session)
 }
