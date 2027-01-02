@@ -71,6 +71,7 @@ extension ButtonStyle where Self == OrgLightWordsStyle {
 struct OrgLightDots: View {
     var body: some View {
         Image(systemName: "ellipsis").font(.callout.weight(.semibold)).foregroundStyle(OrgLightLook.quiet).frame(width: 28, height: 20).walnutTouchTarget()
+            .dynamicTypeSize(...OrgLightLook.barText)
     }
 }
 

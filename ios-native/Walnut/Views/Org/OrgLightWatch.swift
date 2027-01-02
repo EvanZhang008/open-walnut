@@ -12,6 +12,8 @@ struct OrgLightEye: View {
         Button(action: onTap) {
             Image(systemName: on ? "eye.fill" : "eye").font(.callout).foregroundStyle(on ? AnyShapeStyle(Theme.tint) : AnyShapeStyle(OrgLightLook.quiet)).frame(width: 28, height: 20).walnutTouchTarget()
         }
+        // Its seat is one size: larger letters drew it over the three dots beside it.
+        .dynamicTypeSize(...OrgLightLook.barText)
         .buttonStyle(.plain)
         .accessibilityLabel(on ? "Stop watching \(title)" : "Watch \(title)")
         .accessibilityAddTraits(on ? .isSelected : [])
