@@ -221,11 +221,13 @@ describe.each(TWINS)('the Mac leaves mid hand-off of a same-host send (%s twin)'
 
   it('cut 2: the link drops after the delivery, before the follower\'s answer and the Mac\'s drain; the hand-off answers from the claim, once', async () => {
     keepLogsOnFailure(() => c, `handoff-cut-${twin}`)
-    await ensureBack()
     let reached = false
     // A step can let the follower both deliver and answer; that try is a plain send, checked once
     // like the rest, and the cut is tried again with new words.
     for (let attempt = 1; attempt <= 3 && !reached; attempt++) {
+      // The Mac just woken from a missed try is not asked at once: until the follower forwards to it again,
+      // it hands a send back for the Mac, which is stopped here, and nothing is delivered to cut.
+      await ensureBack()
       const text = `cut two note ${attempt}: the tables are booked`
       let paused = true
       // The Mac stopped too (still the leader within its quiet window, so the send is handed over

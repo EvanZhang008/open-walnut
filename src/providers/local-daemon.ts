@@ -1546,6 +1546,18 @@ export class LocalDaemon {
     if (lost) log.session.warn('local daemon runs without its door files (removed under it); written back from its instance lock', { daemonDir: this.daemonDir, ...lost })
   }
 
+  /** The end of what process managers of this dir wrote to stderr: why one that never came up ended, when it said. */
+  private async lastStderrWords(): Promise<string> {
+    const fh = await fs.promises.open(path.join(this.daemonDir, 'daemon-stderr.log'), 'r').catch(() => null)
+    if (!fh) return ''
+    try {
+      const size = (await fh.stat()).size
+      const buf = Buffer.alloc(Math.min(size, 1_500))
+      await fh.read(buf, 0, buf.length, size - buf.length)
+      return buf.toString('utf8').trim()
+    } catch { return '' } finally { await fh.close().catch(() => {}) }
+  }
+
   /** Why no port file came: a live daemon holding the dir's instance lock is named, with its pid. */
   private async lockHolderNote(): Promise<string> {
     const uid = typeof process.getuid === 'function' ? process.getuid() : null
@@ -2076,6 +2088,7 @@ export class LocalDaemon {
         )
       }
       const stale = this.readPortFile()
+      log.session.warn('the process manager did not come up', { pid: this._spawnedPid, running: this._spawnedPid !== null && this.isPidAlive(this._spawnedPid), lastWords: await this.lastStderrWords() })
       throw new Error((stale
         ? `This machine's process manager failed to start: within 10s nothing answered on port ${stale}, the port its port file names (a dead one's files, or a new one that did not come up)`
         : 'This machine\'s process manager failed to start: port file not created within 10s') + await this.lockHolderNote())
