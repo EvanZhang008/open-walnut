@@ -3,7 +3,11 @@
  * (src/core/leader/backup-gateway.ts): the edges of one frame. The full story
  * across two hosts is tests/core/leader-cluster-sim.test.ts.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
+
+const given = vi.hoisted(() => [] as string[][])
+vi.mock('../../src/core/leader/start-given.js', async (orig) => ({ ...(await orig<object>()), giveStart: async (host: string, taskId: string) => { given.push([host, taskId]); return { given: true } } }))
+
 import { createBackupGateway, bridgeAliasOf, LEADER_OPS, SEND_FIELDS_FOR_PRIMARY, type BackupGatewayDeps, type GatewayRequestFrame } from '../../src/core/leader/backup-gateway.js'
 import type { BackupLeader } from '../../src/core/leader/backup-leader.js'
 import { assertFrameFits, DAEMON_FRAME_MAX_BYTES } from '../../src/providers/daemon-frame-cap.js'
@@ -439,5 +443,19 @@ describe('a call of this box\'s own machine before it leads there (unled)', () =
     const { ask } = rig(true, { leader: lead })
     expect(await ask('task_get', { id: 'x' }, {})).toMatchObject({ result: { ran: 'task_get' } })
     expect(rounds).toBe(1)
+  })
+})
+
+describe('a start asked for by a host\'s process manager (start.give)', () => {
+  const ask = async (callerSid: string) => {
+    const h = harness()
+    await h.gw.handle('devbox', h.frame({ taskId: 'mgarden1' }, { capability: 'start.give', callerSid }))
+    return h.sent.find((x) => x.cmd === 'gateway-result')!.params
+  }
+  it('is its own question: a session or a program there takes no start with it, and nothing is given', async () => {
+    for (const sid of [CALLER, 'acp-garden-1', 'external', 'external-terminal']) expect(await ask(sid), sid).toMatchObject({ errorCode: 'bad_request', error: expect.stringContaining('task_start') })
+    expect(given).toEqual([])
+    expect(await ask('')).toMatchObject({ result: { given: true } })
+    expect(given).toEqual([['devbox', 'mgarden1']])
   })
 })

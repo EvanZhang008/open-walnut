@@ -612,6 +612,8 @@ export function createBackupGateway(deps: BackupGatewayDeps) {
     }
     // The first start of a task the primary made, on the host that asks: yes to one machine alone (start-given.ts).
     if (frame.capability === 'start.give' && typeof payload.taskId === 'string') {
+      // Its process manager's own question, before it makes the start itself: a caller there would hold the task and start nothing.
+      if (frame.callerSid) return { ok: false, code: 'bad_request', message: 'start.give is asked by the Walnut server on that machine alone; a session starts a task with task_start' }
       return { ok: true, result: { ...await (await import('./start-given.js')).giveStart(host, payload.taskId) } }
     }
     if (frame.capability !== 'tools.call') return needsPrimary('capability', `"${String(frame.capability)}"`)
