@@ -132,7 +132,8 @@ for (const l of LOOKS) test(`a card opened with a decision: it stands in a Reque
     if (step.startsWith('3-') || step.startsWith('4-')) continue
     expect(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))), `${step}: by time`).toEqual(now.map((x) => ALL.indexOf(x.slice(x.indexOf(' ') + 1))).sort((a, b) => a - b))
   }
-  expect(over.flat().filter((px) => px > 4), 'no empty room under a name').toEqual([])
+  // The lighter card parts a name from its first row by the 12 px it parts any two rows by.
+  expect(over.flat().filter((px) => px > (l.light ? 12 : 4)), 'no empty room under a name').toEqual([])
   // The first sentence of a decision goes from the card's line into its words as a reply comes: the same room to a pixel.
   expect(drift.filter((px) => Math.abs(px) > 1), 'nothing he looks at moves').toEqual([])
 })
