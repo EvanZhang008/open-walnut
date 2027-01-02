@@ -28,9 +28,17 @@ const draw = (rows: ChannelRow[]) => act(async () => {
 })
 const passes = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms) })
 
+/** web/src/utils/page-visibility.ts listens on the first page of this file. */
+let heard: Document | undefined
+const shows = (hidden: boolean) => act(async () => {
+  Object.defineProperty(win.document, 'visibilityState', { configurable: true, get: () => (hidden ? 'hidden' : 'visible') })
+  heard!.dispatchEvent(new (win as unknown as { Event: typeof Event }).Event('visibilitychange'))
+})
+
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
   win = parseHTML('<!DOCTYPE html><html><body><main></main></body></html>').window as never
+  heard ??= win.document
   local = new Map(); tab = new Map(); wrote = []
   let top = 0
   const scrolls = (el: Element) => el.classList.contains('org-list-scroll')
@@ -95,4 +103,45 @@ it('rows that come long after are not waited for: what he looks at by then stays
   wrote.length = 0
   await draw(plots(0, 40))
   expect(wrote).toEqual([])
+})
+
+it('he drags the list by its bar while its rows come: it stays where he put it, and that is his place now', async () => {
+  local.set(PLACE, JSON.stringify({ listTop: 600 }))
+  await draw(plots(0, 15))
+  await passes(3_000)
+  // No wheel, touch or key: the list only scrolls.
+  await act(async () => { box().scrollTop = 50 })
+  await draw(plots(0, 16))
+  expect(box().scrollTop).toBe(50)
+  await draw(plots(0, 40))
+  expect(box().scrollTop).toBe(50)
+  await passes(300)
+  expect(JSON.parse(local.get(PLACE)!).listTop).toBe(50)
+})
+
+it('a place out of reach is written once for each height of the list, and not at all once the wait is over', async () => {
+  local.set(PLACE, JSON.stringify({ listTop: 600 }))
+  await draw(plots(0, 15))
+  wrote.length = 0
+  await draw(plots(0, 15)); await draw(plots(0, 15))
+  expect(wrote).toEqual([])
+  await draw(plots(0, 16))
+  expect(wrote).toHaveLength(1)
+  await passes(10_100)
+  await draw(plots(0, 17))
+  expect(wrote).toHaveLength(1)
+})
+
+it('the wait counts the time in view: rows that come to a hidden page long after the first still take the place', async () => {
+  local.set(PLACE, JSON.stringify({ listTop: 600 }))
+  await draw(plots(0, 2))
+  await passes(3_000)
+  await shows(true)
+  await passes(10 * 60_000)
+  await draw(plots(0, 15))
+  await passes(60_000)
+  await shows(false)
+  await passes(8_000)
+  await draw(plots(0, 40))
+  expect(box().scrollTop).toBe(600)
 })

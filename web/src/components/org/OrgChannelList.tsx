@@ -26,6 +26,7 @@ import '@/styles/org-rail.css';
 import { readOrgPlace, writeOrgPlace } from './org-place';
 import { backToRow } from '@/utils/self-move-back';
 import { untilHisScroll } from '@/hooks/scroll-jump';
+import { afterInView } from '@/utils/page-visibility';
 import { ContextMenu, useContextMenu, type ContextMenuItem } from '@/components/common/ContextMenu';
 import { type ChannelRow, type MovedRow, shownName } from './org-channels-model';
 import { usePointerHold } from './hold-order';
@@ -52,6 +53,8 @@ export type ChannelMenuTarget = { row: ChannelRow } | { moved: MovedRow };
 type OnMenu = (e: MouseEvent, target: ChannelMenuTarget) => void;
 /** How long the list's place is waited for as its rows come. */
 const BACK_MS = 10_000;
+/** The place still to be taken. `at`: where the list was put last (null while it is being put), `tall`: its height then. */
+interface Coming { top: number; at: number | null; tall: number; stop: (() => void) | null }
 const NO_ROWS: readonly ChannelRow[] = [];
 const NO_MOVED: readonly MovedRow[] = [];
 
@@ -152,28 +155,49 @@ export const OrgChannelList = memo(function OrgChannelList({ main, rows, routers
   const onMenu: OnMenu | undefined = rowMenu ? openMenu : undefined;
   // Back on the page, the list is where it was scrolled to (org-place.ts), once its rows are in. They can come in
   // parts (a task written as the page loads is there before the list is), and the first part is too short to stand
-  // there: so the place is taken again as rows come, till it is reached, he scrolls the list, or BACK_MS is over.
-  const coming = useRef<{ top: number; until: number } | 'over' | null>(null);
+  // there: so the place is taken again as the list gets taller, till it is reached, he scrolls the list, or it was in
+  // view for BACK_MS.
+  const coming = useRef<Coming | 'over' | null>(null);
+  const noMore = () => {
+    if (coming.current !== 'over') coming.current?.stop?.();
+    coming.current = 'over';
+  };
   useLayoutEffect(() => {
     const el = listRef.current;
     if (coming.current === 'over' || !el || rows.length === 0) return;
-    const back = coming.current ?? { top: readOrgPlace().listTop ?? 0, until: Date.now() + BACK_MS }, { top, until } = back;
+    const back: Coming = coming.current ?? { top: readOrgPlace().listTop ?? 0, at: null, tall: 0, stop: null }, { top } = back;
     coming.current = back;
+    if (back.at !== null && el.scrollHeight === back.tall) return;
+    back.at = null;
     // After a load of the page's own, the row he read; else the pixels.
     const row = backToRow('org', el);
     // No place to take: nothing of the list is read, so coming to this page lays nothing out for it.
-    if (row === 'none' && !top) { coming.current = 'over'; return; }
+    if (row === 'none' && !top) { noMore(); return; }
     // Not laid out yet: what was written to it went nowhere.
     if (el.clientHeight === 0) return;
+    back.stop ??= afterInView(BACK_MS, noMore);
     if (top && (row === 'none' || row === 'gone')) el.scrollTop = top;
-    if (row === 'back' || (row === 'none' && Math.abs(el.scrollTop - top) <= 1) || Date.now() > until) coming.current = 'over';
+    back.at = el.scrollTop;
+    back.tall = el.scrollHeight;
+    if (row === 'back' || (row === 'none' && Math.abs(back.at - top) <= 1)) noMore();
   });
-  useEffect(() => untilHisScroll(() => listRef.current, () => { coming.current = 'over'; }).stop, []);
+  useEffect(() => {
+    const his = untilHisScroll(() => listRef.current, noMore);
+    return () => {
+      his.stop();
+      if (coming.current !== 'over') coming.current?.stop?.();
+    };
+  }, []);
   const scrollSave = useRef<number | null>(null);
   const onScroll = () => {
-    // Short of his place still: what it shows is not where he left it.
+    // Short of his place still: what it shows is not where he left it. Not where it was put: he moved it, by its bar too,
+    // which is no wheel, touch or key. Told by its scroll, not at the next draw: rows that come over what a browser holds
+    // move the list as they are laid out, and that is not his.
     const back = coming.current;
-    if (back !== null && back !== 'over' && Date.now() <= back.until) return;
+    if (back !== null && back !== 'over') {
+      if (back.at === null || !listRef.current || Math.abs(listRef.current.scrollTop - back.at) <= 1) return;
+      noMore();
+    }
     if (scrollSave.current !== null) return;
     scrollSave.current = window.setTimeout(() => {
       scrollSave.current = null;

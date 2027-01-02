@@ -87,6 +87,22 @@ export function visibleInterval(
   return () => { cancelled = true; clearInterval(id); off(); };
 }
 
+/**
+ * `fn` once the page has been in view for `ms` without a break; the time it is hidden is no time for what a page waits
+ * for: its answers come late and it draws no frame. Returns a cancel function.
+ */
+export function afterInView(ms: number, fn: () => void): () => void {
+  let t: ReturnType<typeof setTimeout> | undefined;
+  const stop = () => { clearTimeout(t); off(); };
+  const turn = () => {
+    clearTimeout(t);
+    if (!isPageHidden()) t = setTimeout(() => { stop(); fn(); }, ms);
+  };
+  const off = subscribePageHidden(turn);
+  turn();
+  return stop;
+}
+
 const hiddenWatchers = new Set<() => void>();
 let hiddenWired = false;
 
