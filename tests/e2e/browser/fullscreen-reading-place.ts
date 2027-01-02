@@ -14,12 +14,14 @@
  * for another writer's and let go of the line, and of the line kept for the column's width: back in
  * the column, the chat stood 183368 px from its end, 908 before the round, and stayed there.
  *
- * Here that case is made on purpose in WebKit: in full screen the spec waits until the pass the
- * enter's width change started runs (the page's own word, release-offscreen-layers.ts
+ * Here that case is made on purpose in WebKit: in full screen the spec waits until a pass runs (the
+ * enter's width change starts one; the page's own word, release-offscreen-layers.ts
  * layerReleaseState through the TEST_HOOKS handle), then presses exit with a real mouse click: a
  * trusted press, served as the user's is (utils/press-served.ts counts only trusted presses, and the
- * pass waits for a press being served). The spec asserts a pass still ran at the exit's commit. In
- * Chromium no pass runs (Mac desktop WebKit only): the plain round.
+ * pass waits for a press being served). The pass is some 150 to 500 ms long and the click takes about
+ * 300 ms to reach the page, so the page keeps the pass where it is until the click is there
+ * (passWaitsForExit). The spec asserts a pass still ran at the exit's commit. In Chromium no pass runs
+ * (Mac desktop WebKit only): the plain round.
  *
  * Every wait is judged, on what the step asserts and on the product's own state (scroll-settled.ts settleOn): a place
  * that does not settle in its time fails the round, never is read anyway. From the end the chat is at
@@ -30,7 +32,7 @@ import { REAL_PANEL } from './draft-helpers'
 import { HEAVY_HOME_SESSIONS } from './heavy-page-fixture'
 import { openHeavyHome } from './home-to-org-commit-reads'
 import { AT_END, readingLine, type Again, type Place } from './reading-line'
-import { PASS_WAIT_MS, expectSettled, gapOf } from './scroll-settled'
+import { PASS_WAIT_MS, STILL_FRAMES, expectSettled, gapOf } from './scroll-settled'
 
 /** px the reader's line may move over one round (a row laid out again a few px off). */
 export const SLACK = 4
@@ -81,17 +83,52 @@ const seenAtExit = (page: Page) => page.evaluate(() => {
   return w.__readingPlace ?? null
 })
 
-/** Until a layer release pass runs on the box (PASS_WAIT_MS at most): whether one did. */
-const passRuns = (history: Locator) => history.evaluate((h, waitMs) => new Promise<boolean>((done) => {
-  const hook = (window as unknown as { __walnutLayerRelease?: { state: (box: HTMLElement) => { running: boolean } | null } }).__walnutLayerRelease
-  const until = performance.now() + waitMs
-  const tick = () => {
-    if (hook?.state(h as HTMLElement)?.running) { done(true); return }
-    if (performance.now() > until) { done(false); return }
-    requestAnimationFrame(tick)
+/**
+ * In the page, from before the enter: a layer release pass that runs in full screen waits for the exit's
+ * click. A pass takes one frame a step, so from the first pass on the frames asked for are kept, and
+ * asked for again once the click is heard (its capture phase: before the exit commits), as on a page
+ * whose next frame is late. On a busy page a scroll told late, or older rows already being drawn, ends
+ * that pass: the next one starts by its timer, and no more rows are drawn without a frame, so it stays.
+ * A pass waits once it ran STILL_FRAMES frames that way.
+ */
+const passWaitsForExit = (history: Locator) => history.evaluate((h, still) => {
+  const w = window as unknown as { __walnutLayerRelease?: { state: (box: HTMLElement) => { running: boolean } | null }; __passWaits?: boolean }
+  const panel = h.closest('.session-panel')
+  const ask = window.requestAnimationFrame
+  const drop = window.cancelAnimationFrame
+  const kept = new Map<number, FrameRequestCallback>()
+  let keeps = false
+  let pressed = false
+  let stood = 0
+  w.__passWaits = false
+  const keep = () => {
+    keeps = true
+    let id = 0
+    window.requestAnimationFrame = (cb) => { kept.set(--id, cb); return id }
+    window.cancelAnimationFrame = (i) => { if (!kept.delete(i)) drop(i) }
   }
-  requestAnimationFrame(tick)
-}), PASS_WAIT_MS)
+  const tick = () => {
+    if (pressed) return
+    const runs = !!panel?.classList.contains('open-walnut-fullscreen') && w.__walnutLayerRelease?.state(h as HTMLElement)?.running === true
+    if (runs && !keeps) keep()
+    stood = runs ? stood + 1 : 0
+    w.__passWaits = stood > still
+    ask(tick)
+  }
+  ask(tick)
+  // The next click but the enter's.
+  document.addEventListener('click', function heard() {
+    if (!keeps) return
+    document.removeEventListener('click', heard, true)
+    pressed = true
+    window.requestAnimationFrame = ask
+    // A kept frame can still be taken back by the number it was given.
+    const asked = new Map([...kept].map(([i, cb]) => [i, ask(cb)]))
+    window.cancelAnimationFrame = (i) => drop(asked.get(i) ?? i)
+  }, true)
+}, STILL_FRAMES)
+/** Until that pass runs and waits (PASS_WAIT_MS at most). */
+const passWaits = (page: Page, message: string) => expect.poll(() => page.evaluate(() => (window as unknown as { __passWaits?: boolean }).__passWaits), { timeout: PASS_WAIT_MS, message }).toBe(true)
 
 /** When the review column's cards first showed after the enter's press: in ms and frames from it. */
 export interface CardsSeen { cards: number; firstMs: number; firstFrame: number; lastMs: number; lastFrame: number }
@@ -167,16 +204,17 @@ export function defineReadingPlaceTest(): void {
         const line = start === 'mid' ? await history.evaluate(readingLine, [true, AT_END] as const) as Place | null : null
         if (start === 'mid') expect(line && !line.end, `round ${round}: a line to keep was found at the top of the box, mid-history`).toBe(true)
         await watchCards(history)
+        if (webkit) await passWaitsForExit(history)
         await expand.click()
         await expect(panel).toHaveClass(/open-walnut-fullscreen/)
         let press: Seen | null = null
         if (webkit) {
-          // The exit, pressed while the pass of the enter's width change runs: a real click, at once
-          // (no wait for the button to stand still, which takes frames the pass may end in).
+          // The exit, pressed while the pass of the enter's width change runs: a real click (no wait for
+          // the button to stand still: that takes frames, and the page keeps those until the click).
+          await passWaits(page, `round ${round}: a pass ran after the enter's width change`)
           const at = await expand.boundingBox()
           expect(at, `round ${round}: the full screen button is drawn`).not.toBeNull()
           await watchExit(history)
-          expect(await passRuns(history), `round ${round}: a pass ran after the enter's width change`).toBe(true)
           await page.mouse.click(at!.x + at!.width / 2, at!.y + at!.height / 2)
         } else await expand.click()
         await expect(panel).not.toHaveClass(/open-walnut-fullscreen/)
