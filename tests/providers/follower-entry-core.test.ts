@@ -203,6 +203,14 @@ describe.each(FACTORIES)('follower entry (%s)', (_name, make) => {
     expect(await e.start(HOME, { sid: 'sid-new', check: true })).toEqual({ ok: true, result: { sid: 'sid-new', checked: true } })
   })
 
+  it('start: a task the leader made is no plain start: a door that never asked the companion is refused, and nothing runs', async () => {
+    const { deps, calls } = rig()
+    const entry = createFollowerEntry(deps)
+    const cmd = { walnutId: 'w-1', sid: 'sid-new', taskId: 'task-9', message: 'Go', primaryTask: true }
+    expect(await entry.start(HOME, cmd)).toMatchObject({ ok: false, extra: { errorKind: 'needs_leader', detail: { why: 'task_made_on_mac' } } })
+    expect(calls.some(([c]) => c === 'spawn')).toBe(false)
+  })
+
   it('start: a check says how many records are still to come, the task\'s own create too; the start itself asks as a write', async () => {
     const r = rig()
     const e = make(r.deps)

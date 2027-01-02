@@ -196,7 +196,7 @@ export function createLeaderStart(deps: LeaderStartDeps) {
     }
   }
 
-  /** Asked by a drain of the primary that found the journal empty: whether a start is under way here, its record still to come. */
+  /** Asked by every drain of the primary: whether a start is under way here, its record still to come. */
   function leftOnItsWay(home: string): boolean {
     if (!ofHome(home).length) return false
     toldDrain.add(home)

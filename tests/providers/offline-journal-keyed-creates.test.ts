@@ -1,7 +1,7 @@
 /**
  * A person may put an older version back while a host holds what it wrote away. The older one takes the kind
  * `task-create` and knows neither `private` nor `createdByKey`: it would make a plain task of a private one.
- * The host's journal (offline-journal-core.ts isKeyed) writes such a create, and all that names its task or
+ * The host's journal (offline-journal-core.ts lineKindOf) writes such a create, and all that names its task or
  * a session of it, as kinds of their own (`keyed:task-create`), so an older process manager keeps them too,
  * and hands them only to a primary that says `task-create-keyed` beside its kinds; the rest goes. Against the
  * published release itself: scripts/release-rehearsal/keyed-create-downgrade.mjs.

@@ -321,6 +321,8 @@ export function createFollowerEntry<L>(deps: FollowerEntryDeps<L>) {
     const taken = no('follower.start: that session id is taken on this host', { errorKind: 'bad_request', ran: true })
     const sid = typeof cmd.sid === 'string' ? cmd.sid : ''
     const check = cmd.check === true
+    // A door that never asked the companion: as a plain run its record would be refused on the Mac, and its session ended.
+    if (cmd.primaryTask === true && !by.primaryTask) return refused('follower.start', { code: 'needs_leader', message: 'this task was made on your Mac; its first start needs your Mac', detail: { why: 'task_made_on_mac' } })
     // A retry (its answer lost, or asked again while the CLI still starts): the first
     // attempt's answer once it comes, never a second plan or a second CLI.
     const first = sid ? hostStart.firstStart(home, sid) : null

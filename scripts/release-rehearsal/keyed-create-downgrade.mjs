@@ -1,6 +1,6 @@
 #!/usr/bin/env bun
 /**
- * A private or keyed task a host made while the primary was away (offline-journal-core.ts isKeyed),
+ * A private or keyed task a host made while the primary was away (offline-journal-core.ts lineKindOf),
  * rehearsed against the published release, which knows neither mark: a person puts that release back, on
  * the primary and on the host, before the primary took the host's journal, and later comes forward again.
  *

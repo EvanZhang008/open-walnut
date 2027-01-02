@@ -14,6 +14,9 @@
  *   - a session whose record waits for its task is answered by the machine's own server (its real local calls,
  *     by its own view of the leader) while the primary is back, and every other session by the primary; where
  *     that machine has none (the companion's own), its messages and memory are held and the rest says so;
+ *   - another machine's own server starts a task of the primary's over its socket once the companion gave it
+ *     ('start-given-v1', start-given-core.ts): asked with the task's id alone, and one that is still coming up is
+ *     said in every drain, beside other records too;
  *   - the start is a `run: 'task'` record the primary drains, and leader.sessions lists it until then, and under
  *     `starting` before that.
  */
@@ -74,9 +77,9 @@ interface Rig { d: Daemon; companion: CompanionBridge; cwd: string; log: string;
   mac: () => Promise<WebSocket>; start: (over?: Record<string, unknown>) => Promise<Record<string, any>>; list: () => Promise<Record<string, any>>; clis: () => string[] }
 
 /** A machine the primary configured, then left; the companion holds the lead at epoch 2. */
-async function rig(o: { host?: string; drains?: string[]; env?: Record<string, string>; ownServer?: boolean; liveLimit?: number } = {}): Promise<Rig> {
+async function rig(o: { host?: string; onCall?: NonNullable<Parameters<typeof startCompanionBridge>[0]>['onCall']; drains?: string[]; env?: Record<string, string>; ownServer?: boolean; liveLimit?: number } = {}): Promise<Rig> {
   const name = `ls${++n}`
-  const companion = await startCompanionBridge()
+  const companion = await startCompanionBridge({ onCall: o.onCall })
   bridges.push(companion)
   const cwd = path.join(base, `${name}-work`)
   fs.mkdirSync(cwd)
@@ -484,5 +487,54 @@ describe.skipIf(!BUN)('the companion starts a task\'s session on its own machine
     const refused = await r.start({ taskId: 'mtasknew-0003' })
     expect(refused).toMatchObject({ ok: false, errorKind: 'start_unconfirmed' })
     expect(JSON.stringify(refused)).toContain(ran.sid)
+  }, 120_000)
+
+  it('another machine: its server\'s start of the primary\'s task runs once the companion gave it, and every drain hears of one still coming up', async () => {
+    const asked: Array<Record<string, unknown>> = []
+    const hold = path.join(base, 'hold-devbox')
+    let yes = false
+    const r = await rig({ host: 'devbox', ownServer: false, env: { WALNUT_TEST_HOLD_HOST_START: hold }, onCall: (f) => {
+      asked.push({ capability: f.capability, payload: f.payload })
+      return { result: yes ? { given: true } : { given: false, why: 'given_to_host', message: 'the cloud companion gave it to newdev' } }
+    } })
+    const setup = await r.mac()
+    const { follower } = await linkFollower({ base, name: r.name, d: r.d, mac: setup, home: HOME, walnutId: WALNUT, serverPort: 41_242 })
+    setup.close()
+    const start = (taskId: string, sid = randomUUID()) => cmd(follower, {
+      cmd: 'follower.start', run: 'task', primaryTask: true, sid, taskId, title: 'Count the ropes', firstMessage: 'Count the ropes', context: '', cwd: r.cwd, mode: 'default', host: 'devbox', actor: { kind: 'device', deviceId: 'phone' },
+    })
+    try {
+      // The fields of a start are good, and the companion gave it to another machine.
+      const refused = await start('mtasknew-0002')
+      expect(refused, JSON.stringify(refused)).toMatchObject({ ok: false, errorKind: 'needs_leader', detail: { why: 'given_to_host', nothingStarted: true } })
+      expect(r.clis()).toEqual([])
+      yes = true
+      asked.length = 0
+      const answers = await Promise.all([start('mtasknew-0002'), start('mtasknew-0002')])
+      expect(answers.filter((a) => a.ok), JSON.stringify(answers)).toHaveLength(1)
+      expect(answers.find((a) => !a.ok)).toMatchObject({ errorKind: 'session_exists' })
+      expect(asked).toEqual([{ capability: 'start.give', payload: { taskId: 'mtasknew-0002' } }])
+      await waitFor(() => r.clis().length > 0, 20_000, 'the CLI')
+
+      fs.writeFileSync(hold, '')
+      const coming = start('mtasknew-0003')
+      await waitFor(() => asked.length === 2, 20_000, 'the second ask')
+      const mac = await r.mac()
+      const drain = (after?: number) => cmd(mac, { cmd: 'offline.drain', home: HOME, kinds: [...MAC_DRAINS], ...(after !== undefined ? { after } : {}) })
+      const first = await drain()
+      expect(first.records).toEqual([expect.objectContaining({ kind: 'session', taskId: 'mtasknew-0002', host: 'devbox', run: 'task', primaryTask: true, given: true })])
+      expect(first.more).toBe(true)
+      expect(await drain(first.records[0].seq)).toMatchObject({ records: [], more: true })
+      fs.rmSync(hold)
+      expect(await coming).toMatchObject({ ok: true })
+      const all = await drain()
+      mac.close()
+      expect(all.records.map((x: { taskId: string }) => x.taskId)).toEqual(['mtasknew-0002', 'mtasknew-0003'])
+      expect(all.more).toBe(false)
+      expect(r.clis()).toHaveLength(2)
+    } finally {
+      fs.rmSync(hold, { force: true })
+      follower.close()
+    }
   }, 120_000)
 })

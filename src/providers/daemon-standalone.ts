@@ -4993,8 +4993,7 @@ const clockHostStart = createClockHostStart({
 async function cmdFollowerStart(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   const home = followerHomeOf(ws)
   if (!home) return sendError(ws, id, 'follower.start: send follower.hello first')
-  // A task of the leader's own starts here only when the companion gives it to this machine.
-  sendFollowerAnswer(ws, id, await (cmd.primaryTask === true ? startGiven : followerEntry).start(home, cmd))
+  sendFollowerAnswer(ws, id, await followerStart(home, cmd))
 }
 
 /** The companion's starts on its own machine while it leads ('leader-start-v1'), and the list of what was started on a machine it leads. */
@@ -5022,6 +5021,11 @@ const startGiven = createStartGiven({
   },
   log: (level, msg, data) => logMsg(level, msg, data),
 })
+
+/** A start the follower asks for, by its socket or its seat in this process: a task the leader made starts here only when the companion gives it to this machine. */
+function followerStart(home: string, cmd: Record<string, unknown>) {
+  return (cmd.primaryTask === true ? startGiven : followerEntry).start(home, cmd)
+}
 
 async function cmdLeaderStart(ws: ServerWebSocket<WsData>, id: number, cmd: Record<string, unknown>) {
   if (ws.data?.origin !== 'bridge') return sendError(ws, id, 'leader.start: the cloud bridge only')
@@ -5132,8 +5136,9 @@ function cmdOfflineDrain(ws: ServerWebSocket<WsData>, id: number, cmd: Record<st
   if (refuseForeignHome(ws, id, cmd, 'offline.drain')) return
   const kinds = Array.isArray(cmd.kinds) ? cmd.kinds.filter((k): k is string => typeof k === 'string') : null
   const out = offlineHost.drain(cmd.home, kinds, typeof cmd.after === 'number' ? cmd.after : undefined, heldSends.onTheWay(walnutScope.canonical(cmd.home)))
-  // A start the companion asked for just before is under way: its record comes with the next drain, which is told of.
-  if (!out.error && kinds && !out.records.length && leaderStart.leftOnItsWay(walnutScope.canonical(cmd.home))) out.more = true
+  // A start the companion gave just before is under way: its record comes with the next drain, which is told of.
+  // Said beside records too: the Mac may leave them all here for now (each waits for something), and then it asks no second time.
+  if (!out.error && kinds && leaderStart.leftOnItsWay(walnutScope.canonical(cmd.home))) out.more = true
   // A batch whose freeze could not be saved is never handed out (its ack could not be saved either).
   if (out.error) return sendError(ws, id, 'offline.drain: ' + out.error, { errorKind: 'journal_unwritable', why: out.why })
   if (out.records.length) logMsg('info', 'journal: drained', { home: cmd.home, records: out.records.length, more: out.more, kinds: kinds ? kinds.join(',') : 'v1', firstSeq: out.records[0].seq, lastSeq: out.records[out.records.length - 1].seq })
@@ -9306,7 +9311,7 @@ const followerSeat: FollowerSeat = (() => {
     permission: inLane(entry.permission),
     peer: inLane(entry.peer),
     op: inLane(entry.op),
-    start: inLane(entry.start),
+    start: inLane(followerStart),
     attach(named, hello, onFrame, onClose) {
       const home = walnutScope.canonical(named)
       const { client, ws } = openInProcessClient(onFrame, onClose)
