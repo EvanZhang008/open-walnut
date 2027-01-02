@@ -60,6 +60,17 @@ describe('type checks in scripts run under a working node when there is one', ()
     }
   })
 
+  // 2027-01-02: a release stopped at `bun run lint`. The whole program's check had grown past 2.4 GB, and
+  // node gives itself 2 GB on a machine with less than 16 GB. CI had passed: its runners have no node.
+  it('the whole program\'s check in package.json has room on a small machine, the release\'s too', () => {
+    const { scripts } = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf-8')) as { scripts: Record<string, string> }
+    // One with -p checks a small program of its own.
+    const whole = Object.entries(scripts).flatMap(([name, text]) => text.split('&&').map((c) => c.trim())
+      .filter((c) => /(?:^|\s)tsc\b/.test(c) && !/\s(?:-p|--project)\s/.test(c)).map((c) => `${name}: ${c}`))
+    expect(whole.length).toBeGreaterThan(0)
+    expect(whole.filter((c) => !/NODE_OPTIONS=\S*--max-old-space-size=8192 /.test(c))).toEqual([])
+  })
+
   describe('walnut_tsc_runtime', () => {
     const lib = path.join(ROOT, 'scripts', 'lib', 'tsc-runtime.sh')
     const pick = (dirs: string[]) => execFileSync('/bin/bash', ['-c', `. "${lib}"; walnut_tsc_runtime /opt/bun/bin/bun; printf %s "$TSC_RUNTIME"`], {
