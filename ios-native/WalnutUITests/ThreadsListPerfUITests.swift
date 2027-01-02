@@ -153,7 +153,7 @@ final class ThreadsListPerfUITests: XCTestCase {
 
     /// The same with the lighter page.
     private static let lighter: [String: Any] = experiments.merging([
-        "threads_keys_below": true, "threads_conversation_status": true, "threads_ack_clear": true, "threads_light_card_phone": true,
+        "threads_keys_below": true, "threads_conversation_status": true, "threads_ack_clear": true, "threads_light_card_phone_2": true,
         "threads_card_view": true,
     ]) { $1 }
 

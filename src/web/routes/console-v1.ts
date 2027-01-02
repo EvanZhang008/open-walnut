@@ -129,14 +129,17 @@ function experimentalFlagsOf(config: Parameters<typeof experimentalConfigView>[0
 }
 
 /** The phone's own name for threads_light_card: an app that can draw the new Threads look right reads this one. */
-const PHONE_LIGHT_CARD = 'threads_light_card_phone'
+const PHONE_LIGHT_CARD = 'threads_light_card_phone_2'
 /**
- * The switches as the phone reads them. Build 430 follows threads_light_card itself and stops at the wrong places of that page, and an
- * installed app cannot be changed from here: this read says that one is off, and its real value under PHONE_LIGHT_CARD.
+ * The names installed apps read that draw it wrong: build 430 stops at the wrong places of that page, 431 stands still for seconds
+ * while a long one is flung. An installed app cannot be changed from here, so each of these reads as off. The next app that draws it
+ * wrong: its name joins them, and the repaired one reads a new PHONE_LIGHT_CARD (`OrgLight.experimentID`).
  */
+const PHONE_LIGHT_CARD_BEFORE = { threads_light_card: false, threads_light_card_phone: false }
+/** The switches as the phone reads them. */
 function experimentalForPhone(config: Parameters<typeof experimentalConfigView>[0]): Record<string, boolean> {
   const flags = experimentalFlagsOf(config)
-  return { ...flags, threads_light_card: false, [PHONE_LIGHT_CARD]: flags.threads_light_card === true }
+  return { ...flags, ...PHONE_LIGHT_CARD_BEFORE, [PHONE_LIGHT_CARD]: flags.threads_light_card === true }
 }
 
 /** `config` with the companion's held config copy laid over it (top-level keys), else `config` as it is. */
